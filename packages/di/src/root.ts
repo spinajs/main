@@ -17,20 +17,6 @@ export const RootContainer: IContainer = new Container();
  * Allows to use event listener stuff on root container
  */
 
-let esmDeprecationEmitted = false;
-
-/**
- * @deprecated 4.0: the loader is ESM-only; this call is a no-op kept so 3.x call sites keep
- * compiling. Removed in 5.0.
- */
-export function setESMModuleSupport() {
-  if (!esmDeprecationEmitted) {
-    esmDeprecationEmitted = true;
-    process.emitWarning('DI.setESMModuleSupport() is a no-op since @spinajs/di 4.0 and will be removed in 5.0.', { type: 'DeprecationWarning', code: 'SPINAJS_ESM_MODE' });
-  }
-  RootContainer.register({ mjs: true }).asValue('__esmMode__', true);
-}
-
 export function on(event: string, listener: (...args: unknown[]) => void) {
   return RootContainer.on(event, listener);
 }

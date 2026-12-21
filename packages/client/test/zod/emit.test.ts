@@ -96,7 +96,7 @@ describe('client.zod.ts', function () {
         route('whole', 'post', [param(0, 'body', 'FromBody', { in: 'body', shape: 'whole' }, 'test/Dto', 'Dto')]),
         route('fields', 'post', [param(0, 'title', 'FromBody', { in: 'body', name: 'title', shape: 'field' }, 'test/Dto', 'Dto'), param(1, 'n', 'FromBody', { in: 'body', name: 'n', shape: 'field' }, 'test/N')]),
         route('wholeQuery', 'get', [param(0, 'filter', 'QueryFieldRouteArgs', { in: 'query', shape: 'whole' }, 'test/Dto', 'Dto'), param(1, 'q', 'FromQuery', { in: 'query', name: 'q', shape: 'json' }, 'test/Dto', 'Dto')]),
-        route('upload', 'post', [param(0, 'file', 'FromFile', { in: 'multipart', name: 'file', shape: 'value' }), param(1, 'm', 'FromModel', { in: 'path', name: 'm', shape: 'value' }, 'test/N')]),
+        route('upload', 'post', [param(0, 'file', 'FromFile', { in: 'multipart', name: 'file', shape: 'value' }), param(1, 'm', 'FromDbModel', { in: 'path', name: 'm', shape: 'value' }, 'test/N')]),
         route('raw', 'post', [param(0, 'raw', 'RawBodyRouteArgs', { in: 'body', shape: 'whole' }, 'test/N')]),
         route('either', 'post', [param(0, 'body', 'FromBody', { in: 'body', shape: 'whole' }, 'test/Either', 'Either')]),
       ];

@@ -138,10 +138,12 @@ const socket = io('https://app.example.com', { auth: { token, tenant: 'acme' } }
 
 ```ts sample
 import '@spinajs/tenancy-http/socket';
-import { BaseSocketController, Command, Payload, SocketController } from '@spinajs/http-socket';
+import { Authenticated } from '@spinajs/authn-http/socket';
+import { BaseSocketController, Command, Payload, SocketController, SocketPolicy } from '@spinajs/http-socket';
 import { requireTenant } from '@spinajs/tenancy';
 
 @SocketController('chat')
+@SocketPolicy(Authenticated)
 export class ChatSocket extends BaseSocketController {
   // A connection opened with auth: { token, tenant: 'acme' } posts into acme's rooms only.
   @Command('post', { schema: { type: 'object', required: ['text'], properties: { text: { type: 'string', minLength: 1 } } } })

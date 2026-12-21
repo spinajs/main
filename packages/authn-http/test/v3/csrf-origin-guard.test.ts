@@ -124,7 +124,6 @@ describe('CsrfOriginGuard (A22, SR-12)', function () {
   this.timeout(60000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     restoreHttpErrorMap();
 
     DI.unregister(CsrfConfiguration);

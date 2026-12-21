@@ -8,7 +8,7 @@ The render worker is the child process `RenderPdfJob` forks. It bootstraps confi
 2. It calls `renderPdfToProvider(req, onProgress)`, which bootstraps the process:
    1. With `req.config` set, it registers a `WorkerConfiguration` (a `FrameworkConfiguration` whose `onLoad()` returns `req.config`) as `Configuration`.
    2. `DI.resolve(Configuration)` loads the configuration.
-   3. `FsBootsrapper.bootstrap()` registers the `'__file_provider__'` factory and `DI.resolve(fsService)` creates every provider in `fs.providers`.
+   3. `FsBootstrapper.bootstrap()` registers the `'__file_provider__'` factory and `DI.resolve(fsService)` creates every provider in `fs.providers`.
 3. It resolves `Templates`, `PdfRenderer` with `[req.pdfOptions ?? {}]`, and the output provider with `getFs(req.output.provider)`.
 4. It builds the HTML: `templates.render(req.input, req.model, req.lang)` when `req.template` is true, otherwise `req.input` as is.
 5. `renderer.renderHtmlToFile(html, tmp, { assetBasePath, onProgress })` writes the PDF to `<os tmpdir>/spinajs-pdf-<pid>-<timestamp>-<n>.pdf` and reports progress.

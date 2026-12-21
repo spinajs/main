@@ -8,7 +8,7 @@ import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import { IOFail } from '@spinajs/exceptions';
-import { FsBootsrapper, fsService, getFs } from '@spinajs/fs';
+import { FsBootstrapper, fsService, getFs } from '@spinajs/fs';
 import { Templates } from '@spinajs/templates';
 import { MjmlRenderer } from '@spinajs/templates-mjml';
 import { EmailSenderSmtp } from '@spinajs/email-smtp-transport';
@@ -22,7 +22,7 @@ const SECRET = 'Zx9-secret_Q7w';
 const URL_BASE = 'https://app.example.com/password-reset';
 const LINK = `${URL_BASE}?token=${SECRET}&email=alice%40example.com`;
 const BUILTIN = resolve(process.cwd(), 'src', 'templates');
-const PURPOSES = ['reset', 'invite', 'verify', 'code', 'account-exists'] as const;
+const PURPOSES = ['reset', 'invite', 'verify', 'code', 'account-exists', 'email-change'] as const;
 
 const dir = (path: string) => resolve(normalize(join(process.cwd(), 'test', path)));
 /** How the template engine writes a model value into HTML. */
@@ -139,7 +139,7 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.resolve(FsBootsrapper).bootstrap();
+    DI.resolve(FsBootstrapper).bootstrap();
     DI.register(TemplatesConfiguration).as(Configuration);
     await DI.resolve(Configuration);
     await DI.resolve(fsService);
@@ -381,6 +381,17 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
       expect(holds(dump(err), CODE)).to.equal(false);
       expect(x.sent).to.have.length(0);
     });
+  });
+
+  it('the email-change mail says someone asked for the address, and neither names the account nor calls it the reader\'s', async () => {
+    const x = await pipeline();
+    await x.mailer.send(aMail({ purpose: 'email-change' }));
+    const html = x.sent[0].html!;
+    expect(html).to.contain('Someone asked to use alice@example.com as the email address of an account');
+    expect(html).to.contain('the account keeps its old address');
+    expect(html).to.not.match(/your account/i);
+    expect(html + (x.sent[0].text ?? '')).to.not.contain('Alice');
+    expect(html).to.contain(inHtml(LINK));
   });
 
   describe('the account-exists mail (FEAT-4)', () => {

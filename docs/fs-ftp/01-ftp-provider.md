@@ -5,7 +5,7 @@
 ## How it works
 
 1. Importing `@spinajs/fs-ftp` runs `@Injectable('fs')` and `@PerInstanceCheck()` on `fsFTP`. The class is registered under the `fs` token, next to `fsNative`, `fsTemp` and any other provider.
-2. `FsBootsrapper.bootstrap()` (from `@spinajs/fs`) registers the `__file_provider__` factory that `getFs()` and `@FileSystem()` call.
+2. `FsBootstrapper.bootstrap()` (from `@spinajs/fs`) registers the `__file_provider__` factory that `getFs()` and `@FileSystem()` call.
 3. `fsService.resolve()` reads `fs.providers`. Entries with the same `name` collapse; the last one wins.
 4. `fsService` finds the type registered under `fs` whose class name equals `service` (`'fsFTP'`). No match throws `ResolveException('Type fsFTP not registered ...')`: you did not import `@spinajs/fs-ftp`.
 5. `fsService` calls `DI.resolve(fsFTP, [providerConfig])`. The config object becomes `fsFTP.Options`.

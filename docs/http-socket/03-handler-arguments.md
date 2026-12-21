@@ -43,9 +43,10 @@ A command's `@Signal()` aborts on its deadline, a client cancel, a disconnect an
 An extractor receives the `ISocketCallContext` (`kind`, `connection`, `handler`, `payload`, `signal`, `reason`, `storage`) and the `ISocketParameter` (`Index`, `Type`, `RuntimeType`, `Schema`, `Options`). It is resolved through DI, so it can `@Autoinject` services. Throw to refuse the call.
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseSocketController, Command, ISocketCallContext, ISocketParameter, SocketArg, SocketController, SocketParameter } from '@spinajs/http-socket';
+import { BaseSocketController, Command, ISocketCallContext, ISocketParameter, SocketArg, SocketController, SocketParameter, SocketPolicy } from '@spinajs/http-socket';
 
 export interface Tenant {
   id: string;
@@ -85,6 +86,7 @@ export function CurrentTenant(plan?: Tenant['plan']) {
 }
 
 @SocketController('reports')
+@SocketPolicy(Authenticated)
 export class ReportsSocket extends BaseSocketController {
   @Command('export')
   public async export(@CurrentTenant('pro') tenant: Tenant) {
@@ -130,8 +132,9 @@ DI.register(TrimmingPayloadArg).as(PayloadArg);
 `@Hydrator` on the DTO class picks the hydrator, as on http bodies. The validated payload is its input.
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { ArgHydrator, Hydrator, IRouteParameter } from '@spinajs/http';
-import { BaseSocketController, Command, Payload, SocketController } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Payload, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
 export class RangeHydrator extends ArgHydrator {
   public async hydrate(input: { from: string; to: string }, _parameter: IRouteParameter): Promise<DateRange> {
@@ -149,6 +152,7 @@ export class DateRange {
 }
 
 @SocketController('stats')
+@SocketPolicy(Authenticated)
 export class StatsSocket extends BaseSocketController {
   @Command('visits', { schema: { type: 'object', required: ['from', 'to'], properties: { from: { type: 'string', format: 'date' }, to: { type: 'string', format: 'date' } } } })
   public async visits(@Payload() range: DateRange) {
@@ -190,8 +194,9 @@ public async send(@FromDI() mailer: Mailer) {}
 ### Validate with a DTO schema and hydrate into a class
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { Schema } from '@spinajs/validation';
-import { BaseSocketController, Command, Connection, Payload, SocketConnection, SocketController } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Connection, Payload, SocketConnection, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
 @Schema({ type: 'object', required: ['title'], properties: { title: { type: 'string', minLength: 1, maxLength: 200 }, tags: { type: 'array', items: { type: 'string' } } }, additionalProperties: false })
 export class NewTask {
@@ -204,6 +209,7 @@ export class NewTask {
 }
 
 @SocketController('tasks')
+@SocketPolicy(Authenticated)
 export class TasksSocket extends BaseSocketController {
   @Command('create')
   public async create(@Payload() task: NewTask, @Connection() conn: SocketConnection) {

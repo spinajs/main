@@ -4,7 +4,7 @@ A SpinaJS 2.x app keeps its roles, grants, password and session settings under `
 
 ## When to use
 
-- You upgrade a 2.x app to 3.0 and reach the config step of the [migration guide](../../authz/migration-guide.md#step-2-config).
+- You upgrade a 2.x app to 3.0 and reach its config.
 - The app has env files (`rbac.prod.js`, `rbac.local.js`) and each env must keep its own values.
 - You want to know, before the upgrade, which users hold several roles and which models need `@Owner()`.
 
@@ -23,7 +23,7 @@ npm install --save-dev @spinajs/authz-convert
 npm run build
 ```
 
-2. Export the role rows from the 2.x database into one JSON file. 3.0 starts from an empty database with no `users.Role` column, so this is the last chance to read them. The queries are in the [migration guide](../../authz/migration-guide.md#42-export-the-database-rows-first---db).
+2. Export the role rows from the 2.x database into one JSON file. 3.0 starts from an empty database with no `users.Role` column, so this is the last chance to read them. The queries are in [Database rows](../01-running-the-converter.md#database-rows---db).
 
 ```json
 {
@@ -127,5 +127,3 @@ export default {
 - [Running the converter](../01-running-the-converter.md): every option, output file and exit code.
 - [Findings and refusals](../05-findings-and-refusals.md): what each finding code asks you to do.
 - [Check the conversion from a script](02-check-the-conversion-from-a-script.md)
-- [Migration guide, section 4](../../authz/migration-guide.md#4-running-spinajs-authz-convert)
-- [Migration guide, section 7](../../authz/migration-guide.md#7-data-migration): turning the exported role rows into 3.0 assignments.

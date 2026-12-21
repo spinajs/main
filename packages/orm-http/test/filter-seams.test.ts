@@ -105,7 +105,6 @@ describe('filters across the orm features they meet', function () {
   before(async () => {
     // migrateTestDatabase() refuses a container in which an earlier suite booted the Orm
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(FilterSeamsConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     await DI.resolve(Configuration);
