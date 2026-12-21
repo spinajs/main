@@ -90,6 +90,13 @@ describe('User model tests', function () {
       expect((user as any).Login).to.eq('test');
     });
 
+    it('whereAnything stays one condition beside the others of the query', async () => {
+      const user = await User.query().whereAnything('test').firstOrFail();
+
+      expect(await User.query().where('Id', user.Id + 1000).whereAnything('test').first()).to.eq(undefined);
+      expect(await User.query().whereAnything('test').where('Id', user.Id + 1000).first()).to.eq(undefined);
+    });
+
     it('whereAnything should find a user by email', async () => {
       const user = await User.query().whereAnything('test@spinajs.pl').first();
       expect(user).to.be.not.null;
