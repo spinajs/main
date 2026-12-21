@@ -56,6 +56,7 @@ export * from './subject-sorter.js';
 export * from './subject-executor.js';
 export * from './unit-of-work.js';
 export * from './driver.js';
+export * from './stored-text.js';
 export * from './explain/index.js';
 export { asExecutionBuild } from './execution-build.js';
 export * from './introspection.js';

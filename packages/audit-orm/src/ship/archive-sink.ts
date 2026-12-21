@@ -1,10 +1,11 @@
 import { AuditConfigError, AuditEventSink, trailConfig } from '@spinajs/audit';
 import type { AuditBatch, AuditEvent } from '@spinajs/audit';
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { Log } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { insertRows, rowsOf, storedColumns } from '../rows.js';
+import { columnText, columnTexts, insertRows, overflows, rowsOf, storedColumns } from '../rows.js';
 import { archiveDriver } from './archive.js';
 import { AUDIT_SOURCE_WIDTH } from './table.js';
 
@@ -26,15 +27,20 @@ async function storeNew(driver: OrmDriver, table: string, source: string, events
         .columns(['id'])
         .whereIn(
           'id',
-          chunk.map((e) => e.id),
+          columnTexts(
+            driver,
+            'id',
+            chunk.map((e) => e.id),
+          ),
         ),
     );
     // Also catches an id repeated inside one batch.
     const known = new Set<unknown>(present.map((r) => r.id));
     const rows: Record<string, unknown>[] = [];
     for (const e of chunk) {
-      if (known.has(e.id)) continue;
-      known.add(e.id);
+      const id = columnText(driver, 'id', e.id);
+      if (known.has(id)) continue;
+      known.add(id);
       rows.push({ source, ...storedColumns(e) });
     }
     await insertRows(driver, table, rows);
@@ -70,11 +76,19 @@ export class ArchiveAuditSink extends AuditEventSink {
   async deliver(batch: AuditBatch): Promise<void> {
     const trail = trailConfig(batch.trail);
     const driver = archiveDriver(trail);
+    // No try would store them, and the shipper would send them again and again before every later event.
+    const lost = batch.events.filter((e) => overflows(driver, e));
     try {
-      await archiveEvents(driver, trail.table, batch.source, batch.events);
+      await archiveEvents(
+        driver,
+        trail.table,
+        batch.source,
+        batch.events.filter((e) => !lost.includes(e)),
+      );
     } catch (err) {
       if (err instanceof AuditConfigError || (await hasTable(driver, trail.table))) throw err;
       throw new InvalidOperation(`audit: archiving trail ${JSON.stringify(trail.name)} failed; is ${JSON.stringify(trail.table)} migrated on its archive connection (AuditArchiveTableMigration)?`, err);
     }
+    if (lost.length > 0) DI.resolve(Log, ['audit-ship']).error({ trail: trail.name, count: lost.length, ids: lost.map((e) => e.id).join(',') }, 'audit: trail ${trail} lost ${count} event(s): ${ids}; a text with a NUL character is too long for its column in the archive once escaped');
   }
 }

@@ -8,7 +8,7 @@ import type { IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { AuditConfigError, AuditContext, AuditStore, AuditWriteFailed, audit, trailConfig } from '../src/index.js';
+import { AuditConfigError, AuditContext, AuditEventRefused, AuditStore, AuditWriteFailed, audit, trailConfig } from '../src/index.js';
 import type { AuditAppend, AuditInput } from '../src/index.js';
 import { MemoryAuditStore, TestAuditContext } from '../src/testing.js';
 
@@ -68,6 +68,18 @@ class AskFailsStore extends MemoryAuditStore {
   }
 }
 
+// Holds none of a write with an event whose action is 'bad'.
+class RefusingStore extends MemoryAuditStore {
+  static sizes: number[] = [];
+  static down = false;
+  override append(write: AuditAppend): Promise<void> {
+    RefusingStore.sizes.push(write.events.length);
+    if (write.events.some((e) => e.action === 'bad')) return Promise.reject(new AuditEventRefused('no'));
+    if (RefusingStore.down) return Promise.reject(new Error('store down'));
+    return super.append(write);
+  }
+}
+
 class MisconfiguredStore extends MemoryAuditStore {
   static calls = 0;
   override append(): Promise<void> {
@@ -87,6 +99,7 @@ const TRAILS = {
   slow_strict: { store: 'SlowStore', onFailure: 'reject', retry: { attempts: 3, delay: 1 } },
   misconfigured: { store: 'MisconfiguredStore', retry: { attempts: 3, delay: 1 } },
   misconfigured_strict: { store: 'MisconfiguredStore', onFailure: 'reject', retry: { attempts: 3, delay: 1 } },
+  refusing: { store: 'RefusingStore', retry: { attempts: 3, delay: 1 } },
   probe: { store: 'ProbeStore' },
   ask_fails: { store: 'AskFailsStore' },
   ask_fails_too: { store: 'AskFailsStore' },
@@ -114,7 +127,7 @@ const boot = (deferred: Record<string, unknown> = {}, audit: Record<string, unkn
   createTestApp({
     config: { logger: SILENT, audit: { deferred: { flushMs: 20, ...deferred }, trails: TRAILS, ...audit } },
     register: (container) => {
-      for (const store of [ProbeStore, FlakyStore, SlowStore, MisconfiguredStore, AskFailsStore]) container.register(store).as(AuditStore);
+      for (const store of [ProbeStore, FlakyStore, SlowStore, RefusingStore, MisconfiguredStore, AskFailsStore]) container.register(store).as(AuditStore);
     },
   });
 
@@ -661,6 +674,28 @@ describe('audit(): deferred batches and failure paths', function () {
     expect(MemoryAuditStore.events()).to.have.length(0);
   });
 
+  it('loses an event the store refuses alone, on the first try', async () => {
+    app = await boot({ flushMs: 60000 });
+    const lines = pipelineLog(app.container);
+    const lostCounts = () => lines.splice(0).map((l) => [l.level, l.fields.count]);
+    const run = async (mode: 'deferred' | 'confirmed', down = false): Promise<unknown[]> => {
+      MemoryAuditStore.reset();
+      RefusingStore.sizes = [];
+      RefusingStore.down = down;
+      await audit().record(actions('a', 'bad', 'c'), { trail: 'refusing', mode });
+      await audit().flush();
+      return [MemoryAuditStore.events().map((e) => e.action), RefusingStore.sizes, lostCounts()];
+    };
+    for (const mode of ['deferred', 'confirmed'] as const) expect(await run(mode), mode).to.deep.eq([['a', 'c'], [3, 1, 1, 1], [['error', 1]]]);
+    // A store that goes down meanwhile is not asked for each of the others.
+    expect(await run('deferred', true)).to.deep.eq([[], [3, 1, 1, 1], [['error', 3]]]);
+
+    MemoryAuditStore.reset();
+    RefusingStore.down = false;
+    await expect(audit().record(actions('a', 'bad'), { trail: 'refusing', mode: 'confirmed', onFailure: 'reject' })).to.be.rejectedWith(AuditWriteFailed, 'after 1 attempt(s)');
+    expect(MemoryAuditStore.events()).to.deep.eq([]);
+  });
+
   it('drops what does not fit in maxBuffered, with one warning per overflow', async () => {
     app = await boot({ maxBuffered: 2 });
     const lines = pipelineLog(app.container);
@@ -738,7 +773,10 @@ describe('audit(): deferred batches and failure paths', function () {
       await audit().record(actions('d'), { trail: 'flaky', mode: 'confirmed' });
       expect(warnings).to.have.length(5);
       expect(warnings[4]).to.contain('Error: store down');
-      for (const warning of warnings) expect(warning).to.contain('Error: no logger').and.not.match(/^\s+at /m);
+      for (const warning of warnings)
+        expect(warning)
+          .to.contain('Error: no logger')
+          .and.not.match(/^\s+at /m);
     } finally {
       FlakyStore.failure = new Error('store down');
       Reflect.set(process, 'emitWarning', emitWarning);

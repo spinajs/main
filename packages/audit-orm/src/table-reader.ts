@@ -3,7 +3,7 @@ import type { AuditFilter, AuditPage, AuditPinnedHead, AuditRedaction, AuditSubj
 import { Injectable } from '@spinajs/di';
 import type { BuilderContext, IWhereBuilder, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
-import { REDACTED_DATA, SCOPE_COLUMN, blankIds, blankSubjects, exceptErasureRecords, auditConnection, findConnection, ofDataSubject, ofSubject, rowsOf, toStored } from './rows.js';
+import { REDACTED_DATA, SCOPE_COLUMN, blankIds, blankSubjects, columnText, columnTexts, eventOf, exceptErasureRecords, auditConnection, findConnection, ofDataSubject, ofSubject, rowsOf } from './rows.js';
 import { pruneSealed } from './seal/prune.js';
 import { ARCHIVE_CLOCK_SKEW_MS, verifyTable } from './seal/verify.js';
 import { distinctConnections } from './ship/services.js';
@@ -24,14 +24,14 @@ function markScope(query: { readonly Context: BuilderContext }, trail: TrailConf
 
 type Select = SelectQueryBuilder<unknown>;
 
-function scope(select: Select, filter: AuditFilter): void {
+function scope(driver: OrmDriver, select: Select, filter: AuditFilter): void {
   if (filter.kinds !== undefined) select.whereIn('kind', [...filter.kinds]);
-  if (filter.actions !== undefined) select.whereIn('action', [...filter.actions]);
-  if (filter.subject !== undefined) select.where(ofSubject(filter.subject));
-  if (filter.subjectType !== undefined) select.whereExactly('subject_type', filter.subjectType);
-  if (filter.actor !== undefined) select.where('actor', filter.actor);
-  if (filter.traceId !== undefined) select.where('trace_id', filter.traceId);
-  if (filter.dataSubject !== undefined) select.where(ofDataSubject(filter.dataSubject));
+  if (filter.actions !== undefined) select.whereIn('action', columnTexts(driver, 'action', filter.actions));
+  if (filter.subject !== undefined) select.where(ofSubject(driver, filter.subject));
+  if (filter.subjectType !== undefined) select.whereExactly('subject_type', columnText(driver, 'subject_type', filter.subjectType));
+  if (filter.actor !== undefined) select.where('actor', columnText(driver, 'actor', filter.actor));
+  if (filter.traceId !== undefined) select.where('trace_id', columnText(driver, 'trace_id', filter.traceId));
+  if (filter.dataSubject !== undefined) select.where(ofDataSubject(driver, filter.dataSubject));
 }
 
 function span(select: Select, filter: AuditFilter): void {
@@ -60,16 +60,17 @@ export class TableAuditReader extends AuditReader {
   /** `by` 'at' orders by time, then `seq`: what a merge of several connections by time needs. */
   async list(trail: TrailConfig, filter: AuditFilter, by: 'seq' | 'at' = 'seq'): Promise<readonly StoredAuditEvent[]> {
     if (filter.kinds?.length === 0 || filter.actions?.length === 0) return [];
-    const select: Select = this.driver(trail, filter.source).select().from(this.table(trail));
+    const driver = this.driver(trail, filter.source);
+    const select: Select = driver.select().from(this.table(trail));
     markScope(select, trail, filter.allScopes);
     if (this.hasSourceColumn()) select.where('source', filter.source ?? trail.connection);
-    scope(select, filter);
+    scope(driver, select, filter);
     span(select, filter);
     for (const column of by === 'at' ? ['at', 'seq'] : ['seq']) {
       if (filter.order === 'desc') select.orderByDescending(column);
       else select.orderBy(column);
     }
-    return rowsOf(await select.take(filter.limit)).map(toStored);
+    return rowsOf(await select.take(filter.limit)).map((row) => eventOf(driver, row));
   }
 
   /** Blanks exactly these events, for a shipper whose delivery of them was under way when they were erased. */
@@ -99,7 +100,7 @@ export class TableAuditReader extends AuditReader {
     yield { connection: undefined, redacted: await this.redactOn(own, trail, subject) };
     for (const driver of others) {
       const redacted = await this.redactOn(driver, trail, subject);
-      if (redacted > 0 || (await this.holds(driver, trail, ofSubject(subject)))) yield { connection: driver.Options.Name, redacted };
+      if (redacted > 0 || (await this.holds(driver, trail, ofSubject(driver, subject)))) yield { connection: driver.Options.Name, redacted };
     }
   }
 
@@ -114,7 +115,7 @@ export class TableAuditReader extends AuditReader {
     yield { connection: undefined, redacted: await this.redactDataSubjectOn(own, trail, dataSubject) };
     for (const driver of others) {
       const redacted = await this.redactDataSubjectOn(driver, trail, dataSubject);
-      if (redacted > 0 || (await this.holds(driver, trail, ofDataSubject(dataSubject)))) yield { connection: driver.Options.Name, redacted };
+      if (redacted > 0 || (await this.holds(driver, trail, ofDataSubject(driver, dataSubject)))) yield { connection: driver.Options.Name, redacted };
     }
   }
 
@@ -170,9 +171,10 @@ export class TableAuditReader extends AuditReader {
   /** The sources a table with a source column holds events of `filter` under, in the caller's scope, by name. */
   protected async sources(trail: TrailConfig, filter: AuditFilter): Promise<string[]> {
     if (filter.kinds?.length === 0 || filter.actions?.length === 0) return [];
-    const select: Select = this.driver(trail, undefined).select().from(this.table(trail)).columns(['source']).distinct();
+    const driver = this.driver(trail, undefined);
+    const select: Select = driver.select().from(this.table(trail)).columns(['source']).distinct();
     markScope(select, trail, filter.allScopes);
-    scope(select, filter);
+    scope(driver, select, filter);
     span(select, filter);
     return rowsOf(await select.orderBy('source')).flatMap((r) => (typeof r.source === 'string' ? [r.source] : []));
   }
@@ -210,7 +212,7 @@ export class TableAuditReader extends AuditReader {
     const update = driver.update().in(this.table(trail)).update({ data: REDACTED_DATA });
     update.Context.scopedBy = SCOPE_COLUMN;
     if (source !== undefined && this.hasSourceColumn()) update.where('source', source);
-    const { RowsAffected } = await update.where(ofDataSubject(dataSubject)).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
+    const { RowsAffected } = await update.where(ofDataSubject(driver, dataSubject)).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
     return RowsAffected;
   }
 
@@ -225,7 +227,7 @@ export class TableAuditReader extends AuditReader {
     const update = driver.update().in(this.table(trail)).update({ data: REDACTED_DATA });
     update.Context.scopedBy = SCOPE_COLUMN;
     if (source !== undefined && this.hasSourceColumn()) update.where('source', source);
-    const { RowsAffected } = await update.where(ofSubject(subject)).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
+    const { RowsAffected } = await update.where(ofSubject(driver, subject)).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
     return RowsAffected;
   }
 

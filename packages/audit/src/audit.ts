@@ -14,7 +14,7 @@ import type { DataSubjectResolver } from './data-subject.js';
 import type { AuditEvent, AuditInput, AuditStore, AuditTrail, AuditWriteMode, AuditWriteOptions, TrailConfig } from './contracts.js';
 import { ERASURE } from './erasure.js';
 import type { RecordErasure } from './erasure.js';
-import { AuditConfigError, AuditWriteFailed } from './errors.js';
+import { AuditConfigError, AuditEventRefused, AuditWriteFailed } from './errors.js';
 import { quoted } from './guards.js';
 import { canonicalJson } from './hash.js';
 import { maskOf } from './mask.js';
@@ -199,7 +199,11 @@ export class DefaultAuditService extends AuditService {
   }
 
   trail(name?: string): AuditTrail {
-    const recordErasure: RecordErasure = (erasures, options) => this.submit(erasures.map(({ subject, redacted, dataSubject }) => ({ ...ERASURE, subject, dataSubject, data: { redacted } })), { ...options, mode: 'confirmed' });
+    const recordErasure: RecordErasure = (erasures, options) =>
+      this.submit(
+        erasures.map(({ subject, redacted, dataSubject }) => ({ ...ERASURE, subject, dataSubject, data: { redacted } })),
+        { ...options, mode: 'confirmed' },
+      );
     return new StoreAuditTrail(recordErasure, trailConfig(name, this.Container), this.Container);
   }
 
@@ -288,7 +292,7 @@ export class DefaultAuditService extends AuditService {
     let work: Promise<void> | undefined;
     try {
       await Promise.race([this.late.get(key), limit.expired]);
-      work = this.attempt(store, trail, events, connection, limit.signal, flight);
+      work = this.each(store, trail, events, connection, limit.signal, flight);
       await Promise.race([work, limit.expired]);
     } catch (err) {
       if (work === undefined && limit.signal.aborted) this.block(key, trail, connection);
@@ -358,7 +362,8 @@ export class DefaultAuditService extends AuditService {
   private async confirm(store: AuditStore, trail: TrailConfig, events: readonly AuditEvent[], onFailure: 'continue' | 'reject', connection: string | undefined): Promise<void> {
     const limit = deadline(confirmTimeoutMs(this.Container), 'confirmed');
     const flight = { appending: false, tries: 0 };
-    const work = DETACHED.runInAsyncScope(() => this.attempt(store, trail, events, connection, limit.signal, flight));
+    // A caller told the write failed must find none of it stored.
+    const work = DETACHED.runInAsyncScope(() => (onFailure === 'reject' ? this.attempt(store, trail, events, connection, limit.signal, flight) : this.each(store, trail, events, connection, limit.signal, flight)));
     try {
       await Promise.race([work, limit.expired]);
     } catch (err) {
@@ -372,7 +377,24 @@ export class DefaultAuditService extends AuditService {
     }
   }
 
-  // `retry.attempts` counts every try, the first included. A configuration error would fail every try alike.
+  // An event the store cannot hold is lost alone: the others are appended one by one, in order.
+  private async each(store: AuditStore, trail: TrailConfig, events: readonly AuditEvent[], connection: string | undefined, signal: AbortSignal, flight: Flight): Promise<void> {
+    try {
+      return await this.attempt(store, trail, events, connection, signal, flight);
+    } catch (err) {
+      if (!(err instanceof AuditEventRefused) || events.length === 1) throw err;
+    }
+    for (const [i, event] of events.entries()) {
+      try {
+        await this.attempt(store, trail, [event], connection, signal, flight);
+      } catch (err) {
+        if (!(err instanceof AuditEventRefused)) return this.lost(trail, events.slice(i), err);
+        this.lost(trail, [event], err);
+      }
+    }
+  }
+
+  // `retry.attempts` counts every try, the first included. A configuration error or a refused event would fail every try alike.
   private async attempt(store: AuditStore, trail: TrailConfig, events: readonly AuditEvent[], connection: string | undefined, signal?: AbortSignal, flight: Flight = { appending: false, tries: 0 }): Promise<void> {
     for (let tries = 1; ; tries++) {
       try {
@@ -381,7 +403,7 @@ export class DefaultAuditService extends AuditService {
         return await store.append({ trail, events, connection });
       } catch (err) {
         flight.appending = false;
-        if (err instanceof AuditConfigError || tries >= trail.retry.attempts || signal?.aborted === true) throw err;
+        if (err instanceof AuditConfigError || err instanceof AuditEventRefused || tries >= trail.retry.attempts || signal?.aborted === true) throw err;
         await sleep(trail.retry.delayMs, undefined, { signal });
       }
     }
