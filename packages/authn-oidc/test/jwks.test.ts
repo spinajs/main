@@ -60,6 +60,15 @@ describe('authn-oidc JWKS', () => {
       await verifies(await jwks.key({ alg: 'RS256' }, T0), rsa);
     });
 
+    it('signer hands out the issuer member of the key entry, and none when the entry has none', async () => {
+      const template = 'https://login.microsoftonline.com/{tenantid}/v2.0';
+      idp.jwks = { keys: [{ ...rsa.publicJwk, issuer: template }, ed.publicJwk] };
+      const withIssuer = await jwks.signer({ alg: 'RS256', kid: rsa.kid }, T0);
+      await verifies(withIssuer.key, rsa);
+      expect(withIssuer.issuer).to.eq(template);
+      expect((await jwks.signer({ alg: 'EdDSA', kid: ed.kid }, T0)).issuer).to.eq(undefined);
+    });
+
     it('without a kid, refuses when several keys fit the alg', async () => {
       await idp.addKey('RS256');
       await rejects(jwks.key({ alg: 'RS256' }, T0));

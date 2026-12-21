@@ -18,12 +18,12 @@ Every request to an IdP (discovery, JWKS, token, userinfo) goes through one port
 ### Discovery, `OidcDiscovery.metadata(now)`
 
 1. A cached document younger than one hour (`DISCOVERY_MAX_AGE_MS`) is returned.
-2. Otherwise one fetch of `<issuer>/.well-known/openid-configuration` runs; concurrent callers share it.
+2. Otherwise one fetch of `<location>/.well-known/openid-configuration` runs; concurrent callers share it. The location is the issuer, except for Entra `organizations`, whose document is fetched at `https://login.microsoftonline.com/organizations/v2.0` and names the `{tenantid}` template as its issuer.
 3. `validate()` checks: `issuer` equals the configured issuer exactly; `authorization_endpoint`, `token_endpoint`, `jwks_uri` and (when present) `userinfo_endpoint` are absolute https URLs without credentials or fragment; `response_types_supported`, when present, lists `code`; `code_challenge_methods_supported`, when present, lists `S256`. An `end_session_endpoint` that is no such URL is dropped instead of failing the document, since only [RP-initiated logout](12-rp-initiated-logout.md) uses it.
 4. It keeps `authorization_response_iss_parameter_supported === true` as the RFC 9207 flag: the callback must then carry `iss`.
 5. A failed fetch keeps the last good document. The next attempt waits 60 seconds (`DISCOVERY_RETRY_MS`); with no document at all, calls fail until then.
 
-### Keys, `OidcJwks.key(header, now)`
+### Keys, `OidcJwks.key(header, now)` and `OidcJwks.signer(header, now)`
 
 1. The token's `alg` must be one of `OIDC_SIGNING_ALGORITHMS`, and a `kid` must be a string.
 2. The key set is fetched from the discovery `jwks_uri` when absent or older than one hour (`JWKS_MAX_AGE_MS`).
@@ -31,6 +31,7 @@ Every request to an IdP (discovery, JWKS, token, userinfo) goes through one port
 4. With a `kid`, exactly one key with that `kid` must fit the algorithm (key type and curve, and the JWK's own `alg` when it names one). Without a `kid`, exactly one key of the whole set must fit.
 5. No key with the `kid`, or no fitting key: one refresh, at most once a minute (`JWKS_REFRESH_MS`), then the lookup again. A key that is there but refused, or two that fit, fails without a refresh.
 6. Imported keys are cached until the next fetch.
+7. `signer()` also gives the `issuer` member of the key's JWKS entry, when the entry has one. ID token validation reads it only for Entra `organizations` (see [Security guarantees](09-security.md#id-token-checks)).
 
 ## Services and extension points
 

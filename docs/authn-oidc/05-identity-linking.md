@@ -87,7 +87,7 @@ Links live in `authn_identity` from `@spinajs/authn-orm`. The OIDC strategy writ
 
 - Start with both switches off and link accounts explicitly from a signed-in session ([Account linking](06-account-linking.md)).
 - Turn on `byVerifiedEmail` only for a provider you trust to verify emails, such as your own Keycloak.
-- Pair JIT with `requiredClaims` (`hd`, a group) so only your organisation's users get accounts. The `entra` preset already admits only its directory (`OidcIssuerTenants`), so it needs no `tid` entry.
+- Pair JIT with `requiredClaims` (`hd`, a group) so only your organisation's users get accounts. The `entra` preset already admits only its directories, so it needs no `tid` entry: a single-tenant provider its one tenant, an `organizations` provider the tenants `OidcIssuerTenants` admits.
 
 ## Patterns and antipatterns
 

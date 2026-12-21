@@ -1,5 +1,6 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import type { OidcClaimsMapping, OidcEndpoints, OidcPreset, OidcPresetId, OidcProviderSource } from './contracts.js';
+import { TENANT_ISSUER_PLACEHOLDER } from '@spinajs/authn/contracts';
+import type { OidcClaimsMapping, OidcEndpoints, OidcPreset, OidcPresetId, OidcProviderSource, OidcTenantIssuer } from './contracts.js';
 import { deepFreeze } from './support.js';
 
 const OIDC_SCOPES = ['openid', 'email', 'profile'];
@@ -7,6 +8,14 @@ const OIDC_SCOPES = ['openid', 'email', 'profile'];
 export const DEFAULT_CLAIMS: OidcClaimsMapping = deepFreeze({ subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: 'groups' });
 
 const GITHUB_HOST = 'github.com';
+
+const ENTRA_HOST = 'https://login.microsoftonline.com';
+export const ENTRA_ORGANIZATIONS = 'organizations';
+/** The issuer the organizations discovery document names; a token's iss carries its own tid in place of the placeholder. */
+export const ENTRA_ORGANIZATIONS_ISSUER = `${ENTRA_HOST}/${TENANT_ISSUER_PLACEHOLDER}/v2.0`;
+const ENTRA_ORGANIZATIONS_LOCATION = `${ENTRA_HOST}/${ENTRA_ORGANIZATIONS}/v2.0`;
+/** The tid of every personal Microsoft account token; a work or school login never carries it. */
+export const ENTRA_CONSUMER_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad';
 
 export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFreeze({
   google: {
@@ -89,7 +98,7 @@ export function resolveIssuer(source: OidcProviderSource): string {
     case 'google':
       return OIDC_PRESETS.google.issuer!;
     case 'entra':
-      return fill(OIDC_PRESETS.entra.issuer!, { tenant: source.tenant.toLowerCase() });
+      return source.tenant === ENTRA_ORGANIZATIONS ? ENTRA_ORGANIZATIONS_ISSUER : fill(OIDC_PRESETS.entra.issuer!, { tenant: source.tenant.toLowerCase() });
     case 'keycloak':
       return fill(OIDC_PRESETS.keycloak.issuer!, { baseUrl: trimTrailingSlashes(source.baseUrl), realm: source.realm });
     case 'auth0':
@@ -101,9 +110,22 @@ export function resolveIssuer(source: OidcProviderSource): string {
   }
 }
 
-/** The directory tenant a source's issuer names: the tenant of an `entra` source, lower-cased as in the issuer; null for every other source. */
+/** Where discovery is fetched when that is not the issuer (Entra organizations); else null. */
+export function resolveDiscovery(source: OidcProviderSource): string | null {
+  return source.preset === 'entra' && source.tenant === ENTRA_ORGANIZATIONS ? ENTRA_ORGANIZATIONS_LOCATION : null;
+}
+
+/** The multi-tenant issuer rule of a source (Entra organizations); null for an exact issuer. */
+export function resolveTenantIssuer(source: OidcProviderSource): OidcTenantIssuer | null {
+  return source.preset === 'entra' && source.tenant === ENTRA_ORGANIZATIONS ? { template: ENTRA_ORGANIZATIONS_ISSUER, refused: [ENTRA_CONSUMER_TENANT] } : null;
+}
+
+/**
+ * The directory tenant a source's issuer names: the tenant of a single-tenant `entra` source, lower-cased as in the issuer;
+ * null for organizations, whose issuer names no single tenant, and for every other source.
+ */
 export function resolveIssuerTenant(source: OidcProviderSource): string | null {
-  return source.preset === 'entra' ? source.tenant.toLowerCase() : null;
+  return source.preset === 'entra' && source.tenant !== ENTRA_ORGANIZATIONS ? source.tenant.toLowerCase() : null;
 }
 
 /** The fixed endpoints of a plain OAuth2 source (GitHub); throws for the others, which use discovery. */

@@ -73,6 +73,8 @@ export class FakeIdp extends OidcHttpClient {
   public readonly keys: FakeIdpKey[] = [];
   /** Served at discoveryUrl; tests change members freely. */
   public discovery: Record<string, unknown>;
+  /** Where discovery is served when not at the issuer (Entra organizations); null: the issuer. */
+  public discoveryLocation: string | null = null;
   /** null: the JWKS is built from `keys`. */
   public jwks: Record<string, unknown> | null = null;
   public clientId = FAKE_CLIENT_ID;
@@ -120,7 +122,7 @@ export class FakeIdp extends OidcHttpClient {
   }
 
   get discoveryUrl(): string {
-    return `${this.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`;
+    return `${(this.discoveryLocation ?? this.issuer).replace(/\/$/, '')}/.well-known/openid-configuration`;
   }
 
   get jwksUri(): string {
