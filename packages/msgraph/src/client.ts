@@ -6,6 +6,8 @@ import { GraphError, GraphForbidden, GraphNotFound, GraphThrottled, GraphTooLarg
 import { GraphFiles } from './features/files.js';
 import { GraphLists } from './features/lists.js';
 import { GraphShares } from './features/shares.js';
+import { GraphCalendar } from './features/calendar.js';
+import { GraphMail } from './features/mail.js';
 import type { GraphTokenSource } from './token-source.js';
 import type { GraphHttpResponse, GraphMethod, GraphTransport } from './transport.js';
 import { hasCredentials, trimSlashes } from './url.js';
@@ -56,6 +58,8 @@ export class GraphClient {
   protected filesFeature?: GraphFiles;
   protected sharesFeature?: GraphShares;
   protected listsFeature?: GraphLists;
+  protected mailFeature?: GraphMail;
+  protected calendarFeature?: GraphCalendar;
 
   constructor(protected readonly o: GraphClientOptions) {
     this.base = new URL(`${trimSlashes(o.baseUrl ?? 'https://graph.microsoft.com/v1.0')}/`);
@@ -73,6 +77,14 @@ export class GraphClient {
 
   public get lists(): GraphLists {
     return (this.listsFeature ??= new GraphLists(this));
+  }
+
+  public get mail(): GraphMail {
+    return (this.mailFeature ??= new GraphMail(this));
+  }
+
+  public get calendar(): GraphCalendar {
+    return (this.calendarFeature ??= new GraphCalendar(this));
   }
 
   public async json<T>(r: GraphRequest): Promise<T> {
