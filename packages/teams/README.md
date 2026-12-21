@@ -70,7 +70,8 @@ export default {
 
 - People-facing writes (members, roles, transfers, grants) run as the actor, so the admin guard refuses escalation,
   removal of higher ranks and removing the last owner. Structural writes (owner on create, set links, archive,
-  invitation accept) run as SYSTEM after the service's own check.
+  invitation accept) run as SYSTEM after the service's own check. Nesting below a set that holds a role, or that lies in
+  one that does, also needs what adding a member there needs (`escalation`, `forbidden`).
 - Creating a team or group writes the authz batch first, then the row; a failed insert is undone by a second batch.
   A crash between the two leaves assignments at a scope with no row (inert, removable with `scope.forget`), never a
   team without an owner.

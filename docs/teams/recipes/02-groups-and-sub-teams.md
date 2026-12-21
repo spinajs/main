@@ -103,6 +103,7 @@ flowchart BT
 ## Pitfalls
 
 - **Structural links cannot be removed as members.** Removing a top-level group from its team, or a sub-team from its parent, throws `InvalidArgument`; move or delete the group or sub-team instead.
+- **A parent that holds a role needs more than a structure permission.** Nesting a group or team below a set that holds a role, such as On-call above, is refused (`escalation` or `forbidden`) unless the actor could add a person there; see [Nesting and the roles of the parent](../README.md#nesting-and-the-roles-of-the-parent).
 - **Slugs of groups are unique per team.** Moving a group to another team checks every slug of the moved subtree there (`ResourceDuplicated`).
 - **Delete bottom-up.** `deleteGroup` refuses a group that still has sub-groups, and `deleteTeam` a team with live sub-teams.
 - **`teamsOf` is not an access check.** It reports membership even when a principal's ceiling denies it the team; use it for navigation, and check access with the services.
