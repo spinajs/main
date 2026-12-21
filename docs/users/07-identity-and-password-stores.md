@@ -9,7 +9,7 @@ The services through which `@spinajs/authn` and its packages see the `users` tab
 1. authn-local's strategy calls `IdentityStore.findByLogin(login)`.
 2. `UserIdentityStore.findByLogin()` returns `null` for a blank value. Otherwise it boots the ORM if needed and, as `SYSTEM`, reads every user (soft-deleted ones included) whose `Email` or `Login` equals the trimmed input, or whose lower-cased `Email` or `Login` equals its lower-cased or NFKC-folded form.
 3. It ranks the matches: exact `Email` first, exact `Login` second, any folded match third. Exactly one row at the best rank gives `{ type: 'user', id: <Uuid> }`; none or several give `null`.
-4. authn calls `status(ref)`: `exists`, `active` (`IsActive`), `banned` (`IsBanned`, duration aware), `deleted` (`DeletedAt` set), `invitePending` (`user:invite:pending === true`), `addressVerified` (`EmailVerifiedAt` set). An unknown ref answers all `false`. `UserAddressVerifier` is the `IdentityAddressVerifier`: it sets `EmailVerifiedAt` once, as `SYSTEM`, when a verify secret of `@spinajs/authn-local` is redeemed ([Address verification](../authn-local/14-address-verification.md)).
+4. authn calls `status(ref)`: `exists`, `active` (`IsActive`), `banned` (`IsBanned`, duration aware), `deleted` (`DeletedAt` set), `invitePending` (`user:invite:pending === true`), `addressVerified` (`EmailVerifiedAt` set). An unknown ref answers all `false`. `UserAddressVerifier` is the `IdentityAddressVerifier`: it sets `EmailVerifiedAt` once, as `SYSTEM`, when a verify secret of `@spinajs/authn-local` is redeemed, and only while `Email` is still the address that secret proved ([Address verification](../authn-local/14-address-verification.md)). `UserAddressChange` is the `IdentityAddressChange`: it reads the address `requestEmailChange()` kept in `user:email:pending`, and moves the account to it through `updateUser()`, as `SYSTEM`, when a link mailed there is redeemed. It checks again that the address is free.
 5. The strategy calls `PasswordCredentialStore.get(ref)`. `UserPasswordStore.get()` reads `users.Password` as `SYSTEM`: `null`, `''` and `'!none'` answer `null`; any other value, authn-local's `'!expired'` included, comes back as stored.
 6. A rehash, change, reset or expiry calls `set(ref, hash, expected?)`, one SQL statement:
    - `expected` undefined: unconditional update, answers `true`;
@@ -23,12 +23,13 @@ authn-local's expiration job (`authn.local.expiration.*`) calls `passwordsSetBef
 
 ### The password state
 
-`UserPasswordStateHook` is an after [action hook](04-action-hooks.md) on authn-local's password flows ([its actions](../authn-local/16-action-hooks.md)), registered by users. It acts only when the action's output `status` says a password was really set.
+`UserPasswordStateHook` is an after [action hook](04-action-hooks.md) on authn-local's password flows ([its actions](../authn-local/16-action-hooks.md)), registered by users. It acts when the action's output `status` says a password was really set, and on an expiry by an administrator (step 4).
 
 1. On `authn.password.change` answered `changed`, `authn.password.set` answered `set` and `authn.password.reset.redeem` answered `reset`, it writes `users.PasswordSetAt = ctx.now` of the action, only forward in time (`PasswordSetAt IS NULL OR PasswordSetAt < at`). An expiry is the `authn.password.expire` action, so its `'!expired'` marker never counts; neither does a login rehash.
    The identity comes from `input.id` of a change or set and from `output.id` of a redeem; one that is not `type: 'user'` is skipped.
 2. On a redeem, it sets `IsActive = true` in one conditional statement that matches only while `user:invite:pending` is stored as `true`, deletes the marker and emits `UserChanged` and `UserActivated` (no mail: the owner is on the page that did it). This also completes an invite redeemed with a reset link.
-3. On an invite redeem (`purpose: 'invite'`), or a redeem that activated the account, it sets `users.EmailVerifiedAt = ctx.now` unless it is set: the secret was mailed to that address.
+3. On an invite redeem (`purpose: 'invite'`), or a redeem that activated the account, it sets `users.EmailVerifiedAt = ctx.now` unless it is set, and only while `Email` is still `output.address`: the secret was mailed to that address.
+4. When a password was set, and on `authn.password.expire` with `cause: 'admin'`, it deletes `user:email:pending`: whoever asked for the change may have held a stolen session. An `aged` expiry keeps it.
 
 Each statement runs as `SYSTEM`, the events go out as the caller. A failing step is logged on the `users` log with the action, the user and the error class, and never thrown: the password is stored already. A deactivation drops the marker before it writes `IsActive`, so a redeem that read the account a moment earlier cannot reactivate it.
 

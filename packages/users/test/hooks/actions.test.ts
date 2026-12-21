@@ -10,10 +10,10 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { ScriptedActionHook } from '@spinajs/authn-testing';
 import type { Principal } from '@spinajs/authz';
 
-import { NO_PASSWORD, USER_COMMON_METADATA, User, UserAlreadyExists, UserBanned, UserIdentityRegistrar } from '../../src/index.js';
+import { NO_PASSWORD, USER_COMMON_METADATA, User, UserAlreadyExists, UserBanned, UserIdentityRegistrar, UserRestored } from '../../src/index.js';
 import type { UserDraft, UsersCreateInput, UsersCreateOutput } from '../../src/index.js';
 import { actorView } from '../../src/hooks.js';
-import { activate, ban, create, deactivate, deleteUser, expirePassword, setUserMeta, unban, updateUser } from '../../src/actions.js';
+import { activate, ban, create, deactivate, deleteUser, expirePassword, restoreUser, setUserMeta, unban, updateUser } from '../../src/actions.js';
 import { globalRolesOf } from '../support/authz-host.js';
 import { passwordCalls, resetPasswordCalls } from '../support/password-service.js';
 import { RecordingSessionIssuer, registerRecordingSessionIssuer } from '../support/session-issuer.js';
@@ -558,6 +558,59 @@ describe('users actions on action hooks (HOOK-4)', function () {
 
       expect(err).to.be.instanceOf(UserAlreadyExists);
       expect((await storedUser(user.Uuid)).Login).to.eq('update-me');
+    });
+  });
+
+  describe('restoreUser (users.restore)', () => {
+    const deleted = async (login: string, active = false): Promise<User> => {
+      const { User: user } = await create({ Email: `${login}@spinajs.pl`, Login: login, Password: PASSWORD });
+      if (active) await activate(await storedUser(user.Uuid));
+      await deleteUser(await storedUser(user.Uuid));
+      return User.query().withDeleted().where('Uuid', user.Uuid).firstOrFail();
+    };
+
+    it('clears DeletedAt, keeps IsActive and emits UserRestored', async () => {
+      const u = await deleted('restored');
+      await restoreUser(u);
+
+      const row = await User.query().where('Uuid', u.Uuid).firstOrFail();
+      expect(row.DeletedAt).to.not.be.ok;
+      expect(row.IsActive).to.eq(false);
+      expect(queued().filter((e) => e instanceof UserRestored)).to.have.lengthOf(1);
+    });
+
+    it('keeps an account active that was active when deleted', async () => {
+      const u = await deleted('restored-active', true);
+      await restoreUser(u);
+
+      expect(Boolean((await User.query().where('Uuid', u.Uuid).firstOrFail()).IsActive)).to.eq(true);
+    });
+
+    it('finds a deleted user by uuid', async () => {
+      const u = await deleted('by-uuid');
+      expect((await restoreUser(u.Uuid)).Uuid).to.eq(u.Uuid);
+    });
+
+    it('trims the identifier and refuses a blank one', async () => {
+      const u = await deleted('trimmed');
+      expect((await restoreUser(` ${u.Uuid} `)).Uuid).to.eq(u.Uuid);
+      expect(await rejection(restoreUser('  '))).to.be.instanceOf(InvalidArgument);
+    });
+
+    it('refuses a user that is not deleted', async () => {
+      const { User: user } = await create({ Email: 'alive@spinajs.pl', Login: 'alive', Password: PASSWORD });
+      expect(await rejection(restoreUser(user))).to.be.instanceOf(InvalidArgument);
+    });
+
+    it('a refusing hook leaves the user deleted', async () => {
+      const u = await deleted('kept');
+      const hook = new ScriptedActionHook();
+      hook.refuse('users.restore', CODE);
+
+      const err = await withHook(hook, () => rejection(restoreUser(u)));
+
+      expect(err).to.be.instanceOf(ActionRefused);
+      expect((await User.query().withDeleted().where('Uuid', u.Uuid).firstOrFail()).DeletedAt).to.be.ok;
     });
   });
 

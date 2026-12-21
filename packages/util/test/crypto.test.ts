@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
 
-import { base32Decode, base32Encode, decodeB64url, decodeBase64Strict, encodeB64url, hmacSha256, parseKeyMaterial, processSecret, randomToken, sha256, taggedHash, timingSafeEqualDigest, timingSafeEqualStr } from '../src/crypto/index.js';
+import { base32Decode, base32Encode, decodeB64url, decodeBase64Strict, encodeB64url, hmacSha256, parseKeyMaterial, processSecret, randomToken, sha256, signWebhook, taggedHash, timingSafeEqualDigest, timingSafeEqualStr } from '../src/crypto/index.js';
 
 const hex = (b: Buffer | null) => (b === null ? null : b.toString('hex'));
 const utf8 = (b: Buffer | null) => (b === null ? null : b.toString('utf8'));
@@ -300,5 +300,16 @@ describe('crypto helpers', () => {
       const text = readFileSync(file, 'utf8');
       expect(text, file).to.not.match(/from\s+['"](node:)?crypto['"]|['"]\.\/crypto(\/index)?\.js['"]/);
     }
+  });
+
+  describe('signWebhook', () => {
+    it('signs "<seconds>.<body>" with HMAC-SHA256', () => {
+      const expected = createHmac('sha256', 's3cret').update('1760000000.{"a":1}').digest('hex');
+      expect(signWebhook('s3cret', '{"a":1}', new Date(1_760_000_000_999))).to.eq(`t=1760000000,v1=${expected}`);
+    });
+
+    it('refuses an empty secret', () => {
+      expect(() => signWebhook('', 'x')).to.throw(InvalidArgument);
+    });
   });
 });

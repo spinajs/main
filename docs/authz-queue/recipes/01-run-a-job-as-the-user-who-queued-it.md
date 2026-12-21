@@ -74,7 +74,7 @@ sequenceDiagram
 - `AuthzQueueHook.beforeEmit()` deletes any `Initiator` the caller set and writes the current principal as `{ type, id, ceiling? }`. A delegated or impersonating principal is not stamped, so its job runs unattended.
 - On the worker, `InitiatorPrincipalFactory.principalOf()` rebuilds the principal from the stamp. The default factory reads no user record: the principal has the stamped type, id and ceiling, `source: 'queue'`, and no attributes.
 - The hook runs the handler inside `runAs(principal, 'job:<Name>', ...)`, so every check, `assert()` and ORM `.accessible()` call in the handler sees that principal, and the audit records the reason.
-- `access` passes when any one permission is allowed on `resource(job)`. Without `resource`, each permission is checked on its type-level resource (`project:export` on `{ type: 'project' }`). A denial throws `JobAccessDenied`, a `PermanentJobFailure` with the reason `access_denied`.
+- `access` passes when any one permission is allowed without conditions on `resource(job)`. Without `resource`, each permission is checked on its type-level resource (`project:export` on `{ type: 'project' }`). A denial throws `JobAccessDenied`, a `PermanentJobFailure` with the reason `access_denied`. A role held in one org does not pass a type-level check.
 
 The full flow, the stamp table and every edge case: [Job authorization](../01-job-authorization.md#how-it-works).
 
@@ -96,6 +96,22 @@ The full flow, the stamp table and every edge case: [Job authorization](../01-jo
   }
   ```
 
+- **A job that works on every record.** Check it at `$global`, so that a role held in one org or tenant cannot start it:
+
+  ```ts sample
+  import '@spinajs/authz-queue';
+  import { GLOBAL } from '@spinajs/authz';
+  import { Job, QueueJob } from '@spinajs/queue';
+
+  @Job({ runAs: 'initiator', access: 'project:manage', resource: () => GLOBAL })
+  export class RebuildEveryProject extends QueueJob {
+    public async execute() {
+      return { rebuilt: true };
+    }
+  }
+  ```
+
+- **A role held per tenant.** With `@spinajs/tenancy/queue` the job runs inside the tenant it was queued in before `access` is checked. Name the tenant with `resource: () => ({ type: 'tenant', id: requireTenant().id })` and add `tenant` to the permission's `types` (`authz.permissions.<name>.types`).
 - **A scoped token stays scoped.** A principal with a ceiling ([Limit a token or an agent](../../authz/recipes/04-limit-a-token-or-an-agent.md)) is stamped with it, and the job is narrowed the same way. A malformed ceiling is stamped as deny-all.
 - **Event handlers as the emitter.** `@Event()` handlers always run as `UNATTENDED`. To act as the emitter, rebuild it from `event.Initiator` with the registered `InitiatorPrincipalFactory` and wrap the work in `runAs` yourself; see the example in [Job authorization](../01-job-authorization.md#act-on-an-event-as-the-user-who-emitted-it).
 - **Queue work from cron or the CLI for a user.** Wrap the `emit()` in `authz().runAs(user, reason, fn)` ([Run code without a signed-in user](../../authz/recipes/03-run-code-without-a-user.md)).
@@ -103,7 +119,7 @@ The full flow, the stamp table and every edge case: [Job authorization](../01-jo
 ## Pitfalls
 
 - **No `runAs` means no rights.** A job without it, with a mistyped value, or emitted where no principal is current, runs as `UNATTENDED`, and every check denies it.
-- **`access` cannot settle row conditions.** The hook loads no row, so on a resource with an id it accepts only a definite allow: an allow with a condition left on the row's columns is denied there. Check those in `execute()` with the loaded row, as `IncludeCosts` does above.
+- **`access` accepts no conditional grant.** The hook loads no row, so a role held in one scope, checked without naming that scope, and a grant with a row condition are refused, and the job is `dead` at once. Name the scope in `resource`, or check in `execute()` with the loaded row, as `IncludeCosts` does above.
 - **Do not put a user id in the payload of a `SYSTEM` job and trust it.** Any emitter can name any user. Run as the initiator and check their right to act on the target.
 - **The broker is trusted.** `Initiator` is plain JSON with no signature: anyone who can write to the broker can name any principal for a `runAs: 'initiator'` job.
 - **`runAs` is not inherited.** A subclass of a `runAs: 'initiator'` job needs its own `@Job({ runAs })`.

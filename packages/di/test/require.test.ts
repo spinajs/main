@@ -1,6 +1,5 @@
 import 'mocha';
 import { expect } from 'chai';
-import sinon from 'sinon';
 import { fileURLToPath } from 'node:url';
 import { DI } from '../src/index.js';
 
@@ -12,7 +11,7 @@ describe('DI.__spinajs_require__', () => {
     DI.clearRegistry();
   });
 
-  it('imports an ESM file by path without setESMModuleSupport() and unwraps the default export', async () => {
+  it('imports an ESM file by path and unwraps the default export', async () => {
     const loaded = (await DI.__spinajs_require__(fixture('esm-module.mjs'))) as { loaded: string };
     expect(loaded.loaded).to.equal('default');
   });
@@ -30,24 +29,5 @@ describe('DI.__spinajs_require__', () => {
   it('prefers a registered __module_loader__', async () => {
     DI.register({ load: async (m: string) => ({ from: 'loader', m }) }).asValue('__module_loader__');
     expect(await DI.__spinajs_require__('anything')).to.deep.equal({ from: 'loader', m: 'anything' });
-  });
-
-  it('setESMModuleSupport registers the legacy __esmMode__ value', () => {
-    DI.setESMModuleSupport();
-    expect(DI.get<{ mjs: boolean }>('__esmMode__')).to.deep.equal({ mjs: true });
-  });
-
-  it('setESMModuleSupport emits a single deprecation warning', async () => {
-    // fresh module instance, so the once-per-process flag is not consumed by other tests
-    const fresh = (await import(`../src/root.js?fresh=${Date.now()}`)) as typeof import('../src/root.js');
-    const emitWarning = sinon.stub(process, 'emitWarning');
-    try {
-      fresh.setESMModuleSupport();
-      fresh.setESMModuleSupport();
-    } finally {
-      emitWarning.restore();
-    }
-    expect(emitWarning.callCount).to.equal(1);
-    expect(emitWarning.firstCall.args[1]).to.deep.include({ type: 'DeprecationWarning', code: 'SPINAJS_ESM_MODE' });
   });
 });

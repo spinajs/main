@@ -2,7 +2,7 @@ import "mocha";
 import { expect } from "chai";
 import { DI } from "@spinajs/di";
 import { Configuration, FrameworkConfiguration } from "@spinajs/configuration";
-import { FsBootsrapper, fsService } from "@spinajs/fs";
+import { FsBootstrapper, fsService } from "@spinajs/fs";
 import { existsSync, readFileSync, rmSync, mkdirSync } from "fs";
 import { dir } from "./conf.js";
 import { FileTarget, Log } from "../src/index.js";
@@ -48,7 +48,7 @@ describe("file target init", function () {
     DI.uncache(FileTarget);
     DI.uncache("FileTarget");
     mkdirSync(dir("./init-logs"), { recursive: true });
-    DI.resolve(FsBootsrapper).bootstrap();
+    DI.resolve(FsBootstrapper).bootstrap();
     DI.register(RootFileConfiguration).as(Configuration);
     await DI.resolve(Configuration);
   });

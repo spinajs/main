@@ -260,16 +260,6 @@ export class OneToOneRelationHydrator extends ModelHydrator {
   }
 }
 
-/**
- * @deprecated Fills nothing and is no longer registered: both many-to-many populates set a member's `@JunctionTable()`
- * property to the junction row their list keeps. Kept so that code registering it still compiles. Removed in 5.0.
- */
-export class JunctionModelPropertyHydrator extends ModelHydrator {
-  public hydrate(_target: ModelBase, _values: unknown): void {
-    return;
-  }
-}
-
 @Injectable(ModelInputHydrator)
 export class ColumnInputHydrator extends ModelInputHydrator {
   public fill(target: ModelBase, values: Record<string, unknown>): void {
