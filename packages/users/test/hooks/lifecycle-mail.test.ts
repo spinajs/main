@@ -10,7 +10,7 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import type { ActionName, AfterContext } from '@spinajs/hooks';
 
 import { User, UserLifecycleMailHook } from '../../src/index.js';
-import { activate, ban, create, deactivate, deleteUser, expirePassword, notifyPasswordWillExpire, requestEmailChange, unban, updateUser } from '../../src/actions.js';
+import { activate, ban, create, deactivate, deleteUser, expirePassword, notifyPasswordWillExpire, requestEmailChange, restoreUser, unban, updateUser } from '../../src/actions.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, storedUser } from '../support/users-db.js';
 import { freshHooks } from './support.js';
 
@@ -81,6 +81,7 @@ describe('UserLifecycleMailHook (HOOK-4, R1)', function () {
     ['banned', (u: User) => ban(u, 'spam', 60), undefined],
     ['unbanned', (u: User) => unban(u), (u: User) => ban(u, 'spam', 60)],
     ['deleted', (u: User) => deleteUser(u), undefined],
+    ['restored', (u: User) => restoreUser(u), (u: User) => deleteUser(u)],
     ['passwordExpired', (u: User) => expirePassword(u), undefined],
   ] as const) {
     it(`sends one ${name} mail, with the template and model of the users.email.${name} entry`, async () => {

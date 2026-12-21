@@ -112,6 +112,7 @@ class UsersHttpAppConfiguration extends FrameworkConfiguration {
           activated: mail('./user-activated-email-template.pug'),
           deactivated: mail('./user-deactivated-email-template.pug'),
           deleted: mail('./user-deleted-email-template.pug'),
+          restored: mail('./user-restored-email-template.pug'),
           banned: mail('./user-banned-email-template.pug'),
           unbanned: mail('./user-unbanned-email-template.pug'),
           passwordExpired: mail('./user-password-expired-template.pug'),

@@ -77,6 +77,11 @@ export class TestConfiguration extends FrameworkConfiguration {
             template: './user-deleted-email-template.pug',
             subject: 'Account deleted',
           },
+          restored: {
+            enabled: true,
+            template: './user-restored-email-template.pug',
+            subject: 'Account restored',
+          },
 
           activated: {
             enabled: true,

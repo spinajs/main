@@ -1,6 +1,6 @@
 # Customize the account mails
 
-users mails the account owner after each lifecycle action: created, activated, deactivated, banned, unbanned, deleted, password expired, email address changed. Point these mails at your mail connection and templates, turn off the ones you do not want, add data to one, and send the "password will expire" warning from a scheduled job.
+users mails the account owner after each lifecycle action: created, activated, deactivated, banned, unbanned, deleted, restored, password expired, email address changed. Point these mails at your mail connection and templates, turn off the ones you do not want, add data to one, and send the "password will expire" warning from a scheduled job.
 
 ## When to use
 

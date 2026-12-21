@@ -164,7 +164,7 @@ interface IEmailTemplateCfg {
  *   `PasswordMailer`'s, which sends at once (SR-09).
  * @param to - the address to mail, the user's own by default
  */
-export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' | 'deactivated' | 'activated' | 'deleted' | 'unbanned' | 'banned' | 'passwordWillExpire' | 'passwordExpired' | 'emailChanged' | 'emailChangeRequested', model?: (u: User) => Promise<{ [key: string]: unknown }> | { [key: string]: unknown }, to: string = u.Email): Promise<User> {
+export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' | 'deactivated' | 'activated' | 'deleted' | 'restored' | 'unbanned' | 'banned' | 'passwordWillExpire' | 'passwordExpired' | 'emailChanged' | 'emailChangeRequested', model?: (u: User) => Promise<{ [key: string]: unknown }> | { [key: string]: unknown }, to: string = u.Email): Promise<User> {
   const extra = model ? await model(u) : undefined;
   const connection = cfg<string>('users.email.connection', 'default');
 
