@@ -1,7 +1,10 @@
-import { Configuration, CONFIGURATION_CONTAINER_KEY, InvalidConfiguration } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
+
 import { createTestApp } from './create-test-app.js';
 import type { TestAppOptions } from './create-test-app.js';
+
+export { bindConfigurationContainer as readingFrom } from '@spinajs/configuration';
 
 /** Boots `schemas` over `config` in a child container and returns the violation paths, [] when the boot succeeds. */
 export async function configurationViolations(options: Pick<TestAppOptions, 'schemas' | 'config' | 'env'>): Promise<string[]> {
@@ -13,12 +16,6 @@ export async function configurationViolations(options: Pick<TestAppOptions, 'sch
     if (e instanceof InvalidConfiguration) return e.violations.map((v) => v.path);
     throw e;
   }
-}
-
-/** For an instance built with `new`: makes its `@Config` properties read this container's Configuration. */
-export function readingFrom<T extends object>(instance: T, container: IContainer): T {
-  Object.defineProperty(instance, CONFIGURATION_CONTAINER_KEY, { value: container, configurable: true, writable: true });
-  return instance;
 }
 
 /** A container whose Configuration answers `values` by full path (a unit-test stand-in; the values are not validated). */
