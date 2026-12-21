@@ -5,7 +5,7 @@ import { compilePermissionGlob, isPermissionGlob } from '../contracts/permission
 import type { Permission } from '../contracts/permission.js';
 import type { Ceiling, ResourceRef } from '../contracts/principal.js';
 import { GLOBAL } from '../contracts/resource.js';
-import { isObject } from './internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 
 export interface CeilingOutcome {
   readonly denials: readonly DenyReason[];
@@ -37,7 +37,7 @@ class Malformed extends Error {}
 export function readCeiling(c: unknown): CeilingRead {
   if (c === undefined || c === null) return Object.freeze({ ok: true });
   try {
-    if (!isObject(c) || Array.isArray(c)) throw new Malformed();
+    if (!isObjectLike(c) || Array.isArray(c)) throw new Malformed();
     const roles = c.roles;
     const permissions = c.permissions;
     const resources = c.resources;
@@ -160,7 +160,7 @@ function globMatches(glob: string, permission: Permission): boolean {
 /** A frozen `{ type, id? }` read once, or undefined when not ref-shaped. */
 function readRef(v: unknown): ResourceRef | undefined {
   try {
-    if (!isObject(v)) return undefined;
+    if (!isObjectLike(v)) return undefined;
     const type = v.type;
     const id = v.id;
     if (typeof type !== 'string' || type === '') return undefined;
