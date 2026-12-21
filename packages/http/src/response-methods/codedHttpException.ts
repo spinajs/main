@@ -1,12 +1,11 @@
 import { Injectable, isPromise } from '@spinajs/di';
 import { CodedHttpException } from '@spinajs/exceptions';
 import { HandleException } from '../decorators.js';
+import { isErrorStatus } from '../guards.js';
 import { HTTP_STATUS_CODE, IResponseOptions, Response, ResponseFunction } from '../interfaces.js';
 import { jsonResponse } from '../responses.js';
 import { isProblem, toProblem } from '../problem.js';
 import type { ProblemDetails } from '../problem.js';
-
-const isErrorStatus = (status: unknown): status is number => Number.isInteger(status) && (status as number) >= 400 && (status as number) <= 599;
 
 /**
  * Answers a `CodedHttpException` (and every subclass) with a problem document: the exception's status, `code`,
