@@ -826,12 +826,13 @@ export class ModelBase<M = unknown> implements IModelBase {
     const operation = this.ModelDescriptor!.SoftDelete?.DeletedAt ? 'soft-delete' : 'delete';
 
     // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
-    const result: any = await withRowHooks(rowHooks(operation, 'instance', query.Driver, [this]), query.Driver, () => this.destroyRow(query));
+    const hooks = rowHooks(operation, 'instance', query.Driver, [this]);
+    const result: any = await withRowHooks(hooks, query.Driver, () => this.destroyRow(query, hooks));
 
     return result;
   }
 
-  private async destroyRow(query: DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>): Promise<unknown> {
+  private async destroyRow(query: DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>, hooks: RowHooks | undefined): Promise<unknown> {
     const lock = versionLock(this);
     if (lock && query instanceof UpdateQueryBuilder) {
       query.update(withVersion(lock, query.Value));
@@ -840,6 +841,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const result: unknown = await query;
     settleVersion(lock, result, this);
+    hooks?.confirmWrite(this, result);
 
     const deletedAt = this.ModelDescriptor?.SoftDelete?.DeletedAt;
     if (deletedAt && query instanceof UpdateQueryBuilder) {
@@ -904,7 +906,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     // The written columns are in the database now - that is the baseline for the next update().
     this.writeBackRelationKeys();
     this.takeSnapshot();
-    hooks?.confirmHeld(this, result);
+    hooks?.confirmWrite(this, result);
 
     return result;
   }
@@ -1015,11 +1017,12 @@ export class ModelBase<M = unknown> implements IModelBase {
     refuseWriteOfMissingTable(this.ModelDescriptor!);
     refuseReplace(this.ModelDescriptor!, insertBehaviour);
     const driver = modelDriver(this.constructor as typeof ModelBase);
-    return await withRowHooks(rowHooks('insert', 'instance', driver, [this], insertBehaviour), driver, () => this.insertRow(insertBehaviour));
+    const hooks = rowHooks('insert', 'instance', driver, [this], insertBehaviour);
+    return await withRowHooks(hooks, driver, () => this.insertRow(insertBehaviour, hooks));
   }
 
   /** Runs after the before-insert hooks, so a key or a NOT NULL column a hook sets is there for the checks and the conversion. */
-  private async insertRow(insertBehaviour: InsertBehaviour) {
+  private async insertRow(insertBehaviour: InsertBehaviour, hooks: RowHooks | undefined) {
     // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
     // without touching the database.
     generateClientSideKeys(this, this.ModelDescriptor!);
@@ -1074,6 +1077,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     this.writeBackRelationKeys();
     this.takeSnapshot();
+    hooks?.confirmInsert(this, result, sResponseMapper);
 
     return result;
   }
@@ -1472,10 +1476,13 @@ async function _beforeStaticInsert(hooks: RowHooks | undefined, driver: OrmDrive
 }
 
 /** With hooks the statement runs here: the after-insert hooks need the keys it backfills. */
-function _afterStaticInsert(query: InsertQueryBuilder, hooks: RowHooks | undefined): InsertQueryBuilder | Promise<IUpdateResult> {
+function _afterStaticInsert(query: InsertQueryBuilder, hooks: RowHooks | undefined, instances: readonly ModelBase[]): InsertQueryBuilder | Promise<IUpdateResult> {
   if (hooks === undefined) return query;
   return (async () => {
     const result = await query;
+    // One count for the whole statement: a multi-row insert writes every row or fails.
+    const mapper = query.Container.resolve(ServerResponseMapper);
+    for (const instance of instances) hooks.confirmInsert(instance, result, mapper);
     await hooks.after();
     return result;
   })();
@@ -1783,7 +1790,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     query.attachMiddleware(iMidleware);
 
-    return _afterStaticInsert(query, hooks);
+    return _afterStaticInsert(query, hooks, instances);
   },
 
   async find<T extends typeof ModelBase>(this: T, pks: any[]): Promise<Array<InstanceType<T>>> {

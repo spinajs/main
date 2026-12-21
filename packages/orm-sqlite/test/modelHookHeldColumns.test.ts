@@ -506,7 +506,7 @@ describe('ModelHook.heldColumns()', function () {
 
     for (const write of ['update', 'save'] as const) {
       for (const own of [true, false]) {
-        it(`${write}() stores nothing when a later hook undoes the change of a row ${own ? 'in scope' : 'out of scope'}`, async () => {
+        it(`${write}() stores nothing and runs no after hook when a later hook undoes the change of a row ${own ? 'in scope' : 'out of scope'}`, async () => {
           const item = await HeldItem.where('Id', 1).first();
           item.Note = 'kept elsewhere';
           UNDO.on = true;
@@ -517,20 +517,20 @@ describe('ModelHook.heldColumns()', function () {
 
           expect(SAVED).to.deep.equal([]);
           expect(CALLS).to.deep.equal({ before: 1, after: 0 });
-          expect(OTHERS).to.have.members(['method', 'hook of 1']);
+          expect(OTHERS).to.deep.equal([]);
           expect(item.IsDirty).to.eq(false);
         });
       }
     }
 
-    it('the after hooks that hold no column still run for a row out of scope', async () => {
+    it('the after hooks that hold no column do not run for a row out of scope either', async () => {
       const item = await HeldItem.where('Id', 1).first();
       item.Note = 'kept elsewhere';
       SCOPE.id = 2;
 
       await item.update();
 
-      expect(OTHERS).to.have.members(['method', 'hook of 1']);
+      expect(OTHERS).to.deep.equal([]);
       expect(CALLS.after).to.eq(0);
     });
   });
@@ -572,6 +572,7 @@ describe('ModelHook.heldColumns()', function () {
 
       expect(SAVED).to.deep.equal([]);
       expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Note']);
+      expect(OTHERS).to.have.members(['method', 'hook of 1']);
     });
   }
 

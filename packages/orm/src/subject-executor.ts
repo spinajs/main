@@ -128,6 +128,7 @@ export class SubjectExecutor {
     this.backfillKey(subject, needsKeyBack ? mapper.insertedKeys(response, query)?.[0] : undefined, needsKeyBack);
 
     subject.Model.takeSnapshot();
+    hooks?.confirmInsert(subject.Model, response, mapper);
     await hooks?.after();
   }
 
