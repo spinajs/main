@@ -14,7 +14,7 @@ import { PostgresOrmDriver } from '@spinajs/orm-postgres';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the configuration schema, the query middleware and TenantSessionSettings before the Orm resolves
-import '../../src/index.js';
+import { recordProcessBridges } from '../../src/index.js';
 import { SRC_MIGRATION_DIRS } from './migrations.js';
 import { TestTenantModels } from './tenant-models.js';
 import './rls-models.js';
@@ -73,6 +73,8 @@ export async function bootWith(
 
   try {
     const orm = (await migrateTestDatabase(app.container)).orm;
+    // As in bootApp(): retried in the background, the write can run after dispose() and cache TestTenantModels in the bare root.
+    await recordProcessBridges();
     const driver = orm.Connections.get('rls');
     if (!(driver instanceof PostgresOrmDriver)) throw new Error('the connection rls is not PostgreSQL');
     const sql = async (statement: string): Promise<unknown> => {
