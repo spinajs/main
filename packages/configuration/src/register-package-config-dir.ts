@@ -8,13 +8,19 @@ import { resolvedConfigurationOf } from './schemas.js';
 
 /**
  * Adds a package's built config dir to the package layer, after the `@spinajs` dirs. Call at module import and from a
- * Bootstrapper: a module's top level runs once per process, and `DI.clear()` drops what it registered. Idempotent per package. Throws
- * InvalidArgument for a relative dir and InvalidOperation for another dir of the same package. Never throws for its
- * timing: a dir registered after the Configuration of `container` loaded is read by its next `load()`, and until then
- * every read of that Configuration throws InvalidOperation. A Configuration of a child container that is already
- * loaded is not told of a registration in its parent; its next `load()` reads the dir too.
+ * Bootstrapper: a module's top level runs once per process, and `DI.clear()` drops what it registered. Idempotent per
+ * package. Throws InvalidArgument for a relative dir, InvalidOperation for another dir of the same package and for a
+ * package in the `@spinajs/` scope.
+ *
+ * Never throws for its timing: a dir registered after the Configuration of `container` loaded is read by its next
+ * `load()`, and until then every read of that Configuration throws InvalidOperation. An already loaded Configuration
+ * of a child container is not told of a registration in its parent; its next `load()` reads the dir too.
  */
 export function registerPackageConfigDir(entry: PackageConfigDir, container: IContainer = DI.RootContainer): void {
+  // The `@spinajs` dirs are found without a registration: the dir would be merged twice.
+  if (entry.package.startsWith('@spinajs/')) {
+    throw new InvalidOperation(`Package ${entry.package} cannot register the config dir ${entry.dir}: the configuration finds the config dirs of the @spinajs scope itself`);
+  }
   if (!isAbsolute(entry.dir)) {
     throw new InvalidArgument(`Package ${entry.package} registers the config dir ${entry.dir}, which is not an absolute path: compute it from the package's module URL`);
   }

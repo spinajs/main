@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Bootstrapper, DI, IContainer } from '@spinajs/di';
-import { Configuration, ConfigurationSource } from '@spinajs/configuration-common';
+import { Configuration, CONFIGURATION_SOURCES, ConfigurationSource } from '@spinajs/configuration-common';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 
 import { FrameworkConfiguration } from '../src/configuration.js';
@@ -352,6 +352,25 @@ registerPackageConfigDir({ package: '@acme/${name}', dir: fileURLToPath(new URL(
   it('a relative dir is refused with InvalidArgument', () => {
     expect(() => register({ package: '@acme/billing', dir: 'lib/config' })).to.throw(InvalidArgument, /@acme\/billing.*lib\/config.*absolute/);
     expect(registered()).to.have.length(0);
+  });
+
+  it('a package name in the @spinajs scope is refused with InvalidOperation', () => {
+    const dir = vendorPackage('x', {});
+
+    expect(() => register({ package: '@spinajs/x', dir })).to.throw(InvalidOperation, /@spinajs\/x/);
+    expect(registered()).to.have.length(0);
+
+    register({ package: '@spinajs-extra/x', dir });
+    expect(registered()).to.have.length(1);
+  });
+
+  it('a __configuration__ value and a registered dir of one package both load, the dir after the value', async () => {
+    container.register({ billing: { currency: 'EUR', fromValue: true } }).asValue(CONFIGURATION_SOURCES.key);
+    register({ package: '@acme/billing', dir: vendorPackage('billing', { 'billing.js': cjs({ billing: { currency: 'PLN', fromDir: true } }) }) });
+
+    const { config } = await boot();
+
+    expect(config.get('billing')).to.deep.equal({ currency: 'PLN', fromValue: true, fromDir: true });
   });
 
   it('a non-existent dir is skipped like any missing dir', async () => {

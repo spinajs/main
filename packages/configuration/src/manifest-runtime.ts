@@ -266,7 +266,8 @@ function walkToInstall(name: string, appRoot: string): number {
  * Config files of the manifest packages that match `pattern` ( a file-source pattern such as `!(*.*).{cjs,js}` ),
  * in the order the walk lists them: the `node_modules/@spinajs/*\/lib/config/**` glob of the nearest level first.
  * Every file goes through `manifestFileFor`, which keeps it inside its package root. A listed package that is not installed is skipped.
- * The files of the `registered` dirs ( `registerPackageConfigDir` ) follow, in the order given.
+ * The files of the `registered` dirs ( `registerPackageConfigDir` ) follow, in the order given; `require`
+ * refuses one whose package the manifest does not list.
  */
 export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, cwd: string, mode: ManifestMode = 'prefer', registered: readonly PackageConfigDir[] = []): string[] {
   const listed: ListedConfigFile[] = [];
@@ -294,12 +295,16 @@ export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, 
 
   // glob sorts its results with localeCompare( 'en' )
   const scoped = listed.sort((a, b) => a.level - b.level || a.order.localeCompare(b.order, 'en')).map((l) => l.file);
-  return [...scoped, ...registered.flatMap((entry) => registeredConfigFiles(manifest, entry, pattern))];
+  return [...scoped, ...registered.flatMap((entry) => registeredConfigFiles(manifest, entry, pattern, mode))];
 }
 
 // Located through the registered dir, not the manifest: the package may sit outside any node_modules.
-function registeredConfigFiles(manifest: Manifest, { package: name, dir }: PackageConfigDir, pattern: string): string[] {
-  const listed = manifest.packages.find((p) => p.name === name)?.configFiles;
+function registeredConfigFiles(manifest: Manifest, { package: name, dir }: PackageConfigDir, pattern: string, mode: ManifestMode): string[] {
+  const pkg = manifest.packages.find((p) => p.name === name);
+  if (!pkg && mode === 'require') {
+    throw new InvalidOperation(`Package ${name} registered its config dir ${dir}, but the manifest, which system.manifest.mode 'require' reads alone, does not list the package: ${name} needs a manifest fragment ( spinajs.manifest in its package.json ), then rebuild the manifest ( spinajs build )`);
+  }
+  const listed = pkg?.configFiles;
   const files = (listed ?? builtConfigFiles(dir, pattern))
     .filter((file) => file.startsWith('config/') && matchesInAnyDir(file.slice('config/'.length), pattern))
     .sort((a, b) => a.localeCompare(b, 'en'))

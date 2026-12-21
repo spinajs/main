@@ -16,6 +16,7 @@ import { BaseFileSource, JsFileSource } from '../src/sources.js';
 import { FrameworkConfiguration } from '../src/configuration.js';
 import { ManifestConfigurationSource } from '../src/manifest-source.js';
 import { bootedManifestOf, effectiveManifestOf, manifestOf, manifestSettingsOf, registerManifestSettings } from '../src/manifest-runtime.js';
+import { InvalidOperation } from '@spinajs/exceptions';
 import type { PackageConfigDir } from '../src/package-config-dirs.js';
 import { registerPackageConfigDir } from '../src/register-package-config-dir.js';
 
@@ -440,19 +441,32 @@ describe('ManifestConfigurationSource', () => {
       rmSync(ws, { recursive: true, force: true });
     });
 
-    it("manifest mode loads a registered package's files from the manifest's configFiles when listed, else globs its dir", async () => {
+    it("loads a registered package's files from the manifest's configFiles when the manifest lists it", async () => {
       const listed = {
         package: '@acme/listed',
         dir: vendorConfigDir('listed', { 'listed.js': 'export default { listed: { loaded: true } };', 'unlisted.js': 'export default { listed: { unlisted: true } };' }),
       };
-      const globbed = { package: '@acme/globbed', dir: vendorConfigDir('globbed', { 'globbed.js': 'export default { globbed: { loaded: true } };' }) };
 
-      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' }, true, [listed, globbed]);
+      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' }, true, [listed]);
 
       expect(config.get('listed.loaded')).to.equal(true);
       expect(config.get('listed.unlisted'), 'a file the manifest does not list').to.equal(undefined);
+      expect(packageDirGlobs()).to.have.length(0);
+    });
+
+    it('prefer mode globs the dir of a registered package the manifest does not list', async () => {
+      const globbed = { package: '@acme/globbed', dir: vendorConfigDir('globbed', { 'globbed.js': 'export default { globbed: { loaded: true } };' }) };
+
+      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'prefer', APP_ENV: 'test' }, true, [globbed]);
+
       expect(config.get('globbed.loaded')).to.equal(true);
       expect(packageDirGlobs()).to.have.length(0);
+    });
+
+    it('require mode refuses a registered package the manifest does not list, naming the package and spinajs build', async () => {
+      const unlisted = { package: '@acme/unlisted', dir: vendorConfigDir('unlisted', { 'unlisted.js': 'export default { unlisted: { loaded: true } };' }) };
+
+      await expect(start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' }, true, [unlisted])).to.be.rejectedWith(InvalidOperation, /@acme\/unlisted.*spinajs build/);
     });
 
     it('a listed file that resolves outside the registered dir is not read', async () => {
