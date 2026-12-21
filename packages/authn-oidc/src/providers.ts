@@ -66,10 +66,11 @@ export class OidcProviders extends AsyncService {
     });
     if (this.options.providers.size > 0) {
       const nonces = this.requiredNonces();
+      const links = this.requiredLinks();
       const identities = this.Identities ?? null;
       const relaxed = isRelaxedEnv(this.env);
       for (const [name, options] of this.options.providers) {
-        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, nonces, relaxed), links: this.Links, identities, linking: this.linking }));
+        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, nonces, relaxed), links, identities, linking: this.linking }));
       }
     }
     this.warnRequestOrigins();
@@ -84,6 +85,15 @@ export class OidcProviders extends AsyncService {
       throw new InvalidOption(`authn-oidc: authn.oidc.providers.${name} needs a NonceStore: import @spinajs/authn-orm (DbNonceStore) or register your own NonceStore`);
     }
     return this.Nonces;
+  }
+
+  /** Every login and re-authentication looks its subject up there; without a store each one fails as a wrong credential. */
+  protected requiredLinks(): IdentityLinkStore {
+    if (typeof this.Links?.find !== 'function') {
+      const [name] = this.options.providers.keys();
+      throw new InvalidOption(`authn-oidc: authn.oidc.providers.${name} needs an IdentityLinkStore: import @spinajs/authn-orm (DbIdentityLinkStore) or register your own IdentityLinkStore`);
+    }
+    return this.Links;
   }
 
   /**
