@@ -12,7 +12,8 @@ Use it for any app that keeps assignments, links or stored rules in a database. 
 2. Every DB store injects the `Orm` (`@Autoinject(Orm)`), so resolving a store from the domain's container resolves the `Orm` and binds the records, also in a CLI process that boots only its command.
 3. `RbacModel.init` then checks every DB store it got: a connection must answer to `authz`, and each RBAC table the store reads and writes must exist on it. Otherwise the domain's boot fails with one `AuthzConfigError` that names each store, its `authz.rbac.stores.*` key and what it misses. `authz_change_log`, which the assignment, membership and rule stores also write to, is not checked: migration `AuthzChangeLog_2026_11_04_00_00_00` of `@spinajs/authz-orm` creates it. Without the check the boot would pass and every check would be denied with `model_error`.
 4. The store queries its record (`AssignmentRecord.query()...`). The record is bound to `authz`, so the query runs on the connection `db.Aliases.authz` names.
-5. A read of live rows keeps `expires_at IS NULL OR expires_at > ?`, with the `AuthzClock` instant of the store's container bound as the parameter.
+5. An id, scope, subject or role the database cannot store as text matches no row. PostgreSQL refuses a NUL character even in a comparison, so the stores ask `OrmDriver.storesText()` before they bind such a value: a list is empty, and a command on such an id answers `not_found`.
+6. A read of live rows keeps `expires_at IS NULL OR expires_at > ?`, with the `AuthzClock` instant of the store's container bound as the parameter.
 
 ### Writes
 

@@ -27,6 +27,12 @@ export function recordDriver(record: typeof ModelBase): OrmDriver {
   }
 }
 
+/** Those of `texts` a row of `record`'s table can hold. The others match no row, and some databases refuse to compare with them. */
+export function storedTexts(record: typeof ModelBase, texts: readonly string[]): string[] {
+  const driver = recordDriver(record);
+  return texts.filter((t) => driver.storesText(t));
+}
+
 /** `record.query()`, its connection errors naming `db.Aliases.authz`. */
 export function selectFrom<R extends typeof ModelBase>(record: R): ISelectQueryBuilder<InstanceType<R>[]> {
   try {

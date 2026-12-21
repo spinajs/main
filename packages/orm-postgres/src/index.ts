@@ -212,6 +212,11 @@ export class PostgresOrmDriver extends SqlDriver {
     timestamptz: { type: 'string', format: 'date-time' },
   };
 
+  /** Text is NUL-terminated inside the server, which answers a NUL character with SQLSTATE 22021. */
+  public storesText(text: string): boolean {
+    return !text.includes('\0');
+  }
+
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
     // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport
     // failures, where the statement provably never reached the server.

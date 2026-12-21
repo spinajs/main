@@ -1,5 +1,6 @@
 import { AuthzAdminFailure, changeLog, principalKey } from '@spinajs/authz';
 import type { AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
+import { storedTexts } from '@spinajs/authz-orm/records';
 import type { Assignment, AssignmentSubject } from '../contracts.js';
 import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -16,7 +17,7 @@ import { DELETE_CHUNK, capped } from './capture-limit.js';
 import { ASSIGNMENT_COLUMN_WIDTHS, SUBJECT_KEY_MAX_LENGTH, scopeToColumns, subjectKeyOf, subjectToColumns } from './columns.js';
 import { recordDriver, requireTransaction } from './context.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereLive } from './queries.js';
+import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereLive, whereTexts } from './queries.js';
 import type { ListWindow } from './queries.js';
 import { AssignmentRecord, VersionRecord, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { AssignmentFields } from './records.js';
@@ -84,7 +85,8 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
   }
 
   async holders(role: string, scope: ResourceRef, at: Date): Promise<readonly AssignmentSubject[]> {
-    const query = withExpirySet(AssignmentRecord.query().where('role', role).where(scopeToColumns(scope)));
+    const query = withExpirySet(AssignmentRecord.query());
+    whereTexts(query, AssignmentRecord, { role, ...scopeToColumns(scope) });
     whereLive(query, at);
 
     return (await query).map((r) => rowToAssignment(r).subject);
@@ -219,9 +221,10 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
     const columns = scopeToColumns(scope);
     return this.deleteWhere(tx, where, (query) =>
       query.where(function () {
-        this.where(columns);
+        whereTexts(this, AssignmentRecord, columns);
         this.orWhere(function () {
-          this.where('subject_type', columns.scope_type).where('subject_id', columns.scope_id).where('subject_role', '!=', '');
+          whereTexts(this, AssignmentRecord, { subject_type: columns.scope_type, subject_id: columns.scope_id });
+          this.where('subject_role', '!=', '');
         });
       }),
     );
@@ -250,7 +253,7 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
 
   /** Rows of these subject keys; `at` undefined keeps expired rows. */
   private async rowsForKeys(keys: readonly string[], at: Date | undefined): Promise<AssignmentRecord[]> {
-    const unique = [...new Set(keys)];
+    const unique = storedTexts(AssignmentRecord, [...new Set(keys)]);
     if (unique.length === 0) return [];
     const query = withExpirySet(AssignmentRecord.query().whereIn('subject_key', unique));
     if (at) whereLive(query, at);
@@ -328,14 +331,15 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
 }
 
 function whereFilter(query: IWhereBuilder<unknown>, filter: { scope?: ResourceRef; subject?: AssignmentSubject; role?: string }): void {
-  if (filter.scope) query.where(scopeToColumns(filter.scope));
-  if (filter.subject) query.where(subjectToColumns(filter.subject));
-  if (filter.role !== undefined) query.where('role', filter.role);
+  if (filter.scope) whereTexts(query, AssignmentRecord, scopeToColumns(filter.scope));
+  if (filter.subject) whereTexts(query, AssignmentRecord, subjectToColumns(filter.subject));
+  if (filter.role !== undefined) whereTexts(query, AssignmentRecord, { role: filter.role });
 }
 
 async function rowById(id: string): Promise<AssignmentRecord | undefined> {
-  const [row] = await withExpirySet(AssignmentRecord.query().where('id', id));
-  return row;
+  const query = withExpirySet(AssignmentRecord.query());
+  whereTexts(query, AssignmentRecord, { id });
+  return (await query)[0];
 }
 
 async function requireRow(id: string): Promise<AssignmentRecord> {

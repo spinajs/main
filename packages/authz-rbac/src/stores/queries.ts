@@ -1,9 +1,18 @@
 import { AuthzAdminFailure, GLOBAL } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
-import type { IWhereBuilder } from '@spinajs/orm';
+import { storedTexts } from '@spinajs/authz-orm/records';
+import type { IWhereBuilder, ModelBase } from '@spinajs/orm';
 import type { DateTime } from 'luxon';
 
 import { cursorWithOffset, decodeCursor, encodeCursor, invalidCursor } from './cursor.js';
+
+/** The rows of `record` whose columns equal these texts; none when one of them is no text its table can hold. */
+export function whereTexts<K extends string>(query: IWhereBuilder<unknown>, record: typeof ModelBase, columns: Readonly<Record<K, string>>): void {
+  for (const [column, value] of Object.entries<string>(columns)) {
+    if (storedTexts(record, [value]).length > 0) query.where(column, value);
+    else query.whereIn(column, []);
+  }
+}
 
 /** Live at `at`: no expiry, one strictly after `at`, or one the converter cannot read, which the model refuses rather than the filter dropping it. */
 export function whereLive(query: IWhereBuilder<unknown>, at: Date): void {
