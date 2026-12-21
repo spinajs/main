@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { AuthzAdminFailure, AuthzConfigError, GLOBAL } from '@spinajs/authz';
-import type { AuthzCommand, Principal } from '@spinajs/authz';
+import type { AuthzAdminError, AuthzCommand, Principal } from '@spinajs/authz';
 import { RoleStore } from '@spinajs/authz-rbac';
 import { DI } from '@spinajs/di';
+import { Forbidden } from '@spinajs/exceptions';
 import { rootAuthzAdmin, userRef } from '@spinajs/users';
 
 import { refusalOf } from './actor.js';
@@ -53,19 +54,36 @@ async function assignableDefinitions(): Promise<string[]> {
   return (await roleDefinitions()).filter((r) => r.assignable !== false).map((r) => r.name);
 }
 
+/** Why AuthzAdmin would refuse `actor` a grant of `role` at GLOBAL; undefined when it would not. */
+async function grantRefusal(actor: Principal, role: string, reason: string): Promise<AuthzAdminError | undefined> {
+  // Any subject will do; a dry run writes nothing.
+  const [result] = await (await rootAuthzAdmin()).execute(actor, [{ kind: 'assignment.grant', subject: userRef(randomUUID()), role, scope: GLOBAL }], { reason, dryRun: true });
+  return result.ok ? undefined : result.error;
+}
+
 /** The roles `actor` may grant at GLOBAL: those whose dry-run grant AuthzAdmin accepts. */
 export async function assignableRoles(actor: Principal): Promise<string[]> {
-  const admin = await rootAuthzAdmin();
-  // Any subject will do; a dry run writes nothing.
-  const subject = userRef(randomUUID());
   const allowed: string[] = [];
 
   for (const role of await assignableDefinitions()) {
-    const [result] = await admin.execute(actor, [{ kind: 'assignment.grant', subject, role, scope: GLOBAL }], { reason: 'users-http:assignable-roles', dryRun: true });
-    if (result?.ok) {
+    if (!(await grantRefusal(actor, role, 'users-http:assignable-roles'))) {
       allowed.push(role);
     }
   }
 
   return allowed;
+}
+
+/**
+ * Refuses to take away a role `actor` may not grant. AuthzAdmin's guard ranks a removal only on a ladder, so a role on
+ * none, such as an app's top role, would go to any holder of authz:assignments.manage.
+ */
+export async function assertRevocable(actor: Principal, removed: readonly string[]): Promise<void> {
+  for (const role of removed) {
+    const refusal = await grantRefusal(actor, role, 'users-http:revocable-roles');
+    // Only escalation: a role no store defines any more must stay removable.
+    if (refusal?.code === 'escalation') {
+      throw new Forbidden(`may not take away ${role}: ${refusal.message}`, new AuthzAdminFailure(refusal.code, refusal.message, refusal.field));
+    }
+  }
 }
