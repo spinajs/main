@@ -5,7 +5,7 @@ import { ModelBase } from '@spinajs/orm';
 
 import { readAncestors } from './ancestors/read.js';
 import { idText } from './ids.js';
-import { classesOf, entryOf, registeredTypes, requireSingleKey } from './registry.js';
+import { classesOf, entryOf, isPartialType, registeredTypes, requireSingleKey } from './registry.js';
 import { ormRelations } from './relations.js';
 import { findRows } from './rows.js';
 
@@ -86,7 +86,7 @@ export class OrmResourceAdapter extends ResourceAdapter<ModelBase> {
     for (const n of nodes) {
       const key = resourceKey(n);
       if (!found.has(key)) {
-        out.set(key, null);
+        out.set(key, isPartialType(n.type) ? Object.freeze([Object.freeze({ type: n.type, id: n.id }), GLOBAL]) : null);
         continue;
       }
       const chain = [{ type: n.type, id: n.id }, ...(rows.get(key) ?? []).map((a) => ({ type: a.ancestor_type, id: a.ancestor_id })), GLOBAL];

@@ -4,7 +4,7 @@ import type { OrmDriver } from '@spinajs/orm';
 
 import { idText, tableOf } from '../ids.js';
 import { selectFrom } from '../records.js';
-import { classesOf, entryOf, typesAbove, withTableParents } from '../registry.js';
+import { classesOf, entryOf, isPartialType, typesAbove, withTableParents } from '../registry.js';
 import { closeOver } from './closure.js';
 import { AncestorRecord } from './record.js';
 import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from './table.js';
@@ -66,9 +66,9 @@ async function addIdsOfUnreadTables(driver: OrmDriver, type: ResourceType, read:
   }
 }
 
-/** `parents` without the refs whose row is missing; a type no class of this process registers cannot be checked and stays. */
+/** `parents` without the refs whose row is missing; a type no class of this process registers cannot be checked and stays, and a partial type's resource needs no row. */
 export function existingParentsOnly(parents: ReadonlyMap<string, readonly ResourceRef[]>, existing: ReadonlySet<string>): Map<string, ResourceRef[]> {
-  return new Map([...parents].map(([key, refs]) => [key, refs.filter((p) => classesOf(p.type).length === 0 || existing.has(resourceKey(p)))]));
+  return new Map([...parents].map(([key, refs]) => [key, refs.filter((p) => classesOf(p.type).length === 0 || isPartialType(p.type) || existing.has(resourceKey(p)))]));
 }
 
 /** The rows `type` should have: its rows' closure over the types above it, from the `@Parent` columns. */

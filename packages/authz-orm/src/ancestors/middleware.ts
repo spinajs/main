@@ -8,7 +8,7 @@ import { idText } from '../ids.js';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
-import { entryOf, hasChildTypes, isResourceModel, nameOf, withTableParents } from '../registry.js';
+import { entryOf, hasChildTypes, isPartialType, isResourceModel, nameOf, withTableParents } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
@@ -110,6 +110,22 @@ function refuseKeylessDelete(write: CapturedWrite, model: ModelClass): void {
   throw new AuthzConfigError(`authz-orm: ${phrase} of ${nameOf(model)} reaches rows whose key the write capture cannot read, so the grants of the rows it deletes could not be forgotten; give the rows of an access resource string, integer or @Uuid() keys`);
 }
 
+/** Whether an insert whose rows the capture could not read may have given a resource that existed before it other parents. */
+function mayPlaceNamed(query: InsertQueryBuilder, entry: ResourceEntry): boolean {
+  return entry.parents.length > 0 && (query.Update || query.Replace || isPartialType(entry.type));
+}
+
+async function forget(driver: OrmDriver, gone: readonly ResourceRef[]): Promise<void> {
+  await removeNodes(driver, gone);
+  await cleanupDeleted(driver, gone);
+}
+
+/** A deleted row of a partial type: the resource stays, and only its place is gone, for itself and everything below it. */
+async function displace(driver: OrmDriver, gone: readonly ResourceRef[], held: HeldLocks): Promise<void> {
+  await rebuildFrom(driver, gone, new Set(), held);
+  await publishMoved(driver, gone);
+}
+
 /**
  * Keeps authz_resource_ancestor right for writes of `@AccessResource` models (design §6.4). It never changes a query:
  * the ORM write capture reads the rows a write reaches, and this writes the table in the write's own transaction.
@@ -139,6 +155,7 @@ export class AncestorObserver extends WriteObserver {
   async observe(write: CapturedWrite): Promise<void> {
     const work = this.workOf(write);
     if (!work) return;
+    const partial = isPartialType(work.entry.type);
     const refsOf = (ids: readonly string[]): ResourceRef[] => ids.map((id) => ({ type: work.entry.type, id }));
     if (write.unknownKeys) {
       refuseUnreadReplace(write, work.model);
@@ -155,7 +172,7 @@ export class AncestorObserver extends WriteObserver {
         // Which named rows the statement created is not known here: every child it linked may have been adopted.
         const children = await this.inserted(write.driver, work, named);
         if (upsertWritesVisibility(write.query, work.entry)) await publishMoved(write.driver, '*');
-        else await publishMoved(write.driver, [...(work.entry.parents.length > 0 && (write.query.Update || write.query.Replace) ? named : []), ...children]);
+        else await publishMoved(write.driver, [...(mayPlaceNamed(write.query, work.entry) ? named : []), ...children]);
       }
       return;
     }
@@ -173,12 +190,12 @@ export class AncestorObserver extends WriteObserver {
     if (work.kind === 'insert') {
       const written = write.rows.filter((r) => r.after !== undefined);
       const children = await this.inserted(write.driver, work, refsOf(written.map((r) => r.id)), !work.upsert);
-      await publishMoved(write.driver, [...refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]), ...(await adopted(write.driver, work, written, children))]);
+      // A resource of a partial type existed before its first row, so a decision about it may be cached.
+      await publishMoved(write.driver, [...(partial ? refsOf(written.map((r) => r.id)) : []), ...refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]), ...(await adopted(write.driver, work, written, children))]);
     }
     // A delete, or the rows a replace deleted through a unique column.
     const gone = refsOf(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
-    await removeNodes(write.driver, gone);
-    await cleanupDeleted(write.driver, gone);
+    await (partial ? displace(write.driver, gone, work.held) : forget(write.driver, gone));
   }
 
   /**

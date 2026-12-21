@@ -147,6 +147,25 @@ describe('OrmResourceAdapter', function () {
         expect(out.get('task:9')).to.equal(null);
       });
 
+      it('ancestors: a resource of a partial type exists without a row, until a full class of the type is registered', async () => {
+        const place = (cls: typeof ModelBase, proto: object) => {
+          AccessResource('tenant', { partial: true })(cls);
+          Parent('region')(proto, 'region_id');
+        };
+        await db.define({ name: 'Placement', columns: { region_id: 'TEXT' }, rows: [{ id: 'acme', region_id: 'eu' }], decorate: place }, dialect);
+        await insertLinks(db.driver(dialect), ['tenant:acme>region:eu@1']);
+        const acme = { type: 'tenant', id: 'acme' };
+        const plain = { type: 'tenant', id: 'plain' };
+        expect(await adapter.ancestors(acme)).to.deep.equal([acme, { type: 'region', id: 'eu' }, GLOBAL]);
+        expect(await adapter.ancestors(plain)).to.deep.equal([plain, GLOBAL]);
+        expect(Object.fromEntries(await adapter.ancestorsMany([plain, { type: 'task', id: '404' }]))).to.deep.equal({ 'tenant:plain': [plain, GLOBAL], 'task:404': null });
+        expect(await adapter.load(plain)).to.equal(null);
+
+        await db.define({ name: 'Tenant', columns: {}, rows: [{ id: 'other' }], decorate: (cls) => AccessResource('tenant')(cls) }, dialect);
+        expect(await adapter.ancestors(plain)).to.equal(null);
+        expect(await adapter.ancestors({ type: 'tenant', id: 'other' })).to.deep.equal([{ type: 'tenant', id: 'other' }, GLOBAL]);
+      });
+
       it('load and loadMany read rows by resourceKey; the caller keeps its principal', async () => {
         const row = (await adapter.load({ type: 'task', id: '7' })) as ModelBase & { title: string };
         expect(row.title).to.equal('a');

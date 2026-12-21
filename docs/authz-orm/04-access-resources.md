@@ -38,6 +38,39 @@ Any other option key throws `AuthzConfigError` (`unknown option '<key>'`).
 
 When a class has both decorators and a registration, they merge. A column declared both ways must name the same parent type, and an owner or self declared both ways must name the same columns; a conflict throws `AuthzConfigError`.
 
+## A table that holds only some resources of a type
+
+By default the tables of a type are its register: an id without a row is an unknown resource, and deleting a row deletes the resource with every grant at it. Set `partial: true` when the table only places some resources of the type under a parent, and the resources themselves live elsewhere. Both `@AccessResource` and `registerAccessResource()` take the option.
+
+```ts sample
+import { AccessResource, Parent } from '@spinajs/authz-orm';
+import { Model, ModelBase, Primary } from '@spinajs/orm';
+
+// Tenants come from another registry; only those that belong to a region have a row here.
+@AccessResource('tenant', { partial: true })
+@Model('tenant_regions')
+export class TenantRegion extends ModelBase<TenantRegion> {
+  @Primary()
+  public tenant_id!: string;
+
+  @Parent('region')
+  public region_id!: string;
+}
+```
+
+| | Default | `partial: true` |
+| --- | --- | --- |
+| A check at an id without a row | denied with `unknown_resource` | decided by the grants at the resource and at `$global`; the resource has no parent |
+| A child whose `@Parent` column names an id without a row | the link is left out, by a write and by `authz:ancestors-rebuild` | the child keeps the link |
+| Inserting a row | links the children that name it | also puts the resource, and everything below it, under the row's parents, and drops the decisions cached at the resource |
+| Deleting a row | drops the links to it and forgets every grant at it | takes the resource, and everything below it, out of the row's parents; the links to the resource and its grants stay |
+
+- **Any id exists.** authz cannot tell a mistyped id of a partial type from a real one, as for a type no class registers.
+- **Deleting the resource itself is the application's job.** Send `scope.forget` for it ([AuthzAdmin](../authz/10-authz-admin.md)); authz-orm sees only the row go.
+- **One full class makes the type full.** When several classes share the type, it is partial only while every one of them sets the option.
+- **What needs a row still needs one.** `.accessible()` on the model lists the rows of the table, never the resources without one. Without a row, `@Owner`, `@Self` and `@Relation` hold for nobody, and a permission granted under a condition is denied where the condition is checked against the loaded row (`checkAll()`, `@Access`).
+- **Delete a row to end its place, do not hide it.** A soft-deleted or archived row leaves the resource itself without a parent, but what lies below the resource keeps the row's parents until the row is deleted.
+
 ## Registry lookups
 
 | Export | Returns |
