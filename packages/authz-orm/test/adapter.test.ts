@@ -184,6 +184,32 @@ describe('OrmResourceAdapter', function () {
         });
       });
 
+      it('ancestors: a partial type settles a batch of ids in another letter case in a few queries', async () => {
+        const id = (kind: string, i: number) => (dialect === 'postgres' ? `0b5a6d5e-0000-4000-8000-${kind}${String(i).padStart(11, '0')}` : `${kind}-${i}`);
+        const numbers = Array.from({ length: 40 }, (_, i) => i);
+        const Placement = await db.define({ name: 'Placement', columns: { id: dialect === 'postgres' ? 'UUID' : 'TEXT COLLATE NOCASE', region_id: 'TEXT' }, rows: numbers.map((i) => ({ id: id('a', i), region_id: 'eu' })), decorate: (cls) => AccessResource('tenant', { partial: true })(cls) }, dialect);
+        let reads = 0;
+        class CountReads extends QueryMiddleware {
+          afterQueryCreation(): void {}
+          beforeQueryExecution(query: QueryBuilder): void {
+            if (query instanceof SelectQueryBuilder && query.Model === Placement) reads++;
+          }
+        }
+        DI.register(CountReads).as(QueryMiddleware);
+        DI.uncache(Array.ofType(QueryMiddleware));
+        try {
+          const ref = (text: string) => ({ type: 'tenant', id: text });
+          const others = numbers.map((i) => id('a', i).toUpperCase());
+          const free = numbers.map((i) => id('b', i));
+          const answers = Object.fromEntries(await adapter.ancestorsMany([...others, ...free].map(ref)));
+          expect(answers).to.deep.equal(Object.fromEntries([...others.map((o) => [`tenant:${o}`, null]), ...free.map((f) => [`tenant:${f}`, [ref(f), GLOBAL]])]));
+          expect(reads).to.equal(4);
+        } finally {
+          DI.RootContainer.Registry.unregister(CountReads);
+          DI.uncache(Array.ofType(QueryMiddleware));
+        }
+      });
+
       it('ancestors: a partial type answers null for an id its key column cannot hold', async () => {
         await db.define({ name: 'Placement', columns: { id: 'INTEGER', region_id: 'TEXT' }, rows: [{ id: 7, region_id: 'eu' }], decorate: (cls) => AccessResource('tenant', { partial: true })(cls) }, dialect);
         for (const id of ['07', 'acme']) expect(await adapter.ancestors({ type: 'tenant', id }), id).to.equal(null);

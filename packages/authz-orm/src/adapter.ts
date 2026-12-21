@@ -81,7 +81,7 @@ export class OrmResourceAdapter extends ResourceAdapter<ModelBase> {
       if (r.id === undefined || r.id === null) out.set(resourceKey(r), typeLevel(r));
       else nodes.push({ type: r.type, id: String(r.id) });
     }
-    const matched = new Set<ResourceType>();
+    const matched = new Map<ResourceType, Set<string>>();
     const found = await findRows(nodes, matched);
     const rowless = nodes.filter((n) => !found.has(resourceKey(n)) && isPartialType(n.type));
     const rows = await readAncestors([...nodes.filter((n) => found.has(resourceKey(n))), ...rowless]);
