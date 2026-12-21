@@ -49,18 +49,13 @@ async function execute(commands: AuthzCommand[], opts: RoleWriteOptions): Promis
     return;
   }
 
-  const results = await (await rootAuthzAdmin()).execute(opts.actor ?? SYSTEM, commands, { reason: opts.reason, dryRun: opts.dryRun === true });
-
-  for (const r of results) {
-    if (r.ok) {
-      continue;
+  try {
+    await (await rootAuthzAdmin()).executeOrThrow(opts.actor ?? SYSTEM, commands, { reason: opts.reason, dryRun: opts.dryRun === true });
+  } catch (err) {
+    if (err instanceof AuthzAdminFailure && ROLE_REFUSALS.has(err.code)) {
+      throw new InvalidArgument(`Role refused: ${err.message}`, opts.field, err.code, err);
     }
-
-    const failure = new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-    if (ROLE_REFUSALS.has(r.error.code)) {
-      throw new InvalidArgument(`Role refused: ${r.error.message}`, opts.field, r.error.code, failure);
-    }
-    throw failure;
+    throw err;
   }
 }
 
@@ -78,10 +73,7 @@ export async function assignGlobalRoles(uuid: string, roles: readonly string[], 
 
 /** Roles `user:<uuid>` holds at GLOBAL now; subject sets are not expanded. */
 export async function globalRolesOf(uuid: string): Promise<string[]> {
-  const store = await assignmentStore();
-  const rows = await store.forSubjects([userRef(uuid)], new Date());
-
-  return [...new Set(rows.filter((a) => a.scope.type === GLOBAL.type).map((a) => a.role))];
+  return [...(await (await assignmentStore()).rolesAt(userRef(uuid), GLOBAL, new Date()))];
 }
 
 /**

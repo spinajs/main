@@ -183,6 +183,21 @@ for (const kind of DB_KINDS) {
       });
     });
 
+    describe('rolesAt', () => {
+      it('matches a GLOBAL row stored with an empty scope id and leaves out sets, expired rows and other scopes', async () => {
+        await seed(
+          row({ id: 'r1', role: 'admin', scope_type: '$global', scope_id: '' }),
+          row({ id: 'r3', role: 'gone', scope_type: '$global', scope_id: '', expires_at: BEFORE }),
+          row({ id: 'r4', role: 'editor' }),
+          row({ id: 'r5', subject_type: 'group', subject_id: 'g1', subject_role: 'group.member', role: 'owner', scope_type: '$global', scope_id: '' }),
+        );
+
+        expect(await store.rolesAt(alice, GLOBAL, AT)).to.deep.eq(['admin']);
+        expect(await store.rolesAt(alice, P1, AT)).to.deep.eq(['editor']);
+        expect(await store.rolesAt(alice, P2, AT)).to.deep.eq([]);
+      });
+    });
+
     describe('forSubjects', () => {
       it('returns the live assignments of principals, decoded', async () => {
         await seed(row({ id: 'a1', tags: ',a,b,', expires_at: AFTER, granted_by: 'user:root' }), row({ id: 'a2', subject_id: 'bob', role: 'viewer', scope_type: '$global', scope_id: '' }), row({ id: 'a3', subject_id: 'carol' }), row({ id: 'a4', subject_type: 'service', subject_id: 'alice' }));

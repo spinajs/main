@@ -7504,7 +7504,7 @@
   },
   "packages/teams/src/invitations/service.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 3
     },
     "complexity": {
       "count": 1

@@ -53,10 +53,7 @@ async function assignGlobal(uuid: string, role: string, actor: Principal = SYSTE
 }
 
 async function revokeGlobal(uuid: string, role: string, actor: Principal = SYSTEM): Promise<void> {
-  const [r] = await (await rootAdmin()).execute(actor, [{ kind: 'assignment.revokeWhere', scope: GLOBAL, subject: { type: 'user', id: uuid }, role }]);
-  if (!r.ok) {
-    throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-  }
+  await (await rootAdmin()).executeOrThrow(actor, [{ kind: 'assignment.revokeWhere', scope: GLOBAL, subject: { type: 'user', id: uuid }, role }]);
 }
 
 /** An authz_assignment row AuthzAdmin would refuse to write (past expiry) or one naming a subject set. */

@@ -26,12 +26,10 @@ export async function executeAsActor(actor: Principal, commands: readonly AuthzC
     return;
   }
 
-  const results = await (await rootAuthzAdmin()).execute(actor, commands, { reason: opts.reason, dryRun: opts.dryRun === true });
-
-  for (const r of results) {
-    if (!r.ok) {
-      throw refusalOf(r.error) ?? new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-    }
+  try {
+    await (await rootAuthzAdmin()).executeOrThrow(actor, commands, { reason: opts.reason, dryRun: opts.dryRun === true });
+  } catch (err) {
+    throw err instanceof AuthzAdminFailure ? (refusalOf(err) ?? err) : err;
   }
 }
 
