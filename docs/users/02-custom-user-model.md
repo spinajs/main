@@ -66,15 +66,15 @@ export async function departmentOf(uuid: string): Promise<string> {
 
 ### Add query scopes
 
-Extend `UserQueryScopes`, add your own methods and assign an instance on your model. The inherited scopes stay available, also to users, which calls `whereAnything` on `userModel()`. An override may call `super`.
+Extend `UserQueryScopes`, add your own methods and assign an instance on your model. The inherited scopes stay available, also to users, which calls `whereAnything` on `userModel()`. An override may call `super`. Type your scopes generic over the builder, as below: the caller keeps the `AppUser` builder, so scopes of both classes chain in any order.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Connection, ISelectQueryBuilder, Model } from '@spinajs/orm';
+import { Connection, IWhereBuilder, Model } from '@spinajs/orm';
 import { RBAC_USER_MODEL, User, UserQueryScopes } from '@spinajs/users';
 
 export class AppUserQueryScopes extends UserQueryScopes {
-  public inDepartment(this: ISelectQueryBuilder<User[]> & AppUserQueryScopes, department: string) {
+  public inDepartment<B extends IWhereBuilder<AppUser> & AppUserQueryScopes>(this: B, department: string): B {
     return this.where('Department', department);
   }
 }
@@ -90,8 +90,7 @@ export class AppUser extends User {
 DI.register(AppUser).asValue(RBAC_USER_MODEL, true);
 
 export async function salesTeam(): Promise<AppUser[]> {
-  // Scopes typed on UserQueryScopes return that type, so call your own scopes first.
-  return (await AppUser.query().inDepartment('sales').isActiveUser()) as AppUser[];
+  return await AppUser.query().isActiveUser().inDepartment('sales');
 }
 ```
 
@@ -111,11 +110,15 @@ export async function salesTeam(): Promise<AppUser[]> {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the inherited scopes return a UserQueryScopes builder, so TypeScript does not know inDepartment() after one
-await AppUser.query().isActiveUser().inDepartment('sales');
+// Don't: a scope that returns a fixed type loses AppUser and is refused on an update and in a where group
+public inDepartment(this: ISelectQueryBuilder<User[]> & AppUserQueryScopes, department: string) {
+  return this.where('Department', department);
+}
 
-// Do: call your own scopes first
-await AppUser.query().inDepartment('sales').isActiveUser();
+// Do: return the builder type you were called on
+public inDepartment<B extends IWhereBuilder<AppUser> & AppUserQueryScopes>(this: B, department: string): B {
+  return this.where('Department', department);
+}
 ```
 
 ## Related

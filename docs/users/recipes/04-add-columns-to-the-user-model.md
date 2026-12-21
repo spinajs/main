@@ -26,7 +26,7 @@ For occasional per-user values, [metadata](03-store-your-own-data-on-a-user.md) 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Connection, Migration, Model, OrmDriver, OrmMigration } from '@spinajs/orm';
-import type { ISelectQueryBuilder } from '@spinajs/orm';
+import type { IWhereBuilder } from '@spinajs/orm';
 import { RBAC_USER_MODEL, User, UserQueryScopes, getUser, updateUser } from '@spinajs/users';
 
 @Migration('default')
@@ -41,7 +41,7 @@ export class AppUserDepartment_2026_12_01_00_00_00 extends OrmMigration {
 }
 
 export class AppUserQueryScopes extends UserQueryScopes {
-  public inDepartment(this: ISelectQueryBuilder<User[]> & AppUserQueryScopes, department: string) {
+  public inDepartment<B extends IWhereBuilder<AppUser> & AppUserQueryScopes>(this: B, department: string): B {
     return this.where('Department', department);
   }
 }
@@ -63,8 +63,7 @@ export async function moveToDepartment(uuid: string, department: string): Promis
 }
 
 export async function activeMembersOf(department: string): Promise<string[]> {
-  // Your own scope first: the inherited ones return the base builder type.
-  const users = (await AppUser.query().inDepartment(department).isActiveUser()) as AppUser[];
+  const users = await AppUser.query().isActiveUser().inDepartment(department);
   return users.map((u) => u.Login);
 }
 
