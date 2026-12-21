@@ -71,16 +71,13 @@ describe('e2e: order saga (W5 milestone)', () => {
     const { id } = await service.start('order-saga', { order: 'A-1', amount: 42 });
     await r1.tick();
     expect(pick(await instance(id), 'Status', 'WaitingFor')).to.deep.equal({ Status: 'waiting', WaitingFor: 'approval' });
-    expect(await service.signal(id, 'approval', { note: 'ok' }, { principal: 'intern' })).to.deep.equal({ accepted: true });
+    expect(await service.signal(id, 'approval', { note: 'ok' }, { principal: 'intern' })).to.deep.equal({ accepted: false, reason: 'forbidden' });
     await r1.tick();
     expect(pick(await instance(id), 'Status', 'WaitingFor')).to.deep.equal({ Status: 'waiting', WaitingFor: 'approval' });
     await service.signal(id, 'approval', { note: 'ok' }, { principal: 'manager' });
     await r1.tick();
     expect(pick(await instance(id), 'Status', 'Result')).to.deep.equal({ Status: 'completed', Result: 'shipped:ch-A-1' });
-    expect((await eventsOf(id)).map((e) => [e.Principal, e.State])).to.deep.equal([
-      ['intern', 'rejected'],
-      ['manager', 'consumed'],
-    ]);
+    expect((await eventsOf(id)).map((e) => [e.Principal, e.State])).to.deep.equal([['manager', 'consumed']]);
     expect(effects).to.deep.equal(['charge:42', 'reserve', 'ship:rs-A-1:manager']);
   });
 

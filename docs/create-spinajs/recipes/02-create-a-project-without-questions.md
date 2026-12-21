@@ -37,7 +37,7 @@ npm create spinajs@latest orders-api -- --yes --pm npm --no-git
 | Code | Meaning | Causes |
 | --- | --- | --- |
 | `0` | Created | `--help` and `--version` also exit with `0` |
-| `1` | Failed | Node.js older than 22; a template layer missing (`api-orm`, `full`); the install failed, the files stay in place; any other error |
+| `1` | Failed | Node.js older than 22; the install failed, the files stay in place; any other error |
 | `2` | Usage error | An unknown flag or value; two directories; `--git` with `--no-git`; a template and database that do not fit; a directory that is not empty. The message is followed by the help text on stderr |
 | `130` | Cancelled | Ctrl+C or Ctrl+D at a question; only in an interactive run |
 

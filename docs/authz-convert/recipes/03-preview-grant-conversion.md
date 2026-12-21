@@ -131,5 +131,4 @@ It writes `authz-generated.ts` with the `customer` role and `authz.rbac.defaultR
 
 - [Grant and role conversion](../04-grant-and-role-conversion.md)
 - [Library API](../06-library-api.md#building-blocks)
-- [Migration guide, section 4.5](../../authz/migration-guide.md#45-why-four-grants-and-never-x): why four grants and never `X:*`.
 - [authz recipes](../../authz/recipes/README.md): what the 3.0 roles, relations and field lists do at run time.

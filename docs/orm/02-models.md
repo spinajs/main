@@ -734,6 +734,7 @@ Applications rarely call it themselves; a package's decorator does, on the model
 
 - [`@spinajs/orm-history`](../orm-history/README.md): `@History()` adds `Model.history()` and `row.history()`.
 - `@spinajs/audit-orm`: `@Auditable()` gives a model `Model.audit()` and `row.audit()` ([Reading the trail](../audit/02-reading-the-trail.md)).
+- [`@spinajs/intl-orm`](../intl-orm/01-translatable-models.md): `@Translatable()` adds `row.translate()` and `row.setLanguage()`, typed by `TranslatableRow`.
 
 ## Column SQL specs, indexes and partial models
 

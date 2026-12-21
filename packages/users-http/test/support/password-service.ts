@@ -5,7 +5,7 @@ import { User } from '@spinajs/users';
 import { testHasher } from './hasher.js';
 
 export interface PasswordCall {
-  readonly method: 'set' | 'invite' | 'requestReset' | 'redeemReset' | 'expire' | 'requestVerification';
+  readonly method: 'set' | 'invite' | 'requestReset' | 'redeemReset' | 'expire' | 'requestVerification' | 'requestAddressChange' | 'notifyAccountExists';
   readonly id?: IdentityRef;
   readonly login?: string;
   readonly expiry?: PasswordExpiry;
@@ -65,6 +65,15 @@ export class TestPasswordService extends PasswordService {
   public async requestVerification(id: IdentityRef): Promise<AddressVerificationRequestResult> {
     passwordCalls.push({ method: 'requestVerification', id });
     return { status: 'accepted' };
+  }
+
+  public async requestAddressChange(id: IdentityRef): Promise<AddressVerificationRequestResult> {
+    passwordCalls.push({ method: 'requestAddressChange', id });
+    return { status: 'accepted' };
+  }
+
+  public async notifyAccountExists(id: IdentityRef): Promise<void> {
+    passwordCalls.push({ method: 'notifyAccountExists', id });
   }
 
   public async expire(id: IdentityRef, expiry: PasswordExpiry): Promise<void> {

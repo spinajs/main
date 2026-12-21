@@ -2,7 +2,7 @@ import { Templates, TemplateRenderer } from '../src/index.js';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { Perf, PerfSink, IPerfMetric } from '@spinajs/log';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { join, normalize, resolve } from 'path';
 import { writeFile, mkdir } from 'fs/promises';
 import * as chai from 'chai';
@@ -131,7 +131,7 @@ let Renderer: StubRenderer;
  * and keeps the decorators and the config we mutate trivially in agreement.
  */
 before(async () => {
-  DI.resolve(FsBootsrapper).bootstrap();
+  DI.resolve(FsBootstrapper).bootstrap();
   DI.register(ConfigurationForTests).as(Configuration);
   Cfg = await DI.resolve(Configuration);
   await DI.resolve(fsService);

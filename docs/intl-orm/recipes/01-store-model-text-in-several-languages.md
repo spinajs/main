@@ -1,6 +1,6 @@
 # Store a model's text in several languages
 
-A shop sells in Polish, English and German, and every product has a name and a description per language. Mark those columns with `@Translate()` and extend `Translatable`: the `products` row keeps the default-language text, every other language goes to `intl_resources`, and the model reads and saves in whichever language you set.
+A shop sells in Polish, English and German, and every product has a name and a description per language. Mark those columns with `@Translate()` and the model with `@Translatable()`: the `products` row keeps the default-language text, every other language goes to `intl_resources`, and the model reads and saves in whichever language you set.
 
 ## When to use
 
@@ -52,19 +52,23 @@ A shop sells in Polish, English and German, and every product has a name and a d
    }
    ```
 
-3. Declare the model. Extend `Translatable` instead of `ModelBase` and put `@Translate()` on each column that has a value per language.
+3. Declare the model. Put `@Translatable()` on the class, merge it with an interface that extends `TranslatableRow` for the typing, and put `@Translate()` on each column that has a value per language.
 
 4. Create the record in the default language, then add translations: `setLanguage(lang)` picks the language `update()` saves into.
 
 5. Read a record in a language with `translate(lang)`.
 
    ```ts sample
-   import { Connection, Model, Primary } from '@spinajs/orm';
+   import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
    import { Translatable, Translate } from '@spinajs/intl-orm';
+   import type { TranslatableRow } from '@spinajs/intl-orm';
 
+   export interface Product extends TranslatableRow {}
+
+   @Translatable()
    @Connection('default')
    @Model('products')
-   export class Product extends Translatable {
+   export class Product extends ModelBase<Product> {
      @Primary()
      public Id: number;
 
@@ -118,12 +122,12 @@ A shop sells in Polish, English and German, and every product has a name and a d
 
 ## How it works
 
-- `@Translate()` sets `Translate = true` on the column descriptor. The ORM still reads and writes the column in the base table; `Translatable` decides when not to.
-- `update()` picks its language with `guessLanguage(this.Language)`: the language from `setLanguage()` or `translate()`, else the language of the current request or job, else `intl.defaultLocale`. In the default language it is a plain `ModelBase.update()`.
-- In another language it writes the changed non-translated columns, if any, through `ModelBase.update()` (hooks, `@UpdatedAt`, `@Version` apply), then upserts one `intl_resources` row per changed translated column, keyed by the primary key, the class name, the column and the language.
+- `@Translate()` sets `Translate = true` on the column descriptor. The ORM still reads and writes the column in the base table; `@Translatable()` keeps it out of the row when you save in another language.
+- `update()` picks its language with `guessLanguage(row.TranslationLanguage)`: the language from `setLanguage()` or `translate()`, else the language of the current request or job, else `intl.defaultLocale`. In the default language it is the `update()` of any model. `save()` and `archive()` pick it the same way.
+- In another language it writes the changed non-translated columns, if any (hooks, `@UpdatedAt`, `@Version` apply), then upserts one `intl_resources` row per changed translated column, keyed by the primary key, the class name, the column and the language.
 - `translate(lang)` loads this record's rows for `lang` and assigns each value to its property. Columns without a row keep the default-language value.
 
-The full flow, every edge case and the members you can override are in [Translatable models](../01-translatable-models.md).
+The full flow and every edge case are in [Translatable models](../01-translatable-models.md).
 
 ## Variations
 
@@ -138,7 +142,7 @@ The full flow, every edge case and the members you can override are in [Translat
   ```
 
   See [Run several writes in one transaction](../../orm/recipes/04-run-writes-in-a-transaction.md).
-- **Delete translations with the record.** `destroy()` leaves the `intl_resources` rows behind. A shared base model that extends `Translatable` and cleans them up is in [Custom base model](../01-translatable-models.md#translatable-custom-base-model).
+- **Delete translations with the record.** `destroy()` leaves the `intl_resources` rows behind. A hook that cleans them up for every translated model is in [Deleting translations with their entity](../01-translatable-models.md#deleting-translations-with-their-entity).
 - **Ship translations with a release.** Seed `IntlResource` rows in a migration's `data()`: see [Seed English product names](../06-schema-and-migration.md#seed-english-product-names).
 
 ## Pitfalls

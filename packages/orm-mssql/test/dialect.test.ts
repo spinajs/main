@@ -80,13 +80,6 @@ describe('mssql dialect', function () {
     expect((err as Error).message).to.eq('lockTableShared must run inside a transaction');
   });
 
-  /** No driver registers the deprecated `RecursiveQueryCompiler` any more; MSSQL compiles recursion in `MsSqlSelectQueryCompiler.recursive()`, as `WITH RECURSIVE` is not T-SQL. */
-  it('leaves the abstractions it has no T-SQL for unregistered', () => {
-    for (const abstraction of ['RecursiveQueryCompiler']) {
-      expect(driver.Container.hasRegistered(abstraction), `${abstraction} must not be inherited from the MySQL-flavoured base`).to.eq(false);
-    }
-  });
-
   it('refuses a table clone with MethodNotImplemented instead of sending MySQL syntax', () => {
     const schema = driver.Container.resolve(SchemaQueryBuilder, [driver]);
 

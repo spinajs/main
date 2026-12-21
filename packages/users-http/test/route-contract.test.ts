@@ -26,7 +26,6 @@ describe('Admin route contract', function () {
 
   before(async () => {
     owned.begin();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     await DI.resolve(Configuration);

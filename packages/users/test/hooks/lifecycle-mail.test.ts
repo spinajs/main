@@ -6,10 +6,11 @@ import { DefaultQueueService } from '@spinajs/queue';
 import { EmailSend } from '@spinajs/email';
 import { renderTemplate } from '@spinajs/log';
 import { ActionHook } from '@spinajs/hooks';
+import { PasswordService } from '@spinajs/authn/contracts';
 import type { ActionName, AfterContext } from '@spinajs/hooks';
 
 import { User, UserLifecycleMailHook } from '../../src/index.js';
-import { activate, ban, create, deactivate, deleteUser, expirePassword, notifyPasswordWillExpire, unban, updateUser } from '../../src/actions.js';
+import { activate, ban, create, deactivate, deleteUser, expirePassword, notifyPasswordWillExpire, requestEmailChange, unban, updateUser } from '../../src/actions.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, storedUser } from '../support/users-db.js';
 import { freshHooks } from './support.js';
 
@@ -123,6 +124,33 @@ describe('UserLifecycleMailHook (HOOK-4, R1)', function () {
     await updateUser(u);
 
     expect(mails().map((m) => m.to)).to.deep.eq([['mail-assigned@spinajs.pl']]);
+  });
+
+  for (const [title, taken] of [
+    ['a free address', false],
+    ['a taken address, so the mail does not tell them apart', true],
+  ] as const) {
+    it(`requestEmailChange mails emailChangeRequested to the current address, for ${title}`, async () => {
+      const u = await made('mail-asker');
+      const wanted = 'mail-wanted@spinajs.pl';
+      if (taken) await made('mail-wanted');
+
+      await requestEmailChange(u, wanted);
+
+      expect(mails()).to.have.lengthOf(1);
+      expectMail(mails()[0], 'emailChangeRequested', u);
+      expect(mails()[0].model).to.include({ NewEmail: wanted });
+    });
+  }
+
+  it('a throttled requestEmailChange mails nothing', async () => {
+    const u = await made('mail-throttled');
+    const passwords = await DI.resolve<PasswordService>(PasswordService);
+    sinon.stub(passwords, 'requestAddressChange').resolves({ status: 'throttled', retryAfterSeconds: 60 });
+
+    await requestEmailChange(u, 'mail-throttled-new@spinajs.pl');
+
+    expect(mails()).to.deep.eq([]);
   });
 
   it('an updateUser that keeps Email mails nothing', async () => {

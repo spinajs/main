@@ -39,7 +39,7 @@ One row per entity, column and language. Read and written by [Translatable model
 | `Lang` | `string(6)`, not null | Language, eg. `en_GB`. |
 | `Value` | `text` | Translated value. |
 
-Unique index `intl_resources_idx` on (`ResourceId`, `Resource`, `Column`, `Lang`). There is no primary key column; `IntlResource` declares no `@Primary()`.
+Unique index `intl_resources_idx` on (`ResourceId`, `Resource`, `Column`, `Lang`). The table has no primary key; `IntlResource` declares the four columns as a composite `@Primary({ generated: 'assigned' })`, which mirrors `intl_resources_idx` and is the conflict target of `InsertBehaviour.InsertOrUpdate`.
 
 ### `intl_translations`
 
@@ -59,7 +59,7 @@ Unique index `intl_translations_idx` on (`Key`, `Lang`).
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `IntlOrm_2022_06_28_01_13_00` | `@Migration('default')`, registered at import in the DI migration registry; built by the migration runner | `IntlOrm_2022_06_28_01_13_00` | none | Ship a later migration of your own that alters the tables, eg. widens a column. The class name is the migration's identity; do not rename or re-register it. |
-| `IntlResource` | Model class, not in DI | `IntlResource` | none | Not replaceable: `Translatable` and `IntlModelRelation` import the class directly. Query it like any model. |
+| `IntlResource` | Model class, not in DI | `IntlResource` | none | Not replaceable: `IntlModelRelation` and `TranslationHook` import the class directly. Query it like any model. |
 | `IntlTranslation` | Model class, not in DI | `IntlTranslation` | none | Not replaceable: `DbTranslationSource` imports it directly. Replace the source instead, see [Database translation source](05-database-translation-source.md). |
 
 ### Migration: widen the language and column names

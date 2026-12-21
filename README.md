@@ -124,7 +124,7 @@ The MySQL integration suite reads these, falling back to the compose defaults:
 | `ORM_TEST_MYSQL_DATABASE` | `test` |
 | `ORM_TEST_MYSQL_CONTAINER` | `spinajs-orm-test-mysql` |
 
-The suite deliberately configures a `PoolLimit` of 2. That is what makes the
+The suite deliberately configures a `Pool.Max` of 2. That is what makes the
 connection-release test meaningful: if a transaction ever failed to return its pooled
 connection, the loop would exhaust the pool and hang rather than passing quietly.
 

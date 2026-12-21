@@ -26,7 +26,7 @@ export function registerUsersTestHost(): void {
 const USERS_HOST_KEYS = [
   'Bootstrapper',
   'InternalLogger',
-  'FsBootsrapper',
+  'FsBootstrapper',
   'LogBotstrapper',
   'AuthzConfigBootstrapper',
   'RbacConfigBootstrapper',
@@ -56,7 +56,6 @@ const USERS_HOST_KEYS = [
   'NonDbPropertyHydrator',
   'OneToManyRelationHydrator',
   'OneToOneRelationHydrator',
-  'JunctionModelPropertyHydrator',
   'Orm',
   'OrmMigrator',
   'OrmMigrationGuard',

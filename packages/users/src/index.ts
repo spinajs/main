@@ -37,7 +37,7 @@ export * from './authn/index.js';
 export * from './mail/check.js';
 export * from './mail/dispatcher.js';
 export { actorView, userView } from './hooks.js';
-export type { ActorView, UserDraft, UserView, UsersBanInput, UsersCreateData, UsersCreateInput, UsersCreateOutput, UsersMetadataSetInput, UsersPasswordExpireInput, UsersUpdateInput, UsersUserInput } from './hooks.js';
+export type { ActorView, EmailChangeResult, UserDraft, UserView, UsersBanInput, UsersCreateData, UsersCreateInput, UsersCreateOutput, UsersEmailChangeInput, UsersMetadataSetInput, UsersPasswordExpireInput, UsersUpdateInput, UsersUserInput } from './hooks.js';
 export * from './hooks/lifecycle-mail.js';
 export * from './hooks/password-state.js';
 export * from './email-domains/hook.js';

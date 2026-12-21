@@ -5,7 +5,7 @@ import chaiHttp from 'chai-http';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { AuthzContributor } from '@spinajs/authz';
 import { PrincipalMiddleware } from '@spinajs/authz-http';
 import { ConfigRoleStore, MemoryAssignmentStore, RbacContributor, RbacModel } from '@spinajs/authz-rbac';
@@ -38,7 +38,6 @@ const ERROR_MAP = DI.get<Map<string, Class<unknown>>>('__http_error_map__');
 export async function startApp(opts: { controllers?: Class<BaseController>[]; config?: Readonly<Record<string, unknown>>; rbac?: boolean } = {}): Promise<TestApp> {
   if (running) throw new Error('startApp: an app is already running; call stopApp() first');
 
-  DI.setESMModuleSupport();
   const errorMap = DI.get<Map<string, Class<unknown>>>('__http_error_map__');
   for (const [name, type] of ERROR_MAP ?? []) if (!errorMap?.has(name)) DI.register(type).asMapValue('__http_error_map__', name);
   const cfg = await testHost.installHost();
@@ -52,7 +51,7 @@ export async function startApp(opts: { controllers?: Class<BaseController>[]; co
     testHost.registerInRoot(AuthzContributor, testHost.instance(new RbacContributor(model)));
   }
 
-  DI.resolve(FsBootsrapper).bootstrap();
+  DI.resolve(FsBootstrapper).bootstrap();
   await DI.resolve(fsService);
   for (const b of (await DI.resolve(Array.ofType(Bootstrapper))) as Bootstrapper[]) {
     await b.bootstrap();
