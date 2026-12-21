@@ -6,7 +6,7 @@ import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { DefaultQueueService } from '@spinajs/queue';
 import { Ok } from '@spinajs/http';
-import { Forbidden } from '@spinajs/exceptions';
+import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { AuthzService, SYSTEM } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { User, ban } from '@spinajs/users';
@@ -17,6 +17,7 @@ import { ADMIN2_UUID, ADMIN_UUID, AdminWorld, USER_UUID, bootAdminWorld, byUuid,
 import { ownedCache } from '../support/owned-cache.js';
 import { setPastSchema } from '../support/set-past-schema.js';
 import { NO_REQUEST, passLifecycleGates } from '../support/lifecycle-gates.js';
+import { AccountStanding } from '../../src/index.js';
 
 /**
  * The lifecycle routes that take an account out of service (delete, deactivate, ban) are
@@ -113,6 +114,11 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
     setPastSchema(config(), 'authz.admin.guard', { service: 'DefaultAdminGuard' });
     // The guard is a before hook: its AuthzConfigError (asserted on AccountStanding in account-guard-config.test.ts) fails the action closed.
     await expect(world.security.deactivateUser(await admin2(), ADMIN_UUID, NO_REQUEST)).to.be.rejectedWith(Forbidden).and.eventually.include({ error: 'action_refused', code: 'hook_error' });
+  });
+
+  it('answers ResourceNotFound when the target row to read again is gone', async () => {
+    const standing = await DI.resolve(AccountStanding);
+    await expect(standing.disableRefusal(await admin2(), { Uuid: '00000000-0000-4000-8000-000000000000' }, 'delete')).to.be.rejectedWith(ResourceNotFound, 'User not found');
   });
 
   it('keeps a check on for a non-boolean switch value', async () => {

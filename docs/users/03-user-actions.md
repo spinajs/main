@@ -51,7 +51,10 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | Function | Meaning |
 | --- | --- |
 | `getUser(identifier)` | The user through `userModel()`, `Metadata` populated; a `User` instance is returned as is. Rejects when not found. |
-| `getUserUnsafe(identifier)` | Same through `UserBase`: reads any row, no authz scoping. |
+| `loadUserAsSystem(uuid, reason, opts?)` | The user `uuid` through `userModel()`, read as SYSTEM with `reason`, so a scoped model cannot hide the row; `undefined` when there is none, also for a text that is no uuid. `Metadata` populated unless `opts.metadata` is `false`; soft-deleted users only with `opts.withDeleted`. It checks nothing about the caller. |
+| `runAsSystem(reason, fn)` | Runs `fn` as SYSTEM in the root authz domain: `AuthzService.runAs(SYSTEM, reason, fn)`. |
+| `userRef(uuid)` | The authz subject of the user `uuid`: `{ type: 'user', id: uuid }`. Always the Uuid, never the numeric `Id`. |
+| `isUserUuid(id)` | Whether `id` is exactly a v4 uuid in lower case, not trimmed: an id `loadUserAsSystem()` can match. |
 | `getUsersByRole(roles)` | Users holding any of the roles as a live GLOBAL assignment (`AssignmentStore.holders`); subject sets not expanded, soft-deleted users excluded. Throws `AuthzConfigError` when no `AssignmentStore` is registered. |
 | `globalRoleHoldersQuery(driver, roles)` | A subquery of the uuids of the users holding any of the roles as a live GLOBAL assignment, for `whereIn('Uuid', ...)` or `whereNotIn('Uuid', ...)` inside a query, such as a nested `where` callback where no model scope applies. It reads `authz_assignment` on `driver`, so assignments kept on another connection are missed; `getUsersByRole()` asks the store instead. |
 | `setUserMeta(user, key, value)` / `setUserMeta(user, [{ key, value }])` | Runs `users.metadata.set`, writes metadata, refuses reserved keys and globs (also those a hook adds), emits `UserMetadataChange`. `Metadata` must be populated. |
@@ -66,7 +69,7 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `assertUserUnique(login?, email?, exceptUserId?)` | Throws `UserAlreadyExists` with `data.fields` (`['Login']`, `['Email']` or both) when another account, soft-deleted ones included, holds the value in any case or width variant. Also refuses reserved logins. |
 | `assertLoginNotReserved(login)` | Throws `InvalidArgument` on field `login` for a `__name__` login. |
 
-Function-pipeline forms return a thunk or a chain step: `_user`, `_user_unsafe`, `_get_user` (no metadata), `_get_users_by_role`, `_set_user_meta`, `_get_user_meta`, `_user_email`, `_user_ev(EventClass, ...args)`, `_user_update`.
+Function-pipeline forms return a thunk or a chain step: `_user`, `_get_users_by_role`, `_set_user_meta`, `_get_user_meta`, `_user_email`, `_user_ev(EventClass, ...args)`, `_user_update`.
 
 ### Types
 

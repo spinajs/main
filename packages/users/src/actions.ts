@@ -3,7 +3,7 @@ import { _check_arg, _gt, _non_nil, _is_email, _non_empty, _trim, _is_number, _i
 import _ from 'lodash';
 import { emailDeferred, IEmailAttachement } from '@spinajs/email';
 import { ev } from '@spinajs/queue';
-import { NO_PASSWORD, USER_COMMON_METADATA, User, UserBase, isReservedLogin, isReservedMetadataKey } from './models/User.js';
+import { NO_PASSWORD, USER_COMMON_METADATA, User, isReservedLogin, isReservedMetadataKey } from './models/User.js';
 import { cfg } from '@spinajs/configuration';
 import { UserActivated, UserBanned, UserChanged, UserCreated, UserDeactivated, UserDeleted, UserRestored, UserUnbanned } from './events/index.js';
 import { Constructor, DI } from '@spinajs/di';
@@ -50,22 +50,6 @@ export async function getUser(identifier: number | string | User): Promise<User>
   }
 
   return userModel().query().whereAnything(id).populate('Metadata').firstOrFail();
-}
-
-/**
- * Unsafe user retrieval. It does not check for rbac permission, so this
- * function can read ANY user in system. USE IT CAREFULLY
- *
- * @param identifier - numeric id, uuid / email / login string, or an existing {@link User} instance
- */
-export async function getUserUnsafe(identifier: number | string | User): Promise<User> {
-  const id = _check_arg(_trim(), _non_nil())(identifier, 'identifier');
-
-  if (id instanceof UserBase) {
-    return id as User;
-  }
-
-  return UserBase.query().whereAnything(id).populate('Metadata').firstOrFail() as Promise<User>;
 }
 
 /**
@@ -432,32 +416,10 @@ export function _get_users_by_role(role: string[]) {
 }
 
 /**
- * Gets rbac user model by uuid or id, WITHOUT metadata populated.
- */
-export function _get_user(user: User | number | string) {
-  if (_.isString(user)) {
-    return async () => userModel().where('Uuid', user).firstOrFail();
-  }
-
-  if (_.isNumber(user)) {
-    return async () => userModel().getOrFail(user);
-  }
-
-  return () => Promise.resolve(user);
-}
-
-/**
  * Thunk form of {@link getUser}.
  */
 export function _user(identifier: number | string | User): () => Promise<User> {
   return () => getUser(identifier);
-}
-
-/**
- * Thunk form of {@link getUserUnsafe}.
- */
-export function _user_unsafe(identifier: number | string | User): () => Promise<User> {
-  return () => getUserUnsafe(identifier);
 }
 
 /**

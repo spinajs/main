@@ -5,10 +5,8 @@ import type { Ceiling, Principal } from '@spinajs/authz';
 import { PrincipalFactory } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
 
-import { userModel } from '../model-token.js';
-import type { User } from '../models/User.js';
+import { loadUserAsSystem } from '../load-user-as-system.js';
 import { UserPrincipalFactory } from '../principal/user-principal-factory.js';
-import { runAsSystem } from '../system.js';
 import { isUserUuid } from '../user-uuid.js';
 
 /** The `source` of a principal a job runs as. */
@@ -56,8 +54,7 @@ export class UserInitiatorPrincipalFactory extends InitiatorPrincipalFactory {
       }
     }
 
-    // The application's user model may be an @AccessResource; the job's own principal is not known yet.
-    const user = (await runAsSystem('queue-initiator', () => userModel().query().whereUuid(id).populate('Metadata').first())) as User | undefined;
+    const user = await loadUserAsSystem(id, 'queue-initiator');
     if (!user?.canAct()) {
       return UNATTENDED;
     }
