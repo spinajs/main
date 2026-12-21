@@ -107,16 +107,15 @@ export class UserQueryScopes implements QueryScope {
     // that is a number END TO END may be treated as an id.
     const id = typeof identifier === 'number' ? identifier : /^\d+$/.test(identifier) ? Number.parseInt(identifier, 10) : null;
 
-    return this.when(
-      id !== null,
-      function () {
-        this.where('Id', id);
-      },
-      function () {
-        const key = String(identifier);
-        this.where('Uuid', key).orWhere('Email', key).orWhere('Login', key);
-      },
-    );
+    if (id !== null) {
+      return this.where('Id', id);
+    }
+
+    // a group: a bare OR would also match users the other conditions of the query exclude
+    return this.where(function () {
+      const key = String(identifier);
+      this.where('Uuid', key).orWhere('Email', key).orWhere('Login', key);
+    });
   }
 }
 
