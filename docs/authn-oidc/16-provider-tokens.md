@@ -81,7 +81,7 @@ Nothing is kept for:
 
 - a login a `before` hook of `authn.login.identified` refused;
 - a login the core refused after identifying the user: a blocked identity, a refusing `authn.session.start` hook, any other failure;
-- an identity whose `type` is not `user`, such as the `signup` identity of a code sign-up's pending session, or one the `IdentityStore` does not know or reports deleted;
+- an identity whose `type` is not `user`, such as the `signup` identity of a code sign-up's pending session, or one the `IdentityStore` does not know or reports inactive, banned or deleted;
 - an admin consent flow and its proof: they capture no token set;
 - a provider without an `access` block.
 
@@ -277,6 +277,7 @@ No refresh opens a transaction: the store's conditional writes on the row versio
 - **One row per identity and provider.** A second account of the same provider linked to the same identity replaces the first account's tokens when it signs in. Provider API calls then go to the account that signed in last.
 - **Scopes as granted.** The row keeps the `scope` the provider answered, split into scope tokens: GitHub's `repo,gist` stays one entry. Entra answers full resource URIs, often lower-cased, and leaves `offline_access` out; `missingScopes(preset, wanted, granted)` compares them after `normaliseScopes`. A provider that answers no `scope` gets the scopes the flow asked for. The scopes of the stored row are added only when its refresh token is carried over (the row holds one, the answer has none, same subject), so a row never claims more than its refresh token was issued for.
 - **A store failure does not fail the flow.** The login, link or re-authentication succeeds, and the log says the tokens could not be stored, naming the provider and the error class only.
+- **An account blocked while its flow still runs keeps no token.** After the save the keeper reads the account state again. When the account was banned, deactivated or deleted by then, the row it wrote loses both tokens and is marked revoked (`account_blocked`), and no `provider-token.store` event is published. When this second read fails, the row stays, the flow succeeds and the log warns.
 - **An audit event a blocking listener refuses removes the set again.** A set without its `provider-token.store` record is not kept, and the log says so.
 - **Boot fails without a store.** A provider with an `access` block and no registered `ProviderTokenStore` fails `OidcProviders` at boot with `InvalidOption` naming `authn.oidc.providers.<name>.access`. Register `DbProviderTokenStore` of `@spinajs/authn-orm`.
 
