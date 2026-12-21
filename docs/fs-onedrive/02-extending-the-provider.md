@@ -41,6 +41,9 @@ What a subclass can override:
 | `doZip`, `doUnzip` | Change how archives are made and extracted |
 | `doSignedUrl` | Optional; return a sharing link. Without it `signedUrl()` throws `MethodNotImplemented` |
 | `driveRoot` | Address another drive root, such as `/users/{id}/drive`; `itemPath()` builds on it |
+| `createClient` | Build the Graph client with another token source. The base version creates `OneDriveCredentials` here, so an override needs no client secret |
+| `driveId` | Stop keeping the drive id in the instance: return `readDriveId()` |
+| `isPassing` | Decide which failed requests of a `move()` are sent again |
 | `resolve` | Change how the Graph client or credential is built |
 
 Helpers the hooks are built from, for your own hooks:
@@ -128,7 +131,7 @@ export class fsOneDriveUsGov extends fsOneDrive {
 
 The `fs.onedrive` section applies to every OneDrive provider of the app. For different clouds per provider, override `resolve()` and replace `this.Client`.
 
-`super.resolve()` still constructs a `ClientSecretCredential`, so `tenantId`, `clientId` and `clientSecret` must stay set. For a credential without a client secret (managed identity, certificate), extend `fs` from `@spinajs/fs` directly.
+`super.resolve()` constructs a `ClientSecretCredential` in `createClient()`, so `tenantId`, `clientId` and `clientSecret` must stay set. For a credential without a client secret (managed identity, certificate), override `createClient()`.
 
 ```ts sample
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
