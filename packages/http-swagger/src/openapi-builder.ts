@@ -5,7 +5,7 @@ import type { IDocumentedAnswer, IDocumentedHeader, IDocumentedRequestHeader, IR
 import { Logger, Log } from '@spinajs/log';
 import { DataValidator, SCHEMA_SYMBOL, SCHEMAS, SchemaProvider } from '@spinajs/validation';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { safeParse } from '@spinajs/util';
+import { safeParse, tryStringify } from '@spinajs/util';
 import { DateTime } from 'luxon';
 import {
   IOpenApiDocument,
@@ -2019,8 +2019,8 @@ ${line}` : line;
     if (!claim) {
       const request = kind === 'request' ? resolved : this.resolveNamedSchema(name, 'request');
       const response = kind === 'response' ? resolved : this.resolveNamedSchema(name, 'response');
-      const requestKey = request && this.schemaKey(request);
-      const responseKey = response && this.schemaKey(response);
+      const requestKey = request && tryStringify(request);
+      const responseKey = response && tryStringify(response);
 
       // An unserializable schema counts as "differs": that costs one extra component but
       // never merges two contracts into one.
@@ -2029,20 +2029,6 @@ ${line}` : line;
     }
 
     return claim.split && kind === 'request' ? `${name}Request` : name;
-  }
-
-  /**
-   * Identity of a resolved schema, used only to tell "both flavours, same contract" from
-   * "both flavours, different contract". Undefined when the schema can't be serialized —
-   * then the two flavours are assumed to differ, which costs a component but never merges
-   * two contracts into one.
-   */
-  private schemaKey(schema: Record<string, unknown>): string | undefined {
-    try {
-      return JSON.stringify(schema);
-    } catch {
-      return undefined;
-    }
   }
 
   /**
