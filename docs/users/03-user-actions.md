@@ -134,10 +134,13 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
     await ban(user, `fraud review ${caseId}`, 14 * 24 * 60 * 60);
     return await deactivate(user);
   } catch (err) {
-    // The ban or deactivation is stored before revocation runs; finish it so no session survives.
-    await revokeUserSessions(user);
-    await revokeUserTokens(user);
-    await revokeUserProviderTokens(user, 'users.ban');
+    // The ban or deactivation is stored before revocation runs; finish it so no session survives. A hook that refused
+    // the ban left the account in use, and its provider tokens could only come back with a new consent.
+    if (user.IsBanned || !user.IsActive) {
+      await revokeUserSessions(user);
+      await revokeUserTokens(user);
+      await revokeUserProviderTokens(user, 'users.ban');
+    }
     throw err;
   }
 }
@@ -149,6 +152,9 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 - `create()` sends no users mail for an invited account; authn-local's `PasswordMailer` sends the invite at once, never through the queue.
 - `create()` as `SYSTEM` skips `AuthzAdmin`'s guard. A caller acting for a user must pass that user's principal as `actor`, or it can grant roles above its own.
 - A revocation failure in `ban`, `deactivate` or `deleteUser` throws **after** the state change is stored. The steps run in the order sessions, tokens, provider tokens, and the first failure skips the rest, the event and the mail. Call `revokeUserSessions`, `revokeUserTokens` and `revokeUserProviderTokens` to finish.
+- `updateUser()` with `IsActive: false` or `DeletedAt`, and `user.destroy()`, end no session and no API token and remove no provider token. Use `deactivate()` or `deleteUser()` to take an account out of use. `expirePassword()` keeps the provider tokens, because the account stays active.
+- Inside your own transaction the provider token removal rolls back with the account state only when the token table is on the same connection. The `provider-token.remove` event is published before the commit in both cases.
+- The provider token rows go before their `provider-token.remove` event is published. When a blocking audit listener refuses that event, the action rejects, and a repeated `revokeUserProviderTokens()` finds no row and publishes nothing: record that removal yourself.
 - `activate()` on an already active account only drops `user:invite:pending`: no event, no mail.
 - `ban()` refuses a banned user only while the ban runs; an expired ban can be replaced. `unban()` refuses when the flag is absent, even if an old ban expired.
 - `updateUser()` with a new `Email` leaves the account with an unproven address: `EmailVerifiedAt` is `null`, also when you assigned `user.Email` before the call. Set `EmailVerifiedAt` in the same `data` only when you know the owner proved the new address. Otherwise call `PasswordService.requestVerification()` to have it proven; `PATCH /users/:uuid` of users-http does that for you.
