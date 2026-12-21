@@ -1,6 +1,6 @@
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
 import {
   AbortMultipartUploadCommand,
   S3Client,
@@ -602,9 +602,10 @@ export class fsS3 extends fs {
    * @param dest - dest path
    */
   protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
-    // if dest fs is set
-    // copy using it
     if (dstFs) {
+      if (await this.isSameObject(path, dest, dstFs)) {
+        throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same object in bucket ${this.Options.bucket}`);
+      }
       const file = await this.download(path);
       try {
         await dstFs.upload(file, dest);
@@ -612,7 +613,10 @@ export class fsS3 extends fs {
         await this.TempFs.rm(file);
       }
     } else {
-      // we copy file in s3 by copying it to another location
+      // AWS refuses a copy onto itself, not every S3-compatible store does: move() would then delete the only copy
+      if (path === dest) {
+        throw new IOFail(`Cannot copy or move ${path} onto itself in bucket ${this.Options.bucket}`);
+      }
       const command = new CopyObjectCommand({
         Bucket: this.Options.bucket,
         CopySource: this.copySource(path),
@@ -630,6 +634,29 @@ export class fsS3 extends fs {
     await this.copy(oldPath, newPath, dstFs);
     // copy took one key; rm would also remove the keys under oldPath/, which were not copied
     await this.deleteKey(oldPath);
+  }
+
+  /** Another provider entry on this bucket, or a wrapper around one, can lead to the object that is copied. */
+  protected async isSameObject(path: string, dest: string, dstFs: fs): Promise<boolean> {
+    if (dstFs instanceof fsS3) {
+      return dstFs.Options.bucket === this.Options.bucket && dest === path;
+    }
+    // A wrapper may map paths or lead to another provider per call, so the object it names is compared.
+    if (!(dstFs instanceof fsWrapper) || !(await dstFs.exists(dest))) {
+      return false;
+    }
+    let source: IStat;
+    try {
+      source = await this.doStat(path);
+    } catch (err) {
+      // A missing source is not the destination; the download then rejects with the error a copy of it always had
+      if (err instanceof Error && err.name === 'NotFound') {
+        return false;
+      }
+      throw err;
+    }
+    const target = await dstFs.stat(dest);
+    return source.Version === target.Version && source.Size === target.Size && source.ModifiedTime?.toMillis() === target.ModifiedTime?.toMillis();
   }
 
   /**
