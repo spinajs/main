@@ -48,6 +48,10 @@
       "types": "./lib/audit/authn-audit.d.ts",
       "import": "./lib/audit/authn-audit.js"
     },
+    "./provider-tokens": {
+      "types": "./lib/provider-tokens/index.d.ts",
+      "import": "./lib/provider-tokens/index.js"
+    },
     "./ip-key": {
       "types": "./lib/support/ip-key.d.ts",
       "import": "./lib/support/ip-key.js"
@@ -88,6 +92,9 @@
       ],
       "audit": [
         "lib/audit/authn-audit.d.ts"
+      ],
+      "provider-tokens": [
+        "lib/provider-tokens/index.d.ts"
       ],
       "ip-key": [
         "lib/support/ip-key.d.ts"

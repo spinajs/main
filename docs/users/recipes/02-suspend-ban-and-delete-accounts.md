@@ -1,6 +1,6 @@
 # Suspend, ban and delete accounts
 
-Take an account out of use with one call: `ban()` for a timed suspension with a reason, `deactivate()` to switch it off until further notice, `deleteUser()` to close it. Each one also ends the account's sessions and API tokens, emits its event and mails the owner.
+Take an account out of use with one call: `ban()` for a timed suspension with a reason, `deactivate()` to switch it off until further notice, `deleteUser()` to close it. Each one also ends the account's sessions and API tokens, removes its stored provider tokens, emits its event and mails the owner.
 
 ## When to use
 
@@ -11,7 +11,7 @@ Take an account out of use with one call: `ban()` for a timed suspension with a 
 ## What you need
 
 - Packages: `@spinajs/users`
-- `@spinajs/authn-session` and `@spinajs/authn-token` when you use sessions and API tokens; the actions end them through `SessionIssuer` and `TokenService` when those are registered.
+- `@spinajs/authn-session` and `@spinajs/authn-token` when you use sessions and API tokens; the actions end them through `SessionIssuer` and `TokenService` when those are registered. Stored OAuth provider tokens go the same way through `ProviderTokenStore`.
 - The calling principal when a person runs the action, so hooks such as users-http's [account guard](../../users-http/08-account-guard.md) can judge them.
 
 ## Steps
@@ -30,7 +30,7 @@ Take an account out of use with one call: `ban()` for a timed suspension with a 
 
 ```ts sample
 import type { Principal } from '@spinajs/authz';
-import { USER_COMMON_METADATA, UserIsBanned, ban, deactivate, deleteUser, getUser, revokeUserSessions, revokeUserTokens, unban } from '@spinajs/users';
+import { USER_COMMON_METADATA, UserIsBanned, ban, deactivate, deleteUser, getUser, revokeUserProviderTokens, revokeUserSessions, revokeUserTokens, unban } from '@spinajs/users';
 
 const DAY = 24 * 60 * 60;
 
@@ -67,6 +67,7 @@ export async function offboard(uuid: string, hrAdmin: Principal): Promise<void> 
     if (!user.IsActive) {
       await revokeUserSessions(user);
       await revokeUserTokens(user);
+      await revokeUserProviderTokens(user, 'users.deactivate');
     }
     throw err;
   }
@@ -80,7 +81,7 @@ export async function closeAccount(uuid: string, actor: Principal): Promise<void
 ## How it works
 
 1. `ban()` refuses a user whose ban still runs (`UserIsBanned`), then runs the `users.ban` [hooks](../04-action-hooks.md), which may refuse or shorten it.
-2. It writes the four `user:ban:*` keys, ends every session of `user:<Uuid>` (impersonations included) and every API and agent token, and emits `UserBanned`.
+2. It writes the four `user:ban:*` keys, ends every session of `user:<Uuid>` (impersonations included) and every API and agent token, removes every stored provider token, and emits `UserBanned`.
 3. `deactivate()` and `deleteUser()` follow the same order: hooks, state write, revocations, event.
 4. After each action `UserLifecycleMailHook` queues the matching [lifecycle mail](../05-lifecycle-mails.md) (`banned`, `deactivated`, `deleted`, `restored`, `unbanned`).
 5. At sign-in, authn asks `UserIdentityStore.status()`, which reports the account as banned (duration aware), inactive or deleted; see [Identity and password stores](../07-identity-and-password-stores.md#login-useridentitystore-and-userpasswordstore).
@@ -96,6 +97,7 @@ See [User actions](../03-user-actions.md#the-other-actions) for each action's st
 
 ## Pitfalls
 
+- **The grant at an external provider stays.** The actions delete the stored provider tokens, but do not revoke them at the provider. For Entra, revoke the user's sessions in the directory.
 - **Never write the `user:ban:*` keys yourself.** `setUserMeta()` refuses them, and a direct write would skip the event, the mail and the session revocation.
 - **`IsBanned` is `false` without metadata.** `User.getByEmail()` does not populate `Metadata`; use `getUser()` or `.populate('Metadata')`.
 - **An expired ban leaves its keys.** `IsBanned` is `false` and a new `ban()` is accepted, but `unban()` still sees the flag and removes it.

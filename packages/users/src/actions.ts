@@ -17,7 +17,10 @@ import { UserMetadataChange } from './events/UserMetadataChange.js';
 import { userModel } from './model-token.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
 import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from './role-assignments.js';
-import { PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import '@spinajs/authn/register-schema';
+import { AuthnAudit } from '@spinajs/authn/audit';
+import { removeProviderTokens } from '@spinajs/authn/provider-tokens';
+import { PasswordService, ProviderTokenStore, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, PrincipalRef } from '@spinajs/authn/contracts';
 import { EMAIL_CODE_PURPOSE } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
@@ -398,6 +401,30 @@ export async function revokeUserTokens(user: User | number): Promise<void> {
   await tokens.revokeAllFor(userRef(u.Uuid), actionContext(), actor ? { actor } : undefined);
 }
 
+/**
+ * Removes every stored OAuth provider token of `user:<Uuid>` when a `ProviderTokenStore` is registered (none: no
+ * tokens exist), audited as one `provider-token.remove` with `reason` when any went. The grant at the provider is not
+ * revoked. The actor is named, and errors propagate, as in {@link revokeUserTokens}.
+ *
+ * @param user - the user whose tokens are removed, or their numeric id (soft-deleted rows included)
+ * @param reason - the action that ends the account, for the audit
+ */
+export async function revokeUserProviderTokens(user: User | number, reason: 'users.ban' | 'users.deactivate' | 'users.delete'): Promise<void> {
+  const actor = actorOf(currentPrincipal());
+  if (!DI.RootContainer.hasRegistered(ProviderTokenStore)) {
+    return;
+  }
+
+  const u = _.isNumber(user) ? await User.query().withDeleted().where('Id', user).first() : user;
+  if (!u?.Uuid) {
+    return;
+  }
+
+  const store = await DI.resolve(ProviderTokenStore);
+  const audit = await DI.resolve(AuthnAudit);
+  await removeProviderTokens({ store, audit }, actionContext(), { identity: userRef(u.Uuid), reason, ...(actor ? { actor } : {}) });
+}
+
 function actorOf(p: Principal): PrincipalRef | undefined {
   return p.type === 'unattended' || p.type === 'anonymous' ? undefined : { type: p.type, id: p.id };
 }
@@ -501,9 +528,10 @@ export async function activate(identifier: number | string | User): Promise<User
 
 /**
  * Deactivates a user account.
- * Runs the `users.deactivate` hooks, then sets `IsActive` to `false`, ends its sessions and API and agent tokens and
- * emits a {@link UserDeactivated} event; the `UserLifecycleMailHook` sends the deactivation mail. When a revocation throws, the deactivation is already stored: the caller finishes with
- * {@link revokeUserSessions} and {@link revokeUserTokens}.
+ * Runs the `users.deactivate` hooks, then sets `IsActive` to `false`, ends its sessions and API and agent tokens,
+ * removes its stored provider tokens and emits a {@link UserDeactivated} event; the `UserLifecycleMailHook` sends the
+ * deactivation mail. When a revocation throws, the deactivation is already stored: the caller finishes with
+ * {@link revokeUserSessions}, {@link revokeUserTokens} and {@link revokeUserProviderTokens}.
  *
  * @param identifier - numeric id, uuid / email / login string, or an existing {@link User} instance
  * @param actor - who runs it, as the action's hooks see it; SYSTEM by default
@@ -532,6 +560,7 @@ async function deactivateNow(u: User): Promise<User> {
   // whenever their session happens to expire.
   await revokeUserSessions(u);
   await revokeUserTokens(u);
+  await revokeUserProviderTokens(u, 'users.deactivate');
 
   await ev(new UserDeactivated(u));
 
@@ -918,9 +947,10 @@ async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>
 }
 
 /**
- * Soft-deletes a user and ends its sessions ({@link revokeUserSessions}) and API and agent tokens.
- * Emits a {@link UserDeleted} event; the `UserLifecycleMailHook` sends the "deleted" mail. When a revocation throws, the row is already
- * deleted: the caller finishes with {@link revokeUserSessions} and {@link revokeUserTokens}, by numeric id.
+ * Soft-deletes a user, ends its sessions ({@link revokeUserSessions}) and API and agent tokens and removes its stored
+ * provider tokens. Emits a {@link UserDeleted} event; the `UserLifecycleMailHook` sends the "deleted" mail. When a
+ * revocation throws, the row is already deleted: the caller finishes with {@link revokeUserSessions},
+ * {@link revokeUserTokens} and {@link revokeUserProviderTokens}, by numeric id.
  *
  * @param identifier - numeric id, uuid / email / login string, or an existing {@link User} instance
  * @param actor - who runs it, as the action's hooks see it; SYSTEM by default
@@ -939,6 +969,7 @@ export async function deleteUser(identifier: number | string | User, actor: Prin
       // than leave them to expire.
       await revokeUserSessions(u);
       await revokeUserTokens(u);
+      await revokeUserProviderTokens(u, 'users.delete');
 
       await ev(new UserDeleted(u));
     },
@@ -978,8 +1009,9 @@ const checkBanReason = (value: unknown): string => _check_arg(_default('NO_REASO
 
 /**
  * Bans user for specified time. If duration is not given user is banned for 24h. A `users.ban` hook may change the
- * reason and the duration, which are checked again. Ends its sessions and API and agent tokens. When a revocation throws, the ban is already stored (a second ban is refused): the caller finishes with
- * {@link revokeUserSessions} and {@link revokeUserTokens}.
+ * reason and the duration, which are checked again. Ends its sessions and API and agent tokens and removes its stored
+ * provider tokens. When a revocation throws, the ban is already stored (a second ban is refused): the caller finishes
+ * with {@link revokeUserSessions}, {@link revokeUserTokens} and {@link revokeUserProviderTokens}.
  *
  * @param identifier user identifier one of : id, uuid, email, login
  * @param reason reason for ban
@@ -1015,6 +1047,7 @@ export async function ban(identifier: number | string | User, reason?: string, d
       // As for a deletion: end the sessions and tokens now, not at expiry.
       await revokeUserSessions(u);
       await revokeUserTokens(u);
+      await revokeUserProviderTokens(u, 'users.ban');
 
       await ev(new UserBanned(u));
       return u;
