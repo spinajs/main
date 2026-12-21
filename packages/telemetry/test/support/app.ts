@@ -9,6 +9,7 @@ import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { AuthzContributor } from '@spinajs/authz';
 import { PrincipalMiddleware } from '@spinajs/authz-http';
 import { ConfigRoleStore, MemoryAssignmentStore, RbacContributor, RbacModel } from '@spinajs/authz-rbac';
+import type { Assignment } from '@spinajs/authz-rbac';
 import { testHost } from '@spinajs/authz-testing';
 
 import { testConfig } from '../common.js';
@@ -31,11 +32,12 @@ const ERROR_MAP = DI.get<Map<string, Class<unknown>>>('__http_error_map__');
  * Boots an http server on a free port over testHost's in-memory configuration (so `hostHarness` can
  * share it), seeded with the telemetry test configuration and `config` (dotted path to value). The
  * controller dirs stay those of `testConfig()`: the file scan is memoized per process, so every suite
- * must scan the same dirs. `rbac` registers in root the RBAC model over `authz.rbac.roles` and no
- * stored assignments, so only the config's `serviceRoles` and `anonymousRoles` grant anything.
+ * must scan the same dirs. `rbac` registers in root the RBAC model over `authz.rbac.roles` and
+ * `assignments` (none by default), so without them only the config's `serviceRoles` and `anonymousRoles`
+ * grant anything.
  * Pair with `stopApp()` in an `after` hook.
  */
-export async function startApp(opts: { controllers?: Class<BaseController>[]; config?: Readonly<Record<string, unknown>>; rbac?: boolean } = {}): Promise<TestApp> {
+export async function startApp(opts: { controllers?: Class<BaseController>[]; config?: Readonly<Record<string, unknown>>; rbac?: boolean; assignments?: Assignment[] } = {}): Promise<TestApp> {
   if (running) throw new Error('startApp: an app is already running; call stopApp() first');
 
   const errorMap = DI.get<Map<string, Class<unknown>>>('__http_error_map__');
@@ -46,7 +48,7 @@ export async function startApp(opts: { controllers?: Class<BaseController>[]; co
   for (const [path, value] of Object.entries(opts.config ?? {})) cfg.set(path.split('.'), value);
   if (opts.rbac) {
     // uninstallHost removes both registrations.
-    const model = new RbacModel({ roles: new ConfigRoleStore(cfg), assignments: new MemoryAssignmentStore() });
+    const model = new RbacModel({ roles: new ConfigRoleStore(cfg), assignments: new MemoryAssignmentStore(opts.assignments ?? []) });
     testHost.activate(DI.RootContainer, 'root', model);
     testHost.registerInRoot(AuthzContributor, testHost.instance(new RbacContributor(model)));
   }
