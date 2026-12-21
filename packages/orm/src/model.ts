@@ -580,7 +580,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Deletes rows by primary key, or without one returns a DELETE to narrow with `where()`; executing it
    * un-narrowed throws, `truncate()` clears the table. A SoftDelete model gets an UPDATE of DeletedAt instead.
    *
-   * @param pk - primary key or keys
+   * @param pk - primary key or a list of keys; one composite key goes in a list ( `[[1, 'a']]` ) or as an object by column
    */
   public static destroy<T extends typeof ModelBase>(this: T, _pk?: any | any[]): DeleteQueryBuilder<InstanceType<T>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'destroy');
@@ -820,7 +820,8 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const pk = this.PrimaryKeyValue;
 
-    const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
+    // In a list: the static destroy() reads a bare composite tuple as a list of keys.
+    const query = (this.constructor as typeof ModelBase).destroy([pk]) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
     query.Context.instanceWrite = true;
     query.Context.writeHints = modelWriteHints(this);
     const operation = this.ModelDescriptor!.SoftDelete?.DeletedAt ? 'soft-delete' : 'delete';
