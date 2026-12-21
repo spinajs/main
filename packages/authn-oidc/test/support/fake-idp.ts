@@ -89,6 +89,8 @@ export class FakeIdp extends OidcHttpClient {
   public grantScope: string | null = null;
   /** Live refresh tokens and the scope each grants; a refresh grant rotates them. */
   public readonly refreshTokens = new Map<string, { scope: string }>();
+  /** Non-null: every refresh grant answers this error body with HTTP 400. */
+  public refreshError: Record<string, unknown> | null = null;
 
   protected readonly routes = new Map<string, FakeHandler>();
   protected readonly gates = new Map<string, Promise<void>>();
@@ -300,6 +302,7 @@ export class FakeIdp extends OidcHttpClient {
     if (!client || client.id !== this.clientId || client.secret !== this.clientSecret) {
       return { status: 401, json: { error: 'invalid_client' } };
     }
+    if (form.grant_type === 'refresh_token') return this.refreshAnswer(form);
     const issued = this.codes.get(form.code ?? '');
     this.codes.delete(form.code ?? '');
     if (form.grant_type !== 'authorization_code' || !issued || issued.clientId !== client.id || issued.redirectUri !== form.redirect_uri) {
@@ -323,6 +326,17 @@ export class FakeIdp extends OidcHttpClient {
       Object.assign(answer, { refresh_token: refresh, scope: this.grantScope });
     }
     return { status: 200, json: answer };
+  }
+
+  protected refreshAnswer(form: Readonly<Record<string, string>>): FakeAnswer {
+    if (this.refreshError) return { status: 400, json: this.refreshError };
+    const known = this.refreshTokens.get(form.refresh_token ?? '');
+    if (!known) return { status: 400, json: { error: 'invalid_grant' } };
+    this.refreshTokens.delete(form.refresh_token);
+    const next = b64url(randomBytes(32));
+    const scope = form.scope ?? known.scope;
+    this.refreshTokens.set(next, { scope });
+    return { status: 200, json: { access_token: b64url(randomBytes(32)), token_type: 'Bearer', expires_in: 3600, refresh_token: next, scope } };
   }
 
   protected userinfoAnswer(req: FakeRequest): FakeAnswer {
