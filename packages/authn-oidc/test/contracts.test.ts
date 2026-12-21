@@ -45,6 +45,7 @@ const INDEX_VALUES = [
   'CapturedTokenSet', 'OFFLINE_ACCESS', 'clientAuth', 'entraResourceOf', 'offlineScopeOf', 'optionalMembers',
   'PROVIDER_TOKEN_KEEP_ORDER', 'ProviderTokenKeeper', 'ProviderTokenLoginHook', 'missingScopes', 'normaliseScopes', 'widensOnRefresh',
   'MAX_TOKEN_LENGTH', 'OidcGrantRefused', 'grantRefusalOf', 'refreshTokens',
+  'ConsentRequired', 'ProviderAccessToken', 'ProviderTokenBroker', 'ProviderTokens', 'ProviderTokensRefused', 'principalIdentity',
 ].sort();
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };

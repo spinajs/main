@@ -173,6 +173,99 @@ When the answer carries a `refresh_token`, it replaces the stored one. A provide
 
 `grantRefusalOf(status, json)` makes that first decision: it answers an `OidcGrantRefused` for a 400 or 401 whose `error` is 1 to 64 printable ASCII characters, and null for anything else. `errorCodes` keeps the integer entries of Entra's `error_codes`. Neither the error nor its message holds the provider's `error_description` or `error_uri`, which can echo the request. `refreshTokens` also throws no `OidcGrantRefused` whose `error` shares a run of 8 or more consecutive characters with the grant's refresh token or client secret. That covers a whole echo, a cut-off one and a labelled one such as `rt=<first 60 characters>`. When the credential or the `error` is shorter than 8 characters, the rule is exact containment in either direction. Such an answer throws `UnexpectedServerError` with the HTTP status instead, so no run of 8 characters of either credential reaches an exception message. No registered OAuth error code (`invalid_grant`, `interaction_required` and the others) shares 8 characters with a random token or secret, so real refusals stay `OidcGrantRefused`.
 
+## Using tokens
+
+`ProviderTokens` (one per DI container) hands out a fresh access token of a user at a provider with an `access` block. It reads the stored row, refreshes it when the access token expires within 300 seconds or lacks a scope, and stores what the refresh answered. `principalIdentity(principal)` gives the user whose tokens a request may use. It answers the user itself, or the user an agent acts for. It throws `ProviderTokensRefused` (403 `provider_tokens_refused`) for an anonymous request, a service, any other principal type, and while an administrator impersonates someone.
+
+```ts sample
+import type { Principal } from '@spinajs/authn';
+import { ProviderTokens, principalIdentity } from '@spinajs/authn-oidc';
+import { DI } from '@spinajs/di';
+
+const FILES = 'https://graph.microsoft.com/v1.0/me/drive/root/children';
+
+export async function listFiles(principal: Principal): Promise<unknown> {
+  const tokens = await DI.resolve(ProviderTokens);
+  const identity = principalIdentity(principal);
+  const call = async () => {
+    const token = await tokens.accessToken(identity, 'm365', ['Files.ReadWrite'], { action: 'files.list' });
+    return { token, res: await fetch(FILES, { headers: { authorization: `Bearer ${token.token}` } }) };
+  };
+  let { token, res } = await call();
+  if (res.status === 401) {
+    // Consent or sessions were revoked at the provider: the next accessToken refreshes instead of answering this token,
+    // and a refused refresh throws ConsentRequired.
+    await tokens.dropAccessToken(identity, 'm365', token);
+    ({ token, res } = await call());
+  }
+  if (!res.ok) throw new Error(`Graph answered HTTP ${res.status}`);
+  return res.json();
+}
+```
+
+| Member | What it does |
+| --- | --- |
+| `accessToken(identity, provider, scopes?, opts?)` | A `ProviderAccessToken` that covers `scopes` (default `access.scopes`). A scope outside `access.scopes` and `access.incrementalScopes` is an `InvalidArgument`. `opts.action` goes into the `use` event. |
+| `dropAccessToken(identity, provider, token)` | Forgets the stored access token `token` came from, so the next call refreshes. Nothing happens when the row changed since `token` was read, or when `token` is of another provider. |
+| `remove(identity, provider?, reason, actor?)` | Deletes the rows (every provider without `provider`), audits `provider-token.remove` with `reason`, and answers how many went. |
+| `consentUrl(provider, scopes)` | `/auth/oidc/<provider>/consent?scopes=<scopes>`, absolute with `authn.http.publicOrigin`. |
+
+`ProviderAccessToken` holds `token`, `provider`, `scopes` (as the provider granted them), `expiresAt` (null when the provider answered no `expires_in`, as GitHub does) and `version` (the row version it was read at). `JSON.stringify` and `util.inspect` leave the token out. Keep it in a local variable for one call.
+
+`ProviderTokenBroker` is the same logic without DI, for a service or a test that passes its store, links, HTTP client and audit itself.
+
+Calls for one identity and provider share one refresh: ten parallel calls send one refresh grant. A call that needs a scope the shared refresh did not ask for starts its own. A call that joined another call's refresh judges the stored row for its own scopes. It does not take the other call's `ConsentRequired`.
+
+### Refresh rules per preset
+
+| Preset | A scope the row lacks |
+| --- | --- |
+| `entra` | asked for in the refresh grant, with `access.scopes` and `offline_access` |
+| every other preset | `ConsentRequired` naming it, before any network call |
+
+Granted scopes are compared with `missingScopes`, so Entra's answer of `https://graph.microsoft.com/files.readwrite` covers `Files.ReadWrite`. After a refresh the row keeps the `scope` the provider answered. Without one it keeps the scopes it had.
+
+| The token endpoint answers | `accessToken` does |
+| --- | --- |
+| 200 | stores the set if the row still has the version it read; when another writer came first, it reads again and uses what is stored |
+| 200 with fewer scopes than asked | stores the set, then throws `ConsentRequired` naming the missing scopes |
+| `interaction_required`, `consent_required`, and Entra's AADSTS65001 (no consent), AADSTS50076 (MFA step-up) and AADSTS50079 (MFA registration), which arrive as `invalid_grant` | throws `ConsentRequired`; the row stays as it was, with its refresh token, and nothing is revoked |
+| `invalid_grant`, row unchanged | revokes the row, audits `provider-token.revoke`, throws `ConsentRequired` |
+| `invalid_grant`, row changed meanwhile | revokes nothing, reads again and uses the newer row |
+| another `error`, a 5xx, a transport failure | throws `UnexpectedServerError`, naming a registered OAuth error code at most and Entra's integer `error_codes`; the row stays |
+
+`InvalidOption` from `accessToken` means the store cannot work: with `DbProviderTokenStore`, `authn.providerTokens.encryptionKey.secret` is not configured.
+
+### ConsentRequired
+
+The user must grant access at the provider first: there is no row, it is revoked, its tokens cannot be decrypted, its subject is no longer linked to the identity (the row is then removed), or the provider refused a scope. `ConsentRequired` is a `CodedHttpException`, so `@spinajs/http` answers a problem document ([Coded errors](../http/11-error-handling.md#coded-errors)) with these fields:
+
+```json
+{ "status": 409, "code": "consent_required", "detail": "the user must grant access at the provider first", "details": { "consent_url": "/auth/oidc/m365/consent?scopes=Sites.Read.All", "provider": "m365", "missing_scopes": ["Sites.Read.All"] } }
+```
+
+The error also carries `provider`, `missingScopes` and `consentUrl`. Neither it nor any other error of `ProviderTokens` holds a token or the provider's error text.
+
+### Audit events
+
+| Event | When | `data` |
+| --- | --- | --- |
+| `provider-token.use` | every token handed out (detached: it never fails the call) | `provider`, `scopes` asked, `refreshed`, `action` when given |
+| `provider-token.refresh` | a refresh stored | `provider`, `scopes` stored |
+| `provider-token.revoke` | `invalid_grant` revoked the row; `reason: 'invalid_grant'` | `provider` |
+| `provider-token.remove` | `remove`, or a row whose subject is unlinked (`reason: 'identity.unlink'`) | `provider` (`*` for all), `removed` |
+
+## Revocation and races
+
+1. `invalid_grant` revokes only the row version the refresh read. A refresh that lost a race with another process, a login or a consent does not wipe the newer grant.
+2. Entra and Google keep the old refresh token valid after a rotation, so a lost race or a lost reply costs nothing.
+3. A provider that rotates with reuse detection (Keycloak, Auth0, Okta with rotation on) may revoke the whole token family. It does so when two processes use one refresh token, or when the reply of a successful refresh is lost. The user is then asked for consent once (`ConsentRequired`). Turn on the provider's reuse leeway where it has one.
+4. `dropAccessToken` is for a resource that answered 401 to a token (`@spinajs/msgraph` uses it): the next call refreshes, and a refused refresh becomes `ConsentRequired`.
+5. A stored token set that cannot be decrypted, and a set whose provider answered fewer scopes than asked, both end in `ConsentRequired`. An undecryptable row stays until the next login or consent replaces it.
+6. Logout does not delete the tokens. They serve API tokens and background work until unlink, ban, deactivation, deletion or disconnect.
+
+No refresh opens a transaction: the store's conditional writes on the row version settle concurrent refreshes across processes.
+
 ## Important behaviour
 
 - **An admin consent proof asks for and captures nothing of `access`.** Leg 2 of an admin consent (`mode: 'admin-consent-proof'`) only proves an administrator's role. It asks for `openid profile` alone, ignores `extraScopes` and `consent`, and `complete()` leaves `capture.tokens` unset: those tokens are the administrator's, not the app user's.

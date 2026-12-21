@@ -9,6 +9,9 @@ export function isRelaxedEnv(env: string | null | undefined): boolean {
   return normalized === 'dev' || normalized === 'test';
 }
 
+/** ProviderTokenStore takes RFC 6749 scope-tokens only: an entry with white space in it is split, an empty one dropped. */
+export const scopeTokens = (scopes: readonly string[]): string[] => [...new Set(scopes.flatMap((s) => s.split(/\s+/)).filter((s) => s.length > 0))];
+
 export interface UrlRules {
   /** http allowed too (development and test). */
   readonly relaxed: boolean;

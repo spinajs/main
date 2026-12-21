@@ -3,6 +3,7 @@ import type { AuthnContext, IdentityRef, IdentityStore, ProviderTokenStore } fro
 import type { Log } from '@spinajs/log';
 
 import type { OidcProvider, OidcTokenCapture } from '../provider.js';
+import { scopeTokens } from '../support.js';
 import type { CapturedTokenSet } from '../token/captured.js';
 
 export type ProviderTokenGrant = 'login' | 'link' | 'reauth' | 'consent';
@@ -16,9 +17,6 @@ export interface ProviderTokenKeeperDeps {
 }
 
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
-
-/** The store takes RFC 6749 scope-tokens only: an entry with white space in it is split, an empty one dropped. */
-const scopeTokens = (scopes: readonly string[]): string[] => [...new Set(scopes.flatMap((s) => s.split(/\s+/)).filter((s) => s.length > 0))];
 
 /** Saves the token set a finished flow captured, for the identity that flow proved. */
 export class ProviderTokenKeeper {
