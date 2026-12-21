@@ -779,7 +779,11 @@ export class FrameworkConfiguration extends Configuration {
 
     await preloadPropertyTypes(this.Container);
     // The classes imported above, or a section's configure(), may belong to a package that registered its config dir.
-    if (this.PendingPackageConfigDirs.length !== 0) await this.load();
+    if (this.PendingPackageConfigDirs.length !== 0) {
+      await this.load();
+      // load() rebuilt the tree without what the hooks wrote into it.
+      this.configure();
+    }
     checkPendingProperties(this.Container);
     this.reportUsage();
   }

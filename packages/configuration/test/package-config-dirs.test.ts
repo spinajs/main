@@ -252,6 +252,8 @@ registerPackageConfigDir({ package: '@acme/${name}', dir: fileURLToPath(new URL(
   it('a registration while Configuration resolves, after its load, is loaded before the resolve ends', async () => {
     const dir = vendorPackage('billing', { 'billing.js': cjs({ billing: { loaded: true } }) });
 
+    write(join(app, 'lib', 'config', 'app.js'), `module.exports = { hooked: { list: ['file'], configure() { this.merge('hooked.list', ['hook']); } } };`);
+
     class RegisteringConfiguration extends FrameworkConfiguration {
       protected override configure(): void {
         super.configure();
@@ -265,6 +267,7 @@ registerPackageConfigDir({ package: '@acme/${name}', dir: fileURLToPath(new URL(
 
     expect(pending()).to.deep.equal([]);
     expect(config.get('billing.loaded')).to.equal(true);
+    expect(config.get('hooked.list'), 'what a configure() hook merged, once').to.deep.equal(['file', 'hook']);
   });
 
   it('a schema registered beside a late dir is checked by the reload, over the defaults of the dir', async () => {
