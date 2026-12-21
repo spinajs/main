@@ -162,6 +162,24 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
     expect(runAs.calledWith(SYSTEM, 'users-http-account-guard')).to.eq(true);
   });
 
+  it('reads the target again under the identity a subclass gives asSystem()', async () => {
+    const reader: Principal = { type: 'service', id: 'guard-reader', authenticated: true, source: 'service', attributes: {} };
+    const authz = await DI.resolve<AuthzService>(AuthzService);
+    class ReaderStanding extends AccountStanding {
+      protected override asSystem<T>(work: () => Promise<T>): Promise<T> {
+        return authz.runAs(reader, 'guard-reader', work);
+      }
+    }
+    const standing = await DI.resolve(ReaderStanding);
+    const runAs = sinon.spy(authz, 'runAs');
+
+    // Without the privilege no witness is searched, so the target is the only row read.
+    expect(await standing.disableRefusal(await admin(), { Uuid: USER_UUID }, 'delete')).to.eq(null);
+
+    expect(runAs.calledWith(reader, 'guard-reader')).to.eq(true);
+    expect(runAs.calledWith(SYSTEM, 'users-http-account-guard')).to.eq(false);
+  });
+
   it('does not count a conditional grant of the privilege as holding it', async () => {
     await unseedRoles(ADMIN2_UUID, ['admin']);
     await unseedRoles(ADMIN_UUID, ['admin']);

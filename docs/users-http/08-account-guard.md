@@ -120,10 +120,10 @@ Methods of `AccountStanding`:
 | `hasWitness(target, permission)` | the role-by-role search above | search witnesses another way (a fixed list, a directory) |
 | `firstInService(uuids, answered)` | slices of 100, first usable row | change batching or the "usable" test |
 | `inService(uuids)` | asks the `AccountStatusSource`; `undefined` when missing or failing | answer from your own source |
-| `reload(record)` | `loadUserAsSystem(Uuid, 'users-http-account-guard', { withDeleted: true })` (with metadata, as root `SYSTEM`), unless a `User` with populated metadata; `ResourceNotFound` when the row is gone | add relations your rules need |
+| `reload(record)` | reads the row by `Uuid` through `asSystem()`, deleted ones included and with metadata, unless a `User` with populated metadata; `ResourceNotFound` when the row is gone | add relations your rules need |
 | `privileged(principal, permission)` | `AuthzService.check` at GLOBAL, residual `true` | count conditional grants, or another resource |
 | `principalOf(user, roles?)` | `UserPrincipalFactory.principalOf(user, { ceiling })` | build principals differently |
-| `asSystem(work)` | `runAsSystem('users-http-account-guard', work)` | run the batch read of `firstInService` under another identity. `reload` does not go through it: it reads through `loadUserAsSystem` as root `SYSTEM` |
+| `asSystem(work)` | `runAsSystem('users-http-account-guard', work)` | run the user reads of `reload` and `firstInService` under another identity |
 
 Fields: `Guard` (`@Config('authz.admin.guard')`), `Log` (`@Logger('users-http')`), `Users` (`UserPrincipalFactory`).
 
