@@ -139,7 +139,7 @@ Members a subclass can use:
 | --- | --- |
 | `copy` | Asks Graph to copy the item and waits until the copy is done, up to 10 minutes. Creates the parent folders and replaces an existing file. A missing source, an item in the way that is not a file (a folder, a OneNote notebook), or the source itself as destination rejects with `IOFail` |
 | `move`, `rename` | Changes the parent and the name of the item. Creates the parent folders and replaces an existing file, never a folder or another kind of item. A missing source or such an item in the way rejects with `IOFail` and leaves the destination as it was. A rename that changes only the case of a name works |
-| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or under another case of the name, both reject with `IOFail` before they upload |
+| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or a tenant's dedicated provider of `fsTenant`, or under another case of the name, both reject with `IOFail` before they upload. To find out, they first call `exists()` and `stat()` of the destination on the other provider |
 | `rm` | Deletes a file, or a folder with everything in it. A missing item is fine. The drive root (`''`) is refused with `InvalidArgument` |
 
 ### Not supported

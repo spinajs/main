@@ -14,7 +14,7 @@ import { AUTHZ_ASSIGNMENT_TABLE, subjectFromColumns, subjectKeyOf } from '@spina
 import { v4 as uuidv4 } from 'uuid';
 import { join, normalize, resolve } from 'path';
 
-import { User, globalRoleHoldersQuery, rootAuthzAdmin } from '../src/index.js';
+import { User, globalRoleHoldersQuery, rootAuthzAdmin, userRef } from '../src/index.js';
 import { create, getUsersByRole } from '../src/actions.js';
 import { TestConfiguration } from './common.test.js';
 import { TEST_USER_UUID } from './migration/rbac.migration.js';
@@ -53,10 +53,7 @@ async function assignGlobal(uuid: string, role: string, actor: Principal = SYSTE
 }
 
 async function revokeGlobal(uuid: string, role: string, actor: Principal = SYSTEM): Promise<void> {
-  const [r] = await (await rootAdmin()).execute(actor, [{ kind: 'assignment.revokeWhere', scope: GLOBAL, subject: { type: 'user', id: uuid }, role }]);
-  if (!r.ok) {
-    throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-  }
+  await (await rootAdmin()).executeOrThrow(actor, [{ kind: 'assignment.revokeWhere', scope: GLOBAL, subject: { type: 'user', id: uuid }, role }]);
 }
 
 /** An authz_assignment row AuthzAdmin would refuse to write (past expiry) or one naming a subject set. */
@@ -105,6 +102,12 @@ describe('roles as GLOBAL assignments (H13)', function () {
 
       const read = await User.query().whereLogin('plain').firstOrFail();
       expect((read as unknown as { Role?: unknown }).Role).to.eq(undefined);
+    });
+  });
+
+  describe('userRef', () => {
+    it('names a user by its Uuid', () => {
+      expect(userRef(TEST_USER_UUID)).to.deep.eq({ type: 'user', id: TEST_USER_UUID });
     });
   });
 

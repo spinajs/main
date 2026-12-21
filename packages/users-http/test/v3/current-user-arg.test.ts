@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DateTime } from 'luxon';
 
-import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
+import { AuthenticationFailed, Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { DefaultQueueService } from '@spinajs/queue';
 import type { Principal } from '@spinajs/authz';
 import { User } from '@spinajs/users';
@@ -80,5 +80,14 @@ describe('users-http v3: @CurrentUser() route arg', function () {
 
   it('refuses a user principal that names no user with 401', async () => {
     await expect(extract(userPrincipal('00000000-0000-4000-8000-000000000000'))).to.be.rejectedWith(AuthenticationFailed);
+  });
+
+  it('refuses a user principal whose id is not a uuid with 400', async () => {
+    await expect(extract(userPrincipal('not-a-uuid'))).to.be.rejectedWith(InvalidArgument);
+  });
+
+  it('refuses a user principal whose id is a uuid padded with whitespace with 400', async () => {
+    const user = await app.seedUser({ login: 'arg-padded' });
+    await expect(extract(userPrincipal(` ${user.Uuid} `))).to.be.rejectedWith(InvalidArgument);
   });
 });

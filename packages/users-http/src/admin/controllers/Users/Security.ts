@@ -2,7 +2,7 @@ import { DI } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, NotFound, Ok, Param, Post, Req, withProblemFields } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { ResourceNotFound } from '@spinajs/exceptions';
-import { activate, ban, deactivate, unban, userModel } from '@spinajs/users';
+import { activate, ban, deactivate, unban, userModel, userRef } from '@spinajs/users';
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { AuthnAudit } from '@spinajs/authn';
@@ -71,7 +71,7 @@ async function sessionIssuer(): Promise<SessionIssuer> {
  */
 async function onSessionsOf<T>(by: Principal, permission: 'users:read' | 'users:update', uuid: string, work: (subject: IdentityRef) => Promise<T>): Promise<T> {
   const row = await userRowFor(by, permission, () => userModel().query().where('Uuid', uuid).first());
-  return withCredentialAdmin(by, row.Uuid, 'sessions', () => work({ type: 'user', id: row.Uuid }));
+  return withCredentialAdmin(by, row.Uuid, 'sessions', () => work(userRef(row.Uuid)));
 }
 
 /** The user `uuid` with its metadata (the ban lives there), for a caller holding `permission` on every user. */

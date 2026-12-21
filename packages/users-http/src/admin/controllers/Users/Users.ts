@@ -1,7 +1,7 @@
 import '@spinajs/authn/register-schema';
 import { PasswordService } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
-import { Autoinject, DI } from '@spinajs/di';
+import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
@@ -9,9 +9,9 @@ import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
-import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, requestEmailChange, restoreUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
+import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, loadUserAsSystem, requestEmailChange, restoreUser, roleList, runAsSystem, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, userRef, voidMailedSecrets } from '@spinajs/users';
 import type { EmailChangeResult } from '@spinajs/users';
-import { AuthzService, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
+import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Schema } from '@spinajs/validation';
@@ -347,8 +347,7 @@ export class Users extends BaseController {
     }
 
     // requireEveryUser decided for every row; the application's user model may be an @AccessResource.
-    const authz = (await DI.resolve(AuthzService)) as AuthzService;
-    const [result, count] = await authz.runAs(SYSTEM, 'users-http-list', async () => [await query, await countQuery.selectCount()] as const);
+    const [result, count] = await runAsSystem('users-http-list', async () => [await query, await countQuery.selectCount()] as const);
 
     return new Ok(
       result.map((x) =>
@@ -459,11 +458,11 @@ export class Users extends BaseController {
         throw err;
       }
 
-      // A retry would only get a 409: answer with the account that exists. As SYSTEM: the caller may not read the new
-      // row through a scoped user model.
-      const uuid = err.data.user;
-      const authz = (await DI.resolve(AuthzService)) as AuthzService;
-      const created = await authz.runAs(SYSTEM, 'users-http-created-row', () => userModel().query().where('Uuid', uuid).populate('Metadata').firstOrFail());
+      // A retry would only get a 409: answer with the account that exists.
+      const created = await loadUserAsSystem(err.data.user, 'users-http-created-row');
+      if (!created) {
+        throw err;
+      }
       return new Ok({ ...created.dehydrateWithRelations({ dateTimeFormat: 'iso' }), Incomplete: { resendInvite: err.data.resendInvite } });
     }
   }
@@ -596,7 +595,7 @@ export class Users extends BaseController {
     if (!wasVerified && this.RequireVerifiedAddress !== true) return;
 
     try {
-      const asked = await this.Passwords?.requestVerification?.({ type: 'user', id: target.Uuid }, { now: new Date(), purpose: 'request' });
+      const asked = await this.Passwords?.requestVerification?.(userRef(target.Uuid), { now: new Date(), purpose: 'request' });
       if (asked?.status === 'throttled') {
         this.Log.warn({ userUuid: target.Uuid, retryAfterSeconds: asked.retryAfterSeconds }, 'The verify mail of user ${userUuid} was not sent: too many requests, try again in ${retryAfterSeconds} s');
       }

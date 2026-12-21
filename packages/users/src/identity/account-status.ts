@@ -5,6 +5,7 @@ import { AccountStatusSource } from '@spinajs/authz-rbac';
 import { Injectable } from '@spinajs/di';
 
 import { USER_COMMON_METADATA, User } from '../models/User.js';
+import { userRef } from '../role-assignments.js';
 
 const LOOKUP_CHUNK = 100;
 
@@ -34,7 +35,7 @@ export class UserAccountStatusSource extends AccountStatusSource {
         .whereIn('Uuid', ids.slice(i, i + LOOKUP_CHUNK))
         .populate('Metadata')) as User[];
       for (const u of rows) {
-        answers.set(principalKey({ type: 'user', id: u.Uuid }), inService(u));
+        answers.set(principalKey(userRef(u.Uuid)), inService(u));
       }
     }
 

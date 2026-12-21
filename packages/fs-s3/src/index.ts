@@ -1,6 +1,6 @@
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
 import {
   AbortMultipartUploadCommand,
   S3Client,
@@ -38,8 +38,8 @@ const toNumber = (v: string) => Number(v);
 const toText = (v: string) => v;
 const toDate = (v: string) => DateTime.fromISO(v);
 
-// 412: the key exists; 409: a concurrent conditional write to the key won (AWS ConditionalRequestConflict)
-const keyTaken = (err: unknown): boolean => err instanceof S3ServiceException && [409, 412].includes(err.$metadata?.httpStatusCode ?? 0);
+// 412: the condition does not hold (the key exists, or its ETag changed); 409: a concurrent write to the key won (AWS ConditionalRequestConflict)
+const conditionFailed =(err: unknown): boolean => err instanceof S3ServiceException && [409, 412].includes(err.$metadata?.httpStatusCode ?? 0);
 
 /** The algorithm of the `hash` metadata that write() and upload() store. */
 const STORED_HASH_ALGORITHM = 'sha256';
@@ -548,7 +548,7 @@ export class fsS3 extends fs {
       await upload.done();
     } catch (err) {
       await this.abortMultipartUpload(key, upload.uploadId);
-      if (exclusive && keyTaken(err)) {
+      if (exclusive && conditionFailed(err)) {
         throw new ResourceDuplicated(`${action}, ${key} already exists`, err);
       }
       throw err;
@@ -602,9 +602,10 @@ export class fsS3 extends fs {
    * @param dest - dest path
    */
   protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
-    // if dest fs is set
-    // copy using it
     if (dstFs) {
+      if (await this.isSameObject(path, dest, dstFs)) {
+        throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same object in bucket ${this.Options.bucket}`);
+      }
       const file = await this.download(path);
       try {
         await dstFs.upload(file, dest);
@@ -612,7 +613,10 @@ export class fsS3 extends fs {
         await this.TempFs.rm(file);
       }
     } else {
-      // we copy file in s3 by copying it to another location
+      // AWS refuses a copy onto itself, not every S3-compatible store does: move() would then delete the only copy
+      if (path === dest) {
+        throw new IOFail(`Cannot copy or move ${path} onto itself in bucket ${this.Options.bucket}`);
+      }
       const command = new CopyObjectCommand({
         Bucket: this.Options.bucket,
         CopySource: this.copySource(path),
@@ -627,9 +631,63 @@ export class fsS3 extends fs {
    * Copy file to another location and deletes src file
    */
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
+    // The ETag is read before the copy, so a version written during the transfer fails the delete instead of being lost
+    const version = this.Options.conditionalDelete === false ? undefined : await this.currentVersion(oldPath);
     await this.copy(oldPath, newPath, dstFs);
-    // copy took one key; rm would also remove the keys under oldPath/, which were not copied
-    await this.deleteKey(oldPath);
+    try {
+      // copy took one key; rm would also remove the keys under oldPath/, which were not copied
+      await this.deleteKey(oldPath, version);
+    } catch (err) {
+      if (conditionFailed(err)) {
+        throw new IOFail(`Cannot move ${oldPath} to ${newPath}: it changed in bucket ${this.Options.bucket} during the copy, so it was not deleted`, err);
+      }
+      // With If-Match, S3 answers 404 for a key someone else removed after the copy: the move is done
+      if (err instanceof S3ServiceException && err.$metadata?.httpStatusCode === 404) {
+        return;
+      }
+      if (version !== undefined) {
+        throw new IOFail(
+          `Cannot move ${oldPath} to ${newPath}: ${newPath} was written, but bucket ${this.Options.bucket} refused the conditional delete of ${oldPath}, which is kept. A store without conditional deletes needs conditionalDelete: false`,
+          err,
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** Undefined for a missing key: the copy that follows then rejects with the error a move of it always had. */
+  private async currentVersion(key: string): Promise<string | undefined> {
+    try {
+      return (await this.doStat(key)).Version;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'NotFound') {
+        return undefined;
+      }
+      throw err;
+    }
+  }
+
+  /** Another provider entry on this bucket, or a wrapper around one, can lead to the object that is copied. */
+  protected async isSameObject(path: string, dest: string, dstFs: fs): Promise<boolean> {
+    if (dstFs instanceof fsS3) {
+      return dstFs.Options.bucket === this.Options.bucket && dest === path;
+    }
+    // A wrapper may map paths or lead to another provider per call, so the object it names is compared.
+    if (!(dstFs instanceof fsWrapper) || !(await dstFs.exists(dest))) {
+      return false;
+    }
+    let source: IStat;
+    try {
+      source = await this.doStat(path);
+    } catch (err) {
+      // A missing source is not the destination; the download then rejects with the error a copy of it always had
+      if (err instanceof Error && err.name === 'NotFound') {
+        return false;
+      }
+      throw err;
+    }
+    const target = await dstFs.stat(dest);
+    return source.Version === target.Version && source.Size === target.Size && source.ModifiedTime?.toMillis() === target.ModifiedTime?.toMillis();
   }
 
   /**
@@ -667,8 +725,8 @@ export class fsS3 extends fs {
     }
   }
 
-  private async deleteKey(key: string): Promise<void> {
-    await this.S3.send(new DeleteObjectCommand({ Bucket: this.Options.bucket, Key: key }));
+  private async deleteKey(key: string, ifMatch?: string): Promise<void> {
+    await this.S3.send(new DeleteObjectCommand({ Bucket: this.Options.bucket, Key: key, IfMatch: ifMatch }));
   }
 
   private async deleteKeys(keys: string[]): Promise<void> {
