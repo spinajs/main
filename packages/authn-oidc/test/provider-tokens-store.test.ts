@@ -206,6 +206,108 @@ describe('authn-oidc: keeping provider tokens', function () {
     expect(await new ProviderTokenKeeper({ store, audit, identities: KNOWN }).keep({ type: 'user', id: 'alice' }, w.provider, capture(), ctx, 'login')).to.eq(true);
   });
 
+  describe('an account blocked while its flow still runs (D-FL2-30)', () => {
+    const ACTIVE = { exists: true, active: true, banned: false, deleted: false };
+    const BLOCKED = {
+      banned: { ...ACTIVE, banned: true },
+      deactivated: { ...ACTIVE, active: false },
+      deleted: { ...ACTIVE, deleted: true },
+    };
+    const alice: IdentityRef = { type: 'user', id: 'alice' };
+
+    /** A world whose keeper asks `account.status`; `onRead` runs before the nth status read answers. */
+    async function blockable(onRead: (read: number) => Promise<void> | void = () => undefined) {
+      const store = new MemoryProviderTokenStore();
+      const account = { status: ACTIVE, reads: 0 };
+      const identities = {
+        status: async () => {
+          await onRead(++account.reads);
+          return account.status;
+        },
+      };
+      const w = await world({ provider: ACCESS, tokens: store, identities });
+      const keep = () => w.keeper!.keep(alice, w.provider, { tokens: new CapturedTokenSet({ accessToken: 'at-1', refreshToken: 'rt-1' }, 'sub-1') }, w.request({}).ctx, 'login');
+      return { store, account, w, keep };
+    }
+
+    for (const [state, status] of Object.entries(BLOCKED)) {
+      it(`${state} before the save: nothing is written`, async () => {
+        const { store, account, w, keep } = await blockable();
+        account.status = status;
+        expect(await keep()).to.eq(false);
+        expect(store.rows.size).to.eq(0);
+        expect(w.events.ofType('provider-token.store')).to.have.length(0);
+      });
+
+      it(`${state} after the first status read, its removal already done: the row written after it holds no token`, async () => {
+        const { store, account, w, keep } = await blockable();
+        const save = store.save.bind(store);
+        store.save = async (r) => {
+          account.status = status;
+          await store.remove(alice);
+          return save(r);
+        };
+        expect(await keep()).to.eq(false);
+        const rec = await store.get(alice, 'corp');
+        expect(rec).to.include({ accessToken: null, refreshToken: null, revokedReason: 'account_blocked' });
+        expect(w.events.ofType('provider-token.store')).to.have.length(0);
+      });
+    }
+
+    it('an account that stays active costs one more status read and keeps its row', async () => {
+      const { store, account, w, keep } = await blockable();
+      expect(await keep()).to.eq(true);
+      expect(account.reads).to.eq(2);
+      expect(await store.get(alice, 'corp')).to.include({ accessToken: 'at-1', refreshToken: 'rt-1', revokedAt: null });
+      expect(w.events.ofType('provider-token.store')).to.have.length(1);
+    });
+
+    it('a newer row than the one this flow wrote stays', async () => {
+      const { store, account, keep } = await blockable(async (read) => {
+        if (read !== 2) return;
+        account.status = BLOCKED.banned;
+        await store.save({ identity: alice, provider: 'corp', subject: 'sub-1', accessToken: 'at-2', accessTokenExpiresAt: null, refreshToken: 'rt-2', scopes: [] });
+      });
+      expect(await keep()).to.eq(false);
+      expect(await store.get(alice, 'corp')).to.include({ accessToken: 'at-2', refreshToken: 'rt-2', revokedAt: null });
+    });
+
+    it('a second status read that fails keeps the row and the login, and warns without a token', async () => {
+      const store = new MemoryProviderTokenStore();
+      let reads = 0;
+      const identities = {
+        status: async () => {
+          if (++reads === 2) throw new Error('db down');
+          return ACTIVE;
+        },
+      };
+      const w = await world({ provider: ACCESS, linking: JIT, tokens: store, identities });
+      w.idp.grantScope = 'openid Files.ReadWrite';
+      const { done } = await w.roundTrip({ claims: { sub: 'user-1' } });
+      expect(done.status).to.eq(303);
+      const [rec] = store.rows.values();
+      expect(rec.refreshToken).to.be.a('string');
+      expect(w.events.ofType('provider-token.store')).to.have.length(1);
+      const logged = w.logged.join('\n');
+      expect(logged).to.contain('could not be checked again').and.not.to.contain('could not be stored');
+      for (const secret of ['db down', rec.accessToken!, rec.refreshToken!, rec.subject]) expect(logged).not.to.contain(secret);
+    });
+
+    it('a row that cannot be revoked is named as left behind, not as unstored', async () => {
+      const { store, account, w, keep } = await blockable((read) => {
+        if (read === 2) account.status = BLOCKED.banned;
+      });
+      store.markRevoked = async () => {
+        throw new Error('db down');
+      };
+      expect(await keep()).to.eq(false);
+      const logged = w.logged.join('\n');
+      expect(logged).to.contain('stayed stored for a blocked account').and.not.to.contain('could not be stored');
+      expect(logged).not.to.contain('db down');
+      expect(w.events.ofType('provider-token.store')).to.have.length(0);
+    });
+  });
+
   it('hands the store only scope tokens: white space splits an entry, an empty one is dropped, a comma stays', async () => {
     const store = new MemoryProviderTokenStore();
     const w = await world({ provider: ACCESS });

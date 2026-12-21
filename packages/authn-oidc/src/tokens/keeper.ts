@@ -1,5 +1,5 @@
 import type { AuthnAuditor } from '@spinajs/authn';
-import type { AuthnContext, IdentityRef, IdentityStore, ProviderTokenStore } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, IdentityStatus, IdentityStore, ProviderTokenRecord, ProviderTokenStore } from '@spinajs/authn/contracts';
 import type { Log } from '@spinajs/log';
 
 import type { OidcProvider, OidcTokenCapture } from '../provider.js';
@@ -11,21 +11,23 @@ export type ProviderTokenGrant = 'login' | 'link' | 'reauth' | 'consent';
 export interface ProviderTokenKeeperDeps {
   readonly store: ProviderTokenStore;
   readonly audit: AuthnAuditor;
-  /** Tokens are kept only for a user account the store knows (V-2: never plan 4's `signup` pending identity). */
+  /** Tokens are kept only for an active user account (V-2: never plan 4's `signup` pending identity). */
   readonly identities: Pick<IdentityStore, 'status'>;
   readonly log?: Pick<Log, 'warn'>;
 }
 
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
 
+const mayKeep = (s: IdentityStatus): boolean => s.exists && s.active && !s.banned && !s.deleted;
+
 /** Saves the token set a finished flow captured, for the identity that flow proved. */
 export class ProviderTokenKeeper {
   constructor(protected readonly d: ProviderTokenKeeperDeps) {}
 
   /**
-   * False when nothing was captured, the store failed or the audit event was refused; the caller decides whether that
-   * fails the flow (consent does, login does not: the consent route recovers the grant later). `asked`: the scopes the
-   * authorization request named, used when the provider answers no `scope`.
+   * False when nothing was captured, the account is blocked, the store failed or the audit event was refused; the caller
+   * decides whether that fails the flow (consent does, login does not: the consent route recovers the grant later).
+   * `asked`: the scopes the authorization request named, used when the provider answers no `scope`.
    */
   public async keep(identity: IdentityRef, provider: OidcProvider, capture: OidcTokenCapture, ctx: AuthnContext, grant: ProviderTokenGrant, asked: readonly string[] = provider.options.scopes): Promise<boolean> {
     const captured = capture.tokens;
@@ -46,8 +48,7 @@ export class ProviderTokenKeeper {
   protected async save(identity: IdentityRef, provider: string, captured: CapturedTokenSet, ctx: AuthnContext, asked: readonly string[]): Promise<readonly string[] | null> {
     // A code sign-up's pending session carries { type: 'signup' } (plan 4): no unlink, ban or delete would ever remove its row.
     if (identity.type !== 'user') return null;
-    const status = await this.d.identities.status(identity);
-    if (!status.exists || status.deleted) return null;
+    if (!mayKeep(await this.d.identities.status(identity))) return null;
     const { set, subject } = captured;
     const prev = await this.d.store.get(identity, provider);
     const sameSubject = prev !== null && prev.subject === subject && prev.revokedAt === null;
@@ -56,7 +57,7 @@ export class ProviderTokenKeeper {
     const refreshToken = set.refreshToken ?? (carriedOver ? prev.refreshToken : null);
     // D-FL2-5: the row never claims more than its refresh token was issued for, so earlier scopes count only with the earlier token.
     const scopes = scopeTokens(set.scope ?? (carriedOver ? [...prev.scopes, ...asked] : asked));
-    await this.d.store.save({
+    const saved = await this.d.store.save({
       identity,
       provider,
       subject,
@@ -65,7 +66,28 @@ export class ProviderTokenKeeper {
       refreshToken,
       scopes,
     });
-    return scopes;
+    return (await this.blockedMeanwhile(saved)) ? null : scopes;
+  }
+
+  /**
+   * A ban, deactivation or deletion may have removed the account's tokens just before this row was written. It stores the
+   * account state first, so the state shows here, and the row then loses its tokens.
+   */
+  protected async blockedMeanwhile(saved: ProviderTokenRecord): Promise<boolean> {
+    const { identity, provider, version } = saved;
+    try {
+      if (mayKeep(await this.d.identities.status(identity))) return false;
+    } catch (err) {
+      this.d.log?.warn({ provider, errorName: errorName(err) }, 'authn-oidc: the account state could not be checked again after the ${provider} tokens were stored: ${errorName}');
+      return false;
+    }
+    try {
+      // Not `remove`: it has no version and would take a newer row.
+      await this.d.store.markRevoked(identity, provider, 'account_blocked', version);
+    } catch (err) {
+      this.d.log?.warn({ provider, errorName: errorName(err) }, 'authn-oidc: the ${provider} tokens stayed stored for a blocked account: ${errorName}');
+    }
+    return true;
   }
 
   /** A blocking audit listener that refuses the event removes the set again: a token set without its audit record is not kept. */
