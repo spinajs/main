@@ -83,6 +83,19 @@ describe('EmailPasswordMailer', () => {
     expect(m.text).to.equal(undefined);
   });
 
+  it('sends an email-change mail with its own template and subject, and the link to the new address', async () => {
+    const { mailer, sender } = mailerWith();
+    await mailer.send(aMail({ purpose: 'email-change', to: { email: 'new@example.com' }, url: 'https://app.example.com/verify' }));
+
+    const m = sender.Captured[0];
+    expect(m.to).to.deep.equal(['new@example.com']);
+    expect(m.subject).to.equal('Confirm your new email address');
+    expect(m.tag).to.equal('authn-password-email-change');
+    expect(m.template).to.deep.equal({ file: 'authn/email-change.mjml', fs: 'email-builtin-templates' });
+    expect(m.model).to.include({ Email: 'new@example.com', ActionUrl: `https://app.example.com/verify?token=${SECRET}&email=new%40example.com` });
+    expect(m.redact).to.include(SECRET);
+  });
+
   it('without a url leaves ActionUrl and ResetUrl empty and keeps the token in the model', async () => {
     const { mailer, sender } = mailerWith();
     await mailer.send(aMail({ url: '' }));

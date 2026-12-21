@@ -1,5 +1,5 @@
 import { engineLog } from '@spinajs/authz';
-import type { HostLog, ModelInitContext, Principal, ResourceRef, ResourceType } from '@spinajs/authz';
+import type { AuthzLog, ModelInitContext, Principal, ResourceRef, ResourceType } from '@spinajs/authz';
 import type { Assignment, AssignmentSubject } from '../../contracts.js';
 import { compareStrings } from '@spinajs/util';
 
@@ -97,7 +97,7 @@ export class RbacSubjectResolver extends SubjectResolver implements SetResolver 
 }
 
 /** `authz.rbac.groupPrincipal`: `null` turns the mapping off; an absent value, or a key left out of it, keeps its default. */
-export function groupPrincipalConfig(ctx: ModelInitContext, log: Pick<HostLog, 'warn'> = engineLog('authz-rbac')): GroupPrincipalConfig | null {
+export function groupPrincipalConfig(ctx: ModelInitContext, log: Pick<AuthzLog, 'warn'> = engineLog('authz-rbac')): GroupPrincipalConfig | null {
   const value = ctx.config<Partial<GroupPrincipalConfig> | null | undefined>('groupPrincipal', undefined);
   // An unvalidated configuration still gets here: a non-object (false, '', a string) turns the mapping off, never on with the defaults.
   if (value !== undefined && (typeof value !== 'object' || Array.isArray(value))) {

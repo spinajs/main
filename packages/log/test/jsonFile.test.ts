@@ -3,7 +3,7 @@ import "mocha";
 import { expect } from "chai";
 import { Configuration } from "@spinajs/configuration";
 import { DI } from "@spinajs/di";
-import { FsBootsrapper, fsService, fs } from "@spinajs/fs";
+import { FsBootstrapper, fsService, fs } from "@spinajs/fs";
 import { existsSync, readFileSync, rmSync, mkdirSync } from "fs";
 import { dir, TestConfiguration } from "./conf.js";
 import { JsonFileTarget, Log, LogBotstrapper } from "../src/index.js";
@@ -66,7 +66,7 @@ describe("json file target tests", function () {
     DI.clearCache();
     DI.uncache(Configuration);
     DI.uncache("__file_provider_instance__");
-    DI.resolve(FsBootsrapper).bootstrap();
+    DI.resolve(FsBootstrapper).bootstrap();
     DI.register(JsonFileConfiguration).as(Configuration);
     const cfg = await DI.resolve<any>(Configuration);
     const svc = new fsService();

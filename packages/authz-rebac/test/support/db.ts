@@ -115,7 +115,6 @@ async function mysqlAdmin(ctx: Mocha.Context | undefined, sql: string): Promise<
  * a fresh database on the docker Postgres, dropped by `dispose()`) and runs the migration there.
  */
 export async function bootDb(suite: string, postgres?: Mocha.Context, dialect: Dialect = postgres ? 'postgres' : 'sqlite'): Promise<TestDb> {
-  DI.setESMModuleSupport();
   const name = `rebac-${suite}`;
   const database = dialect === 'postgres' && postgres ? await createPgDatabase(postgres, suite.replace(/[^a-z0-9_]/gi, '_')) : undefined;
   const mysqlDatabase = dialect === 'mysql' ? `rebac_${randomBytes(4).toString('hex')}` : undefined;

@@ -43,10 +43,6 @@ function groupIdValue(value: unknown): string {
  */
 export interface ISqsConnectionOptions {
   region?: string;
-  /**
-   * @deprecated Never read by the transport. Use `defaultQueueChannel`, `defaultTopicChannel` or `queue.routing`.
-   */
-  queueUrl?: string;
   endpoint?: string;
   waitTimeSeconds?: number;
   visibilityTimeout?: number;

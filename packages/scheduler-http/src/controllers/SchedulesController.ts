@@ -6,6 +6,7 @@ import { isTerminalStatus, parseSseEventId } from '@spinajs/scheduler';
 
 import { SchedulerControllerBase } from '../scheduler-controller.js';
 import { SCHEDULER_MANAGE, SCHEDULER_READ, SCHEDULER_RUN } from '../permissions.js';
+import { PLATFORM } from '../access.js';
 import { LAST_EVENT_ID_SCHEMA, PauseDto, RetryFailedDto, RunNowDto } from '../dto/requests.js';
 import { streamScheduleEvents } from '../sse/run-events.js';
 import type { IEventSink } from '../sse/run-events.js';
@@ -69,7 +70,7 @@ export class SchedulesController extends SchedulerControllerBase {
    * @response 403 Forbidden — scheduler:read required
    */
   @Get('/')
-  @Access(SCHEDULER_READ)
+  @Access(SCHEDULER_READ, PLATFORM)
   public async list() {
     return new Ok(await this.Scheduler.listSchedules());
   }
@@ -85,7 +86,7 @@ export class SchedulesController extends SchedulerControllerBase {
    * @response 404 Schedule not found
    */
   @Get(':name')
-  @Access(SCHEDULER_READ)
+  @Access(SCHEDULER_READ, PLATFORM)
   public async show(@Param() name: string) {
     return new Ok(await this.Scheduler.getSchedule(name));
   }
@@ -110,7 +111,7 @@ export class SchedulesController extends SchedulerControllerBase {
    * @response 409 A run is in progress ( body carries its runId ), or the schedule is hard-paused
    */
   @Post(':name/runs')
-  @Access(SCHEDULER_RUN)
+  @Access(SCHEDULER_RUN, PLATFORM)
   public async runNow(@Param() name: string, @Body() body: RunNowDto) {
     const dto = body ?? new RunNowDto();
     const result = await this.Scheduler.runNow(name, {
@@ -137,7 +138,7 @@ export class SchedulesController extends SchedulerControllerBase {
    * @response 404 Schedule not found
    */
   @Post(':name/retry-failed')
-  @Access(SCHEDULER_RUN)
+  @Access(SCHEDULER_RUN, PLATFORM)
   public async retryFailed(@Param() name: string, @Body({ required: true }) body: RetryFailedDto) {
     const result = await this.Scheduler.retryFailed(name, body.since, { triggeredBy: this.triggeredBy() });
     return new Ok(result, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
@@ -155,7 +156,7 @@ export class SchedulesController extends SchedulerControllerBase {
    * @response 404 Schedule not found
    */
   @Post(':name/pause')
-  @Access(SCHEDULER_MANAGE)
+  @Access(SCHEDULER_MANAGE, PLATFORM)
   public async pause(@Param() name: string, @Body() body: PauseDto) {
     return new Ok(await this.Scheduler.pause(name, { hard: body?.hard ?? false, triggeredBy: this.triggeredBy() }));
   }
@@ -171,7 +172,7 @@ export class SchedulesController extends SchedulerControllerBase {
    * @response 404 Schedule not found
    */
   @Post(':name/resume')
-  @Access(SCHEDULER_MANAGE)
+  @Access(SCHEDULER_MANAGE, PLATFORM)
   public async resume(@Param() name: string) {
     return new Ok(await this.Scheduler.resume(name, { triggeredBy: this.triggeredBy() }));
   }
@@ -191,7 +192,7 @@ export class SchedulesController extends SchedulerControllerBase {
    * @response 404 Schedule not found
    */
   @Get(':name/events')
-  @Access(SCHEDULER_READ)
+  @Access(SCHEDULER_READ, PLATFORM)
   public async events(@Param() name: string, @Res() res: ServerResponse, @Header('last-event-id', LAST_EVENT_ID_SCHEMA) lastEventId?: string) {
     await this.Scheduler.getSchedule(name);
 

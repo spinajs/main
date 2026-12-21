@@ -3,12 +3,12 @@ import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder } from './builders.js';
+import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, UpdateQueryBuilder } from './builders.js';
 import type { QueryBuilder } from './builders.js';
 import { columnToDb, hydratedKey } from './column-values.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
-import { rowHooks } from './model-hook-runner.js';
+import { rowHooks, settleUpdate } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 import type { OrmDriver } from './driver.js';
 import { ORM_CONNECTION } from './tokens.js';
@@ -18,6 +18,7 @@ import type { ISaveOptions, ISaveResult } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
 import { assertUpdateKey, insertValues, missingKeyColumns, updateValues } from './relation-keys.js';
+import { quoterOf } from './quoting.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
@@ -127,6 +128,7 @@ export class SubjectExecutor {
     this.backfillKey(subject, needsKeyBack ? mapper.insertedKeys(response, query)?.[0] : undefined, needsKeyBack);
 
     subject.Model.takeSnapshot();
+    hooks?.confirmInsert(subject.Model, response, mapper);
     await hooks?.after();
   }
 
@@ -149,26 +151,37 @@ export class SubjectExecutor {
       assertUpdateKey(subject.Descriptor, subject.Model);
 
       const hooks = rowHooks('update', 'unit-of-work', this.driverOf(subject.Model.constructor), [subject.Model]);
+      let heldChange: string | undefined;
       if (hooks !== undefined) {
         await hooks.before();
+        const held = hooks.heldColumns(subject.Model);
+        [heldChange] = held;
         // A column a hook changed is written too.
-        payload = this.updatePayload(subject);
+        payload = this.updatePayload(subject, held);
       }
 
       const lock = versionLock(subject.Model);
       const values = payload === null ? {} : withVersion(lock, payload);
-      if (Object.keys(values).length !== 0) {
+      const empty = Object.keys(values).length === 0;
+      if (!empty || heldChange !== undefined) {
         const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
+        // A statement that changes nothing still asks the query middlewares whether the caller may write this row.
+        const kept = empty ? heldChange : undefined;
+        if (kept !== undefined) {
+          Reflect.set(values, kept, RawQuery.create(quoterOf(query).quote(kept)));
+        }
         query.Context.instanceWrite = true;
         const update = query.update(values);
-        query.Context.writeHints = modelWriteHints(subject.Model, subject.ChangedColumns);
+        query.Context.writeHints = modelWriteHints(subject.Model, kept === undefined ? subject.ChangedColumns : []);
         wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
         whereVersion(lock, update);
-        settleVersion(lock, await update, subject.Model);
+        const updateResult = await update;
+        settleVersion(lock, updateResult, subject.Model);
 
-        subject.Model.takeSnapshot();
-
-        result.Updated += 1;
+        const written = settleUpdate(hooks, subject.Model, updateResult, kept !== undefined && subject.ChangedColumns.length !== 0);
+        if (written === true || (written === undefined && heldChange === undefined)) {
+          result.Updated += 1;
+        }
       }
 
       await hooks?.after();
@@ -182,8 +195,9 @@ export class SubjectExecutor {
    * whose key column differs from its snapshot for any other reason, a silent identity change.
    *
    * @param subject - an update subject, or an insert subject with deferred foreign keys
+   * @param held - columns a hook stores itself, left out of the payload
    */
-  protected updatePayload(subject: Subject): Record<string, unknown> | null {
+  protected updatePayload(subject: Subject, held?: ReadonlySet<string>): Record<string, unknown> | null {
     // Resolve every foreign key onto the model first, so the diff below sees them. The join
     // column is read, not `PrimaryKeyValue` — a relation decides its foreign key from
     // `Relation.PrimaryKey`, and writing the numeric key here would baseline a value the
@@ -196,12 +210,13 @@ export class SubjectExecutor {
     }
 
     const keyColumns = pkColumns(subject.Descriptor);
-    const changed = subject.Model.changeSet()
+    const pending = subject.Model.changeSet()
       .map((c) => c.Column)
       .filter((c) => !keyColumns.includes(c) && c !== subject.Descriptor.VersionColumn);
-    if (changed.length === 0) {
+    if (pending.length === 0) {
       return null;
     }
+    const changed = held === undefined ? pending : pending.filter((c) => !held.has(c));
 
     const updatedAt = subject.Descriptor.Timestamps?.UpdatedAt;
     if (updatedAt) {
@@ -213,7 +228,7 @@ export class SubjectExecutor {
 
     subject.ChangedColumns = changed;
 
-    return updateValues(subject.Model, changed);
+    return changed.length === 0 ? {} : updateValues(subject.Model, changed);
   }
 
   /**

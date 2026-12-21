@@ -23,7 +23,6 @@ const CLI_PROCESS = `
   const { FakeIdentityStore } = await import('@spinajs/authn-testing');
   // DbMfaSecretStore, and authn-orm with its DB defaults.
   await import('./lib/db.js');
-  DI.setESMModuleSupport();
   class CliProcessConfiguration extends FrameworkConfiguration {
     constructor() { super(); this.Env = 'development'; }
     loadSources() { this.Sources = []; }

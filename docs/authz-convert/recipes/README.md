@@ -1,6 +1,6 @@
 # authz-convert recipes
 
-Task-first guides to `@spinajs/authz-convert`: converting a 2.x app's `rbac.*` config into 3.0 `authz.*`, `authn.*` and `users.*` files, checking the result from a script, and previewing how grants convert. The rest of the upgrade is in the [migration guide](../../authz/migration-guide.md).
+Task-first guides to `@spinajs/authz-convert`: converting a 2.x app's `rbac.*` config into 3.0 `authz.*`, `authn.*` and `users.*` files, checking the result from a script, and previewing how grants convert.
 
 | Recipe | Use it when |
 | --- | --- |

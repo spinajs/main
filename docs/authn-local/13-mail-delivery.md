@@ -16,8 +16,10 @@ Reset and invite mails leave `LocalPasswordService` as an `AuthnMailRequest`: wh
 3. Without a registered `PasswordMailer` nothing is dispatched: a warning is logged and the event records `no_mailer`.
 4. The dispatcher gets `{ identity, purpose, ttlSeconds, requestedAt, lang? }`. `requestedAt` is the real clock, not `ctx.now`.
 5. `deliver(request)`:
-   - answers `false` and issues nothing when `requestedAt + ttlSeconds` has passed (a job that sat in the queue too long), when no `PasswordMailer` is registered, or when `IdentityStore.display()` gives no `email`;
-   - otherwise issues the secret with `SecretStore.issue()`, which voids the older secret of the same purpose, and calls `PasswordMailer.send()` at once.
+   - answers `false` and issues nothing when `requestedAt + ttlSeconds` has passed (a job that sat in the queue too long), when no `PasswordMailer` is registered, or when `IdentityStore.display()` gives no `email` (for `email-change`: when `IdentityAddressChange.pending()` names no address any more);
+   - otherwise issues the secret with `SecretStore.issue()`, which voids the older secret of the same purpose;
+   - reads the address again: when it changed meanwhile, it redeems the new secret, logs a warning and answers `false`, so no link goes to an address the identity left;
+   - calls `PasswordMailer.send()` at once.
 
 ### Queue delivery
 
@@ -26,7 +28,7 @@ Reset and invite mails leave `LocalPasswordService` as an `AuthnMailRequest`: wh
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `identityType`, `identityId` | `string` | The identity. |
-| `purpose` | `'reset' \| 'invite' \| 'verify' \| 'account-exists'` | Which mail. |
+| `purpose` | `'reset' \| 'invite' \| 'verify' \| 'code' \| 'account-exists' \| 'email-change'` | Which mail. |
 | `ttlSeconds` | `number` | Lifetime of the secret the job will issue. |
 | `requestedAt` | `string` | ISO 8601 time of the request. |
 | `lang` | `string`, optional | Template language. |

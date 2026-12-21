@@ -93,6 +93,11 @@ export class TestConfiguration extends FrameworkConfiguration {
             template: './user-deleted-email-template.pug',
             subject: 'Account deleted',
           },
+          restored: {
+            enabled: false,
+            template: './user-restored-email-template.pug',
+            subject: 'Account restored',
+          },
           banned: {
             enabled: false,
             template: './user-banned-email-template.pug',
@@ -107,6 +112,16 @@ export class TestConfiguration extends FrameworkConfiguration {
             enabled: false,
             template: './user-password-expired-template.pug',
             subject: 'Password expired',
+          },
+          emailChanged: {
+            enabled: false,
+            template: './user-email-changed-template.pug',
+            subject: 'Your email address was changed',
+          },
+          emailChangeRequested: {
+            enabled: false,
+            template: './user-email-change-requested-template.pug',
+            subject: 'Email change requested',
           },
           passwordWillExpire: {
             enabled: false,

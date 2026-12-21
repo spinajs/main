@@ -188,15 +188,8 @@ For a local run without credentials, set both:
   counts as production.
 
 The skip applies to `'AccessPolicy'` slots, decided once when the route registers, is off
-when `configuration.isProduction` is `true`, and logs a warning. The deprecated
-`TelemetryTokenPolicy` follows the same rule, checked on each request. The old
+when `configuration.isProduction` is `true`, and logs a warning. The old
 `configuration.isDevelopment` bypass is gone.
-
-#### Deprecated
-
-`TelemetryTokenPolicy` still exists but is deprecated. It compares the token itself and
-knows nothing about authz, and answers 403 (not 401) for a missing token. Use the
-`'AccessPolicy'` slots and the service principal instead.
 
 ### Readiness checks
 

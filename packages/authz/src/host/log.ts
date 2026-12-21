@@ -7,9 +7,6 @@ const METHODS = ['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 
 /** The log the engine, the host and the authz packages write with. */
 export type AuthzLog = Pick<Log, (typeof METHODS)[number]>;
 
-/** @deprecated Use {@link AuthzLog}. */
-export type HostLog = Pick<AuthzLog, 'error' | 'warn' | 'info' | 'debug'>;
-
 function registeredLog(name: string): Log {
   if (!DI.check(Log)) {
     throw new Error(`authz: no Log is registered, so the logger '${name}' cannot write; register @spinajs/log (or another Log implementation) first`);

@@ -45,11 +45,11 @@ class LatencyClock extends FakeClock {
   }
 }
 
-function setup(renew = true) {
+function setup() {
   const clock = new FakeClock(T0);
   const store = new RenewCountingStore();
   const faults = new RecordingFaults();
-  const leases = new IdempotencyLeases({ store, timers: clock, now: () => clock.now(), leaseMs: LEASE, faults, renew });
+  const leases = new IdempotencyLeases({ store, timers: clock, now: () => clock.now(), leaseMs: LEASE, faults });
   return { clock, store, faults, leases };
 }
 
@@ -71,11 +71,11 @@ describe('IdempotencyLeases', () => {
   });
 
   it('answers running with the rest of the lease as the retry hint', async () => {
-    const { leases, clock } = setup(false);
+    const { leases, clock } = setup();
     handleOf(await leases.acquire('k'));
-    await clock.advance(1_000);
+    await clock.advance(500);
 
-    expect(await leases.acquire('k')).to.deep.equal({ state: 'running', retryAfterMs: 2_000 });
+    expect(await leases.acquire('k')).to.deep.equal({ state: 'running', retryAfterMs: 2_500 });
   });
 
   it('refuses a completed key with another fingerprint, and replays it without one or with the same', async () => {
@@ -92,7 +92,7 @@ describe('IdempotencyLeases', () => {
   });
 
   it('refuses a running key with another fingerprint as key reuse, not as running', async () => {
-    const { leases } = setup(false);
+    const { leases } = setup();
     handleOf(await leases.acquire('k', { fingerprint: 'f1' }));
 
     await assert.rejects(leases.acquire('k', { fingerprint: 'f2' }), IdempotencyKeyReuse);
@@ -203,12 +203,5 @@ describe('IdempotencyLeases', () => {
     expect(clock.pendingTimers).to.equal(0);
     expect(await leases.peek('b')).to.equal(undefined);
     expect((await leases.peek('a'))?.state).to.equal('done');
-  });
-
-  it('sets no timer for a store whose claims never expire', async () => {
-    const { leases, clock } = setup(false);
-    handleOf(await leases.acquire('k'));
-
-    expect(clock.pendingTimers).to.equal(0);
   });
 });

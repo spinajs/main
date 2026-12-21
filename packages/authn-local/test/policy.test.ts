@@ -276,7 +276,6 @@ describe('LocalPasswordPolicy config wiring', function () {
   let registered: ReturnType<typeof policyConfiguration> | undefined;
 
   async function boot(local: object): Promise<LocalPasswordPolicy> {
-    DI.setESMModuleSupport();
     registered = policyConfiguration(local);
     DI.register(registered).as(Configuration);
     await DI.resolve(Configuration);

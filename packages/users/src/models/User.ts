@@ -1,9 +1,17 @@
 import { DateTime } from 'luxon';
-import { _update, ModelBase, Primary, Connection, Model, CreatedAt, SoftDelete, HasMany, Hidden, DateTime as DT, QueryScope, Sortable, ISelectQueryBuilder, MetadataRelation, RawQuery, IDehydrateOptions, ModelDataWithRelationData } from '@spinajs/orm';
-import { UserMetadata, UserMetadataBase } from './UserMetadata.js';
+import { _update, ModelBase, Primary, Connection, Model, CreatedAt, SoftDelete, HasMany, Hidden, DateTime as DT, QueryScope, Sortable, ISelectQueryBuilder, IWhereBuilder, MetadataRelation, IDehydrateOptions, ModelDataWithRelationData } from '@spinajs/orm';
+import { UserMetadataBase } from './UserMetadata.js';
+import { globalRoleHoldersQuery, globalRolesOf } from '../role-assignments.js';
+import { MetadataNotPopulated } from '../exceptions.js';
 import { v4 as uuidv4 } from 'uuid';
-import { _check_arg, _gt, _non_nil, _is_email, _non_empty, _trim, _is_number, _or, _is_string, _to_int, _default, _is_uuid, _max_length, _min_length, _is_object } from '@spinajs/util';
+import { _check_arg, _gt, _is_array_of, _non_nil, _is_email, _non_empty, _trim, _is_number, _or, _is_string, _to_int, _default, _is_uuid, _max_length, _min_length, _is_object } from '@spinajs/util';
 import _ from 'lodash';
+
+// Without a role nobody matches, and `whereNotGlobalRole()` would list every user.
+function roleNames(roles: string | string[]): string[] {
+  const names: string[] = _check_arg(_non_empty(), _is_array_of(_is_string(_trim(), _non_empty())))([roles].flat(), 'roles');
+  return names;
+}
 
 export class UserQueryScopes implements QueryScope {
   /**
@@ -14,7 +22,7 @@ export class UserQueryScopes implements QueryScope {
    * @param value metadata value
    * @returns
    */
-  public whereMetadata(this: ISelectQueryBuilder<User[]> & UserQueryScopes, key: string, value: any) {
+  public whereMetadata<B extends IWhereBuilder<User> & UserQueryScopes>(this: B, key: string, value: any): B {
     const k = _check_arg(_or(_is_object(_non_nil()), _is_string(_trim(), _non_empty())))(key, 'key');
     const v = _check_arg(_non_nil())(value, 'value');
 
@@ -24,7 +32,7 @@ export class UserQueryScopes implements QueryScope {
     });
   }
 
-  public whereUser(this: ISelectQueryBuilder<User[]> & UserQueryScopes, userOrEmail: User | string) {
+  public whereUser<B extends IWhereBuilder<User> & UserQueryScopes>(this: B, userOrEmail: User | string): B {
     const u: User | string = _check_arg(_or(_is_object(_non_nil()), _is_string(_trim(), _non_empty())))(userOrEmail, 'userOrEmail');
 
     return this.where('Email', u instanceof User ? u.Email : u);
@@ -32,13 +40,10 @@ export class UserQueryScopes implements QueryScope {
 
   public async checkIsBanned(this: ISelectQueryBuilder<User[]> & UserQueryScopes) {
     const banned = await this.clearColumns()
-      .whereExist(
-        UserMetadata.query().where(function () {
-          this.where('Key', USER_COMMON_METADATA.USER_BAN_IS_BANNED);
-          this.where('Value', 'true');
-          this.where(new RawQuery('user_id = Id'));
-        }),
-      )
+      .whereExist<UserMetadataBase>('Metadata', function () {
+        this.where('Key', USER_COMMON_METADATA.USER_BAN_IS_BANNED);
+        this.where('Value', 'true');
+      })
       .selectCount();
 
     return banned > 0;
@@ -49,23 +54,33 @@ export class UserQueryScopes implements QueryScope {
     return active > 0;
   }
 
-  public notDeleted(this: ISelectQueryBuilder<User[]> & UserQueryScopes) {
+  public notDeleted<B extends IWhereBuilder<User> & UserQueryScopes>(this: B): B {
     return this.where({
-      DeletedAt: null as any,
+      DeletedAt: null,
     });
   }
 
   /**
    * Fetch users that are active and not deleted. Banned users are not excluded: the ban lives in metadata.
    */
-  public isActiveUser(this: ISelectQueryBuilder<User[]> & UserQueryScopes) {
+  public isActiveUser<B extends IWhereBuilder<User> & UserQueryScopes>(this: B): B {
     return this.where({
       IsActive: true,
-      DeletedAt: null as any,
+      DeletedAt: null,
     });
   }
 
-  public whereEmail(this: ISelectQueryBuilder<User[]> & UserQueryScopes, email: string) {
+  /** Users holding any of `roles` as a live GLOBAL assignment; subject sets are not expanded. */
+  public whereGlobalRole<B extends IWhereBuilder<User> & UserQueryScopes>(this: B, roles: string | string[]): B {
+    return this.whereIn('Uuid', globalRoleHoldersQuery(User.query().Driver, roleNames(roles)));
+  }
+
+  /** Users holding none of `roles` as a live GLOBAL assignment; subject sets are not expanded. */
+  public whereNotGlobalRole<B extends IWhereBuilder<User> & UserQueryScopes>(this: B, roles: string | string[]): B {
+    return this.whereNotIn('Uuid', globalRoleHoldersQuery(User.query().Driver, roleNames(roles)));
+  }
+
+  public whereEmail<B extends IWhereBuilder<User> & UserQueryScopes>(this: B, email: string): B {
     email = _check_arg(_trim(), _non_empty(), _is_email())(email, 'email');
 
     return this.where({
@@ -73,7 +88,7 @@ export class UserQueryScopes implements QueryScope {
     });
   }
 
-  public whereLogin(this: ISelectQueryBuilder<User[]> & UserQueryScopes, login: string) {
+  public whereLogin<B extends IWhereBuilder<User> & UserQueryScopes>(this: B, login: string): B {
     login = _check_arg(_trim(), _non_empty())(login, 'login');
 
     return this.where({
@@ -81,7 +96,7 @@ export class UserQueryScopes implements QueryScope {
     });
   }
 
-  public whereUuid(this: ISelectQueryBuilder<User[]> & UserQueryScopes, uuid: string) {
+  public whereUuid<B extends IWhereBuilder<User> & UserQueryScopes>(this: B, uuid: string): B {
     uuid = _check_arg(_trim(), _is_uuid())(uuid, 'uuid');
 
     return this.where({
@@ -99,7 +114,7 @@ export class UserQueryScopes implements QueryScope {
    * @param identifier - login ,email, uuid or id
    * @returns
    */
-  public whereAnything(this: ISelectQueryBuilder<User[] | User> & UserQueryScopes, identifier: string | number) {
+  public whereAnything<B extends IWhereBuilder<User> & UserQueryScopes>(this: B, identifier: string | number): B {
     identifier = _check_arg(_or(_is_number(_gt(0)), _is_string(_trim(), _non_empty())))(identifier, 'identifier');
 
     // NOTE: `_to_int()` used to sit in the check list above, and parseInt()
@@ -108,16 +123,15 @@ export class UserQueryScopes implements QueryScope {
     // that is a number END TO END may be treated as an id.
     const id = typeof identifier === 'number' ? identifier : /^\d+$/.test(identifier) ? Number.parseInt(identifier, 10) : null;
 
-    return this.when(
-      id !== null,
-      function () {
-        this.where('Id', id);
-      },
-      function () {
-        const key = String(identifier);
-        this.where('Uuid', key).orWhere('Email', key).orWhere('Login', key);
-      },
-    );
+    if (id !== null) {
+      return this.where('Id', id);
+    }
+
+    // a group: a bare OR would also match users the other conditions of the query exclude
+    return this.where(function () {
+      const key = String(identifier);
+      this.where('Uuid', key).orWhere('Email', key).orWhere('Login', key);
+    });
   }
 }
 
@@ -162,6 +176,9 @@ export enum USER_COMMON_METADATA {
    */
   USER_INVITE_PENDING = 'user:invite:pending',
 
+  /** The address `requestEmailChange()` was asked for, until a link mailed there confirms it. */
+  USER_EMAIL_PENDING = 'user:email:pending',
+
   /** Login throttling */
 
   // consecutive failed login attempts since the last success
@@ -185,13 +202,13 @@ export enum USER_COMMON_METADATA {
  * covers every `dehydrateWithRelations` in every package. Keys that a client
  * legitimately needs ( avatar, phone, ... ) are deliberately absent.
  */
-export const USER_SECURITY_METADATA_KEYS: string[] = [USER_COMMON_METADATA.USER_2FA_TOKEN, USER_COMMON_METADATA.USER_PWD_RESET, USER_COMMON_METADATA.USER_PWD_RESET_TOKEN, USER_COMMON_METADATA.USER_PWD_RESET_START_DATE, USER_COMMON_METADATA.USER_PWD_RESET_WAIT_TIME, USER_COMMON_METADATA.USER_PWD_RESET_LAST_ATTEMPT, USER_COMMON_METADATA.USER_INVITE_PENDING, USER_COMMON_METADATA.USER_BAN_IS_BANNED, USER_COMMON_METADATA.USER_BAN_START_DATE, USER_COMMON_METADATA.USER_BAN_DURATION, USER_COMMON_METADATA.USER_BAN_REASON, USER_COMMON_METADATA.USER_LOGIN_ATTEMPTS, USER_COMMON_METADATA.USER_LOGIN_LOCKED_UNTIL];
+export const USER_SECURITY_METADATA_KEYS: string[] = [USER_COMMON_METADATA.USER_2FA_TOKEN, USER_COMMON_METADATA.USER_PWD_RESET, USER_COMMON_METADATA.USER_PWD_RESET_TOKEN, USER_COMMON_METADATA.USER_PWD_RESET_START_DATE, USER_COMMON_METADATA.USER_PWD_RESET_WAIT_TIME, USER_COMMON_METADATA.USER_PWD_RESET_LAST_ATTEMPT, USER_COMMON_METADATA.USER_INVITE_PENDING, USER_COMMON_METADATA.USER_EMAIL_PENDING, USER_COMMON_METADATA.USER_BAN_IS_BANNED, USER_COMMON_METADATA.USER_BAN_START_DATE, USER_COMMON_METADATA.USER_BAN_DURATION, USER_COMMON_METADATA.USER_BAN_REASON, USER_COMMON_METADATA.USER_LOGIN_ATTEMPTS, USER_COMMON_METADATA.USER_LOGIN_LOCKED_UNTIL];
 
 /**
  * Key prefixes of account security state (2FA secrets, reset and invite tokens, throttle and ban
- * state). The generic metadata API neither writes nor shows a key under them (design A12).
+ * state, a pending email change). The generic metadata API neither writes nor shows a key under them (design A12).
  */
-export const USER_RESERVED_METADATA_PREFIXES: readonly string[] = Object.freeze(['2fa:', 'user:2fa:', 'user:pwd_reset:', 'user:pwd:', 'user:login:', 'user:ban:', 'user:invite:']);
+export const USER_RESERVED_METADATA_PREFIXES: readonly string[] = Object.freeze(['2fa:', 'user:2fa:', 'user:pwd_reset:', 'user:pwd:', 'user:login:', 'user:ban:', 'user:invite:', 'user:email:']);
 
 /**
  * Whether a metadata key falls under {@link USER_RESERVED_METADATA_PREFIXES}.
@@ -292,15 +309,15 @@ export class UserBase extends ModelBase<UserBase> {
   public PasswordSetAt!: DateTime;
 
   /** When the owner proved the address `Email` reached them (a verify link or an invite); null: not verified. */
-  @DT()
-  public EmailVerifiedAt!: DateTime;
+  @DT({ nullable: true })
+  public EmailVerifiedAt!: DateTime | null;
 
   /**
    * User deletion date
    */
-  @SoftDelete()
+  @SoftDelete({ nullable: true })
   @Sortable()
-  public DeletedAt!: DateTime;
+  public DeletedAt!: DateTime | null;
 
   @DT()
   @Sortable()
@@ -344,6 +361,27 @@ export class UserBase extends ModelBase<UserBase> {
 
     // ban is still active only until start + duration (seconds) elapses
     return startDt.plus({ seconds: Number(duration) }) > DateTime.now();
+  }
+
+  /**
+   * Whether the account may act: not deleted, active and not banned.
+   * @throws MetadataNotPopulated for an active user read without `Metadata`: it would pass as not banned
+   */
+  public canAct(): boolean {
+    if (this.DeletedAt || !this.IsActive) {
+      return false;
+    }
+
+    if (this.Metadata?.Populated !== true) {
+      throw new MetadataNotPopulated('User metadata not loaded', { user: this.Uuid });
+    }
+
+    return !this.IsBanned;
+  }
+
+  /** Roles assigned to this user itself at GLOBAL now; subject sets are not expanded. Read on every call. */
+  public globalRoles(): Promise<string[]> {
+    return globalRolesOf(this.Uuid);
   }
 
   public dehydrateWithRelations(options?: IDehydrateOptions): ModelDataWithRelationData<this> {

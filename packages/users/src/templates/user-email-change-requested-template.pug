@@ -1,0 +1,16 @@
+//- Email change requested: sent to the CURRENT address
+//-
+//- Rendered with the serialized User plus NewEmail, the address asked for. Say that nothing changed yet: the account
+//- moves only when the new address confirms.
+doctype html
+html
+  head
+    meta(charset='utf-8')
+    title Email change requested
+  body
+    p Hello #{ Login || Email },
+    p Someone asked to move your account from #{ Email } to #{ NewEmail }.
+    p Nothing changes until that address confirms it.
+    p If this was not you, change your password: that cancels the request.
+    p —
+    p This is an automated message; please do not reply.

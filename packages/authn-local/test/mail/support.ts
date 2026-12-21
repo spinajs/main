@@ -1,3 +1,4 @@
+import { IdentityAddressChange } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 
@@ -17,6 +18,22 @@ export class RecordingMailer extends PasswordMailer {
   public readonly mails: PasswordMail[] = [];
   public async send(mail: PasswordMail): Promise<void> {
     this.mails.push(mail);
+  }
+}
+
+/** Confirms the pending address it holds, for any identity, and keeps it. */
+export class PendingAddress extends IdentityAddressChange {
+  public readonly confirmed: { id: IdentityRef; address: string; at: Date }[] = [];
+  public refuse = false;
+  constructor(public address: string | null = null) {
+    super();
+  }
+  public async pending(): Promise<string | null> {
+    return this.address;
+  }
+  public async confirm(id: IdentityRef, address: string, at: Date): Promise<boolean> {
+    this.confirmed.push({ id, address, at });
+    return !this.refuse && this.address === address;
   }
 }
 
