@@ -98,7 +98,6 @@ describe('Configuration tests', () => {
 
   beforeEach(() => {
     DI.clearCache();
-    DI.setESMModuleSupport();
   });
 
   it('Should load multiple nested files', async () => {

@@ -6,7 +6,7 @@ import { ClassInfo, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { BaseController, BasePath, Controllers, Get, HttpServer, Ok } from '@spinajs/http';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { TestConfiguration, req } from './common.js';
 import { OpenApiBuilder } from '../src/index.js';
 import type { IMethodDocumentation, ISwaggerConfig } from '../src/index.js';
@@ -20,10 +20,9 @@ describe('Swagger @produces tag', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
-    DI.resolve(FsBootsrapper).bootstrap();
+    DI.resolve(FsBootstrapper).bootstrap();
     await DI.resolve(Configuration);
     await DI.resolve(fsService);
     await DI.resolve(Controllers);

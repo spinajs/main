@@ -1,11 +1,11 @@
 import { PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
+import type { AddressVerificationRequestResult, AuthnContext, IdentityRef, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
 import { User } from '@spinajs/users';
 
 import { testHasher } from './hasher.js';
 
 export interface PasswordCall {
-  readonly method: 'set' | 'invite' | 'requestReset' | 'redeemReset' | 'expire';
+  readonly method: 'set' | 'invite' | 'requestReset' | 'redeemReset' | 'expire' | 'requestVerification' | 'requestAddressChange' | 'notifyAccountExists';
   readonly id?: IdentityRef;
   readonly login?: string;
   readonly expiry?: PasswordExpiry;
@@ -21,7 +21,7 @@ export function resetPasswordCalls(): void {
 
 /**
  * The PasswordService users calls in the admin suites: `set` hashes with authn-local's hasher into users.Password,
- * `expire` writes authn-local's marker; the invite and reset calls only record.
+ * `expire` writes authn-local's marker; the invite, reset and verification calls only record.
  */
 export class TestPasswordService extends PasswordService {
   public async check(password: string): Promise<readonly PasswordViolation[]> {
@@ -60,6 +60,20 @@ export class TestPasswordService extends PasswordService {
   public async redeemReset(login: string): Promise<PasswordResetResult> {
     passwordCalls.push({ method: 'redeemReset', login });
     return { status: 'invalid' };
+  }
+
+  public async requestVerification(id: IdentityRef): Promise<AddressVerificationRequestResult> {
+    passwordCalls.push({ method: 'requestVerification', id });
+    return { status: 'accepted' };
+  }
+
+  public async requestAddressChange(id: IdentityRef): Promise<AddressVerificationRequestResult> {
+    passwordCalls.push({ method: 'requestAddressChange', id });
+    return { status: 'accepted' };
+  }
+
+  public async notifyAccountExists(id: IdentityRef): Promise<void> {
+    passwordCalls.push({ method: 'notifyAccountExists', id });
   }
 
   public async expire(id: IdentityRef, expiry: PasswordExpiry): Promise<void> {

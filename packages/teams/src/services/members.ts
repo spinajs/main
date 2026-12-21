@@ -24,8 +24,8 @@ export async function listMembers(actor: Principal, scope: ResourceRef, page?: P
 export async function holdsAt(subject: PrincipalRef, role: string, scope: ResourceRef): Promise<boolean> {
   const container = await domainContainer();
   if (!container.hasRegistered(AssignmentStore)) return false;
-  const rows = await ((await container.resolve(AssignmentStore)) as AssignmentStore).forSubjects([subject], new Date());
-  return rows.some((a) => a.role === role && a.scope.type === scope.type && a.scope.id === scope.id);
+  const store = (await container.resolve(AssignmentStore)) as AssignmentStore;
+  return (await store.rolesAt(subject, scope, new Date())).includes(role);
 }
 
 /** Why `s` is a member of the team through the team structure (teams design §3), or undefined. */

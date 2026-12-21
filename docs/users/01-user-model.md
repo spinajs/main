@@ -25,12 +25,19 @@
 | `CreatedAt` | `DateTime` | `@CreatedAt()`. |
 | `RegisteredAt` | `DateTime` | `@DateTime()`. Set by `create()`. |
 | `PasswordSetAt` | `DateTime` | `@DateTime()`, `@Hidden()`. When the current password was set; written by [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state). |
-| `EmailVerifiedAt` | `DateTime` | `@DateTime()`. When the address was verified (a verify link or an invite redeem); written by `UserAddressVerifier` and [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state). |
-| `DeletedAt` | `DateTime` | `@SoftDelete()`. Normal reads skip soft-deleted rows; add `.withDeleted()` to see them. |
+| `EmailVerifiedAt` | `DateTime \| null` | `@DateTime()`. When the address in `Email` was verified (a verify link or an invite redeem); `null`: not verified. Written by `UserAddressVerifier` and [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state); cleared by `updateUser()` when `Email` changes, unless the same update sets it. |
+| `DeletedAt` | `DateTime \| null` | `@SoftDelete({ nullable: true })`. `null` while the user is not deleted. Normal reads skip soft-deleted rows; add `.withDeleted()` to see them. |
 | `LastLoginAt` | `DateTime` | `@DateTime()`. No package in this monorepo writes it; see [Authentication event listeners](08-authn-event-sinks.md#custom-listener-stamp-the-last-login-time). |
 | `IsActive` | `boolean` | Account passed registration. Independent of a ban. |
 | `Metadata` | `MetadataRelation<UserMetadataBase, User>` | Key-value extras. |
 | `IsBanned` | `boolean` (getter) | Ban state from metadata, duration aware. |
+
+### Instance methods
+
+| Method | Returns |
+| --- | --- |
+| `canAct()` | `boolean`: whether the account may act, that is it is not soft deleted, `IsActive` and not `IsBanned`. A deleted or inactive user answers `false` at once; an active one read without `populate('Metadata')` throws `MetadataNotPopulated`, because the ban lives in the metadata and the user would pass as not banned. |
+| `globalRoles()` | `Promise<string[]>`: the roles assigned to `user:<Uuid>` itself at GLOBAL now, each once. Expired assignments, assignments at another scope and roles held through a subject set are left out. Read from the authz-rbac `AssignmentStore` on every call; without one registered it throws `AuthzConfigError`. |
 
 ### Static getters
 
@@ -57,6 +64,7 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | `whereMetadata(key, value)` | Users with a metadata row `Key = key AND Value = value`. `Value` is the stored text, so pass `'true'` for a boolean. |
 | `isActiveUser()` | `IsActive = true AND DeletedAt IS NULL`. It does **not** filter banned users. |
 | `notDeleted()` | `DeletedAt IS NULL`. |
+| `whereGlobalRole(roles)` / `whereNotGlobalRole(roles)` | Users holding any / none of the roles as a live GLOBAL assignment. One role or a list; an empty list or a blank role throws `InvalidArgument`. It reads `authz_assignment` on the users connection and does not expand subject sets. |
 | `checkIsBanned()` | Async. Runs a count and answers whether any matched user has `user:ban:is_banned = 'true'`. Ignores the ban duration. |
 | `checkIsActive()` | Async. Answers whether any matched user has `IsActive = true`. |
 
@@ -72,13 +80,14 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | `user:2fa:token` | `USER_2FA_TOKEN` | nothing in this monorepo; reserved |
 | `user:pwd:reset`, `user:pwd_reset:*` | `USER_PWD_RESET*` | nothing in this monorepo; reserved (reset secrets live in authn's secret store) |
 | `user:invite:pending` | `USER_INVITE_PENDING` | `create()` without a password; removed on invite redeem, `activate()` and `deactivate()` |
+| `user:email:pending` | `USER_EMAIL_PENDING` | `requestEmailChange()`, empty when another account holds the address; removed when the change is confirmed, and by a password change or reset, an admin password expiry, `ban()`, `deactivate()`, `deleteUser()` and an `updateUser()` that changes `Email` |
 | `user:login:attempts`, `user:login:locked_until` | `USER_LOGIN_ATTEMPTS`, `USER_LOGIN_LOCKED_UNTIL` | nothing in this monorepo; reserved (authn's throttle keeps login state) |
 
 ### Reserved keys, logins and markers
 
 | Export | Value | Meaning |
 | --- | --- | --- |
-| `USER_RESERVED_METADATA_PREFIXES` | `'2fa:'`, `'user:2fa:'`, `'user:pwd_reset:'`, `'user:pwd:'`, `'user:login:'`, `'user:ban:'`, `'user:invite:'` | Account security state. The generic metadata API neither writes nor shows a key under them. |
+| `USER_RESERVED_METADATA_PREFIXES` | `'2fa:'`, `'user:2fa:'`, `'user:pwd_reset:'`, `'user:pwd:'`, `'user:login:'`, `'user:ban:'`, `'user:invite:'`, `'user:email:'` | Account security state. The generic metadata API neither writes nor shows a key under them. |
 | `isReservedMetadataKey(key)` | function | Folds the key (NFKD, accents and invisible characters removed, trimmed, lower-cased) and checks the prefixes, so `2FA:Token` and `２fa:token` count. |
 | `USER_SECURITY_METADATA_KEYS` | the exact `USER_COMMON_METADATA` security keys | Added to `UserMetadataBase._hiddenKeys` at bootstrap. |
 | `NO_PASSWORD` | `'!none'` | `users.Password` of an account without a password. |
@@ -127,7 +136,7 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | User model class | `RBAC_USER_MODEL` value in the root cache | `User` | your subclass | See [Custom user model](02-custom-user-model.md). |
-| Query scopes | `UserBase._queryScopes`, a `UserQueryScopes` instance | `UserQueryScopes` | your scope class on a subclass | Override in the subclass and redeclare the methods you keep; see [Custom user model](02-custom-user-model.md#add-query-scopes). |
+| Query scopes | `UserBase._queryScopes`, a `UserQueryScopes` instance | `UserQueryScopes` | your scope class on a subclass | Assign an instance of a class that extends `UserQueryScopes`; its scopes stay available; see [Custom user model](02-custom-user-model.md#add-query-scopes). |
 | Hidden metadata keys | `UserMetadataBase._hiddenKeys`, a static array | `USER_SECURITY_METADATA_KEYS` after bootstrap | your keys | Push keys into the array at startup; the bootstrapper keeps them. |
 | Bootstrap | `Bootstrapper` list, `RbacBootstrapper` | `RbacBootstrapper` | none | Runs once per bootstrap pass; registers the `authz.http.access` schema, the hidden keys, the default user model, `EmailPasswordMailer` and the `AuthnMailDispatcher` factory. |
 
@@ -152,11 +161,12 @@ export class HideInternalUserMetadata extends Bootstrapper {
 ## Important behaviour
 
 - `whereAnything('123')` looks up `Id = 123`, never a login `123`. A login or UUID that only starts with digits goes to the `Uuid` / `Email` / `Login` branch.
+- An unverified address (`EmailVerifiedAt` is `null`) gets no login code by email, and no login at all under `authn.login.requireVerifiedAddress`.
 - `isActiveUser()` and `checkIsActive()` ignore bans; `checkIsBanned()` ignores the ban duration. Read `user.IsBanned` for the duration-aware answer.
 - An expired ban leaves `user:ban:is_banned` stored until `unban()` removes it. `IsBanned` is `false` for it and `ban()` accepts a new ban.
 - `dehydrateWithRelations()` also hides `2fa:enabled` (it is under a reserved prefix). MFA status comes from authn's MFA routes.
 - `UserMetadataBase` applies no access check. Callers such as users-http decide each row.
-- The `users` table has no role column: roles are role assignments of [`@spinajs/authz-rbac`](../authz-rbac/README.md).
+- The `users` table has no role column: roles are role assignments of [`@spinajs/authz-rbac`](../authz-rbac/README.md). `user.globalRoles()` lists the user's own GLOBAL ones; it is no permission check, ask authz for that.
 
 ## Best practices
 
@@ -164,6 +174,7 @@ export class HideInternalUserMetadata extends Bootstrapper {
 - Read users through `userModel()` (or `getUser()`), not `User` directly, so an application's model subclass applies.
 - Write ban, invite and reset state only through the actions; the metadata API refuses reserved keys.
 - Populate `Metadata` before reading `IsBanned`: `User.query().where(...).populate('Metadata')`.
+- Ask `user.canAct()` whether an account may act instead of combining `DeletedAt`, `IsActive` and `IsBanned` yourself. The principal factories of the queue and workflow integrations, `UserAccountStatusSource` and users-http's account guard all use it.
 
 ## Patterns and antipatterns
 
@@ -189,6 +200,17 @@ export async function newsletterRecipients(): Promise<string[]> {
   const users = (await userModel().query().isActiveUser().whereMetadata(USER_COMMON_METADATA.USER_NEWSLETTER_ENABLED, 'true').populate('Metadata')) as User[];
 
   return users.filter((u) => !u.IsBanned).map((u) => u.Email);
+}
+```
+
+### Read the roles of a user
+
+```ts sample
+import { getUser } from '@spinajs/users';
+
+export async function isEditor(uuid: string): Promise<boolean> {
+  const user = await getUser(uuid);
+  return (await user.globalRoles()).includes('editor');
 }
 ```
 

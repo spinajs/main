@@ -52,7 +52,7 @@ The connection entry is the whole object in `queue.connections[]`. SQS settings 
 | `queue.connections[].defaultQueueDeadLetterChannel` | `string` | none | SQS queue URL | `'transport'` mode only: where a message goes when its route has no `deadLetterChannel`. |
 | `queue.connections[].retryDelay` | `number` | `0` | ms | `'transport'` mode only: the exponential backoff base of a route without `backoff`. |
 
-Keys of `IQueueConnectionOptions` the SQS transport reads **nowhere**: `login`, `password`, `host`, `port`, `queue`, `clientId`, `credentialProvider`, `reconnectDelay`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout`, `receiptTimeout` and `debug`. `options.queueUrl` is declared (deprecated) on `ISqsConnectionOptions` but is not read either; use `defaultQueueChannel`, `defaultTopicChannel` or `queue.routing`.
+Keys of `IQueueConnectionOptions` the SQS transport reads **nowhere**: `login`, `password`, `host`, `port`, `queue`, `clientId`, `credentialProvider`, `reconnectDelay`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout`, `receiptTimeout` and `debug`. There is no `options.queueUrl`: put queue URLs in `defaultQueueChannel`, `defaultTopicChannel` or `queue.routing`.
 
 ```ts
 // config/queue.ts
@@ -117,7 +117,7 @@ const client = queue.get('sqs');
 ```
 
 ```ts
-// Don't: queueUrl is declared on ISqsConnectionOptions but never read.
+// Don't: there is no queueUrl option; the transport ignores it.
 { service: 'SqsQueueClient', name: 'sqs', options: { queueUrl: 'https://sqs.../jobs' } }
 
 // Do

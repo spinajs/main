@@ -15,7 +15,13 @@ export class AzApproval extends WorkflowDefinition<null, string> {
   }
 }
 
-const approvers = (): StaticModel => new StaticModel({ name: 'approvers', votes: (r) => (r.principal.id === 'approver' && r.permission === 'orders:approve' ? { permitWhen: TRUE } : {}) });
+const UNDER_ORG_7 = { op: 'under', scopes: [{ type: 'org', id: 'org-7' }] } as const;
+
+const approvers = (): StaticModel =>
+  new StaticModel({
+    name: 'approvers',
+    votes: (r) => (r.permission !== 'orders:approve' ? {} : r.principal.id === 'approver' ? { permitWhen: TRUE } : r.principal.id === 'regional' ? { permitWhen: UNDER_ORG_7 } : {}),
+  });
 
 describe('authz-workflow with the engine', function () {
   this.timeout(30_000);
@@ -45,13 +51,35 @@ describe('authz-workflow with the engine', function () {
     expect((await WorkflowInstanceModel.where('Id', id).first()).Status).to.equal('completed');
   });
 
-  it('a denied principal and a signal without principal are rejected and the instance keeps waiting', async () => {
+  it('a denied principal and a signal without principal are refused while the wait is pending, and nothing is stored', async () => {
     const { id } = await service.start('az-approval', null);
     await engine.tick();
-    await service.signal(id, 'approved', { ok: true }, { principal: 'user:clerk' });
-    await service.signal(id, 'approved', { ok: true });
+    expect(await service.signal(id, 'approved', { ok: true }, { principal: 'user:clerk' })).to.deep.equal({ accepted: false, reason: 'forbidden' });
+    expect(await service.signal(id, 'approved', { ok: true })).to.deep.equal({ accepted: false, reason: 'forbidden' });
+    expect(await states(id)).to.deep.equal([]);
+    expect((await WorkflowInstanceModel.where('Id', id).first()).Status).to.equal('waiting');
+  });
+
+  it('a denied signal sent before the wait is reached is rejected when the wait consumes it', async () => {
+    const { id } = await service.start('az-approval', null);
+    expect(await service.signal(id, 'approved', { ok: true }, { principal: 'user:clerk' })).to.deep.equal({ accepted: true });
     await engine.tick();
-    expect(await states(id)).to.deep.equal(['rejected', 'rejected']);
+    expect(await states(id)).to.deep.equal(['rejected']);
+  });
+
+  it('a role held in one org does not approve a wait without a record id', async () => {
+    const { id } = await service.start('az-approval', null);
+    await service.signal(id, 'approved', { ok: true }, { principal: 'user:regional' });
+    await engine.tick();
+    expect(await states(id)).to.deep.equal(['rejected']);
+    expect((await WorkflowInstanceModel.where('Id', id).first()).Status).to.equal('waiting');
+  });
+
+  it('a role held in one org does not approve a wait without a record id', async () => {
+    const { id } = await service.start('az-approval', null);
+    await service.signal(id, 'approved', { ok: true }, { principal: 'user:regional' });
+    await engine.tick();
+    expect(await states(id)).to.deep.equal(['rejected']);
     expect((await WorkflowInstanceModel.where('Id', id).first()).Status).to.equal('waiting');
   });
 });

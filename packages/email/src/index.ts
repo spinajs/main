@@ -31,9 +31,6 @@ export class EmailBootstrapper extends Bootstrapper {
   }
 }
 
-/** @deprecated misspelled, use {@link EmailBootstrapper} */
-export const LogBotstrapper = EmailBootstrapper;
-
 /**
  * Email sending service.
  */

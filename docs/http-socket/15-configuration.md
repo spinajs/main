@@ -29,7 +29,7 @@ Everything the socket server reads lives under `http.socket`, plus `system.dirs.
 | `http.socket.rate.burst` | number | `100` | above 0 | Token bucket size |
 | `http.socket.ordering.abortGraceMs` | number | `30000` | (0, 2^31-1] | How long an aborted `ordered` command keeps its queue place |
 | `http.socket.hooks.connectTimeoutMs` | number | `10000` | (0, 2^31-1] | How long commands and events wait for connect hooks |
-| `http.socket.idempotency.service` | string | `'MemoryIdempotencyStore'` | a class registered under `IdempotencyStore` | The idempotency store; the whole object is its constructor argument |
+| `http.socket.idempotency.service` | string | `'MemoryIdempotencyStore'` | a class registered under `IdempotencyStore` of `@spinajs/idempotency` | The idempotency store; the whole object is its constructor argument |
 | `http.socket.idempotency.ttlMs` | number | `600000` | (0, 2^31-1] | How long a completed key replays |
 | `http.socket.idempotency.maxEntries` | integer | `100000` | above 0 | Completed keys kept by `MemoryIdempotencyStore`; checked for every store |
 | `http.socket.drainMs` | number | `5000` | 0 to 2^31-1 | Shutdown drain |

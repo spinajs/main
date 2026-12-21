@@ -61,7 +61,6 @@ describe('Swagger spec build failure', function () {
   // buildSpec touches directly.
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
     await DI.resolve(Configuration);
   });

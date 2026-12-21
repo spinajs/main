@@ -26,10 +26,10 @@ The rule visits every `CallExpression` (`requireAccessible.create()`).
 | `resources` | `string[]` | `[]` | unique, non-empty class names | Classes to treat as `@AccessResource` models even when no decorator is visible, matched by class name. |
 
 ```js
-rules: { '@spinajs/authz/require-accessible': ['error', { resources: ['User', 'JobModel'] }] }
+rules: { '@spinajs/authz/require-accessible': ['error', { resources: ['Team', 'Group', 'JobModel'] }] }
 ```
 
-Decorators do not survive into `.d.ts` files. A model a package ships compiled, such as `User` from `@spinajs/users` or `JobModel` from `@spinajs/authz-queue`, is found only when listed in `resources`. A listed class matches by name alone, whatever module it comes from. Wiring the options into `eslint.config.mjs`: [Flat config setup](01-flat-config-setup.md#examples).
+The rule finds a model by its decorator, so two kinds of access resources are invisible until listed in `resources`: a model a package ships compiled, whose `@AccessResource` the `.d.ts` drops (`Team` and `Group` of `@spinajs/teams`), and a model made a resource with `registerAccessResource()`, in your code or a package's (`JobModel` of `@spinajs/queue`, registered by `@spinajs/authz-queue`; `DbConfig` of `@spinajs/configuration-db-source`, registered by `@spinajs/configuration-http`). A listed class matches by name alone, whatever module it comes from. Wiring the options into `eslint.config.mjs`: [Flat config setup](01-flat-config-setup.md#examples).
 
 ## What it reports
 
@@ -73,6 +73,7 @@ Single-object loads match what the run-time guard lets through (`isSingleObjectL
 
 - **The model is found by type, not by name.** An import alias (`import { Task as T }`), a namespace object (`models.Task`) and a subclass of an access resource are all checked.
 - **Any decorator named `AccessResource` counts.** The rule resolves the decorator's symbol through import aliases and compares its name; it does not check the module it comes from. `@authz.AccessResource('task')` counts too.
+- **`registerAccessResource()` is not seen.** A model registered with a call instead of a decorator is checked only when its class name is in `resources`.
 - **Only `runAs(SYSTEM, ...)` exempts.** The rule reads the first argument and accepts the identifier `SYSTEM` or `<x>.SYSTEM`; a principal held in another variable is not recognised, even when it is `SYSTEM`. The run-time guard exempts the `SYSTEM` principal the same way. The compiler's doctor is authoritative across files; this rule is the one-file editor path.
 - **Only inline callbacks are exempt.** `runAs(SYSTEM, 'job', loadAll)` does not exempt the body of `loadAll`, declared elsewhere.
 - **`.accessible()` must come before the executing member.** `Task.where('a', 1).first().then(...)` is reported at `.first()`, whatever follows.

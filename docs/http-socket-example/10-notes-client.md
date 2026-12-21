@@ -57,7 +57,7 @@ currentToken = 'bob-token';
 - `clientId` defaults to `notes-<random uuid>`, so no credential ends up in the id the server keeps for the connection, its ordered queues and its idempotency records. The id changes on every call; real apps pass a stable, non-secret id per install.
 - `io.transports` is `['websocket']`: no HTTP long-polling fallback. A proxy that blocks WebSocket upgrades blocks the client.
 - `toBytes(data)` returns `data` when it is already a `Uint8Array` (a Node `Buffer`), and wraps an `ArrayBuffer` otherwise; it does not copy.
-- `close()` returns `void` on the typed client; `main.ts` awaits it, which has no effect.
+- `close()` returns a promise on the typed client: it closes the connection at once and settles when the durable queue has closed. `main.ts` awaits it before closing the server.
 
 ## Best practices
 

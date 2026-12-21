@@ -159,7 +159,8 @@ public async *rows(@Signal() signal: AbortSignal) {
 ### Resumable document snapshot
 
 ```ts sample
-import { BaseSocketController, Command, Payload, Signal, SocketController } from '@spinajs/http-socket';
+import { Authenticated } from '@spinajs/authn-http/socket';
+import { BaseSocketController, Command, Payload, Signal, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
 interface Snapshot {
   version: number;
@@ -171,6 +172,7 @@ const documents = new Map<string, Snapshot>([['readme', { version: 3, chunks: [[
 type SnapshotFrame = { kind: 'begin'; version: number; chunks: number; from: number } | { kind: 'chunk'; index: number; lines: string[] };
 
 @SocketController('docs')
+@SocketPolicy(Authenticated)
 export class SnapshotSocket extends BaseSocketController {
   @Command('snapshot', {
     schema: { type: 'object', required: ['doc'], properties: { doc: { type: 'string' }, version: { type: 'integer' }, fromChunk: { type: 'integer', minimum: 0 } } },

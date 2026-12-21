@@ -1,5 +1,6 @@
 /* eslint-disable security/detect-non-literal-fs-filename */
 import 'mocha';
+import { once } from 'node:events';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { readdirSync } from 'node:fs';
@@ -277,6 +278,31 @@ describe('fs writeStream options', function () {
       await writeAll(await fs.writeStream(uri, { exclusive: true }), 'x');
       await expect(fs.writeStream(uri, { exclusive: true })).to.be.rejectedWith(ResourceDuplicated);
       expect(await readFile(join(root(), 'static.txt'), 'utf-8')).to.equal('x');
+    });
+
+    it('fails when the source closes before its end', async () => {
+      await mkdir(root(), { recursive: true });
+      const source = new PassThrough();
+      const stream = await local.writeStream('ws/cut.txt', source);
+      const failed = once(stream, 'error');
+
+      source.write('partial');
+      source.destroy();
+
+      const [err] = await failed;
+      expect((err as NodeJS.ErrnoException).code).to.equal('ERR_STREAM_PREMATURE_CLOSE');
+    });
+
+    it('fails with an IOFail when the source emits an error that is not an Error', async () => {
+      await mkdir(root(), { recursive: true });
+      const source = new PassThrough();
+      const stream = await local.writeStream('ws/string-error.txt', source);
+      const failed = once(stream, 'error');
+
+      source.emit('error', 'disk gone');
+
+      const [err] = await failed;
+      expect(err).to.be.instanceOf(IOFail);
     });
   });
 });

@@ -57,7 +57,6 @@ export interface AuthnBoot {
  * from `authn`. The bench runner shares one process between scenarios, so `dispose` must leave the DI as it was found.
  */
 export async function bootAuthn(authn: Record<string, unknown>): Promise<AuthnBoot> {
-  DI.setESMModuleSupport();
   const owned = [...OWNED];
   owned.forEach((t) => DI.uncache(t as never));
 

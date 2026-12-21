@@ -51,7 +51,6 @@ describe('ClientIp behind an app RealIp subclass (RL-2 I-1, I-2)', function () {
   this.timeout(30000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     restoreHttpErrorMap();
     DI.unregister(RealIpSubclassConfiguration);
     DI.register(RealIpSubclassConfiguration).as(Configuration);

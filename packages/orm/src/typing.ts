@@ -79,8 +79,8 @@ export type WhereOperator<O> = OrmStrict extends true ? O : any;
 // into `R`, so `SelectQueryBuilder<any>` (class parameters) would stop relating to `ISelectQueryBuilder<unknown>`.
 export type Rebox<T, R> = unknown extends T ? T : T extends Array<any> ? R[] : R;
 
-/** Members of a builder beyond ISelectQueryBuilder itself - the model's query scopes. */
-export type ScopesOf<B> = Omit<B, keyof ISelectQueryBuilder<any>>;
+/** Members of a builder beyond ISelectQueryBuilder itself - the model's query scopes, with `QueryScopes` that carries them into where groups. */
+export type ScopesOf<B> = Omit<B, Exclude<keyof ISelectQueryBuilder<any>, 'QueryScopes'>>;
 export type Narrowed<B, T, R> = ISelectQueryBuilder<Rebox<T, R>> & ScopesOf<B>;
 // A builder without a model (`any`/`unknown` row) has no row to narrow, so it keeps its own type.
 export type StrictNarrowed<B, T, R> = OrmStrict extends true ? (unknown extends Unbox<T> ? B : Narrowed<B, T, R>) : B;
