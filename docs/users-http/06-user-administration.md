@@ -60,7 +60,7 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
    2. on another account, steps 5 to 10 run inside `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, as authn's `authn.admin.credentials` action. Its `CredentialAdminRule` refuses with `403 forbidden`, `protected_role` or `escalation`, or `404 not_found`; another hook of the action answers `403 { error: 'action_refused', code }`.
 4. `reauthPassword` is dropped from the DTO.
 5. With `Role`: `target.globalRoles()` of `@spinajs/users` reads the current GLOBAL roles, `replacementCommands()` builds a grant per added role and a `revokeWhere` per removed one. A removal first asks `AccountGuard.assertCanDemote(caller, target, kept)`.
-6. The `AuthzAdmin` batch runs as a **dry run**: a refusal answers `403` (`escalation`, `protected_role`, `forbidden`, `self_lockout`, `last_holder`) or `400` (`unknown_role`, `not_assignable`, `wrong_scope_type`) before anything is written.
+6. The `AuthzAdmin` batch runs as a **dry run**: a refusal answers `403` (`escalation`, `protected_role`, `forbidden`, `self_lockout`, `last_holder`) or `400` (`unknown_role`, `not_assignable`, `wrong_scope_type`) before anything is written. Then every removed role must be one the caller could grant: a dry-run grant that `AuthzAdmin` refuses as an escalation answers `403` (`may not take away <role>`), so nobody demotes an account above them.
 7. `assertUserUnique()` checks a changed login, and a changed email of another account (`409`). On the caller's own account a taken email is not reported and a new `Email` is not written: `requestEmailChange()` of `@spinajs/users` keeps it pending and mails it a confirmation link; see [Own email change](#own-email-change-waits-for-confirmation). A refusal by a `users.email.change` hook answers `403` `{ error: 'action_refused', code }`, too many requests answer `429` with `Retry-After`, and in both cases nothing is written, the `Login` and `Role` beside it included.
 8. `updateUser()` of `@spinajs/users` writes `Login`, and the `Email` of another account, so the `users.update` [action hooks](../users/04-action-hooks.md) run. A refusal answers `403` `{ error: 'action_refused', code }` and nothing is written, roles included; a login or email a hook changed is checked again (`409` when taken).
 9. The batch runs for real. When it fails, the row gets its previous `Login`, `Email` and verified mark (`EmailVerifiedAt`) back.
@@ -80,6 +80,7 @@ sequenceDiagram
   U->>G: withCredentialAdmin(caller, target, password-reset): rule and hooks, then the rest
   U->>A: assertCanDemote(caller, target, kept)
   U->>Z: execute(batch, dryRun)
+  U->>Z: execute(grant of each removed role, dryRun)
   U->>U: assertUserUnique
   alt the caller's own account
     U->>U: requestEmailChange (users.email.change hooks): pending, link mailed

@@ -24,7 +24,7 @@ import { asActionRefusal } from '../../../services/action-refusal.js';
 import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { freshAuthRefusal } from '../../../services/fresh-auth.js';
-import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
+import { assertRevocable, assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
 import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
 /**
@@ -473,9 +473,10 @@ export class Users extends BaseController {
    * Metadata is NOT handled here; use the `/user/:uuid/metadata` routes.
    * `Role` takes one role name or a list of them and REPLACES the account's GLOBAL roles: one
    * AuthzAdmin batch, run as the caller, grants the added roles and revokes the ones left out, so
-   * AuthzAdmin's guard decides escalation, self lockout and the last holder. A replacement that takes
-   * the privileged permission from an account must also leave another account in service holding it
-   * ({@link AccountGuard.assertCanDemote}). The batch is checked before anything is written; a refused
+   * AuthzAdmin's guard decides escalation, self lockout and the last holder. A role the caller could not
+   * grant is not taken away either. A replacement that takes the privileged permission from an account
+   * must also leave another account in service holding it ({@link AccountGuard.assertCanDemote}).
+   * The batch is checked before anything is written; a refused
    * role leaves the login and email untouched too. An empty list is refused rather than applied.
    * Changing an `Email` or `Login` also needs fresh authentication, the caller's own account
    * included (a login within authn.freshAuth.maxAgeSeconds, or the caller's password in the body
@@ -547,16 +548,19 @@ export class Users extends BaseController {
   private async applyUpdate(by: Principal, target: User, data: UpdateUserDto, next: string[] | null, renamed: boolean, pendingEmail?: string): Promise<EmailChangeResult | undefined> {
     const email = pendingEmail === undefined ? data.Email : undefined;
     let commands: AuthzCommand[] = [];
+    let removed: string[] = [];
     if (next) {
       const current = await target.globalRoles();
       commands = replacementCommands(target.Uuid, current, next);
+      removed = current.filter((r) => !next.includes(r));
 
-      if (current.some((r) => !next.includes(r))) {
+      if (removed.length > 0) {
         await this.AccountGuard.assertCanDemote(by, target, current.filter((r) => next.includes(r)));
       }
     }
 
     await executeAsActor(by, commands, { reason: 'users-http:update', dryRun: true });
+    await assertRevocable(by, removed);
 
     if (renamed || (email && email !== target.Email)) {
       await this.asDuplicateResponse(() => assertUserUnique(data.Login !== target.Login ? data.Login : undefined, email !== target.Email ? email : undefined, target.Id));
