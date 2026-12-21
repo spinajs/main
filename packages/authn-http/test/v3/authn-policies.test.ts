@@ -196,7 +196,6 @@ describe('3.0 authn policies and route args', function () {
   }
 
   before(async () => {
-    DI.setESMModuleSupport();
     restoreHttpErrorMap();
 
     DI.unregister(PolicySuiteConfiguration);

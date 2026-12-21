@@ -2,8 +2,7 @@ import { DI } from '@spinajs/di';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { UnexpectedServerError } from '@spinajs/exceptions';
-import { OrmDriver, RawQuery, SqlExpressions } from '@spinajs/orm';
-import { MySqlSqlExpressions } from '@spinajs/orm-mysql';
+import type { OrmDriver } from '@spinajs/orm';
 import { PasswordCredentialStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
@@ -24,12 +23,11 @@ async function storeRaw(ref: IdentityRef, value: string): Promise<void> {
 
 /**
  * MySQL as `orm-mysql` would see it without CLIENT_FOUND_ROWS: an UPDATE reports the rows it CHANGED, so writing
- * the stored value again reports 0. One users row; conditions are read from the store's `where` calls.
+ * the stored value again reports 0. One users row; conditions are read from the store's `where` and `whereExactly` calls.
  */
 class ChangedRowsMysqlDriver {
-  public readonly Options = { Driver: 'orm-driver-mysql' };
-  public readonly Container = { resolve: (type: unknown) => (type === SqlExpressions ? new MySqlSqlExpressions() : { quote: (n: string) => `\`${n}\`` }) };
-  public readonly conditions: string[] = [];
+  /** The values compared byte for byte, in order. */
+  public readonly exactly: string[] = [];
   public updates = 0;
 
   constructor(
@@ -38,12 +36,13 @@ class ChangedRowsMysqlDriver {
   ) {}
 
   public update() {
-    const conds: unknown[][] = [];
+    const conds: [string, string][] = [];
     let value: string | undefined;
     const b = {
       in: () => b,
       update: (v: { Password: string }) => ((value = v.Password), b),
-      where: (...a: unknown[]) => (conds.push(a), b),
+      where: (column: string, value: string) => (conds.push([column, value]), b),
+      whereExactly: (column: string, value: string) => (this.exactly.push(value), conds.push([column, value]), b),
       then: (resolve: (r: unknown) => unknown, reject?: (e: unknown) => unknown) => {
         this.updates++;
         const matched = this.matches(conds);
@@ -56,23 +55,19 @@ class ChangedRowsMysqlDriver {
   }
 
   public select() {
-    const conds: unknown[][] = [];
+    const conds: [string, string][] = [];
     const b = {
       from: () => b,
       columns: () => b,
-      where: (...a: unknown[]) => (conds.push(a), b),
+      where: (column: string, value: string) => (conds.push([column, value]), b),
+      whereExactly: (column: string, value: string) => (this.exactly.push(value), conds.push([column, value]), b),
       then: (resolve: (r: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(this.matches(conds) ? [{ Uuid: this.uuid }] : []).then(resolve, reject),
     };
     return b;
   }
 
-  private matches(conds: unknown[][]): boolean {
-    return conds.every(([column, value]) => {
-      if (column === 'Uuid') return value === this.uuid;
-      const q = column as RawQuery;
-      this.conditions.push(q.Query);
-      return q.Query.includes('IS NULL') ? this.stored === '' || this.stored === NO_PASSWORD : q.Bindings[0] === this.stored;
-    });
+  private matches(conds: [string, string][]): boolean {
+    return conds.every(([column, value]) => value === (column === 'Uuid' ? this.uuid : this.stored));
   }
 }
 
@@ -230,14 +225,14 @@ describe('UserPasswordStore', function () {
       expect(driver.updates).to.eq(0);
     });
 
-    it('a conditional write of a new value answers true once and compares binary', async () => {
+    it('a conditional write of a new value answers true once and compares byte for byte', async () => {
       const driver = new ChangedRowsMysqlDriver(uuid, HASH_1);
       const mysql = new UserPasswordStore({ driver: driver as unknown as OrmDriver });
 
       expect(await mysql.set({ type: 'user', id: uuid }, HASH_2, HASH_1)).to.eq(true);
       expect(await mysql.set({ type: 'user', id: uuid }, HASH_2, HASH_1)).to.eq(false);
       expect(driver.stored).to.eq(HASH_2);
-      expect(driver.conditions[0]).to.eq('CAST(`Password` AS BINARY) = CAST(? AS BINARY)');
+      expect(driver.exactly).to.deep.eq([HASH_1, HASH_1]);
     });
   });
 });

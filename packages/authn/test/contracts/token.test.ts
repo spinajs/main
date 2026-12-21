@@ -240,6 +240,7 @@ describe('token service contract', () => {
           readonly expiresAt: Date;
           readonly lastUsedAt?: Date;
           readonly lastUsedIp?: string;
+          readonly tenant?: string;
         }
       >(true);
       same<TokenCreateResult, { readonly ok: true; readonly plaintext: string; readonly record: TokenRecord } | { readonly ok: false; readonly code: 'invalid_expiry' | 'invalid_scope' }>(true);

@@ -1,11 +1,11 @@
-import { audit } from '@spinajs/audit';
-import type { AuditInput, AuditOutcome } from '@spinajs/audit';
+import { audit, trailConfig } from '@spinajs/audit';
+import type { AuditOutcome } from '@spinajs/audit';
 import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { FsMiddleware } from '@spinajs/fs';
-import type { FsActionContext, FsFailurePhase, fs } from '@spinajs/fs';
+import type { FsAccess, FsActionContext, FsFailurePhase, FsTarget, fs } from '@spinajs/fs';
 
-import { fsAuditEvent, fsAuditRules, outcomeOf } from './rules.js';
+import { fsAuditEvent, fsAuditRules, fsPathForm, outcomeOf } from './rules.js';
 
 const STARTED = Symbol('audit.fs.started');
 const RECORDING = Symbol('audit.fs.recording');
@@ -44,15 +44,23 @@ export class FsAuditMiddleware extends FsMiddleware {
     const rules = fsAuditRules(this.Section);
     const started = ctx.state.get(STARTED);
     const ms = typeof started === 'number' ? Math.round(performance.now() - started) : undefined;
-    const byTrail = new Map<string, AuditInput[]>();
+    const byTrail = new Map<string, { target: FsTarget; access: readonly FsAccess[] }[]>();
     for (const target of ctx.targets) {
       const rule = rules.get(target.fs.Name);
       const access = rule === undefined ? [] : target.access.filter((kind) => rule.access.has(kind));
       if (rule === undefined || access.length === 0) continue;
-      byTrail.set(rule.trail, [...(byTrail.get(rule.trail) ?? []), fsAuditEvent(ctx, target, access, outcome, error, ms)]);
+      byTrail.set(rule.trail, [...(byTrail.get(rule.trail) ?? []), { target, access }]);
     }
     // Every trail gets its events before a rejecting one fails the action.
-    const results = await Promise.allSettled([...byTrail].map(([trail, events]) => audit().record(events, { trail })));
+    const results = await Promise.allSettled(
+      [...byTrail].map(async ([trail, targets]) => {
+        const form = fsPathForm(trailConfig(trail));
+        await audit().record(
+          targets.map(({ target, access }) => fsAuditEvent(ctx, target, access, outcome, form, error, ms)),
+          { trail },
+        );
+      }),
+    );
     const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
     if (rejected !== undefined) throw rejected.reason;
   }

@@ -31,6 +31,10 @@
     "./entries": {
       "types": "./lib/entries.d.ts",
       "import": "./lib/entries.js"
+    },
+    "./records": {
+      "types": "./lib/records.d.ts",
+      "import": "./lib/records.js"
     }
   },
   "typesVersions": {
@@ -52,6 +56,9 @@
       ],
       "entries": [
         "lib/entries.d.ts"
+      ],
+      "records": [
+        "lib/records.d.ts"
       ]
     }
   },

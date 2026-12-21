@@ -15,6 +15,10 @@
     "./identity": {
       "types": "./lib/identity.d.ts",
       "import": "./lib/identity.js"
+    },
+    "./recovery-codes": {
+      "types": "./lib/recovery-codes.d.ts",
+      "import": "./lib/recovery-codes.js"
     }
   },
   "typesVersions": {
@@ -24,6 +28,9 @@
       ],
       "identity": [
         "lib/identity.d.ts"
+      ],
+      "recovery-codes": [
+        "lib/recovery-codes.d.ts"
       ]
     }
   },

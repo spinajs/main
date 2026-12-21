@@ -30,7 +30,7 @@ Filters run after the level gate, so a call below the logger's level never reach
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `logger.filters[].type` | `string` | required | `WhenRepeatedFilter` | Selects the filter. |
-| `logger.filters[].timeout` | `number` | `10` | Seconds, `>= 1` in the `@spinajs/log` schema for `whenRepeated` | Window, from the first occurrence, in which repeats are suppressed. |
+| `logger.filters[].timeout` | `number` | `10` | Seconds | Window, from the first occurrence, in which repeats are suppressed. |
 | `logger.filters[].maxKeys` | `number` | `1024` | `>= 1` | Cap on tracked keys. |
 
 ```ts
@@ -60,7 +60,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Log filter | The string `type`; the class's lifetime. Resolved by name with `[spec]` | none here (abstract) | `WhenRepeatedFilter` (here); `LevelFilter`, `MatchFilter`, `RateLimitFilter` (`@spinajs/log`) | New filter: subclass `LogFilter`, `@Injectable('<NewType>')`, `@NewInstance()` when it keeps state. Replace a shipped type by registering under the same string after it is imported. |
-| `WhenRepeatedFilter` | `'WhenRepeatedFilter'`, `@NewInstance()`: each logger and each target spec gets its own instance and state | itself | none | Subclass and override `keyOf(entry)` (what counts as "the same"), `prune(now)` (memory policy) or `apply()`. Register the subclass under a new name, or under `'WhenRepeatedFilter'` to change `logger.whenRepeated` too. |
+| `WhenRepeatedFilter` | `'WhenRepeatedFilter'`, `@NewInstance()`: each logger and each target spec gets its own instance and state | itself | none | Subclass and override `keyOf(entry)` (what counts as "the same"), `prune(now)` (memory policy) or `apply()`. Register the subclass under a new name, or under `'WhenRepeatedFilter'` to replace the shipped one. |
 
 ### LogFilter: custom implementation
 
@@ -134,7 +134,6 @@ console.log(filter.apply(refused('10.0.0.6:5432')) !== null); // false: counted 
 - Logger-level filters change the entry every target gets. Target-level filters work on a shallow copy, so a changed `message` stays with that target; nested objects are still shared.
 - `WhenRepeatedFilter` has no timer. A suppressed count is reported only when the same key is logged again after the window; if it never repeats, the count is never written.
 - `WhenRepeatedFilter` keys on the formatted message. Messages with changing values (`Retry 1`, `Retry 2`) never repeat; override `keyOf()` or log the value as a field.
-- `logger.whenRepeated` (deprecated) and a `WhenRepeatedFilter` in `logger.filters` both apply when both are set: the deprecated one is prepended.
 - A spec `type` with no registration is not reported at config load or logger resolve: DI returns `null` for an unknown string key, and the logger throws a `TypeError` on its first write. Import the module that registers the filter before the first logger resolves.
 
 ## Best practices

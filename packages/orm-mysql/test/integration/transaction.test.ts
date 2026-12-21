@@ -73,7 +73,7 @@ export class IntegrationConf extends FrameworkConfiguration {
               User: USER,
               Password: PASSWORD,
               Database: DATABASE,
-              PoolLimit: POOL_LIMIT,
+              Pool: { Max: POOL_LIMIT },
               Migration: { Table: 'orm_migrations_integration' },
             },
           ],
@@ -182,7 +182,7 @@ describe('MySQL transaction contract (integration)', function () {
   });
 
   it('releases the pooled connection', async () => {
-    // PoolLimit is 2; if connections leaked this would exhaust the pool and hang long
+    // Pool.Max is 2; if connections leaked this would exhaust the pool and hang long
     // before iteration 50, failing on the suite timeout rather than passing quietly.
     for (let i = 0; i < 50; i++) {
       await driver().transaction(async () => {

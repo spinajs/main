@@ -12,7 +12,7 @@ import '@spinajs/templates-pug';
 
 import servers from './config.js';
 import { EmailSenderSmtp } from '../src/index.js';
-import { FsBootsrapper, fs } from '@spinajs/fs';
+import { FsBootstrapper, fs } from '@spinajs/fs';
 import { UnexpectedServerError } from '@spinajs/exceptions';
 
 chai.use(chaiAsPromised);
@@ -110,7 +110,7 @@ describe('smtp email transport', function () {
   beforeEach(async () => {
     DI.clearCache();
 
-    const b = await DI.resolve(FsBootsrapper);
+    const b = await DI.resolve(FsBootstrapper);
     await b.bootstrap();
 
     await DI.resolve(Configuration);

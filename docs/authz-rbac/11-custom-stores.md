@@ -25,7 +25,7 @@ The defaults live in code, not in the package config file.
 | Port | Methods | Notes |
 | --- | --- | --- |
 | `RoleStore` | `name`, `load(): { roles, ladders }`, `version(): string` | `version` must change whenever `load` would answer differently; the model reloads on a new version. |
-| `AssignmentStore` | `name`, `forSubjects(subjects, at)`, `holders(role, scope, at)`, `byId(id)`, optional `inTransaction()` | `forSubjects` answers the rows live at `at`. `byId` answers expired rows too. `inTransaction()`: [below](#assignmentstoreintransaction). |
+| `AssignmentStore` | `name`, `forSubjects(subjects, at)`, `holders(role, scope, at)`, `byId(id)`, optional `inTransaction()`; concrete `rolesAt(subject, scope, at)` | `forSubjects` answers the rows live at `at`. `byId` answers expired rows too. `inTransaction()`: [below](#assignmentstoreintransaction). `rolesAt`: [below](#assignmentstorerolesat). |
 | `AdminAssignmentStore` | + `assign`, `revoke`, `update`, `find`, `forSubjectKeys`, `forgetScope` | `assign` upserts by subject, role and scope and keeps the id. Every write takes the batch's `AuthzTx`. |
 | `RuleStore` | `name`, `forPath(path, at)`, `version()` | An in-memory store also has `all()` and `rulesOn(path, at)`; the model then reads it without IO and checks it at boot. |
 | `AdminRuleStore` | + `byId`, `assertStorable`, `put`, `delete`, `find`, `forgetScope` | |
@@ -66,6 +66,23 @@ export abstract class OrmBackedAssignmentStore extends AssignmentStore {
 A store that never runs a statement inside a transaction (a remote service, a file) may answer `false`.
 
 A store that already has its own `inTransaction` member of another type must rename it: the cache calls `inTransaction()` before each read, and a read whose `inTransaction` throws, or is not a function, is rejected (the check denies with `model_error`).
+
+### `AssignmentStore.rolesAt()`
+
+`rolesAt(subject, scope, at)` lists the roles a principal holds at exactly `scope` on assignments of its own, live at `at`, each role once. Roles held through a subject set, at an ancestor scope or at another scope are not counted. Scopes are compared as `holders` and the check compare them: by `resourceKey`.
+
+It is a concrete method over `forSubjects`: a custom store gets it without writing it.
+
+```ts sample
+import { GLOBAL } from '@spinajs/authz';
+import { AssignmentStore } from '@spinajs/authz-rbac';
+import { DI } from '@spinajs/di';
+
+export async function isGlobalAdmin(userId: string): Promise<boolean> {
+  const store = await DI.resolve(AssignmentStore);
+  return (await store.rolesAt({ type: 'user', id: userId }, GLOBAL, new Date())).includes('admin');
+}
+```
 
 ## Shipped implementations
 

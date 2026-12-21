@@ -51,7 +51,6 @@ describe('Swagger middleware responses', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     // The controller listing is cached for the process per manifest, not per Configuration: without a manifest of its
     // own ('off' still scans the dirs) this suite would get the listing of an earlier suite, without the rate-limited dir.
     app = await createTestApp({ configuration: RateLimitedConfiguration, register: withManifest(testManifest(), 'off'), resolve: [fsService, Controllers] });
