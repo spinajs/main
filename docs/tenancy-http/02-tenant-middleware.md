@@ -16,7 +16,7 @@
 1. `scopeOf(ctx)` picks the scope by the declaration:
    - `'none'`: no scope;
    - `'all'`: `allTenantsScope(reason)`, `{ kind: 'all', reason }`, unless the principal's session or token is bound to one tenant (see [Sessions and API tokens bound to a tenant](#sessions-and-api-tokens-bound-to-a-tenant)): that request is refused with `TenantRefused`;
-   - `'required'`: `admit(ctx)` runs `resolveTenant(chain, httpSource(ctx))` (see [Tenant resolvers](01-tenant-resolvers.md)) and gives `tenantScopeOf(tenant)`. On an undeclared route of a controller in `tenancy.http.optionalControllers`, `admitNamed(ctx)` does the same, but a request that names no tenant runs with no scope (see [Sign-in routes of other packages](#sign-in-routes-of-other-packages)).
+   - `'required'`: `admit(ctx)` runs `resolveTenant(chain, httpSource(ctx))` (see [Tenant resolvers](01-tenant-resolvers.md)) and gives `tenantScopeOf(tenant)`. On an undeclared route of a controller in `tenancy.http.optionalControllers`, a request that names no tenant skips `admit()` and runs with no scope (see [Sign-in routes of other packages](#sign-in-routes-of-other-packages)).
 2. `admit()` throws `TenantRefused` when the proposed tenant is refused (`TenantUnavailable`) or when no resolver proposed one. Any other error (a registry outage) is thrown as itself and answered 500.
 3. `applyTenantScope(ctx.storage, scope)` of `@spinajs/tenancy` writes the scope to `req.storage.Tenant`, or deletes it for `'none'`. A change of scope also drops the authz cache loaded under the previous one, and runs the guards registered with `onTenantScopeChange()`. A switch from one tenant to another throws `TenantSwitchDenied`.
 4. The policy gate, the later middlewares and the action run with that store, so `tenantScope()`, `currentTenant()` and `requireTenant()` answer the request's tenant. A refused request reaches neither the policies nor the action.
@@ -90,13 +90,18 @@ On a route of a listed controller that carries no declaration:
 | --- | --- |
 | names a tenant it may enter (`shop.acme.example`) | in that tenant's scope, as on any other route; a session it issues is bound to the tenant |
 | names a tenant that is unknown, inactive or closed to the caller, or that the caller's session or token is not bound to | not at all: the same refusal as elsewhere |
-| names no tenant (`app.example.com`) | with no scope, as on a `@NoTenant()` route; a session it issues is bound to no tenant (see [Sessions and API tokens bound to a tenant](#sessions-and-api-tokens-bound-to-a-tenant)) |
+| names no tenant (`app.example.com`), or names one only in the `x-tenant` header of an anonymous caller | with no scope, as on a `@NoTenant()` route, also for a caller whose session is bound to a tenant, unless the `session` or `principal` resolver reads one for it; a session it issues is bound to no tenant |
+
+**An anonymous `x-tenant` header names no tenant.** Any client can set it, so `HeaderTenantResolver` is asked only for an authenticated principal, and who signs in is anonymous. On a listed controller `POST /auth/login` with `x-tenant: acme` therefore succeeds, also when no such tenant exists, but its session is bound to no tenant, and every route that requires a tenant refuses it, the ones called with the same header included. An application whose clients name the tenant only in that header has two ways out:
+
+- Sign in on a source an anonymous caller may name a tenant with: the tenant's host (`domain` or `subdomain`, also through `X-Forwarded-Host` of a trusted proxy). The route parameter (`path`) counts too, but the sign-in routes of the packages have none, so it takes a sign-in route of your own.
+- Bind the session after the sign-in with a tenant switcher (see [Sessions and API tokens bound to a tenant](#sessions-and-api-tokens-bound-to-a-tenant)).
 
 - **A declaration stays decisive.** `@TenantRoute()` on the route or its class requires a tenant on a listed controller too.
-- **The class name decides, exactly.** A controller below the same path or one that extends a listed controller is not listed with it. A name no controller has opens nothing.
+- **The class name decides, exactly.** A controller below the same path or one that extends a listed controller is not listed with it, and every controller of the name is. List a controller you replaced through DI under the name of the replacement. A name no mounted controller has opens nothing, and logs a warning when the server starts listening.
 - **List only controllers whose every undeclared route works without a tenant.** An action that reads rows of a tenant must not run without a scope: mark it `@TenantRoute()`, or leave its controller out. Add the other sign-in controllers you use, such as `AuthnMfaController` for the second step.
 - **`@Public` opens nothing here.** It says a route needs no sign-in, not that it needs no tenant: a public catalogue still belongs to one.
-- **On your own controllers use `@NoTenant()`.** The list is for controllers you cannot decorate.
+- **On your own controllers use `@NoTenant()`,** except for a sign-in that must also work on a tenant's host: `@NoTenant()` ignores the host, so its session would be bound to no tenant there. List that controller too.
 
 ## Configuration
 
@@ -118,7 +123,7 @@ All `tenancy.http.*` keys are on the [Configuration](04-configuration.md) page.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `TenantMiddleware` | registered as `RouteMiddleware` and as itself; `@NewInstance()`, resolved per route with its declaration as the constructor argument | `TenantMiddleware` | your subclass | Subclass it, mark the subclass `@NewInstance()`, and `DI.register(Mine).as(TenantMiddleware)` before the controllers resolve. Override the protected `scopeOf(ctx)` to pick the scope differently, `admit(ctx)` to wrap the admission where a tenant is required, or `admitNamed(ctx)`, which `admit()` calls, to wrap it on the routes of `tenancy.http.optionalControllers` too |
+| `TenantMiddleware` | registered as `RouteMiddleware` and as itself; `@NewInstance()`, resolved per route with its declaration as the constructor argument | `TenantMiddleware` | your subclass | Subclass it, mark the subclass `@NewInstance()`, and `DI.register(Mine).as(TenantMiddleware)` before the controllers resolve. Override the protected `scopeOf(ctx)` to pick the scope differently, or `admit(ctx)` to wrap the admission: it runs wherever a tenant is required, and on the routes of `tenancy.http.optionalControllers` for a request that names one |
 | `TenantRefused` | none: thrown by `admit()` | `TenantRefused` | your own error from an `admit()` override | Shape the answer through the `@spinajs/http` error handling (see [Error handling](../http/11-error-handling.md)) |
 
 ### `TenantMiddleware`: custom implementation

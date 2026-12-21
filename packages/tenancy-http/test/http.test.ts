@@ -5,17 +5,18 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, NewInstance } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, Controllers, Del, Get, HttpServer, Idempotent, Middleware, Ok, Param, Policy, Post, Req, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, MiddlewareStage, Request } from '@spinajs/http';
 import { currentTenant, tenantScope } from '@spinajs/tenancy';
-import type { MemoryTenantRegistry } from '@spinajs/tenancy';
+import type { MemoryTenantRegistry, TenantRecord } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AllTenants, NoTenant, TenantMiddleware, TenantRoute, httpSource } from '../src/index.js';
 import type { TenantRequestSource } from '../src/index.js';
+import { OptionalControllers } from '../src/optional-controllers.js';
 import { seedTenants } from './support/source.js';
 
 const policySaw: { tenant: string | null } = { tenant: null };
@@ -197,6 +198,17 @@ class SignInReports extends SignInRoutes {
   }
 }
 
+const admitted: (string | undefined)[] = [];
+
+/** An application's subclass, as the docs show it: every tenant a request names passes its admit(). */
+@NewInstance()
+class RecordingTenantMiddleware extends TenantMiddleware {
+  protected override admit(ctx: IMiddlewareContext): Promise<TenantRecord> {
+    admitted.push(httpSource(ctx).host);
+    return super.admit(ctx);
+  }
+}
+
 const CONTROLLERS = [PathRoutes, HeaderRoutes, OpenRoutes];
 const OPTIONAL_CONTROLLERS = [SignInRoutes, StrictRoutes, SignInReports];
 
@@ -214,7 +226,7 @@ const configuration = (trustProxy: string | undefined) =>
         },
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '${message}' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
         http: { port: 0, middlewares: [], AcceptHeaders: 1 | 2, trustProxy, routes: { middlewares: ['TenantMiddleware'] } },
-        tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1', 'app.example.com'], optionalControllers: ['SignInRoutes', 'StrictRoutes'] } },
+        tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1', 'app.example.com'], optionalControllers: ['SignInRoutes', 'StrictRoutes', 'SignInRuotes'] } },
         idempotency: { store: 'MemoryIdempotencyStore', lease: '30s', sweepBatch: 500, sweepEvery: '5m' },
       };
     }
@@ -228,8 +240,8 @@ interface Answer {
 }
 
 /** Boots the server in `before` and stops it in `after` of the enclosing describe. */
-function useServer(trustProxy: string | undefined, controllers: readonly (typeof BaseController)[] = CONTROLLERS) {
-  const server: { port: number; registry?: MemoryTenantRegistry } = { port: 0 };
+function useServer(trustProxy: string | undefined, controllers: readonly (typeof BaseController)[] = CONTROLLERS, middleware?: typeof TenantMiddleware) {
+  const server: { port: number; registry?: MemoryTenantRegistry; warned: unknown[] } = { port: 0, warned: [] };
   let app: TestApp | undefined;
 
   before(async () => {
@@ -238,11 +250,13 @@ function useServer(trustProxy: string | undefined, controllers: readonly (typeof
       register: (c) => {
         for (const type of controllers) c.register(type).as(BaseController);
         c.register(HeaderPrincipal).as(ServerMiddleware);
+        if (middleware) c.register(middleware).as(TenantMiddleware);
       },
       resolve: [fsService, Controllers],
       bootTimeout: 50000,
     });
     server.registry = await seedTenants();
+    Object.defineProperty(await app.resolve(OptionalControllers), 'Log', { value: { warn: (fields: unknown) => server.warned.push(fields) } });
     const http = await app.resolve(HttpServer);
     await http.start();
     server.port = (http.Server.address() as AddressInfo).port;
@@ -427,7 +441,7 @@ describe('Idempotency-Key of an http request in a tenant', function () {
 describe('tenancy.http.optionalControllers', function () {
   this.timeout(60000);
 
-  const { get } = useServer(undefined, OPTIONAL_CONTROLLERS);
+  const { server, get } = useServer(undefined, OPTIONAL_CONTROLLERS, RecordingTenantMiddleware);
   const acme = { host: 'shop.acme.example' };
 
   it('lets a request that names no tenant through, with no scope', async () => {
@@ -449,6 +463,33 @@ describe('tenancy.http.optionalControllers', function () {
       expect(res.status, JSON.stringify(headers)).to.eq(404);
       expect(res.body).to.include({ code: 'tenant.unavailable' });
     }
+  });
+
+  it("takes an anonymous caller's x-tenant header as naming no tenant, whatever it says", async () => {
+    for (const tenant of ['acme', 'nobody']) {
+      const res = await get('/sign-in/login', { 'x-tenant': tenant });
+
+      expect([res.status, res.body], tenant).to.deep.eq([200, { scope: null }]);
+    }
+  });
+
+  it('runs a caller whose session is bound to a tenant with no scope when the request names none', async () => {
+    const res = await get('/sign-in/login', { 'x-user': 'alice', 'x-bound-to': 'acme' });
+
+    expect([res.status, res.body]).to.deep.eq([200, { scope: null }]);
+  });
+
+  it('asks an overridden admit() about every tenant a request names', async () => {
+    admitted.length = 0;
+    await get('/sign-in/login', { host: 'shop.nobody.example' });
+    await get('/sign-in/login', acme);
+    await get('/sign-in/login');
+
+    expect(admitted).to.deep.eq(['shop.nobody.example', 'shop.acme.example']);
+  });
+
+  it('warns once about a listed name no mounted controller has, and about no other', () => {
+    expect(server.warned).to.deep.eq([{ controller: 'SignInRuotes' }]);
   });
 
   it('still refuses a session bound to another tenant than the one the request names', async () => {

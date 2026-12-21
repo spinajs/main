@@ -7,7 +7,8 @@ import type { IController, IMiddlewareContext, IMiddlewareDescriptor, IRoute, Mi
 import { TENANCY_DEFAULTS, TenantUnavailable, allTenantsScope, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
 import type { TenantRecord, TenantResolver, TenantScope } from '@spinajs/tenancy';
 import type { Principal } from '@spinajs/principal';
-import { resolveTenant } from './admission.js';
+import { proposeTenant, resolveTenant } from './admission.js';
+import { OptionalControllers } from './optional-controllers.js';
 import { TenantRefused } from './refusal.js';
 import { tenantResolvers } from './resolvers.js';
 import { assertCredentialTenant } from './credential.js';
@@ -73,8 +74,8 @@ export class TenantMiddleware extends RouteMiddleware {
   @Config('tenancy.http.unknownTenant', { defaultValue: TENANCY_DEFAULTS.http.unknownTenant })
   protected UnknownTenant: number;
 
-  @Config('tenancy.http.optionalControllers', { defaultValue: TENANCY_DEFAULTS.http.optionalControllers })
-  protected OptionalControllers: readonly string[];
+  @Autoinject(OptionalControllers)
+  protected OptionalControllers: OptionalControllers;
 
   protected Resolvers: TenantResolver[] = [];
 
@@ -101,7 +102,7 @@ export class TenantMiddleware extends RouteMiddleware {
 
   // Only a route that nothing declares: @TenantRoute() keeps requiring a tenant on a listed controller too.
   public override onRegister(route: IRoute, _path: string, controller: IController): void {
-    this.Optional = declared(route, controller) === undefined && this.OptionalControllers.includes(controller.constructor.name);
+    this.Optional = declared(route, controller) === undefined && this.OptionalControllers.lists(controller);
   }
 
   // The action, onAfter and onFinish run with req.storage as their store, and authz's AccessPolicy enters it too:
@@ -118,30 +119,23 @@ export class TenantMiddleware extends RouteMiddleware {
       if (refusal) throw new TenantRefused(refusalStatus(this.UnknownTenant), refusal);
       return allTenantsScope(declaration.reason);
     }
-    if (!this.Optional) return tenantScopeOf(await this.admit(ctx));
-    const tenant = await this.admitNamed(ctx);
-    return tenant && tenantScopeOf(tenant);
+    if (this.Optional && proposeTenant(this.Resolvers, httpSource(ctx)) === undefined) return undefined;
+    return tenantScopeOf(await this.admit(ctx));
   }
 
-  /** The tenant the request names, admitted; refuses a request that names none. */
   protected async admit(ctx: IMiddlewareContext): Promise<TenantRecord> {
-    const tenant = await this.admitNamed(ctx);
-    if (tenant) return tenant;
-    throw new TenantRefused(refusalStatus(this.UnknownTenant), new TenantUnavailable('unknown', 'the request names no tenant'));
-  }
-
-  /** The tenant the request names, admitted; undefined when it names none. */
-  protected async admitNamed(ctx: IMiddlewareContext): Promise<TenantRecord | undefined> {
+    const status = refusalStatus(this.UnknownTenant);
     try {
       const source = httpSource(ctx);
       const tenant = await resolveTenant(this.Resolvers, source, this.Container);
       if (tenant) {
         for (const principal of principalsOf(ctx.storage)) assertCredentialTenant(principal, tenant.id);
+        return tenant;
       }
-      return tenant;
     } catch (err) {
-      if (err instanceof TenantUnavailable) throw new TenantRefused(refusalStatus(this.UnknownTenant), err);
+      if (err instanceof TenantUnavailable) throw new TenantRefused(status, err);
       throw err;
     }
+    throw new TenantRefused(status, new TenantUnavailable('unknown', 'the request names no tenant'));
   }
 }
