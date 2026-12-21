@@ -1,4 +1,4 @@
-import type { ControllerEntry, RouteEntry } from '@spinajs/manifest';
+import type { ControllerEntry, Manifest, RouteEntry } from '@spinajs/manifest';
 import type { OpenAPIV3_1 } from 'openapi-types';
 
 export function isAnonymous(route: RouteEntry, controller: ControllerEntry): boolean {
@@ -28,6 +28,20 @@ export function permissionsOf(route: RouteEntry, controller: ControllerEntry): s
 function taggedSecurity(route: RouteEntry, schemes: ReadonlySet<string>): OpenAPIV3_1.SecurityRequirementObject[] | undefined {
   const declared = route.doc?.security?.filter((requirement) => Object.keys(requirement).every((scheme) => schemes.has(scheme)));
   return declared?.length ? declared : undefined;
+}
+
+/** For each scheme a `@security` tag names and `schemes` lacks, the operations it is left out of. */
+export function undeclaredSchemes(manifest: Manifest, schemes: ReadonlySet<string>): Map<string, { controller: ControllerEntry; route: RouteEntry }[]> {
+  const out = new Map<string, { controller: ControllerEntry; route: RouteEntry }[]>();
+  for (const controller of manifest.controllers) {
+    for (const route of controller.routes) {
+      if (isAnonymous(route, controller)) continue;
+      for (const name of new Set(route.doc?.security?.flatMap((requirement) => Object.keys(requirement)))) {
+        if (!schemes.has(name)) out.set(name, [...(out.get(name) ?? []), { controller, route }]);
+      }
+    }
+  }
+  return out;
 }
 
 /**

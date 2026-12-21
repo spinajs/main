@@ -163,9 +163,9 @@ The headers are added to those a response already documents: `Idempotent-Replaye
 | `@Public` together with `@Access` | The guard still runs: the operation keeps its `x-authz-*` security and `spinajs doctor` warns (`HTTP006`) |
 | `@Public` with a `@Policy` and no `@Access` | `security: []`: the generator does not read policies, so the document shows the route as open although the guard runs. Doctor warns (`HTTP006`); name the scheme with `@security` in the route's JSDoc |
 | `@security cookieAuth` or `@security cookieAuth, bearerAuth` in the route's JSDoc | `security: [{ cookieAuth: [] }]`, or one entry per scheme, any of which is enough. It wins over `@Public` and is added next to `@Access`; `@AllowAnonymous` keeps `security: []` |
-| `@security []` and no `@Access` | `security: []` |
+| `@security []` and no `@Access` | `security: []`, also with a `@Policy`, which the generator does not read: leave the tag out on a route that a policy guards |
 
-A `@Public` route that checks the session itself, such as `POST /auth/logout`, names its scheme with the tag. Only schemes in the `securitySchemes` option are written: a tag that names no declared scheme leaves the operation under the document-wide `security`, so it is not shown as open, and the CLI, which passes no schemes, writes no such requirement.
+A `@Public` route that checks the session itself, such as `POST /auth/logout`, names its scheme with the tag. Only schemes in the `securitySchemes` option are written: a tag that names no declared scheme leaves the operation under the document-wide `security`, so it is not shown as open, and the CLI, which passes no schemes, writes no such requirement. `@spinajs/http-swagger` logs one warning for each such name when it builds the document. The routes of the framework packages name `cookieAuth`: declare your session scheme under that name.
 
 The extensions are the ones `@spinajs/authz-http` writes into the runtime document, so the two stay comparable. A route's own `@Access` replaces the controller's; the controller's applies when the route has none.
 
@@ -191,6 +191,7 @@ const doc = manifestToOpenApi(manifest, {
 | `securitySchemes` | Placed under `components.securitySchemes`. The first one becomes the document-wide `security`; operations marked anonymous or `@Public` opt out with `security: []`, and a `@security` tag may name any of them |
 | `security` | Overrides the document-wide requirement |
 | `basePath`, `routePrefix` | As the CLI options above |
+| `warn` | Called once for each scheme that `@security` tags name and `securitySchemes` does not declare. Not called by default |
 | `etag` | `false` when the app runs with `http.etag: false`: no `ETag` header and no 304 are documented. Default `true`; the CLI reads it from the configuration |
 | `errorSchema`, `errorSchemaId` | The `$id` of the problem+json schema (default `spinajs/http/ProblemDetails`) and its body when the manifest lacks it |
 

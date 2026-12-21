@@ -281,6 +281,23 @@ describe('top-level security', () => {
       expect(securityOf(cookie, { allowAnonymous: true })).to.deep.equal([]);
     });
 
+    it('warns once for each scheme the document does not declare, and only for a tag it reads', () => {
+      const m = structuredClone(manifest);
+      const tag = (path: string, security: Requirements, marks: Pick<RouteEntry, 'allowAnonymous'> = {}) => {
+        const route = m.controllers.flatMap((c) => c.routes).find((r) => r.fullPath === path)!;
+        Object.assign(route, marks, { doc: { ...route.doc, security } });
+      };
+      tag('/users/:id', [...cookie, { misspelt: [] }, { other: [] }]);
+      tag('/users/create', cookie);
+      tag('/health/get', [{ unread: [] }], { allowAnonymous: true });
+      const warned: string[] = [];
+      manifestToOpenApi(m, { title: 't', version: '1', securitySchemes: { other: schemes.other }, warn: (message) => warned.push(message) });
+
+      expect(warned).to.have.length(2);
+      expect(warned.find((w) => w.includes("'cookieAuth'"))).to.include('2 operation(s)');
+      expect(warned.find((w) => w.includes("'misspelt'"))).to.include('Users_get');
+    });
+
     it('drops a scheme the document does not declare, and never opens the route for it', () => {
       expect(securityOf([...cookie, { other: [] }], {}, { other: schemes.other })).to.deep.equal([{ other: [] }]);
       expect(securityOf(cookie, { public: 'the action checks the session' }, { other: schemes.other })).to.equal(undefined);
