@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '@spinajs/log';
-import { AuditContext, AuditWriteFailed, audit } from '@spinajs/audit';
+import { AuditConfigError, AuditContext, AuditWriteFailed, audit, auditHash } from '@spinajs/audit';
 import type { StoredAuditEvent } from '@spinajs/audit';
 import { MemoryAuditStore, TestAuditContext } from '@spinajs/audit/testing';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
@@ -16,18 +16,37 @@ import type { IFsLocalOptions } from '@spinajs/fs';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import '../src/index.js';
+import { fsAuditSubject } from '../src/index.js';
 
 const root = join(tmpdir(), `spinajs-audit-fs-${process.pid}`);
-const NATIVE = ['archive', 'uploads', 'plain', 'strict-fs', 'browsable'];
+const NATIVE = ['archive', 'uploads', 'plain', 'strict-fs', 'browsable', 'contracts', 'private', 'starred'];
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
 
 const AUDIT = {
   // One try on `strict`: a store failure reaches the caller at once and cannot be consumed by a deferred flush of `files`.
-  trails: { files: { store: 'MemoryAuditStore', onFailure: 'continue' }, strict: { store: 'MemoryAuditStore', onFailure: 'reject', retry: { attempts: 1 } } },
+  trails: {
+    files: { store: 'MemoryAuditStore', onFailure: 'continue' },
+    strict: { store: 'MemoryAuditStore', onFailure: 'reject', retry: { attempts: 1 } },
+    hashed: { store: 'MemoryAuditStore', onFailure: 'reject', hash: ['data.path'] },
+    masked: { store: 'MemoryAuditStore', onFailure: 'reject', mask: ['data.path'] },
+    starred: { store: 'MemoryAuditStore', onFailure: 'reject', omit: ['data.*'] },
+  },
+  hashKey: { secret: 'audit-fs-test-secret-of-32-chars-or-more' },
   fs: {
     trail: 'files',
-    providers: { archive: {}, uploads: { access: ['read', 'write', 'delete', 'share'] }, tmp: {}, 'tmp-archive': {}, 'strict-fs': { trail: 'strict' }, browsable: { access: ['read', 'stat', 'list'] }, signed: {} },
+    providers: {
+      archive: {},
+      uploads: { access: ['read', 'write', 'delete', 'share'] },
+      tmp: {},
+      'tmp-archive': {},
+      'strict-fs': { trail: 'strict' },
+      browsable: { access: ['read', 'stat', 'list'] },
+      signed: {},
+      contracts: { trail: 'hashed' },
+      private: { trail: 'masked' },
+      starred: { trail: 'starred' },
+      retired: {},
+    },
   },
 };
 
@@ -313,10 +332,72 @@ describe('FsAuditMiddleware', function () {
     expect(late.map(shape)).to.deep.equal([expected('data', 'fs.write', 'uploads:stamped-late.txt')]);
     expect(dataOf(late[0])).to.not.have.property('error');
   });
+
+  it('records a hashed path under a subject with the same hash, the path nowhere in clear', async () => {
+    await getFs('contracts').read('a.txt');
+
+    const [event] = MemoryAuditStore.events('hashed');
+    expect(event.subject).to.deep.equal({ type: 'fs', id: `contracts:${auditHash('a.txt')}` });
+    expect(dataOf(event).path).to.equal(auditHash('a.txt'));
+    expect(dataOf(event)).to.not.have.property('subjectOmitted');
+    expect(JSON.stringify(event)).to.not.include('a.txt');
+  });
+
+  it('records a masked path with no subject and says so', async () => {
+    await getFs('private').read('a.txt');
+
+    const [event] = MemoryAuditStore.events('masked');
+    expect(event.subject).to.equal(undefined);
+    expect(dataOf(event).path).to.equal('***');
+    expect(dataOf(event).subjectOmitted).to.equal(true);
+    expect(JSON.stringify(event)).to.not.include('a.txt');
+  });
+
+  it('records no subject on a trail that omits every data field', async () => {
+    await getFs('starred').read('a.txt');
+
+    const [event] = MemoryAuditStore.events('starred');
+    expect(event.subject).to.equal(undefined);
+    expect(JSON.stringify(event)).to.not.include('a.txt');
+  });
+
+  it('names the subject a file is stored under, for of()', async () => {
+    await getFs('contracts').read('a.txt');
+    await getFs('archive').read('a.txt');
+
+    expect(fsAuditSubject('archive', 'a.txt')).to.deep.equal({ type: 'fs', id: 'archive:a.txt' });
+    const events = await audit().trail('hashed').of(fsAuditSubject('contracts', 'a.txt'));
+    expect(events.map((e) => e.action)).to.deep.equal(['fs.read']);
+  });
+
+  it('finds the events of a file by every form of its path that the fs reads as that file', async () => {
+    mkdirSync(join(root, 'contracts', 'dir'), { recursive: true });
+    seed('contracts', 'dir/secret.txt');
+    await getFs('contracts').read('./dir//secret.txt');
+    await getFs('archive').read('./a.txt');
+
+    for (const path of ['./dir//secret.txt', '/dir/secret.txt', 'dir\\secret.txt', join(root, 'contracts', 'dir', 'secret.txt')]) {
+      const events = await audit().trail('hashed').of(fsAuditSubject('contracts', path));
+      expect(events.map((e) => e.action), path).to.deep.equal(['fs.read']);
+    }
+    await audit().flush();
+    expect(await audit().trail('files').of(fsAuditSubject('archive', './a.txt'))).to.have.length(1);
+  });
+
+  it('names the subject of a listed provider that is not published by the path under its root', () => {
+    expect(fsAuditSubject('retired', './dir//a.txt')).to.deep.equal({ type: 'fs', id: 'retired:dir/a.txt' });
+  });
+
+  it('refuses to name a subject for a hidden path or an unlisted provider', () => {
+    expect(() => fsAuditSubject('private', 'a.txt')).to.throw(AuditConfigError, /masks or omits data\.path/);
+    expect(() => fsAuditSubject('plain', 'a.txt')).to.throw(AuditConfigError, /not listed in audit\.fs\.providers/);
+  });
 });
 
 describe('FsAuditMiddleware configuration', function () {
   this.timeout(20000);
+
+  after(() => rmSync(root, { recursive: true, force: true }));
 
   it('fails the boot on an unknown access kind', async () => {
     const section = { ...AUDIT, fs: { trail: 'files', providers: { x: { access: ['read', 'execute'] } } } };
@@ -324,5 +405,15 @@ describe('FsAuditMiddleware configuration', function () {
     const err = await rejection(() => createTestApp({ config: { logger: SILENT, fs: fsConfig(), audit: section }, resolve: [fsService] }));
 
     expect(String(err)).to.match(/audit\.fs\.providers\.x\.access\.1 must be equal to one of the allowed values/);
+  });
+
+  it('refuses to name a hashed subject without audit.hashKey.secret', async () => {
+    const { hashKey: _ignored, ...withoutSecret } = AUDIT;
+    const app = await createTestApp({ config: { logger: SILENT, fs: fsConfig(), audit: withoutSecret }, resolve: [fsService] });
+    try {
+      expect(() => fsAuditSubject('contracts', 'a.txt')).to.throw(AuditConfigError, /without audit\.hashKey\.secret/);
+    } finally {
+      await app.dispose();
+    }
   });
 });

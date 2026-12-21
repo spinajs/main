@@ -5,7 +5,7 @@ import { renderTemplate } from '@spinajs/log-common';
 import { userPrincipal } from '@spinajs/authz-testing';
 
 import { AuthzAdminFailure, AuthzConfigError, AuthzEventSink, GLOBAL, LogAuthzEventSink, adminActor, adminContainer, optionalAdminService, readExpiry, readId, readNode, readPrincipal, readRef, readScope, requireAdminService } from '@spinajs/authz';
-import type { AdminCallContext, AdminContext, AuthzEvent, AuthzService, HostLog } from '@spinajs/authz';
+import type { AdminCallContext, AdminContext, AuthzEvent, AuthzLog, AuthzService } from '@spinajs/authz';
 
 const expect = chai.expect;
 
@@ -121,7 +121,7 @@ describe('admin command field readers', () => {
 describe('LogAuthzEventSink', () => {
   const event = (type: string): AuthzEvent => ({ type, domain: 'root', actor: { type: 'user', id: 'alice' }, at: new Date(0), data: { id: 'a1' } });
 
-  function recordingLog(): HostLog & { lines: string[] } {
+  function recordingLog(): Pick<AuthzLog, 'error' | 'warn' | 'info' | 'debug'> & { lines: string[] } {
     const lines: string[] = [];
     const push = (fields: unknown, template?: unknown) => void lines.push(typeof fields === 'string' ? fields : renderTemplate(template as string, fields as Record<string, unknown>));
     return { lines, info: push, warn: push, error: push, debug: push };

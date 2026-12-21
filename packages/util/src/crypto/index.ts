@@ -4,3 +4,4 @@ export { sha256, hmacSha256, taggedHash, timingSafeEqualStr, timingSafeEqualDige
 export type { DigestEncoding } from './digest.js';
 export { randomToken, processSecret } from './random.js';
 export { parseKeyMaterial } from './key-material.js';
+export { WEBHOOK_SIGNATURE_HEADER, signWebhook } from './webhook.js';

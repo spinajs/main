@@ -1,6 +1,6 @@
 import { DI, NewInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { AccessDenied, AuthzConfigError, AuthzDomains, FALSE, ResourceAdapter, Unauthenticated, authzStorage, isProduction, parsePermission, DefaultAuthzDomains } from '@spinajs/authz';
+import { AccessDenied, AuthzConfigError, AuthzDomains, DEFAULT_DENY_PRIORITY, FALSE, GLOBAL, ResourceAdapter, Unauthenticated, authzStorage, isProduction, parsePermission, DefaultAuthzDomains } from '@spinajs/authz';
 import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceRef } from '@spinajs/authz';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { BasePolicy, withProblemFields } from '@spinajs/http';
@@ -52,7 +52,8 @@ const isRef = (v: unknown): v is ResourceRef => typeof v === 'object' && v !== n
  * `@AllowAnonymous`, is refused 401; several permissions mean any of them; a denial throws a 403
  * with `{ error, permission, resource, reason }`. The domain is the one the registered `AuthzDomainResolver`
  * names for the request; the rule's own, else root, is its fallback. A conditional allow on a resource with
- * an id is settled against the row the domain's adapter loads, unless the rule says `conditional: 'action'`.
+ * an id is settled against the row the domain's adapter loads, and on `$global`, where nothing can apply it, it is
+ * refused, unless the rule says `conditional: 'action'`.
  * The allowing decision of the route's own `@Access` (else the class's) goes to `req.storage.AuthzDecision`.
  */
 @NewInstance()
@@ -127,13 +128,18 @@ export class AccessPolicy extends BasePolicy {
     for (const permission of rule.permissions) {
       let decision = await authz.check({ principal, permission, resource: resource ?? { type: parsePermission(permission).resource } });
 
+      const conditional = decision.allowed && decision.residual.op !== 'true' && settles;
       // A type-level allow keeps its residual: the action's `.accessible()` applies it to the list.
-      if (decision.allowed && decision.residual.op !== 'true' && settles && decision.resource.id !== undefined) {
+      if (conditional && decision.resource.id !== undefined) {
         subject ??= this.load(domain, decision.resource);
         const row = await subject;
         // The allow's id names its own decision-log record, not this denial.
         const { id: _allowId, ...allow } = decision;
         decision = row === null ? Object.freeze({ ...allow, allowed: false, residual: FALSE, reason: { code: 'unknown_resource' } }) : await authz.check({ principal, permission, resource: decision.resource, subject: row });
+      } else if (conditional && decision.resource.type === GLOBAL.type) {
+        // Nothing loads or lists $global, so its residual would be dropped.
+        const { id: _allowId, ...allow } = decision;
+        decision = Object.freeze({ ...allow, allowed: false, residual: FALSE, reason: { code: 'needs_subject', priority: DEFAULT_DENY_PRIORITY.needs_subject } });
       }
 
       if (decision.allowed) {

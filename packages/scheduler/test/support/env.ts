@@ -57,7 +57,6 @@ export async function disposeTestEnv(): Promise<void> {
 export async function bootTestEnv(options: TestEnvOptions = {}): Promise<{ clock: FakeClock }> {
   await disposeTestEnv();
   current = options;
-  DI.setESMModuleSupport();
   const clock = new FakeClock(options.now ?? '2026-01-05T10:00:00.000Z');
   DI.register(() => clock).as(Clock);
   DI.register(() => clock.dbSource).as(DbTimeSource);

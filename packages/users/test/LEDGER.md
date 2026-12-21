@@ -14,9 +14,9 @@ replaces them and deletes the legacy file.
 | Class | Count |
 |---|---|
 | move | 42 |
-| adapt | 117 |
+| adapt | 116 |
 | rewrite | 180 |
-| drop | 26 |
+| drop | 27 |
 | **total** | 365 |
 
 `test/cli.test.ts` came later, from master `228090a22` (2.0.549), merged in G1b.
@@ -36,7 +36,7 @@ Imperative user helpers (lookup, metadata, uniqueness, role list, ban, reset reg
 | 1 | 56 | actions fundamentals ( imperative helpers ) > getUser / getUserUnsafe > resolves a user by email with metadata populated | adapt | C1 | users/test/ |
 | 2 | 64 | actions fundamentals ( imperative helpers ) > getUser / getUserUnsafe > returns a passed User instance as-is | adapt | C1 | users/test/ |
 | 3 | 71 | actions fundamentals ( imperative helpers ) > getUser / getUserUnsafe > rejects for an unknown identifier | adapt | C1 | users/test/ |
-| 4 | 75 | actions fundamentals ( imperative helpers ) > getUser / getUserUnsafe > getUserUnsafe resolves any user through the base model | adapt | C1 | users/test/ |
+| 4 | 75 | actions fundamentals ( imperative helpers ) > getUser / getUserUnsafe > getUserUnsafe resolves any user through the base model | drop | C1 | `getUserUnsafe()` is removed; `loadUserAsSystem()` reads past row scoping (`load-user-as-system.test.ts`) |
 | 5 | 83 | actions fundamentals ( imperative helpers ) > roleList > normalises a single role to a one-element list | adapt | C1 | users/test/ |
 | 6 | 87 | actions fundamentals ( imperative helpers ) > roleList > trims, drops blanks and de-duplicates while preserving order | adapt | C1 | users/test/ |
 | 7 | 91 | actions fundamentals ( imperative helpers ) > roleList > answers an empty list for nil input | adapt | C1 | users/test/ |

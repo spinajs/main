@@ -6,7 +6,7 @@ The `logger` configuration declares **targets** (where entries go) and **rules**
 
 1. `FrameworkLogger.resolve()` reads `logger` from `Configuration`. Missing `targets` default to one `ConsoleTarget` named `Console`; missing `rules` default to `{ name: '*', level: 'trace', target: 'Console' }`.
 2. It removes duplicate target definitions with the same `name` **and** `type` (`_.uniqWith`), so two packages can ship the same console target.
-3. It resolves the logger filters: `logger.whenRepeated` becomes a `WhenRepeatedFilter` in front of `logger.filters`. See [Filters](09-filters.md).
+3. It resolves the logger filters of `logger.filters`. See [Filters](09-filters.md).
 4. `matchRulesToLogger()` walks `logger.rules` in config order. It validates `name` (must be a string), `level` and `maxLevel` (must be level names) and throws `InvalidOption` otherwise. Every rule whose glob matches the logger name applies. A matched rule with `final: true` stops the walk.
 5. `resolveLogTargets()` maps each applied rule to its target names:
    - a name with no definition at all throws `InvalidOption('No target matching rule ...')`;
@@ -33,7 +33,6 @@ The `logger` configuration declares **targets** (where entries go) and **rules**
 | `logger.rules[].target` | `string \| string[]` | required | target names | Targets this rule routes to. |
 | `logger.rules[].final` | `boolean` | `false` | | Stop evaluating later rules for a logger this rule matched. |
 | `logger.filters` | `ILogFilterOptions[]` | `[]` | `{ type, ...options }` | Logger-level filters for every logger. |
-| `logger.whenRepeated` | `{ timeout?, maxKeys? }` | off | | Deprecated: same as a leading `{ type: 'WhenRepeatedFilter', ... }` filter. |
 | `logger.variables` | `object` | `{}` | | Declared on `ILogOptions`; `FrameworkLogger` does not read it. Use `addVariable()` or `LogContext`. |
 | `logger.file` | `object` | see [File target](05-file-target.md#configuration) | | Defaults merged under every `FileTarget` / `JsonFileTarget` `options`. |
 | `logger.perf` | `object` | see [Performance measurement](15-performance-measurement.md#configuration) | | Options of the default `LogMetricSink`. |

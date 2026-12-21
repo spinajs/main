@@ -1,6 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { AuthzDomains, SYSTEM, UNATTENDED, engineLog, parsePermission, resourceKey } from '@spinajs/authz';
+import { AuthzDomains, SYSTEM, UNATTENDED, definite, engineLog, parsePermission, resourceKey } from '@spinajs/authz';
 import type { AuthzLog, AuthzService, Decision, Principal } from '@spinajs/authz';
 import { PermanentJobFailure, QueueMessageHook, jobOptions, systemTaskOf } from '@spinajs/queue';
 import type { IQueueMessage, JobOptions } from '@spinajs/queue';
@@ -18,7 +18,9 @@ export class JobAccessDenied extends PermanentJobFailure {
     job: string,
     public readonly decision: Decision | undefined,
   ) {
-    super('access_denied', decision ? `job ${job} needs ${decision.permission} on ${resourceKey(decision.resource)}${decision.reason ? ` (${decision.reason.code})` : ''}` : `job ${job} declares no permission it may run with`);
+    // A conditional allow has no reason of its own.
+    const code = decision?.allowed ? 'conditional' : decision?.reason?.code;
+    super('access_denied', decision ? `job ${job} needs ${decision.permission} on ${resourceKey(decision.resource)}${code ? ` (${code})` : ''}` : `job ${job} declares no permission it may run with`);
   }
 }
 
@@ -28,9 +30,6 @@ export class JobWithoutSystemTask extends PermanentJobFailure {
     super('system_task_missing', `job ${job} runs as SYSTEM with no access and no @SystemTask(reason)`);
   }
 }
-
-// A conditional allow on one row cannot be settled here, as no row is loaded: only a definite one, or a type-level one, passes.
-const passes = (d: Decision): boolean => d.allowed && (d.residual.op === 'true' || d.resource.id === undefined);
 
 /**
  * Stamps who emitted a message and decides whose authority its handler has (design §14.2, B30).
@@ -98,12 +97,13 @@ export class AuthzQueueHook extends QueueMessageHook {
     });
   }
 
-  /** Any one of the `access` permissions on the job's resource; a denial is final. */
+  /** Any one of the `access` permissions, held unconditionally on the job's resource; a denial is final. */
   protected async authorize(service: AuthzService, principal: Principal, message: IQueueMessage, { access = [], resource }: JobOptions): Promise<void> {
     let denied: Decision | undefined;
     for (const permission of typeof access === 'string' ? [access] : access) {
       const decision = await service.check({ principal, permission, resource: resource ? resource(message) : { type: parsePermission(permission).resource } });
-      if (passes(decision)) return;
+      // No row is loaded here: a conditional allow (a role held in one scope, a row condition) would run the job for every record.
+      if (definite(decision)) return;
       denied ??= decision;
     }
     throw new JobAccessDenied(message.Name, denied);

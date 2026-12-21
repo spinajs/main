@@ -28,12 +28,13 @@ All are `@Event()` classes extending `UserEvent` (itself a `QueueEvent`) and car
 | Event | Extra fields | Emitted by | Shipped route |
 | --- | --- | --- | --- |
 | `UserCreated` | `Uuid`, `Email`, `Login`, `Role` (roles granted at GLOBAL), `RegisteredAt`, `IsBanned`, `IsActive`, `Metadata` (always `{}`) | `create()` | none: `queue.default` |
-| `UserChanged` | | `updateUser()`, `activate()`, `deactivate()`, invite redeem | none: `queue.default` |
+| `UserChanged` | | `updateUser()`, `activate()`, `deactivate()`, `restoreUser()`, invite redeem | none: `queue.default` |
 | `UserActivated` | | `activate()`, invite redeem (`UserPasswordStateHook`) | `rbac-user-empty-queue` |
 | `UserDeactivated` | | `deactivate()` | `rbac-user-empty-queue` |
 | `UserBanned` | | `ban()` | `rbac-user-empty-queue` |
 | `UserUnbanned` | | `unban()` | `rbac-user-empty-queue` |
 | `UserDeleted` | | `deleteUser()` | `rbac-user-empty-queue` |
+| `UserRestored` | | `restoreUser()` | `rbac-user-empty-queue` |
 | `UserMetadataChange` | `user`, `meta` (`{ key, value }[]`) | `setUserMeta()`, `ban()` | none: `queue.default` |
 | `UserLogged` | | authn `login` success | `rbac-user-empty-queue` |
 | `UserLoginFailed` | `Error` (`UserIsBanned`, `UserNotActive` or `InvalidCredentials`, message `Login failed: <reason>`) | authn `login` failure | none: `queue.default` |

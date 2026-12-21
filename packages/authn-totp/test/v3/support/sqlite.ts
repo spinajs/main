@@ -21,7 +21,6 @@ export function rawQuery(driver: OrmDriver, sql: string, bindings: unknown[] = [
 }
 
 export async function bootSqlite(name: string): Promise<SqliteDb> {
-  DI.setESMModuleSupport();
   const connection = { Name: `n5-${name}`, Driver: 'orm-driver-sqlite', Filename: ':memory:' };
 
   class SqliteConfiguration extends FrameworkConfiguration {

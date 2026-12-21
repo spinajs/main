@@ -37,7 +37,6 @@ export async function bootStore(options: Record<string, unknown> = {}, prepare?:
   fake = new FakeDynamo('pk');
   prepare?.(fake);
   if (!registered) {
-    DI.setESMModuleSupport();
     DI.register(DynamoStoreTestConfiguration).as(Configuration);
     registered = true;
   }

@@ -29,7 +29,8 @@ export interface InsertQueryBuilder extends IColumnsBuilder { }
 
 /**
  * Folds the driver results of one insert run as several statements into what one statement
- * would have returned: rows in insert order, counts summed, the last statement's identity value.
+ * would have returned: rows in insert order, counts summed (`undefined` when no statement gave one), the last
+ * statement's identity value.
  */
 export function mergeInsertResults(results: unknown[]): unknown {
   if (results.every((r) => Array.isArray(r))) {
@@ -38,8 +39,10 @@ export function mergeInsertResults(results: unknown[]): unknown {
 
   const packets = results as Array<{ RowsAffected?: number; LastInsertId?: number; Returning?: unknown[] } | undefined>;
 
+  const counted = packets.some((r) => typeof r?.RowsAffected === 'number');
+
   return {
-    RowsAffected: packets.reduce((sum, r) => sum + (r?.RowsAffected ?? 0), 0),
+    RowsAffected: counted ? packets.reduce((sum, r) => sum + (r?.RowsAffected ?? 0), 0) : undefined,
     LastInsertId: packets[packets.length - 1]?.LastInsertId ?? 0,
     Returning: packets.flatMap((r) => (Array.isArray(r?.Returning) ? r.Returning : [])),
   };

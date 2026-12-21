@@ -323,8 +323,24 @@ export interface IdentityStatus {
 }
 /** Implemented by @spinajs/users. */
 export declare abstract class IdentityAddressVerifier {
-    /** Idempotent: an address verified earlier keeps its first time. */
-    abstract markVerified(id: IdentityRef, at: Date): Promise<void>;
+    /**
+     * Idempotent: an address verified earlier keeps its first time. `address` is the one the secret proved: write nothing when
+     * the identity holds another by now, in the same statement that writes the mark. Without it any address is marked.
+     */
+    abstract markVerified(id: IdentityRef, at: Date, address?: string): Promise<void>;
+}
+/**
+ * Implemented by @spinajs/users. The address an identity asked to move to: authn-local mails it a secret, and the identity
+ * moves to it only when that secret is redeemed.
+ */
+export declare abstract class IdentityAddressChange {
+    /** The address waiting for confirmation, or null. */
+    abstract pending(id: IdentityRef): Promise<string | null>;
+    /**
+     * Moves the identity to `address` if it is still the pending one, as verified at `at`. False for every refusal: another or no
+     * pending address, an address taken meanwhile, a hook of the store. The caller answers them alike.
+     */
+    abstract confirm(id: IdentityRef, address: string, at: Date): Promise<boolean>;
 }
 /** Implemented by @spinajs/users. Absent: the registration route answers 404. */
 export declare abstract class IdentityRegistrar {
@@ -1036,7 +1052,16 @@ export declare abstract class PasswordService {
      * without it the verification routes are off.
      */
     requestVerification?(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult>;
-    /** POST /auth/verify. Single use; marks the address verified through IdentityAddressVerifier. */
+    /**
+     * Mails a single-use link to the address `IdentityAddressChange.pending(id)` names, read when the mail is delivered (secret
+     * purpose 'email-change:<address hash>', SR-09). Counts in the 'reset' flow on its own account key; an identity that cannot
+     * verify or has nothing pending gets no mail and the same answer. POST /auth/verify redeems it. Optional.
+     */
+    requestAddressChange?(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult>;
+    /**
+     * POST /auth/verify. Single use; marks the address verified through IdentityAddressVerifier, or, for a secret of an email
+     * change, moves the identity to its pending address through IdentityAddressChange.
+     */
     redeemVerification?(secret: string, ctx: AuthnContext): Promise<AddressVerificationResult>;
     /**
      * POST /auth/code/request. Counts the attempt in the 'reset' flow (login and IP keys) before anything else, then answers at once

@@ -49,7 +49,6 @@ describe('users-http v3: admin route contract', function () {
 
   before(async () => {
     owned.begin();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
     await DI.resolve(Configuration);
 
