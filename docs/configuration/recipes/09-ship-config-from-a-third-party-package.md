@@ -106,7 +106,7 @@ sequenceDiagram
 - A dir that does not exist is skipped. A `branches/` folder in it is an ordinary folder, as in any package dir.
 - With a manifest, the files the manifest lists for `@acme/billing` (`packages[].configFiles`) load from under the registered dir; a listed file whose real path lies outside that dir is skipped. A package the manifest does not list has its dir globbed in `prefer` mode and fails the load in `require` mode. See [With a manifest](../03-config-files.md#with-a-manifest).
 - A config file that imports the package registers the dir while the configuration loads. The load then reads its sources once more, so nothing is read partly. An `onConfigLoad()` hook then runs twice on the same module object: it must not add to an array each time it runs.
-- Under the `spinajs` bin the package comes in through a config file or a module that `system.cli.imports` lists. The bin reloads the configuration after each module that registered a dir, before it runs the command. See [Running the CLI](../../cli/01-running-the-cli.md#how-it-works).
+- Under the `spinajs` bin the package comes in through a config file or a module that `system.cli.imports` lists. The bin reloads the configuration after each module that registered a dir, before it runs the command. When only a command file imports the package, its values are loaded too, but its commands are not listed. See [Running the CLI](../../cli/01-running-the-cli.md#how-it-works).
 
 ## Variations
 

@@ -99,7 +99,7 @@ When a `load()` was tried and failed, the message ends with the reason, and the 
 
 ### Import the package before the app serves
 
-Import the package in the app's entry, above `DI.resolve(Configuration)`. `load()` after a late import belongs to the start of the app as well, before it takes requests. The [`spinajs` bin](../cli/01-running-the-cli.md#how-it-works) reloads by itself.
+Import the package in the app's entry, above `DI.resolve(Configuration)`. `load()` after a late import belongs to the start of the app as well, before it takes requests. The [`spinajs` bin](../cli/01-running-the-cli.md#how-it-works) reloads by itself, before it runs a command; a package whose own commands you want is imported by a config file or listed in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration), not only imported by a command file.
 
 In a running server, a first import from a request handler, a job or a controller file (controllers are imported after the configuration loaded) has these effects:
 

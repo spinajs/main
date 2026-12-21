@@ -72,7 +72,7 @@ export default billing;
 
 This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of `@spinajs/orm-cli`. A package that registers its config dir computes the entry from its own module URL instead, so it holds wherever the package is installed: `fileURLToPath(new URL('../cli', import.meta.url))` in `lib/config/billing.js` is `lib/cli`.
 
-The bin has to import such a package. List a module that imports it in [`system.cli.imports`](01-running-the-cli.md#configuration); the bin then reloads the configuration, so the command finds the package's defaults and permissions as well. A package that a config file imports works the same way.
+The bin has to import such a package. List a module that imports it in [`system.cli.imports`](01-running-the-cli.md#configuration); the bin then reloads the configuration, so the command finds the package's defaults and permissions as well. A package that a config file imports works the same way. A package that only a command file imports has its defaults and permissions loaded, but its commands are not listed: the command directories were read before that import.
 
 ## Important behaviour
 

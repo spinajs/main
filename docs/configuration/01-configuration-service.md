@@ -21,7 +21,7 @@
    8. wraps each object that holds a `ConfigVar` in a proxy, so reading the key returns the var's value;
    9. starts again at 1 when a package registered its config dir meanwhile, because a config file imported it. Each source then loads a second time, so `onConfigLoad()` hooks and custom sources must be repeatable (see [Packages outside the `@spinajs` scope](03-config-files.md#packages-outside-the-spinajs-scope)).
 6. **Validate.** `validate()` checks every registered schema in the container lineage, applies defaults and coercion, and throws one `InvalidConfiguration` listing every violation.
-7. **Configure.** `configure()` calls `configure()` on every top-level section that defines one, with `this` bound to the configuration.
+7. **Configure.** `configure()` calls `configure()` on every top-level section that defines one, with `this` bound to the configuration. When a hook, or a class the manifest names, registers a package config dir at this point, steps 5 to 7 run once more.
 8. DI caches the instance. Every later `DI.resolve(Configuration)` in that container returns it.
 
 A failure in steps 1 to 7 rejects the resolve, and DI does not cache the instance.
