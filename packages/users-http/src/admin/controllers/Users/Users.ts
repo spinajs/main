@@ -640,24 +640,24 @@ export class Users extends BaseController {
   /**
    * Restore a deleted user (admin)
    * Clears `DeletedAt` on a soft-deleted account. The account keeps its previous
-   * `IsActive` state — restoring is not activating.
+   * `IsActive` state — restoring is not activating. Any caller that may delete every user may restore, an API key or a
+   * service included, as for activate and unban.
    * @security cookieAuth
    * @param uuid User UUID path parameter
    * @response 200 User restored
    * @response 400 User is not deleted
    * @response 401 Unauthorized — no signed-in principal
-   * @response 403 Forbidden — no `users:delete` on every user, the caller is not a signed-in user, or a `users.restore` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:delete` on every user, or a `users.restore` hook refused it (`action_refused` with its `code`)
    * @response 404 User not found
    */
   @Patch(':uuid/restore')
   @UsersRateLimit('security')
   @Access('users:delete')
   public async restoreUser(@CurrentPrincipal() caller: Principal, @Param() uuid: string) {
-    const by = userActor(caller);
     // withDeleted: every model query filters soft-deleted rows out by default, and that is the one row this route exists for.
-    const user = await everyUserRow(by, 'users:delete', () => userModel().query().withDeleted().where('Uuid', uuid).first());
+    const user = await everyUserRow(caller, 'users:delete', () => userModel().query().withDeleted().where('Uuid', uuid).first());
 
-    await asActionRefusal(['users.restore'], () => restoreUser(user, by));
+    await asActionRefusal(['users.restore'], () => restoreUser(user, caller));
 
     return new Ok();
   }

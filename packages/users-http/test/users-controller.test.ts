@@ -15,7 +15,7 @@ import { MemorySecretStore, ScriptedActionHook } from '@spinajs/authn-testing';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { PaginationDTO, IFilterRequest, FilterableLogicalOperators } from '@spinajs/orm-http';
 import type { Sort } from '@spinajs/orm-http';
-import { SYSTEM } from '@spinajs/authz';
+import { GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 
 import { NO_PASSWORD, User, UserCreated, USER_COMMON_METADATA } from '@spinajs/users';
@@ -769,12 +769,30 @@ describe('Admin user controllers', function () {
       await expect(usersController.restoreUser(await admin(), '11111111-2222-4222-8222-333333333333')).to.be.rejectedWith(/not found/);
     });
 
-    it('refuses to restore for a caller that is not a signed-in user', async () => {
+    it('restores for a service principal that holds users:delete on every user, and records it as the actor', async () => {
       await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
       const service: Principal = { type: 'service', id: 'svc', authenticated: true, source: 'service', attributes: {} };
+      const [granted] = await (await rootAdmin()).execute(SYSTEM, [{ kind: 'assignment.grant', subject: { type: 'service', id: 'svc' }, role: 'clerk', scope: GLOBAL }], { reason: 'test seed' });
+      expect(granted.ok, 'the service holds users:delete').to.eq(true);
+      const seen = new ScriptedActionHook();
 
-      for (const caller of [SYSTEM, service]) {
-        await expect(usersController.restoreUser(caller, INACTIVE_UUID), caller.type).to.be.rejectedWith(Forbidden, /signed-in user/);
+      const result = await withHook(seen, () => usersController.restoreUser(service, INACTIVE_UUID));
+
+      expect(result).to.be.instanceOf(Ok);
+      expect((await byUuid(INACTIVE_UUID)).DeletedAt).to.be.null;
+      const [before] = seen.calls('users.restore');
+      expect((before.input as { actor: Principal }).actor).to.include({ type: 'service', id: 'svc' });
+    });
+
+    it('refuses to restore for a service without users:delete and a missing caller', async () => {
+      await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
+      const callers: [string, Principal | undefined][] = [
+        ['a service without a grant', { type: 'service', id: 'svc', authenticated: true, source: 'service', attributes: {} }],
+        ['no caller', undefined],
+      ];
+
+      for (const [who, caller] of callers) {
+        await expect(usersController.restoreUser(caller as Principal, INACTIVE_UUID), who).to.be.rejectedWith(Forbidden);
       }
       expect((await User.query().withDeleted().where('Uuid', INACTIVE_UUID).firstOrFail()).DeletedAt).to.be.ok;
     });

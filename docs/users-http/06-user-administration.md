@@ -111,7 +111,7 @@ This needs a `PasswordService` with `requestAddressChange()`, such as `@spinajs/
 ### Delete and restore
 
 1. `DELETE /users/:uuid`: `userActor()`, fresh authentication, `userRowFor(users:delete)`, then `withCredentialAdmin(..., 'sessions')` runs `deleteUser(target, caller)` of `@spinajs/users` as its effect. The `users.delete` action asks `AccountDisableHook` first ([Account guard](08-account-guard.md)); then `DeletedAt` is stamped and every session of the account ends.
-2. `PATCH /users/:uuid/restore`: `userActor()`, `everyUserRow(users:delete)` reads the row including deleted ones, then `restoreUser(target, caller)` of `@spinajs/users`: not deleted answers `400`; else the `users.restore` hooks run, `DeletedAt` is cleared and `UserRestored` is emitted. `IsActive` is not changed: restoring is not activating. The sessions and tokens the deletion ended stay ended.
+2. `PATCH /users/:uuid/restore`: any caller with an unconditional `users:delete`, a service or an agent principal included, as for activate and unban. `everyUserRow(users:delete)` reads the row including deleted ones, then `restoreUser(target, caller)` of `@spinajs/users`: not deleted answers `400`; else the `users.restore` hooks run, `DeletedAt` is cleared and `UserRestored` is emitted. `IsActive` is not changed: restoring is not activating. The sessions and tokens the deletion ended stay ended.
 
 ### Assignable roles: `GET /users/roles`
 
