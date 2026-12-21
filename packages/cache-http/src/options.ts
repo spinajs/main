@@ -1,6 +1,7 @@
 import { parseDuration } from '@spinajs/cache';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { FIELD_NAME_PATTERN } from '@spinajs/http';
+import { isNonEmptyString } from '@spinajs/util';
 
 /** Who shares a stored reply: the principal that asked (default), every principal of the tenant, or everyone. */
 export type ResponseCacheScope = 'principal' | 'tenant' | 'shared';
@@ -44,13 +45,11 @@ export interface ResolvedResponseCacheOptions {
 const OPTIONS: ReadonlySet<string> = new Set(['ttl', 'swr', 'scope', 'sharedBecause', 'vary', 'tags', 'cache', 'store']);
 const SCOPES: ReadonlySet<unknown> = new Set(['principal', 'tenant', 'shared']);
 
-const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
-
 function texts(value: unknown, option: string): string[] {
   if (value === undefined) return [];
   if (Array.isArray(value)) {
     const list: unknown[] = value;
-    if (list.every(isText)) return list;
+    if (list.every(isNonEmptyString)) return list;
   }
   throw new InvalidArgument(`@ResponseCache ${option} must be a list of non-empty strings, got ${JSON.stringify(value)}`);
 }
@@ -112,7 +111,7 @@ export function resolveResponseCacheOptions(options: ResponseCacheOptions): Reso
   }
   const sharedBecause = sharedReason(scope, options.sharedBecause);
   const vary = varyNames(options.vary);
-  if (!isText(cache)) {
+  if (!isNonEmptyString(cache)) {
     throw new InvalidArgument(`@ResponseCache cache must be the name of a cache, got ${JSON.stringify(cache)}`);
   }
   return Object.freeze({ ttl, ...(swr === undefined ? {} : { swr }), ...storeOf(options.store), scope, ...(sharedBecause === undefined ? {} : { sharedBecause }), vary, tags: texts(options.tags, 'tags'), cache });
