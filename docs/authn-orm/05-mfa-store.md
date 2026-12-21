@@ -139,7 +139,7 @@ DI.register(MinimumCodesMfaStore).as(DbMfaStore);
 
 ## The MFA cipher
 
-The package also exports the AES-256-GCM cipher a step uses before it calls the store. The same exports are at `@spinajs/authn-orm/cipher`, which loads no store, model or migration; `@spinajs/authn-totp` imports them from there.
+The package also exports the AES-256-GCM cipher a step uses before it calls the store. The same exports are at `@spinajs/authn-orm/cipher`, which loads no store, model or migration (it registers only the `@spinajs/authn` configuration schema, which owns `authn.mfa.encryptionKey`); `@spinajs/authn-totp` imports them from there.
 
 | Export | Meaning |
 | --- | --- |
@@ -149,6 +149,22 @@ The package also exports the AES-256-GCM cipher a step uses before it calls the 
 | `decryptMfaSecret(key, identity, step, enc)` | The plain text. Throws `InvalidArgument` on a malformed text, another key, a changed text, or another identity or step. |
 
 `identity` is an `IdentityRef`, turned into `<type>:<id>` by `identityKey()`, or that key as a string. A step name containing `|` throws `InvalidArgument`.
+
+### The cipher key ring
+
+`CipherKeyRing` runs the same cipher over several keys, so that a key can rotate while rows written under the old one still read. It encrypts under the current key and decrypts with the key whose id the row stores. `keyRingFrom(options, configPath)` builds it from a config section of the shape `CipherKeyOptions`:
+
+| Export | Meaning |
+| --- | --- |
+| `CipherKeyOptions` | `{ secret, previous? }`: the current key and the keys still accepted for reading, each in a form `mfaKeyFrom` reads. |
+| `keyRingFrom(options, configPath)` | The ring. A missing `secret` throws `InvalidOption` "`<configPath>.secret` is not set"; a malformed key throws `InvalidOption` naming `<configPath>.secret` or `<configPath>.previous[<i>]`, never the value; a `previous` that is not a list throws `InvalidOption` "`<configPath>.previous` must be a list of keys". |
+| `new CipherKeyRing(current, previous?, configPath?)` | The same from `MfaKey`s; `configPath` defaults to `authn.mfa.encryptionKey`. |
+| `ring.encrypt(identity, purpose, plain)` | `{ enc, keyId }`: `encryptMfaSecret` under the current key and that key's id. Store both. |
+| `ring.decrypt(identity, purpose, enc, keyId)` | The plain text. An unknown `keyId` throws `InvalidArgument` telling to add the key to `<configPath>.previous`; otherwise as `decryptMfaSecret`. |
+
+`purpose` takes the place of the step in the additional data, so a text decrypts only for the identity and purpose it was written for. `JSON.stringify(ring)` gives only the key ids.
+
+To rotate: set the new key as `secret`, move the old one to `previous`, and keep it there while rows written under it remain.
 
 ## Recovery code format
 
@@ -233,6 +249,29 @@ export async function startAuthenticatorEnrolment(userUuid: string, plainSecret:
 
   const mfa = await DI.resolve(DbMfaStore);
   return await mfa.putPending(user, 'totp', secretEnc, key.keyId);
+}
+```
+
+### Encrypt a value under a rotating key
+
+```ts sample
+import { keyRingFrom } from '@spinajs/authn-orm/cipher';
+
+interface StoredSecret {
+  enc: string;
+  keyId: string;
+}
+
+const oldKey = process.env.APP_SECRET_KEY_OLD;
+const ring = keyRingFrom({ secret: process.env.APP_SECRET_KEY ?? null, previous: oldKey ? [oldKey] : [] }, 'app.secretKey');
+
+export function seal(userUuid: string, plain: string): StoredSecret {
+  return ring.encrypt({ type: 'user', id: userUuid }, 'api-key', plain);
+}
+
+/** Reads a row written under the current key or under one still listed in `app.secretKey.previous`. */
+export function unseal(userUuid: string, stored: StoredSecret): string {
+  return ring.decrypt({ type: 'user', id: userUuid }, 'api-key', stored.enc, stored.keyId);
 }
 ```
 

@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 import type { IdentityRef } from '@spinajs/authn/contracts';
+// CipherKeyRing defaults to authn.mfa.encryptionKey, a key of this schema.
+import '@spinajs/authn/register-schema';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { _check_arg, _is_string, _non_empty, _reg_match } from '@spinajs/util';
 
@@ -89,4 +91,52 @@ export function decryptMfaSecret(key: MfaKey, identity: IdentityRef | string, st
   } catch (err) {
     throw new InvalidArgument('MFA cipher: the cipher text does not decrypt under this key for this identity and step', undefined, undefined, err);
   }
+}
+
+export interface CipherKeyOptions {
+  readonly secret: string | null;
+  readonly previous?: readonly string[];
+}
+
+/** The AES-256-GCM cipher of this package over several keys: writes under the current key, reads with the key whose id the row stores. */
+export class CipherKeyRing {
+  private readonly byId = new Map<string, MfaKey>();
+
+  constructor(
+    readonly current: MfaKey,
+    previous: readonly MfaKey[] = [],
+    private readonly configPath = 'authn.mfa.encryptionKey',
+  ) {
+    for (const key of [current, ...previous]) {
+      if (!this.byId.has(key.keyId)) this.byId.set(key.keyId, key);
+    }
+  }
+
+  encrypt(identity: IdentityRef | string, purpose: string, plain: string): { enc: string; keyId: string } {
+    return { enc: encryptMfaSecret(this.current, identity, purpose, plain), keyId: this.current.keyId };
+  }
+
+  decrypt(identity: IdentityRef | string, purpose: string, enc: string, keyId: string): string {
+    const key = this.byId.get(keyId);
+    if (!key) throw new InvalidArgument(`cipher: no configured key has the id ${JSON.stringify(String(keyId))}; add it to ${this.configPath}.previous`);
+    return decryptMfaSecret(key, identity, purpose, enc);
+  }
+
+  toJSON(): { keyIds: string[] } {
+    return { keyIds: [...this.byId.keys()] };
+  }
+}
+
+export function keyRingFrom(options: CipherKeyOptions | undefined, configPath: string): CipherKeyRing {
+  if (typeof options?.secret !== 'string' || options.secret.length === 0) throw new InvalidOption(`${configPath}.secret is not set`);
+  if (options.previous !== undefined && !Array.isArray(options.previous)) throw new InvalidOption(`${configPath}.previous must be a list of keys`);
+  const read = (value: string, at: string): MfaKey => {
+    try {
+      return mfaKeyFrom(value);
+    } catch {
+      // mfaKeyFrom names authn.mfa.encryptionKey.secret whatever key it read.
+      throw new InvalidOption(`${configPath}.${at} must be 32 bytes given as 64 hex characters, base64 or base64url`);
+    }
+  };
+  return new CipherKeyRing(read(options.secret, 'secret'), (options.previous ?? []).map((p, i) => read(p, `previous[${i}]`)), configPath);
 }
