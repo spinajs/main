@@ -63,6 +63,7 @@ export class UtcLiteralsPostgresDriver extends PostgresOrmDriver {
 - `PostgresLiteralQuoter.quote()` throws `InvalidArgument` for objects, nested arrays and invalid dates; bind them instead.
 - An inlined array literal carries no element type. Where PostgreSQL cannot infer one from the other operand (`SELECT '{"a"}'` alone), cast it in your SQL: `'{"a"}'::text[]`.
 - The JSON operators `?`, `?|` and `?&` collide with placeholders. In a statement with bindings, the first ones are rewritten as parameters. Use the function forms `jsonb_exists()`, `jsonb_exists_any()` and `jsonb_exists_all()`.
+- PostgreSQL holds no NUL character (`\0`) in text and refuses one in a bound value too, also in a comparison: the statement fails with `DataException` (SQLSTATE 22021). `driver.storesText(text)` says whether a text can be stored. Ask it before you look up a value from outside, and take `false` as "no such row".
 
 ## Best practices
 

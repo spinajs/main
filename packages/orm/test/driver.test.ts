@@ -86,6 +86,12 @@ class FakeTxDriver extends OrmDriver {
   }
 }
 
+describe('OrmDriver.storesText()', () => {
+  it('is true for any text unless the driver says otherwise', () => {
+    expect(new FakeTxDriver().storesText('a\0b')).to.equal(true);
+  });
+});
+
 describe('OrmDriver transaction contract ( F2, B24 )', () => {
   it('commits when the callback resolves', async () => {
     const d = new FakeTxDriver();

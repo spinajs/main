@@ -2,7 +2,7 @@ import { resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { selectFrom } from '../records.js';
+import { selectFrom, storedTexts } from '../records.js';
 import { groupIds } from './group-ids.js';
 import { locksRows } from './lock.js';
 import { AncestorRecord } from './record.js';
@@ -18,7 +18,7 @@ export async function readAncestors(refs: readonly ResourceRef[], lockOn?: OrmDr
   const out = new Map<string, AncestorRow[]>();
   // spinajs-orm-ignore ORM102: one whereIn query per resource type in refs
   for (const [type, ids] of groupIds(refs)) {
-    const select = selectFrom(AncestorRecord).where('resource_type', type).whereIn('resource_id', ids);
+    const select = selectFrom(AncestorRecord).where('resource_type', type).whereIn('resource_id', storedTexts(AncestorRecord, ids));
     if (lockOn !== undefined && locksRows(lockOn)) select.forShare();
     for (const row of await select) {
       const key = resourceKey({ type: row.resource_type, id: row.resource_id });

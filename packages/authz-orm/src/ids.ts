@@ -18,7 +18,9 @@ export function idText(value: unknown): string | undefined {
  * of the query rather than bound: binding it fails the cast on some databases and matches a coerced key on others.
  */
 export function idLookup(model: ModelClass, column: string, id: string): string | number | undefined {
-  const c = findColumn(extractModelDescriptor(model as never)?.Columns, column);
+  const descriptor = extractModelDescriptor(model as never);
+  if (descriptor?.Driver?.storesText(id) === false) return undefined;
+  const c = findColumn(descriptor?.Columns, column);
   return c ? lookupValue(c, id) : id;
 }
 

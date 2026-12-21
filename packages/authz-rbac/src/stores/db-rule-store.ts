@@ -1,5 +1,6 @@
 import { AuthzAdminFailure, GLOBAL, changeLog, principalKey } from '@spinajs/authz';
 import type { AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
+import { storedTexts } from '@spinajs/authz-orm/records';
 import type { AssignmentSubject, RuleDef } from '../contracts.js';
 import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -14,7 +15,7 @@ import { scopeFromColumns, scopeToColumns, subjectFromColumns, subjectToColumns 
 import type { ScopeRefColumns } from './columns.js';
 import { requireTransaction } from './context.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereLive } from './queries.js';
+import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereLive, whereTexts } from './queries.js';
 import type { ListWindow } from './queries.js';
 import { RuleRecord, RuleSubjectRecord, VersionRecord, expiryOf, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { RuleFields, RuleSubjectFields } from './records.js';
@@ -165,7 +166,9 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
     requireTransaction(RuleRecord, tx, where);
     const columns = scopeToColumns(scope);
 
-    const ruleRows = await withExpirySet(RuleRecord.query().where(columns).orderBy('id'));
+    const atScope = withExpirySet(RuleRecord.query().orderBy('id'));
+    whereTexts(atScope, RuleRecord, columns);
+    const ruleRows = await atScope;
     const rules = await this.rulesOf(ruleRows);
     // spinajs-orm-ignore ORM102: deliberate batching, two statements per DELETE_CHUNK rules
     for (const ids of chunk(ruleRows.map((r) => r.id), capped(DELETE_CHUNK))) {
@@ -174,7 +177,9 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
     }
 
     const setAtScope = { subject_type: columns.scope_type, subject_id: columns.scope_id };
-    const subjectRows = await RuleSubjectRecord.query().where(setAtScope).where('subject_role', '!=', '');
+    const naming = RuleSubjectRecord.query().where('subject_role', '!=', '');
+    whereTexts(naming, RuleSubjectRecord, setAtScope);
+    const subjectRows = await naming;
     // A rule that lost a subject entry changed: read it before the delete, so its change carries both states.
     const narrowedRows = subjectRows.length === 0 ? [] : await withExpirySet(RuleRecord.query().whereIn('id', [...new Set(subjectRows.map((s) => s.rule_id))]).orderBy('id'));
     const held = await this.subjectsOf(narrowedRows);
@@ -214,7 +219,7 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
   private async select(scope: ResourceRef | undefined, window: ListWindow | undefined): Promise<ListResult<RuleDef>> {
     const filtered = () => {
       const query = RuleRecord.query();
-      if (scope) query.where(scopeToColumns(scope));
+      if (scope) whereTexts(query, RuleRecord, scopeToColumns(scope));
       return query;
     };
 
@@ -295,13 +300,15 @@ function whereScopes(query: IWhereBuilder<unknown>, scopes: readonly ScopeRefCol
   query.where(function () {
     for (const [type, ids] of byType) {
       this.orWhere(function () {
-        this.where('scope_type', type).whereIn('scope_id', ids);
+        whereTexts(this, RuleRecord, { scope_type: type });
+        this.whereIn('scope_id', storedTexts(RuleRecord, ids));
       });
     }
   });
 }
 
 async function ruleById(id: string): Promise<RuleRecord | undefined> {
-  const [row] = await withExpirySet(RuleRecord.query().where('id', id));
-  return row;
+  const query = withExpirySet(RuleRecord.query());
+  whereTexts(query, RuleRecord, { id });
+  return (await query)[0];
 }

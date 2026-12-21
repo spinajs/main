@@ -14,7 +14,7 @@ import { parsePrincipalKey, scopeFromColumns, scopeToColumns } from './columns.j
 import { requireTransaction } from './context.js';
 import { DbAssignmentStore } from './db-assignment-store.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow } from './queries.js';
+import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereTexts } from './queries.js';
 import { LinkRecord, VersionRecord, expiryOf, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { LinkFields } from './records.js';
 import { LINK_SECRET_MIN_LENGTH } from './schema.js';
@@ -123,10 +123,9 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
   /** Marks the link revoked (the row stays) and deletes its assignments; unknown or revoked id ⇒ `not_found`. */
   async revoke(id: string, _actor: PrincipalRef, tx: AuthzTx): Promise<void> {
     requireTransaction(LinkRecord, tx, `${this.name}.revoke`);
-    const { RowsAffected } = await LinkRecord.update(recordValues<LinkRecord>({ revoked_at: toDateTime(this.now()) }))
-      .where('id', id)
-      .whereNull('revoked_at');
-    if (RowsAffected === 0) throw notFound(id);
+    const revoked = LinkRecord.update(recordValues<LinkRecord>({ revoked_at: toDateTime(this.now()) })).whereNull('revoked_at');
+    whereTexts(revoked, LinkRecord, { id });
+    if ((await revoked).RowsAffected === 0) throw notFound(id);
 
     await this.assignments().revokeSubjects([linkSubject(id)], tx);
   }
@@ -199,7 +198,7 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
 
     const filtered = () => {
       const query = LinkRecord.query().whereNull('revoked_at');
-      if (q.scope) query.where(scopeToColumns(q.scope));
+      if (q.scope) whereTexts(query, LinkRecord, scopeToColumns(q.scope));
       return query;
     };
 
@@ -221,12 +220,15 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
   }
 
   protected async liveRow(id: string): Promise<LinkRecord | undefined> {
-    const [row] = await withExpirySet(LinkRecord.query().where('id', id).whereNull('revoked_at'));
-    return row;
+    const query = withExpirySet(LinkRecord.query().whereNull('revoked_at'));
+    whereTexts(query, LinkRecord, { id });
+    return (await query)[0];
   }
 
   protected async liveRowsAt(scope: ResourceRef): Promise<LinkRecord[]> {
-    return withExpirySet(LinkRecord.query().where(scopeToColumns(scope)).whereNull('revoked_at'));
+    const query = withExpirySet(LinkRecord.query().whereNull('revoked_at'));
+    whereTexts(query, LinkRecord, scopeToColumns(scope));
+    return query;
   }
 
   /** Defence in depth: the row was found by this hash; the keyed hash is what makes the indexed lookup timing-safe. */

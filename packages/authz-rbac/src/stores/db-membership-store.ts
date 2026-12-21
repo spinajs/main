@@ -1,5 +1,6 @@
 import { AuthzConfigError, changeLog } from '@spinajs/authz';
 import type { AuthzTx } from '@spinajs/authz';
+import { storedTexts } from '@spinajs/authz-orm/records';
 import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import type { IContainer } from '@spinajs/di';
@@ -74,7 +75,7 @@ export class DbMembershipStore extends withDbRbacStore(AdminMembershipStore) {
 
   /** Rows whose `column` is one of `keys`; `at` undefined keeps expired rows. */
   private async select(column: 'member_key' | 'set_key', keys: readonly string[], at?: Date): Promise<MembershipRecord[]> {
-    const unique = [...new Set(keys)];
+    const unique = storedTexts(MembershipRecord, [...new Set(keys)]);
     if (unique.length === 0) return [];
     const query = withExpirySet(MembershipRecord.query().whereIn(column, unique));
     if (at) whereLive(query, at);
