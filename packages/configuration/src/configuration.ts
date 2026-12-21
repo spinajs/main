@@ -41,7 +41,7 @@ import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './ut
 import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
-import { PACKAGE_CONFIG_DIRS } from './package-config-dirs.js';
+import { registeredPackageConfigDirs } from './package-config-dirs.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
 import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
@@ -300,7 +300,11 @@ export class FrameworkConfiguration extends Configuration {
   /** Removed keys already reported, by schema and path: a reload or a polled set() removes the same key again. */
   private ReportedDrops = new Set<string>();
 
+  /** Packages that registered a config dir after the last load; reads throw while it is not empty. */
+  public PendingPackageConfigDirs: string[] = [];
+
   public get RootConfig() {
+    this.throwIfStale();
     return this.Config as IConfigLike;
   }
 
@@ -332,6 +336,7 @@ export class FrameworkConfiguration extends Configuration {
   public get<P extends ConfigPath>(path: P, defaultValue: ConfigPaths[P]): ConfigPaths[P];
   public get<T>(path: string[] | string, defaultValue?: T): T;
   public get<T>(path: string[] | string, defaultValue?: T): T {
+    this.throwIfStale();
     if (this.RefusedModules.size !== 0) this.throwIfRefused(path);
     if (this.BranchRoots.size !== 0) {
       const branched = this.branched(path);
@@ -596,6 +601,13 @@ export class FrameworkConfiguration extends Configuration {
     return roots;
   }
 
+  // The sources read the configuration while a load runs.
+  private throwIfStale() {
+    if (this.PendingPackageConfigDirs.length === 0 || this.Loading) return;
+    const names = this.PendingPackageConfigDirs.join(', ');
+    throw new InvalidOperation(`Configuration was loaded before ${names} registered its config dir. Call "await configuration.load()" after the last import, or import ${names} in the entry before the bootstrappers run.`);
+  }
+
   // A schema applied after boot cannot fail the boot; reading the value it refused, or a part of it, must still fail.
   private throwIfRefused(path: string[] | string) {
     const segments = _.toPath(path);
@@ -766,6 +778,8 @@ export class FrameworkConfiguration extends Configuration {
     }
 
     await preloadPropertyTypes(this.Container);
+    // The classes imported above, or a section's configure(), may belong to a package that registered its config dir.
+    if (this.PendingPackageConfigDirs.length !== 0) await this.load();
     checkPendingProperties(this.Container);
     this.reportUsage();
   }
@@ -795,9 +809,14 @@ export class FrameworkConfiguration extends Configuration {
     const previous = this.Config;
     let branches: Map<string, unknown>;
     this.Loading = true;
-    if (PACKAGE_CONFIG_DIRS.phase === 'open') PACKAGE_CONFIG_DIRS.phase = 'loading';
     try {
-      branches = await this.loadTree();
+      let dirs: number;
+      do {
+        // A config file may import a package that registers its config dir: the sources are read again, so the dir is
+        // loaded whole. It ends, because a module registers once per process.
+        dirs = registeredPackageConfigDirs(this.Container).length;
+        branches = await this.loadTree();
+      } while (registeredPackageConfigDirs(this.Container).length !== dirs);
       // resolve() checks the first load itself.
       if (this.ValidationSchemas !== undefined) this.checkAll();
     } catch (e) {
@@ -805,9 +824,11 @@ export class FrameworkConfiguration extends Configuration {
       throw e;
     } finally {
       this.Loading = false;
-      PACKAGE_CONFIG_DIRS.phase = 'loaded';
     }
     this.PendingBranches = branches;
+    // Before the branches attach: their providers read the configuration.
+    const pending = this.PendingPackageConfigDirs;
+    this.PendingPackageConfigDirs = [];
     // resolve() attaches the branches of the first load itself, once the tree is checked.
     if (this.ValidationSchemas === undefined) return;
     try {
@@ -817,6 +838,7 @@ export class FrameworkConfiguration extends Configuration {
       // and attachBranches() assigns nothing before everything that can throw has run.
       this.Config = previous;
       this.PendingBranches = undefined;
+      this.PendingPackageConfigDirs = pending;
       throw e;
     }
   }
@@ -1154,6 +1176,8 @@ export class FrameworkConfiguration extends Configuration {
 
   /** Validates one module after boot; a refused module stays refused for reads until a later check passes. */
   public validateModule(s: IConfigurationSchema) {
+    // The defaults of the pending package are missing here; load() checks every registered schema.
+    if (this.PendingPackageConfigDirs.length !== 0) return;
     const key = schemaNameOf(s);
     const r = this.checkModule(s);
     try {

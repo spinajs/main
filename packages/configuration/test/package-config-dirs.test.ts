@@ -14,7 +14,9 @@ import { InvalidConfiguration } from '../src/exception.js';
 import { ManifestConfigurationSource } from '../src/manifest-source.js';
 import { projectConfigDirs } from '../src/manifest-runtime.js';
 import { BaseFileSource, JsFileSource, JsonFileSource } from '../src/sources.js';
-import { registerPackageConfigDir, registeredPackageConfigDirs, resetPackageConfigDirs } from '../src/package-config-dirs.js';
+import { registeredPackageConfigDirs, type PackageConfigDir } from '../src/package-config-dirs.js';
+import { pendingPackageConfigDirs, registerPackageConfigDir } from '../src/register-package-config-dir.js';
+import { registerConfigurationSchema } from '../src/schemas.js';
 
 const write = (file: string, content: unknown) => {
   mkdirSync(dirname(file), { recursive: true });
@@ -34,7 +36,7 @@ class DirsProbe extends JsFileSource {
 }
 
 describe('registered package config dirs', () => {
-  const open: IContainer[] = [];
+  let container: IContainer;
   let root: string;
   let app: string;
   let workspaceRoot: string | undefined;
@@ -46,20 +48,45 @@ describe('registered package config dirs', () => {
     return dir;
   }
 
+  const register = (entry: PackageConfigDir) => registerPackageConfigDir(entry, container);
+
+  const registered = () => registeredPackageConfigDirs(container);
+
+  const pending = () => pendingPackageConfigDirs(container);
+
+  // An ES module package that registers its dir at import, in the container of the test. Returns the URL of its entry.
+  async function selfRegisteringPackage(name: string, config: unknown): Promise<string> {
+    const registry = new URL('../src/register-package-config-dir.ts', import.meta.url).href;
+    const lib = join(root, 'vendor', name, 'lib');
+    const url = (file: string) => pathToFileURL(join(lib, file)).href;
+    write(join(root, 'vendor', name, 'package.json'), { name: `@acme/${name}`, version: '0.0.0', type: 'module' });
+    write(join(lib, 'config', `${name}.js`), `export default ${JSON.stringify(config)};`);
+    write(join(lib, 'target.js'), 'export const target = { container: undefined };');
+    write(
+      join(lib, 'index.js'),
+      `import { fileURLToPath } from 'node:url';
+import { registerPackageConfigDir } from '${registry}';
+import { target } from './target.js';
+registerPackageConfigDir({ package: '@acme/${name}', dir: fileURLToPath(new URL('./config', import.meta.url)) }, target.container);
+`,
+    );
+    const { target } = (await import(url('target.js'))) as { target: { container?: IContainer } };
+    target.container = container;
+    return url('index.js');
+  }
+
   async function boot(setup: (c: IContainer) => Promise<void> | void = () => undefined) {
-    const container = DI.RootContainer.child({ isolateSingletons: true });
-    open.push(container);
     container.register({ ...process.env, SPINAJS_MANIFEST_MODE: 'off', APP_ENV: 'test' }).asValue('process.env');
     container.register(ManifestConfigurationSource).as(ConfigurationSource);
     container.register(JsFileSource).as(ConfigurationSource);
     container.register(JsonFileSource).as(ConfigurationSource);
     container.register(FrameworkConfiguration).as(Configuration, { replace: true });
     await setup(container);
-    return { container, config: await container.resolve<Configuration>(Configuration) };
+    return { config: await container.resolve<Configuration>(Configuration) };
   }
 
   beforeEach(() => {
-    resetPackageConfigDirs();
+    container = DI.RootContainer.child({ isolateSingletons: true });
     workspaceRoot = process.env.WORKSPACE_ROOT_PATH;
     delete process.env.WORKSPACE_ROOT_PATH;
     root = realpathSync(mkdtempSync(join(tmpdir(), 'spinajs-package-dirs-')));
@@ -75,15 +102,14 @@ describe('registered package config dirs', () => {
     sinon.restore();
     if (workspaceRoot === undefined) delete process.env.WORKSPACE_ROOT_PATH;
     else process.env.WORKSPACE_ROOT_PATH = workspaceRoot;
-    for (const c of open.splice(0).reverse()) await c.dispose();
+    await container.dispose();
     rmSync(root, { recursive: true, force: true });
-    resetPackageConfigDirs();
   });
 
   it('a registered dir loads into the package layer', async () => {
     const dir = vendorPackage('billing', { 'billing.js': cjs({ billing: { fromPackage: true, currency: 'EUR', methods: ['card'] }, shared: { list: ['billing'] } }) });
     write(join(app, 'lib', 'config', 'app.js'), cjs({ billing: { currency: 'PLN', methods: ['transfer'] } }));
-    registerPackageConfigDir({ package: '@acme/billing', dir });
+    register({ package: '@acme/billing', dir });
 
     const { config } = await boot();
 
@@ -96,19 +122,19 @@ describe('registered package config dirs', () => {
   it('registered dirs merge after @spinajs dirs, in registration order', async () => {
     const one = vendorPackage('one', { 'one.js': cjs({ shared: { by: 'one', list: ['one'] } }) });
     const two = vendorPackage('two', { 'two.js': cjs({ shared: { by: 'two', list: ['two'] } }) });
-    registerPackageConfigDir({ package: '@acme/two', dir: two });
-    registerPackageConfigDir({ package: '@acme/one', dir: one });
+    register({ package: '@acme/two', dir: two });
+    register({ package: '@acme/one', dir: one });
 
     const { config } = await boot();
 
-    expect(registeredPackageConfigDirs().map((e) => e.package)).to.deep.equal(['@acme/two', '@acme/one']);
+    expect(registered().map((e) => e.package)).to.deep.equal(['@acme/two', '@acme/one']);
     expect(config.get('shared.by')).to.equal('one');
     expect(config.get('shared.list')).to.deep.equal(['spinajs', 'two', 'one']);
   });
 
   it('no registration leaves CommonDirs unchanged', () => {
     const packageGlob = 'node_modules/@spinajs/*/lib/config';
-    const probe = new DirsProbe();
+    const probe = container.resolve(DirsProbe);
     // The constructor detected the app as the hoisting root, so WORKSPACE_ROOT_PATH adds its glob once more.
     expect(process.env.WORKSPACE_ROOT_PATH).to.equal(app);
     const spinajs = [...DirsProbe.ancestors(app).map((d) => normalize(join(d, packageGlob))), normalize(join(app, packageGlob))];
@@ -116,68 +142,220 @@ describe('registered package config dirs', () => {
     expect(probe.dirs).to.deep.equal([...spinajs, ...projectConfigDirs(app)]);
 
     const dir = vendorPackage('billing', {});
-    registerPackageConfigDir({ package: '@acme/billing', dir });
-    expect(new DirsProbe().dirs).to.deep.equal([...spinajs, dir, ...projectConfigDirs(app)]);
+    register({ package: '@acme/billing', dir });
+    expect(probe.dirs).to.deep.equal([...spinajs, dir, ...projectConfigDirs(app)]);
   });
 
   it('registering the same package and dir twice is a no-op; another dir throws InvalidOperation', () => {
     const dir = vendorPackage('billing', {});
-    registerPackageConfigDir({ package: '@acme/billing', dir });
-    registerPackageConfigDir({ package: '@acme/billing', dir });
+    register({ package: '@acme/billing', dir });
+    register({ package: '@acme/billing', dir });
 
-    expect(registeredPackageConfigDirs()).to.deep.equal([{ package: '@acme/billing', dir }]);
-    expect(() => registerPackageConfigDir({ package: '@acme/billing', dir: join(root, 'elsewhere') }))
+    expect(registered()).to.deep.equal([{ package: '@acme/billing', dir }]);
+    expect(() => register({ package: '@acme/billing', dir: join(root, 'elsewhere') }))
       .to.throw(InvalidOperation, /@acme\/billing/);
-    expect(registeredPackageConfigDirs()).to.have.length(1);
+    expect(registered()).to.have.length(1);
   });
 
-  it('registering after Configuration loaded throws InvalidOperation naming the package and the fix', async () => {
-    const early = vendorPackage('early', { 'early.js': cjs({ early: { loaded: true } }) });
-    registerPackageConfigDir({ package: '@acme/early', dir: early });
-    await boot();
-
-    const late = vendorPackage('late', { 'late.js': cjs({ late: { loaded: true } }) });
-    expect(() => registerPackageConfigDir({ package: '@acme/late', dir: late }))
-      .to.throw(InvalidOperation, /@acme\/late.*import @acme\/late in the app's entry before the bootstrappers run/);
-    expect(registeredPackageConfigDirs().map((e) => e.package)).to.deep.equal(['@acme/early']);
-
-    // A second bootstrap pass registers what it registered before: nothing would go missing.
-    expect(() => registerPackageConfigDir({ package: '@acme/early', dir: early })).to.not.throw();
-  });
-
-  it('registering from inside the load fails the load with the error', async () => {
-    // The same module instance the configuration reads its registry from: the test runs on the sources.
-    const registry = new URL('../src/package-config-dirs.ts', import.meta.url).href;
-    const pkg = join(root, 'vendor', 'billing');
-    write(join(pkg, 'package.json'), { name: '@acme/billing', version: '0.0.0', type: 'module' });
-    write(join(pkg, 'lib', 'config', 'billing.js'), 'export default { billing: { loaded: true } };');
-    write(
-      join(pkg, 'lib', 'index.js'),
-      `import { fileURLToPath } from 'node:url';\nimport { registerPackageConfigDir } from '${registry}';\nregisterPackageConfigDir({ package: '@acme/billing', dir: fileURLToPath(new URL('./config', import.meta.url)) });\n`,
-    );
+  it("a dir registered by a config file's import is loaded by the same load", async () => {
+    const billing = await selfRegisteringPackage('billing', { billing: { loaded: true } });
     write(join(app, 'package.json'), { name: 'app', version: '0.0.0', type: 'module' });
-    write(join(app, 'lib', 'config', 'app.js'), `import '${pathToFileURL(join(pkg, 'lib', 'index.js')).href}';\nexport default { app: { loaded: true } };`);
+    write(join(app, 'lib', 'config', 'app.js'), `import '${billing}';\nexport default { app: { loaded: true }, shared: { list: ['app'] } };`);
 
-    let error: unknown;
-    try {
-      await boot();
-    } catch (e) {
-      error = e;
+    const { config } = await boot();
+
+    expect(registered().map((e) => e.package)).to.deep.equal(['@acme/billing']);
+    expect(pending()).to.deep.equal([]);
+    expect(config.get('billing.loaded')).to.equal(true);
+    expect(config.get('app.loaded')).to.equal(true);
+    expect(config.get('shared.list'), 'read once more, not merged twice').to.deep.equal(['app']);
+  });
+
+  it('a dir registered after the load makes reads throw InvalidOperation naming the package and the fix', async () => {
+    const early = vendorPackage('early', { 'early.js': cjs({ early: { loaded: true } }) });
+    register({ package: '@acme/early', dir: early });
+    const { config } = await boot();
+
+    register({ package: '@acme/late', dir: vendorPackage('late', { 'late.js': cjs({ late: { loaded: true } }) }) });
+
+    const message = /loaded before @acme\/late registered its config dir\. Call "await configuration\.load\(\)" after the last import, or import @acme\/late in the entry before the bootstrappers run/;
+    expect(pending()).to.deep.equal(['@acme/late']);
+    expect(() => config.get('early.loaded')).to.throw(InvalidOperation, message);
+    expect(() => config.get('late.loaded', false)).to.throw(InvalidOperation, message);
+    expect(() => config.RootConfig).to.throw(InvalidOperation, message);
+  });
+
+  it('registering a loaded package again after the load is a no-op', async () => {
+    const early = { package: '@acme/early', dir: vendorPackage('early', { 'early.js': cjs({ early: { loaded: true } }) }) };
+    register(early);
+    const { config } = await boot();
+
+    register(early);
+
+    expect(pending()).to.deep.equal([]);
+    expect(config.get('early.loaded')).to.equal(true);
+  });
+
+  it('load() after a late registration loads the dir and reads work again', async () => {
+    const { config } = await boot();
+    register({ package: '@acme/late', dir: vendorPackage('late', { 'late.js': cjs({ late: { loaded: true } }) }) });
+
+    await config.load();
+
+    expect(config.get('late.loaded')).to.equal(true);
+    expect(config.get('base.loaded')).to.equal(true);
+  });
+
+  it('a package imported after Configuration loaded is noticed without a second bootstrap pass', async () => {
+    const billing = await selfRegisteringPackage('billing', { billing: { loaded: true } });
+    const { config } = await boot();
+
+    await import(billing);
+
+    expect(pending()).to.deep.equal(['@acme/billing']);
+    expect(() => config.get('base.loaded')).to.throw(InvalidOperation, /@acme\/billing/);
+    await config.load();
+    expect(config.get('billing.loaded')).to.equal(true);
+  });
+
+  it('pendingPackageConfigDirs is empty before the load and after a reload', async () => {
+    register({ package: '@acme/early', dir: vendorPackage('early', {}) });
+    expect(pending()).to.deep.equal([]);
+
+    const { config } = await boot();
+    expect(pending()).to.deep.equal([]);
+
+    register({ package: '@acme/one', dir: vendorPackage('one', {}) });
+    register({ package: '@acme/two', dir: vendorPackage('two', {}) });
+    expect(pending()).to.deep.equal(['@acme/one', '@acme/two']);
+
+    await config.load();
+    expect(pending()).to.deep.equal([]);
+  });
+
+  it('a registration stays pending when the reload fails', async () => {
+    const { config } = await boot();
+    const dir = vendorPackage('late', { 'late.json': '{ broken' });
+    register({ package: '@acme/late', dir });
+
+    const failure = await config.load().then(() => undefined, (e: unknown) => e);
+
+    expect(failure).to.be.instanceOf(InvalidConfiguration);
+    expect(pending()).to.deep.equal(['@acme/late']);
+    expect(() => config.get('base.loaded')).to.throw(InvalidOperation, /@acme\/late/);
+
+    write(join(dir, 'late.json'), { late: { loaded: true } });
+    await config.load();
+    expect(config.get('late.loaded')).to.equal(true);
+  });
+
+  it('a registration while Configuration resolves, after its load, is loaded before the resolve ends', async () => {
+    const dir = vendorPackage('billing', { 'billing.js': cjs({ billing: { loaded: true } }) });
+
+    class RegisteringConfiguration extends FrameworkConfiguration {
+      protected override configure(): void {
+        super.configure();
+        register({ package: '@acme/billing', dir });
+      }
     }
 
-    expect(error).to.be.instanceOf(InvalidConfiguration);
-    expect((error as InvalidConfiguration).message).to.match(/@acme\/billing .* while the configuration loads/);
-    expect((error as InvalidConfiguration).cause).to.be.instanceOf(InvalidOperation);
-    expect(registeredPackageConfigDirs()).to.have.length(0);
+    const { config } = await boot((c) => {
+      c.register(RegisteringConfiguration).as(Configuration, { replace: true });
+    });
+
+    expect(pending()).to.deep.equal([]);
+    expect(config.get('billing.loaded')).to.equal(true);
+  });
+
+  it('a schema registered beside a late dir is checked by the reload, over the defaults of the dir', async () => {
+    write(join(app, 'lib', 'config', 'app.js'), cjs({ billing: { currency: 'PLN' } }));
+    const { config } = await boot();
+    const schema = { $id: 'package-config-dirs-billing', $configurationModule: 'billing', type: 'object', required: ['endpoint'], properties: { currency: { type: 'string' }, endpoint: { type: 'string' } } };
+
+    register({ package: '@acme/billing', dir: vendorPackage('billing', { 'billing.js': cjs({ billing: { currency: 'EUR', endpoint: 'internal' } }) }) });
+    expect(() => registerConfigurationSchema(schema, container)).to.not.throw();
+    await config.load();
+
+    expect(config.get('billing')).to.deep.equal({ currency: 'PLN', endpoint: 'internal' });
+  });
+
+  it('a schema registered beside a late dir still refuses a wrong value, at the reload', async () => {
+    const { config } = await boot();
+    const schema = { $id: 'package-config-dirs-refused', $configurationModule: 'billing', type: 'object', properties: { retries: { type: 'number' } } };
+
+    register({ package: '@acme/billing', dir: vendorPackage('billing', { 'billing.js': cjs({ billing: { retries: 'many' } }) }) });
+    registerConfigurationSchema(schema, container);
+    const failure = await config.load().then(() => undefined, (e: unknown) => e);
+
+    expect(failure).to.be.instanceOf(InvalidConfiguration);
+    expect((failure as InvalidConfiguration).message).to.contain('billing.retries must be number');
+  });
+
+  it('a registration in a child container is not seen by the root Configuration', async () => {
+    const { config } = await boot();
+    const child = container.child({ isolateSingletons: true });
+    registerPackageConfigDir({ package: '@acme/billing', dir: vendorPackage('billing', { 'billing.js': cjs({ billing: { loaded: true } }) }) }, child);
+
+    expect(registeredPackageConfigDirs(child).map((e) => e.package)).to.deep.equal(['@acme/billing']);
+    expect(registered()).to.deep.equal([]);
+    expect(pending(), 'a load() of this Configuration would never read the dir').to.deep.equal([]);
+    await config.load();
+    expect(config.get('billing.loaded')).to.equal(undefined);
+    await child.dispose();
+  });
+
+  it('a child container sees the registrations of its ancestors, each package once', () => {
+    const entry = { package: '@acme/billing', dir: vendorPackage('billing', {}) };
+    const own = { package: '@acme/own', dir: vendorPackage('own', {}) };
+    const child = container.child({ isolateSingletons: true });
+    registerPackageConfigDir(entry, child);
+    registerPackageConfigDir(own, child);
+    register(entry);
+
+    expect(registeredPackageConfigDirs(child)).to.deep.equal([entry, own]);
+    expect(() => registerPackageConfigDir({ ...entry, dir: join(root, 'elsewhere') }, child)).to.throw(InvalidOperation, /@acme\/billing/);
+  });
+
+  it('clearing the container drops the registrations and clearCache() keeps them; a Bootstrapper makes them again', () => {
+    const entry = { package: '@acme/billing', dir: vendorPackage('billing', {}) };
+
+    class BillingConfigBootstrapper extends Bootstrapper {
+      public bootstrap(): void {
+        register(entry);
+      }
+    }
+
+    register(entry);
+    container.clearCache();
+    expect(registered()).to.deep.equal([entry]);
+
+    container.clear();
+    expect(registered()).to.deep.equal([]);
+
+    new BillingConfigBootstrapper().bootstrap();
+    expect(registered()).to.deep.equal([entry]);
+  });
+
+  it('a registration after a failed first load is read by the next load', async () => {
+    write(join(app, 'lib', 'config', 'app.json'), '{ broken');
+    const failure = await boot().then(() => undefined, (e: unknown) => e);
+    expect(failure).to.be.instanceOf(InvalidConfiguration);
+
+    register({ package: '@acme/late', dir: vendorPackage('late', { 'late.js': cjs({ late: { loaded: true } }) }) });
+    write(join(app, 'lib', 'config', 'app.json'), { app: { loaded: true } });
+
+    const config = await container.resolve<Configuration>(Configuration);
+    expect(config.get('late.loaded')).to.equal(true);
+    expect(config.get('app.loaded')).to.equal(true);
   });
 
   it('a relative dir is refused with InvalidArgument', () => {
-    expect(() => registerPackageConfigDir({ package: '@acme/billing', dir: 'lib/config' })).to.throw(InvalidArgument, /@acme\/billing.*lib\/config.*absolute/);
-    expect(registeredPackageConfigDirs()).to.have.length(0);
+    expect(() => register({ package: '@acme/billing', dir: 'lib/config' })).to.throw(InvalidArgument, /@acme\/billing.*lib\/config.*absolute/);
+    expect(registered()).to.have.length(0);
   });
 
   it('a non-existent dir is skipped like any missing dir', async () => {
-    registerPackageConfigDir({ package: '@acme/missing', dir: join(root, 'vendor', 'missing', 'lib', 'config') });
+    register({ package: '@acme/missing', dir: join(root, 'vendor', 'missing', 'lib', 'config') });
 
     const { config } = await boot();
 
@@ -186,7 +364,7 @@ describe('registered package config dirs', () => {
 
   it('a registered dir has no branch folders', async () => {
     const dir = vendorPackage('billing', { 'branches/tenant/acme/billing.js': cjs({ billing: { inBranchesFolder: true } }) });
-    registerPackageConfigDir({ package: '@acme/billing', dir });
+    register({ package: '@acme/billing', dir });
 
     const { config } = await boot();
 
@@ -195,7 +373,7 @@ describe('registered package config dirs', () => {
 
   it('a reload re-reads registered dirs and does not throw', async () => {
     const dir = vendorPackage('billing', { 'billing.json': { billing: { version: 1 } } });
-    registerPackageConfigDir({ package: '@acme/billing', dir });
+    register({ package: '@acme/billing', dir });
     const { config } = await boot();
     expect(config.get('billing.version')).to.equal(1);
 
@@ -210,7 +388,7 @@ describe('registered package config dirs', () => {
 
     class BillingConfigBootstrapper extends Bootstrapper {
       public bootstrap(): void {
-        registerPackageConfigDir({ package: '@acme/billing', dir });
+        register({ package: '@acme/billing', dir });
       }
     }
 

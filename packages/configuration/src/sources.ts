@@ -110,7 +110,7 @@ export abstract class BaseFileSource extends ConfigurationSource {
         this.packageDirs.push(normalize(join(resolve(process.env.WORKSPACE_ROOT_PATH), packageGlob)));
       }
     }
-    return [...this.packageDirs, ...registeredPackageConfigDirs().map((e) => e.dir)];
+    return [...this.packageDirs, ...registeredPackageConfigDirs(this.Container).map((e) => e.dir)];
   }
 
   /** Every dir globbed without a manifest, in merge order. Assignable by subclasses that own their dirs. */
@@ -259,7 +259,7 @@ export abstract class BaseFileSource extends ConfigurationSource {
     }
 
     const mode = this.Container ? manifestSettingsOf(this.Container)?.mode : undefined;
-    const listed = manifestPackageConfigFiles(manifest, extension, process.cwd(), mode).map((file) => ({ file, arrays: 'concat' as const }));
+    const listed = manifestPackageConfigFiles(manifest, extension, process.cwd(), mode, registeredPackageConfigDirs(this.Container)).map((file) => ({ file, arrays: 'concat' as const }));
     return [...listed, ...this.ProjectDirs.flatMap((dir) => globDir(dir, 'replace'))];
   }
 

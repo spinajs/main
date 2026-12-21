@@ -15,7 +15,7 @@ function registerOnce(schema: IConfigurationSchema, container: IContainer): ICon
 }
 
 /** The resolved Configuration of the nearest container in the lineage of `container` that registers one. */
-function resolvedConfigurationOf(container: IContainer): FrameworkConfiguration | undefined {
+export function resolvedConfigurationOf(container: IContainer): FrameworkConfiguration | undefined {
   let owner: IContainer | undefined = container;
   while (owner && !owner.Registry.ownsRegistration(Configuration)) owner = owner.Parent;
   if (!owner) return undefined;
@@ -27,7 +27,7 @@ function resolvedConfigurationOf(container: IContainer): FrameworkConfiguration 
  * Registers a configuration schema. When the Configuration that `container` reads (the one of the nearest
  * container in its lineage that registers a Configuration) is already resolved, the schema is validated against
  * it at once and a refused value throws InvalidConfiguration; a Configuration that is registered but not resolved
- * yet applies the schema when it boots.
+ * yet applies the schema when it boots. While a package config dir waits for the next load(), that load checks the schema.
  */
 export function registerConfigurationSchema(schema: IConfigurationSchema, container: IContainer = DI.RootContainer): void {
   const registered = registerOnce(schema, container);

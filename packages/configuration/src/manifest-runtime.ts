@@ -5,7 +5,7 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { InternalLogger } from '@spinajs/internal-logger';
 import type { Class, IContainer, IPendingProperty, IPropertyTypeResolver } from '@spinajs/di';
 import { lazyGlob, matchesInAnyDir } from './config-files.js';
-import { registeredPackageConfigDirs, type PackageConfigDir } from './package-config-dirs.js';
+import type { PackageConfigDir } from './package-config-dirs.js';
 import { appRootOf, isPackageSkipped, manifestFileFor, ManifestMissing, MANIFEST_TOKEN, resolvedTypeRef, resolveTypeRef, type Manifest, type ManifestMode, type PropertyInject } from '@spinajs/manifest';
 
 /** Typed key of the runtime manifest; same string key as MANIFEST_TOKEN. */
@@ -266,9 +266,9 @@ function walkToInstall(name: string, appRoot: string): number {
  * Config files of the manifest packages that match `pattern` ( a file-source pattern such as `!(*.*).{cjs,js}` ),
  * in the order the walk lists them: the `node_modules/@spinajs/*\/lib/config/**` glob of the nearest level first.
  * Every file goes through `manifestFileFor`, which keeps it inside its package root. A listed package that is not installed is skipped.
- * The dirs of `registerPackageConfigDir` follow, in registration order.
+ * The files of the `registered` dirs ( `registerPackageConfigDir` ) follow, in the order given.
  */
-export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, cwd: string, mode: ManifestMode = 'prefer'): string[] {
+export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, cwd: string, mode: ManifestMode = 'prefer', registered: readonly PackageConfigDir[] = []): string[] {
   const listed: ListedConfigFile[] = [];
   const appRoot = appRootOf(manifest, cwd);
 
@@ -294,7 +294,7 @@ export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, 
 
   // glob sorts its results with localeCompare( 'en' )
   const scoped = listed.sort((a, b) => a.level - b.level || a.order.localeCompare(b.order, 'en')).map((l) => l.file);
-  return [...scoped, ...registeredPackageConfigDirs().flatMap((entry) => registeredConfigFiles(manifest, entry, pattern))];
+  return [...scoped, ...registered.flatMap((entry) => registeredConfigFiles(manifest, entry, pattern))];
 }
 
 // Located through the registered dir, not the manifest: the package may sit outside any node_modules.

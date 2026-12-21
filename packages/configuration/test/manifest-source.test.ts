@@ -16,7 +16,8 @@ import { BaseFileSource, JsFileSource } from '../src/sources.js';
 import { FrameworkConfiguration } from '../src/configuration.js';
 import { ManifestConfigurationSource } from '../src/manifest-source.js';
 import { bootedManifestOf, effectiveManifestOf, manifestOf, manifestSettingsOf, registerManifestSettings } from '../src/manifest-runtime.js';
-import { registerPackageConfigDir, resetPackageConfigDirs } from '../src/package-config-dirs.js';
+import type { PackageConfigDir } from '../src/package-config-dirs.js';
+import { registerPackageConfigDir } from '../src/register-package-config-dir.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -25,12 +26,13 @@ const FIX = resolve(process.cwd(), 'test', 'fixtures', 'manifest-app');
 const PARITY = resolve(process.cwd(), 'test', 'fixtures', 'parity-app');
 const readFixtureManifest = (): unknown => JSON.parse(readFileSync(join(PARITY, 'app.manifest.json'), 'utf8'));
 
-async function boot(env: Record<string, string>, fileSources = true) {
+async function boot(env: Record<string, string>, fileSources = true, packageDirs: PackageConfigDir[] = []) {
   const container = DI.RootContainer.child({ isolateSingletons: true });
   container.register({ ...process.env, ...env }).asValue('process.env');
   container.register(ManifestConfigurationSource).as(ConfigurationSource);
   if (fileSources) container.register(JsFileSource).as(ConfigurationSource);
   container.register(FrameworkConfiguration).as(Configuration, { replace: true });
+  for (const entry of packageDirs) registerPackageConfigDir(entry, container);
   const config = await container.resolve(Configuration);
   return { container, config };
 }
@@ -50,8 +52,8 @@ describe('ManifestConfigurationSource', () => {
   let workspaceRoot: string | undefined;
   const open: IContainer[] = [];
 
-  const start = async (env: Record<string, string>, fileSources = true) => {
-    const booted = await boot(env, fileSources);
+  const start = async (env: Record<string, string>, fileSources = true, packageDirs: PackageConfigDir[] = []) => {
+    const booted = await boot(env, fileSources, packageDirs);
     open.push(booted.container);
     return booted;
   };
@@ -423,7 +425,6 @@ describe('ManifestConfigurationSource', () => {
     };
 
     beforeEach(() => {
-      resetPackageConfigDirs();
       ws = realpathSync(mkdtempSync(join(tmpdir(), 'spinajs-registered-ws-')));
       const app = join(ws, 'app');
       write(join(app, 'package.json'), { name: 'app', version: '0.0.0', type: 'module' });
@@ -437,17 +438,16 @@ describe('ManifestConfigurationSource', () => {
 
     afterEach(() => {
       rmSync(ws, { recursive: true, force: true });
-      resetPackageConfigDirs();
     });
 
     it("manifest mode loads a registered package's files from the manifest's configFiles when listed, else globs its dir", async () => {
-      registerPackageConfigDir({
+      const listed = {
         package: '@acme/listed',
         dir: vendorConfigDir('listed', { 'listed.js': 'export default { listed: { loaded: true } };', 'unlisted.js': 'export default { listed: { unlisted: true } };' }),
-      });
-      registerPackageConfigDir({ package: '@acme/globbed', dir: vendorConfigDir('globbed', { 'globbed.js': 'export default { globbed: { loaded: true } };' }) });
+      };
+      const globbed = { package: '@acme/globbed', dir: vendorConfigDir('globbed', { 'globbed.js': 'export default { globbed: { loaded: true } };' }) };
 
-      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' });
+      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' }, true, [listed, globbed]);
 
       expect(config.get('listed.loaded')).to.equal(true);
       expect(config.get('listed.unlisted'), 'a file the manifest does not list').to.equal(undefined);
@@ -458,7 +458,7 @@ describe('ManifestConfigurationSource', () => {
     it('a listed file that resolves outside the registered dir is not read', async () => {
       const outside = join(ws, 'outside');
       write(join(outside, 'package.json'), { name: 'outside', version: '0.0.0', type: 'module' });
-      write(join(outside, 'escaped.js'),'export default { listed: { escaped: true } };');
+      write(join(outside, 'escaped.js'), 'export default { listed: { escaped: true } };');
       const dir = vendorConfigDir('listed', { 'listed.js': 'export default { listed: { loaded: true } };' });
       // a junction needs no elevation on Windows
       symlinkSync(outside, join(dir, 'linked'), 'junction');
@@ -467,9 +467,8 @@ describe('ManifestConfigurationSource', () => {
       manifest.packages[0].configFiles = ['config/listed.js', 'config/linked/escaped.js'];
       manifest.hash = hashManifest(manifest);
       write(manifestFile, manifest);
-      registerPackageConfigDir({ package: '@acme/listed', dir });
 
-      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' });
+      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' }, true, [{ package: '@acme/listed', dir }]);
 
       expect(config.get('listed.loaded')).to.equal(true);
       expect(config.get('listed.escaped')).to.equal(undefined);
