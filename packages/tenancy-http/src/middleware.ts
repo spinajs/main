@@ -45,12 +45,15 @@ function oneTenantCredential(principals: readonly Principal[]): TenantUnavailabl
   return new TenantUnavailable('forbidden', `the ${credential} of ${principal.type}:${principal.id} is bound to tenant "${facts.tenant}"; a cross-tenant route admits only one bound to all tenants or to none`);
 }
 
-function declared(middlewares: readonly IMiddlewareDescriptor[] | undefined): unknown {
+function declaredOn(middlewares: readonly IMiddlewareDescriptor[] | undefined): unknown {
   const own = (middlewares ?? []).filter((m) => m.Type === TenantMiddleware);
   if (own.length === 0) return undefined;
   const declaration: unknown = own[own.length - 1].Options[0];
   return declaration ?? REQUIRED;
 }
+
+// A route's own declaration wins over its controller's.
+const declared = (route: IRoute, controller: IController): unknown => declaredOn(route.Middlewares) ?? declaredOn(controller.Descriptor.Middlewares);
 
 /**
  * Establishes the tenant scope of a request before the policy gate. Mounted on every route by
@@ -70,7 +73,13 @@ export class TenantMiddleware extends RouteMiddleware {
   @Config('tenancy.http.unknownTenant', { defaultValue: TENANCY_DEFAULTS.http.unknownTenant })
   protected UnknownTenant: number;
 
+  @Config('tenancy.http.optionalControllers', { defaultValue: TENANCY_DEFAULTS.http.optionalControllers })
+  protected OptionalControllers: readonly string[];
+
   protected Resolvers: TenantResolver[] = [];
+
+  /** Whether a request that names no tenant passes, with no scope. */
+  protected Optional = false;
 
   constructor(public readonly declaration: TenantRouteDeclaration = REQUIRED) {
     super();
@@ -84,10 +93,15 @@ export class TenantMiddleware extends RouteMiddleware {
     await super.resolve();
   }
 
-  // A route's own declaration wins over its controller's: the instance of the one that lost is not mounted.
+  // The instance of a declaration that lost is not mounted.
   public override isEnabled(route: IRoute, controller: IController): boolean {
-    const effective = declared(route.Middlewares) ?? declared(controller.Descriptor.Middlewares);
+    const effective = declared(route, controller);
     return effective === undefined || effective === this.declaration;
+  }
+
+  // Only a route that nothing declares: @TenantRoute() keeps requiring a tenant on a listed controller too.
+  public override onRegister(route: IRoute, _path: string, controller: IController): void {
+    this.Optional = declared(route, controller) === undefined && this.OptionalControllers.includes(controller.constructor.name);
   }
 
   // The action, onAfter and onFinish run with req.storage as their store, and authz's AccessPolicy enters it too:
@@ -104,22 +118,30 @@ export class TenantMiddleware extends RouteMiddleware {
       if (refusal) throw new TenantRefused(refusalStatus(this.UnknownTenant), refusal);
       return allTenantsScope(declaration.reason);
     }
-    return tenantScopeOf(await this.admit(ctx));
+    if (!this.Optional) return tenantScopeOf(await this.admit(ctx));
+    const tenant = await this.admitNamed(ctx);
+    return tenant && tenantScopeOf(tenant);
   }
 
+  /** The tenant the request names, admitted; refuses a request that names none. */
   protected async admit(ctx: IMiddlewareContext): Promise<TenantRecord> {
-    const status = refusalStatus(this.UnknownTenant);
+    const tenant = await this.admitNamed(ctx);
+    if (tenant) return tenant;
+    throw new TenantRefused(refusalStatus(this.UnknownTenant), new TenantUnavailable('unknown', 'the request names no tenant'));
+  }
+
+  /** The tenant the request names, admitted; undefined when it names none. */
+  protected async admitNamed(ctx: IMiddlewareContext): Promise<TenantRecord | undefined> {
     try {
       const source = httpSource(ctx);
       const tenant = await resolveTenant(this.Resolvers, source, this.Container);
       if (tenant) {
         for (const principal of principalsOf(ctx.storage)) assertCredentialTenant(principal, tenant.id);
-        return tenant;
       }
+      return tenant;
     } catch (err) {
-      if (err instanceof TenantUnavailable) throw new TenantRefused(status, err);
+      if (err instanceof TenantUnavailable) throw new TenantRefused(refusalStatus(this.UnknownTenant), err);
       throw err;
     }
-    throw new TenantRefused(status, new TenantUnavailable('unknown', 'the request names no tenant'));
   }
 }

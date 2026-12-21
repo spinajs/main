@@ -14,7 +14,7 @@ import { currentTenant, tenantScope } from '@spinajs/tenancy';
 import type { MemoryTenantRegistry } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { AllTenants, NoTenant, httpSource } from '../src/index.js';
+import { AllTenants, NoTenant, TenantMiddleware, TenantRoute, httpSource } from '../src/index.js';
 import type { TenantRequestSource } from '../src/index.js';
 import { seedTenants } from './support/source.js';
 
@@ -63,8 +63,8 @@ class OrderOpen extends BasePolicy {
 
 /**
  * Stands in for authz-http's PrincipalMiddleware (Order 10): `x-user: <id>` is an authenticated user, alice is a member
- * of acme, erin of acme and globex, and authz's preload leaves a request cache; `x-session-tenant` stands in for the
- * session authn restored.
+ * of acme, erin of acme and globex, and authz's preload leaves a request cache; `x-bound-to` is the tenant of the
+ * user's credential; `x-session-tenant` stands in for the session authn restored.
  */
 class HeaderPrincipal extends ServerMiddleware {
   constructor() {
@@ -79,7 +79,9 @@ class HeaderPrincipal extends ServerMiddleware {
         ['alice', ['acme']],
         ['erin', ['acme', 'globex']],
       ]).get(id);
-      Reflect.set(storage, 'Principal', { type: 'user', id, authenticated: true, source: 'test', attributes: { tenants: tenants ?? [] } });
+      const boundTo = req.headers['x-bound-to'];
+      const authn = typeof boundTo === 'string' ? { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), sessionHandle: 's-1', tenant: boundTo } : undefined;
+      Reflect.set(storage, 'Principal', { type: 'user', id, authenticated: true, source: 'test', attributes: { tenants: tenants ?? [] }, authn });
       Reflect.set(storage, 'AuthzCache', new Map([['preloaded', true]]));
     }
     const sessionTenant = req.headers['x-session-tenant'];
@@ -147,7 +149,56 @@ class OrderRoutes extends BaseController {
   }
 }
 
+const scopeOf = () => new Ok({ scope: tenantScope() ?? null });
+
+/** Listed in `tenancy.http.optionalControllers`, as an app lists a package's sign-in controller. */
+@BasePath('sign-in')
+class SignInRoutes extends BaseController {
+  @Get('login')
+  public login() {
+    return scopeOf();
+  }
+
+  @TenantRoute()
+  @Get('members')
+  public members() {
+    return scopeOf();
+  }
+
+  @Middleware(TenantMiddleware)
+  @Get('by-hand')
+  public byHand() {
+    return scopeOf();
+  }
+
+  @NoTenant()
+  @Get('health')
+  public health() {
+    return scopeOf();
+  }
+}
+
+/** Listed too, but its class says a tenant is required. */
+@TenantRoute()
+@BasePath('strict')
+class StrictRoutes extends BaseController {
+  @Get('who')
+  public who() {
+    return scopeOf();
+  }
+}
+
+/** Not listed: neither the path below a listed controller nor extending one opens it. */
+@BasePath('sign-in/reports')
+class SignInReports extends SignInRoutes {
+  @Get('all')
+  public all() {
+    return scopeOf();
+  }
+}
+
 const CONTROLLERS = [PathRoutes, HeaderRoutes, OpenRoutes];
+const OPTIONAL_CONTROLLERS = [SignInRoutes, StrictRoutes, SignInReports];
 
 // The test's own host is a base domain, so it names no tenant and the path, header and session decide.
 const configuration = (trustProxy: string | undefined) =>
@@ -163,7 +214,7 @@ const configuration = (trustProxy: string | undefined) =>
         },
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '${message}' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
         http: { port: 0, middlewares: [], AcceptHeaders: 1 | 2, trustProxy, routes: { middlewares: ['TenantMiddleware'] } },
-        tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1', 'app.example.com'] } },
+        tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1', 'app.example.com'], optionalControllers: ['SignInRoutes', 'StrictRoutes'] } },
         idempotency: { store: 'MemoryIdempotencyStore', lease: '30s', sweepBatch: 500, sweepEvery: '5m' },
       };
     }
@@ -370,6 +421,54 @@ describe('Idempotency-Key of an http request in a tenant', function () {
     const globex = await send('DELETE', '/orders/2', inTenant('globex', 'reuse-1'));
 
     expect([globex.status, globex.body]).to.deep.eq([200, { tenant: 'globex', run: 2 }]);
+  });
+});
+
+describe('tenancy.http.optionalControllers', function () {
+  this.timeout(60000);
+
+  const { get } = useServer(undefined, OPTIONAL_CONTROLLERS);
+  const acme = { host: 'shop.acme.example' };
+
+  it('lets a request that names no tenant through, with no scope', async () => {
+    const res = await get('/sign-in/login');
+
+    expect([res.status, res.body]).to.deep.eq([200, { scope: null }]);
+  });
+
+  it('still sets the scope of a tenant the request names', async () => {
+    expect((await get('/sign-in/login', acme)).body).to.have.nested.property('scope.tenant.id', 'acme');
+    expect((await get('/sign-in/login', { 'x-user': 'alice', 'x-tenant': 'acme' })).body).to.have.nested.property('scope.tenant.id', 'acme');
+  });
+
+  it('still refuses a tenant that is unknown, suspended or closed to the caller', async () => {
+    const refused: Record<string, string>[] = [{ host: 'shop.nobody.example' }, { 'x-user': 'alice', 'x-tenant': 'frozen' }, { 'x-user': 'bob', 'x-tenant': 'acme' }];
+    for (const headers of refused) {
+      const res = await get('/sign-in/login', headers);
+
+      expect(res.status, JSON.stringify(headers)).to.eq(404);
+      expect(res.body).to.include({ code: 'tenant.unavailable' });
+    }
+  });
+
+  it('still refuses a session bound to another tenant than the one the request names', async () => {
+    const erin = { 'x-user': 'erin', 'x-tenant': 'acme' };
+
+    expect((await get('/sign-in/login', { ...erin, 'x-bound-to': 'globex' })).status).to.eq(404);
+    expect((await get('/sign-in/login', { ...erin, 'x-bound-to': 'acme' })).body).to.have.nested.property('scope.tenant.id', 'acme');
+  });
+
+  it('leaves a declaration on the route or the class decisive', async () => {
+    for (const path of ['/sign-in/members', '/sign-in/by-hand', '/strict/who']) {
+      expect((await get(path)).status, path).to.eq(404);
+      expect((await get(path, acme)).body, path).to.have.nested.property('scope.tenant.id', 'acme');
+    }
+    expect((await get('/sign-in/health', acme)).body).to.deep.eq({ scope: null });
+  });
+
+  it('opens no controller by its path or its parent', async () => {
+    expect((await get('/sign-in/reports/all')).status).to.eq(404);
+    expect((await get('/sign-in/reports/login')).status).to.eq(404);
   });
 });
 

@@ -1,6 +1,6 @@
 # Configuration
 
-Every `tenancy.http.*` key: which resolvers run and in what order, what they read, and how a refusal is answered. HTTP routes and sockets read the same keys.
+Every `tenancy.http.*` key: which resolvers run and in what order, what they read, and how a refusal is answered. HTTP routes and sockets read the same keys, except `optionalControllers`.
 
 ## How it works
 
@@ -19,6 +19,7 @@ Every `tenancy.http.*` key: which resolvers run and in what order, what they rea
 | `tenancy.http.principalAttribute` | string | `'tenant'` | a non-empty attribute name | The attribute of an authenticated principal `principal` reads as a tenant id |
 | `tenancy.http.sessionKey` | string | `'tenant'` | a non-empty key | The key of the restored session data `session` reads as a tenant id |
 | `tenancy.http.unknownTenant` | number | `404` | `404`, `403` | The status of `TenantRefused`; on sockets, `403` refuses with `forbidden`, `404` with `not_found` |
+| `tenancy.http.optionalControllers` | string[] | `[]` | non-empty controller class names | The controllers of other packages whose undeclared routes need no tenant, such as the sign-in; a tenant the request names is still admitted or refused. HTTP routes only. See [Sign-in routes of other packages](02-tenant-middleware.md#sign-in-routes-of-other-packages) |
 
 Keys this package reads from other packages:
 
