@@ -15,7 +15,7 @@ import { missingVersions } from './health.js';
 import { identifierProblem } from './identifier.js';
 import { Journal } from './journal.js';
 import { instanceSnapshot, tellWorkflowListeners } from './lifecycle.js';
-import { safeStringify } from './json.js';
+import { tryStringify } from '@spinajs/util';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
@@ -624,7 +624,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       const error = new NonDeterminismError(`the run ended without asking for '${unvisited.slice(0, 3).join("', '")}', which the journal recorded`);
       return this.failed(INTERRUPTION_REASON.nondeterminism, serializeError(error), now);
     }
-    const json = value === undefined ? 'null' : safeStringify(value);
+    const json = value === undefined ? 'null' : tryStringify(value);
     if (json === undefined) return this.failed('error', { name: 'WorkflowResultInvalid', message: 'the workflow returned a value that is not JSON-serializable' }, now);
     const bytes = Buffer.byteLength(json);
     if (bytes > this.config.maxStepResultBytes) {
