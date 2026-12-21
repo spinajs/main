@@ -2,7 +2,7 @@
 
 The contract between `@spinajs/compiler` and the compiler plugins that framework packages will ship. `@spinajs/compiler` depends on this package. This package depends only on `typescript` and `@spinajs/manifest`.
 
-**Status:** the compiler runs no plugins yet. This release holds the contract and the types the compiler already uses. The plugin guide will follow in [docs/compiler/plugins.md](../compiler/plugins.md).
+**Status:** the compiler runs no plugins yet. This release holds the contract and the types the compiler already uses. The plugin guide will follow.
 
 ## What it holds
 

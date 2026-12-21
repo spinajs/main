@@ -95,15 +95,3 @@ export class ParamFieldRouteArgs extends RouteArgs {
     };
   }
 }
-
-/** @deprecated use `QueryFieldRouteArgs` */
-export const QueryFieldRouteArg = QueryFieldRouteArgs;
-export type QueryFieldRouteArg = QueryFieldRouteArgs;
-
-/** @deprecated use `HeadersFieldRouteArgs` */
-export const HeadersFieldRouteArg = HeadersFieldRouteArgs;
-export type HeadersFieldRouteArg = HeadersFieldRouteArgs;
-
-/** @deprecated use `ParamFieldRouteArgs` */
-export const ParamFieldRouteArg = ParamFieldRouteArgs;
-export type ParamFieldRouteArg = ParamFieldRouteArgs;

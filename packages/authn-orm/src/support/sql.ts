@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { InvalidArgument } from '@spinajs/exceptions';
-import { _check_arg, _is_string, _non_empty, truncate } from '@spinajs/util';
+import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
 // Four-digit years keep the text form of a datetime ordered on sqlite, where the column holds text.
@@ -38,10 +38,4 @@ export function checkedText(value: unknown, max: number, label: string, allowEmp
     throw new InvalidArgument(`${label} is ${length} characters long, the column holds ${max}`);
   }
   return text;
-}
-
-/** @internal Cuts to `max` code points, so no surrogate pair is split. */
-export function cutText(value: string | undefined | null, max: number): string | null {
-  if (value === undefined || value === null) return null;
-  return truncate(String(value), max, '', { codePoints: true });
 }

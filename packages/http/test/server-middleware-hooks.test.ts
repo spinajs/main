@@ -21,7 +21,6 @@ import {
   NotFoundMiddleware,
   Ok,
   Post,
-  RequestStorage,
   RouteMiddleware,
   RouteTiming,
   ServerMiddleware,
@@ -465,13 +464,6 @@ describe('Server middleware hooks', function () {
     await until(() => arounds.length === 6);
 
     expect(arounds).to.deep.eq(['start:false', 'end:200:-', 'start:false', 'end:403:Forbidden', 'start:true', 'end:404:ResourceNotFound']);
-  });
-
-  it('does not resolve the deprecated RequestStorage as a server middleware', async () => {
-    const mounted = ((await app.resolve(HttpServer)) as unknown as { Middlewares: ServerMiddleware[] }).Middlewares;
-
-    expect(mounted.some((m) => m instanceof SrvA)).to.eq(true);
-    expect(mounted.some((m) => m instanceof RequestStorage)).to.eq(false);
   });
 
   it('mounts nothing for a middleware whose isEnabled() is false', async () => {

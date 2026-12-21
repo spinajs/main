@@ -7,7 +7,6 @@ import type { IWhereBuilder } from '@spinajs/orm';
 import { IdempotencyClaimConflict } from './errors.js';
 import { fitsColumn, plainKey, positive } from './guards.js';
 import { IdempotencyKeyModel } from './models/IdempotencyKeyModel.js';
-import { onPrimary } from './sql.js';
 import { IdempotencyStore } from './store.js';
 import type { IdempotencyClaim, IdempotencyClaimOptions, IdempotencyHeld, StoredReply } from './interfaces.js';
 
@@ -143,19 +142,19 @@ export class OrmIdempotencyStore extends IdempotencyStore {
   }
 
   public async peek(key: string, now: number): Promise<IdempotencyHeld | undefined> {
-    const [row] = await onPrimary(IdempotencyKeyModel.where('Key', key));
+    const [row] = await IdempotencyKeyModel.where('Key', key).onPrimary();
     return held(row, now);
   }
 
   // A locking read sees a claim committed after this transaction's snapshot (InnoDB REPEATABLE READ)
   protected async current(key: string, now: number): Promise<IdempotencyHeld | undefined> {
     const query = IdempotencyKeyModel.where('Key', key);
-    const [row] = await (query.Driver.Transactions.Current ? query.forShare() : onPrimary(query));
+    const [row] = await (query.Driver.Transactions.Current ? query.forShare() : query.onPrimary());
     return held(row, now);
   }
 
   public async sweep(now: number, limit: number): Promise<number> {
-    const rows = await onPrimary(IdempotencyKeyModel.where(free(now)).take(limit));
+    const rows = await IdempotencyKeyModel.where(free(now)).take(limit).onPrimary();
     if (rows.length === 0) {
       return 0;
     }
@@ -172,7 +171,7 @@ export class OrmIdempotencyStore extends IdempotencyStore {
 
   public override async forgetTenant(tenant: string, limit: number): Promise<number> {
     for (;;) {
-      const rows = await onPrimary(IdempotencyKeyModel.where('Tenant', tenant).take(limit));
+      const rows = await IdempotencyKeyModel.where('Tenant', tenant).take(limit).onPrimary();
       if (rows.length === 0) {
         return 0;
       }

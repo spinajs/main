@@ -10,7 +10,7 @@ function dir(path: string) {
   return resolve(normalize(join(process.cwd(), "test", path)));
 }
 
-// dedicated config: a single Memory sink + opt-in whenRepeated with a long
+// dedicated config: a single Memory sink + a WhenRepeatedFilter with a long
 // window so every same-message repeat lands inside it ( no real sleeping ).
 class WhenRepeatedConfiguration extends FrameworkConfiguration {
   // The tests are written against no package config; the file sources would load every installed @spinajs package's.
@@ -26,7 +26,7 @@ class WhenRepeatedConfiguration extends FrameworkConfiguration {
         },
       },
       logger: {
-        whenRepeated: { timeout: 3600, maxKeys: 128 },
+        filters: [{ type: "WhenRepeatedFilter", timeout: 3600, maxKeys: 128 }],
         targets: [
           {
             name: "Memory",
@@ -39,7 +39,7 @@ class WhenRepeatedConfiguration extends FrameworkConfiguration {
   }
 }
 
-describe("whenRepeated wire-in", () => {
+describe("WhenRepeatedFilter wire-in", () => {
   before(async () => {
     DI.clearCache();
     DI.register(WhenRepeatedConfiguration).as(Configuration);

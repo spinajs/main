@@ -57,7 +57,6 @@ async function boot(): Promise<void> {
   process.stdout.write('__PROBE__resolved__PROBE__\n');
 }
 
-DI.setESMModuleSupport();
 DI.register(ProbeConfiguration).as(Configuration);
 DI.register(ProbeFlushTarget).as('ProbeFlushTarget');
 

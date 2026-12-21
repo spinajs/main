@@ -82,7 +82,7 @@ export async function closeAccount(uuid: string, actor: Principal): Promise<void
 1. `ban()` refuses a user whose ban still runs (`UserIsBanned`), then runs the `users.ban` [hooks](../04-action-hooks.md), which may refuse or shorten it.
 2. It writes the four `user:ban:*` keys, ends every session of `user:<Uuid>` (impersonations included) and every API and agent token, and emits `UserBanned`.
 3. `deactivate()` and `deleteUser()` follow the same order: hooks, state write, revocations, event.
-4. After each action `UserLifecycleMailHook` queues the matching [lifecycle mail](../05-lifecycle-mails.md) (`banned`, `deactivated`, `deleted`, `unbanned`).
+4. After each action `UserLifecycleMailHook` queues the matching [lifecycle mail](../05-lifecycle-mails.md) (`banned`, `deactivated`, `deleted`, `restored`, `unbanned`).
 5. At sign-in, authn asks `UserIdentityStore.status()`, which reports the account as banned (duration aware), inactive or deleted; see [Identity and password stores](../07-identity-and-password-stores.md#login-useridentitystore-and-userpasswordstore).
 
 See [User actions](../03-user-actions.md#the-other-actions) for each action's steps and events.

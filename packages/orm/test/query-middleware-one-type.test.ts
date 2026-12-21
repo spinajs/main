@@ -48,7 +48,7 @@ class NoHooks extends QueryMiddleware {}
 
 class AttachesInBeforeHook extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
-    query.middleware({
+    query.attachMiddleware({
       afterQuery: (rows: unknown) => {
         CALLS.push('afterQuery:AttachedInBeforeHook');
         return rows;
@@ -105,15 +105,15 @@ describe('One query middleware type', () => {
     expect(own('afterHydration')).to.have.members(['RegisteredRows', 'Attached']);
   });
 
-  it('middleware() attaches: a plain object needs only the hooks it uses', async () => {
+  it('attachMiddleware() takes a plain object with only the hooks it uses', async () => {
     const hydrated: number[] = [];
-    await Model1.select().middleware({ afterHydration: async (models) => void hydrated.push(models.length) });
+    await Model1.select().attachMiddleware({ afterHydration: async (models) => void hydrated.push(models.length) });
 
     expect(hydrated).to.eql([1]);
   });
 
   it('modelCreation is asked of the last attached first', async () => {
-    await Model1.select().middleware(recording('First')).middleware(recording('Second'));
+    await Model1.select().attachMiddleware(recording('First')).attachMiddleware(recording('Second'));
 
     expect(own('modelCreation')).to.eql(['RegisteredRows', 'Second', 'First']);
   });
@@ -144,7 +144,7 @@ describe('One query middleware type', () => {
     const query = Model1.select();
     // a model query starts with the discrimination middleware createQuery attached
     const created = [...query.Middlewares];
-    query.middleware(first).attachMiddleware(second);
+    query.attachMiddleware(first).attachMiddleware(second);
 
     expect(query.Middlewares).to.eql([...created, first, second]);
     expect(query.Middlewares.some((m) => m instanceof RegisteredRows)).to.eq(false);
@@ -159,7 +159,7 @@ describe('One query middleware type', () => {
 
   it('a result-only middleware can be attached while the before hooks run', async () => {
     const rows = sinon.spy((data: unknown) => data);
-    const attaches: IQueryMiddleware = { beforeQueryExecution: (query) => void query.middleware({ afterQuery: rows }) };
+    const attaches: IQueryMiddleware = { beforeQueryExecution: (query) => void query.attachMiddleware({ afterQuery: rows }) };
     await Model1.select().attachMiddleware(attaches);
 
     expect(rows.calledOnce).to.eq(true);
@@ -238,7 +238,7 @@ describe('One query middleware type', () => {
   });
 
   it('asRaw() skips every result hook', async () => {
-    await Model1.select().middleware(recording('Attached')).asRaw();
+    await Model1.select().attachMiddleware(recording('Attached')).asRaw();
 
     expect(own('afterQuery')).to.eql([]);
   });

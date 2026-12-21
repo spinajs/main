@@ -159,25 +159,6 @@ const CONFIGURATION_SCHEMA = {
         logCounters: { type: "boolean" },
       },
     },
-    whenRepeated: {
-      description:
-        "Opt-in dedup filter. Collapses identical repeated log entries within a timeout window into one, emitting a (xN) count when logging resumes. Off when absent; global for now.",
-      type: "object",
-      properties: {
-        timeout: {
-          description:
-            "Suppression window in SECONDS. Identical entries within this window are collapsed. Default 10.",
-          type: "integer",
-          minimum: 1,
-        },
-        maxKeys: {
-          description:
-            "Hard cap on tracked keys; the map self-prunes ( expired first, then oldest ) so memory stays bounded. Default 1024.",
-          type: "integer",
-          minimum: 1,
-        },
-      },
-    },
     filters: {
       description:
         "Composable per-logger filter pipeline. Each item is { type, ...opts } where `type` is the DI name of a LogFilter ( eg. LevelFilter, MatchFilter, RateLimitFilter, WhenRepeatedFilter ). Filters run in order in write(); any returning null drops the entry.",

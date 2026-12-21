@@ -1,4 +1,4 @@
-import { WorkflowNotFound, WorkflowService, type ListFilter, type MissingVersion, type SignalOptions, type StartOptions, type WorkflowInstanceDetail, type WorkflowInstanceView } from '@spinajs/workflow';
+import { WorkflowNotFound, WorkflowService, type ListFilter, type MissingVersion, type SignalOptions, type SignalResult, type StartOptions, type WorkflowInstanceDetail, type WorkflowInstanceView } from '@spinajs/workflow';
 
 export const INSTANCE_ID = 'wf-1';
 
@@ -30,14 +30,14 @@ export class FakeWorkflowService extends WorkflowService {
   public calls: { method: string; args: unknown[] }[] = [];
   public instances = new Map<string, WorkflowInstanceDetail>();
   public created = true;
-  public accepted = true;
+  public signalResult: SignalResult = { accepted: true };
   public failWith: Error | undefined;
 
   public reset(): void {
     this.calls = [];
     this.instances = new Map([[INSTANCE_ID, makeInstance()]]);
     this.created = true;
-    this.accepted = true;
+    this.signalResult = { accepted: true };
     this.failWith = undefined;
   }
 
@@ -63,10 +63,10 @@ export class FakeWorkflowService extends WorkflowService {
     return { id: opts?.id ?? INSTANCE_ID, created: this.created };
   }
 
-  public async signal(instanceId: string, name: string, payload: unknown, opts?: SignalOptions): Promise<{ accepted: boolean }> {
+  public async signal(instanceId: string, name: string, payload: unknown, opts?: SignalOptions): Promise<SignalResult> {
     this.record('signal', instanceId, name, payload, opts);
     this.known(instanceId);
-    return { accepted: this.accepted };
+    return this.signalResult;
   }
 
   public async cancel(instanceId: string, reason?: string): Promise<void> {

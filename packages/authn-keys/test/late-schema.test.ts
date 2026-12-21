@@ -13,7 +13,6 @@ const PKG_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI_PROCESS = `
   const { DI } = await import('@spinajs/di');
   const { Configuration, FrameworkConfiguration } = await import('@spinajs/configuration');
-  DI.setESMModuleSupport();
   const values = JSON.parse(process.env.LATE_SCHEMA_VALUES);
   class CliProcessConfiguration extends FrameworkConfiguration {
     constructor() { super(); this.Env = 'development'; }

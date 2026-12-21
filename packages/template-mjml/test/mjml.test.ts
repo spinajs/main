@@ -5,7 +5,7 @@ import _ from 'lodash';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import "@spinajs/templates-handlebars";
 import '../src/index.js';
 
@@ -62,7 +62,7 @@ async function tp() {
 describe('templates', () => {
   beforeEach(async () => {
     DI.clearCache();
-    DI.resolve(FsBootsrapper).bootstrap();
+    DI.resolve(FsBootstrapper).bootstrap();
     DI.register(ConnectionConf).as(Configuration);
 
     await DI.resolve(Configuration);

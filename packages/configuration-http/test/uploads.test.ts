@@ -3,7 +3,7 @@ import { Configuration } from '@spinajs/configuration';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { FileInfoService, FsBootsrapper, fsService, getFs } from '@spinajs/fs';
+import { FileInfoService, FsBootstrapper, fsService, getFs } from '@spinajs/fs';
 import { Forbidden, ResourceDuplicated } from '@spinajs/exceptions';
 import type { IUploadedFile } from '@spinajs/http';
 import { AuthzService, SYSTEM, authz } from '@spinajs/authz';
@@ -68,13 +68,12 @@ describe('ConfigFileUploads', function () {
   before(async () => {
     DI.clearCache();
 
-    const fsBootstrapper = await DI.resolve(FsBootsrapper);
+    const fsBootstrapper = await DI.resolve(FsBootstrapper);
     fsBootstrapper.bootstrap();
 
     DI.register(TestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     DI.register(FakeFileInfo).as(FileInfoService);
-    DI.setESMModuleSupport();
 
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
     for (const b of bootstrappers) {

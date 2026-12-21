@@ -59,7 +59,7 @@ Reading any other route option, in `QueueClient.getRouteOption(message, key)`: t
 
 `backoff`, `onEventFailure` and `groupBy` are checked twice: at boot by the `queue.routing` configuration schema that `QueueBootstrapper` registers, and by `consume()`, which throws `InvalidArgument` before it subscribes on any connection when one of the message's routes holds an invalid one. The schema also states the shape of a route: a string, an object, or an array of those.
 
-Each transport decides which connection keys it reads; check its docs. `IQueueConnectionOptions` also declares optional `transport` and `type`; they are deprecated and nothing reads them.
+Each transport decides which connection keys it reads; check its docs.
 
 ```ts
 // config/queue.ts
