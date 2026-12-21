@@ -28,7 +28,7 @@ The builder turns every route argument into a path, query, header or cookie para
 | `@Header()`, `@HeadersField()` | parameter | `keyName`, `schema`, `{ required, maxLength, pattern }` | Header parameter |
 | `@UserAgent()`, `@Referer()` | parameter | none | `User-Agent` / `Referer` header parameter |
 | `@Cookie()` | parameter | `secure` | Cookie parameter |
-| `@Body()`, `@BodyField()`, `@Model()` | parameter | none | JSON body, or a property of it |
+| `@Body()`, `@BodyField()` | parameter | none | JSON body, or a property of it |
 | `@RawBody()` | parameter | none | JSON body with an unconstrained schema (`{}`) |
 | `@FromXml()` | parameter | parser options | `application/xml` body |
 | `@RequestStream()` (`@spinajs/http`) | parameter | `maxBytes` | `application/octet-stream` body, `{ type: 'string', format: 'binary' }`, required |

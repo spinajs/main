@@ -4,7 +4,7 @@ The string an `fs-path://` value turns into comes from the named provider's `res
 
 ## How it works
 
-1. `FsBootsrapper.bootstrap()` (in `@spinajs/fs`) registers a factory under `'__file_provider__'`. It looks the name up in the `'__file_provider_instance__'` map.
+1. `FsBootstrapper.bootstrap()` (in `@spinajs/fs`) registers a factory under `'__file_provider__'`. It looks the name up in the `'__file_provider_instance__'` map.
 2. `fsService.resolve()` creates one instance per `fs.providers[]` entry, picking the class registered under `'fs'` whose name equals `service`, and adds it to the map under `name`.
 3. `ConfigurationFsPathProtocol` calls `getFs(name)`, which resolves `'__file_provider__'` with `[name]`:
    - no map yet (`fsService` not resolved) throws `ResolveException`;
@@ -17,7 +17,7 @@ The string an `fs-path://` value turns into comes from the named provider's `res
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | File provider | class registered under `'fs'`; one instance per provider `name` (`@PerInstanceCheck()`); created by `fsService` | `fsNative` | `fsTemp` (delegates to its backing provider); `fsS3`, `fsFTP`, `fsOneDrive` | Subclass a provider, override `resolvePath()`, register it with `@Injectable('fs')`, and name its class in `fs.providers[].service` |
-| Provider lookup | `'__file_provider__'` factory, registered by `FsBootsrapper.bootstrap()` | the `@spinajs/fs` factory | none | Owned by `@spinajs/fs`; configure providers instead of replacing it |
+| Provider lookup | `'__file_provider__'` factory, registered by `FsBootstrapper.bootstrap()` | the `@spinajs/fs` factory | none | Owned by `@spinajs/fs`; configure providers instead of replacing it |
 
 What each shipped provider returns for `fs-path://<name>/<path>`:
 
@@ -101,4 +101,4 @@ export async function archiveDirsMatch(): Promise<boolean> {
 
 - [`fs-path://` values](01-fs-path-values.md): parsing and failure modes.
 - [Replacing or extending the protocol](02-replacing-or-extending-the-protocol.md): change parsing instead of the provider.
-- [`@spinajs/fs`](../fs/README.md): providers, `fsService`, `FsBootsrapper` and `getFs()`.
+- [`@spinajs/fs`](../fs/README.md): providers, `fsService`, `FsBootstrapper` and `getFs()`.

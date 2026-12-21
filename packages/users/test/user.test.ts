@@ -1,7 +1,7 @@
 import { Bootstrapper, DI } from '@spinajs/di';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
-import { User, UserMetadata } from '../src/index.js';
+import { MetadataNotPopulated, User, UserMetadata, ban } from '../src/index.js';
 import { expect } from 'chai';
 import { Configuration } from '@spinajs/configuration';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
@@ -11,7 +11,7 @@ import { TestConfiguration } from './common.test.js';
 import { DateTime } from 'luxon';
 
 import './migration/rbac.migration.js';
-import { TEST_USER_UUID, TEST_USER_UUID_2 } from './migration/rbac.migration.js';
+import { TEST_USER_UUID, TEST_USER_UUID_2, TEST_USER_UUID_3 } from './migration/rbac.migration.js';
 import { testHasher } from './support/hasher.js';
 
 chai.use(chaiAsPromised);
@@ -48,6 +48,12 @@ describe('User model tests', function () {
       expect(user).to.be.not.null;
     });
 
+    it('checkIsBanned answers for the matched user only', async () => {
+      // The migration bans the TEST_USER_UUID_3 account and no other.
+      expect(await User.query().whereUuid(TEST_USER_UUID_3).checkIsBanned()).to.eq(true);
+      expect(await User.query().whereUuid(TEST_USER_UUID).checkIsBanned()).to.eq(false);
+    });
+
     it('whereEmail query scope should work', async () => {
       const user = await User.query().whereEmail('test@spinajs.pl').first();
       expect(user).to.be.not.null;
@@ -82,6 +88,13 @@ describe('User model tests', function () {
       const user = await User.query().whereAnything('test').first();
       expect(user).to.be.not.null;
       expect((user as any).Login).to.eq('test');
+    });
+
+    it('whereAnything stays one condition beside the others of the query', async () => {
+      const user = await User.query().whereAnything('test').firstOrFail();
+
+      expect(await User.query().where('Id', user.Id + 1000).whereAnything('test').first()).to.eq(undefined);
+      expect(await User.query().whereAnything('test').where('Id', user.Id + 1000).first()).to.eq(undefined);
     });
 
     it('whereAnything should find a user by email', async () => {
@@ -380,6 +393,49 @@ describe('User model tests', function () {
       expect(user.Password).to.be.not.undefined;
 
       expect(user.toJSON().Password).to.be.undefined;
+    });
+  });
+
+  describe('canAct', () => {
+    const stored = async (login: string, over: Partial<User> = {}): Promise<User> => {
+      const u = new User({ Email: `${login}@spinajs.pl`, Login: login, Password: 'x', IsActive: true, ...over });
+      await u.insert();
+      return User.query().withDeleted().whereLogin(login).populate('Metadata').firstOrFail();
+    };
+
+    it('is true for an active user', async () => {
+      expect((await stored('can-act')).canAct()).to.eq(true);
+    });
+
+    it('is false for an inactive, a deleted and a banned user', async () => {
+      expect((await stored('cannot-inactive', { IsActive: false })).canAct()).to.eq(false);
+
+      const gone = await stored('cannot-deleted');
+      await gone.destroy();
+      expect((await User.query().withDeleted().whereLogin('cannot-deleted').populate('Metadata').firstOrFail()).canAct()).to.eq(false);
+
+      const banned = await stored('cannot-banned');
+      expect(banned.canAct()).to.eq(true);
+      await ban(banned, 'spam', 3600);
+      expect(banned.canAct()).to.eq(false);
+    });
+
+    it('refuses to answer for a user read without its metadata, where the ban is', async () => {
+      await stored('no-metadata');
+      const bare = await User.query().whereLogin('no-metadata').firstOrFail();
+      expect(() => bare.canAct()).to.throw(MetadataNotPopulated);
+    });
+
+    it('answers false without metadata for a deleted and an inactive user', async () => {
+      await stored('bare-inactive', { IsActive: false });
+      const inactive = await User.query().whereLogin('bare-inactive').firstOrFail();
+      expect(inactive.Metadata.Populated).to.eq(false);
+      expect(inactive.canAct()).to.eq(false);
+
+      await (await stored('bare-deleted')).destroy();
+      const deleted = await User.query().withDeleted().whereLogin('bare-deleted').firstOrFail();
+      expect(deleted.Metadata.Populated).to.eq(false);
+      expect(deleted.canAct()).to.eq(false);
     });
   });
 });

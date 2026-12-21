@@ -5,7 +5,7 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
-import { FsBootsrapper } from '@spinajs/fs';
+import { FsBootstrapper } from '@spinajs/fs';
 import { HttpLazyFileUploader, LazyUploadJob } from '../src/index.js';
 import config from '../src/config/HttpLazyFileUploader.js';
 
@@ -32,7 +32,7 @@ describe('HttpLazyFileUploader', () => {
 
 describe('LazyUploadJob', () => {
   it('fails with IOFail for a filesystem that is not configured', async () => {
-    new FsBootsrapper().bootstrap();
+    new FsBootstrapper().bootstrap();
     const job = new LazyUploadJob();
     Object.assign(job, { SourceFilesystem: 'not-configured', ToFilesystem: 'not-configured', Path: 'f.txt' });
     Object.defineProperty(job, 'Log', { value: { info: () => {} } });

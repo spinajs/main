@@ -58,7 +58,6 @@ export class MockCfg extends FrameworkConfiguration {
 describe('Reflection tests', () => {
   beforeEach(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(MockCfg).as(Configuration);
 
     await DI.resolve(Configuration);

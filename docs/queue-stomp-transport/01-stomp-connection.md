@@ -83,7 +83,7 @@ Each entry of `queue.connections` that uses this transport:
 | `queue.connections[].options.virtualTopics` | `boolean` | `false` | `true`, `false` | A named subscription of `/topic/VirtualTopic.<name>` consumes `/queue/Consumer.<subscriptionId>.VirtualTopic.<name>`, and event retries go there; see [Consuming](03-consuming-retries-and-dead-letters.md#virtual-topics). Any other value rejects `resolve()` with `InvalidArgument`. |
 | `queue.connections[].options.clientIdSuffix` | `string` | env `QUEUE_INSTANCE_ID` | | Appended to the `client-id` as `<clientId>-<suffix>`; see [Client factory](05-client-factory-and-client-id.md). |
 
-`transport`, `type`, `port` and `queue` from `IQueueConnectionOptions` are not read by this transport.
+`port` and `queue` from `IQueueConnectionOptions` are not read by this transport.
 
 Keys from `entry.options` that are reassigned after the client is built have no effect: `debug`, `onConnect`, `onStompError`, `onWebSocketError`, `onWebSocketClose`, `onDisconnect`, `onUnhandledMessage`, and `beforeConnect` when `credentialProvider` is set. An `options.connectHeaders` replaces `login`, `passcode` and `client-id` as a whole.
 

@@ -155,7 +155,6 @@ export async function dropPgDatabase(name: string): Promise<void> {
  * creates a database named after `suite`, dropped again by `dispose()`.
  */
 export async function bootDb<K extends Dialect>(ctx: Mocha.Context, kind: K, suite: string, options: BootOptions = {}): Promise<TestDb<K>> {
-  DI.setESMModuleSupport();
   const migrate = options.migrate ?? true;
   let database: string | undefined;
   let connection: Record<string, unknown>;

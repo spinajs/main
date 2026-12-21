@@ -129,7 +129,6 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
     };
 
     before(async function () {
-      DI.setESMModuleSupport();
       let connection: Record<string, unknown>;
       if (kind === 'postgres') {
         let admin: OrmDriver;

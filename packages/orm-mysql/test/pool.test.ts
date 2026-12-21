@@ -54,18 +54,6 @@ describe('pool options', () => {
     expect(d.probe()).to.deep.equal({ Min: 0, Max: 10, IdleTimeout: 30000, AcquireTimeout: 10000 });
   });
 
-  it('honours the deprecated PoolLimit as Max', () => {
-    const d = new ProbeDriver({ Driver: 'orm-driver-mysql', Name: 'x', PoolLimit: 3 } as any);
-
-    expect(d.probe().Max).to.equal(3);
-  });
-
-  it('Pool.Max wins over PoolLimit', () => {
-    const d = new ProbeDriver({ Driver: 'orm-driver-mysql', Name: 'x', PoolLimit: 3, Pool: { Max: 7 } } as any);
-
-    expect(d.probe().Max).to.equal(7);
-  });
-
   it('carries every configured field through', () => {
     const d = new ProbeDriver({
       Driver: 'orm-driver-mysql',
