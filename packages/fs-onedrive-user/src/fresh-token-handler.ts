@@ -18,12 +18,8 @@ export class FreshTokenHandler implements Middleware {
   public async execute(context: Context): Promise<void> {
     if (!this.next) throw new InvalidOperation('fs-onedrive-user: FreshTokenHandler is the last middleware');
     const { request } = context;
-    // A plain object: the RedirectHandler of the client cannot take the token out of a Headers instance.
-    const headers: Record<string, string> = {};
-    new Headers(context.options?.headers).forEach((value, name) => {
-      headers[name] = value;
-    });
-    const options = { ...context.options, headers };
+    // Copied before the first try adds its token. The client passes a plain object and looks names up as they are written.
+    const options = { ...context.options, headers: { ...context.options?.headers } };
     // A redirect replaces the request, and the pre-authenticated URL it leads to gets no token.
     const refused = () => context.response?.status === 401 && context.request === request;
 

@@ -20,9 +20,10 @@ The provider entry in `fs.providers`, typed by `IUserOnedriveConfig`:
 | `service` | `string` | none, required | `'fsUserOneDrive'` |
 | `name` | `string` | none, required | The name for `getFs()` and `@FileSystem()` |
 | `oidcProvider` | `string` | none, required | Key of the provider in `authn.oidc.providers` whose stored tokens reach Graph. Not `provider`: that key names another file provider |
-| `simpleUploadLimit`, `uploadFragmentSize`, `debug` | | | As for [`fsOneDrive`](../fs-onedrive/01-onedrive-provider.md#configuration) |
+| `simpleUploadLimit`, `uploadFragmentSize` | | | As for [`fsOneDrive`](../fs-onedrive/01-onedrive-provider.md#configuration) |
+| `debug` | `boolean` | `false` | The Graph client prints each request URL to the console. The URLs hold the paths and names of the users' private files: keep it off in production |
 
-Boot fails with `InvalidOption` when `oidcProvider` is missing, and when the entry has a `tenantId`, `clientId`, `clientSecret` or `drive`: the user's token and drive are used, never the application's. Whether `oidcProvider` exists and has an `access` block shows on the first operation, which then rejects with `InvalidArgument`.
+Boot fails with `InvalidOption` when `oidcProvider` is missing, and when the entry has a `tenantId`, `clientId`, `clientSecret` or `drive`: the user's token and drive are used, never the application's. Whether `oidcProvider` exists and has an `access` block shows on the first operation. It then rejects with `InvalidArgument`, or with `InvalidOperation` when no login provider has an `access` block.
 
 The app also needs a file provider named `fs-temp`, and the stored provider tokens of `@spinajs/authn-oidc` ([Provider tokens](../authn-oidc/16-provider-tokens.md)). `fs.onedrive.graph_endpoint` applies as for `fsOneDrive`.
 
@@ -44,6 +45,8 @@ When the user has not granted the scope, or the grant is gone at Microsoft, the 
 ```
 
 `writeStream()` asks for the token only after the stream has ended, because the content is staged first. A missing grant then comes as the `'error'` event of the stream. Call `list('')` or another reading operation first when you want to know earlier; it checks `Files.Read` only.
+
+`zip()` of a local, FTP or S3 provider, or of `fsOneDrive`, with the user's drive as the destination passes `ConsentRequired` on only with a version of `@spinajs/fs` whose `zip()` lets exceptions of the destination through. Earlier versions reject with an `IOFail` that has it as `inner`.
 
 ```ts sample
 import { ConsentRequired } from '@spinajs/authn-oidc';
@@ -88,6 +91,7 @@ One provider instance serves all users at the same time. It keeps no token, driv
 ## Important behaviour
 
 - **Every operation picks its user anew.** An event handler of a stream that calls the provider acts for the principal that is current in the handler, not for the user who opened the stream.
+- **A copy into the user's drive is several operations.** When another provider copies or moves a file here, the check of the destination and the upload each read the current principal. Await the copy before the request changes its user.
 - **Copies between drives go through `fs-temp`.** `copy()` and `move()` to or from another provider, such as an `fsOneDrive` entry, download the file with the access of one side and upload it with the access of the other. Only a copy within the user's own drive is done by Microsoft.
 - **Temp files are not per user.** Downloads and staged streams of all users lie in one `fs-temp` under random names. The caller of `download()` removes the file; the cleanup of `fs-temp` removes the rest.
 - **`ScopedPaths` is `true`.** A store that keeps files by provider name and path must refuse this provider, because one path means a different file for each user.

@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Client, MiddlewareFactory } from '@microsoft/microsoft-graph-client';
-import { principalIdentity } from '@spinajs/authn-oidc';
+import { principalIdentity, ProviderTokens } from '@spinajs/authn-oidc';
 import { currentPrincipal } from '@spinajs/authz';
-import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Autoinject, Container, Injectable, PerInstanceCheck } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import type { FsAccess, FsTarget, FsTargetSpec } from '@spinajs/fs';
 import { fsOneDrive } from '@spinajs/fs-onedrive';
@@ -31,6 +32,10 @@ const APP_OPTIONS: readonly string[] = ['tenantId', 'clientId', 'clientSecret', 
 @PerInstanceCheck()
 export class fsUserOneDrive extends fsOneDrive {
   protected readonly Calls = new AsyncLocalStorage<UserCall>();
+
+  /** `ProviderTokens` is resolved on the first use: file providers are created at boot, before the stores of the login. */
+  @Autoinject(Container)
+  protected Container: IContainer;
 
   constructor(protected readonly Entry: IUserOnedriveConfig) {
     super({ debug: false, ...Entry, tenantId: '', clientId: '', clientSecret: '', drive: '' });
@@ -75,7 +80,8 @@ export class fsUserOneDrive extends fsOneDrive {
     const principal = currentPrincipal();
     const reads = targets.every((t) => (t.fs ?? this) !== this || t.access.every((a) => READING.includes(a)));
     const scopes = [reads ? 'Files.Read' : 'Files.ReadWrite'];
-    return super.runAction(action, targets, args, (t, a) => this.Calls.run(new UserCall(principalIdentity(principal), this.Entry.oidcProvider, scopes), () => impl(t, a)), opts);
+    const newCall = () => new UserCall(async () => this.Container.resolve(ProviderTokens), principalIdentity(principal), this.Entry.oidcProvider, scopes);
+    return super.runAction(action, targets, args, (t, a) => this.Calls.run(newCall(), () => impl(t, a)), opts);
   }
 
   protected call(): UserCall {

@@ -2,9 +2,12 @@ import 'mocha';
 import { once } from 'node:events';
 import { text } from 'node:stream/consumers';
 import { expect } from 'chai';
+import { ProviderTokens } from '@spinajs/authn-oidc';
 import { authzStorage } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
 import { UPLOAD_HOST } from '../../fs-onedrive/test/support/fake-graph.js';
-import { as, drive, user, useWorld } from './support/boot.js';
+import { as, drive, fsFastUserOneDrive, user, useWorld } from './support/boot.js';
+import { TestProviderTokens } from './support/tokens.js';
 
 describe('fsUserOneDrive: one instance, many users', function () {
   this.timeout(30000);
@@ -91,6 +94,22 @@ describe('fsUserOneDrive: one instance, many users', function () {
     expect(world.tokens.entra.refreshes).to.equal(1);
     expect(world.tenant.callers()).to.deep.equal(['nobody', 'alice']);
     expect(world.bob.items.has('large.bin')).to.equal(false);
+  });
+
+  it('takes the provider tokens of the container it is registered in', async () => {
+    const own = new TestProviderTokens();
+    own.reset((token, owner) => world.tenant.tokens.set(token, owner));
+    await own.grant('alice');
+    const container = DI.child();
+    const ownTokens = () => own;
+    container.register(ownTokens).as(ProviderTokens);
+    container.register(fsFastUserOneDrive).asSelf();
+    const provider = await container.resolve(fsFastUserOneDrive, [{ name: 'in-child', oidcProvider: 'corp' }]);
+
+    await as('alice', () => provider.write('a.txt', 'x'));
+
+    expect(own.asked).to.deep.equal(['alice:Files.ReadWrite']);
+    expect(world.tokens.asked).to.deep.equal([]);
   });
 
   it("an API token of a user works on its owner's drive only", async () => {

@@ -92,6 +92,11 @@ export class TestProviderTokens extends ProviderTokens {
     await this.store.save({ identity, provider: 'corp', subject: `sub-${user}`, accessToken: this.entra.issue(user), accessTokenExpiresAt: new Date(this.clock + HOUR * 1000), refreshToken: `refresh-${user}`, scopes });
   }
 
+  /** No provider of the login has an `access` block. */
+  public withoutAccess(): void {
+    this.broker = null;
+  }
+
   public advance(seconds: number): void {
     this.clock += seconds * 1000;
   }

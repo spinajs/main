@@ -4,7 +4,8 @@ import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { ConsentRequired, ProviderTokensRefused } from '@spinajs/authn-oidc';
 import { DI } from '@spinajs/di';
-import { InvalidOption, IOFail } from '@spinajs/exceptions';
+import { InvalidOperation, InvalidOption, IOFail } from '@spinajs/exceptions';
+import { getFs } from '@spinajs/fs';
 import { fsUserOneDrive } from '../src/index.js';
 import { as, drive, user, useWorld } from './support/boot.js';
 
@@ -101,6 +102,41 @@ describe('fsUserOneDrive: refusals', function () {
     });
   });
 
+  describe('a missing grant when another provider writes into the drive', () => {
+    const local = () => getFs('fs-sandbox');
+
+    beforeEach(async () => {
+      await world.tokens.grant('reader', ['Files.Read']);
+      await local().write('source.txt', 'x');
+      world.app.addFile('a.txt', 'x');
+    });
+    afterEach(() => local().rm('source.txt'));
+
+    const starts: Record<string, () => Promise<unknown>> = {
+      'copy from a local folder': () => local().copy('source.txt', 'b.txt', drive()),
+      'move from a local folder': () => local().move('source.txt', 'b.txt', drive()),
+      'copy from an application drive': () => getFs('app-drive').copy('a.txt', 'b.txt', drive()),
+      'move from an application drive': () => getFs('app-drive').move('a.txt', 'b.txt', drive()),
+    };
+    for (const [name, op] of Object.entries(starts)) {
+      it(`comes out as ConsentRequired on ${name}, and the source stays`, async () => {
+        expect((await refusal(as('reader', op))).missingScopes).to.deep.equal(['Files.ReadWrite']);
+        expect([await local().read('source.txt', 'utf8'), world.app.content('a.txt')]).to.deep.equal(['x', 'x']);
+      });
+    }
+
+    it('fails a zip from a local folder with the ConsentRequired', async () => {
+      const err: unknown = await as('reader', () => local().zip('source.txt', drive(), 'x.zip')).catch((e: unknown) => e);
+      // zip() of an older @spinajs/fs wraps what the destination throws.
+      expect(err instanceof IOFail ? err.inner : err).to.be.instanceOf(ConsentRequired);
+    });
+  });
+
+  it('a login without any access block is named, not hidden in an IOFail', async () => {
+    world.tokens.withoutAccess();
+    await expect(as('alice', () => drive().read('a.txt'))).to.be.rejectedWith(InvalidOperation, 'access block');
+  });
+
   describe('a token that Graph answers 401', () => {
     const PATHS = ['/v1.0/me/drive/root:/a.txt:/content', '/v1.0/me/drive/root:/a.txt:/content'];
 
@@ -125,6 +161,24 @@ describe('fsUserOneDrive: refusals', function () {
       world.alice.failNext(() => true, 401, 'InvalidAuthenticationToken');
       const err = await refusal(as('alice', () => drive().write('a.txt', 'x')));
       expect(err.missingScopes).to.deep.equal(['Files.ReadWrite']);
+      expect(world.tenant.seen).to.have.length(2);
+    });
+
+    it('the fresh token does not go to the download host', async () => {
+      world.alice.addFile('a.txt', 'x');
+      world.tenant.tokens.clear();
+      expect(await as('alice', () => drive().read('a.txt', 'utf8'))).to.equal('x');
+      expect(world.tenant.seen.map((s) => [s.url.host.startsWith('download'), s.token !== null])).to.deep.equal([
+        [false, true],
+        [false, true],
+        [true, false],
+      ]);
+    });
+
+    it('an upload Graph then answers 503 is not sent again, as without the 401', async () => {
+      world.alice.failNext(() => true, 401, 'InvalidAuthenticationToken');
+      world.alice.failNext(() => true, 503, 'serviceNotAvailable');
+      await expect(as('alice', () => drive().write('a.txt', 'x'))).to.be.rejectedWith(IOFail);
       expect(world.tenant.seen).to.have.length(2);
     });
 

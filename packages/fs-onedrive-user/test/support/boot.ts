@@ -2,13 +2,14 @@ import '@spinajs/log';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ClientSecretCredential } from '@azure/identity';
+import { Client } from '@microsoft/microsoft-graph-client';
 import type { Principal } from '@spinajs/authn/contracts';
 import { ProviderTokens } from '@spinajs/authn-oidc';
 import { runWithPrincipal } from '@spinajs/authz';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { FsBootstrapper, fsService, getFs } from '@spinajs/fs';
+import { fsOneDrive } from '@spinajs/fs-onedrive';
 import sinon from 'sinon';
 import { fsUserOneDrive } from '../../src/index.js';
 import { TestProviderTokens } from './tokens.js';
@@ -26,7 +27,16 @@ export class fsFastUserOneDrive extends fsUserOneDrive {
   protected override readonly CopyPollInterval: number = 1;
 }
 
-const app = { service: 'fsOneDrive', tenantId: 'tenant', clientId: 'client', clientSecret: 'secret', debug: false };
+/** The application's drive, with a token that needs no login at Microsoft. */
+@Injectable('fs')
+@PerInstanceCheck()
+export class fsTestAppOneDrive extends fsOneDrive {
+  protected override createClient(): Client {
+    return Client.initWithMiddleware({ authProvider: { getAccessToken: async () => 'app-token' }, ...this.graphHost() });
+  }
+}
+
+const app = { service: 'fsTestAppOneDrive', tenantId: 'tenant', clientId: 'client', clientSecret: 'secret', debug: false };
 
 class TestConfiguration extends FrameworkConfiguration {
   protected override loadSources(): void {
@@ -90,13 +100,12 @@ export function useWorld(): World {
     world.alice = new DriveGraph('alice', 1);
     world.bob = new DriveGraph('bob', 2);
     world.app = new DriveGraph('app', 3);
-    const tenant = new FakeTenant([world.alice, world.bob, world.app]);
+    const tenant = new FakeTenant([world.alice, world.bob, world.app, new DriveGraph('reader', 4)]);
     world.tenant = tenant;
     tokens.reset((token, owner) => tenant.tokens.set(token, owner));
     await tokens.grant('alice');
     await tokens.grant('bob');
     tenant.install();
-    sinon.stub(ClientSecretCredential.prototype, 'getToken').resolves({ token: 'app-token', expiresOnTimestamp: Date.now() + 3_600_000 });
   });
 
   afterEach(() => sinon.restore());
