@@ -180,6 +180,14 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   public abstract supportedFeatures(): ISupportedFeature;
 
+  /**
+   * Whether a text column of this database can hold `text`. Where it cannot, some servers refuse the text even as a
+   * bound value of a comparison, so a lookup by outside input asks first and takes "no row" as the answer.
+   */
+  public storesText(_text: string): boolean {
+    return true;
+  }
+
   /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
   public schemas(): string[] {
     throw new NotSupported(`driver ${this.constructor.name} cannot list the schemas it reads`);
