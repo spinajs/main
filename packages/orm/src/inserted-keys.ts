@@ -1,3 +1,4 @@
+import { isObjectLike } from '@spinajs/util';
 import type { InsertQueryBuilder } from './builders/insert.js';
 import { extractModelDescriptor } from './descriptor.js';
 import type { DbServerResponse, IModelDescriptor } from './interfaces.js';
@@ -11,10 +12,8 @@ export function insertDescriptor(insert: InsertQueryBuilder): IModelDescriptor |
   return descriptor && pkColumns(descriptor).length > 0 ? descriptor : undefined;
 }
 
-const isRow = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
-
 function keyOf(row: unknown, pk: readonly string[]): InsertedKey | undefined {
-  if (!isRow(row)) return undefined;
+  if (!isObjectLike(row)) return undefined;
   const values = pk.map((c): [string, unknown] => [c, Reflect.get(row, c)]);
   return values.every(([, v]) => v !== null && v !== undefined) ? Object.fromEntries(values) : undefined;
 }

@@ -62,12 +62,7 @@ export function backoffDelay(attempt: number, base: number, max: number): number
   return Math.min(base * Math.pow(2, attempt), max);
 }
 
-/**
- * Promise-returning sleep used by the retry loop.
- */
-export function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+export { sleep as delay } from '@spinajs/util';
 
 /**
  * Walks an error and its `inner` / `cause` chain looking for a retryable code. Driver errors are
