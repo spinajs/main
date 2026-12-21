@@ -119,7 +119,7 @@ The schema refuses, when the configuration validates:
 - a `clockSkewSeconds` that is not an integer from 0 to 300;
 - a `requiredClaims` number that is `NaN` or infinite.
 
-`OidcProviders` also refuses a configured provider in a container without a `NonceStore`, with an `InvalidOption` that names the provider: every callback claims its state there, so no flow could complete. Import `@spinajs/authn-orm`, which registers `DbNonceStore`, or register your own. Without a configured provider none is needed.
+`OidcProviders` also refuses a configured provider in a container without a `NonceStore`, with an `InvalidOption` that names the provider: every callback claims its state there, so no flow could complete. Import `@spinajs/authn-orm`, which registers `DbNonceStore`, or register your own. A process that never serves a callback, such as a worker or an app that uses only the logout redirect, needs one too when a provider is configured there. Without a configured provider none is needed.
 
 In development and test, `http` URLs pass both checks. An unset env counts as production.
 

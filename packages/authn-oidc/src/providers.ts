@@ -32,8 +32,8 @@ export class OidcProviders extends AsyncService {
   @Autoinject(OidcHttpClient)
   protected Http!: OidcHttpClient;
 
-  @Autoinject(NonceStore, { optional: true })
-  protected Nonces: NonceStore | undefined;
+  @Autoinject(NonceStore)
+  protected Nonces!: NonceStore;
 
   @Autoinject(IdentityLinkStore)
   protected Links!: IdentityLinkStore;
@@ -78,7 +78,8 @@ export class OidcProviders extends AsyncService {
 
   /** Every callback claims its state there, so without a store no flow of any provider can complete. */
   protected requiredNonces(): NonceStore {
-    if (!this.Nonces) {
+    // An unregistered NonceStore resolves to the abstract class; an optional inject would miss a store bound as a value.
+    if (typeof this.Nonces?.claim !== 'function') {
       const [name] = this.options.providers.keys();
       throw new InvalidOption(`authn-oidc: authn.oidc.providers.${name} needs a NonceStore: import @spinajs/authn-orm (DbNonceStore) or register your own NonceStore`);
     }

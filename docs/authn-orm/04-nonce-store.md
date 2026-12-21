@@ -10,7 +10,7 @@ A nonce store answers "is this the first use of this value?" for single-use valu
 | `HttpSignatureStrategy.verify()` ([`@spinajs/authn-keys`](../authn-keys/06-http-signatures.md)) | `sig:<base64url SHA-256 of kid and nonce>` | After the signature and the time window pass. The claim lasts until `expires` plus the skew. |
 | `OidcProvider.complete()` ([`@spinajs/authn-oidc`](../authn-oidc/README.md)) | `oidc-state:<hex SHA-256 of the state>` | Login step 3 of [How a login runs](../authn/01-authentication-flow.md): `OidcStrategy.verify()` completes the callback, which claims the `state` once before any network call. A second use refuses the callback. The claim expires with the OIDC flow. |
 
-`OidcProviders` injects `NonceStore` with `@Autoinject(NonceStore)`, so an app with `@spinajs/authn-oidc` needs this package or its own `NonceStore` registration.
+`OidcProviders` refuses to boot with a configured provider and no `NonceStore`, so such an app needs this package or its own `NonceStore` registration.
 
 `@spinajs/authn-keys` has no nonce store of its own: its strategies resolve `NonceStore` and refuse to boot without one, and this package is the one that registers it. Their keys are `jti:` or `sig:` followed by the base64url SHA-256 of the key id and the value, so they never collide with OIDC states.
 

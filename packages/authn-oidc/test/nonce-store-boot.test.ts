@@ -44,12 +44,12 @@ describe('authn-oidc: the boot check of NonceStore', () => {
     inherited.forEach((t) => DI.register(t).as(NonceStore));
   });
 
-  async function boot(providers: Record<string, unknown>, store?: Class<NonceStore>): Promise<OidcProviders> {
+  async function boot(providers: Record<string, unknown>, registerStore?: (container: IContainer) => void): Promise<OidcProviders> {
     const child = DI.RootContainer.child();
     opened.push(child);
     for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
     child.register(configurationOf(providers)).as(Configuration);
-    if (store) child.register(store).as(NonceStore);
+    registerStore?.(child);
     await child.resolve(Configuration);
     return child.resolve(OidcProviders);
   }
@@ -64,7 +64,13 @@ describe('authn-oidc: the boot check of NonceStore', () => {
   });
 
   it('boots with a registered one', async () => {
-    expect([...(await boot({ corp: CORP }, MemoryNonceStore)).strategies().keys()]).to.deep.eq(['corp']);
+    const providers = await boot({ corp: CORP }, (c) => c.register(MemoryNonceStore).as(NonceStore));
+    expect([...providers.strategies().keys()]).to.deep.eq(['corp']);
+  });
+
+  it('boots with one bound as a value', async () => {
+    const providers = await boot({ corp: CORP }, (c) => c.register(new MemoryNonceStore()).asValue('NonceStore'));
+    expect([...providers.strategies().keys()]).to.deep.eq(['corp']);
   });
 
   it('boots without one when no provider is configured', async () => {
