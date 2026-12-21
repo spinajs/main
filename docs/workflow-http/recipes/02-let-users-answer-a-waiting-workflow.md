@@ -134,6 +134,7 @@ Details: [Permissioned waits](../../workflow/02-timers-and-signals.md#permission
 - **A type-level check.** Leave `resource` out and the permission is checked on its resource type (`expense`), for roles granted on every expense. A role held in one scope does not pass such a wait.
 - **Signals from your own code.** A controller of your app can call `WorkflowService.signal(id, name, payload, { principal })` itself; then your code decides who signs ([authz-workflow](../../authz-workflow/README.md)).
 - **Reminders while waiting.** Loop over `waitForEvent` with a timeout and send a reminder step between waits ([Signals](../../workflow/02-timers-and-signals.md#signals)).
+- **In a multi-tenant app** the route checks `workflow:signal` at the request's tenant. Approvers who hold `expense:approve` in a team need `workflow:signal` at the tenant as well, for example by adding it to the role every member has: `'tenant.member': { grants: ['workflow:signal'] }`. Then keep a permission on every wait: one without takes the signal of any member.
 
 ## Pitfalls
 

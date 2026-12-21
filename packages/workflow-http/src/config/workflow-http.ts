@@ -12,10 +12,10 @@ const workflowHttp = {
   },
   authz: {
     permissions: {
-      'workflow:read': { description: 'List and inspect workflow instances, without their input, result and error details' },
-      'workflow:read-payload': { description: 'Read the input, the result and the full errors of a workflow instance' },
-      'workflow:signal': { description: 'Send signals to workflow instances' },
-      'workflow:manage': { description: 'Start, cancel and retry workflow instances' },
+      'workflow:read': { types: ['workflow', 'tenant'], description: 'List and inspect workflow instances, without their input, result and error details' },
+      'workflow:read-payload': { types: ['workflow', 'tenant'], description: 'Read the input, the result and the full errors of a workflow instance' },
+      'workflow:signal': { types: ['workflow', 'tenant'], description: 'Send signals to workflow instances' },
+      'workflow:manage': { types: ['workflow', 'tenant'], description: 'Start, cancel and retry workflow instances' },
     },
     // Unread unless the app loads @spinajs/authz-rbac.
     rbac: {

@@ -138,7 +138,7 @@ curl -X POST localhost:3000/workflow/instances/ledger-sync-INV-1002/cancel \
 | `POST /workflow/instances/:id/retry` | `retry(id)` | `workflow:manage` | 202 the instance; 404; 409 |
 | `POST /workflow/instances/:id/signals/:name` | `signal(...)` | `workflow:signal` | 202 `{ accepted, reason? }`; 403 when the waiting step refuses the signer; 404 ([Let users answer a waiting workflow over HTTP](02-let-users-answer-a-waiting-workflow.md)) |
 
-- The routes but the signal check at `$global`: a role passes only when it is assigned at the global scope.
+- The routes check at `$global`, or at the tenant of the request in a multi-tenant app: a role passes when it is assigned at the global scope or at that tenant. With no tenant the signal route is checked on its type.
 - Bodies and query values are validated before the action runs: an unknown property, a `status` that is not a workflow status (`running`, `sleeping`, `waiting`, `compensating`, `completed`, `failed`, `compensated`, `cancelled`) or a `limit` over 500 answers 400.
 - The package maps the workflow errors to statuses: `WorkflowNotFound` 404, `WorkflowNotRegistered` 400, `WorkflowIdConflict`, `WorkflowStartConflict` and `WorkflowNotRetryable` 409.
 - Retry resumes a failed instance from its failed step with a fresh attempt budget, or a `compensation-failed` instance from its failed compensation ([Operating instances](../../workflow/05-operations.md#operating-instances)).
@@ -149,7 +149,7 @@ The full route list is in the [package README](../README.md).
 
 - **Several statuses.** `status=sleeping,waiting` lists both; the values are comma-separated, without spaces.
 - **Pin a version.** `"version": 2` in the start body starts that version of the workflow ([Versioning](../../workflow/04-versioning.md)).
-- **Tenants.** With `@spinajs/tenancy/workflow` imported, the routes read and change the instances of the request's tenant. Instance ids are shared by all tenants, so put the tenant into the ids you choose (`acme:ledger-sync-INV-1001`) ([Workflow instances in a tenant](../../tenancy/10-workflow.md)).
+- **Tenants.** With `@spinajs/tenancy/workflow` imported, the routes read and change the instances of the request's tenant. Instance ids are shared by all tenants, so put the tenant into the ids you choose (`acme:ledger-sync-INV-1001`) ([Workflow instances in a tenant](../../tenancy/10-workflow.md)). An instance of another tenant, or of none, answers 404.
 
 ## Pitfalls
 

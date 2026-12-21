@@ -7,9 +7,10 @@ import chaiSubset from 'chai-subset';
 import express from 'express';
 
 import { DI } from '@spinajs/di';
+import type { Factory } from '@spinajs/di';
 import type { AuthorizationModel } from '@spinajs/authz';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { WorkflowService } from '@spinajs/workflow';
+import { DefaultWorkflowService, WorkflowService } from '@spinajs/workflow';
 
 import { WorkflowInstancesController } from '../src/index.js';
 import workflowHttpConfig from '../src/config/workflow-http.js';
@@ -62,17 +63,35 @@ function config(): Record<string, unknown> {
   };
 }
 
-/** `model` decides the requests instead of `roleModel()`; `extra` is more configuration, dotted path to value. */
-export async function bootHttp(opts: { model?: AuthorizationModel; extra?: Record<string, unknown> } = {}): Promise<FakeWorkflowService> {
-  DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+export interface IBootOptions {
+  /** Decides the requests instead of `roleModel()`. */
+  model?: AuthorizationModel;
+  /** More configuration, dotted path to value. */
+  extra?: Record<string, unknown>;
+}
+
+let registered: Factory<FakeWorkflowService> | undefined;
+
+export async function bootHttp(opts: IBootOptions = {}): Promise<FakeWorkflowService> {
   const fake = new FakeWorkflowService();
   fake.reset();
-  DI.register(() => fake).as(WorkflowService);
-  await startApp({ controllers: [WorkflowInstancesController], config: { ...config(), ...opts.extra }, ...(opts.model ? { model: opts.model } : {}) });
+  registered = () => fake;
+  DI.register(registered).as(WorkflowService);
+  await bootRealHttp(opts);
   return fake;
+}
+
+/** The service of `@spinajs/workflow` over the in-memory database. */
+export async function bootRealHttp(opts: IBootOptions): Promise<void> {
+  DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+  await startApp({ controllers: [WorkflowInstancesController], config: { ...config(), ...opts.extra }, ...(opts.model ? { model: opts.model } : {}) });
 }
 
 export async function stopHttp(): Promise<void> {
   await stopApp();
+  // so a later suite over the real service does not get this fake
+  if (registered) DI.unregister(WorkflowService, registered);
+  registered = undefined;
   DI.uncache(WorkflowService);
+  DI.uncache(DefaultWorkflowService);
 }
