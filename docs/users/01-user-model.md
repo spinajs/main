@@ -64,6 +64,7 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | `whereMetadata(key, value)` | Users with a metadata row `Key = key AND Value = value`. `Value` is the stored text, so pass `'true'` for a boolean. |
 | `isActiveUser()` | `IsActive = true AND DeletedAt IS NULL`. It does **not** filter banned users. |
 | `notDeleted()` | `DeletedAt IS NULL`. |
+| `whereGlobalRole(roles)` / `whereNotGlobalRole(roles)` | Users holding any / none of the roles as a live GLOBAL assignment. One role or a list; an empty list or a blank role throws `InvalidArgument`. It reads `authz_assignment` on the users connection and does not expand subject sets. |
 | `checkIsBanned()` | Async. Runs a count and answers whether any matched user has `user:ban:is_banned = 'true'`. Ignores the ban duration. |
 | `checkIsActive()` | Async. Answers whether any matched user has `IsActive = true`. |
 
