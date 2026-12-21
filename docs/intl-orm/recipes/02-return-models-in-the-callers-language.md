@@ -15,15 +15,19 @@ A catalogue endpoint lists products with their category, and each visitor reads 
 
 ## Steps
 
-1. Translate a query explicitly. Call `populate()` first, then `translate(lang)` last, before `await` or `first()`. The models come back with their translated values and `Language` set, so a later `update()` saves into that language.
+1. Translate a query explicitly. Call `populate()` first, then `translate(lang)` last, before `await` or `first()`. The models come back with their translated values and `TranslationLanguage` set, so a later `update()` saves into that language.
 
    ```ts sample
-   import { BelongsTo, Connection, Model, Primary, SingleRelation } from '@spinajs/orm';
+   import { BelongsTo, Connection, Model, ModelBase, Primary, SingleRelation } from '@spinajs/orm';
    import { Translatable, Translate } from '@spinajs/intl-orm';
+   import type { TranslatableRow } from '@spinajs/intl-orm';
 
+   export interface Category extends TranslatableRow {}
+
+   @Translatable()
    @Connection('default')
    @Model('categories')
-   export class Category extends Translatable {
+   export class Category extends ModelBase<Category> {
      @Primary()
      public Id: number;
 
@@ -31,9 +35,12 @@ A catalogue endpoint lists products with their category, and each visitor reads 
      public Title: string;
    }
 
+   export interface Product extends TranslatableRow {}
+
+   @Translatable()
    @Connection('default')
    @Model('products')
-   export class Product extends Translatable {
+   export class Product extends ModelBase<Product> {
      @Primary()
      public Id: number;
 
@@ -61,12 +68,16 @@ A catalogue endpoint lists products with their category, and each visitor reads 
    ```ts sample
    import '@spinajs/intl-http';
    import { BaseController, BasePath, Get, Ok, Param } from '@spinajs/http';
-   import { BelongsTo, Connection, Model, Primary, SingleRelation } from '@spinajs/orm';
+   import { BelongsTo, Connection, Model, ModelBase, Primary, SingleRelation } from '@spinajs/orm';
    import { Translatable, Translate } from '@spinajs/intl-orm';
+   import type { TranslatableRow } from '@spinajs/intl-orm';
 
+   export interface Category extends TranslatableRow {}
+
+   @Translatable()
    @Connection('default')
    @Model('categories')
-   export class Category extends Translatable {
+   export class Category extends ModelBase<Category> {
      @Primary()
      public Id: number;
 
@@ -74,9 +85,12 @@ A catalogue endpoint lists products with their category, and each visitor reads 
      public Title: string;
    }
 
+   export interface Product extends TranslatableRow {}
+
+   @Translatable()
    @Connection('default')
    @Model('products')
-   export class Product extends Translatable {
+   export class Product extends ModelBase<Product> {
      @Primary()
      public Id: number;
 
@@ -118,12 +132,16 @@ A catalogue endpoint lists products with their category, and each visitor reads 
    import { AsyncLocalStorage } from 'node:async_hooks';
    import { DI } from '@spinajs/di';
    import { IIntlAsyncStorage } from '@spinajs/intl';
-   import { Connection, Model, Primary } from '@spinajs/orm';
+   import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
    import { Translatable, Translate } from '@spinajs/intl-orm';
+   import type { TranslatableRow } from '@spinajs/intl-orm';
 
+   export interface Product extends TranslatableRow {}
+
+   @Translatable()
    @Connection('default')
    @Model('products')
-   export class Product extends Translatable {
+   export class Product extends ModelBase<Product> {
      @Primary()
      public Id: number;
 

@@ -146,7 +146,7 @@ Every connection key, with its default: [SQS connection](../01-sqs-connection.md
 ## Pitfalls
 
 - **A missing `import '@spinajs/queue-sqs-transport'`** fails `QueueService` with `ServiceNotFound` for `SqsQueueClient`.
-- **`options.queueUrl` is never read.** Put URLs in `queue.routing`, `defaultQueueChannel` or `defaultTopicChannel`.
+- **There is no `options.queueUrl`.** Put URLs in `queue.routing`, `defaultQueueChannel` or `defaultTopicChannel`.
 - **`options.credentials` takes a static key pair only** (`accessKeyId`, `secretAccessKey`). For temporary credentials, leave it unset and let the SDK chain find them.
 - **A message type with no URL fails `consume()`** with `InvalidArgument` (`No SQS queue URL for <Name> ...`). A URL that is set but wrong is not caught: the loop logs `SQS receive error` and backs off up to `receiveErrorBackoffMaxMs`, forever.
 - **Two job types on one queue URL share one poll loop.** A second `consume()` on the URL handles only its own type, but a message nobody consumes is deleted unread. Give each job type its own queue.

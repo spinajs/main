@@ -21,7 +21,6 @@ const WRITER = `
   const { SqliteOrmDriver } = await import('@spinajs/orm-sqlite');
   await import('@spinajs/log');
   const { registerCacheable } = await import('./lib/index.js');
-  DI.setESMModuleSupport();
   class WriterConfiguration extends FrameworkConfiguration {
     constructor() { super(); this.Env = 'development'; }
     loadSources() { this.Sources = []; }

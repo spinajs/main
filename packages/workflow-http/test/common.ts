@@ -7,6 +7,7 @@ import chaiSubset from 'chai-subset';
 import express from 'express';
 
 import { DI } from '@spinajs/di';
+import type { AuthorizationModel } from '@spinajs/authz';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { WorkflowService } from '@spinajs/workflow';
 
@@ -61,12 +62,13 @@ function config(): Record<string, unknown> {
   };
 }
 
-export async function bootHttp(): Promise<FakeWorkflowService> {
+/** `model` decides the requests instead of `roleModel()`; `extra` is more configuration, dotted path to value. */
+export async function bootHttp(opts: { model?: AuthorizationModel; extra?: Record<string, unknown> } = {}): Promise<FakeWorkflowService> {
   DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
   const fake = new FakeWorkflowService();
   fake.reset();
   DI.register(() => fake).as(WorkflowService);
-  await startApp({ controllers: [WorkflowInstancesController], config: config() });
+  await startApp({ controllers: [WorkflowInstancesController], config: { ...config(), ...opts.extra }, ...(opts.model ? { model: opts.model } : {}) });
   return fake;
 }
 

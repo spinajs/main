@@ -1,7 +1,7 @@
 import { AuthzConfigError, PolicyHashSource, ReplayInTransaction, SYSTEM, runWithPrincipal } from '@spinajs/authz';
 import { replayDecision } from '@spinajs/authz-ir';
 import type { ReplayDeps } from '@spinajs/authz-ir';
-import { PolicyVersionRecord } from '@spinajs/authz-orm/changelog';
+import { PolicyVersionRecord, changeLogPrecisionMs } from '@spinajs/authz-orm/changelog';
 import { DI, Injectable } from '@spinajs/di';
 import { Exception, NotSupported } from '@spinajs/exceptions';
 import { modelDriver } from '@spinajs/orm';
@@ -25,12 +25,6 @@ export function refuseInTransaction(): void {
   if (authzDriver().Transactions.Current !== undefined) throw new ReplayInTransaction();
 }
 
-// Lane L's rule (changeLogPrecisionMs) on the authz connection: the instants inside row images come from its store columns.
-function trailPrecisionMs(driver: OrmDriver): number {
-  const name = driver.Options.Driver;
-  return name === 'orm-driver-sqlite' || name === 'orm-driver-postgres' || name === 'orm-driver-mysql' ? 1 : 1000;
-}
-
 async function policyLoader(): Promise<ReplayDeps['loadPolicy']> {
   // A promise at run time when a registered source has a dependency that resolves asynchronously.
   const sources = (await DI.resolve(Array.ofType(ArtifactSource))).filter((s) => s instanceof ArtifactSource && s.kind === AUTHZ_POLICY_ARTIFACT);
@@ -51,7 +45,7 @@ async function depsOf(): Promise<ReplayDeps> {
     contributors: parts.contributors,
     splicers: parts.splicers,
     ...(parts.attributes === undefined ? {} : { attributes: parts.attributes }),
-    limits: { ...replayLimits(AUTHZ_REPLAY_DOMAIN), precisionMs: trailPrecisionMs(authzDriver()) },
+    limits: { ...replayLimits(AUTHZ_REPLAY_DOMAIN), precisionMs: changeLogPrecisionMs(authzDriver()) },
     ...(hashes === undefined ? {} : { currentPolicyHash: (domain: string) => hashes.policyHash(domain) }),
   };
 }

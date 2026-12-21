@@ -26,7 +26,6 @@ export interface AdminWorld {
 
 /** The registrations of the admin suites, for their `before()`. */
 export function registerAdminWorld(): void {
-  DI.setESMModuleSupport();
 
   DI.register(TestConfiguration).as(Configuration);
   DI.register(SqliteOrmDriver).as('orm-driver-sqlite');

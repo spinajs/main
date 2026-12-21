@@ -115,4 +115,15 @@ describe('run', () => {
     expect(isCi({ CI: 'false' })).to.equal(false);
     expect(isCi({})).to.equal(false);
   });
+
+  it('creates api-orm from --db alone and full from --template full', async () => {
+    for (const db of ['sqlite', 'postgres', 'mysql']) {
+      out = '';
+      expect(await run([join(tmp, db), '--db', db, '--no-install', '--no-git'], io()), err).to.equal(0);
+      expect(out).to.contain('from the api-orm template');
+      expect(existsSync(join(tmp, db, 'src/models/Todo.ts')), db).to.equal(true);
+    }
+    expect(await run([join(tmp, 'full'), '--template', 'full', '--no-install', '--no-git'], io()), err).to.equal(0);
+    expect(existsSync(join(tmp, 'full', 'src/schedules/TodosReport.ts'))).to.equal(true);
+  });
 });

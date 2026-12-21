@@ -3,7 +3,7 @@ import 'mocha';
 import { Exception } from '@spinajs/exceptions';
 
 import * as authz from '../../src/index.js';
-import { AuthzAdmin, AuthzAdminFailure, AdminGuard, AuthzEventSink, AuthzWriteHandler } from '../../src/index.js';
+import { AuthzAdmin, AuthzAdminFailure, AdminGuard, AuthzEventSink, AuthzWriteHandler, SYSTEM } from '../../src/index.js';
 import type { AdminContext, AuthzAdminError, AuthzAdminQuery, AuthzAdminQueryMap, AuthzCommand, AuthzCommandFields, AuthzCommandMap, AuthzCommandOf, AuthzCommandResult, AuthzCommandRow, AuthzEvent, AuthzService, AuthzTx, Principal, PrincipalRef, ResourceRef } from '../../src/index.js';
 import * as root from '../../src/index.js';
 import type { AuthzAdminOptions, Permission } from '../../src/index.js';
@@ -95,6 +95,49 @@ describe('AuthzAdmin', () => {
     // @ts-expect-error the assignments query is declared by @spinajs/authz-rbac
     const rbac: AuthzAdminQuery = { kind: 'assignments' };
     expect([queries, bad, rbac]).to.have.length(3);
+  });
+
+  describe('executeOrThrow', () => {
+    let received: Parameters<AuthzAdmin['execute']>[] = [];
+    const answering = (results: readonly AuthzCommandResult[]): AuthzAdmin =>
+      new (class extends Fake {
+        override async execute(...args: Parameters<AuthzAdmin['execute']>): Promise<readonly AuthzCommandResult[]> {
+          received.push(args);
+          return results;
+        }
+      })();
+    const ok: AuthzCommandResult = { ok: true, kind: 'scope.forget', affected: 1 };
+
+    beforeEach(() => {
+      received = [];
+    });
+
+    it('returns the results when every command passed', async () => {
+      expect(await answering([ok]).executeOrThrow(SYSTEM, [])).to.deep.eq([ok]);
+    });
+
+    it('passes the actor, commands and options to execute unchanged', async () => {
+      const commands: AuthzCommand[] = [{ kind: 'scope.forget', scope }];
+      const opts: AuthzAdminOptions = { reason: 'r', idempotencyKey: 'k', dryRun: true, consistency: true };
+
+      await answering([ok]).executeOrThrow(SYSTEM, commands, opts);
+
+      expect(received).to.have.length(1);
+      const [actor, sent, options] = received[0];
+      expect(actor).to.eq(SYSTEM);
+      expect(sent).to.eq(commands);
+      expect(options).to.eq(opts);
+    });
+
+    it('throws the first failure with its code, message and field', async () => {
+      const failed = (code: string): AuthzCommandResult => ({ ok: false, kind: 'scope.forget', error: { code, message: `no: ${code}`, field: 'role' } });
+      const err = await answering([ok, failed('unknown_role'), failed('conflict')])
+        .executeOrThrow(SYSTEM, [])
+        .catch((e: unknown) => e);
+
+      expect(err).to.be.instanceOf(AuthzAdminFailure);
+      expect(err).to.include({ code: 'unknown_role', message: 'no: unknown_role', field: 'role' });
+    });
   });
 });
 
@@ -207,8 +250,9 @@ describe('pinned shapes (copies of design 6.6.1 and 5.8)', () => {
   });
 
   it('pins the abstract classes', () => {
-    yes<Equal<keyof AuthzAdmin, 'execute' | 'assign' | 'revoke' | 'createLink' | 'revokeLink' | 'setTags' | 'putRule' | 'deleteRule' | 'putPolicy' | 'deletePolicy' | 'setScopeAttributes' | 'forgetScope' | 'list'>>();
+    yes<Equal<keyof AuthzAdmin, 'execute' | 'executeOrThrow' | 'assign' | 'revoke' | 'createLink' | 'revokeLink' | 'setTags' | 'putRule' | 'deleteRule' | 'putPolicy' | 'deletePolicy' | 'setScopeAttributes' | 'forgetScope' | 'list'>>();
     yes<Equal<AuthzAdmin['execute'], (actor: Principal, commands: readonly DCommand[], opts?: Opts) => Promise<readonly DResult[]>>>();
+    yes<Equal<AuthzAdmin['executeOrThrow'], (actor: Principal, commands: readonly DCommand[], opts?: Opts) => Promise<readonly DResult[]>>>();
     yes<Equal<AuthzAdmin['assign'], (actor: Principal, a: AuthzCommandFields<'assignment.grant'>, opts?: Opts) => Promise<AuthzCommandRow<'assignment.grant'>>>>();
     yes<Equal<AuthzAdmin['revoke'], (actor: Principal, id: string, opts?: Opts) => Promise<void>>>();
     yes<Equal<AuthzAdmin['createLink'], (actor: Principal, l: AuthzCommandFields<'link.create'>, opts?: Opts) => Promise<{ link: AuthzCommandRow<'link.create'>; token: string }>>>();

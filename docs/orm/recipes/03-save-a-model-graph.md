@@ -127,7 +127,7 @@ Details: [Unit of work](../07-unit-of-work.md).
 - Without an `orphan` option, a removed child of a `NOT NULL` foreign key makes `save()` throw: deleting rows is never inferred. Declare the policy.
 - Set a `@BelongsTo` with `relation.attach(model)`, not by writing the foreign key column: the attached relation wins.
 - All models in one graph must use the same connection. Save each connection's graph separately.
-- `save()` does not check affected rows. An update of a row deleted meanwhile still counts in `Updated`; use `@Version()` to detect it.
+- `save()` does not throw when an update reaches no row. A row deleted meanwhile is not counted in `Updated` and the model keeps its change; use `@Version()` to have it throw.
 
 ## See also
 

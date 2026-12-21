@@ -7,7 +7,7 @@ import { User } from '../../src/index.js';
 import { create } from '../../src/actions.js';
 import { TEST_USER_UUID_2 } from '../migration/rbac.migration.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost } from '../support/users-db.js';
-import { globalRolesOf } from '../support/authz-host.js';
+import { globalAssignmentRoles, globalRolesOf } from '../support/authz-host.js';
 import { Configuration } from '@spinajs/configuration';
 
 chai.use(chaiAsPromised);
@@ -58,6 +58,6 @@ describe('User roles', function () {
 
     const user2 = await User.get(user.Id);
     expect(await globalRolesOf(user2.Uuid)).to.have.members(['admin', 'user']);
-    expect(await globalRolesOf(user2.Uuid)).to.have.length(2);
+    expect(await globalAssignmentRoles(user2.Uuid)).to.have.length(2);
   });
 });

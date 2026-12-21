@@ -1,6 +1,7 @@
 import { Autoinject, Container, IContainer, Injectable } from '@spinajs/di';
 import { join, normalize, resolve } from 'path';
-import { cannotLoad, findBasePath, loadJsConfigFile, mergeConfig, type ArrayMerge } from './util.js';
+import { cannotLoad, findBasePath, loadJsConfigFile } from './util.js';
+import { mergeConfig, type ArrayMerge } from './util-common.js';
 import * as fs from 'fs';
 import _ from 'lodash';
 import * as path from 'path';

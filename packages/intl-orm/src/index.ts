@@ -6,6 +6,7 @@ import { TranslationSource, guessLanguage, defaultLanguage, IIntlAsyncStorage } 
 import _ from 'lodash';
 import { IntlTranslation } from './models/IntlTranslation.js';
 import { IntlResource } from './models/IntlResource.js';
+import { isTranslatableRow } from './row.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { AsyncLocalStorage } from 'async_hooks';
 
@@ -13,7 +14,8 @@ export * from './decorators.js';
 export * from './migrations/IntlOrm_2022_06_28_01_13_00.js';
 export * from './models/IntlResource.js';
 export * from './models/IntlTranslation.js';
-export * from './model.js';
+export { Translatable, registerTranslatable, TranslationHook } from './row.js';
+export type { TranslatableRow } from './row.js';
 
 declare module '@spinajs/orm' {
   interface ISelectQueryBuilder<T> {
@@ -42,6 +44,8 @@ declare module '@spinajs/orm' {
   interface IModelDescriptor {
     /** Set by `@Translate()`: the model has a translated column. */
     Translatable?: boolean;
+    /** Set by `@Translatable()`: rows carry `translate()` / `setLanguage()` and `update()` saves translations. */
+    RowTranslation?: boolean;
   }
 }
 
@@ -107,7 +111,7 @@ export class IntlModelMiddleware implements IQueryMiddleware {
             val[rd.Column] = rd.Value;
           });
 
-          val.setLanguage?.(self._lang);
+          if (isTranslatableRow(d)) d.setLanguage(self._lang);
         });
       },
     };

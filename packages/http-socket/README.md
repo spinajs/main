@@ -78,10 +78,12 @@ Socket controllers are found in the folders listed in `system.dirs.socketControl
 ## Controllers
 
 ```ts
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { Autoinject } from '@spinajs/di';
-import { BaseSocketController, Command, Connection, OnConnect, OnDisconnect, OnEvent, Payload, Reason, Signal, SocketConnection, SocketController, SocketHub } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Connection, OnConnect, OnDisconnect, OnEvent, Payload, Reason, Signal, SocketConnection, SocketController, SocketHub, SocketPolicy } from '@spinajs/http-socket';
 
 @SocketController('docs') // command and event names get the prefix: 'docs.open'
+@SocketPolicy(Authenticated)
 export class DocsSocket extends BaseSocketController {
   @Autoinject()
   protected Hub: SocketHub;
@@ -258,6 +260,7 @@ everything. A source that renews a connection's principal must keep its identity
 - **Session cookie.** `import '@spinajs/authn-http/socket'` registers `SessionSocketPrincipalSource` (order 40). It reads the signed session cookie of `@spinajs/authn-http` (the raw and the `s:` signed form, both verified with `http.cookie.secret`) and resolves the session as http does: an active session wins over bearer credentials, `ActiveRole` becomes `ceiling.roles`, impersonation and banned identities behave as in http, and a pending (pre-MFA) session is no principal. An active session whose principal resolves to null (ban, impersonation ended) refuses the handshake as `unauthenticated` even with `auth.required: false`, which is stricter than http, until the session is removed. Logout, revocation and every session id rotation (login, role switch, impersonation) close the socket at its next revalidation; the client reconnects with the new cookie. Prefer `transports: ['websocket']` with cookies: browsers always send `Origin` on a WebSocket upgrade. Cookie sockets rely on `http.socket.cors.origins` alone: they ignore `authn.http.csrf.allowedOrigins` and `authn.http.csrf.enabled`, and judge same-origin from `Host`, never `X-Forwarded-Host`.
 - **Session sliding.** Revalidation sweeps of an idle connection never extend a session; a check after a client command or event (a sweep included), a handshake and a recovery do. Any command or event frame counts (app polling, durable-queue resends, refused or malformed commands); cancel and credit frames do not. A slide lands at the next check, up to `http.socket.auth.revalidateMs` late, so the session idle timeout must exceed `revalidateMs`. A custom `SessionIssuer` that is not a `DefaultSessionIssuer` ignores `peekingSessions`, so its sweeps still slide sessions.
 - **No credentials.** A connection without credentials runs as `UNATTENDED`, so authz denies it and scoped ORM queries fail closed. `http.socket.auth.required: true` refuses such handshakes instead.
+- **Default deny.** A command or event with no `@SocketPolicy`, `@SocketPolicyGroup` or `@SocketAccess` on it or its class is refused with `forbidden` (`no_policy`) under `http.socket.access.default: 'deny'`, the default; `'allow'` runs it and is removed in 5.0. `SocketHandlerRegistry.build()` warns about each one at start.
 - **Origins.** A handshake from a browser page on another origin is refused with `forbidden` unless that origin is listed exactly in `http.socket.cors.origins` (empty by default).
 - **Revalidation.** Live connections re-check their principal every `http.socket.auth.revalidateMs` (60 s), and `ceiling.expiresAt` is always enforced. A revoked credential gets `unauthenticated`, and the server closes the connection with `sys.disconnect { reason: 'unauthenticated' }`.
 - **Behind proxies.** `handshake.address` is the client address the registered `RealIp` of `@spinajs/http` computes (`clientAddress()`), the same one http writes to `req.storage.realIp`: the socket's peer, or behind trusted proxy hops (`http.trustProxy`; with `@spinajs/authn-http` loaded, its `AuthnRealIp` puts `authn.http.trustProxy` first) the `X-Forwarded-For` entry they vouch for. A `RealIp` subclass the app registers (another trust, a CDN header) counts for sockets too. `handshake.peerAddress` is the raw TCP peer. Addresses are normalized (trimmed, IPv4-mapped to IPv4) even with no trust setting. Without a trust setting the address is the peer, whatever `X-Forwarded-For` says. Socket `realIp` and policy `ip` use this address. A bad trust entry fails the start. Load `@spinajs/authn-http` before the socket server starts: the server keeps the `RealIp` it resolved then.
@@ -300,7 +303,7 @@ export class DocsSocket extends BaseSocketController {
 `@SocketAccess` decides as authz-http's `@Access`. Besides `resource`, `also`, `domain` and `allowAnonymous` it takes:
 
 - `subject: 'load'`: a conditional allow is checked again against the row the domain's `ResourceAdapter` loads; a missing row is denied with `unknown_resource`.
-- `fields: 'filter'`: the result, or each chunk of a stream reply, keeps only the fields `decision.fields.read` allows, minus the domain's `fields.neverRead`. Only a top-level binary result or chunk passes unchanged; nested binary values are filtered like JSON, as in http. Without `fields: 'filter'` nothing is stripped from output, `neverRead` included, as in http.
+- `fields: 'filter'` / `'filter-rows'`: the result, or each chunk of a stream reply, keeps only the fields `decision.fields.read` allows, minus the domain's `fields.neverRead`. With `'filter-rows'`, each row keeps the fields its own decision allows where `@spinajs/authz-orm` computed a field set per row (`.accessible()` under such a command does). Only a top-level binary result or chunk passes unchanged; nested binary values are filtered like JSON, as in http. Without either nothing is stripped from output, `neverRead` included, as in http.
 - `unfilteredInput: reason`: the payload skips authz-http's input field filter.
 
 `allowAnonymous` and `unfilteredInput` apply only to the rule that carries them. In http, `@AllowAnonymous` and `@UnfilteredInput` on a class cover every route of it. On a socket, a class rule's options do not reach a handler with its own `@SocketAccess`: that handler's rule still refuses an anonymous caller and still filters the payload, unless it sets the option too.
@@ -329,7 +332,7 @@ The 3.0 authn-http policies `Authenticated`, `NotLoggedPolicy`, `NoTokenAuthPoli
 | `rate` | `{ perSecond: 50, burst: 100 }` | token bucket per connection |
 | `ordering.abortGraceMs` | `30_000` | how long an aborted `ordered` command keeps its queue place |
 | `hooks.connectTimeoutMs` | `10_000` | how long commands wait for connect hooks |
-| `idempotency` | `{ service: 'MemoryIdempotencyStore', ttlMs: 600_000, maxEntries: 100_000 }` | the `IdempotencyStore` class (by name) and how long and how many completed keys it keeps |
+| `idempotency` | `{ service: 'MemoryIdempotencyStore', ttlMs: 600_000, maxEntries: 100_000 }` | the `IdempotencyStore` class of `@spinajs/idempotency` (by name) and how long and how many completed keys it keeps |
 | `drainMs` | `5_000` | how long running commands and streams get to finish at shutdown |
 | `shutdownRetryAfterMs` | `5_000` | the `retryAfterMs` of `sys.shutdown` and of the `unavailable` refusals during a drain |
 | `streams.maxCredits` | `64` | largest credit window per stream |
@@ -348,7 +351,7 @@ The 3.0 authn-http policies `Authenticated`, `NotLoggedPolicy`, `NoTokenAuthPoli
 - The ordering stage (550) runs a command with `after` only once the store holds its predecessor as completed. Otherwise it answers a retryable `unavailable` with `details.after`.
 - An `idempotencyKey` on a command that is not `idempotent` answers `failed_precondition`; an `after` without a key answers `invalid_argument`; an `after` on an `idempotent` command that is not `ordered: 'client'` is checked the same way, without a queue place.
 - Exactly-once needs a handler that rolls back when its signal aborts, for every abort reason (disconnect, cancel, deadline, shutdown), or that never throws the abort after it has committed. A handler that commits and then throws the abort reason, or another retryable error, releases its key, so a resend runs it again. Only the shutdown deadline marks the outcome as unknown and keeps the key. Check the signal before you commit, and make the commit the last step.
-- `MemoryIdempotencyStore` is per process. A store shared by several instances has to make `claim` atomic and expire the running claims of a dead instance; see `IdempotencyStore`.
+- `MemoryIdempotencyStore` is per process. Several instances share `OrmIdempotencyStore`, or a store of your own that extends `IdempotencyStore` of `@spinajs/idempotency`.
 
 **Shutdown.** `dispose()` (and the host's `http.server.closing`) refuses new handshakes and commands with `unavailable`, sends `sys.shutdown { retryAfterMs }`, lets running commands and streams finish for `drainMs`, answers the rest with `unavailable`, disconnects the local sockets, waits for the disconnect hooks and closes. Set `http.shutdownTimeout` above `drainMs` + 3 s; startup warns when it is not. Polling clients do not drain, because `@spinajs/http` stops listening before it emits `http.server.closing`.
 
