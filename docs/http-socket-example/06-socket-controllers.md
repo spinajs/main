@@ -49,6 +49,7 @@ sequenceDiagram
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@SocketController(prefix)` | class | `prefix`: `'notes'`, `'blob'` | Registers the class as `BaseSocketController`; prefixes its command names |
+| `@SocketPolicy(SignedIn)` | class | `SignedIn`: a `BasePolicy` of `notes.socket.ts` | Refuses a call whose principal is not authenticated with `unauthenticated` (`AuthenticationFailed`); without it every command would be refused, `http.socket.access.default` being `'deny'` |
 | `@Command(name, options)` | method | `schema`: ajv schema of the payload | Request/response command `<prefix>.<name>`, answered through the socket.io ack |
 | `@Payload()` | parameter | none | The command payload |
 | `@Connection()` | parameter | none | The `SocketConnection`: `user`, `join()`, `leave()`, `clientId` |
@@ -65,12 +66,13 @@ sequenceDiagram
 
 ### Socket controller: add one to the notes server
 
-A controller is the extension unit: add commands by adding a class, not by editing `NotesSocket`. Extend `BaseSocketController`, decorate it, and import the module before `startNotesServer()` so the registry sees it. Then add its commands to the contract; see [Notes contract](01-notes-contract.md#contract-add-a-command).
+A controller is the extension unit: add commands by adding a class, not by editing `NotesSocket`. Extend `BaseSocketController`, decorate it, and import the module before `startNotesServer()` so the registry sees it. Then add its commands to the contract; see [Notes contract](01-notes-contract.md#contract-add-a-command). Guard it as `NotesSocket` is guarded: a command with no `@SocketPolicy` or `@SocketAccess` is refused with `forbidden` (`no_policy`).
 
 ```ts sample
 import { Autoinject } from '@spinajs/di';
-import { BaseSocketController, Command, Connection, Payload, SocketConnection, SocketController, SocketHub } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Connection, Payload, SocketConnection, SocketController, SocketHub, SocketPolicy } from '@spinajs/http-socket';
 import { NotesStore } from '@spinajs/http-socket-example/lib/store.js';
+import { SignedIn } from '@spinajs/http-socket-example/lib/notes.socket.js';
 import type { DemoUser } from '@spinajs/http-socket-example/lib/auth.js';
 import { startNotesServer } from '@spinajs/http-socket-example/lib/server.js';
 
@@ -83,6 +85,7 @@ const SearchSchema = {
 
 // notes.search finds notes by text; it also tells the document's room who is searching.
 @SocketController('notes')
+@SocketPolicy(SignedIn)
 export class NotesSearchSocket extends BaseSocketController {
   @Autoinject()
   protected Store: NotesStore;
@@ -117,8 +120,8 @@ Two controllers may share a prefix, as `NotesSocket` and `NotesSearchSocket` do;
 - `notes.open` and `notes.edit` create the document on first use: `NotesStore.doc()` seeds any unknown `docId` with 100 notes. A client may create documents by opening them.
 - `notes.edit` does not require `notes.open` first. The editor gets `notes.changed` only when it joined the room.
 - Rooms survive a short reconnect only through socket.io connection state recovery; after a full reconnect, call `notes.open` again to rejoin.
-- `conn.user` is the principal's `identity`. Without a principal source it is `undefined`, and `openedBy` and `by` read `'nobody'`.
-- The controllers have no `@SocketPolicy` or access rules: any signed-in connection may read and edit any document.
+- `conn.user` is the principal's `identity`. `openedBy` and `by` read `'nobody'` only for an authenticated principal that has none: `SignedIn` refuses every command without an authenticated principal.
+- Both controllers carry `@SocketPolicy(SignedIn)`, so a connection must have an authenticated principal. There is no per-document rule: any signed-in connection may read and edit any document; an app with authz guards each command with `@SocketAccess` instead.
 
 ## Best practices
 

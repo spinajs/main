@@ -1,4 +1,4 @@
-import { AuthzContributor, isPermission, parsePermission } from '@spinajs/authz';
+import { AuthzContributor, GLOBAL, isPermission, parsePermission } from '@spinajs/authz';
 import type { AuthzContribution, Permission, PermissionRefDecl } from '@spinajs/authz';
 import { CONFIGURATION_CONTAINER_KEY, Configuration, normalizeEnvironment } from '@spinajs/configuration';
 import { Container, DI, SyncService, isFactory } from '@spinajs/di';
@@ -10,7 +10,11 @@ import type { Log } from '@spinajs/log';
 
 import { ACCESS_DESCRIPTOR } from '../api.js';
 import type { IAccessDescriptor } from './descriptor.js';
+import { typedExtractor } from './extractors.js';
 import { AccessPolicy } from './policy.js';
+
+// A module endpoint serves the whole domain: a type-level check would let a role held in one scope through.
+const atGlobal = typedExtractor(GLOBAL.type, () => GLOBAL);
 
 /** The slot value that checks `<module>.auth.permissions.<endpoint>` through authz. */
 export const ACCESS_SLOT = 'AccessPolicy';
@@ -71,7 +75,7 @@ type Refusal = (why: string) => RouteRegistrationException;
 // AccessPolicy reads its rule from the controller's ACCESS_DESCRIPTOR. This rule comes from configuration, so a
 // stand-in for the controller carries it.
 function ruleHolder(controller: IController, rule: string, permissions: readonly Permission[], domain: string): IController {
-  const access = { permissions, options: { domain } };
+  const access = { permissions, options: { domain, resource: atGlobal } };
   const descriptor: IAccessDescriptor = {
     Access: new Map([
       [rule, access],
@@ -91,9 +95,8 @@ const unauthenticatedRule = (rule: string) => `${rule}:unauthenticated`;
 
 /**
  * Guards one endpoint by its slot `<module>.auth.policies.<endpoint>`, read when http registers the route:
- * `'AccessPolicy'` checks any of `<module>.auth.permissions.<endpoint>` on the permission's type-level resource in
- * `<module>.auth.domain`; any other value names a registered BasePolicy. A slot that cannot be honoured throws, so
- * the route never registers.
+ * `'AccessPolicy'` checks any of `<module>.auth.permissions.<endpoint>` at `$global` in `<module>.auth.domain`; any
+ * other value names a registered BasePolicy. A slot that cannot be honoured throws, so the route never registers.
  *
  * A SyncService rather than a BasePolicy subclass: DI calls resolve() only on a service. The subclass declares the
  * logger and the `@Config` properties, so each instance reads the Configuration of the container that resolved it.

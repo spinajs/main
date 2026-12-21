@@ -9,6 +9,7 @@ import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { PrincipalMiddleware, PrincipalSource } from '@spinajs/authz-http';
 import { testHost } from '@spinajs/authz-testing';
+import type { AuthorizationModel } from '@spinajs/authz';
 
 import { roleModel, TestRoleSource } from './principals.js';
 
@@ -43,10 +44,10 @@ export function appPort(): number {
 /**
  * Boots an http server over testHost's in-memory configuration, seeded with the package defaults and
  * `config` (dotted path to value), with the ORM resolved before the server starts. The controllers are
- * registered for this app only; requests sign in through `TestRoleSource` and are decided by `roleModel()`.
+ * registered for this app only; requests sign in through `TestRoleSource` and are decided by `model`, else `roleModel()`.
  * Pair with `stopApp()` in an `after` hook.
  */
-export async function startApp(opts: { controllers: Class<BaseController>[]; config: Readonly<Record<string, unknown>> }): Promise<HttpServer> {
+export async function startApp(opts: { controllers: Class<BaseController>[]; config: Readonly<Record<string, unknown>>; model?: AuthorizationModel }): Promise<HttpServer> {
   if (app) throw new Error('startApp: an app is already running; call stopApp() first');
 
   for (const b of await DI.resolve<Bootstrapper>(Array.ofType(Bootstrapper))) {
@@ -68,7 +69,7 @@ export async function startApp(opts: { controllers: Class<BaseController>[]; con
   for (const [path, value] of Object.entries(opts.config)) cfg.set(path.split('.'), value);
 
   testHost.registerInRoot(PrincipalSource, TestRoleSource);
-  testHost.activate(DI.RootContainer, 'root', roleModel());
+  testHost.activate(DI.RootContainer, 'root', opts.model ?? roleModel());
 
   const before = new Set(DI.getRegisteredTypes(BaseController) ?? []);
   for (const c of opts.controllers) DI.register(c).as(BaseController);

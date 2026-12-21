@@ -144,8 +144,3 @@ export class IntlHttpMiddleware extends ServerMiddleware {
     return lang ?? this.defaultLocale;
   }
 }
-
-/** @deprecated misspelled name, use IntlHttpMiddleware */
-export const IntHttpMiddleware = IntlHttpMiddleware;
-/** @deprecated misspelled name, use IntlHttpMiddleware */
-export type IntHttpMiddleware = IntlHttpMiddleware;

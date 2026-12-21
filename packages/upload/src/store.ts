@@ -1,11 +1,11 @@
 import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { Orm, rowsAffected } from '@spinajs/orm';
+import { InsertBehaviour, Orm, rowsAffected } from '@spinajs/orm';
 import type { IWhereBuilder, OrmDriver } from '@spinajs/orm';
 import type { DateTime } from 'luxon';
 
-import { UPLOAD_BLOBS_TABLE, UPLOAD_CONNECTION, UPLOAD_PARTS_TABLE, UPLOAD_SESSIONS_TABLE } from './constants.js';
+import { UPLOAD_CONNECTION, UPLOAD_PARTS_TABLE } from './constants.js';
 import { UploadError } from './errors.js';
 import { UploadBlob } from './models/UploadBlob.js';
 import type { BlobKind, BlobState } from './models/UploadBlob.js';
@@ -81,9 +81,9 @@ function isLockConflict(err: unknown): boolean {
 }
 
 /**
- * Every statement on the upload tables. A state change is one conditional UPDATE whose WHERE is the transition rule, so
- * the matched-row count says whether it applied; a model save would write every changed column instead
- * (docs/upload/12-database.md).
+ * Every statement on the upload tables, built from their models so write observers and hooks see them. A state change is
+ * one conditional UPDATE whose WHERE is the transition rule, so the matched-row count says whether it applied; a model
+ * save would write every changed column instead (docs/upload/12-database.md).
  */
 @Singleton()
 @Injectable()
@@ -109,9 +109,7 @@ export class UploadStore {
   }
 
   public async insertSession(row: NewSessionRow): Promise<void> {
-    await this.Driver.insert()
-      .into(UPLOAD_SESSIONS_TABLE)
-      .values({ ...row, metadata: JSON.stringify(row.metadata), status: 'open', updated_at: row.created_at });
+    await UploadSession.insert({ ...row, status: 'open', updated_at: row.created_at });
   }
 
   public async findSession(id: string, owner: string | null = null): Promise<UploadSession | undefined> {
@@ -159,7 +157,7 @@ export class UploadStore {
 
   /** Writes the owner's own value back: a no-op change that takes the row locks. */
   protected async lockOwner(owner: string): Promise<void> {
-    await this.Driver.update().in(UPLOAD_SESSIONS_TABLE).update({ owner }).where({ owner, status: 'open' });
+    await UploadSession.update({ owner }).where({ owner, status: 'open' });
   }
 
   /**
@@ -167,21 +165,19 @@ export class UploadStore {
    * An open session past expires_at does not match: it may have expired while the body streamed.
    */
   public async touchOpen(id: string, now: DateTime): Promise<boolean> {
-    return matched(await this.Driver.update().in(UPLOAD_SESSIONS_TABLE).update({ updated_at: now }).where({ id, status: 'open' }).where('expires_at', '>', now));
+    return matched(await UploadSession.update({ updated_at: now }).where({ id, status: 'open' }).where('expires_at', '>', now));
   }
 
   /** An open session not yet past expires_at, or an assembling one whose claim is older than `staleBefore`. */
   public async claim(id: string, token: string, now: DateTime, staleBefore: DateTime, declaredSha256: string | null): Promise<boolean> {
-    const data: Record<string, unknown> = { status: 'assembling', claim_token: token, claimed_at: now, updated_at: now };
+    const data: Partial<UploadSession> = { status: 'assembling', claim_token: token, claimed_at: now, updated_at: now };
     if (declaredSha256 !== null) data.declared_sha256 = declaredSha256;
-    const result = await this.Driver.update()
-      .in(UPLOAD_SESSIONS_TABLE)
-      .update(data)
+    const result = await UploadSession.update(data)
       .where('id', id)
-      .where(function (this: IWhereBuilder<unknown>) {
-        this.where(function (this: IWhereBuilder<unknown>) {
+      .where(function (this: IWhereBuilder<UploadSession>) {
+        this.where(function (this: IWhereBuilder<UploadSession>) {
           this.where('status', 'open').where('expires_at', '>', now);
-        }).orWhere(function (this: IWhereBuilder<unknown>) {
+        }).orWhere(function (this: IWhereBuilder<UploadSession>) {
           this.where('status', 'assembling').where('claimed_at', '<', staleBefore);
         });
       });
@@ -189,15 +185,13 @@ export class UploadStore {
   }
 
   public async release(id: string, token: string, now: DateTime): Promise<boolean> {
-    return matched(await this.Driver.update().in(UPLOAD_SESSIONS_TABLE).update({ status: 'open', claim_token: null, claimed_at: null, updated_at: now }).where({ id, status: 'assembling', claim_token: token }));
+    return matched(await UploadSession.update({ status: 'open', claim_token: null, claimed_at: null, updated_at: now }).where({ id, status: 'assembling', claim_token: token }));
   }
 
   public async complete(id: string, token: string, values: CompletedValues, now: DateTime): Promise<boolean> {
     const final: FinalEventName = 'UploadCompleted';
     return matched(
-      await this.Driver.update()
-        .in(UPLOAD_SESSIONS_TABLE)
-        .update({ ...values, status: 'completed', completed_at: now, updated_at: now, claim_token: null, claimed_at: null, final_event: final })
+      await UploadSession.update({ ...values, status: 'completed', completed_at: now, updated_at: now, claim_token: null, claimed_at: null, final_event: final })
         .where({ id, status: 'assembling', claim_token: token }),
     );
   }
@@ -205,9 +199,7 @@ export class UploadStore {
   public async fail(id: string, token: string, code: string, message: string, now: DateTime): Promise<boolean> {
     const final: FinalEventName = 'UploadFailed';
     return matched(
-      await this.Driver.update()
-        .in(UPLOAD_SESSIONS_TABLE)
-        .update({ status: 'failed', failure_code: code, failure_message: message, updated_at: now, claim_token: null, claimed_at: null, final_event: final })
+      await UploadSession.update({ status: 'failed', failure_code: code, failure_message: message, updated_at: now, claim_token: null, claimed_at: null, final_event: final })
         .where({ id, status: 'assembling', claim_token: token }),
     );
   }
@@ -215,20 +207,20 @@ export class UploadStore {
   /** An assembly in progress is never aborted. */
   public async abort(id: string, now: DateTime): Promise<boolean> {
     const final: FinalEventName = 'UploadAborted';
-    return matched(await this.Driver.update().in(UPLOAD_SESSIONS_TABLE).update({ status: 'aborted', updated_at: now, final_event: final }).where({ id, status: 'open' }));
+    return matched(await UploadSession.update({ status: 'aborted', updated_at: now, final_event: final }).where({ id, status: 'open' }));
   }
 
   public async expire(id: string, now: DateTime): Promise<boolean> {
     const final: FinalEventName = 'UploadExpired';
-    return matched(await this.Driver.update().in(UPLOAD_SESSIONS_TABLE).update({ status: 'expired', updated_at: now, final_event: final }).where({ id, status: 'open' }).where('expires_at', '<=', now));
+    return matched(await UploadSession.update({ status: 'expired', updated_at: now, final_event: final }).where({ id, status: 'open' }).where('expires_at', '<=', now));
   }
 
   public async markHandled(id: string, now: DateTime): Promise<boolean> {
-    return matched(await this.Driver.update().in(UPLOAD_SESSIONS_TABLE).update({ handled_at: now }).where('id', id).whereNull('handled_at'));
+    return matched(await UploadSession.update({ handled_at: now }).where('id', id).whereNull('handled_at'));
   }
 
   public async markFinalEmitted(id: string, event: FinalEventName, now: DateTime): Promise<boolean> {
-    return matched(await this.Driver.update().in(UPLOAD_SESSIONS_TABLE).update({ final_event_at: now }).where({ id, final_event: event }).whereNull('final_event_at'));
+    return matched(await UploadSession.update({ final_event_at: now }).where({ id, final_event: event }).whereNull('final_event_at'));
   }
 
   public async listParts(sessionId: string): Promise<UploadPart[]> {
@@ -241,37 +233,33 @@ export class UploadStore {
 
   /** One row per (session_id, number); a resend replaces it. */
   public async upsertPart(row: PartRow): Promise<void> {
-    await this.Driver.insert().into(UPLOAD_PARTS_TABLE).values(row).onDuplicate(['session_id', 'number']).update(['size', 'sha256', 'storage_key', 'detected_mime', 'received_at']);
+    await UploadPart.insert(row, InsertBehaviour.InsertOrUpdate);
   }
 
   /** Matches the key as well, so a part that a resend replaced in the meantime is kept. */
   public async deleteParts(sessionId: string, parts: readonly Pick<UploadPart, 'number' | 'storage_key'>[]): Promise<void> {
     for (const part of parts) {
-      await this.Driver.del().from(UPLOAD_PARTS_TABLE).where({ session_id: sessionId, number: part.number, storage_key: part.storage_key });
+      await UploadPart.destroy().where({ session_id: sessionId, number: part.number, storage_key: part.storage_key });
     }
   }
 
   public async deleteAllParts(sessionId: string): Promise<void> {
-    await this.Driver.del().from(UPLOAD_PARTS_TABLE).where({ session_id: sessionId });
+    await UploadPart.destroy().where({ session_id: sessionId });
   }
 
   public async insertBlob(row: NewBlobRow, now: DateTime): Promise<void> {
     const state: BlobState = 'writing';
-    await this.Driver.insert()
-      .into(UPLOAD_BLOBS_TABLE)
-      .values({ ...row, state, created_at: now, updated_at: now });
+    await UploadBlob.insert({ ...row, state, created_at: now, updated_at: now });
   }
 
   /** False when the blob is not in a `from` state any more, e.g. the sweeper already reclaimed it. */
   public async setBlobState(id: string, from: BlobState | readonly BlobState[], to: BlobState, now: DateTime): Promise<boolean> {
-    return matched(await this.Driver.update().in(UPLOAD_BLOBS_TABLE).update({ state: to, updated_at: now }).where({ id }).whereIn('state', [...[from].flat()]));
+    return matched(await UploadBlob.update({ state: to, updated_at: now }).where({ id }).whereIn('state', [...[from].flat()]));
   }
 
   public async setBlobStateByKey(sessionId: string, fsName: string, key: string, from: BlobState | readonly BlobState[], to: BlobState, now: DateTime): Promise<boolean> {
     return matched(
-      await this.Driver.update()
-        .in(UPLOAD_BLOBS_TABLE)
-        .update({ state: to, updated_at: now })
+      await UploadBlob.update({ state: to, updated_at: now })
         .where({ session_id: sessionId, fs: fsName, key })
         .whereIn('state', [...[from].flat()]),
     );
@@ -279,7 +267,7 @@ export class UploadStore {
 
   /** Live blobs only: a part still being written stays 'writing' and discards itself when its commit fails. */
   public async setSessionBlobsState(sessionId: string, kind: BlobKind, state: BlobState, now: DateTime): Promise<void> {
-    await this.Driver.update().in(UPLOAD_BLOBS_TABLE).update({ state, updated_at: now }).where({ session_id: sessionId, kind, state: 'live' });
+    await UploadBlob.update({ state, updated_at: now }).where({ session_id: sessionId, kind, state: 'live' });
   }
 
   public async listBlobs(sessionId: string, state: BlobState): Promise<UploadBlob[]> {
@@ -288,7 +276,7 @@ export class UploadStore {
 
   /** False when the row was already deleted, e.g. by a concurrent sweep. */
   public async deleteBlob(id: string): Promise<boolean> {
-    return matched(await this.Driver.del().from(UPLOAD_BLOBS_TABLE).where({ id }));
+    return matched(await UploadBlob.destroy().where({ id }));
   }
 
   public async openExpiredBy(now: DateTime, page: KeysetPage): Promise<UploadSession[]> {
@@ -336,18 +324,18 @@ export class UploadStore {
   public async dropParts(sessionId: string, now: DateTime): Promise<boolean> {
     return this.transaction(async () => {
       await this.setSessionBlobsState(sessionId, 'part', 'garbage', now);
-      return rowsAffected(await this.Driver.del().from(UPLOAD_PARTS_TABLE).where({ session_id: sessionId })) > 0;
+      return rowsAffected(await UploadPart.destroy().where({ session_id: sessionId })) > 0;
     });
   }
 
   /** Every writing or live blob of the session becomes garbage; false when there was none. */
   public async abandonBlobs(sessionId: string, now: DateTime): Promise<boolean> {
     const state: BlobState = 'garbage';
-    return rowsAffected(await this.Driver.update().in(UPLOAD_BLOBS_TABLE).update({ state, updated_at: now }).where({ session_id: sessionId }).whereIn('state', ['writing', 'live'])) > 0;
+    return rowsAffected(await UploadBlob.update({ state, updated_at: now }).where({ session_id: sessionId }).whereIn('state', ['writing', 'live'])) > 0;
   }
 
   /** Only a failed, aborted or expired session whose final event was delivered; false when it is not one (any more). */
   public async deleteFinishedSession(id: string): Promise<boolean> {
-    return matched(await this.Driver.del().from(UPLOAD_SESSIONS_TABLE).where('id', id).whereIn('status', [...PURGED_STATUSES]).whereNotNull('final_event_at'));
+    return matched(await UploadSession.destroy().where('id', id).whereIn('status', [...PURGED_STATUSES]).whereNotNull('final_event_at'));
   }
 }

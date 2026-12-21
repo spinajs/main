@@ -2,9 +2,9 @@ import { Redis, RedisOptions } from 'ioredis';
 import type { ChainableCommander } from 'ioredis';
 import { DateTime } from 'luxon';
 
-import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
+import { SessionProvider, UserSession, encodeSessionData, decodeSessionData, refFromKey, refMatches } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import { parsePrincipalKey, principalKey } from '@spinajs/authn/contracts';
+import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -40,13 +40,8 @@ return 1`;
 
 const TOUCH_ATTEMPTS = 10;
 
-const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type === b.type && a.id === b.id;
-
-/** Inverse of principalKey; undefined for any text principalKey never writes, which a revocation's equality could not match. */
-const refOf = (key: unknown): IdentityRef | undefined => (typeof key === 'string' ? parsePrincipalKey(key) : undefined);
-
 function unreadableRevocationField(stored: IStoredSession): 'Impersonator' | 'ExternalKey' | 'Tenant' | undefined {
-  if (stored.Impersonator !== undefined && !refOf(stored.Impersonator)?.id) {
+  if (stored.Impersonator !== undefined && !refFromKey(stored.Impersonator)?.id) {
     return 'Impersonator';
   }
   if (stored.ExternalKey !== undefined && typeof stored.ExternalKey !== 'string') {
@@ -459,7 +454,7 @@ export class RedisSessionStore extends SessionProvider {
       let named = false;
       for (const set of sources.get(id)!) {
         const ref = set.role === 'subject' ? row?.Subject : row?.Impersonator;
-        if (sameRef(ref, subject)) {
+        if (refMatches(ref, subject)) {
           matched = true;
         } else {
           named ||= ref !== undefined;
@@ -532,7 +527,7 @@ export class RedisSessionStore extends SessionProvider {
       return null;
     }
 
-    const subject = refOf(stored.Subject);
+    const subject = refFromKey(stored.Subject);
     if (!subject) {
       return null;
     }
@@ -550,7 +545,7 @@ export class RedisSessionStore extends SessionProvider {
     return new UserSession({
       SessionId: sessionId,
       Subject: subject,
-      Impersonator: refOf(stored.Impersonator),
+      Impersonator: refFromKey(stored.Impersonator),
       State: stored.State === 'active' ? 'active' : 'pending',
       Creation: this.creationOf(stored.Creation),
       Expiration: this.expirationOf(stored, quiet),

@@ -165,8 +165,9 @@ Every hook runs inside the call's AsyncLocalStorage context, `onFinish` included
 - Events and connect or disconnect hooks never run socket middlewares; the decorator applies to commands only.
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { NewInstance } from '@spinajs/di';
-import { BaseSocketController, Command, ISocketReplyContext, STAGE_ORDER, SocketController, SocketMiddleware, UseSocketMiddleware } from '@spinajs/http-socket';
+import { BaseSocketController, Command, ISocketReplyContext, STAGE_ORDER, SocketController, SocketMiddleware, SocketPolicy, UseSocketMiddleware } from '@spinajs/http-socket';
 
 /** Wraps a successful result in an envelope that names the API version. */
 @NewInstance()
@@ -185,6 +186,7 @@ export class Envelope extends SocketMiddleware {
 }
 
 @SocketController('catalog')
+@SocketPolicy(Authenticated)
 @UseSocketMiddleware(Envelope, 1)
 export class CatalogSocket extends BaseSocketController {
   @Command('list')
@@ -456,7 +458,7 @@ Idempotent commands (`@Command(name, { idempotent: true })`) keep their replies 
 | `MemoryIdempotencyStore` (the shipped default) | `@spinajs/idempotency`'s memory store, one process; `maxEntries` caps completed keys |
 | `OrmIdempotencyStore` | `__idempotency` on the `idempotency` connection, shared by every instance |
 | `null` | the store of `IdempotencyService`, `idempotency.store` (see `docs/idempotency/README.md`) |
-| a class of your own | an `IdempotencyStore` of `@spinajs/idempotency`, or a store of this package's deprecated `IdempotencyStore` |
+| a class of your own | an `IdempotencyStore` of `@spinajs/idempotency` |
 
 A running claim is a lease, renewed while the handler runs: `http.socket.idempotency.lease`, or `idempotency.lease`
 (default `30s`) when it is not set. When a shutdown aborts a handler that already started, its key stays claimed, because the handler may have
@@ -478,9 +480,8 @@ http-socket depends on `@spinajs/idempotency`, and importing that package regist
 migration (connection `idempotency`, an alias of `default`). So a socket app with a database gets the `__idempotency`
 table even when it keeps the memory store.
 
-A class extending this package's deprecated `IdempotencyStore` still works. It is wrapped by `fromLegacySocketStore`,
-keeps its own key format, and its running claims never expire. A new store extends `IdempotencyStore` of
-`@spinajs/idempotency`; run `describeIdempotencyStoreConformance` from `@spinajs/idempotency/testing` against it.
+A store of your own extends `IdempotencyStore` of `@spinajs/idempotency`; run `describeIdempotencyStoreConformance`
+from `@spinajs/idempotency/testing` against it.
 
 ## Related
 

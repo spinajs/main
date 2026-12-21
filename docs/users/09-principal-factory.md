@@ -9,7 +9,7 @@
 1. authn calls it after the account's status check, with the authn facts of the sign-in and `extra` (`ceiling`, `onBehalfOf`, `delegation`, `attributes`).
 2. An `agent` identity goes to the agent path (below).
 3. Any other type than `user` throws `InvalidArgument`.
-4. `load()` reads the row through `userModel()` by `Uuid`, `Metadata` populated, inside `AuthzService.runAs(SYSTEM, 'principal-factory', ...)`. No row throws `ResourceNotFound`.
+4. `load()` reads the row with `loadUserAsSystem(id, 'principal-factory')`: through `userModel()` by `Uuid`, `Metadata` populated, as SYSTEM. No row throws `ResourceNotFound`, also for an id that is no uuid.
 5. `build()` refuses an unusable account: soft-deleted (`ResourceNotFound`), inactive (`UserNotActive`), banned (`UserIsBanned`).
 6. It starts the attributes from `extra.attributes` (what the strategy asserted) and merges each [`PrincipalAttributeProvider`](10-principal-attribute-providers.md)'s answer over them, in registration order.
 7. It returns `{ type: 'user', id: Uuid, authenticated: true, source, authn: facts, ceiling?, onBehalfOf?, delegation?, attributes (frozen), identity: user }`. `source` is `'session'` when `facts.sessionHandle` is set, else `'token'`.
@@ -36,7 +36,7 @@ sequenceDiagram
   participant Z as AuthzService
   participant P as PrincipalAttributeProvider(s)
   A->>F: principalOf(user:<Uuid>, facts, extra)
-  F->>Z: runAs(SYSTEM): userModel().whereUuid().populate('Metadata')
+  F->>Z: runAs(SYSTEM): loadUserAsSystem(Uuid)
   Z-->>F: User
   F->>F: refuse deleted / inactive / banned
   loop each provider, in registration order

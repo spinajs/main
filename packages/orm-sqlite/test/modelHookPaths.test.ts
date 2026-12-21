@@ -272,7 +272,7 @@ describe('model hooks on static inserts, save() and loads (sqlite)', function ()
     expect((await rows<{ Sku: string; order_id: number }>('hook_path_item'))[0]).to.include({ Sku: 't', order_id: 9 });
   });
 
-  it('runs the after-update hooks of save() when a before hook undid the change, with no statement', async () => {
+  it('runs no after-update hook of save() when a before hook undid the change and no statement went out', async () => {
     const item = new PathItem({ Sku: 's', order_id: 9 });
     await item.save();
     CALLS.length = 0;
@@ -283,7 +283,7 @@ describe('model hooks on static inserts, save() and loads (sqlite)', function ()
     await item.save();
     capture.restore();
 
-    expect(CALLS).to.deep.eq(['beforeUpdate:unit-of-work:t', 'afterUpdate:unit-of-work:s']);
+    expect(CALLS).to.deep.eq(['beforeUpdate:unit-of-work:t']);
     expect(capture.statements).to.deep.eq([]);
   });
 

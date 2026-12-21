@@ -4,7 +4,7 @@ import { renderTemplate } from '@spinajs/log-common';
 import { StaticModel, userPrincipal } from '@spinajs/authz-testing';
 
 import { AdminGuard, PermissionRegistry, TRUE, principalKey } from '@spinajs/authz';
-import type { AuthzCommand, HostLog, PrincipalRef, ResourceRef } from '@spinajs/authz';
+import type { AuthzCommand, AuthzLog, PrincipalRef, ResourceRef } from '@spinajs/authz';
 
 import { AccountStatusSource, DefaultAdminGuard } from '../../src/index.js';
 import type { Assignment, AssignmentSubject, RoleDef } from '../../src/index.js';
@@ -60,7 +60,7 @@ const logLine = (fields: unknown, template?: unknown): string => (typeof fields 
 
 /** DefaultAdminGuard with its warnings recorded. */
 class RecordingGuard extends DefaultAdminGuard {
-  protected override log: HostLog = { error: () => undefined, warn: (fields: unknown, template?: unknown) => void warnings.push(logLine(fields, template)), info: () => undefined, debug: () => undefined };
+  protected override log: Pick<AuthzLog, 'warn'> = { warn: (fields: unknown, template?: unknown) => void warnings.push(logLine(fields, template)) };
 }
 
 const GUARD = { service: 'RecordingGuard', privilegedPermission: 'users:update', protectSystemRole: true, preventEscalation: true, preventSelfLockout: true, preventLastPrivilegedRemoval: true };

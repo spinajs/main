@@ -66,8 +66,7 @@ const rowsAffected = (result: unknown): number =>
  * changed and written whole, so a writer without the lease would undo what the holder wrote.
  */
 export async function writeLifecycle(id: string, state: TenantLifecycleState, fence: Readonly<Record<string, unknown>>): Promise<void> {
-  const driver = await tenancyDriver();
-  const result: unknown = await driver.update().in(TENANTS_TABLE).update({ lifecycle: JSON.stringify(state) }).where(fence);
+  const result: unknown = await DI.resolve(TENANT_MODEL).update({ lifecycle: state }).where(fence);
   if (rowsAffected(result) !== 1) {
     throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" was taken over by another lifecycle operation`);
   }

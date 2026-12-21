@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
+import { DateTime } from 'luxon';
 
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -11,9 +12,10 @@ import { FreshAuth } from '@spinajs/authn-http';
 import { SortOrder } from '@spinajs/orm';
 import { FilterableLogicalOperators, IFilterRequest } from '@spinajs/orm-http';
 import type { Sort } from '@spinajs/orm-http';
-import { User } from '@spinajs/users';
+import { User, UserCreatedIncomplete } from '@spinajs/users';
 import { AuthzService, SYSTEM, UNATTENDED } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
+import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { TestPasswordService, passwordCalls, resetPasswordCalls } from '../support/password-service.js';
 import { globalRolesOf, seedRoles, unseedRoles } from '../support/authz-host.js';
@@ -172,6 +174,15 @@ describe('users-http v3: role changes through AuthzAdmin', function () {
       expect(data.Password).to.be.undefined;
       expect(data.Incomplete).to.deep.eq({ resendInvite: true });
       expect(await globalRolesOf(created.Uuid)).to.deep.eq(['user']);
+    });
+
+    it('rethrows the incomplete create when the created account is gone by the time it is read', async () => {
+      sinon.stub(TestPasswordService.prototype, 'invite').callsFake(async (id: IdentityRef) => {
+        await User.query().Driver.update().in('users').update({ DeletedAt: DateTime.utc() }).where('Uuid', id.id);
+        throw new Error('mailer down');
+      });
+
+      await expect(world.users.addUser(await admin(), { Login: 'vanished', Email: 'vanished@spinajs.pl', Role: 'user' })).to.be.rejectedWith(UserCreatedIncomplete);
     });
   });
 

@@ -8,6 +8,7 @@ import * as sinon from 'sinon';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import { Connection, MIGRATIONS, Model, MODELS } from '@spinajs/orm';
+import type { IWhereBuilder } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService, Job, QueueJob, QueueMessageHook } from '@spinajs/queue';
@@ -17,7 +18,7 @@ import { PrincipalFactory } from '@spinajs/authn/contracts';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
 import { join, normalize, resolve } from 'path';
 
-import { PrincipalAttributeProvider, RBAC_USER_MODEL, User, UserIsBanned, UserNotActive, UserPrincipalFactory } from '../src/index.js';
+import { PrincipalAttributeProvider, RBAC_USER_MODEL, User, UserIsBanned, UserNotActive, UserPrincipalFactory, UserQueryScopes } from '../src/index.js';
 import { TestConfiguration } from './common.test.js';
 import { TEST_USER_UUID, TEST_USER_UUID_3 } from './migration/rbac.migration.js';
 import { registerAuthzHost, rootAdmin, rootAuthz } from './support/authz-host.js';
@@ -37,6 +38,18 @@ function dir(path: string) {
 @Connection('default')
 @Model('users')
 class PrincipalAppUser extends User {}
+
+class AppUserQueryScopes extends UserQueryScopes {
+  public named<B extends IWhereBuilder<ScopedAppUser> & AppUserQueryScopes>(this: B, name: string): B {
+    return this.where('Login', name);
+  }
+}
+
+@Connection('default')
+@Model('users')
+class ScopedAppUser extends User {
+  public static readonly _queryScopes: AppUserQueryScopes = new AppUserQueryScopes();
+}
 
 type Derive = (user: User, principal: Principal) => Readonly<Record<string, unknown>>;
 let firstDerive: Derive = () => ({});
@@ -132,6 +145,27 @@ describe('UserPrincipalFactory', function () {
       expect(runAs.firstCall.args.slice(0, 2)).to.deep.eq([SYSTEM, 'principal-factory']);
     });
 
+    it('loads the user through a model whose scopes extend UserQueryScopes', async () => {
+      DI.register(ScopedAppUser).asValue(RBAC_USER_MODEL, true);
+
+      const p = await (await factory()).principalOf({ type: 'user', id: TEST_USER_UUID }, sessionFacts, {});
+
+      expect(p.identity).to.be.instanceOf(ScopedAppUser);
+    });
+
+    it('keeps the type and the own scopes of such a model after an inherited scope', async () => {
+      const found: ScopedAppUser[] = await ScopedAppUser.query()
+        .whereUuid(TEST_USER_UUID)
+        .named('test')
+        .where(function () {
+          this.whereEmail('nobody@spinajs.pl').orWhere(function () {
+            this.named('test');
+          });
+        });
+
+      expect(found.map((u) => u.Uuid)).to.deep.eq([TEST_USER_UUID]);
+    });
+
     it('keeps strategy attributes, lets provider keys win, merges providers in registration order, and freezes the result', async () => {
       firstDerive = (u, p) => ({ pool: 'first', login: u.Login, seen: p.attributes.profile });
       secondDerive = () => ({ pool: 'second', profile: 'derived' });
@@ -144,6 +178,10 @@ describe('UserPrincipalFactory', function () {
 
     it('refuses an unknown user', async () => {
       await expect((await factory()).principalOf({ type: 'user', id: '2b9a51f4-8a52-4a33-9a2e-2d2f0c6f6a11' }, sessionFacts, {})).to.be.rejectedWith(ResourceNotFound);
+    });
+
+    it('refuses an id that is not a uuid as an unknown user', async () => {
+      await expect((await factory()).principalOf({ type: 'user', id: 'not-a-uuid' }, sessionFacts, {})).to.be.rejectedWith(ResourceNotFound);
     });
 
     it('refuses a soft-deleted user', async () => {

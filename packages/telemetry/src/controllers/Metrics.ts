@@ -4,11 +4,10 @@ import { Autoinject } from '@spinajs/di';
 import { Metrics } from './../metrics.js';
 import { PrometheusResponse } from './../responses.js';
 
-// A slot naming a policy class (`PublicPolicy` for the probes, the deprecated
-// `TelemetryTokenPolicy`) needs that class registered, and only an import does
-// it: the directory scan mounts this controller without the package barrel. An
-// unregistered name fails the route's registration.
-import './../policies/TelemetryTokenPolicy.js';
+// A slot naming a policy class (`PublicPolicy` for the probes) needs that class
+// registered, and only an import does it: the directory scan mounts this
+// controller without the package barrel. An unregistered name fails the route's
+// registration.
 import './../policies/PublicPolicy.js';
 import { TelemetryAccess } from './../policies/TelemetryAccessPolicy.js';
 

@@ -8,6 +8,12 @@ import {
   DateTimeLogVariable,
   DateLogVariable,
   TimeLogVariable,
+  TimestampVariable,
+  UtcDateTimeLogVariable,
+  UtcDateLogVariable,
+  UtcTimeLogVariable,
+} from '../src/variables-common.js';
+import {
   EnvVariable,
   PathVariable,
   HostnameVariable,
@@ -17,11 +23,7 @@ import {
   CwdVariable,
   PidVariable,
   UuidVariable,
-  TimestampVariable,
-  UtcDateTimeLogVariable,
-  UtcDateLogVariable,
-  UtcTimeLogVariable,
-} from '../src/variables.js';
+} from '../src/variables-node.js';
 
 describe('Config variables', () => {
   describe('temporal', () => {

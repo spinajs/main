@@ -33,7 +33,7 @@
 | --- | --- | --- |
 | `hash(pathToFile, encoding = 'hex')` | `Promise<string>` | Digest of a local file. |
 | `hashData(data, encoding = 'hex')` | `Promise<string>` | Digest of a string or `Uint8Array`. |
-| `hashStream(stream, encoding = 'hex')` | `Promise<string>` | Digest of a stream, consumed to the end. |
+| `hashStream(stream, encoding = 'hex')` | `Promise<string>` | Digest of a stream, consumed to the end. Rejects with `IOFail` when the stream fails, closes before its end, or was already read. |
 
 `encoding` is a node `BinaryToTextEncoding`: `hex`, `base64`, `base64url` or `latin1`.
 

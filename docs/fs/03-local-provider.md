@@ -98,8 +98,10 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 - `download()` returns the resolved local path and copies nothing.
 - `upload(..., { exclusive: true })` copies with `COPYFILE_EXCL`, so the existence check and the copy are one atomic call.
 - `writeStream(path, { exclusive: true })` creates missing parent directories, then opens the file with `wx`: an existing file rejects the call with `ResourceDuplicated`, a parent that cannot be created (for example, it is a file) with `IOFail`. If the write stream cannot be created after the open, the call closes the handle, removes the new file and rejects with `IOFail`. A plain `writeStream()` truncates an existing file and needs its directory to exist. `contentType` and `metadata` are ignored.
+- `writeStream(path, source)` destroys the write stream when the source fails or closes before its end: the stream emits `error`, then `close`. The partial file stays.
 - `tmppath()` returns an absolute path under `basePath`. Without `basePath` it is under the current working directory, where relative paths resolve too.
 - `unzip()` reports a source read error as `IOFail` instead of crashing the process.
+- `zip()` resolves when the destination confirmed the archive (`close` of its write stream), not when the last byte was sent. When the destination or a source fails it rejects with `IOFail`; the original error is its `inner`. An archive this call started on a local destination is removed. On a remote destination nothing is removed, because the store may still hold an earlier archive under that key. The source file being read is closed in the background, after it was read to its end.
 
 ## Best practices
 
