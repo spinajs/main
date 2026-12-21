@@ -48,7 +48,6 @@ export async function disposeStore(): Promise<void> {
 export async function bootStore(connection = DEFAULT_CONNECTION): Promise<OrmEmailVerificationStore> {
   await disposeStore();
   if (!registered) {
-    DI.setESMModuleSupport();
     DI.register(OrmStoreTestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     for (const b of await DI.resolve(Array.ofType(Bootstrapper))) await b.bootstrap();

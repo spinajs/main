@@ -12,8 +12,6 @@ export interface IdempotencyLeasesOptions {
   now: () => number;
   leaseMs: number;
   faults?: FaultInjector;
-  /** false for a store whose claims never expire ( a 3.x socket store ): there is nothing to renew. */
-  renew?: boolean;
   onRenewError?: (error: unknown, key: string) => void;
 }
 
@@ -91,13 +89,13 @@ export class IdempotencyLeases {
     const lost = new AbortController();
     const state: ILeaseState = { settled: false };
 
-    const heartbeat = this.options.renew === false ? undefined : this.heartbeat(key, token, leaseMs, claimedAt, lost, state);
-    heartbeat?.start();
+    const heartbeat = this.heartbeat(key, token, leaseMs, claimedAt, lost, state);
+    heartbeat.start();
 
     // Crash contract: a dead process writes nothing, releases nothing, and its caller sees the crash.
     const write = async <T>(op: () => Promise<T>): Promise<T> => {
       state.settled = true;
-      await heartbeat?.stop(leaseMs);
+      await heartbeat.stop(leaseMs);
       if (state.crash) {
         throw state.crash;
       }
@@ -117,7 +115,7 @@ export class IdempotencyLeases {
       release: () => write(() => store.release(key, token)),
       abandon: async () => {
         state.settled = true;
-        await heartbeat?.stop(leaseMs);
+        await heartbeat.stop(leaseMs);
         if (state.crash) {
           throw state.crash;
         }

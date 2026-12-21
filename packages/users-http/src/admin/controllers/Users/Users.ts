@@ -1,15 +1,19 @@
-import { Autoinject, DI } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req } from '@spinajs/http';
+import '@spinajs/authn/register-schema';
+import { PasswordService } from '@spinajs/authn/contracts';
+import { Config } from '@spinajs/configuration';
+import { Autoinject } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log';
+import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
-import type { ISelectQueryBuilder, RelationName } from '@spinajs/orm';
+import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
-import { assertLoginNotReserved, assertUserUnique, create, deleteUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel } from '@spinajs/users';
-import { AuthzService, GLOBAL, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
+import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, loadUserAsSystem, requestEmailChange, restoreUser, roleList, runAsSystem, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, userRef, voidMailedSecrets } from '@spinajs/users';
+import type { EmailChangeResult } from '@spinajs/users';
+import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
-import { AUTHZ_ASSIGNMENT_TABLE } from '@spinajs/authz-rbac';
 import { Schema } from '@spinajs/validation';
 
 import { UsersRateLimit } from '../../../rate-limits.js';
@@ -20,7 +24,7 @@ import { asActionRefusal } from '../../../services/action-refusal.js';
 import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { freshAuthRefusal } from '../../../services/fresh-auth.js';
-import { assignableRoles, executeAsActor, globalRolesOf, replacementCommands } from '../../../services/user-roles.js';
+import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
 import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
 /**
@@ -185,22 +189,14 @@ const USER_FILTER: IColumnFilter<User>[] = [
     column: 'Role',
     operators: ['eq', 'neq', 'in-set', 'nin-set'],
     query: (operator: FilterableOperators, value: any) => {
-      const roles: unknown[] = Array.isArray(value) ? value : [value];
+      const given: unknown[] = Array.isArray(value) ? value : [value];
+      const roles = given.filter((r): r is string => typeof r === 'string' && r.trim() !== '');
       // `null` or '' would be searched as a role of that name, which nobody holds: `neq` then lists every user.
-      if (roles.length === 0 || roles.some((r) => typeof r !== 'string' || r.trim() === '')) {
+      if (roles.length === 0 || roles.length !== given.length) {
         throw new InvalidArgument(`Operator '${operator}' for column 'Role' takes one or more role names`, 'Role');
       }
 
-      const holders = userModel()
-        .query()
-        .Driver.select()
-        .from(AUTHZ_ASSIGNMENT_TABLE)
-        .columns(['subject_id'])
-        .where({ subject_type: 'user', subject_role: '', scope_type: GLOBAL.type, scope_id: '' })
-        .whereIn('role', roles)
-        .where(function () {
-          this.whereNull('expires_at').orWhere('expires_at', '>', new Date());
-        }) as unknown as ISelectQueryBuilder<unknown>;
+      const holders = globalRoleHoldersQuery(userModel().query().Driver, roles);
 
       return function () {
         if (operator === 'neq' || operator === 'nin-set') {
@@ -246,6 +242,14 @@ const USER_FILTER: IColumnFilter<User>[] = [
   },
 ];
 
+function updateAnswer(requested: EmailChangeResult | undefined): Ok | TooManyRequests {
+  if (!requested) return new Ok();
+  if (requested.status === 'throttled') {
+    return new TooManyRequests({ error: 'throttled', message: 'too many email change requests, try again later' }, { retryAfterSeconds: requested.retryAfterSeconds });
+  }
+  return new Ok({ EmailPending: requested.email });
+}
+
 /**
  * User account management (admin).
  * Full CRUD operations for user accounts. Supports pagination, sorting, filtering,
@@ -258,6 +262,15 @@ const USER_FILTER: IColumnFilter<User>[] = [
 export class Users extends BaseController {
   @Autoinject(AccountGuard)
   protected AccountGuard: AccountGuard;
+
+  @Autoinject(PasswordService, { optional: true })
+  protected Passwords: PasswordService | undefined;
+
+  @Config('authn.login.requireVerifiedAddress', { defaultValue: false })
+  protected RequireVerifiedAddress: boolean;
+
+  @Logger('users-http')
+  protected Log: Log;
 
   /**
    * List users (admin)
@@ -334,8 +347,7 @@ export class Users extends BaseController {
     }
 
     // requireEveryUser decided for every row; the application's user model may be an @AccessResource.
-    const authz = (await DI.resolve(AuthzService)) as AuthzService;
-    const [result, count] = await authz.runAs(SYSTEM, 'users-http-list', async () => [await query, await countQuery.selectCount()] as const);
+    const [result, count] = await runAsSystem('users-http-list', async () => [await query, await countQuery.selectCount()] as const);
 
     return new Ok(
       result.map((x) =>
@@ -446,11 +458,11 @@ export class Users extends BaseController {
         throw err;
       }
 
-      // A retry would only get a 409: answer with the account that exists. As SYSTEM: the caller may not read the new
-      // row through a scoped user model.
-      const uuid = err.data.user;
-      const authz = (await DI.resolve(AuthzService)) as AuthzService;
-      const created = await authz.runAs(SYSTEM, 'users-http-created-row', () => userModel().query().where('Uuid', uuid).populate('Metadata').firstOrFail());
+      // A retry would only get a 409: answer with the account that exists.
+      const created = await loadUserAsSystem(err.data.user, 'users-http-created-row');
+      if (!created) {
+        throw err;
+      }
       return new Ok({ ...created.dehydrateWithRelations({ dateTimeFormat: 'iso' }), Incomplete: { resendInvite: err.data.resendInvite } });
     }
   }
@@ -470,14 +482,20 @@ export class Users extends BaseController {
    * field `reauthPassword`): the password reset goes to that address. On another account the update
    * runs as authn's `authn.admin.credentials` action (action `password-reset`; users'
    * AuthzCredentialAdminRule: `users:credentials`, the target covered, no protected role).
+   * Changing the caller's own `Email` does not write it: the address is kept pending and mailed a confirmation link
+   * (`POST /auth/verify`), and the answer is `{ EmailPending }`, also when another account holds the address: its holder
+   * is told instead. Another account's `Email` changes at once, unverified; the links mailed to the old address stop
+   * working, and the new one is mailed a verify link when the old one was verified or
+   * `authn.login.requireVerifiedAddress` is on. Both tell the old address.
    * @security cookieAuth
    * @param user User UUID path parameter
-   * @response 200 User updated successfully
+   * @response 200 User updated successfully; `{ EmailPending }` when the caller's own new email waits for confirmation
    * @response 400 Validation error — invalid field format, a reserved login, an empty role list or an unknown or non-assignable role
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
    * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change, the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
-   * @response 409 Login or email already in use by another account, naming the clashing field in `parameter`
+   * @response 409 Login, or another account's new email, already in use, naming the clashing field in `parameter`
    * @response 404 User not found
+   * @response 429 Too many email change requests for this account (Retry-After)
    */
   @Patch(':user')
   @Access('users:update')
@@ -501,7 +519,8 @@ export class Users extends BaseController {
     // the account over, the caller's own to whoever holds a stale session of it. So it takes fresh auth, on another
     // account also authn-http's admin password reset action, before the account guard, the role dry run, the uniqueness
     // check and any write.
-    const changesIdentity = (data.Email ?? target.Email) !== target.Email || (data.Login ?? target.Login) !== target.Login;
+    const changesEmail = (data.Email ?? target.Email) !== target.Email;
+    const changesIdentity = changesEmail || (data.Login ?? target.Login) !== target.Login;
     if (changesIdentity) {
       const stale = await freshAuthRefusal(req, this);
       if (stale) {
@@ -511,18 +530,25 @@ export class Users extends BaseController {
     // FreshAuth took it out of req.body only; the DTO keeps its own copy.
     delete (data as { reauthPassword?: unknown }).reauthPassword;
 
-    const update = () => this.applyUpdate(by, target, data, next, renamed);
+    const own = target.Uuid === by.id;
+    // Proves the new mailbox and tells the old one first. It does not stop the holder of a fresh session: they can confirm a mailbox of their own.
+    const pendingEmail = own && changesEmail ? data.Email : undefined;
+    const update = () => this.applyUpdate(by, target, data, next, renamed, pendingEmail);
     // users' rule refuses the caller's own account.
-    await (changesIdentity && target.Uuid !== by.id ? withCredentialAdmin(by, target.Uuid, 'password-reset', update) : update());
+    const requested = await (changesIdentity && !own ? withCredentialAdmin(by, target.Uuid, 'password-reset', update) : update());
 
-    return new Ok();
+    return updateAnswer(requested);
   }
 
-  /** The role check, the uniqueness check and the writes of {@link updateUser}, once its gates passed. */
-  private async applyUpdate(by: Principal, target: User, data: UpdateUserDto, next: string[] | null, renamed: boolean): Promise<void> {
+  /**
+   * The role check, the uniqueness check and the writes of {@link updateUser}, once its gates passed. A `pendingEmail` is
+   * asked for instead of written; a throttled request writes nothing.
+   */
+  private async applyUpdate(by: Principal, target: User, data: UpdateUserDto, next: string[] | null, renamed: boolean, pendingEmail?: string): Promise<EmailChangeResult | undefined> {
+    const email = pendingEmail === undefined ? data.Email : undefined;
     let commands: AuthzCommand[] = [];
     if (next) {
-      const current = await globalRolesOf(target.Uuid);
+      const current = await target.globalRoles();
       commands = replacementCommands(target.Uuid, current, next);
 
       if (current.some((r) => !next.includes(r))) {
@@ -532,21 +558,49 @@ export class Users extends BaseController {
 
     await executeAsActor(by, commands, { reason: 'users-http:update', dryRun: true });
 
-    if (renamed || (data.Email && data.Email !== target.Email)) {
-      await this.asDuplicateResponse(() => assertUserUnique(data.Login !== target.Login ? data.Login : undefined, data.Email !== target.Email ? data.Email : undefined, target.Id));
+    if (renamed || (email && email !== target.Email)) {
+      await this.asDuplicateResponse(() => assertUserUnique(data.Login !== target.Login ? data.Login : undefined, email !== target.Email ? email : undefined, target.Id));
     }
 
-    const previous = { Login: target.Login, Email: target.Email };
-    await this.asDuplicateResponse(() => asActionRefusal(['users.update'], () => updateUser(target, { Login: data.Login ?? target.Login, Email: data.Email ?? target.Email })));
+    const requested = pendingEmail === undefined ? undefined : await asActionRefusal(['users.email.change'], () => requestEmailChange(target, pendingEmail, by));
+    if (requested?.status === 'throttled') return requested;
+
+    const previous = { Login: target.Login, Email: target.Email, EmailVerifiedAt: target.EmailVerifiedAt };
+    await this.asDuplicateResponse(() => asActionRefusal(['users.update'], () => updateUser(target, { Login: data.Login ?? target.Login, Email: email ?? target.Email })));
 
     try {
       await executeAsActor(by, commands, { reason: 'users-http:update' });
     } catch (err) {
       // The identity row and the role batch share no transaction: put the row back when the batch fails.
+      const moved = target.Email !== previous.Email;
       target.Login = previous.Login;
       target.Email = previous.Email;
+      target.EmailVerifiedAt = previous.EmailVerifiedAt;
       await target.update();
+      if (moved) await voidMailedSecrets(target);
       throw err;
+    }
+
+    if (target.Email !== previous.Email) {
+      await this.askToVerify(target, !!previous.EmailVerifiedAt);
+    }
+    return requested;
+  }
+
+  /**
+   * A signed-out user cannot ask for a verify link, so a new address whose verified mark matters gets one here. A failure
+   * or a throttled request is only logged: the change is stored.
+   */
+  private async askToVerify(target: User, wasVerified: boolean): Promise<void> {
+    if (!wasVerified && this.RequireVerifiedAddress !== true) return;
+
+    try {
+      const asked = await this.Passwords?.requestVerification?.(userRef(target.Uuid), { now: new Date(), purpose: 'request' });
+      if (asked?.status === 'throttled') {
+        this.Log.warn({ userUuid: target.Uuid, retryAfterSeconds: asked.retryAfterSeconds }, 'The verify mail of user ${userUuid} was not sent: too many requests, try again in ${retryAfterSeconds} s');
+      }
+    } catch (err) {
+      this.Log.warn({ userUuid: target.Uuid, errorClass: err instanceof Error ? err.constructor.name : typeof err }, 'The verify mail of user ${userUuid} was not requested: ${errorClass}');
     }
   }
 
@@ -586,13 +640,14 @@ export class Users extends BaseController {
   /**
    * Restore a deleted user (admin)
    * Clears `DeletedAt` on a soft-deleted account. The account keeps its previous
-   * `IsActive` state — restoring is not activating.
+   * `IsActive` state — restoring is not activating. Any caller that may delete every user may restore, an API key or a
+   * service included, as for activate and unban.
    * @security cookieAuth
    * @param uuid User UUID path parameter
    * @response 200 User restored
    * @response 400 User is not deleted
    * @response 401 Unauthorized — no signed-in principal
-   * @response 403 Forbidden — no `users:delete` on every user, or a `users.update` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:delete` on every user, or a `users.restore` hook refused it (`action_refused` with its `code`)
    * @response 404 User not found
    */
   @Patch(':uuid/restore')
@@ -602,11 +657,7 @@ export class Users extends BaseController {
     // withDeleted: every model query filters soft-deleted rows out by default, and that is the one row this route exists for.
     const user = await everyUserRow(caller, 'users:delete', () => userModel().query().withDeleted().where('Uuid', uuid).first());
 
-    if (!user.DeletedAt) {
-      throw new InvalidArgument(`User ${uuid} is not deleted`);
-    }
-
-    await asActionRefusal(['users.update'], () => updateUser(user, { DeletedAt: null as any }));
+    await asActionRefusal(['users.restore'], () => restoreUser(user, caller));
 
     return new Ok();
   }

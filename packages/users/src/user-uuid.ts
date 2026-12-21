@@ -1,9 +1,9 @@
-import { _check_arg, _is_uuid, _trim } from '@spinajs/util';
+import { _check_arg, _is_uuid } from '@spinajs/util';
 
-/** Whether `whereUuid` accepts `id`; it throws otherwise, which would turn a malformed stamp into a retry. */
+/** Whether `id` is exactly a v4 uuid, untrimmed: what `loadUserAsSystem` can match. */
 export function isUserUuid(id: string): boolean {
   try {
-    _check_arg(_trim(), _is_uuid())(id, 'uuid');
+    _check_arg(_is_uuid())(id, 'uuid');
     return true;
   } catch {
     return false;

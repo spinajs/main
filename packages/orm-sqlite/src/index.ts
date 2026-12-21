@@ -33,6 +33,7 @@ export { SqliteClockQueryCompiler } from './clock.js';
 import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
 import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
+export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 import sqlite3 from 'sqlite3';
 import { BacktickIdentifierQuoter, SqlAlterTableQueryCompiler, escapeIdentifier, SqlDriver, SqlLiteralQuoter, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import { Injectable, NewInstance } from '@spinajs/di';
@@ -381,7 +382,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {

@@ -7,7 +7,7 @@ import { Class, DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 
 import '../src/transports.js';
-import { DefaultEmailService, EmailBootstrapper, EmailSender, LogBotstrapper } from '../src/index.js';
+import { DefaultEmailService, EmailSender } from '../src/index.js';
 
 class FixesConf extends FrameworkConfiguration {
   // The tests are written against no package config; the file sources would load every installed @spinajs package's.
@@ -46,9 +46,5 @@ describe('email fixes', function () {
     const sender = await DI.resolve<EmailSender>(type, [{ name: 'hole', service: 'BlackHoleEmailTransport' }]);
 
     expect(sender.ServiceName).to.equal('hole');
-  });
-
-  it('keeps the misspelled bootstrapper name as an alias', () => {
-    expect(LogBotstrapper).to.equal(EmailBootstrapper);
   });
 });

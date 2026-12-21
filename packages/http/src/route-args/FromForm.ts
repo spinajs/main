@@ -354,10 +354,6 @@ export class FromJSONFile extends FromFile {
   }
 }
 
-/** @deprecated use `FromJSONFile` */
-export const FromJsonFile = FromJSONFile;
-export type FromJsonFile = FromJSONFile;
-
 /**
  * Options for CSV file parsing and validation
  */

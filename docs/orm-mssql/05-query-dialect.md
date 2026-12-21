@@ -63,7 +63,7 @@ All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; no
 | Where conditions, `LikeLiteral` | `WhereStatement`, new instance | `MsSqlWhereStatement` | `SqlWhereStatement` (does not escape `[`) | Extend `MsSqlWhereStatement` (exported from `@spinajs/orm-mssql`), override `escapeLike(text)` calling `super.escapeLike(text)`, or `build()`; register `.as(WhereStatement)`. Keep the `(column, operator, value, builder)` constructor, which `clone()` calls. |
 | Text cast | `TextWrapper`, new instance | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` (`TEXT`) | Extend `SqlTextWrapper`, override `textType()`. |
 | `driver.clock()` | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | | Extend `MsSqlClockQueryCompiler`, override `now()`, `ago()` or `epochMillis()`, register it `.as(ClockQueryCompiler)` in `resolve()`. |
-| Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `MsSqlSelectQueryCompiler.recursive()` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` (`WITH RECURSIVE`, not T-SQL) | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register `.as(SelectQueryCompiler)`. The `RecursiveQueryCompiler` token of `@spinajs/orm` is never resolved. |
+| Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `MsSqlSelectQueryCompiler.recursive()` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` (`WITH RECURSIVE`, not T-SQL) | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register `.as(SelectQueryCompiler)`. |
 
 ### Paging: custom implementation
 

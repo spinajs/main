@@ -2,12 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Connection, Migration, Model, Orm, OrmDriver, OrmMigration, Primary, QueryContext } from '@spinajs/orm';
+import { Connection, Migration, Model, ModelBase, Orm, OrmDriver, OrmMigration, Primary, QueryContext } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import { TestConfiguration } from './common.js';
 import { IntlResource, Translatable, Translate } from '../src/index.js';
+import type { TranslatableRow } from '../src/index.js';
 import './migrations/Test_2022_06_28_01_13_00.js';
 
 @Migration('sqlite')
@@ -24,19 +25,20 @@ export class LangCarrier_2026_12_08_00_00_00 extends OrmMigration {
   public async down(): Promise<void> {}
 }
 
-// A table that happens to have a Language column: the model's Language is the language it holds, not that column.
+// A table with a Language column: an ordinary column, not the language a row holds.
+@Translatable()
 @Connection('sqlite')
 @Model('lang_carrier')
-class LangCarrier extends Translatable {
+class LangCarrier extends ModelBase<LangCarrier> {
+  declare translate: TranslatableRow['translate'];
+  declare setLanguage: TranslatableRow['setLanguage'];
+  declare TranslationLanguage?: string;
+
   @Primary()
   public Id: number;
 
   @Translate()
   public Text: string;
-
-  public heldLanguage() {
-    return this.Language;
-  }
 }
 
 async function storedRow(id: number) {
@@ -65,7 +67,7 @@ async function sqlOf(fn: () => PromiseLike<unknown>): Promise<string[]> {
   return sent;
 }
 
-describe('Translatable.Language is not a column', function () {
+describe('TranslationLanguage is not a column', function () {
   this.timeout(60000);
 
   before(() => {
@@ -90,7 +92,7 @@ describe('Translatable.Language is not a column', function () {
     const updated = await sqlOf(() => row.update());
 
     expect([...inserted, ...updated].filter((sql) => sql.includes('lang_carrier'))).to.have.length.greaterThan(0);
-    expect([...inserted, ...updated].join('\n')).to.not.contain('Language');
+    expect([...inserted, ...updated].join('\n')).to.not.contain('TranslationLanguage');
     const stored = (await driver().executeOnDb('SELECT Language FROM lang_carrier WHERE Id = 2', [], QueryContext.Select)) as { Language: string | null }[];
     expect(stored[0].Language).to.eq(null);
   });
@@ -99,7 +101,7 @@ describe('Translatable.Language is not a column', function () {
     const row = await LangCarrier.where('Id', 1).first();
     row.setLanguage('en_GB');
 
-    expect(row.dehydrate()).to.deep.eq({ Id: 1, Text: 'witaj' });
+    expect(row.dehydrate()).to.deep.eq({ Id: 1, Text: 'witaj', Language: 'en_GB' });
   });
 
   it('is not written by an update in another language', async () => {
@@ -116,12 +118,13 @@ describe('Translatable.Language is not a column', function () {
 
   it('is not taken from a row: an update in the default language writes the row', async () => {
     const row = await LangCarrier.where('Id', 1).first();
+    expect(Reflect.get(row, 'Language')).to.eq('en_GB');
     row.Text = 'zmiana';
     await row.update();
 
     expect(await storedRow(1)).to.deep.eq({ Text: 'zmiana', Language: 'en_GB' });
     expect(await IntlResource.where('Resource', 'LangCarrier')).to.have.length(0);
-    expect(row.heldLanguage()).to.eq(undefined);
+    expect(row.TranslationLanguage).to.eq(undefined);
   });
 
   it('is not taken from a row by refresh()', async () => {
@@ -130,34 +133,34 @@ describe('Translatable.Language is not a column', function () {
 
     await row.refresh();
 
-    expect(row.heldLanguage()).to.eq('de_DE');
+    expect(row.TranslationLanguage).to.eq('de_DE');
   });
 
   it('is not taken from input by the constructor or fill(), as a request body reaches them', () => {
-    const body: object = { Id: 3, Text: 'x', Language: 'en_GB' };
+    const body: object = { Id: 3, Text: 'x', TranslationLanguage: 'en_GB' };
 
-    expect(new LangCarrier(body).heldLanguage()).to.eq(undefined);
+    expect(new LangCarrier(body).TranslationLanguage).to.eq(undefined);
 
     // orm-http's DbModelHydrator: new RuntimeType(), then fill(body)
     const hydrated = new LangCarrier();
     hydrated.fill(body);
-    expect(hydrated.heldLanguage()).to.eq(undefined);
+    expect(hydrated.TranslationLanguage).to.eq(undefined);
     expect(hydrated.Text).to.eq('x');
 
     hydrated.setLanguage('pl_PL');
     hydrated.fill(body);
-    expect(hydrated.heldLanguage()).to.eq('pl_PL');
+    expect(hydrated.TranslationLanguage).to.eq('pl_PL');
   });
 
   it('is not taken from update() data: an update in the default language writes the row, then and after', async () => {
     const row = await LangCarrier.where('Id', 1).first();
-    const data: object = { Text: 'zmiana', Language: 'en_GB' };
+    const data: object = { Text: 'zmiana', TranslationLanguage: 'en_GB' };
 
     await row.update(data);
     row.Text = 'znowu';
     await row.update();
 
-    expect(row.heldLanguage()).to.eq(undefined);
+    expect(row.TranslationLanguage).to.eq(undefined);
     expect(await storedRow(1)).to.deep.eq({ Text: 'znowu', Language: 'en_GB' });
     expect(await IntlResource.where('Resource', 'LangCarrier')).to.have.length(0);
   });

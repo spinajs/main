@@ -131,7 +131,6 @@ describe('authn-local cli commands boot the Orm', function () {
   before(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spinajs-local-cli-'));
     dbFile = path.join(dir, 'local-cli.sqlite');
-    DI.setESMModuleSupport();
     for (const [type, as] of registered) DI.register(type).as(as as never);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     Migration(CONNECTION)(CliIdentities_2026_10_21_00_00_00);

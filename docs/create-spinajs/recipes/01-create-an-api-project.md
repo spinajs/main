@@ -30,7 +30,7 @@ Create a git repository? (y/n) [y]:
 ```
 
    - **Project directory**: a new or empty directory. A directory with any file in it, hidden files included, is refused and the question is asked again.
-   - **Template**: take `api`. It is the only template whose files ship in the package; `api-orm` and `full` fail (see [Pitfalls](#pitfalls)).
+   - **Template**: take `api`, an HTTP API without a database. `api-orm` adds the ORM and a migrated todo table, `full` adds sign-in, roles and a schedule on top: see [Templates](../README.md#templates).
    - **Database**: asked only after `api-orm` or `full`.
    - **Package manager**: the default is the one that runs the command, so `pnpm create spinajs` defaults to `pnpm`.
 
@@ -106,18 +106,17 @@ The full file list, the configuration keys and the scripts are in [The `api` tem
 - **pnpm or yarn.** `pnpm create spinajs` and `yarn create spinajs` default the package manager to themselves. `--pm pnpm` picks one from any launcher. The next steps then read `pnpm build`, `pnpm doctor`.
 - **The current directory.** `npm create spinajs@latest .` creates the app in an empty current directory and names the package after it.
 - **Install later.** `--no-install` skips the install; the next steps then start with `npm install`.
-- **Run from a checkout of the repository.** When `create-spinajs` is not on the npm registry, build it in a clone of `spinajs/main` and start its bin with Node.js. Without `npm create`, nothing tells the creator the package manager: the default is `npm`, pass `--pm` for another one.
+- **Run from a checkout of the repository.** When `create-spinajs` is not on the npm registry, build it in a clone of `spinajs/main` and start its bin with Node.js. Without `npm create`, nothing tells the creator the package manager: the default is `npm`, pass `--pm` for another one. Pass `--no-install`: see the pinned-version pitfall below.
 
 ```bash
 npm ci
 npm run build --workspace create-spinajs
-node packages/create-spinajs/lib/cli.js ../shop-api --pm pnpm
+node packages/create-spinajs/lib/cli.js ../shop-api --pm pnpm --no-install
 ```
 
 ## Pitfalls
 
-- **`api-orm` and `full` fail.** Both are accepted values, but their template layers are not in the package. The creator stops with an `ENOENT` error for the missing layer, exit code `1`, and writes no file. `--db sqlite`, `--db postgres` or `--db mysql` without `--template` leaves only `api-orm` and `full` to choose, defaults to `api-orm` and fails the same way. Create an `api` app and add the ORM packages yourself: see [orm recipes](../../orm/recipes/README.md).
-- **Pinned versions that are not published.** `package.json` pins every `@spinajs/*` package to the version of `create-spinajs` itself. When the registry has no such version, which happens with a build from a repository checkout, the install fails with exit code `1`; the files stay in place.
+- **A creator built from a checkout pins an unreleased version.** `package.json` pins every `@spinajs/*` package to the version of `create-spinajs` itself. A release publishes all of them at that version together, so a creator from npm always finds them. A build from a repository checkout pins the checkout's version, which the registry may not have (the install fails with exit code `1`, the files stay in place) or may have from an older release line, whose code does not match the templates. From a checkout, pass `--no-install` and install the workspace packages as tarballs, as `npm run test:templates` does.
 - **Flags before `--`.** `npm create spinajs@latest shop-api --yes` gives `--yes` to npm, not to the creator. Put the creator's flags after `--`.
 - **A directory inside another repository.** The git step is skipped there, and the creator says so. Commit the new files in the outer repository.
 - **No git identity.** Without `user.name` and `user.email`, the repository is created but nothing is committed. Commit the files yourself.

@@ -9,6 +9,7 @@ import express from 'express';
 
 import { DI } from '@spinajs/di';
 import type { Class, Factory } from '@spinajs/di';
+import type { AuthorizationModel } from '@spinajs/authz';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { Clock, DbClock, DefaultSchedulerService, RunEventHub, SchedulerService } from '@spinajs/scheduler';
 
@@ -48,6 +49,8 @@ export interface IBootOptions {
   connections?: Array<Record<string, unknown>>;
   /** More configuration, dotted path to value, set last. */
   config?: Record<string, unknown>;
+  /** Decides the requests instead of `roleModel()`. */
+  model?: AuthorizationModel;
 }
 
 function config(opts: IBootOptions): Record<string, unknown> {
@@ -110,7 +113,7 @@ async function boot(opts: IBootOptions, registerScheduler: () => void): Promise<
   registerScheduler();
   registered = (DI.getRegisteredTypes(SchedulerService) ?? []).filter((t) => !before.has(t));
 
-  await startApp({ controllers: [SchedulesController, RunsController, ErrorsController, MaintenanceController], config: config(opts) });
+  await startApp({ controllers: [SchedulesController, RunsController, ErrorsController, MaintenanceController], config: config(opts), ...(opts.model ? { model: opts.model } : {}) });
 }
 
 export async function bootHttp(opts: IBootOptions = {}): Promise<FakeSchedulerService> {

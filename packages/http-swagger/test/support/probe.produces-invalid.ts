@@ -3,7 +3,7 @@
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Controllers, HttpServer } from '@spinajs/http';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { TestConfiguration, dir, req, srcDir } from '../common.js';
 
 class InvalidProducesConfiguration extends TestConfiguration {
@@ -13,9 +13,8 @@ class InvalidProducesConfiguration extends TestConfiguration {
   }
 }
 
-DI.setESMModuleSupport();
 DI.register(InvalidProducesConfiguration).as(Configuration);
-DI.resolve(FsBootsrapper).bootstrap();
+DI.resolve(FsBootstrapper).bootstrap();
 await DI.resolve(Configuration);
 await DI.resolve(fsService);
 await DI.resolve(Controllers);

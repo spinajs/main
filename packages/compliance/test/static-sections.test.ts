@@ -10,7 +10,7 @@ import * as compliance from '../src/index.js';
 import { EvidenceSource, collectEvidence } from '../src/index.js';
 import type { EvidenceBundle } from '../src/index.js';
 import { AccessMatrixSource, manifestPolicy } from '../src/sections/access-matrix.js';
-import { EntryPointsSource } from '../src/sections/entry-points.js';
+import { EntryPointsSource, entryPointRows } from '../src/sections/entry-points.js';
 import { authzSection, manifestWith, src, twoRoleIR, withPolicy } from './fixtures/manifest.js';
 
 const window = { from: new Date('2026-10-01T00:00:00Z'), to: new Date('2026-12-31T23:59:59Z') };

@@ -20,6 +20,9 @@ export interface IS3Config {
 
     createBucketIfNotExists?: boolean;
 
+    /** `false` for a store that refuses `If-Match` on DeleteObject: move() then deletes its source unconditionally. */
+    conditionalDelete?: boolean;
+
     signer?: {
         service: string;
 

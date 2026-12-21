@@ -123,7 +123,6 @@ export default {
 | `@HeadersField()` | parameter | none | All headers, `req.headers`. |
 | `@QueryField()` | parameter | none | The whole `req.query`. |
 | `@ParamField()` | parameter | none | The whole `req.params`. |
-| `@Model(type)` | parameter | model class | Records `ParameterType.FromModel`. **No package registers a `FromModel` handler**; use `@FromModel()` or `@AsModel()` from [`@spinajs/orm-http`](../orm-http/README.md). |
 
 `@PKey` and `@Uuid` take the source as a `ParameterType`: `@PKey(ParameterType.FromQuery)` reads the query string.
 
@@ -174,9 +173,9 @@ export class TenantController extends BaseController {
 | `FromDi` | `FromDi` | `FromDi` |
 | `Req`, `Res` | `ArgAsRequest`, `ArgAsResponse` | same names |
 | `FromFile`, `FromCSV`, `FormField`, `FromForm` | `FromFile`, `FromCSV`, `FromFormField`, `FromForm` | same names |
-| `QueryField`, `Headers`, `ParamField` | `QueryFieldRouteArgs`, `HeadersFieldRouteArgs`, `ParamFieldRouteArgs` | same names (the old `QueryFieldRouteArg`, `HeadersFieldRouteArg`, `ParamFieldRouteArg` exports are deprecated aliases) |
-| `FromJSONFile` | `FromJSONFile` | `FromJSONFile` (the old `FromJsonFile` export is a deprecated alias) |
-| `FromModel`, `FromSession`, `Other` | `FromModel`, `FromSession`, `Other` | none in this package |
+| `QueryField`, `Headers`, `ParamField` | `QueryFieldRouteArgs`, `HeadersFieldRouteArgs`, `ParamFieldRouteArgs` | same names |
+| `FromJSONFile` | `FromJSONFile` | `FromJSONFile` |
+| `FromSession`, `Other` | `FromSession`, `Other` | none in this package |
 
 ## Configuration
 
