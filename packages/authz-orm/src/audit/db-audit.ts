@@ -41,8 +41,9 @@ export class DbDecisionAudit extends DecisionAudit {
 
   record(e: AuditRecord): Promise<void> {
     const written = this.write(e).catch((err: unknown) => this.logger().error({ error: thrownError(err), entryKind: e?.kind, table: AUDIT_TABLE }, 'authz audit: writing a ${entryKind} entry to ${table} failed, the entry is dropped'));
-    // There the write waits for the end of the caller's transaction, which a caller awaiting it inside would never reach.
-    return waitsForCaller(e) ? Promise.resolve() : written;
+    // Inside a transaction the write needs a connection the caller's own may be waiting for: a second one of a full pool,
+    // or on SQLite and PGlite the end of that transaction.
+    return insideCallersTransaction(e) ? Promise.resolve() : written;
   }
 
   private logger(): Pick<AuthzLog, 'error' | 'warn'> {
@@ -78,11 +79,10 @@ export class DbDecisionAudit extends DecisionAudit {
   }
 }
 
-/** Written outside a transaction open on a connection that serves one transaction at a time. Never throws. */
-function waitsForCaller(e: AuditRecord): boolean {
+/** A record written outside a transaction open where it is recorded. Never throws. */
+function insideCallersTransaction(e: AuditRecord): boolean {
   try {
-    const driver = modelDriver(AuthzAuditEntry);
-    return e.kind !== 'admin' && driver.supportedFeatures().concurrentTransactions === false && driver.Transactions.Current !== undefined;
+    return e.kind !== 'admin' && modelDriver(AuthzAuditEntry).Transactions.Current !== undefined;
   } catch {
     return false;
   }

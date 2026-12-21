@@ -2,6 +2,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import * as sinon from 'sinon';
 
 import { DecisionAudit, DecisionLog } from '@spinajs/authz';
 import type { AuthzService, Principal } from '@spinajs/authz';
@@ -9,7 +10,7 @@ import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { ConnectionSessionSettings } from '@spinajs/orm';
 import type { OrmDriver, SessionSettings } from '@spinajs/orm';
 
-import { AUDIT_CONNECTION, AUDIT_TABLE, AuthzAuditSubject_2026_12_03_00_00_00, AuthzAudit_2026_10_01_00_00_00, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLogTenant_2026_11_26_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DECISION_LOG_TABLE, DbDecisionAudit, DbDecisionLog, DbDecisionLogReader } from '../src/audit/index.js';
+import { AUDIT_CONNECTION, AUDIT_TABLE, AuthzAuditSubject_2026_12_03_00_00_00, AuthzAuditEntry, AuthzAudit_2026_10_01_00_00_00, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLogTenant_2026_11_26_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DECISION_LOG_TABLE, DbDecisionAudit, DbDecisionLog, DbDecisionLogReader } from '../src/audit/index.js';
 import { TestDb } from './support/db.js';
 import type { Dialect } from './support/db.js';
 
@@ -169,6 +170,27 @@ describe('authz-orm decision log and audit: a check inside an open transaction',
         });
 
         expect(await until(AUDIT_TABLE, 1)).to.equal(1);
+      });
+
+      it('an awaited unscoped record inside a transaction does not wait for its insert, also on an engine with a pool', async () => {
+        const sink = new DbDecisionAudit();
+        const features = sinon.stub(driver, 'supportedFeatures').returns({ ...driver.supportedFeatures(), concurrentTransactions: true });
+        let open: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => (open = resolve));
+        const held = sinon.stub(AuthzAuditEntry.prototype, 'insert').callsFake(function (this: AuthzAuditEntry, ...args: Parameters<AuthzAuditEntry['insert']>) {
+          return gate.then(() => held.wrappedMethod.apply(this, args));
+        });
+        try {
+          await driver.transaction(async () => {
+            await sink.record({ kind: 'unscoped', principal: { type: 'user', id: 'alice' }, reason: 'report', resource: { type: 'doc' } });
+          });
+          expect(await count(AUDIT_TABLE)).to.equal(0);
+          open();
+          expect(await until(AUDIT_TABLE, 1)).to.equal(1);
+        } finally {
+          held.restore();
+          features.restore();
+        }
       });
 
       it('an admin audit record joins the transaction of the change it records', async () => {
