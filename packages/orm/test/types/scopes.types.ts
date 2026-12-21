@@ -1,5 +1,5 @@
 import type { ISelectQueryBuilder, IWhereBuilder } from '@spinajs/orm';
-import { Upload, UploadScopes, User } from './models.js';
+import { Team, Upload, UploadScopes, User } from './models.js';
 
 class ChildUploadScopes extends UploadScopes {
   public mine<B extends IWhereBuilder<Upload> & ChildUploadScopes>(this: B): B {
@@ -65,4 +65,8 @@ export function withoutScopes(query: ISelectQueryBuilder<{ Id: number }[]>): voi
 export function afterNarrowing(): void {
   Upload.query().select('id').where(function () { this.ofSession('a'); });
   User.query().populate('Team').where(function () { this.where('Email', 'a'); });
+}
+
+export function plainBuilderOfModelWithoutScopes(query: ISelectQueryBuilder<Team[]>): ReturnType<typeof Team.query<typeof Team>> {
+  return query;
 }
