@@ -18,3 +18,4 @@ export * from './backoff.js';
 export * from './service.js';
 export * from './tokens.js';
 export * from './registrar.js';
+export * from './provider-tokens.js';

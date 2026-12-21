@@ -1080,7 +1080,7 @@ export interface ProviderTokenRecord {
     readonly revokedAt: Date | null;
     readonly revokedReason: string | null;
     readonly updatedAt: Date;
-    /** Raised by every write; `saveIf` compares it. */
+    /** Raised by every write; `saveIf` compares it. Never repeats for an identity and provider, also after `remove`. */
     readonly version: number;
 }
 export type ProviderTokenWrite = Omit<ProviderTokenRecord, "revokedAt" | "revokedReason" | "updatedAt" | "version">;
