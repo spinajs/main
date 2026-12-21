@@ -1,0 +1,124 @@
+# `@spinajs/msgraph`
+
+A small Microsoft Graph client for SpinaJS that calls Graph on behalf of a signed-in user, with the provider tokens that `@spinajs/authn-oidc` keeps. This release ships the parts that need no token: the HTTP port `GraphTransport` and its `fetch` implementation, the error classes, the scope table `GRAPH_SCOPES`, the `msgraph` configuration and an in-memory Graph for tests.
+
+It does **not** use the Graph SDK, and it does not stream: every answer body passes through memory whole, bounded by `msgraph.files.maxBytes`.
+
+## Install
+
+```sh
+npm install @spinajs/msgraph
+```
+
+Import `@spinajs/msgraph` in the app entry: the import registers the `msgraph` configuration schema and `FetchGraphTransport` as the `GraphTransport` service.
+
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| [Configuration](#configuration) | The `msgraph.*` keys: the provider whose tokens call Graph, the Graph base URL, retries, the timeout and the size cap. |
+| [Transport](#transport) | `GraphTransport`, the HTTP port, and `FetchGraphTransport`: timeout, size cap, lower-case headers, redirects without `Authorization` across origins. |
+| [Errors](#errors) | `GraphError`, `GraphNotFound`, `GraphForbidden`, `GraphThrottled`, `GraphTooLarge` and the statuses they answer. |
+| [Permissions](#permissions-of-the-entra-app-registration) | `GRAPH_SCOPES` and the delegated permissions to add to the Entra app registration. |
+| [Testing](#testing) | `FakeGraphTransport` from `@spinajs/msgraph/testing`: Graph in memory. |
+
+## Configuration
+
+```ts sample title="src/config/msgraph.ts"
+export default {
+  msgraph: {
+    provider: 'entra',
+    timeoutMs: 30_000,
+    files: { maxBytes: 10 * 1024 * 1024 },
+  },
+};
+```
+
+The keys are read by the Graph client. This version does not ship the client, so nothing reads them yet: the schema validates them, and `FetchGraphTransport` applies only the `maxBytes` and `timeoutMs` of each request.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `msgraph.provider` | `null` | The name of the `authn.oidc` provider whose stored tokens call Graph (`^[a-z0-9_-]{1,59}$`). The Graph client needs it set. |
+| `msgraph.baseUrl` | `https://graph.microsoft.com/v1.0` | The Graph root; must start with `https://`. |
+| `msgraph.retry.maxAttempts` | `3` | Sends of one request, 1 to 5: on 429 for every method, on 503 or 504 only for `GET`, `PUT` and `DELETE`. A `POST` or `PATCH` that Graph answers 503 or 504 is not sent again: Graph may have done the work, and a second send could mail twice or create a second item. |
+| `msgraph.retry.maxWaitMs` | `60000` | The longest wait for a `Retry-After`, 0 to 300 000. |
+| `msgraph.timeoutMs` | `60000` | One request, the body included, 1 000 to 600 000. Over it the request ends in `GraphError` 502 with `details: { graph_code: 'timeout', graph_status: 504 }`. |
+| `msgraph.files.maxBytes` | `26214400` (25 MiB) | The largest body held in memory, in either direction, 1 to 1 073 741 824. A larger answer, request body, download or upload is refused with `GraphTooLarge`, which answers **413** with `details: { max_bytes }`. |
+
+Raising `msgraph.files.maxBytes` raises the memory one request may take.
+
+## Transport
+
+`GraphTransport` is the one place where the package speaks HTTP. `FetchGraphTransport` is the registered implementation:
+
+- it refuses an answer whose `Content-Length` is over the request's `maxBytes` before reading it, and counts the bytes again while they arrive, so an answer without a length, or with a wrong one, is cut off at the cap too (`GraphTooLarge`);
+- it ends a request after its `timeoutMs` (`GraphError`, `graph_code: 'timeout'`, `graph_status: 504`);
+- it answers header names in lower case;
+- it follows redirects, and does not carry `Authorization` to another origin: a download's redirect to a storage host never sees the Graph token.
+
+A request that names no `maxBytes` or `timeoutMs` gets 26 214 400 bytes and 60 000 ms.
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { GraphTransport } from '@spinajs/msgraph';
+
+export async function me(token: string): Promise<unknown> {
+  const transport = await DI.resolve(GraphTransport);
+  const res = await transport.send({ method: 'GET', url: 'https://graph.microsoft.com/v1.0/me', headers: { authorization: `Bearer ${token}` }, timeoutMs: 10_000 });
+  return JSON.parse(Buffer.from(res.body).toString('utf8'));
+}
+```
+
+## Errors
+
+All are `CodedHttpException`s of `@spinajs/exceptions`, so a route answers them as a problem document. Graph's own error text is never copied into them: it can name paths and people.
+
+| Class | Status | `code` | `details` |
+| --- | --- | --- | --- |
+| `GraphError` | 502 | `graph_error` | `{ graph_code, graph_status }` |
+| `GraphNotFound` | 404 | `graph_not_found` | none |
+| `GraphForbidden` | 403 | `graph_forbidden` | `{ graph_code }` |
+| `GraphThrottled` | 503 | `graph_throttled` | `{ retry_after_seconds }` |
+| `GraphTooLarge` | 413 | `graph_too_large` | `{ max_bytes }` |
+
+## Permissions of the Entra app registration
+
+Each Graph feature asks for its minimal delegated scopes, listed in `GRAPH_SCOPES`. Add the delegated Microsoft Graph permissions of the features the app uses to its Entra app registration (API permissions, Microsoft Graph, Delegated permissions):
+
+| Feature | `GRAPH_SCOPES` key | Delegated permission |
+| --- | --- | --- |
+| own OneDrive, read / write | `filesRead` / `filesWrite` | `Files.Read` / `Files.ReadWrite` |
+| other drives (SharePoint document libraries), read / write | `filesReadAll` / `filesWriteAll` | `Files.Read.All` / `Files.ReadWrite.All` |
+| resolve a sharing link | `shares` | `Files.ReadWrite` (list targets also `Sites.Read.All`) |
+| SharePoint lists, read / add | `sitesRead` / `sitesWrite` | `Sites.Read.All` / `Sites.ReadWrite.All` |
+| send mail | `mailSend` | `Mail.Send` |
+| calendar, read / write | `calendarRead` / `calendarWrite` | `Calendars.ReadBasic` / `Calendars.ReadWrite` |
+| Teams channel / chat message | `channelMessage` / `chatMessage` | `ChannelMessage.Send` / `ChatMessage.Send` |
+
+A tenant can turn off user consent for some of these; an administrator then grants them for the whole organisation.
+
+## Testing
+
+`FakeGraphTransport` answers `METHOD url` (the query left out, or a prefix ending in `*`) with a handler and records every request. It applies the request's `maxBytes` as the real transport does, and answers an unknown route 404 with Graph's `itemNotFound` body.
+
+```ts sample
+import { GraphTooLarge } from '@spinajs/msgraph';
+import { FakeGraphTransport } from '@spinajs/msgraph/testing';
+
+export async function example(): Promise<void> {
+  const graph = new FakeGraphTransport()
+    .on('GET', 'https://graph.microsoft.com/v1.0/me/drive/root/children', () => ({ json: { value: [] } }))
+    .on('GET', 'https://graph.microsoft.com/v1.0/me/drive/items/*', () => new GraphTooLarge(10));
+
+  const res = await graph.send({ method: 'GET', url: 'https://graph.microsoft.com/v1.0/me/drive/root/children?$top=5', headers: {} });
+  console.log(res.status, res.headers['content-type'], graph.requests.length);
+}
+```
+
+Register it in place of the real transport with `DI.register(FakeGraphTransport).as(GraphTransport)`.
+
+## Related packages
+
+- [`@spinajs/authn-oidc`](../authn-oidc/README.md): the sign-in whose provider tokens the client uses.
+- [`@spinajs/exceptions`](../exceptions/README.md): base class of the error classes.
+- [`@spinajs/configuration`](../configuration/README.md): validates the `msgraph.*` keys.

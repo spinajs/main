@@ -1,0 +1,77 @@
+import { Injectable } from '@spinajs/di';
+
+import { GraphError, GraphTooLarge } from './errors.js';
+
+export type GraphMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface GraphHttpRequest {
+  readonly method: GraphMethod;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body?: Uint8Array | string;
+  /** An answer body over this size is refused (GraphTooLarge); default 26 214 400. */
+  readonly maxBytes?: number;
+  /** For the whole exchange, the body included; default 60 000. */
+  readonly timeoutMs?: number;
+}
+
+export interface GraphHttpResponse {
+  readonly status: number;
+  /** Lower-case names. */
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: Uint8Array;
+}
+
+/** The HTTP port of the Graph client; tests replace it with FakeGraphTransport. */
+export abstract class GraphTransport {
+  abstract send(r: GraphHttpRequest): Promise<GraphHttpResponse>;
+}
+
+const MAX_BYTES = 26_214_400;
+const TIMEOUT_MS = 60_000;
+
+@Injectable(GraphTransport)
+export class FetchGraphTransport extends GraphTransport {
+  async send(r: GraphHttpRequest): Promise<GraphHttpResponse> {
+    try {
+      // fetch drops Authorization on a cross-origin redirect (a download's pre-authenticated URL).
+      const res = await fetch(r.url, { method: r.method, headers: r.headers, ...(r.body !== undefined ? { body: bodyInit(r.body) } : {}), redirect: 'follow', signal: AbortSignal.timeout(r.timeoutMs ?? TIMEOUT_MS) });
+      const headers: Record<string, string> = {};
+      res.headers.forEach((v, k) => (headers[k.toLowerCase()] = v));
+      return { status: res.status, headers, body: await capped(res, r.maxBytes ?? MAX_BYTES) };
+    } catch (err) {
+      if (err instanceof Error && err.name === 'TimeoutError') throw new GraphError(504, 'timeout');
+      throw err;
+    }
+  }
+}
+
+/** fetch's BodyInit takes only an ArrayBuffer-backed view; the same bytes are viewed again, a shared buffer is copied. */
+function bodyInit(body: Uint8Array | string): Uint8Array<ArrayBuffer> | string {
+  if (typeof body === 'string') return body;
+  if (body.buffer instanceof ArrayBuffer) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+  return new Uint8Array(body);
+}
+
+/** The body is held in memory, so it is counted while it arrives: Content-Length may be absent or wrong. */
+async function capped(res: Response, max: number): Promise<Uint8Array> {
+  if (Number(res.headers.get('content-length') ?? 0) > max) {
+    await res.body?.cancel();
+    throw new GraphTooLarge(max);
+  }
+  if (res.body === null) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      throw new GraphTooLarge(max);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, size);
+}

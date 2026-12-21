@@ -365,6 +365,9 @@
       "path": "packages/authn-oidc/tsconfig.build.json"
     },
     {
+      "path": "packages/msgraph/tsconfig.build.json"
+    },
+    {
       "path": "packages/users-http/tsconfig.build.json"
     },
     {
