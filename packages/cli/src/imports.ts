@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { pendingPackageConfigDirs, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Configuration } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
 
@@ -24,7 +24,8 @@ registerConfigurationSchemaAtImport(CLI_CONFIGURATION_SCHEMA);
 
 /**
  * Imports the modules `system.cli.imports` lists, one after another, so a command sees what the application registers
- * at import (ORM drivers, models, migrations).
+ * at import (ORM drivers, models, migrations). A module that registered a package config dir is followed by a reload,
+ * so the next module and the bootstrappers can read the configuration.
  */
 export async function importCliModules(configuration: Configuration): Promise<void> {
   for (const entry of configuration.get<string[]>('system.cli.imports', [])) {
@@ -33,5 +34,6 @@ export async function importCliModules(configuration: Configuration): Promise<vo
     } catch (err) {
       throw new Error(`Cannot import ${entry} ( system.cli.imports ): ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     }
+    if (pendingPackageConfigDirs().length > 0) await configuration.load();
   }
 }

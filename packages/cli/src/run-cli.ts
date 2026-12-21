@@ -1,3 +1,4 @@
+import { pendingPackageConfigDirs } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Cli } from './index.js';
 import { runPendingBootstrappers } from './bootstrappers.js';
@@ -13,10 +14,13 @@ async function cli() {
     // Bootstrappers register the configuration schemas; the Configuration applies them when it boots.
     await runPendingBootstrappers(ran);
 
-    await importCliModules(await DI.resolve(Configuration));
+    const configuration = await DI.resolve(Configuration);
+    await importCliModules(configuration);
 
     // Config files and the system.cli.imports modules load after the first pass and register bootstrappers too.
     await runPendingBootstrappers(ran);
+    // A package that registers its config dir only from its Bootstrapper.
+    if (pendingPackageConfigDirs().length > 0) await configuration.load();
 
     const log = resolveCliLog();
 
