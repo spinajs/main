@@ -368,6 +368,14 @@ describe('audit().record', function () {
     await expect(audit().record({ kind: 'action', action: 'x', subject: { type: 't', id: 'i'.repeat(256) } })).to.be.rejectedWith(AuditConfigError, 'audit: subject.id must be 1 to 255 characters');
   });
 
+  it('measures a text with a NUL as it is stored escaped, on every engine', async () => {
+    // 91 characters, 278 once escaped: too long for subject_id (255).
+    const subject = { type: 't', id: `\0${'%'.repeat(90)}` };
+    await expect(audit().record({ kind: 'action', action: 'x', subject })).to.be.rejectedWith(AuditConfigError, 'audit: subject.id must be 1 to 255 characters (278 once its NUL characters are escaped)');
+    await expect(audit().record({ kind: 'action', action: 'x', dataSubject: `%nul:${'%'.repeat(90)}` })).to.be.rejectedWith(AuditConfigError, /dataSubject must be/);
+    await audit().record({ kind: 'action', action: 'x', subject: { type: 't', id: `\0${'%'.repeat(80)}` } });
+  });
+
   it('refuses the reserved erasure pair on every write mode, and writes nothing of the call', async () => {
     const reserved = { kind: 'custom', action: 'erasure', subject: patientOf('9'), data: { email: 'a@b.c' } } as const;
     const REFUSED = "audit: kind 'custom' with action 'erasure' is reserved for the record AuditTrail.forget writes; record this event under another action";

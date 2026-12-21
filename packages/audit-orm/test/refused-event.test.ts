@@ -1,6 +1,7 @@
-import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import { audit } from '@spinajs/audit';
+import { AuditConfigError, audit } from '@spinajs/audit';
 import type { AuditEvent, AuditInput } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { FrameworkLogger } from '@spinajs/log';
@@ -9,6 +10,9 @@ import { AuditArchiveTableMigration, AuditOutboxTableMigration, AuditSealTableMi
 import { AuditBatchRecorded, archiveAuditBatch } from '../src/queue/index.js';
 import { TestDb } from './support/db.js';
 import { event, setTrail, tableRows } from './support/events.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
 
 const TABLE = 'nul_trail';
 const ARCHIVE = 'nul_archive';
@@ -162,14 +166,22 @@ describe('audit-orm: an event the database refuses', function () {
       });
 
       if (dialect === 'pglite') {
-        it('an id too long once escaped is lost alone, and reported', async () => {
-          const long = `\0${'x'.repeat(254)}`;
+        // spinajs-orm-ignore ORM102: DDL statement of the test setup
+        const refuse = (id: string) => driver().schema().raw(`ALTER TABLE ${TABLE} ADD CONSTRAINT refused_id CHECK (subject_id <> '${id}')`);
+
+        it('an event the database refuses is lost alone, and reported', async () => {
+          await refuse('refused');
           const reported = await lost(async () => {
-            for (const id of ['1', long, '3']) await audit().record(read(id), { trail: 'direct' });
+            for (const id of ['1', 'refused', '3']) await audit().record(read(id), { trail: 'direct' });
             await audit().flush();
           });
           expect(await ids()).to.deep.eq(['1', '3']);
           expect(reported).to.have.length(1);
+        });
+
+        it('an id too long once escaped is refused at the call, and lost alone in an archive', async () => {
+          const long = `\0${'x'.repeat(254)}`;
+          await expect(audit().record(read(long), { trail: 'direct' })).to.be.rejectedWith(AuditConfigError, 'audit: subject.id must be 1 to 255 characters (262 once its NUL characters are escaped)');
 
           const inTheArchive = await lost(() => archiveAuditBatch(new AuditBatchRecorded({ Trail: 'shipped', Source: 'app', Events: [event(1), event(2, { subject: { type: 'file', id: long } }), event(3)].map((e) => ({ ...e, at: e.at.toISOString() })) })));
           expect(await ids(ARCHIVE)).to.deep.eq(['c1', 'c3']);
@@ -177,13 +189,13 @@ describe('audit-orm: an event the database refuses', function () {
         });
 
         it('a batch over one insert keeps each event once when one is refused', async () => {
-          const long = `\0${'x'.repeat(254)}`;
-          const names = Array.from({ length: 60 }, (_, i) => (i === 55 ? long : `n${i}`));
+          await refuse('refused');
+          const names = Array.from({ length: 60 }, (_, i) => (i === 55 ? 'refused' : `n${i}`));
           await lost(async () => {
             for (const id of names) await audit().record(read(id), { trail: 'direct' });
             await audit().flush();
           });
-          expect(await ids()).to.deep.eq(names.filter((n) => n !== long));
+          expect(await ids()).to.deep.eq(names.filter((n) => n !== 'refused'));
         });
       }
     });

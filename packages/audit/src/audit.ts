@@ -56,7 +56,18 @@ function takesErasurePair(input: AuditInput): boolean {
 }
 
 function sized(name: string, value: string | undefined, max: number): void {
-  if (value !== undefined && (value.length === 0 || value.length > max)) throw new AuditConfigError(`audit: ${name} must be 1 to ${max} characters`);
+  if (value === undefined) return;
+  const stored = escapedLength(value);
+  if (value.length === 0 || stored > max) throw new AuditConfigError(`audit: ${name} must be 1 to ${max} characters${stored === value.length ? '' : ` (${stored} once its NUL characters are escaped)`}`);
+}
+
+/**
+ * The length of the form `@spinajs/audit-orm` stores where text has no NUL: `%nul:`, then the text with `%25` and `%00`.
+ * Measured on every engine, so a text that fits only unescaped is refused here and not lost at the store.
+ */
+function escapedLength(value: string): number {
+  if (!value.includes('\0') && !value.startsWith('%nul:')) return value.length;
+  return '%nul:'.length + value.length + 2 * (value.match(/[%\0]/g)?.length ?? 0);
 }
 
 function check(input: AuditInput): void {
