@@ -1,10 +1,11 @@
 import { DecisionAudit, SYSTEM, engineLog, resourceKey, runWithPrincipal, thrownError } from '@spinajs/authz';
 import type { AuthzLog } from '@spinajs/authz';
 import { Autoinject, Singleton } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
+import { Orm, modelDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 import { AUDIT_TABLE, AuthzAuditEntry } from './model.js';
+import { storedText } from './stored-text.js';
 
 type AuditRecord = Parameters<DecisionAudit['record']>[0];
 
@@ -13,8 +14,6 @@ const fit = (s: string, max: number): string => {
   const chars = Array.from(s);
   return chars.length <= max ? s : chars.slice(0, max).join('');
 };
-
-const optional = (v: unknown, max: number): string | null => (v === undefined || v === null ? null : fit(String(v), max));
 
 /**
  * Writes one `authz_audit` row per record (migration `AuthzAudit_2026_10_01_00_00_00`) through the
@@ -45,13 +44,16 @@ export class DbDecisionAudit extends DecisionAudit {
   }
 
   private async write(e: AuditRecord): Promise<void> {
+    const driver = modelDriver(AuthzAuditEntry);
+    const text = (s: string, max: number) => fit(storedText(driver, s), max);
+    const optional = (v: unknown, max: number): string | null => (v === undefined || v === null ? null : text(String(v), max));
     const entry = new AuthzAuditEntry({
       at: DateTime.utc(),
       kind: fit(String(e.kind), 16),
-      principal: fit(resourceKey({ type: e.principal.type, id: e.principal.id }), 100),
-      ...(e.subject ? { subject: fit(resourceKey({ type: e.subject.type, id: e.subject.id }), 100) } : {}),
+      principal: text(resourceKey({ type: e.principal.type, id: e.principal.id }), 100),
+      ...(e.subject ? { subject: text(resourceKey({ type: e.subject.type, id: e.subject.id }), 100) } : {}),
       permission: optional(e.permission, 160),
-      resource: e.resource === undefined || e.resource === null ? null : fit(resourceKey(e.resource), 255),
+      resource: e.resource === undefined || e.resource === null ? null : text(resourceKey(e.resource), 255),
       reason: optional(e.reason, 255),
       trace: this.traceOf(e),
     });

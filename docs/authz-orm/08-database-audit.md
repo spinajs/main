@@ -71,7 +71,11 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 | `duration_ms` | int, null | How long the decision took: how far before `logged_at` its reads may have happened. |
 | `tenant` | varchar(64), null | The tenant scope of the check (`@spinajs/tenancy`): the tenant id, `*` across all tenants (`runAcrossTenants`), null with no scope. Read from the tenancy scope in the request store, never from the decision request (its `env`, resource or principal). |
 
-`facts`, `logged_at` and `duration_ms` are null on rows logged before `AuthzDecisionLogFacts_2026_11_06_00_00_00`, `tenant` on rows logged before `AuthzDecisionLogTenant_2026_11_26_00_00_00`. The column has no index; [`DbDecisionLogReader`](#reading-the-decision-log) confines its reads to it inside a tenant scope. The column takes the database's default collation, which on MySQL and SQL Server compares case-insensitively; tenant ids are lower case (`^[a-z0-9_-]{1,64}$`), so two tenants never compare equal, but a reader that filters on the column checks its argument against that pattern first.
+`facts`, `logged_at` and `duration_ms` are null on rows logged before `AuthzDecisionLogFacts_2026_11_06_00_00_00`, `tenant` on rows logged before `AuthzDecisionLogTenant_2026_11_26_00_00_00`. The `tenant` column has no index; [`DbDecisionLogReader`](#reading-the-decision-log) confines its reads to it inside a tenant scope. The column takes the database's default collation, which on MySQL and SQL Server compares case-insensitively; tenant ids are lower case (`^[a-z0-9_-]{1,64}$`), so two tenants never compare equal, but a reader that filters on the column checks its argument against that pattern first.
+
+**A refused row.** A batch is one insert. When the database refuses what one of its rows holds (a value too long for its column, a key that exists), the batch is written again record by record: the refused records are dropped and counted in one error on the `authz-decision-log` log, the others are kept. After any other failure, such as a lost connection, the whole batch is dropped and logged.
+
+**A NUL character.** PostgreSQL cannot store one in text, and a caller can put one into the id it asks for. There such a text is stored as `%nul:` followed by the text with `%00` for the NUL and `%25` for each `%`: a denial for the id `a\0b` of a `doc` has `%nul:doc:a%00b` in `resource`. A key of another resource never looks like that, since `resourceKey()` and `principalKey()` write the `%` of a type as `%25`; the id `a%00b` is stored as `doc:a%00b`. `readDecisionRecord()`, `DbDecisionLogReader` and decision replay give the original text back; SQL of your own sees the stored form. Databases that store a NUL keep the text as it is.
 
 ## Reading the decision log
 
@@ -100,6 +104,7 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 - **Importing is not selecting.** Without `authz.audit.service`, the host takes the last `DecisionAudit` registered; registering `DbDecisionAudit` without naming it can silently replace the log audit. Name it.
 - **A lost row never fails a check.** Write errors are logged and dropped; monitor the `authz-audit` log.
 - **Values are cut, not rejected.** A value longer than its column is cut to the column width (by characters), so one long reason does not lose the whole row.
+- **A NUL character on PostgreSQL is escaped.** Every text of an `authz_audit` row is stored as described for the decision log ([A NUL character](#authz_decision_log)): a denial for the id `a\0b` of a `doc` has `%nul:doc:a%00b` in `resource`. `AuthzAuditEntry` returns the stored form.
 - **A trace that is not JSON is dropped.** The row is written without `trace`, and a warning is logged.
 - **The audit has its own connection name.** `authz-audit` is separate from `authz`, so the audit trail can live in another database.
 
