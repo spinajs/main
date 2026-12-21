@@ -33,6 +33,8 @@ chai.use(chaiHttp);
 
 export const USER_HEADER = 'x-user';
 export const EMAIL_HEADER = 'x-user-email';
+/** `x-ceiling: <type>:<id>` limits the principal to that resource, as a scoped token does. */
+export const CEILING_HEADER = 'x-ceiling';
 
 const INVITATION_SECRET = 'teams-http-test-invitation-secret-0123456789abcdef';
 const LINK_SECRET = 'teams-http-test-link-secret-0123456789abcdef';
@@ -49,7 +51,9 @@ class HeaderPrincipalSource extends PrincipalSource {
     const id = req.headers[USER_HEADER];
     if (typeof id !== 'string' || id.length === 0) return null;
     const email = req.headers[EMAIL_HEADER];
-    return userPrincipal(id, typeof email === 'string' && email.length > 0 ? { attributes: { email, emailVerified: true } } : {});
+    const attributes = typeof email === 'string' && email.length > 0 ? { attributes: { email, emailVerified: true } } : {};
+    const [type, limit] = String(req.headers[CEILING_HEADER] ?? '').split(':');
+    return userPrincipal(id, { ...attributes, ...(type && limit ? { ceiling: { resources: [{ type, id: limit }] } } : {}) });
   }
 }
 
@@ -130,8 +134,8 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
       authz: {
-        // AuthzAdmin checks it for the SYSTEM seeds at $global; the teams fragment maps only team and group scopes.
-        permissions: { 'authz:assignments.manage': {} },
+        // AuthzAdmin checks it for the SYSTEM seeds at $global and at an org; the teams fragment maps only team and group scopes.
+        permissions: { 'authz:assignments.manage': { types: ['authz', 'org'] } },
         admin: {
           backend: 'DbAuthzAdminBackend',
           guard: { service: 'DefaultAdminGuard', privilegedPermission: 'authz:assignments.manage', protectSystemRole: true, preventEscalation: true, preventSelfLockout: true, preventLastPrivilegedRemoval: true },
@@ -139,7 +143,11 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
         rbac: {
           stores: { roles: ['ConfigRoleStore'], assignments: ['DbAssignmentStore'] },
           links: { secret: LINK_SECRET },
-          roles: { 'test.platform': { grants: ['team:create'], scopeTypes: ['$global'] } },
+          roles: {
+            'test.platform': { grants: ['team:create'], scopeTypes: ['$global'] },
+            'test.reader': { grants: ['team:read', 'team:update', 'team:archive'] },
+            'test.barred': { deny: true, grants: ['team:read'] },
+          },
         },
       },
       teams: { invitations: { secret: INVITATION_SECRET } },
