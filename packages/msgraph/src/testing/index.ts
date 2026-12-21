@@ -1,4 +1,5 @@
 import { GraphTooLarge } from '../errors.js';
+import { GraphTokenSource } from '../token-source.js';
 import { GraphTransport } from '../transport.js';
 import type { GraphHttpRequest, GraphHttpResponse } from '../transport.js';
 
@@ -30,5 +31,26 @@ export class FakeGraphTransport extends GraphTransport {
   jsonOf(i: number): unknown {
     const b = this.requests.at(i)?.body;
     return JSON.parse(typeof b === 'string' ? b : Buffer.from(b ?? new Uint8Array()).toString('utf8'));
+  }
+}
+
+export class FakeGraphTokenSource extends GraphTokenSource {
+  public readonly asked: (readonly string[])[] = [];
+  public forgotten = 0;
+  public error: Error | null = null;
+  public refused: Error = new Error('fake: Graph refused a fresh token');
+
+  async token(scopes: readonly string[]): Promise<string> {
+    this.asked.push(scopes);
+    if (this.error) throw this.error;
+    return `graph-token-${this.forgotten}`;
+  }
+
+  async forget(): Promise<void> {
+    this.forgotten++;
+  }
+
+  refusal(): Error {
+    return this.refused;
   }
 }

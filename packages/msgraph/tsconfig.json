@@ -12,6 +12,12 @@
   ],
   "references": [
     {
+      "path": "../authn/tsconfig.json"
+    },
+    {
+      "path": "../authn-oidc/tsconfig.json"
+    },
+    {
       "path": "../configuration/tsconfig.json"
     },
     {

@@ -1,6 +1,6 @@
 # `@spinajs/msgraph`
 
-A small Microsoft Graph client for SpinaJS that calls Graph on behalf of a signed-in user, with the provider tokens that `@spinajs/authn-oidc` keeps. This release ships the parts that need no token: the HTTP port `GraphTransport` and its `fetch` implementation, the error classes, the scope table `GRAPH_SCOPES`, the `msgraph` configuration and an in-memory Graph for tests.
+A small Microsoft Graph client for SpinaJS that calls Graph on behalf of a signed-in user, with the provider tokens that `@spinajs/authn-oidc` keeps. It ships `GraphClient` with its retry rules and token sources, the `MsGraph` entry point, the HTTP port `GraphTransport` and its `fetch` implementation, the error classes, the scope table `GRAPH_SCOPES`, the `msgraph` configuration and an in-memory Graph for tests.
 
 It does **not** use the Graph SDK, and it does not stream: every answer body passes through memory whole, bounded by `msgraph.files.maxBytes`.
 
@@ -16,11 +16,13 @@ Import `@spinajs/msgraph` in the app entry: the import registers the `msgraph` c
 
 | Feature | What it does |
 | --- | --- |
+| [Graph client and throttling](01-client-and-throttling.md) | `MsGraph.forPrincipal()` / `forUser()` and `GraphClient`: the user's own token per request, 429 retried for every method, 503 and 504 only for `GET`, `PUT` and `DELETE`, one retry with a fresh token on 401, size cap, next links bound to their collection. |
+| [App-only access](06-app-only.md) | `MsGraph.appOnly()` with the client credentials grant, for code that brings its own secret; no route uses it. |
 | [Configuration](#configuration) | The `msgraph.*` keys: the provider whose tokens call Graph, the Graph base URL, retries, the timeout and the size cap. |
 | [Transport](#transport) | `GraphTransport`, the HTTP port, and `FetchGraphTransport`: timeout, size cap, lower-case headers, redirects without `Authorization` across origins. |
 | [Errors](#errors) | `GraphError`, `GraphNotFound`, `GraphForbidden`, `GraphThrottled`, `GraphTooLarge` and the statuses they answer. |
 | [Permissions](#permissions-of-the-entra-app-registration) | `GRAPH_SCOPES` and the delegated permissions to add to the Entra app registration. |
-| [Testing](#testing) | `FakeGraphTransport` from `@spinajs/msgraph/testing`: Graph in memory. |
+| [Testing](#testing) | `FakeGraphTransport` and `FakeGraphTokenSource` from `@spinajs/msgraph/testing`: Graph and its tokens in memory. |
 
 ## Configuration
 
@@ -34,7 +36,7 @@ export default {
 };
 ```
 
-The keys are read by the Graph client. This version does not ship the client, so nothing reads them yet: the schema validates them, and `FetchGraphTransport` applies only the `maxBytes` and `timeoutMs` of each request.
+`MsGraph` reads the keys and passes them to every `GraphClient` it hands out ([Graph client and throttling](01-client-and-throttling.md)).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -54,7 +56,7 @@ Raising `msgraph.files.maxBytes` raises the memory one request may take.
 - it refuses an answer whose `Content-Length` is over the request's `maxBytes` before reading it, and counts the bytes again while they arrive, so an answer without a length, or with a wrong one, is cut off at the cap too (`GraphTooLarge`);
 - it ends a request after its `timeoutMs` (`GraphError`, `graph_code: 'timeout'`, `graph_status: 504`);
 - it answers header names in lower case;
-- it follows redirects, and does not carry `Authorization` to another origin: a download's redirect to a storage host never sees the Graph token.
+- it follows redirects unless the request says `redirect: 'manual'`, which answers the redirect itself, and does not carry `Authorization` to another origin: a download's redirect to a storage host never sees the Graph token.
 
 A request that names no `maxBytes` or `timeoutMs` gets 26 214 400 bytes and 60 000 ms.
 
@@ -116,6 +118,8 @@ export async function example(): Promise<void> {
 ```
 
 Register it in place of the real transport with `DI.register(FakeGraphTransport).as(GraphTransport)`.
+
+`FakeGraphTokenSource` stands in for a user's tokens: it records the scopes of every `token()` call in `asked`, answers `graph-token-<n>` where `n` counts the `forget()` calls, rejects with `error` when that is set, and answers `refused` as its `refusal()`. Hand it to `new GraphClient({ transport, tokens })` to test a feature without `ProviderTokens`.
 
 ## Related packages
 
