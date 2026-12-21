@@ -1,4 +1,5 @@
-import { createHmac, sign } from 'node:crypto';
+import { sign } from 'node:crypto';
+import { hmacSha256 } from '@spinajs/util/crypto';
 import { b64url } from './crypto.js';
 import type { KitKeyPair } from '../harness/index.js';
 
@@ -9,7 +10,7 @@ export function signCompactJws(header: Record<string, unknown>, payload: Record<
   if (key === 'none') {
     signature = Buffer.alloc(0);
   } else if ('hmacKey' in key) {
-    signature = createHmac('sha256', key.hmacKey).update(input).digest();
+    signature = hmacSha256(key.hmacKey, input, 'buffer');
   } else if (key.alg === 'EdDSA') {
     signature = sign(null, Buffer.from(input), key.privateKey);
   } else {

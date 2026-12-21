@@ -1,4 +1,5 @@
-import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { encodeB64url as b64url, sha256 } from '@spinajs/util/crypto';
 import type { KeyObject } from 'node:crypto';
 
 /** The members of a registration response (W3C WebAuthn `RegistrationResponseJSON`) the kit's authenticator fills. */
@@ -49,8 +50,6 @@ const FLAG_AT = 0x40;
 const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
 const KIT_AAGUID = Buffer.from('6b69742d736f66742d61757468656e00', 'hex');
 
-const b64url = (b: Uint8Array): string => Buffer.from(b).toString('base64url');
-const sha256 = (b: Uint8Array | string): Buffer => createHash('sha256').update(b).digest();
 
 function u32(n: number): Buffer {
   const b = Buffer.alloc(4);
@@ -94,10 +93,10 @@ export class SoftAuthenticator {
   private readonly uv: boolean;
 
   constructor(opts: SoftAuthenticatorOptions = {}) {
-    const seed = sha256(`kit-webauthn-key:${opts.seed ?? 'default'}`);
+    const seed = sha256(`kit-webauthn-key:${opts.seed ?? 'default'}`, 'buffer');
     this.privateKey = createPrivateKey({ key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]), format: 'der', type: 'pkcs8' });
     this.publicKey = createPublicKey(this.privateKey);
-    this.credentialId = b64url(sha256(`kit-webauthn-credential:${opts.seed ?? 'default'}`));
+    this.credentialId = b64url(sha256(`kit-webauthn-credential:${opts.seed ?? 'default'}`, 'buffer'));
     this.counter = opts.counter ?? 1;
     this.uv = opts.uv ?? true;
   }
@@ -133,7 +132,7 @@ export class SoftAuthenticator {
     const rawId = Buffer.from(this.credentialId, 'base64url');
     const length = Buffer.alloc(2);
     length.writeUInt16BE(rawId.length);
-    const authData = Buffer.concat([sha256(rpId), Buffer.from([this.flags(over.uv) | FLAG_AT]), u32(0), KIT_AAGUID, length, rawId, this.cosePublicKey()]);
+    const authData = Buffer.concat([sha256(rpId, 'buffer'), Buffer.from([this.flags(over.uv) | FLAG_AT]), u32(0), KIT_AAGUID, length, rawId, this.cosePublicKey()]);
     const attestationObject = cborEncode(
       new Map<string, Cbor>([
         ['fmt', 'none'],
@@ -156,8 +155,8 @@ export class SoftAuthenticator {
     const rpId = options.rpId ?? new URL(origin).hostname;
     if (this.counter > 0) this.counter++;
     const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: options.challenge, origin, crossOrigin: false }), 'utf8');
-    const authData = Buffer.concat([sha256(rpId), Buffer.from([this.flags(over.uv)]), u32(this.counter)]);
-    const signature = sign(null, Buffer.concat([authData, sha256(clientDataJSON)]), this.privateKey);
+    const authData = Buffer.concat([sha256(rpId, 'buffer'), Buffer.from([this.flags(over.uv)]), u32(this.counter)]);
+    const signature = sign(null, Buffer.concat([authData, sha256(clientDataJSON, 'buffer')]), this.privateKey);
     return {
       id: this.credentialId,
       rawId: this.credentialId,
