@@ -50,7 +50,7 @@ export function registeredPackageConfigDirs(container: IContainer = DI.RootConta
   return [...inherited, ...ownDirs(container).filter((entry) => !inherited.some((known) => known.package === entry.package))];
 }
 
-/** How many registrations the lineage of `container` holds. Allocates nothing: every configuration read asks it. */
+/** How many registrations the lineage of `container` holds. Every configuration read asks it. */
 export function countPackageConfigDirs(container: IContainer): number {
   let count = 0;
   for (let c: IContainer | undefined = container; c; c = c.Parent) count += ownDirs(c).length;
