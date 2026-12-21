@@ -1,11 +1,11 @@
-import { AUDIT_KINDS, AUDIT_OUTCOMES, AuditConfigError, ERASURE, canonicalJson, payloadHash } from '@spinajs/audit';
+import { AUDIT_KINDS, AUDIT_OUTCOMES, AUDIT_WIDTHS, AuditConfigError, ERASURE, canonicalJson, payloadHash } from '@spinajs/audit';
 import type { AuditEvent, AuditSubject, StoredAuditEvent } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
-import { Orm, instantFromDb } from '@spinajs/orm';
+import { Orm, instantFromDb, originalText, storedText } from '@spinajs/orm';
 import type { IWhereBuilder, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
 // Keeps one INSERT of 18 columns (and the one or two a buffer or an archive adds) within the bind-parameter limit of every driver.
-const INSERT_CHUNK = 50;
+export const INSERT_CHUNK = 50;
 export const ID_CHUNK = 500;
 
 /** What a redacted payload is stored as; `data_hash` keeps the hash of the text it replaced. */
@@ -16,6 +16,27 @@ export const DATA_SUBJECT_TYPE = 'data_subject';
 
 /** The column in which each event records the scope it was written in (`auditEventColumns`). */
 export const SCOPE_COLUMN = 'tenant';
+
+const WIDTHS: Readonly<Record<string, number>> = AUDIT_WIDTHS;
+// The context of an event, which the core cuts to its column. It refuses the other texts when they are too long, so an
+// event is never filed under a part of its subject.
+const CUT: ReadonlySet<string> = new Set(['actor', 'on_behalf_of', 'trace_id', 'origin', 'tenant', 'decision_id', 'idempotency_key']);
+
+/** What `column` of a trail table holds for `text` (`storedText`); a lookup binds the same. */
+export function columnText(driver: OrmDriver, column: string, text: string): string {
+  const stored = storedText(driver, text);
+  return stored !== text && CUT.has(column) ? stored.slice(0, WIDTHS[column]) : stored;
+}
+
+export const columnTexts = (driver: OrmDriver, column: string, texts: Iterable<string>): string[] => [...new Set(texts)].map((t) => columnText(driver, column, t));
+
+const mapTexts = (row: AuditRow, map: (column: string, text: string) => string): AuditRow => Object.fromEntries(Object.entries(row).map(([column, v]) => [column, typeof v === 'string' ? map(column, v) : v]));
+
+/** Whether a text of `event` that must be kept whole is, in its stored form, longer than its column. */
+export function overflows(driver: OrmDriver, event: AuditEvent): boolean {
+  const texts = { id: event.id, action: event.action, subject_type: event.subject?.type, subject_id: event.subject?.id, data_subject: event.dataSubject };
+  return Object.entries(texts).some(([column, text]) => text !== undefined && columnText(driver, column, text) !== text && Array.from(columnText(driver, column, text)).length > WIDTHS[column]);
+}
 
 /**
  * Blanks the payload of these events, found by `column`; `data_hash` is kept, as `redact` keeps it, so a seal over these
@@ -35,7 +56,7 @@ async function blank(driver: OrmDriver, table: string, column: 'id' | 'seq', key
 
 /** Blanks these events by `id`: an archive indexes it (`<table>_id`); a caller that selected the rows blanks them by `seq` instead. */
 export function blankIds(driver: OrmDriver, table: string, ids: readonly string[]): Promise<void> {
-  return blank(driver, table, 'id', ids);
+  return blank(driver, table, 'id', columnTexts(driver, 'id', ids));
 }
 
 /** A where clause for erasure records. */
@@ -54,16 +75,16 @@ export function exceptErasureRecords(this: IWhereBuilder<unknown>): void {
 export const erasedTenant = (tenant: unknown): string | undefined => (typeof tenant === 'string' && tenant !== '' && tenant !== '*' ? tenant : undefined);
 
 /** A where clause for the rows of `subject`, its type and id compared byte for byte. */
-export function ofSubject(subject: AuditSubject): (this: IWhereBuilder<unknown>) => void {
+export function ofSubject(driver: OrmDriver, subject: AuditSubject): (this: IWhereBuilder<unknown>) => void {
   return function (this: IWhereBuilder<unknown>) {
-    this.whereExactly('subject_type', subject.type).whereExactly('subject_id', subject.id);
+    this.whereExactly('subject_type', columnText(driver, 'subject_type', subject.type)).whereExactly('subject_id', columnText(driver, 'subject_id', subject.id));
   };
 }
 
 /** A where clause for the rows about one person, compared byte for byte. */
-export function ofDataSubject(dataSubject: string): (this: IWhereBuilder<unknown>) => void {
+export function ofDataSubject(driver: OrmDriver, dataSubject: string): (this: IWhereBuilder<unknown>) => void {
   return function (this: IWhereBuilder<unknown>) {
-    this.whereExactly('data_subject', dataSubject);
+    this.whereExactly('data_subject', columnText(driver, 'data_subject', dataSubject));
   };
 }
 
@@ -76,18 +97,23 @@ export async function blankSubjects(driver: OrmDriver, table: string, type: stri
   // spinajs-orm-ignore ORM102: deliberate batching, one SELECT per ID_CHUNK keys
   for (let i = 0; i < ids.length; i += ID_CHUNK) {
     const chunk = ids.slice(i, i + ID_CHUNK);
-    const wanted = new Set(chunk);
+    const wanted = new Map(chunk.map((id) => [columnText(driver, 'subject_id', id), id]));
     const select = driver.select().from(table).columns(['seq', 'subject_id']);
     narrow(select);
-    select.whereExactly('subject_type', type).whereIn('subject_id', chunk).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
+    select
+      .whereExactly('subject_type', columnText(driver, 'subject_type', type))
+      .whereIn('subject_id', [...wanted.keys()])
+      .where(exceptErasureRecords)
+      .where('data', '<>', REDACTED_DATA);
     const seqs: (string | number)[] = [];
     // whereIn and a group by follow the column collation, case-insensitive on MySQL by default: the rows are matched
     // and counted here, byte for byte, and blanked by seq, the primary key. The seqs come from the scoped select, so the
     // UPDATE needs no scope.
     for (const row of rowsOf(await select)) {
-      if ((typeof row.seq !== 'number' && typeof row.seq !== 'string') || typeof row.subject_id !== 'string' || !wanted.has(row.subject_id)) continue;
+      const id = typeof row.subject_id === 'string' ? wanted.get(row.subject_id) : undefined;
+      if ((typeof row.seq !== 'number' && typeof row.seq !== 'string') || id === undefined) continue;
       seqs.push(row.seq);
-      redacted.set(row.subject_id, (redacted.get(row.subject_id) ?? 0) + 1);
+      redacted.set(id, (redacted.get(id) ?? 0) + 1);
     }
     await blank(driver, table, 'seq', seqs);
   }
@@ -139,14 +165,14 @@ export function storedColumns(event: AuditEvent): Record<string, unknown> {
   };
 }
 
-/** Inserts in chunks; no statement for an empty list. A caller with columns of its own spreads `storedColumns(event)` into its row. */
+/** Inserts in chunks, each text in the form the database can store (`storedText`); no statement for an empty list. A caller with columns of its own spreads `storedColumns(event)` into its row. */
 export async function insertRows(driver: OrmDriver, table: string, rows: readonly Record<string, unknown>[]): Promise<void> {
   // spinajs-orm-ignore ORM102: deliberate batching, one INSERT per INSERT_CHUNK rows
   for (let i = 0; i < rows.length; i += INSERT_CHUNK)
     await driver
       .insert()
       .into(table)
-      .values(rows.slice(i, i + INSERT_CHUNK));
+      .values(rows.slice(i, i + INSERT_CHUNK).map((row) => mapTexts(row, (column, text) => columnText(driver, column, text))));
 }
 
 function payloadOf(raw: unknown): Readonly<Record<string, unknown>> {
@@ -156,7 +182,16 @@ function payloadOf(raw: unknown): Readonly<Record<string, unknown>> {
   return isRow(parsed) ? parsed : {};
 }
 
-/** A redacted row (`data` is REDACTED_DATA) reads back with `redacted: true` and `data` equal to `{}`; every other field is kept. */
+/** The row of a trail table on `driver` with the texts its events were written with. */
+export const originalRow = (driver: OrmDriver, row: AuditRow): AuditRow => mapTexts(row, (_column, text) => originalText(driver, text));
+
+/** The event of a row of a trail table on `driver`, as it was written. */
+export const eventOf = (driver: OrmDriver, row: AuditRow): StoredAuditEvent => toStored(originalRow(driver, row));
+
+/**
+ * The event of a row with the texts the row holds: what a seal covers, so rows sealed before a text was escaped still
+ * verify. `eventOf` gives the texts the event was written with. A redacted row (`data` is REDACTED_DATA) reads back with `redacted: true` and `data` equal to `{}`; every other field is kept.
+ */
 export function toStored(row: AuditRow): StoredAuditEvent {
   const type = text(row.subject_type);
   const id = text(row.subject_id);

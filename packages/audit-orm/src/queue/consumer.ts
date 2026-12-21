@@ -7,7 +7,8 @@ import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { QueueService } from '@spinajs/queue';
 
 import { isTableTrail } from '../own-tables.js';
-import { DATA_SUBJECT_TYPE, REDACTED_DATA, SCOPE_COLUMN, auditConnection, blankIds, erasedTenant, erasureRecords, exceptErasureRecords, ofDataSubject, ofSubject, rowsOf } from '../rows.js';
+import { DATA_SUBJECT_TYPE, REDACTED_DATA, SCOPE_COLUMN, auditConnection, blankIds, columnText, columnTexts, erasedTenant, erasureRecords, exceptErasureRecords, ofDataSubject, ofSubject, originalRow, rowsOf } from '../rows.js';
+import type { AuditRow } from '../rows.js';
 import { archiveDriver } from '../ship/archive.js';
 import { ArchiveAuditSink } from '../ship/archive-sink.js';
 import { OutboxAuditStore } from '../ship/outbox-store.js';
@@ -98,21 +99,37 @@ function erasuresOf(driver: OrmDriver, table: string, subjects: readonly AuditSu
     .select()
     .from(table)
     .columns(['subject_type', 'subject_id', SCOPE_COLUMN, 'at'])
-    .whereIn('subject_type', [...new Set(subjects.map((s) => s.type))])
-    .whereIn('subject_id', [...new Set(subjects.map((s) => s.id))])
+    .whereIn(
+      'subject_type',
+      columnTexts(
+        driver,
+        'subject_type',
+        subjects.map((s) => s.type),
+      ),
+    )
+    .whereIn(
+      'subject_id',
+      columnTexts(
+        driver,
+        'subject_id',
+        subjects.map((s) => s.id),
+      ),
+    )
     .where(erasureRecords);
 }
 
 function personErasuresOf(driver: OrmDriver, table: string, people: readonly string[]): SelectQueryBuilder<unknown> {
-  return driver.select().from(table).columns(['data_subject', SCOPE_COLUMN, 'at']).whereExactly('subject_type', DATA_SUBJECT_TYPE).whereIn('data_subject', [...people]).where(erasureRecords);
+  return driver.select().from(table).columns(['data_subject', SCOPE_COLUMN, 'at']).whereExactly('subject_type', DATA_SUBJECT_TYPE).whereIn('data_subject', columnTexts(driver, 'data_subject', people)).where(erasureRecords);
 }
 
+const readErasures = async (driver: OrmDriver, select: SelectQueryBuilder<unknown>): Promise<AuditRow[]> => rowsOf(await select).map((row) => originalRow(driver, row));
+
 // This service's own `forget` buffers its erasure record on the trail's connection until its shipper archives it.
-async function bufferedErasures(trail: TrailConfig, erasures: (driver: OrmDriver, table: string) => SelectQueryBuilder<unknown>): Promise<unknown> {
+async function bufferedErasures(trail: TrailConfig, erasures: (driver: OrmDriver, table: string) => SelectQueryBuilder<unknown>): Promise<AuditRow[]> {
   if (!isTableTrail(trail, OutboxAuditStore)) return [];
   const driver = auditConnection(trail.connection);
   try {
-    return await erasures(driver, AUDIT_OUTBOX_TABLE).where('trail', trail.name);
+    return await readErasures(driver, erasures(driver, AUDIT_OUTBOX_TABLE).where('trail', trail.name));
   } catch (err) {
     if (await driver.schema().tableExists(AUDIT_OUTBOX_TABLE)) throw err;
     return [];
@@ -122,8 +139,9 @@ async function bufferedErasures(trail: TrailConfig, erasures: (driver: OrmDriver
 /** The latest erasure `at` of each subject and tenant it covers, in the archive or still in this service's buffer. */
 async function erasedAt(trail: TrailConfig, subjects: readonly AuditSubject[]): Promise<Map<string, number>> {
   const latest = new Map<string, number>();
-  const archived: unknown = await erasuresOf(archiveDriver(trail), trail.table, subjects);
-  for (const row of [...rowsOf(archived), ...rowsOf(await bufferedErasures(trail, (driver, table) => erasuresOf(driver, table, subjects)))]) {
+  const archive = archiveDriver(trail);
+  const archived = await readErasures(archive, erasuresOf(archive, trail.table, subjects));
+  for (const row of [...archived, ...(await bufferedErasures(trail, (driver, table) => erasuresOf(driver, table, subjects)))]) {
     const at = instantFromDb(row.at)?.toMillis() ?? Number.NaN;
     const key = keyOf(row.subject_type, row.subject_id, erasedTenant(row.tenant));
     if (at > (latest.get(key) ?? Number.NEGATIVE_INFINITY)) latest.set(key, at);
@@ -139,8 +157,9 @@ async function personsErasedAt(trail: TrailConfig, people: readonly string[]): P
   const latest = new Map<string, number>();
   if (people.length === 0) return latest;
   const wanted = new Set(people);
-  const archived: unknown = await personErasuresOf(archiveDriver(trail), trail.table, people);
-  for (const row of [...rowsOf(archived), ...rowsOf(await bufferedErasures(trail, (driver, table) => personErasuresOf(driver, table, people)))]) {
+  const archive = archiveDriver(trail);
+  const archived = await readErasures(archive, personErasuresOf(archive, trail.table, people));
+  for (const row of [...archived, ...(await bufferedErasures(trail, (driver, table) => personErasuresOf(driver, table, people)))]) {
     if (typeof row.data_subject !== 'string' || !wanted.has(row.data_subject)) continue;
     const at = instantFromDb(row.at)?.toMillis() ?? Number.NaN;
     const key = personKeyOf(row.data_subject, erasedTenant(row.tenant));
@@ -163,8 +182,7 @@ async function blankErased(trailName: string, events: readonly AuditEvent[]): Pr
     const subjects = arriving.flatMap((e) => (e.subject === undefined ? [] : [e.subject]));
     const latest = subjects.length === 0 ? new Map<string, number>() : await erasedAt(trail, subjects);
     const persons = await personsErasedAt(trail, [...new Set(arriving.flatMap((e) => (e.dataSubject === undefined ? [] : [e.dataSubject])))]);
-    const erased = (e: AuditEvent, tenant: string | undefined): number =>
-      Math.max(latest.get(keyOf(e.subject?.type, e.subject?.id, tenant)) ?? Number.NEGATIVE_INFINITY, e.dataSubject === undefined ? Number.NEGATIVE_INFINITY : (persons.get(personKeyOf(e.dataSubject, tenant)) ?? Number.NEGATIVE_INFINITY));
+    const erased = (e: AuditEvent, tenant: string | undefined): number => Math.max(latest.get(keyOf(e.subject?.type, e.subject?.id, tenant)) ?? Number.NEGATIVE_INFINITY, e.dataSubject === undefined ? Number.NEGATIVE_INFINITY : persons.get(personKeyOf(e.dataSubject, tenant)) ?? Number.NEGATIVE_INFINITY);
     const covered = arriving.filter((e) => e.at.getTime() <= Math.max(erased(e, undefined), erased(e, erasedTenant(e.tenant))));
     await blankIds(
       driver,
@@ -173,11 +191,11 @@ async function blankErased(trailName: string, events: readonly AuditEvent[]): Pr
     );
   }
   // A data-subject erasure record is matched by its `data_subject` column, which on a trail that hashes it holds the same hash as the events'.
-  const erasures = events.flatMap((e) => (isErasureRecord(e) && e.subject !== undefined ? [{ rows: e.subject.type === DATA_SUBJECT_TYPE && e.dataSubject !== undefined ? ofDataSubject(e.dataSubject) : ofSubject(e.subject), at: e.at, tenant: erasedTenant(e.tenant) }] : []));
+  const erasures = events.flatMap((e) => (isErasureRecord(e) && e.subject !== undefined ? [{ rows: e.subject.type === DATA_SUBJECT_TYPE && e.dataSubject !== undefined ? ofDataSubject(driver, e.dataSubject) : ofSubject(driver, e.subject), at: e.at, tenant: erasedTenant(e.tenant) }] : []));
   // spinajs-orm-ignore ORM102: one UPDATE per erasure in the batch, which are rare
   for (const { rows, at, tenant } of erasures) {
     const update = driver.update().in(trail.table).update({ data: REDACTED_DATA });
-    if (tenant !== undefined) update.where(SCOPE_COLUMN, tenant);
+    if (tenant !== undefined) update.where(SCOPE_COLUMN, columnText(driver, SCOPE_COLUMN, tenant));
     await update.where(rows).where('at', '<=', at).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
   }
 }

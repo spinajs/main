@@ -2,7 +2,7 @@ import { AuditStore, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditAppend, AuditReader, TrailConfig } from '@spinajs/audit';
 import { DI, Injectable } from '@spinajs/di';
 
-import { insertForWrite, joinsCallerOn, quoted, writeDriver } from './orm-store.js';
+import { insertForWrite, joinsCallerOn, quoted, writeDriver, writeFailed } from './orm-store.js';
 import { assertOwnTable } from './own-tables.js';
 import { storedColumns } from './rows.js';
 import { TableAuditReader } from './table-reader.js';
@@ -27,7 +27,7 @@ export class TableAuditStore extends AuditStore {
       await insertForWrite(driver, write, write.trail.table, write.events.map(storedColumns));
     } catch (err) {
       if (err instanceof AuditWriteFailed) throw err;
-      throw new AuditWriteFailed(`audit: recording ${write.events.length} event(s) of trail ${quoted(write.trail.name)} in ${write.trail.table} on connection ${quoted(driver.Options.Name)} failed; is the table migrated there (AuditTrailTableMigration)?`, err);
+      throw writeFailed(`audit: recording ${write.events.length} event(s) of trail ${quoted(write.trail.name)} in ${write.trail.table} on connection ${quoted(driver.Options.Name)} failed; is the table migrated there (AuditTrailTableMigration)?`, err);
     }
   }
 

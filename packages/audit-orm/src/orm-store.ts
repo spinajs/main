@@ -1,8 +1,8 @@
-import { AuditConfigError, AuditWriteFailed } from '@spinajs/audit';
+import { AuditConfigError, AuditEventRefused, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditAppend, TrailConfig } from '@spinajs/audit';
-import { OrmDriver } from '@spinajs/orm';
+import { ConstraintViolation, DataException, OrmDriver } from '@spinajs/orm';
 
-import { auditConnection, findConnection, insertRows } from './rows.js';
+import { INSERT_CHUNK, auditConnection, findConnection, insertRows } from './rows.js';
 
 // What the stores of this package that write through the ORM share for a write.
 
@@ -25,8 +25,11 @@ export function joinsCallerOn(trail: TrailConfig, connection: string | undefined
   return driver !== undefined && driver.supportedFeatures().concurrentTransactions === false && driver.Transactions.Current !== undefined;
 }
 
+/** A failed insert as the core handles it: apart from a store that is down, a row the database refuses, which it refuses on every try. */
+export const writeFailed = (message: string, err: unknown): AuditWriteFailed => (err instanceof DataException || err instanceof ConstraintViolation ? new AuditEventRefused(message, err) : new AuditWriteFailed(message, err));
+
 /**
- * Inserts the rows of `write` into `table` on `driver`. Inside a transaction the write was not handed (a joined confirmed
+ * Inserts the rows of `write` into `table` on `driver`, all or none. Inside a transaction the write was not handed (a joined confirmed
  * write) the insert runs in a savepoint, which takes its turn with the other savepoints of that transaction. An error of
  * the insert itself passes through as it is; a failure of the savepoint is an `AuditWriteFailed` of its own.
  */
@@ -34,12 +37,14 @@ export function insertForWrite(driver: OrmDriver, write: AuditAppend, table: str
   // A chain of joined writes of our own would deadlock against the ORM's turn queue: a record inside a nested
   // transaction would wait for one queued behind that transaction's savepoint. Whatever audits builder writes must
   // leave trail tables out, or each joined insert raises another one.
-  if (write.transaction !== undefined || driver.Transactions.Current === undefined) return insertRows(driver, table, rows);
-  return inSavepoint(driver, write, table, rows);
+  const joined = driver.Transactions.Current !== undefined;
+  if (write.transaction !== undefined || (!joined && rows.length <= INSERT_CHUNK)) return insertRows(driver, table, rows);
+  return inTransaction(driver, write, table, rows);
 }
 
 // The savepoint keeps a failed insert from aborting the caller's transaction on Postgres.
-async function inSavepoint(driver: OrmDriver, write: AuditAppend, table: string, rows: readonly Record<string, unknown>[]): Promise<void> {
+async function inTransaction(driver: OrmDriver, write: AuditAppend, table: string, rows: readonly Record<string, unknown>[]): Promise<void> {
+  const joined = driver.Transactions.Current !== undefined;
   const step: { inside: boolean; failure?: unknown } = { inside: false };
   try {
     await driver.transaction(async () => {
@@ -51,7 +56,7 @@ async function inSavepoint(driver: OrmDriver, write: AuditAppend, table: string,
     });
   } catch (err) {
     if (step.inside && err === step.failure) throw err;
-    const failed = `audit: recording ${write.events.length} event(s) of trail ${quoted(write.trail.name)} on connection ${quoted(driver.Options.Name)} failed at its savepoint in the caller's transaction`;
-    throw new AuditWriteFailed(step.inside ? `${failed}; that transaction may be unusable` : failed, err);
+    const failed = `audit: recording ${write.events.length} event(s) of trail ${quoted(write.trail.name)} on connection ${quoted(driver.Options.Name)} failed at ${joined ? "its savepoint in the caller's" : 'its own'} transaction`;
+    throw new AuditWriteFailed(step.inside && joined ? `${failed}; that transaction may be unusable` : failed, err);
   }
 }

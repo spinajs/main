@@ -44,7 +44,7 @@ Keep the request timeout under `audit.ship.deliverTimeoutMs`: past it the shippe
 
 ## A write-only `AuditStore`
 
-`append(write)` stores `write.events` for `write.trail`; a throw fails the write. A detached confirmed or a deferred write is retried as the trail's `retry` says and then handled by its `onFailure`; a transactional or a joined write is tried once, and a failed transactional write always throws into the caller. `reader()` returning `undefined` makes every read, `forget` and `verify` of the trail throw `AuditNotSupported`.
+`append(write)` stores `write.events` for `write.trail`; a throw fails the write. A detached confirmed or a deferred write is retried as the trail's `retry` says and then handled by its `onFailure`; a transactional or a joined write is tried once, and a failed transactional write always throws into the caller. A store that stored nothing because it can never hold one of the events throws `AuditEventRefused`: the write is not retried, and where the caller is not told of a failure (`deferred`, or `confirmed` with `onFailure: 'continue'`) the service appends the events one by one and reports only the refused ones as lost. `reader()` returning `undefined` makes every read, `forget` and `verify` of the trail throw `AuditNotSupported`.
 
 ```ts sample
 import { appendFile } from 'node:fs/promises';
