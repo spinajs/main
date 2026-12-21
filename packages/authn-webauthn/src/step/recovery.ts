@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { identityKey } from '@spinajs/authn-orm/identity';
@@ -49,40 +49,4 @@ export class MemoryWebAuthnRecoveryCodeStore extends WebAuthnRecoveryCodeStore {
   }
 }
 
-const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-/** 80 bits: the floor for codes stored as unsalted SHA-256. */
-const CODE_BYTES = 10;
-const CODE = /^[A-Z2-7]{16}$/;
-
-function base32(bytes: Buffer): string {
-  let bits = 0;
-  let acc = 0;
-  let out = '';
-  for (const byte of bytes) {
-    acc = (acc << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      out += BASE32[(acc >> bits) & 31];
-    }
-  }
-  return out;
-}
-
-/** `count` distinct codes of 16 base32 chars, as stored and redeemed. */
-export function newRecoveryCodeSet(count: number): string[] {
-  const codes = new Set<string>();
-  while (codes.size < count) codes.add(base32(randomBytes(CODE_BYTES)));
-  return [...codes];
-}
-
-/** `XXXX-XXXX-XXXX-XXXX`, the form shown to the owner. */
-export const showRecoveryCode = (code: string): string => code.match(/.{4}/g)!.join('-');
-
-/** Upper case without dashes and ASCII whitespace; null unless exactly 16 base32 chars remain. */
-export function normaliseRecoveryCode(input: unknown): string | null {
-  // Non-ASCII is refused before upper-casing, which would turn 'ß' into 'SS'.
-  if (typeof input !== 'string' || !/^[\x20-\x7E\t\n\r]*$/.test(input)) return null;
-  const code = input.toUpperCase().replace(/[-\s]/g, '');
-  return CODE.test(code) ? code : null;
-}
+export { newRecoveryCodeSet, normaliseRecoveryCode, showRecoveryCode } from '@spinajs/authn-orm/recovery-codes';

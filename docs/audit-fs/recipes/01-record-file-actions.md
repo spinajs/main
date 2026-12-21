@@ -63,10 +63,11 @@ export class AuditFiles_2026_12_13_00_00_00 extends AuditTrailTableMigration {
 }
 ```
 
-5. Use the providers as before. Read the events back by file with `of()`: the subject of a file event is `{ type: 'fs', id: '<provider>:<path>' }`. Read what one user did with `byActor()`, narrowed to the actions you care about.
+5. Use the providers as before. Read the events back by file with `of()` and `fsAuditSubject()`: the subject of a file event is `{ type: 'fs', id: '<provider>:<path>' }`, or its hashed form, see [Personal paths](../01-file-actions.md#personal-paths). Read what one user did with `byActor()`, narrowed to the actions you care about.
 
 ```ts sample
 import { audit } from '@spinajs/audit';
+import { fsAuditSubject } from '@spinajs/audit-fs';
 import { FileSystem, fs } from '@spinajs/fs';
 import { Injectable } from '@spinajs/di';
 
@@ -84,7 +85,7 @@ export class UploadService {
   }
 
   public async history(path: string) {
-    return audit().trail('files').of({ type: 'fs', id: `uploads:${path}` }, { order: 'desc', limit: 50 });
+    return audit().trail('files').of(fsAuditSubject('uploads', path), { order: 'desc', limit: 50 });
   }
 
   public async deletionsBy(actor: string) {
@@ -125,6 +126,12 @@ See [File actions](../01-file-actions.md) for the full event, and [Reading the t
 ```
 
 - **One provider on its own trail.** `audit.fs.providers.<name>.trail` overrides `audit.fs.trail` for that provider. A copy between two listed providers then writes one event to each trail. See [Refuse file actions the trail cannot record](02-refuse-unrecorded-file-actions.md).
+- **Hide personal paths.** A path such as `invoices/jan.kowalski.pdf` names a person. Hash it on the trail: `data.path` and the subject then hold a keyed hash, and `history()` above still finds the events of one file. See [Personal paths](../01-file-actions.md#personal-paths).
+
+```ts
+{ audit: { hashKey: { secret: process.env.AUDIT_HASH_SECRET }, trails: { files: { onFailure: 'continue', hash: ['data.path'] } } } }
+```
+
 - **Keep temporary files out.** Leave `fs-temp` and its backend unlisted. When a listed provider sits on another one, the event names the provider the code called, and the backend is recorded only when it is listed itself. See [Providers on top of other providers](../01-file-actions.md#providers-on-top-of-other-providers).
 - **Per tenant.** A file action inside a tenant scope gets that tenant on its event. See [The tenant of an event](../01-file-actions.md#the-tenant-of-an-event).
 

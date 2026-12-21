@@ -59,7 +59,6 @@ describe('authn-local cli commands', function () {
   this.timeout(60_000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(CliTestConfiguration).as(Configuration);
     DI.register(FakeIdentityStore).as(IdentityStore);
     DI.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);

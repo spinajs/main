@@ -1,4 +1,4 @@
-import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations } from './types.js';
+import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Scoped, ScopedWhereFunction } from './types.js';
 import { SortOrder } from './enums.js';
 import { MODEL_DESCTRIPTION_SYMBOL } from './symbols.js';
 import { ORM_CONNECTION, ORM_MODEL_FACTORY } from './tokens.js';
@@ -25,7 +25,7 @@ import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { columnRestore, guardRelationKeys } from './write-guards.js';
-import { rowHooks, withRowHooks } from './model-hook-runner.js';
+import { rowCount, rowHooks, settleUpdate, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 
@@ -427,14 +427,14 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param operator - boolean operator
    * @param value - value to compare
    */
-  public static where<T extends typeof ModelBase>(this: T, val: boolean): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, func: WhereFunction<InstanceType<T>>): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, val: PartialArray<InstanceType<T>> | PickRelations<InstanceType<T>> | Partial<ModelDataWithRelationDataSearchable<InstanceType<T>>>): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase, C extends WhereColumn<InstanceType<T>>>(this: T, column: LiteralColumn<InstanceType<T>, C>, operator: Op | SqlOperator, value: WhereValue<InstanceType<T>, C>): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase, C extends WhereColumn<InstanceType<T>>>(this: T, column: LiteralColumn<InstanceType<T>, C>, value: WhereValue<InstanceType<T>, C>): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, statement: Wrap): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, column: WhereCatchAllColumn<InstanceType<T>> | boolean | WhereFunction<InstanceType<T>> | RawQuery | PartialArray<InstanceType<T>> | Wrap | (OrmStrict extends true ? never : PickRelations<T>), operator?: WhereOperator<Op | SqlOperator>, value?: any): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, _column: unknown, _operator?: unknown, _value?: unknown): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
+  public static where<T extends typeof ModelBase>(this: T, val: boolean): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, func: ScopedWhereFunction<InstanceType<T>, Scoped<T['_queryScopes']>>): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, val: PartialArray<InstanceType<T>> | PickRelations<InstanceType<T>> | Partial<ModelDataWithRelationDataSearchable<InstanceType<T>>>): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase, C extends WhereColumn<InstanceType<T>>>(this: T, column: LiteralColumn<InstanceType<T>, C>, operator: Op | SqlOperator, value: WhereValue<InstanceType<T>, C>): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase, C extends WhereColumn<InstanceType<T>>>(this: T, column: LiteralColumn<InstanceType<T>, C>, value: WhereValue<InstanceType<T>, C>): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, statement: Wrap): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, column: WhereCatchAllColumn<InstanceType<T>> | boolean | WhereFunction<InstanceType<T>> | RawQuery | PartialArray<InstanceType<T>> | Wrap | (OrmStrict extends true ? never : PickRelations<T>), operator?: WhereOperator<Op | SqlOperator>, value?: any): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, _column: unknown, _operator?: unknown, _value?: unknown): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'where');
   }
 
@@ -443,7 +443,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * @param _data - data to set
    */
-  public static update<T extends typeof ModelBase>(this: T, _data: Partial<InstanceType<T>>): UpdateQueryBuilder<InstanceType<T>> & T['_queryScopes'] {
+  public static update<T extends typeof ModelBase>(this: T, _data: Partial<InstanceType<T>>): UpdateQueryBuilder<InstanceType<T>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'update');
   }
 
@@ -459,7 +459,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * Orders by Primary key, if pk not exists then by unique constraints and lastly by CreateAt if no unique columns exists.
    */
-  public static first<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
+  public static first<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<InstanceType<T>>;
   public static first<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
     throw notRegistered(this, 'first');
   }
@@ -469,7 +469,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * Orders by Primary key, if pk not exists then by unique constraints and lastly by CreateAt if no unique columns exists.
    */
-  public static last<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
+  public static last<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<InstanceType<T>>;
   public static last<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
     throw notRegistered(this, 'last');
   }
@@ -477,7 +477,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * Tries to get newest result from db. It throws if model dont have CreatedAt decorated property
    */
-  public static newest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
+  public static newest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<InstanceType<T>>;
   public static newest<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
     throw notRegistered(this, 'newest');
   }
@@ -485,7 +485,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * Tries to get oldest result from db. It throws if model dont have CreatedAt decorated property
    */
-  public static oldest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
+  public static oldest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<InstanceType<T>>;
   public static oldest<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
     throw notRegistered(this, 'oldest');
   }
@@ -493,7 +493,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * Returns total count of entries in db for this model
    */
-  public static count<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<number>;
+  public static count<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<number>;
   public static count<T extends typeof ModelBase>(this: T): Promise<number> {
     throw notRegistered(this, 'count');
   }
@@ -534,7 +534,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Creates query on this model. used for quering db for partial data, to perform some kind of operations
    * that dont need full ORM model to involve, or other non standard operations eg. joins or raw data queries based on this model
    */
-  public static query<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
+  public static query<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'query');
   }
 
@@ -544,7 +544,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param _relation - relation name
    * @param _owner - owner model
    */
-  public static populate<R extends typeof ModelBase>(_relation: string, _owner: ModelBase | number | string): ISelectQueryBuilder<Array<InstanceType<R>>> & R['_queryScopes'] {
+  public static populate<R extends typeof ModelBase>(_relation: string, _owner: ModelBase | number | string): ISelectQueryBuilder<Array<InstanceType<R>>> & Scoped<R['_queryScopes']> {
     throw notRegistered(this, 'populate');
   }
 
@@ -552,7 +552,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Selects data from db. It returns query builder that can be used to fetch data from db
    *
    */
-  public static select<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
+  public static select<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'select');
   }
 
@@ -582,7 +582,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * @param pk - primary key or keys
    */
-  public static destroy<T extends typeof ModelBase>(this: T, _pk?: any | any[]): DeleteQueryBuilder<InstanceType<T>> & T['_queryScopes'] {
+  public static destroy<T extends typeof ModelBase>(this: T, _pk?: any | any[]): DeleteQueryBuilder<InstanceType<T>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'destroy');
   }
 
@@ -826,12 +826,13 @@ export class ModelBase<M = unknown> implements IModelBase {
     const operation = this.ModelDescriptor!.SoftDelete?.DeletedAt ? 'soft-delete' : 'delete';
 
     // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
-    const result: any = await withRowHooks(rowHooks(operation, 'instance', query.Driver, [this]), query.Driver, () => this.destroyRow(query));
+    const hooks = rowHooks(operation, 'instance', query.Driver, [this]);
+    const result: any = await withRowHooks(hooks, query.Driver, () => this.destroyRow(query, hooks));
 
     return result;
   }
 
-  private async destroyRow(query: DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>): Promise<unknown> {
+  private async destroyRow(query: DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>, hooks: RowHooks | undefined): Promise<unknown> {
     const lock = versionLock(this);
     if (lock && query instanceof UpdateQueryBuilder) {
       query.update(withVersion(lock, query.Value));
@@ -840,9 +841,10 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const result: unknown = await query;
     settleVersion(lock, result, this);
+    hooks?.confirmWrite(this, result);
 
     const deletedAt = this.ModelDescriptor?.SoftDelete?.DeletedAt;
-    if (deletedAt && query instanceof UpdateQueryBuilder) {
+    if (deletedAt && query instanceof UpdateQueryBuilder && rowCount(result) !== 0) {
       const written: unknown = Reflect.get(query.Value, deletedAt);
       Reflect.set(this, deletedAt, written);
       // The row holds it now, so it is no change a later update() would write.
@@ -866,10 +868,11 @@ export class ModelBase<M = unknown> implements IModelBase {
     assertUpdateKey(this.ModelDescriptor!, this);
 
     const driver = modelDriver(this.constructor as typeof ModelBase);
-    return await withRowHooks(rowHooks('archive', 'instance', driver, [this]), driver, () => this.archiveRow());
+    const hooks = rowHooks('archive', 'instance', driver, [this]);
+    return await withRowHooks(hooks, driver, () => this.archiveRow(hooks));
   }
 
-  private async archiveRow(): Promise<IUpdateResult> {
+  private async archiveRow(hooks: RowHooks | undefined): Promise<IUpdateResult> {
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
@@ -878,7 +881,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     // Never the soft-delete column: instance destroy() leaves the property unset, and without a snapshot
     // every column is pending.
     const deletedAt = this.ModelDescriptor!.SoftDelete?.DeletedAt;
-    const columns = [...new Set([...this.pendingColumns(), archivedAt])].filter((column) => column !== deletedAt);
+    const held = hooks?.heldColumns(this);
+    const columns = [...new Set([...this.pendingColumns(), archivedAt])].filter((column) => column !== deletedAt && (column === archivedAt || !held?.has(column)));
     const values = updateValues(this, columns);
 
     const lock = versionLock(this);
@@ -899,9 +903,11 @@ export class ModelBase<M = unknown> implements IModelBase {
       throw err;
     }
 
-    // The written columns are in the database now - that is the baseline for the next update().
+    // The written columns are in the database now - that is the baseline for the next update(); a row the statement did not reach keeps its changes.
     this.writeBackRelationKeys();
-    this.takeSnapshot();
+    if (rowCount(result) === 0) Reflect.set(this, archivedAt, previous);
+    else this.takeSnapshot();
+    hooks?.confirmWrite(this, result);
 
     return result;
   }
@@ -935,11 +941,12 @@ export class ModelBase<M = unknown> implements IModelBase {
     assertUpdateKey(this.ModelDescriptor!, this);
 
     const driver = modelDriver(this.constructor as typeof ModelBase);
-    return await withRowHooks(rowHooks('update', 'instance', driver, [this]), driver, () => this.updateRow());
+    const hooks = rowHooks('update', 'instance', driver, [this]);
+    return await withRowHooks(hooks, driver, () => this.updateRow(hooks));
   }
 
   /** The changed columns but the key and the version column: what update() writes. */
-  protected pendingColumns(): string[] {
+  private pendingColumns(): string[] {
     const lock = versionLock(this);
     const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
     return this.changeSet()
@@ -947,7 +954,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       .filter((c) => !keyColumns.includes(c) && c !== lock?.column);
   }
 
-  private async updateRow() {
+  private async updateRow(hooks: RowHooks | undefined) {
     const result = {
       RowsAffected: 0,
       LastInsertId: 0,
@@ -955,10 +962,15 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const lock = versionLock(this);
     // Read again after the before-update hooks: a column they changed is written too.
-    const changed = this.pendingColumns();
-    if (changed.length === 0) {
+    const pending = this.pendingColumns();
+    // Asked before the return: without a statement the hooks that hold a column must not run after the write.
+    const held = hooks?.heldColumns(this);
+    if (pending.length === 0) {
       return result;
     }
+
+    const changed = held === undefined ? pending : pending.filter((c) => !held.has(c));
+    const [heldChange] = held ?? [];
 
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
     const restoreStamp = updatedAt ? columnRestore([this], [updatedAt]) : undefined;
@@ -970,16 +982,22 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     // A relation-managed key set to undefined is written by neither toSql() nor updateValues(): nothing to write.
-    const values = withVersion(lock, updateValues(this, changed));
-    if (Object.keys(values).length === 0) {
+    const values = withVersion(lock, changed.length === 0 ? {} : updateValues(this, changed));
+    const empty = Object.keys(values).length === 0;
+    if (empty && heldChange === undefined) {
       return result;
     }
 
     const { query } = this.createUpdateQuery();
+    // A statement that changes nothing still asks the query middlewares whether the caller may write this row.
+    const kept = empty ? heldChange : undefined;
+    if (kept !== undefined) {
+      Reflect.set(values, kept, RawQuery.create(quoterOf(query).quote(kept)));
+    }
     query.Context.instanceWrite = true;
     guardRelationKeys(query, [this], 'update', restoreStamp);
     query.update(values);
-    query.Context.writeHints = modelWriteHints(this, changed);
+    query.Context.writeHints = modelWriteHints(this, kept === undefined ? changed : []);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
@@ -987,7 +1005,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     settleVersion(lock, updateResult, this);
 
     this.writeBackRelationKeys();
-    this.takeSnapshot();
+    settleUpdate(hooks, this, updateResult, kept !== undefined && changed.length !== 0);
 
     return updateResult;
   }
@@ -1000,11 +1018,12 @@ export class ModelBase<M = unknown> implements IModelBase {
     refuseWriteOfMissingTable(this.ModelDescriptor!);
     refuseReplace(this.ModelDescriptor!, insertBehaviour);
     const driver = modelDriver(this.constructor as typeof ModelBase);
-    return await withRowHooks(rowHooks('insert', 'instance', driver, [this], insertBehaviour), driver, () => this.insertRow(insertBehaviour));
+    const hooks = rowHooks('insert', 'instance', driver, [this], insertBehaviour);
+    return await withRowHooks(hooks, driver, () => this.insertRow(insertBehaviour, hooks));
   }
 
   /** Runs after the before-insert hooks, so a key or a NOT NULL column a hook sets is there for the checks and the conversion. */
-  private async insertRow(insertBehaviour: InsertBehaviour) {
+  private async insertRow(insertBehaviour: InsertBehaviour, hooks: RowHooks | undefined) {
     // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
     // without touching the database.
     generateClientSideKeys(this, this.ModelDescriptor!);
@@ -1059,6 +1078,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     this.writeBackRelationKeys();
     this.takeSnapshot();
+    hooks?.confirmInsert(this, result, sResponseMapper);
 
     return result;
   }
@@ -1457,10 +1477,13 @@ async function _beforeStaticInsert(hooks: RowHooks | undefined, driver: OrmDrive
 }
 
 /** With hooks the statement runs here: the after-insert hooks need the keys it backfills. */
-function _afterStaticInsert(query: InsertQueryBuilder, hooks: RowHooks | undefined): InsertQueryBuilder | Promise<IUpdateResult> {
+function _afterStaticInsert(query: InsertQueryBuilder, hooks: RowHooks | undefined, instances: readonly ModelBase[]): InsertQueryBuilder | Promise<IUpdateResult> {
   if (hooks === undefined) return query;
   return (async () => {
     const result = await query;
+    // One count for the whole statement: a multi-row insert writes every row or fails.
+    const mapper = query.Container.resolve(ServerResponseMapper);
+    for (const instance of instances) hooks.confirmInsert(instance, result, mapper);
     await hooks.after();
     return result;
   })();
@@ -1768,7 +1791,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     query.attachMiddleware(iMidleware);
 
-    return _afterStaticInsert(query, hooks);
+    return _afterStaticInsert(query, hooks, instances);
   },
 
   async find<T extends typeof ModelBase>(this: T, pks: any[]): Promise<Array<InstanceType<T>>> {

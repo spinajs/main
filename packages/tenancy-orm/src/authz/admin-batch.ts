@@ -1,4 +1,3 @@
-import { AuthzAdminFailure } from '@spinajs/authz';
 import type { AuthzCommand, AuthzService, Principal } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 
@@ -15,8 +14,6 @@ export async function maxBatch(): Promise<number> {
 export async function executeAll(authz: AuthzService, actor: Principal, commands: readonly AuthzCommand[], reason: string): Promise<void> {
   const size = await maxBatch();
   for (let at = 0; at < commands.length; at += size) {
-    for (const r of await authz.admin().execute(actor, commands.slice(at, at + size), { reason })) {
-      if (!r.ok) throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-    }
+    await authz.admin().executeOrThrow(actor, commands.slice(at, at + size), { reason });
   }
 }

@@ -17,7 +17,7 @@ Over HTTP, a pending session asks `POST /auth/passkeys/challenge` for its challe
 
 ## Recovery codes
 
-Confirmation issues `authn.webauthn.recoveryCodes` codes (`XXXX-XXXX-XXXX-XXXX`), stored as SHA-256. With the ORM store they share authn-orm's `authn_recovery_code` set with the TOTP step: confirming either step replaces it. `verifyRecovery` is single use; `regenerateRecoveryCodes` voids the old set and throws `WebAuthnNotEnrolled` without a credential. `disable` removes every credential and the codes.
+Confirmation issues `authn.webauthn.recoveryCodes` codes (`XXXX-XXXX-XXXX-XXXX`), stored as SHA-256. With the ORM store they share authn-orm's `authn_recovery_code` set with the TOTP step: confirming either step replaces it. `verifyRecovery` is single use; `regenerateRecoveryCodes` voids the old set and throws `WebAuthnNotEnrolled` without a credential. `disable` removes every credential and the codes. Codes are made and read by the functions of `@spinajs/authn-orm/recovery-codes`, which `@spinajs/authn-webauthn` re-exports; see [Recovery code format](../authn-orm/05-mfa-store.md#recovery-code-format).
 
 ## Not yet
 

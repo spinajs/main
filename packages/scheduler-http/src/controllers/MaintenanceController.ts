@@ -3,6 +3,7 @@ import { Access } from '@spinajs/authz-http';
 
 import { SchedulerControllerBase } from '../scheduler-controller.js';
 import { SCHEDULER_MANAGE } from '../permissions.js';
+import { PLATFORM } from '../access.js';
 
 /**
  * Scheduler maintenance.
@@ -19,7 +20,7 @@ export class MaintenanceController extends SchedulerControllerBase {
    * @response 403 Forbidden — scheduler:manage required
    */
   @Post('prune')
-  @Access(SCHEDULER_MANAGE)
+  @Access(SCHEDULER_MANAGE, PLATFORM)
   public async prune() {
     return new Ok(await this.Scheduler.prune({ triggeredBy: this.triggeredBy() }));
   }

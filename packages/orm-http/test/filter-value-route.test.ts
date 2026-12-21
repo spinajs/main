@@ -133,7 +133,6 @@ describe('FilterModelRouteArg checks filter values against the operator and the 
   before(async () => {
     // migrateTestDatabase() refuses a container in which an earlier suite booted the Orm
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(FilterValueRouteConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     await DI.resolve(Configuration);
