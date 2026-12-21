@@ -12,7 +12,7 @@ import { OrmDriver, QueryContext, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 import { Settings } from 'luxon';
 
-import { ASSIGNMENT_LIST_MAX_LIMIT, AdminAssignmentStore, AssignmentRecord, AssignmentStore, AuthzRbac_2026_10_01_00_00_00, DbAssignmentStore, readVersion, subjectFromColumns, subjectKeyOf } from '../../src/index.js';
+import { ASSIGNMENT_LIST_MAX_LIMIT, AdminAssignmentStore, AssignmentRecord, AssignmentStore, AuthzRbac_2026_10_01_00_00_00, DbAssignmentStore, assignmentHoldersQuery, readVersion, subjectFromColumns, subjectKeyOf } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery, TestDb } from '../support/db.js';
 import { statementsOf } from '../support/statements.js';
 
@@ -183,6 +183,21 @@ for (const kind of DB_KINDS) {
       });
     });
 
+    describe('rolesAt', () => {
+      it('matches a GLOBAL row stored with an empty scope id and leaves out sets, expired rows and other scopes', async () => {
+        await seed(
+          row({ id: 'r1', role: 'admin', scope_type: '$global', scope_id: '' }),
+          row({ id: 'r3', role: 'gone', scope_type: '$global', scope_id: '', expires_at: BEFORE }),
+          row({ id: 'r4', role: 'editor' }),
+          row({ id: 'r5', subject_type: 'group', subject_id: 'g1', subject_role: 'group.member', role: 'owner', scope_type: '$global', scope_id: '' }),
+        );
+
+        expect(await store.rolesAt(alice, GLOBAL, AT)).to.deep.eq(['admin']);
+        expect(await store.rolesAt(alice, P1, AT)).to.deep.eq(['editor']);
+        expect(await store.rolesAt(alice, P2, AT)).to.deep.eq([]);
+      });
+    });
+
     describe('forSubjects', () => {
       it('returns the live assignments of principals, decoded', async () => {
         await seed(row({ id: 'a1', tags: ',a,b,', expires_at: AFTER, granted_by: 'user:root' }), row({ id: 'a2', subject_id: 'bob', role: 'viewer', scope_type: '$global', scope_id: '' }), row({ id: 'a3', subject_id: 'carol' }), row({ id: 'a4', subject_type: 'service', subject_id: 'alice' }));
@@ -266,6 +281,41 @@ for (const kind of DB_KINDS) {
         expect(await store.holders('editor', GLOBAL, AT)).to.deep.eq([{ type: 'user', id: 'gina' }]);
         expect(await store.holders('editor', F1, AT)).to.deep.eq([{ type: 'user', id: 'dora' }]);
         expect(await store.holders('ghost', P1, AT)).to.deep.eq([]);
+      });
+    });
+
+    describe('assignmentHoldersQuery', () => {
+      /** The ids the subquery keeps when it narrows another query, sorted. */
+      const held = async (roles: readonly string[], scope: ResourceRef): Promise<string[]> => {
+        const holders = assignmentHoldersQuery(db.driver, { subjectType: 'user', roles, scope, at: AT });
+        const found = (await db.driver.select().from('authz_assignment').whereIn('subject_id', holders)) as Row[];
+        return [...new Set(found.map((r) => String(r.subject_id)))].sort();
+      };
+
+      it('selects the principals of the type holding any of the roles at exactly the scope', async () => {
+        await seed(
+          row({ id: 'q1' }),
+          row({ id: 'q2', subject_id: 'bob', role: 'viewer' }),
+          row({ id: 'q3', subject_id: 'carol', role: 'owner' }),
+          row({ id: 'q4', subject_id: 'dora', scope_id: 'p2' }),
+          row({ id: 'q5', subject_id: 'gina', scope_type: '$global', scope_id: '' }),
+          row({ id: 'q6', subject_type: 'service', subject_id: 'robot' }),
+          row({ id: 'q7', subject_type: 'user', subject_id: 'set', subject_role: 'friend' }),
+        );
+
+        expect(await held(['editor', 'viewer'], P1)).to.deep.eq(['alice', 'bob']);
+        expect(await held(['editor'], GLOBAL)).to.deep.eq(['gina']);
+        expect(await held([], P1)).to.deep.eq([]);
+      });
+
+      it('agrees with holders() on expiry, an unreadable one included', async () => {
+        await seed(row({ id: 'q1', expires_at: BEFORE }), row({ id: 'q2', subject_id: 'bob', expires_at: AT }), row({ id: 'q3', subject_id: 'carol', expires_at: AFTER }), row({ id: 'q4', subject_id: 'dora', expires_at: AFTER }));
+        await rawQuery(db.driver, `UPDATE authz_assignment SET expires_at = ${kind === 'postgres' ? "'-infinity'" : "'0garbage'"} WHERE id = 'q4'`, [], QueryContext.Update);
+
+        const holders = (await store.holders('editor', P1, AT)).map((subject) => (subject as PrincipalRef).id).sort();
+
+        expect(holders).to.deep.eq(['carol', 'dora']);
+        expect(await held(['editor'], P1)).to.deep.eq(holders);
       });
     });
 

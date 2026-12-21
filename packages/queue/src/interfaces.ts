@@ -623,10 +623,6 @@ export interface IQueueConnectionOptions {
    */
   service: string;
 
-  /**
-   * @deprecated Not read by the queue or the shipped transports; use `service`.
-   */
-  transport?: string;
   name: string;
   clientId?: string;
   login?: string;
@@ -635,11 +631,6 @@ export interface IQueueConnectionOptions {
   port?: number;
   queue?: string;
   options?: any;
-
-  /**
-   * @deprecated Not read by the queue or the shipped transports.
-   */
-  type?: 'event' | 'job';
 
   /**
    * Default topic ( events ) channel in broker

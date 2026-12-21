@@ -93,7 +93,7 @@ See [Streams](../12-streams.md), [Write stream options](../02-file-operations.md
 - **Waiting for `pipeline()` alone.** It resolves on the destination's `'finish'`, before an S3 object is stored. Wait for `'close'` too.
 - **Reading `digest()` on `'data'`.** The digest exists only after the input ended.
 - **Deleting after `ResourceDuplicated`.** That error means the key holds another upload's file. Removing it destroys data you did not write.
-- **`fsFTP` and `fsOneDrive` reject every `writeStream()`** with `MethodNotImplemented`. Write the body to a local temp file first and `upload()` it there.
+- **`fsFTP` rejects every `writeStream()`** with `MethodNotImplemented`. Write the body to a local temp file first and `upload()` it there. `fsOneDrive` does that itself: it stages the body in `fs-temp`.
 - **`FileHasher.hashStream()` consumes its stream.** Use `DigestStream` when the same bytes must also reach storage.
 
 ## See also

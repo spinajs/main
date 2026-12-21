@@ -137,7 +137,7 @@ A `when` option (`@Injectable(T, { when })`, `DI.register(X).as(T, { when })`) d
 | `@Form()` | `multipart` | | `whole` |
 | orm-http `@FromModel({ paramType?, paramField? })` | `path`, or `paramType` | `paramField`, else the parameter name | `value` (`field` in the body) |
 | orm-http `@AsModel(field?, type?)` | `body`, or `type` | `field`, else the parameter name | body: `whole` when it is the only one and has no `field`, else `field`; elsewhere `json` |
-| `@FromDI()`, `@Req()`, `@Res()`, `@Ip()`, `@RequestId()`, `@UserAgent()`, `@Referer()`, `@AcceptType()`, `@Model()` | `none` | | `whole` |
+| `@FromDI()`, `@Req()`, `@Res()`, `@Ip()`, `@RequestId()`, `@UserAgent()`, `@Referer()`, `@AcceptType()` | `none` | | `whole` |
 
 ### Runtime types
 

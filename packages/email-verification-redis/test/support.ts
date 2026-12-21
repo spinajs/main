@@ -33,7 +33,6 @@ export async function disposeStore(): Promise<void> {
 export async function bootStore(): Promise<RedisEmailVerificationStore> {
   await disposeStore();
   if (!registered) {
-    DI.setESMModuleSupport();
     DI.register(RedisStoreTestConfiguration).as(Configuration);
     registered = true;
   }

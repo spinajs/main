@@ -148,7 +148,7 @@ are capped at 64 bits. An `unsigned` type raises the upper bound to the unsigned
 | `@Primary(options?)` | property | `generated?: 'auto' \| 'uuid' \| 'assigned'`, default `'auto'` | Adds the property to `PrimaryKey`. Repeat on several properties for a composite key. |
 | `@CreatedAt()` | property | none | Sets `Timestamps.CreatedAt` and a `DatetimeValueConverter`. The constructor stamps it with `DateTime.utc()`. An upsert that hits a stored row leaves it as stored. |
 | `@UpdatedAt()` | property | none | Sets `Timestamps.UpdatedAt` and a `DatetimeValueConverter`. `update()` and `save()` stamp it when another column changed; the static `Model.update(data)` stamps it in every row it matches unless `data` names it. An upsert that hits a stored row and updates another column sets it to now (`DateTime.utc()`, through the column's converter, as `update()` writes it); a new row gets the model's value. |
-| `@SoftDelete()` | property | none | Sets `SoftDelete.DeletedAt` and a `DatetimeValueConverter`. `destroy()` becomes an `UPDATE` of this column, and selects filter deleted rows out. An upsert writes the model's value, so a model that is not deleted restores a soft-deleted row it hits. After an instance `destroy()` the property holds the instant written to the row; a refused one leaves it as it was. |
+| `@SoftDelete()` | property | `nullable?` | Sets `SoftDelete.DeletedAt` and a `DatetimeValueConverter`. `nullable: true` accepts a property typed `DateTime \| null`; without it the union throws at class definition. `destroy()` becomes an `UPDATE` of this column, and selects filter deleted rows out. An upsert writes the model's value, so a model that is not deleted restores a soft-deleted row it hits. After an instance `destroy()` the property holds the instant written to the row; a refused one, or one that reached no row, leaves it as it was. |
 | `@Archived()` | property | none | Sets `Archived.ArchivedAt` and a `DatetimeValueConverter`. Selects filter archived rows out. `model.archive()` stamps it. |
 | `@Hidden()` | property or relation | none | Adds the name to `Hidden`. `dehydrate()` and `dehydrateWithRelations()` always omit it, and `ResponseSchema` drops it. `Schema` keeps it. |
 | `@Guarded()` | property or relation | none | Adds the name to `Guarded`. `fill()` skips it unless called as `fill(data, { withGuarded: true })`, and `Schema` drops it. Server code sets it by assignment. See [Guarded columns](#guarded-columns). |
@@ -305,7 +305,7 @@ updateModelDescriptor(Invoice, (d) => {
   from or written to the database.
 - `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()` throw at class definition when the
   property's reflected type is not Luxon's `DateTime`. A union such as `DateTime | null` reflects as
-  `Object` and fails.
+  `Object` and fails, unless `@SoftDelete({ nullable: true })` marks it, as `@DateTime({ nullable: true })` does.
 - Every select built for a `@SoftDelete()` model adds `WHERE DeletedAt IS NULL`. `get()`, `find()`,
   `first()` and `all()` therefore skip deleted rows. `withDeleted()` removes the filter.
 - `@Archived()` adds `WHERE ArchivedAt IS NULL` to every select the same way. `withArchived()` removes
@@ -369,9 +369,9 @@ updateModelDescriptor(Invoice, (d) => {
 @SoftDelete()
 public DeletedAt: DateTime | null;
 
-// Do
-@SoftDelete()
-public DeletedAt: DateTime;
+// Do: null until the row is deleted
+@SoftDelete({ nullable: true })
+public DeletedAt: DateTime | null;
 ```
 
 ```ts
@@ -734,6 +734,7 @@ Applications rarely call it themselves; a package's decorator does, on the model
 
 - [`@spinajs/orm-history`](../orm-history/README.md): `@History()` adds `Model.history()` and `row.history()`.
 - `@spinajs/audit-orm`: `@Auditable()` gives a model `Model.audit()` and `row.audit()` ([Reading the trail](../audit/02-reading-the-trail.md)).
+- [`@spinajs/intl-orm`](../intl-orm/01-translatable-models.md): `@Translatable()` adds `row.translate()` and `row.setLanguage()`, typed by `TranslatableRow`.
 
 ## Column SQL specs, indexes and partial models
 

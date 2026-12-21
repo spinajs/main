@@ -711,11 +711,6 @@ export enum ParameterType {
   FormField = 'FromFormField',
 
   /**
-   * From model object
-   */
-  FromModel = 'FromModel',
-
-  /**
    * Data from coockie
    */
   FromCookie = 'FromCookie',

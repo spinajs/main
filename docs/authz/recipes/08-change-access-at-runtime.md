@@ -21,12 +21,12 @@ Every change to authorization data goes through `AuthzAdmin`: a command bus that
    - `reason` goes to the audit entry of every command;
    - `idempotencyKey` makes a retried request return the first result instead of applying twice;
    - `dryRun: true` validates, checks and guards, applies, then rolls back: a preview for admin screens.
-3. Read the results: one per command, `ok: true` with `affected`, or `ok: false` with an error `code` and `field` at the failing index.
+3. Read the results: one per command, `ok: true` with `affected`, or `ok: false` with an error `code` and `field` at the failing index. `executeOrThrow(actor, commands, opts)` runs the same batch and throws the first failure as `AuthzAdminFailure` instead, as the sample does.
 4. React to committed changes with an `AuthzEventSink`.
 
 ```ts sample
 import { Injectable, Singleton } from '@spinajs/di';
-import { AuthzAdminFailure, AuthzEventSink, authz } from '@spinajs/authz';
+import { AuthzEventSink, authz } from '@spinajs/authz';
 import type { AuthzCommand, AuthzCommandResult, AuthzEvent, PrincipalRef } from '@spinajs/authz';
 import '@spinajs/authz-rbac';
 
@@ -37,11 +37,7 @@ export async function transferAccountant(userId: string, fromOrg: string, toOrg:
     { kind: 'assignment.revokeWhere', scope: { type: 'org', id: fromOrg }, subject: user, role: 'accountant' },
     { kind: 'assignment.grant', subject: user, role: 'accountant', scope: { type: 'org', id: toOrg } },
   ];
-  const results = await authz().admin().execute(authz().current(), commands, { reason: 'org transfer', idempotencyKey: requestId, dryRun: preview });
-  for (const r of results) {
-    if (!r.ok) throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-  }
-  return results;
+  return authz().admin().executeOrThrow(authz().current(), commands, { reason: 'org transfer', idempotencyKey: requestId, dryRun: preview });
 }
 
 /** Tells the security channel about every committed role change. */

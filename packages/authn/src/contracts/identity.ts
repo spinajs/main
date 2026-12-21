@@ -12,8 +12,25 @@ export interface IdentityStatus {
 
 /** Implemented by @spinajs/users. */
 export abstract class IdentityAddressVerifier {
-  /** Idempotent: an address verified earlier keeps its first time. */
-  abstract markVerified(id: IdentityRef, at: Date): Promise<void>;
+  /**
+   * Idempotent: an address verified earlier keeps its first time. `address` is the one the secret proved: write nothing when
+   * the identity holds another by now, in the same statement that writes the mark. Without it any address is marked.
+   */
+  abstract markVerified(id: IdentityRef, at: Date, address?: string): Promise<void>;
+}
+
+/**
+ * Implemented by @spinajs/users. The address an identity asked to move to: authn-local mails it a secret, and the identity
+ * moves to it only when that secret is redeemed.
+ */
+export abstract class IdentityAddressChange {
+  /** The address waiting for confirmation, or null. */
+  abstract pending(id: IdentityRef): Promise<string | null>;
+  /**
+   * Moves the identity to `address` if it is still the pending one, as verified at `at`. False for every refusal: another or no
+   * pending address, an address taken meanwhile, a hook of the store. The caller answers them alike.
+   */
+  abstract confirm(id: IdentityRef, address: string, at: Date): Promise<boolean>;
 }
 
 /** Implemented by @spinajs/users. Absent: the registration route answers 404. */

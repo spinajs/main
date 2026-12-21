@@ -1,7 +1,8 @@
-import { AuthzService, SYSTEM } from '@spinajs/authz';
+import { AuthzService } from '@spinajs/authz';
 import type { Decision, Permission, Principal, ResourceRef } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
+import { runAsSystem } from '@spinajs/users';
 import type { User } from '@spinajs/users';
 
 const USERS = 'users';
@@ -31,8 +32,7 @@ export async function requireEveryUser(principal: Principal, permission: Permiss
 export async function everyUserRow(principal: Principal, permission: Permission, lookup: () => Promise<User | undefined | null>): Promise<User> {
   await requireEveryUser(principal, permission);
 
-  const authz = (await DI.resolve(AuthzService)) as AuthzService;
-  const row = await authz.runAs(SYSTEM, 'users-http-admin-row', lookup);
+  const row = await runAsSystem('users-http-admin-row', lookup);
   if (!row) {
     throw new ResourceNotFound('User not found');
   }
@@ -50,8 +50,7 @@ export async function userRowFor(principal: Principal, permission: Permission, l
     throw new Forbidden(`no ${permission}`);
   }
 
-  const authz = (await DI.resolve(AuthzService)) as AuthzService;
-  const row = (await authz.runAs(SYSTEM, 'users-http-admin-row', lookup)) ?? undefined;
+  const row = (await runAsSystem('users-http-admin-row', lookup)) ?? undefined;
   const unconditional = isTrue(typeLevel);
 
   if (!row) {
