@@ -21,6 +21,20 @@ describe('invitation tokens', () => {
     expect(hashesEqual(h, 'v1:00')).to.equal(false);
   });
 
+  it('hashes to fixed vectors and compares them', () => {
+    const vectors: [string, string, string][] = [
+      ['secret-secret-secret-secret-0123', 'abc', 'v1:a22326570a31c5f58cba704f2808eb9c175f7b83f86ce52efb06d8fb5f34cb1b'],
+      ['k'.repeat(40), 'Zm9v-_YmFy', 'v1:3576a1e99cce8cc215540932ceb1b90cebccdd236f52588cb14b1cc0e8d28ec6'],
+      ['ünï-secret-ünï-secret-ünï-secret', 'tökén', 'v1:6c55a89030c142320909c00c6ffe9477f27f23f88ec5dbab34b8b86cf2c1d063'],
+    ];
+    for (const [secret, token, hash] of vectors) {
+      expect(invitationTokenHash(secret, token)).to.equal(hash);
+      expect(hashesEqual(hash, invitationTokenHash(secret, token))).to.equal(true);
+      expect(hashesEqual(hash, hash.slice(0, -1) + '0')).to.equal(false);
+    }
+    expect(hashesEqual('abc', 'abcd')).to.equal(false);
+  });
+
   it('needs a secret of at least 32 characters', () => {
     expect(readInvitationSecret(SECRET)).to.equal(SECRET);
     expect(() => readInvitationSecret(undefined)).to.throw(AuthzConfigError, /teams\.invitations\.secret/);
