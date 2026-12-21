@@ -74,6 +74,12 @@ const usersConfig = {
         subject: 'Account deleted',
       },
 
+      restored: {
+        enabled: true,
+        template: './user-restored-email-template.pug',
+        subject: 'Account restored',
+      },
+
       deactivated: {
         enabled: true,
         template: './user-deactivated-email-template.pug',

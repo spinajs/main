@@ -1,6 +1,6 @@
 # Lifecycle mails
 
-The [user actions](03-user-actions.md) notify the account owner by mail: created, activated, deactivated, banned, unbanned, deleted, password expired, password about to expire, email address changed, email change requested. `UserLifecycleMailHook`, an [action hook](04-action-hooks.md) users registers, sends them after each action succeeded. Each mail is one `users.email.<name>` entry; turn it off, change its template or subject, or send it from your own code with `sendUserEmail()`.
+The [user actions](03-user-actions.md) notify the account owner by mail: created, activated, deactivated, banned, unbanned, deleted, restored, password expired, password about to expire, email address changed, email change requested. `UserLifecycleMailHook`, an [action hook](04-action-hooks.md) users registers, sends them after each action succeeded. Each mail is one `users.email.<name>` entry; turn it off, change its template or subject, or send it from your own code with `sendUserEmail()`.
 
 Reset and invite mails are **not** sent here. They carry a secret, so authn-local sends them at once through its `PasswordMailer`, which users registers.
 
@@ -29,6 +29,7 @@ Reset and invite mails are **not** sent here. They carry a secret, so authn-loca
 | `banned` | `ban()` |
 | `unbanned` | `unban()` |
 | `deleted` | `deleteUser()` |
+| `restored` | `restoreUser()` |
 | `passwordExpired` | `expirePassword()` |
 | `passwordWillExpire` | `notifyPasswordWillExpire()` |
 | `emailChanged` | `updateUser()` when `Email` changes. It goes to the **old** address; the model also holds `OldEmail` and `NewEmail` |
@@ -59,6 +60,7 @@ Shipped entries:
 | `banned` | `./user-banned-email-template.pug` | `Account banned` |
 | `unbanned` | `./user-unbanned-email-template.pug` | `Account unbanned` |
 | `deleted` | `./user-deleted-email-template.pug` | `Account deleted` |
+| `restored` | `./user-restored-email-template.pug` | `Account restored` |
 | `deactivated` | `./user-deactivated-email-template.pug` | `Account deactivated` |
 | `passwordExpired` | `./user-password-expired-template.pug` | `Password expired` |
 | `passwordWillExpire` | `./user-password-will-expire-soon.pug` | `Your password will expire soon` |

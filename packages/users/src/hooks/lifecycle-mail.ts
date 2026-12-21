@@ -18,12 +18,13 @@ const MAILS: ReadonlyMap<string, LifecycleMail> = new Map<string, LifecycleMail>
   ['users.ban', 'banned'],
   ['users.unban', 'unbanned'],
   ['users.delete', 'deleted'],
+  ['users.restore', 'restored'],
   ['users.password.expire', 'passwordExpired'],
 ]);
 
 /**
  * Sends the lifecycle mail of a users action once it succeeded: `created` (a create with a password; an invited account
- * gets authn-local's invite instead), `activated`, `deactivated`, `banned`, `unbanned`, `deleted`, `passwordExpired`, and
+ * gets authn-local's invite instead), `activated`, `deactivated`, `banned`, `unbanned`, `deleted`, `restored`, `passwordExpired`, and
  * `emailChanged` to the old address when an update changed `Email`, and `emailChangeRequested` to the current address when a
  * change was asked for.
  * A mail that fails (a template missing from `users.email`, a queue down) is logged and never fails the action.
