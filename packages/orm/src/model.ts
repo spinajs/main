@@ -1,4 +1,4 @@
-import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations } from './types.js';
+import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Scoped, ScopedWhereFunction } from './types.js';
 import { SortOrder } from './enums.js';
 import { MODEL_DESCTRIPTION_SYMBOL } from './symbols.js';
 import { ORM_CONNECTION, ORM_MODEL_FACTORY } from './tokens.js';
@@ -427,14 +427,14 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param operator - boolean operator
    * @param value - value to compare
    */
-  public static where<T extends typeof ModelBase>(this: T, val: boolean): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, func: WhereFunction<InstanceType<T>>): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, val: PartialArray<InstanceType<T>> | PickRelations<InstanceType<T>> | Partial<ModelDataWithRelationDataSearchable<InstanceType<T>>>): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase, C extends WhereColumn<InstanceType<T>>>(this: T, column: LiteralColumn<InstanceType<T>, C>, operator: Op | SqlOperator, value: WhereValue<InstanceType<T>, C>): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase, C extends WhereColumn<InstanceType<T>>>(this: T, column: LiteralColumn<InstanceType<T>, C>, value: WhereValue<InstanceType<T>, C>): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, statement: Wrap): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, column: WhereCatchAllColumn<InstanceType<T>> | boolean | WhereFunction<InstanceType<T>> | RawQuery | PartialArray<InstanceType<T>> | Wrap | (OrmStrict extends true ? never : PickRelations<T>), operator?: WhereOperator<Op | SqlOperator>, value?: any): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
-  public static where<T extends typeof ModelBase>(this: T, _column: unknown, _operator?: unknown, _value?: unknown): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
+  public static where<T extends typeof ModelBase>(this: T, val: boolean): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, func: ScopedWhereFunction<InstanceType<T>, Scoped<T['_queryScopes']>>): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, val: PartialArray<InstanceType<T>> | PickRelations<InstanceType<T>> | Partial<ModelDataWithRelationDataSearchable<InstanceType<T>>>): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase, C extends WhereColumn<InstanceType<T>>>(this: T, column: LiteralColumn<InstanceType<T>, C>, operator: Op | SqlOperator, value: WhereValue<InstanceType<T>, C>): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase, C extends WhereColumn<InstanceType<T>>>(this: T, column: LiteralColumn<InstanceType<T>, C>, value: WhereValue<InstanceType<T>, C>): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, statement: Wrap): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, column: WhereCatchAllColumn<InstanceType<T>> | boolean | WhereFunction<InstanceType<T>> | RawQuery | PartialArray<InstanceType<T>> | Wrap | (OrmStrict extends true ? never : PickRelations<T>), operator?: WhereOperator<Op | SqlOperator>, value?: any): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']>;
+  public static where<T extends typeof ModelBase>(this: T, _column: unknown, _operator?: unknown, _value?: unknown): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'where');
   }
 
@@ -443,7 +443,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * @param _data - data to set
    */
-  public static update<T extends typeof ModelBase>(this: T, _data: Partial<InstanceType<T>>): UpdateQueryBuilder<InstanceType<T>> & T['_queryScopes'] {
+  public static update<T extends typeof ModelBase>(this: T, _data: Partial<InstanceType<T>>): UpdateQueryBuilder<InstanceType<T>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'update');
   }
 
@@ -459,7 +459,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * Orders by Primary key, if pk not exists then by unique constraints and lastly by CreateAt if no unique columns exists.
    */
-  public static first<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
+  public static first<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<InstanceType<T>>;
   public static first<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
     throw notRegistered(this, 'first');
   }
@@ -469,7 +469,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * Orders by Primary key, if pk not exists then by unique constraints and lastly by CreateAt if no unique columns exists.
    */
-  public static last<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
+  public static last<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<InstanceType<T>>;
   public static last<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
     throw notRegistered(this, 'last');
   }
@@ -477,7 +477,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * Tries to get newest result from db. It throws if model dont have CreatedAt decorated property
    */
-  public static newest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
+  public static newest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<InstanceType<T>>;
   public static newest<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
     throw notRegistered(this, 'newest');
   }
@@ -485,7 +485,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * Tries to get oldest result from db. It throws if model dont have CreatedAt decorated property
    */
-  public static oldest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
+  public static oldest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<InstanceType<T>>;
   public static oldest<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
     throw notRegistered(this, 'oldest');
   }
@@ -493,7 +493,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * Returns total count of entries in db for this model
    */
-  public static count<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<number>;
+  public static count<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & Scoped<T['_queryScopes']>) => void): Promise<number>;
   public static count<T extends typeof ModelBase>(this: T): Promise<number> {
     throw notRegistered(this, 'count');
   }
@@ -534,7 +534,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Creates query on this model. used for quering db for partial data, to perform some kind of operations
    * that dont need full ORM model to involve, or other non standard operations eg. joins or raw data queries based on this model
    */
-  public static query<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
+  public static query<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'query');
   }
 
@@ -544,7 +544,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param _relation - relation name
    * @param _owner - owner model
    */
-  public static populate<R extends typeof ModelBase>(_relation: string, _owner: ModelBase | number | string): ISelectQueryBuilder<Array<InstanceType<R>>> & R['_queryScopes'] {
+  public static populate<R extends typeof ModelBase>(_relation: string, _owner: ModelBase | number | string): ISelectQueryBuilder<Array<InstanceType<R>>> & Scoped<R['_queryScopes']> {
     throw notRegistered(this, 'populate');
   }
 
@@ -552,7 +552,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Selects data from db. It returns query builder that can be used to fetch data from db
    *
    */
-  public static select<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
+  public static select<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'select');
   }
 
@@ -582,7 +582,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * @param pk - primary key or keys
    */
-  public static destroy<T extends typeof ModelBase>(this: T, _pk?: any | any[]): DeleteQueryBuilder<InstanceType<T>> & T['_queryScopes'] {
+  public static destroy<T extends typeof ModelBase>(this: T, _pk?: any | any[]): DeleteQueryBuilder<InstanceType<T>> & Scoped<T['_queryScopes']> {
     throw notRegistered(this, 'destroy');
   }
 

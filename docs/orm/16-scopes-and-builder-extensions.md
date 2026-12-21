@@ -18,6 +18,7 @@ Add your own methods to query builders. A **scope** adds methods to the builders
 3. `createQuery()` resolves the builder from the connection's container.
 4. For a `SelectQueryBuilder`, `UpdateQueryBuilder` or `DeleteQueryBuilder`, it copies every method of the scope's class and of its parent classes onto the builder instance, bound to the builder. An overridden method is bound once, as the most derived class declares it; it may call `super`. `InsertQueryBuilder` gets none: it has no `WHERE`.
 5. You call the scope method on the builder. Inside it, `this` is the builder; return `this` to keep chaining.
+6. A where group opened on the builder has the same methods: `Invoice.query().where(function () { this.ofCustomer(1).orWhere('CustomerId', 2); })`. So do the groups inside it, and a `clone()`. The builder keeps the scope object in `QueryScopes` and passes it on.
 
 The model statics declare `T['_queryScopes']` in their return types, so scope methods type-check on `Invoice.where(...)`, `Invoice.update(...)` and `Invoice.destroy(...)`.
 
@@ -63,7 +64,10 @@ A query middleware finds the selects a statement embeds through its statements, 
 
 ## Important behaviour
 
-- Scope methods are bound only by `createQuery()`, so only builders made by model statics have them. They are **missing** on `driver.select()`, on the query inside a `populate()` or `whereExist()` callback, and on a `clone()`.
+- Scope methods are bound by `createQuery()` and carried into every where group (`where()`, `orWhere()`, `andWhere()`, `whereNot()`, `orWhereNot()`, `whereAny()`, `whereAll()`, `whereNone()`, `when()`, `whereOnJoin()`, `selectCondition()`) and `clone()`. They are **missing** on `driver.select()`, on the query inside a `populate()` or join callback, and in the callback of `whereExist()` on a many-to-many relation.
+- In the callback of `whereExist()` on a belongsTo or hasMany relation the related model's scopes are bound, but the callback's type does not show them.
+- A group has only the `where...()` methods and the scopes. A scope that calls something else, such as `orderBy()` or `take()`, fails inside a group.
+- A scope that returns `ISelectQueryBuilder<Model[]> & MyScope` drops the scopes from the type of the groups opened after it; they are still bound. A generic scope that returns its own `this` type keeps them.
 - Methods inherited from a parent scope class are bound. Arrow-function properties are **not**.
 - Scope methods are copied per builder, on every model query. Keep the scope class small.
 - A query extension is global: its methods are on every builder of its class in the process, for every model and connection.
@@ -80,7 +84,8 @@ A query middleware finds the selects a statement embeds through its statements, 
 ## Best practices
 
 - Name scopes after the business rule: `overdue()`, `ofCustomer()`, `visibleTo(user)`. Not `whereStatus()`.
-- Type `this` as a generic `This extends MyScope` when the scope must also work on `update()` and `destroy()`; type it as `ISelectQueryBuilder<Model[]> & MyScope` when it is select-only.
+- Type a scope that only adds conditions as `scope<B extends IWhereBuilder<Model> & MyScope>(this: B): B`. It works on select, update and delete builders and in where groups, and the caller keeps its own builder type.
+- Type `this` as `ISelectQueryBuilder<Model[]> & MyScope` only when the scope needs a select (`orderBy()`, `take()`, `populate()`). TypeScript then refuses it on an update, a delete and in a where group.
 - Use a scope for one model, a query extension for a cross-model concept, and `QueryMiddleware` when callers must not be able to forget it.
 - Put the extension class in the package's entry module, next to the `declare module` block, so the type and the method load together.
 - Keep extension state in the builder's `Context`, and decide in `onMerge` what happens to it when the builder is folded into another one: refuse (throw) when dropping it would change what the query returns. Moving it to the target helps only for a join callback.
@@ -149,16 +154,17 @@ import { Connection, IWhereBuilder, ISelectQueryBuilder, Model, ModelBase, Prima
 import { DateTime } from 'luxon';
 
 export class InvoiceQueryScope implements QueryScope {
-  // select builders only
-  public overdue(this: ISelectQueryBuilder<Invoice[]> & InvoiceQueryScope, now: DateTime): ISelectQueryBuilder<Invoice[]> & InvoiceQueryScope {
-    this.where('Status', 'unpaid').where('DueAt', '<', now);
-    return this;
+  public overdue<B extends IWhereBuilder<Invoice> & InvoiceQueryScope>(this: B, now: DateTime): B {
+    return this.where('Status', 'unpaid').where('DueAt', '<', now);
   }
 
-  // generic `this`: binds to select, update and delete builders alike
-  public ofCustomer<This extends InvoiceQueryScope>(this: This, customerId: number): This {
-    (this as unknown as IWhereBuilder<Invoice>).where('CustomerId', customerId);
-    return this;
+  public ofCustomer<B extends IWhereBuilder<Invoice> & InvoiceQueryScope>(this: B, customerId: number): B {
+    return this.where('CustomerId', customerId);
+  }
+
+  // needs a select: refused on an update, a delete and in a where group
+  public oldestDueFirst(this: ISelectQueryBuilder<Invoice[]> & InvoiceQueryScope) {
+    return this.orderBy('DueAt');
   }
 }
 
@@ -178,7 +184,17 @@ export class Invoice extends ModelBase<Invoice> {
 }
 
 export async function overdueForCustomer(customerId: number): Promise<Invoice[]> {
-  return await Invoice.query().ofCustomer(customerId).overdue(DateTime.now()).take(100);
+  return await Invoice.query().ofCustomer(customerId).overdue(DateTime.now()).oldestDueFirst().take(100);
+}
+
+export async function draftsAndOverdue(customerId: number): Promise<Invoice[]> {
+  return await Invoice.query()
+    .ofCustomer(customerId)
+    .where(function () {
+      this.where('Status', 'draft').orWhere(function () {
+        this.overdue(DateTime.now());
+      });
+    });
 }
 
 export async function deleteCustomerDrafts(customerId: number, ids: number[]): Promise<void> {
@@ -247,7 +263,7 @@ DI.register(LimitedSelectQueryBuilder).as(SelectQueryBuilder);
 
 - [Model API](03-model-api.md): the model statics that create scoped builders.
 - [Query builder](05-query-builder.md): builder methods and `QueryMiddleware`.
-- [Relations](06-relations.md): `populate()` and `whereExist()` callbacks, where scopes are not bound.
+- [Relations](06-relations.md): `populate()` and `whereExist()` callbacks.
 - [Architecture](12-architecture.md): compilers and statements, for changing the SQL itself.
 - [`@spinajs/orm-http`](../orm-http/03-filtering.md): `.filter()`, a query extension.
 - [`@spinajs/authz-orm`](../../packages/authz-orm/README.md): `.accessible()`, `.within()`, with clone-safe state.
