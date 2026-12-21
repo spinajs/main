@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { normalizeEnvironment } from '@spinajs/configuration-common';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { THROTTLE_FLOWS } from '../../contracts/throttle.js';
@@ -36,10 +36,7 @@ export function authnAppEnv(config: AuthnConfigSource): string | undefined {
 }
 
 /** Only development and test relax the secret checks; any other env, an absent one included, is strict (as authn-session). */
-export function isLenientAuthnEnv(env: string | undefined): boolean {
-  const normalized = normalizeEnvironment(env);
-  return normalized === 'dev' || normalized === 'test';
-}
+export const isLenientAuthnEnv = isDevOrTestEnv;
 
 /**
  * True when the configuration resolved development and no env source names development (SR-16): authnAppEnv then
