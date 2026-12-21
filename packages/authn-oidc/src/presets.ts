@@ -24,8 +24,9 @@ export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFree
     idToken: true,
     issuer: 'https://login.microsoftonline.com/{tenant}/v2.0',
     scopes: OIDC_SCOPES,
-    // Entra's email claim is mutable and unverified (nOAuth), so it never counts as verified.
-    claims: { ...DEFAULT_CLAIMS, emailVerified: null },
+    // oid is the user's id in the tenant (and in Graph); sub is pairwise per app. Entra's email is mutable and unverified (nOAuth).
+    claims: { ...DEFAULT_CLAIMS, subject: 'oid', emailVerified: null },
+    subjectScope: 'tid',
     tokenEndpointAuth: 'client_secret_basic',
   },
   keycloak: {
@@ -98,6 +99,11 @@ export function resolveIssuer(source: OidcProviderSource): string {
     case 'github':
       throw new InvalidArgument('authn-oidc: the github preset has no issuer');
   }
+}
+
+/** The directory tenant a source's issuer names: the tenant of an `entra` source, lower-cased as in the issuer; null for every other source. */
+export function resolveIssuerTenant(source: OidcProviderSource): string | null {
+  return source.preset === 'entra' ? source.tenant.toLowerCase() : null;
 }
 
 /** The fixed endpoints of a plain OAuth2 source (GitHub); throws for the others, which use discovery. */

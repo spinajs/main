@@ -187,6 +187,8 @@ export type OidcPreset = {
   readonly scopes: readonly string[];
   readonly claims: OidcClaimsMapping;
   readonly tokenEndpointAuth: OidcTokenEndpointAuth;
+  /** 'tid': the stored subject is `<tid>:<mapped subject>`, for an IdP whose subject is unique per directory tenant only. */
+  readonly subjectScope?: 'tid';
 } & (
   | {
       readonly idToken: true;

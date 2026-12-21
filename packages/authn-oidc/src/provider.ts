@@ -146,6 +146,7 @@ export class OidcProvider {
         : await validateIdToken(tokens.idToken, this.jwks!, {
             issuer: issuer!,
             issuerAliases: this.options.issuerAliases,
+            issuerTenant: this.options.issuerTenant,
             clientId: this.options.clientId,
             algorithms: this.options.algorithms,
             clockSkewSeconds: this.options.clockSkewSeconds,
@@ -167,7 +168,7 @@ export class OidcProvider {
     const raw = rawClaims(idClaims, userinfo);
     if (!hasRequiredClaims(raw, this.options.requiredClaims)) refuse('required claims');
     this.keepIdToken(capture, tokens.idToken);
-    return mapClaims(this.options.strategy, this.options.claims, raw, [idClaims, userinfo].filter((x): x is Readonly<Record<string, unknown>> => x !== null));
+    return mapClaims(this.options.strategy, this.options.claims, raw, [idClaims, userinfo].filter((x): x is Readonly<Record<string, unknown>> => x !== null), this.options.subjectScope);
   }
 
   protected keepIdToken(capture: OidcTokenCapture | undefined, idToken: string | undefined): void {

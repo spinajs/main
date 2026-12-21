@@ -1,4 +1,5 @@
 import { AuthenticationFailed } from '@spinajs/exceptions';
+import { isTenantId } from '@spinajs/authn/contracts';
 import { isValidField, oidcGroupField, oidcGroupsField } from '@spinajs/authn/schemas';
 import type { OidcClaimPath, OidcClaimsMapping, OidcExternalSubject, OidcStrategyName } from './contracts.js';
 import { isPlainObject } from './support.js';
@@ -45,12 +46,37 @@ function groupsOf(v: unknown): readonly string[] | undefined {
   return undefined;
 }
 
-/** Maps the raw claims to the subject `authn.login.identified` hooks receive as `input.external` (OidcClaimsMapping docs); throws without a subject. */
-export function mapClaims(provider: OidcStrategyName, mapping: OidcClaimsMapping, raw: Readonly<Record<string, unknown>>, sources: readonly Readonly<Record<string, unknown>>[] = [raw]): OidcExternalSubject {
-  const subject = subjectOf(readClaim(raw, mapping.subject));
-  if (subject === null) {
+/** The login's directory tenant: a lower-case GUID `tid` claim, else null. */
+export function tidOf(raw: Readonly<Record<string, unknown>>): string | null {
+  return isTenantId(raw.tid) ? raw.tid : null;
+}
+
+function scopedSubject(raw: Readonly<Record<string, unknown>>, subject: string): string {
+  const tid = tidOf(raw);
+  const scoped = tid === null ? null : `${tid}:${subject}`;
+  if (scoped === null || scoped.length > MAX_SUBJECT_LENGTH) {
+    throw new AuthenticationFailed('authn-oidc: the login carries no usable tenant');
+  }
+  return scoped;
+}
+
+function mappedSubject(raw: Readonly<Record<string, unknown>>, path: OidcClaimPath, subjectScope: 'tid' | null): string {
+  const mapped = subjectOf(readClaim(raw, path));
+  if (mapped === null) {
     throw new AuthenticationFailed('authn-oidc: the login carries no usable subject');
   }
+  return subjectScope === 'tid' ? scopedSubject(raw, mapped) : mapped;
+}
+
+/** Maps the raw claims to the subject `authn.login.identified` hooks receive as `input.external` (OidcClaimsMapping docs); throws without a subject. */
+export function mapClaims(
+  provider: OidcStrategyName,
+  mapping: OidcClaimsMapping,
+  raw: Readonly<Record<string, unknown>>,
+  sources: readonly Readonly<Record<string, unknown>>[] = [raw],
+  subjectScope: 'tid' | null = null,
+): OidcExternalSubject {
+  const subject = mappedSubject(raw, mapping.subject, subjectScope);
   // The email and its verified flag come from the same document, so one source's flag never vouches for another's address.
   const emailSource = mapping.email === null ? undefined : sources.find((s) => typeof readClaim(s, mapping.email!) === 'string');
   const email = emailSource === undefined ? undefined : readClaim(emailSource, mapping.email!);
