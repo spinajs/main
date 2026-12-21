@@ -286,6 +286,27 @@ Apply them with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-mig
 
 The first two migrations create tables only; none reads, copies or alters another table. Roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)).
 
+## Filtering another query by role holders
+
+`assignmentHoldersQuery(driver, { subjectType, roles, scope, at })` is `AssignmentStore.holders()` as a subquery: it selects the `subject_id` of the principals of one type that hold any of the roles at exactly `scope`, live at `at`. Use it inside a query that is paged, sorted or counted, where the ids cannot be read first.
+
+```ts sample
+import { GLOBAL } from '@spinajs/authz';
+import { assignmentHoldersQuery } from '@spinajs/authz-rbac';
+import type { ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
+
+export function onlyAdmins(users: ISelectQueryBuilder<unknown>, driver: OrmDriver): void {
+  users.whereIn('Uuid', assignmentHoldersQuery(driver, { subjectType: 'user', roles: ['admin'], scope: GLOBAL, at: new Date() }));
+}
+```
+
+- `driver` is the driver of the query around it. Assignments kept on another connection are missed.
+- Subject sets are not expanded: a user who holds a role only through a group is not selected.
+- An empty `roles` selects nobody.
+- An assignment with an [unreadable `expires_at`](#unreadable-expires_at) counts as held, as in `holders()`. The query filters lists; it is not an access check.
+
+For users at GLOBAL, `globalRoleHoldersQuery(driver, roles)` of [`@spinajs/users`](../users/03-user-actions.md) fills these in.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |

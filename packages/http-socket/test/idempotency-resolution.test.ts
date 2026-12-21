@@ -1,13 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI, Injectable } from '@spinajs/di';
-import { IdempotencyService, MemoryIdempotencyStore as LeasedMemoryStore } from '@spinajs/idempotency';
-import { IdempotencyStore, MemoryIdempotencyStore, SocketIdempotency, assertIdempotencyConfig } from '../src/idempotency.js';
+import { IdempotencyService, IdempotencyStore, MemoryIdempotencyStore as LeasedMemoryStore } from '@spinajs/idempotency';
+import { SocketIdempotency, assertIdempotencyConfig } from '../src/idempotency.js';
 import type { ISocketIdempotencyConfig } from '../src/interfaces.js';
 import { ITestServer, startServer } from './harness.js';
 
 @Injectable(IdempotencyStore)
-export class ResolutionLegacyStore extends MemoryIdempotencyStore {}
+export class ResolutionNamedStore extends LeasedMemoryStore {}
 
 describe('http.socket.idempotency.service', () => {
   let t: ITestServer | undefined;
@@ -35,10 +35,10 @@ describe('http.socket.idempotency.service', () => {
     expect(store).to.equal((await DI.resolve(IdempotencyService)).Store);
   });
 
-  it('still resolves a 3.x store by its class name', async () => {
-    t = await startServer({ http: { socket: { idempotency: { service: 'ResolutionLegacyStore' } } } });
+  it('resolves the store registered under the class name it names', async () => {
+    t = await startServer({ http: { socket: { idempotency: { service: 'ResolutionNamedStore' } } } });
 
-    expect(await storeOf()).to.be.instanceOf(ResolutionLegacyStore);
+    expect(await storeOf()).to.be.instanceOf(ResolutionNamedStore);
   });
 
   it('refuses a name that no store is registered under', async () => {

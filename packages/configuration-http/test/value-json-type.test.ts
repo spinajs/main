@@ -40,7 +40,6 @@ describe('PATCH /configuration/:slug refuses a value of another JSON type than t
     // uploads.test.ts leaves its own Configuration registered, and it and the root AuthzService cached
     DI.unregister(TestConfiguration);
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     unregisterSource = registerHeaderSource();
     // Registered and listed in authz.models before the boot: the root service reads its models list once.

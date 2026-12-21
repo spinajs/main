@@ -1,7 +1,7 @@
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { SYSTEM, UNATTENDED, engineLog } from '@spinajs/authz';
-import type { Ceiling, HostLog, Principal } from '@spinajs/authz';
+import type { AuthzLog, Ceiling, Principal } from '@spinajs/authz';
 import { isStringArray } from '@spinajs/util';
 import type { Initiator } from '../api.js';
 
@@ -62,7 +62,7 @@ export class StampedInitiatorPrincipalFactory extends InitiatorPrincipalFactory 
   private warned = false;
   private readonly warn: boolean | undefined;
 
-  protected Log: HostLog = engineLog('authz-queue');
+  protected Log: Pick<AuthzLog, 'warn'> = engineLog('authz-queue');
 
   @Config('authz.queue.stampedInitiatorWarning')
   protected WarningSwitch: boolean;

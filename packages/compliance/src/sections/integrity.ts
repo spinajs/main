@@ -11,7 +11,7 @@ interface SeqRange {
 
 /**
  * `AuditVerifyReport` of `@spinajs/audit`, copied so that these declarations do not import the optional peer. `collect`
- * assigns `verify()`'s report to it, so a change in audit's report that drops or retypes a field fails the build here.
+ * assigns each `verifyEach()` report to it, so a change in audit's report that drops or retypes a field fails the build here.
  */
 interface VerifyReport {
   readonly trail: string;
@@ -72,13 +72,18 @@ export class IntegritySource extends EvidenceSource {
       }
       let verified = 0;
       try {
-        const report: VerifyReport = await trail.verify();
-        const verdict: Verdict = { trail: name, sealed: true, verified: true, tampered: report.tampered !== undefined, complete: report.tampered === undefined && report.unverifiable === undefined };
-        rows.push(
-          options.scope === 'current'
-            ? verdict
-            : { ...verdict, intact: report.intact, redacted: report.redacted, unsealed: report.unsealed, keylessHead: report.keylessHead, staleUnsealed: report.staleUnsealed, unexplainedRedactions: report.unexplainedRedactions.length, earlyPrunes: report.earlyPrunes.length, report },
-        );
+        for await (const each of trail.verifyEach()) {
+          const report: VerifyReport = each.report;
+          const connection = each.connection;
+          const verdict: Verdict = { trail: name, ...(connection === undefined ? {} : { connection }), sealed: true, verified: true, tampered: report.tampered !== undefined, complete: report.tampered === undefined && report.unverifiable === undefined };
+          rows.push(
+            options.scope === 'current'
+              ? verdict
+              : { ...verdict, intact: report.intact, redacted: report.redacted, unsealed: report.unsealed, keylessHead: report.keylessHead, staleUnsealed: report.staleUnsealed, unexplainedRedactions: report.unexplainedRedactions.length, earlyPrunes: report.earlyPrunes.length, report },
+          );
+          verified++;
+        }
+        if (verified === 0) throw new audit.AuditNotSupported(`audit: the reader of trail ${JSON.stringify(name)} verified no connection`);
       } catch (e) {
         // No reader, a reader that cannot verify, or a store that is not registered. Any failure after a verdict fails the bundle.
         if (verified > 0 || !(e instanceof audit.AuditNotSupported || e instanceof audit.AuditConfigError)) throw e;

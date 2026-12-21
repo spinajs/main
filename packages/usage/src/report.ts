@@ -74,10 +74,11 @@ function ensureIds(state: UsageState): { machineId: string; pathSalt: string } {
   return { machineId: state.machineId, pathSalt: state.pathSalt };
 }
 
-async function recordNotice(state: UsageState, deps: UsageDeps): Promise<boolean> {
+async function showNotice(state: UsageState, deps: UsageDeps, debug: boolean): Promise<boolean> {
   if (state.noticeShown === true) return true;
   deps.stderr(USAGE_NOTICE);
-  state.noticeShown = true;
+  // A debug run sends nothing, so the notice stays due for the first run that sends. Its ids are still stored, so the printed event matches that send.
+  if (!debug) state.noticeShown = true;
   // A machine that cannot remember the notice would see it on every start and be tracked without it on record.
   return deps.store.write(state);
 }
@@ -95,7 +96,7 @@ export async function runUsage(options: UsageOptions, overrides: Partial<UsageDe
 
   const now = deps.now();
   const { machineId, pathSalt } = ensureIds(state);
-  if (!(await recordNotice(state, deps))) return 'skipped';
+  if (!(await showNotice(state, deps, debug))) return 'skipped';
 
   const project = await projectId(options.cwd, deps.git, pathSalt);
   if (!debug && sentRecently(state, project, now)) return 'skipped';

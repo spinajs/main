@@ -67,8 +67,7 @@ function resolveFilter(spec: ILogFilterOptions): LogFilter {
  */
 @NewInstance()
 export class FrameworkLogger extends Log {
-  // composable per-logger filter pipeline, resolved from logger.filters ( plus a
-  // prepended WhenRepeatedFilter for the legacy logger.whenRepeated option ).
+  // composable per-logger filter pipeline, resolved from logger.filters.
   // Applied IN ORDER in write(); a null from any filter drops the entry.
   protected Filters: LogFilter[] = [];
 
@@ -113,11 +112,7 @@ export class FrameworkLogger extends Log {
     // Composable filter pipeline. Each configured filter is resolved by its DI
     // string name ( same mechanism as targets, see resolveLogTargets ) with its
     // own config entry passed as options, and applied IN ORDER in write().
-    //
-    // BACKWARD COMPAT: the legacy `logger.whenRepeated` option is mapped to a
-    // WhenRepeatedFilter PREPENDED to the list so existing configs keep working.
-    const configuredFilters: ILogFilterOptions[] = this.Options.filters ?? [];
-    const filterSpecs: ILogFilterOptions[] = this.Options.whenRepeated ? [{ type: "WhenRepeatedFilter", ...this.Options.whenRepeated }, ...configuredFilters] : configuredFilters;
+    const filterSpecs: ILogFilterOptions[] = this.Options.filters ?? [];
     this.Filters = filterSpecs.map((f) => resolveFilter(f));
 
     this.matchRulesToLogger();

@@ -20,8 +20,7 @@ export interface ISocketRateConfig {
 
 export interface ISocketIdempotencyConfig {
   /**
-   * Class name of an IdempotencyStore of @spinajs/idempotency, or of a 3.x store of this package; this whole object is
-   * its first constructor argument. The shipped default names 'MemoryIdempotencyStore'. null: sockets claim on the
+   * Class name of an IdempotencyStore of @spinajs/idempotency; this whole object is its first constructor argument. The shipped default names 'MemoryIdempotencyStore'. null: sockets claim on the
    * store of IdempotencyService (`idempotency.store`).
    */
   service?: string | null;
@@ -513,16 +512,8 @@ export interface ISocketIdempotencyClaim {
   detach(running: Promise<unknown>): void;
   /** Aborted once the key's lease is lost, or a crash stopped its renewal: another instance may run the command now. */
   readonly lease?: AbortSignal;
-  /**
-   * @internal From then on an abort marked by `outcomeUnknownAfter` keeps the key running.
-   * @deprecated The idempotency stage's claim reads `ctx.handlerStarted`; only a claim driven by hand needs it.
-   */
-  start(): void;
-  /** `start()` was called, or the command's handler started. */
+  /** The command's handler started: from then on an abort marked by `outcomeUnknownAfter` keeps the key running. */
   readonly started: boolean;
-  /**
-   * The key the store holds for the claim, the SHA-256 hex of `@spinajs/idempotency`'s `idempotencyKey()`. Unset on a
-   * 3.x store, whose key holds the client's text.
-   */
-  readonly scopedKey?: string;
+  /** The key the store holds for the claim, the SHA-256 hex of `@spinajs/idempotency`'s `idempotencyKey()`. */
+  readonly scopedKey: string;
 }

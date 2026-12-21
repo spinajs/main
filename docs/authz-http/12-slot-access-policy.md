@@ -6,7 +6,7 @@ A package that ships HTTP endpoints, such as `@spinajs/telemetry` or `@spinajs/s
 
 | Slot value | What guards the route |
 | --- | --- |
-| `'AccessPolicy'` (`ACCESS_SLOT`) | [`AccessPolicy`](01-protecting-routes.md): any of `<module>.auth.permissions.<endpoint>` on the permission's type-level resource, checked in `<module>.auth.domain` (default `'root'`). 401 without an authenticated principal, unless the subclass admits that unauthenticated principal (see below); 403 when every permission is denied. |
+| `'AccessPolicy'` (`ACCESS_SLOT`) | [`AccessPolicy`](01-protecting-routes.md): any of `<module>.auth.permissions.<endpoint>` at `$global`: a module endpoint serves the whole domain, so a role held in one scope, or a token limited to one, does not pass. Checked in `<module>.auth.domain` (default `'root'`). 401 without an authenticated principal, unless the subclass admits that unauthenticated principal (see below); 403 when every permission is denied. |
 | The class name of a registered `BasePolicy` | That policy decides, `isEnabled` included. |
 
 The slot is read once, when http registers the route, from the Configuration of the container that resolves the policy. It fails closed: the route never registers, with a `RouteRegistrationException` naming the key, when
