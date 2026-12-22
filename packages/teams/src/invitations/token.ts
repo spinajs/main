@@ -1,5 +1,5 @@
 import { AuthzConfigError } from '@spinajs/authz';
-import { hmacSha256, randomToken, timingSafeEqualStr } from '@spinajs/util/crypto';
+import { hmacSha256, randomToken } from '@spinajs/util/crypto';
 
 import { INVITATION_SECRET_MIN_LENGTH } from '../schema.js';
 
@@ -21,5 +21,3 @@ export function readInvitationSecret(v: unknown): string {
 }
 
 /** Defence in depth: the row was found by this hash; the keyed hash is what makes the indexed lookup timing-safe. */
-/** Defence in depth: the row was found by this hash; the keyed hash is what makes the indexed lookup timing-safe. */
-export const hashesEqual = timingSafeEqualStr;

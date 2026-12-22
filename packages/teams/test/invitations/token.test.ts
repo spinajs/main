@@ -3,7 +3,8 @@ import 'mocha';
 
 import { AuthzConfigError } from '@spinajs/authz';
 
-import { hashesEqual, invitationTokenHash, newInvitationToken, readInvitationSecret } from '../../src/invitations/token.js';
+import { invitationTokenHash, newInvitationToken, readInvitationSecret } from '../../src/invitations/token.js';
+import { timingSafeEqualStr } from '@spinajs/util/crypto';
 
 const expect = chai.expect;
 const SECRET = 'x'.repeat(32);
@@ -17,8 +18,8 @@ describe('invitation tokens', () => {
     expect(h).to.match(/^v1:[0-9a-f]{64}$/);
     expect(invitationTokenHash(SECRET, a)).to.equal(h);
     expect(invitationTokenHash('y'.repeat(32), a)).to.not.equal(h);
-    expect(hashesEqual(h, invitationTokenHash(SECRET, a))).to.equal(true);
-    expect(hashesEqual(h, 'v1:00')).to.equal(false);
+    expect(timingSafeEqualStr(h, invitationTokenHash(SECRET, a))).to.equal(true);
+    expect(timingSafeEqualStr(h, 'v1:00')).to.equal(false);
   });
 
   it('hashes to fixed vectors and compares them', () => {
@@ -29,10 +30,10 @@ describe('invitation tokens', () => {
     ];
     for (const [secret, token, hash] of vectors) {
       expect(invitationTokenHash(secret, token)).to.equal(hash);
-      expect(hashesEqual(hash, invitationTokenHash(secret, token))).to.equal(true);
-      expect(hashesEqual(hash, hash.slice(0, -1) + '0')).to.equal(false);
+      expect(timingSafeEqualStr(hash, invitationTokenHash(secret, token))).to.equal(true);
+      expect(timingSafeEqualStr(hash, hash.slice(0, -1) + '0')).to.equal(false);
     }
-    expect(hashesEqual('abc', 'abcd')).to.equal(false);
+    expect(timingSafeEqualStr('abc', 'abcd')).to.equal(false);
   });
 
   it('needs a secret of at least 32 characters', () => {
