@@ -1,9 +1,9 @@
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 const cli = {
   system: {
     dirs: {
-      cli: packageLibDirs('@spinajs/cli', 'cli'),
+      cli: packageLibDirs('cli', 'cli'),
     },
   },
 };
