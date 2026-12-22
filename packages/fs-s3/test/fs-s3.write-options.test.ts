@@ -23,7 +23,7 @@ import { IOFail, ResourceDuplicated } from '@spinajs/exceptions';
 
 import './common.js';
 import { fsS3 } from './../src/index.js';
-import { LOCALSTACK, atomicBackend, bucketProvider, dropBucket, quiet, requireLocalstack, writeAll } from './backends.js';
+import { newProvider, LOCALSTACK, atomicBackend, bucketProvider, dropBucket, quiet, requireLocalstack, writeAll } from './backends.js';
 
 const SMALL = Buffer.from('small body');
 // over lib-storage's 5 MiB part size: written as a multipart upload
@@ -43,7 +43,7 @@ function stubbed(reply: (command: unknown) => unknown, logger: unknown = quiet) 
     return new Promise((resolve) => resolve(reply(command)));
   });
   Object.defineProperty(client, 'send', { value: send });
-  const s3 = new fsS3({ name: 's3-ws-unit', bucket: 'b' });
+  const s3 = newProvider({ name: 's3-ws-unit', bucket: 'b' });
   Object.defineProperty(s3, 'S3', { value: client });
   Object.defineProperty(s3, 'Logger', { value: logger });
   return { s3, sent };

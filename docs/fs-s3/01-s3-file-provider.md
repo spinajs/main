@@ -39,11 +39,14 @@ sequenceDiagram
 | `fs.s3.config` | `S3ClientConfig` | none, required | any `@aws-sdk/client-s3` client config | Passed to `new S3Client()`. Shared by **every** `fsS3` provider. |
 | `fs.providers[].service` | `string` | none | `'fsS3'`, or the class name of an `fsS3` subclass | Selects the provider class. |
 | `fs.providers[].name` | `string` | none, required | unique provider name | Name used by `@FileSystem()` and `getFs()`. |
-| `fs.providers[].bucket` | `string` | none, required | S3 bucket name | Bucket every operation targets. Paths are object keys. |
-| `fs.providers[].createBucketIfNotExists` | `boolean` | `undefined` (creates) | `true`, `false` | Only `false` stops `resolve()` from creating a missing bucket. |
-| `fs.providers[].conditionalDelete` | `boolean` | `undefined` (conditional) | `true`, `false` | Only `false` makes `move()` and `rename()` delete the source without `If-Match` and without reading its ETag first. See Important behaviour. |
+| `fs.providers[].bucket` | `string` | none, required | S3 bucket name, not empty | Bucket every operation targets. Paths are object keys. |
+| `fs.providers[].createBucketIfNotExists` | `boolean` | `true` | `true`, `false` | `false` stops `resolve()` from creating a missing bucket. |
+| `fs.providers[].conditionalDelete` | `boolean` | `true` | `true`, `false` | `false` makes `move()` and `rename()` delete the source without `If-Match` and without reading its ETag first. See Important behaviour. |
+| `fs.providers[].provider` | `string` | none | a provider name | `fsService` creates that provider before this one. `fsS3` itself does not read it. |
 | `fs.providers[].signer` | `object` | none | see [Signed URLs](04-signed-urls.md) | Enables `signedUrl()` and `getSignedUrl()`. |
 | `fs.defaultProvider` | `string` | none, required by `fsService` | a provider name | Provider used when none is named. |
+
+The entry options are declared on `fsS3` with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas). The check fills the defaults, reads `'false'` from an environment variable as `false`, refuses a bad entry with `InvalidConfiguration` and warns about an unknown key. Code that builds the provider itself calls it: `new fsS3(checkOptions(fsS3, options))`. Without it neither flag has its default, so a missing bucket is not created and `move()` deletes unconditionally.
 
 The provider also needs `fs-temp-s3`, which the package config ships; see [Temporary files](02-temporary-files.md).
 

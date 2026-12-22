@@ -6,7 +6,7 @@ import { InvalidArgument, IOFail } from '@spinajs/exceptions';
 
 import './common.js';
 import { fsS3 } from './../src/index.js';
-import { LOCALSTACK, bucketProvider, dropBucket, quiet, requireLocalstack } from './backends.js';
+import { newProvider, LOCALSTACK, bucketProvider, dropBucket, quiet, requireLocalstack } from './backends.js';
 
 interface Command {
   input: Record<string, unknown>;
@@ -15,7 +15,7 @@ interface Command {
 const many = (n: number, prefix = 'd/') => Array.from({ length: n }, (_, i) => ({ Key: `${prefix}${String(i).padStart(4, '0')}` }));
 
 function stubbed(reply: (cmd: Command) => unknown) {
-  const s3 = new fsS3({ name: 's3-rm-unit', bucket: 'b' });
+  const s3 = newProvider({ name: 's3-rm-unit', bucket: 'b' });
   const send = sinon.stub().callsFake(async (cmd: Command) => reply(cmd) ?? {});
   Object.defineProperty(s3, 'Logger', { value: quiet });
   Object.defineProperty(s3, 'S3', { value: { send } });

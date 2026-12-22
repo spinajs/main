@@ -9,14 +9,14 @@ import { InvalidArgument } from '@spinajs/exceptions';
 
 import './common.js';
 import { fsS3 } from './../src/index.js';
-import { LOCALSTACK, bucketProvider, dropBucket, quiet, requireLocalstack, writeAll } from './backends.js';
+import { newProvider, LOCALSTACK, bucketProvider, dropBucket, quiet, requireLocalstack, writeAll } from './backends.js';
 
 const digest = (algorithm: string, data: Buffer | string) => createHash(algorithm).update(data).digest('hex');
 // over lib-storage's 5 MiB part size: stored as a multipart object
 const BIG = Buffer.alloc(6 * 1024 * 1024 + 7, 5);
 
 function stubbed(metadata: Record<string, string>) {
-  const s3 = new fsS3({ name: 's3-hash-unit', bucket: 'b' });
+  const s3 = newProvider({ name: 's3-hash-unit', bucket: 'b' });
   const send = sinon.stub().callsFake(async (cmd: unknown) => {
     if (cmd instanceof HeadObjectCommand) return { Metadata: metadata };
     if (cmd instanceof GetObjectCommand) return { Body: Readable.from([Buffer.from('abc')]) };
