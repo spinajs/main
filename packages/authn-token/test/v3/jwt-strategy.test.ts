@@ -4,7 +4,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
-import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { AUTHN_JWT_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
@@ -14,7 +14,7 @@ import type { JwksServer, KitKeyPair } from '@spinajs/authn-testing';
 
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { bootV3Db, shutdownV3Db } from './db.js';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const ISSUER = 'https://idp.unit.test';
 const AUDIENCE = 'unit-api';
@@ -94,7 +94,7 @@ describe('JwtBearerStrategy', function () {
   /** Boots the issuers through the schema, as an app does, then the strategy. */
   async function make(issuers: unknown): Promise<JwtBearerStrategy> {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA], config: { authn: { jwt: { issuers } } } });
-    const s = readingFrom(new JwtBearerStrategy(), child);
+    const s = bindConfigurationContainer(new JwtBearerStrategy(), child);
     await s.resolve();
     return s;
   }

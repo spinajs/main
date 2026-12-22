@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import type { IController, IRoute, Request } from '@spinajs/http';
@@ -18,7 +18,6 @@ import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, laneEvents, laneKeysConfig, n8bHar
 import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
-import { readingFrom } from '@spinajs/testing';
 
 export const KEY_ROUTES_V3 = ['GET /user/keys', 'POST /user/keys', 'DELETE /user/keys/:kid', 'POST /auth/keys/challenge', 'POST /auth/keys/login'];
 
@@ -50,7 +49,7 @@ export function keyGateSuite(): void {
     expect(gate.isEnabled(route, ctrl)).to.eq(true);
     const answer = async (container: IContainer): Promise<'open' | 'not_found'> => {
       (gate as unknown as { Container: unknown }).Container = container;
-      readingFrom(gate, container);
+      bindConfigurationContainer(gate, container);
       try {
         await gate.execute(req, route, ctrl);
         return 'open';

@@ -4,8 +4,6 @@ import type { IContainer } from '@spinajs/di';
 import { createTestApp } from './create-test-app.js';
 import type { TestAppOptions } from './create-test-app.js';
 
-export { bindConfigurationContainer as readingFrom } from '@spinajs/configuration';
-
 /** Boots `schemas` over `config` in a child container and returns the violation paths, [] when the boot succeeds. */
 export async function configurationViolations(options: Pick<TestAppOptions, 'schemas' | 'config' | 'env'>): Promise<string[]> {
   try {

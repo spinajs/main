@@ -2,4 +2,4 @@
 "@spinajs/testing": patch
 ---
 
-`readingFrom` is now `bindConfigurationContainer` of `@spinajs/configuration` under its old name instead of a copy; no behaviour change.
+The package no longer has its own `readingFrom`: use `bindConfigurationContainer` of `@spinajs/configuration`.
