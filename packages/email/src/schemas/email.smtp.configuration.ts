@@ -90,7 +90,8 @@ const CONFIGURATION_SCHEMA = {
         properties: {
           ssl: { type: 'boolean' },
           host: { type: 'string' },
-          port: { type: 'integer', minimum: 1, maximum: 65535 },
+          // null: a lazy value whose variable is not set. Without it Ajv coerces the null to 0, which the minimum refuses.
+          port: { type: ['integer', 'null'], minimum: 1, maximum: 65535 },
           user: { type: 'string' },
           password: { type: 'string' },
           name: { type: 'string' },
@@ -99,9 +100,9 @@ const CONFIGURATION_SCHEMA = {
             type: 'object',
           },
           templates: {
-            type: 'object',
+            type: ['object', 'null'],
             properties: {
-              defaults: { type: 'object' },
+              defaults: { type: ['object', 'null'] },
             },
           },
           resilience: {
@@ -110,7 +111,7 @@ const CONFIGURATION_SCHEMA = {
             properties: {
               retries: { type: 'integer', minimum: 0, default: 2 },
               delay: { type: 'integer', minimum: 0, default: 500 },
-              timeout: { type: 'integer', minimum: 1, default: 30_000 },
+              timeout: { type: ['integer', 'null'], minimum: 1, default: 30_000 },
             },
           },
           defaults: {

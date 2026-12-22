@@ -52,7 +52,7 @@ A replacement therefore also changes how deferred jobs are delivered.
 | `processDeferredEmails()` | `Queue.consume(EmailSend)`. | Consume from more job types. |
 | `resolve()` | Production warning for `redirectTo`. | Validate your own config; call `super.resolve()`. |
 | `IsProduction` | Getter: `configuration.isProduction` when it is a boolean, else `APP_ENV ?? NODE_ENV` normalized to `prod`. | Decide production from another source. |
-| `CheckAttachments` | `@Config('email.attachments.check')`, `true` by the schema default. | Read by `readAttachments()`. |
+| `CheckAttachments` | `@Config('email.attachments.check', { defaultValue: true })`. | Read by `readAttachments()`. |
 | `DefaultFileProvider` | `@Config('fs.defaultProvider')`. | Filesystem of attachments without `provider`. |
 
 ### Extend: archive copy of every billing mail
