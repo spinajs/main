@@ -5,6 +5,8 @@ import { AddDependencyForProperty, Class, Container, DI, IContainer, IInjectDesc
 import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { InternalLogger } from '@spinajs/internal-logger';
 
+import { optionsCheckOf } from './options-check.js';
+
 export const CONFIGURATION_CONTAINER_KEY = '__configurationContainer__';
 
 /** Makes the `@Config` properties of `instance`, built with `new` rather than by DI, read the Configuration of `container`. */
@@ -346,6 +348,18 @@ export function AutoinjectNamedService<T>(path: string, type: Class<T>, options?
   });
 }
 
+/** `options` as the options schemas of the class DI picks for `service` accept them; unchanged when it has none, or is unknown (DI reports that). */
+function checkedOptions(container: IContainer, type: Class<unknown>, service: string, options: object | undefined, path: string | undefined): object | undefined {
+  const picked = container.getRegisteredTypes(type)?.find((t) => t.name === service) as Class<unknown> | undefined;
+  const check = picked && optionsCheckOf(picked);
+  if (!check) return options;
+  if (options !== undefined) return check(picked, options, path);
+
+  // A bare name gives no options, which a constructor may tell by undefined: it gets an object only once defaults fill one.
+  const defaults = check(picked, {}, path);
+  return _.isEmpty(defaults) ? undefined : defaults;
+}
+
 /**
  * Inject service based on configuration.
  * Configuration could be object or string containing service
@@ -353,10 +367,13 @@ export function AutoinjectNamedService<T>(path: string, type: Class<T>, options?
  * If array is provided in configuration, service is resolved by name
  * stored in 'service' property and returnes as Map\<serviceName, instance\>
  *
+ * The options of a class with an `@OptionsSchema` are checked, coerced and defaulted before the instance is created.
+ *
  * @param path - configuration path where service type is stored
  * @param type - if type is provided, it will override type obtain from reflection. Use it specific with arrays and maps, becouse ts reflection module cannot extract array and map type data
  * @param options - `optional: true` leaves the property undefined (with a warning) when the value at `path` is empty
  * @throws InvalidOperation when the value at `path` is empty and the injection is not optional
+ * @throws InvalidConfiguration when an options schema refuses an entry
  */
 export function AutoinjectService(path: string, type?: Class<unknown>, options?: { optional?: boolean }) {
   return AddDependencyForProperty((descriptor: IInjectDescriptor<unknown>, target: Class<unknown>, propertyKey: string | symbol) => {
@@ -391,25 +408,18 @@ export function AutoinjectService(path: string, type?: Class<unknown>, options?:
           return undefined;
         }
 
+        const at = typeof data === 'string' ? data : undefined;
+        const request = (service: string, entry: object | undefined, entryPath = at) => ({ service, options: checkedOptions(container, inject, service, entry, entryPath) });
+
         if (_.isString(cfgVal)) {
-          return {
-            service: cfgVal,
-          };
+          return request(cfgVal, undefined);
         }
 
         if (_.isArray(cfgVal)) {
-          return cfgVal.map((x) => {
-            return {
-              service: x.service as string,
-              options: x,
-            };
-          });
+          return cfgVal.map((x, i) => request(x.service as string, x as object, at === undefined ? undefined : `${at}.${i}`));
         }
 
-        return {
-          service: cfgVal.service as string,
-          options: cfgVal,
-        };
+        return request(cfgVal.service as string, cfgVal as object);
       },
     });
 

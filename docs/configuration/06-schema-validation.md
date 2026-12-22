@@ -86,7 +86,7 @@ export const MAILER_SCHEMA = {
 | --- | --- | --- |
 | `message` | `string` | `Invalid configuration: <path> <message> ( schema <name> ); ...` |
 | `violations` | `ConfigurationViolation[]` | `{ path, schema, message }` per bad value. `path` is the full config path (`mailer.retryCount`), with JSON Pointer escapes decoded; for `required` and `additionalProperties` it names the key. `schema` is the `$id`, else the `$configurationModule`. |
-| `validationExceptions` | `ErrorObject[]` | The raw Ajv errors. |
+| `validationExceptions` | `ErrorObject[] \| undefined` | The raw Ajv errors. Not set when an [options schema](#options-schemas) refuses an entry. |
 
 Register a schema in one of three ways:
 
@@ -194,6 +194,114 @@ async function main() {
 
 void main();
 ```
+
+## Options schemas
+
+A section schema cannot describe a list whose entries pick a class by name (`{ service: 'FtpStore', host: '...' }`): each class takes other options, and an application may add a class of its own. `@OptionsSchema(schema)` puts the schema on the class. `@AutoinjectService` checks every entry against the class it names, just before it creates the instance; the constructor gets a checked copy with defaults and coercion applied.
+
+A subclass inherits the check. To add options, it declares a schema with its own keys only:
+
+```ts sample
+import { DI, IMappableService, Injectable, NewInstance } from '@spinajs/di';
+import { AutoinjectService, Configuration, OptionsSchema } from '@spinajs/configuration';
+
+// In a package:
+export interface FtpStoreOptions {
+  service: string;
+  name: string;
+  host: string;
+  port: number;
+  password?: string;
+}
+
+export abstract class Store implements IMappableService {
+  public abstract ServiceName: string;
+}
+
+@NewInstance()
+@Injectable(Store)
+@OptionsSchema({
+  type: 'object',
+  required: ['host'],
+  properties: {
+    host: { type: 'string' },
+    port: { type: 'integer', minimum: 1, maximum: 65535, default: 21 },
+    password: { type: 'string' },
+  },
+})
+export class FtpStore extends Store {
+  public ServiceName: string;
+
+  constructor(protected Options: FtpStoreOptions) {
+    super();
+    this.ServiceName = Options.name;
+  }
+}
+
+// In the application:
+interface PartnerStoreOptions extends FtpStoreOptions {
+  partnerId: string;
+  retries: number;
+}
+
+@NewInstance()
+@Injectable(Store)
+@OptionsSchema({
+  type: 'object',
+  required: ['partnerId'],
+  properties: {
+    partnerId: { type: 'string' },
+    retries: { type: 'integer', minimum: 0, default: 3 },
+    port: { type: 'integer', default: 2121 },
+  },
+})
+export class PartnerStore extends FtpStore {
+  constructor(protected override Options: PartnerStoreOptions) {
+    super(Options);
+  }
+
+  public describe() {
+    return `${this.Options.host}:${this.Options.port}, partner ${this.Options.partnerId}, ${this.Options.retries} retries`;
+  }
+}
+
+export class Exchange {
+  // app.stores: [{ service: 'PartnerStore', name: 'acme', host: 'ftp.acme.example', partnerId: 'A-17' }]
+  @AutoinjectService('app.stores', Store)
+  protected Stores: Map<string, Store>;
+
+  public describe(name: string) {
+    return (this.Stores.get(name) as PartnerStore).describe();
+  }
+}
+
+async function main() {
+  await DI.resolve(Configuration);
+  console.log(DI.resolve(Exchange).describe('acme')); // ftp.acme.example:2121, partner A-17, 3 retries
+}
+
+void main();
+```
+
+An entry without `partnerId` is refused with `Invalid configuration: app.stores.0.partnerId must have required property 'partnerId' ( entry acme, class PartnerStore )`.
+
+`checkOptions(type, options, path?)` runs the same check. Call it where your code creates such an instance itself, in a factory or a test. It works without a resolved configuration and returns the options type it was given:
+
+```ts
+const store = new FtpStore(checkOptions(FtpStore, { service: 'FtpStore', name: 'test', host: 'localhost' } as FtpStoreOptions));
+```
+
+- Every schema in the class chain applies, base class first; a class without one in the middle changes nothing. Where two declare a default for the same key, the subclass default is used. A subclass cannot relax a rule of its base.
+- A class with no schema in its chain gets the entry as it is, the same object.
+- A refused entry throws `InvalidConfiguration` with the path, the entry's `name`, the class and each bad key. Values are left out, because entries hold passwords. Two things a message can repeat: a map key, and the value a `$data` rule reads (`minimum: { $data: '1/min' }`), so point `$data` at no secret.
+- A key no schema in the chain declares under its top-level `properties` is logged as a warning, with the nearest declared key as a hint, and passed on. `service` and `name` are always declared. One warning per class, path, entry name and key.
+- Leave `additionalProperties: false` out of the top level: it refuses `service`, `name` and every key a subclass adds. In a nested object it refuses an unknown key; nothing is removed.
+- `null` is refused unless the key's `type` includes `'null'`; it is never coerced to `0`, `false` or `''`. A `ConfigVar` that is not ready reads `null`.
+- `ConfigVar`s are read for the check, so the schema sees their values and the instance keeps those: a value that changes later does not reach it.
+- Only plain objects and arrays are copied. Functions, class instances and buffers are passed on by reference. The configuration tree does not change.
+- A bare name (`target: 'FtpStore'`) is checked as an entry without options. The constructor gets the defaults, or `undefined` when no default filled anything.
+- Options schemas are checked with the Ajv options of the configuration except `removeAdditional`, by an instance of their own: a format or keyword added in `initValidator()` is unknown to them.
+- `@AutoinjectNamedService(s)` and `service()` pass no entry to the constructor, so they check nothing. `BrowserFrameworkConfiguration` has no schema validation, and the browser entry exports neither function.
 
 ## Removed keys
 

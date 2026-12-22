@@ -3168,9 +3168,6 @@
     }
   },
   "packages/configuration/src/configuration.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-empty-object-type": {
       "count": 1
     },
