@@ -20,6 +20,9 @@ const cli = {
     dirs: {
       cli: [...dir('cli')],
     },
+    cli: {
+      imports: [],
+    },
   },
 };
 

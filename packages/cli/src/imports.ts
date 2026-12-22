@@ -27,7 +27,7 @@ registerConfigurationSchemaAtImport(CLI_CONFIGURATION_SCHEMA);
  * at import (ORM drivers, models, migrations).
  */
 export async function importCliModules(configuration: Configuration): Promise<void> {
-  for (const entry of configuration.get<string[]>('system.cli.imports', [])) {
+  for (const entry of configuration.get<string[]>('system.cli.imports')) {
     try {
       await DI.__spinajs_require__(entry.startsWith('file:') ? entry : resolve(entry));
     } catch (err) {
