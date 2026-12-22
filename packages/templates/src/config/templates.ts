@@ -1,9 +1,9 @@
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 const templates = {
   system: {
     dirs: {
-      cli: [...packageLibDirs('@spinajs/templates', 'cli')],
+      cli: [...packageLibDirs('templates', 'cli')],
     },
   },
   templates: {
