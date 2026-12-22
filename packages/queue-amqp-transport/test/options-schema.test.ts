@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
-import { credentials, type ChannelModel } from 'amqplib';
+import { credentials, type ChannelModel, type Options } from 'amqplib';
 import { AutoinjectService, checkOptions, Configuration, FrameworkConfiguration, InvalidConfiguration, OptionsSchema } from '@spinajs/configuration';
 import { Constructor, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InternalLogger } from '@spinajs/internal-logger';
@@ -14,6 +14,9 @@ import { fakeBroker, type FakeBroker } from './support/fake-broker.js';
 const SECRET = 'planted-secret';
 const ENTRY = { service: 'AmqpQueueClient', name: 'rabbit' };
 
+// optional, and without a default in the schema
+const OPTIONAL = ['port', 'login', 'password', 'clientId', 'credentialProvider', 'queue', 'defaultTopicChannel', 'defaultQueueChannel', 'defaultQueueDeadLetterChannel'];
+
 let connections = 0;
 
 /** Keeps the base's lifetime, so a second resolve of an entry finds the first client by its name. */
@@ -25,8 +28,11 @@ let connections = 0;
   properties: { region: { type: 'string' }, reconnectDelay: { type: 'integer', default: 30_000 } },
 })
 class RegionAmqpClient extends AmqpQueueClient {
-  protected createConnection(): Promise<ChannelModel> {
+  public Target: string | Options.Connect;
+
+  protected createConnection(target: string | Options.Connect): Promise<ChannelModel> {
     connections++;
+    this.Target = target;
     const channel = { on: () => channel, prefetch: () => Promise.resolve(), close: () => Promise.resolve() };
     const model = { on: () => model, createConfirmChannel: () => Promise.resolve(channel), createChannel: () => Promise.resolve(channel), close: () => Promise.resolve() };
     return Promise.resolve(model as never);
@@ -87,6 +93,12 @@ describe('amqp transport - options schema', function () {
     expect(checked).to.include({ login: undefined, password: undefined, port: undefined, host: 'localhost' });
   });
 
+  for (const key of OPTIONAL) {
+    it(`takes a null ${key}, what a lazy config value may read as`, () => {
+      expect(checkOptions(AmqpQueueClient, { ...ENTRY, [key]: null })).to.deep.equal({ ...clientOptions(ENTRY), [key]: null });
+    });
+  }
+
   it('coerces the text of environment variables', () => {
     const checked = checkOptions(AmqpQueueClient, { ...ENTRY, port: '5673', reconnectDelay: '10', options: { prefetch: '20', emitRetries: '0', heartbeat: '15', rejectUnauthorized: 'false' } });
     expect(checked).to.deep.include({ port: 5673, reconnectDelay: 10 });
@@ -109,8 +121,13 @@ describe('amqp transport - options schema', function () {
     ['host', { host: '' }],
     ['port', { port: 0 }],
     ['port', { port: 65536 }],
-    ['port', { port: null }],
-    ['password', { password: null }],
+    ['name', { name: null }],
+    ['host', { host: null }],
+    ['reconnectDelay', { reconnectDelay: null }],
+    ['receiptTimeout', { receiptTimeout: null }],
+    ['retryDelay', { retryDelay: null }],
+    ['options.prefetch', { options: { prefetch: null } }],
+    ['options.vhost', { options: { vhost: null } }],
     ['reconnectDelay', { reconnectDelay: -1 }],
     ['reconnectDelay', { reconnectDelay: 2 ** 31 }],
     ['receiptTimeout', { receiptTimeout: 0 }],
@@ -236,6 +253,14 @@ describe('amqp transport - options schema', function () {
       expect(config.get('queue.connections.0.port')).to.equal(String(port));
     });
 
+    it('a misspelled key of a configured entry is logged once, though the factory checks the entry again', async () => {
+      const { port } = await broker();
+      await configure({ ...ENTRY, name: 'misspelled', host: '127.0.0.1', port, reconectDelay: 10 });
+      keep((await DI.resolve(Producer)).Connections.get('misspelled')!);
+
+      expect(unknownKeys()).to.deep.equal([{ path: 'queue.connections.0.reconectDelay', service: 'AmqpQueueClient', entry: 'misspelled', suggestion: 'reconnectDelay' }]);
+    });
+
     it('DI.resolve() of the client with a partial entry gets the same defaults', async () => {
       const { port } = await broker();
       await configure();
@@ -243,6 +268,52 @@ describe('amqp transport - options schema', function () {
 
       expect(client.IsConnected).to.equal(true);
       expect(client.Options.options).to.deep.equal({ prefetch: 1, topicPrefix: '/topic/', vhost: '/', emitRetries: 3 });
+    });
+
+    /** The SASL PLAIN response of the handshake: NUL, user, NUL, password. */
+    function loginSent(bytes: Buffer): string {
+      const mechanism = 'PLAIN';
+      const at = bytes.indexOf(mechanism) + mechanism.length;
+      return bytes.toString('utf8', at + 4, at + 4 + bytes.readUInt32BE(at));
+    }
+
+    const logins: Array<[what: string, unset: Record<string, unknown>, given: Record<string, unknown>, sent: string]> = [
+      ['login and password', { login: null, password: null }, {}, '\0guest\0guest'],
+      ['password, with a login', { password: null }, { login: 'app' }, '\0app\0'],
+      ['login, with a password', { login: null }, { password: 'app-pass' }, '\0\0app-pass'],
+    ];
+
+    for (const [what, unset, given, sent] of logins) {
+      for (const scheme of ['', 'amqp://']) {
+        it(`a null ${what} logs in as an absent one does (${scheme === '' ? 'plain' : 'url'} host)`, async () => {
+          await configure();
+          const login = async (extra: Record<string, unknown>) => {
+            const { port, received } = await broker();
+            const at = scheme === '' ? { host: '127.0.0.1', port } : { host: `${scheme}127.0.0.1:${port}` };
+            keep(await DI.resolve(AmqpQueueClient, [{ name: 'watcher', ...at, ...given, ...extra }]));
+            return loginSent(received());
+          };
+
+          expect({ absent: await login({}), null: await login(unset) }).to.deep.equal({ absent: sent, null: sent });
+        });
+      }
+    }
+
+    it('a null port and clientId give the defaults an absent one gives', async () => {
+      const configured = async (entry: Record<string, unknown>) => {
+        await configure({ service: 'RegionAmqpClient', name: 'regional', region: 'eu', port: null, clientId: null, ...entry });
+        return keep((await DI.resolve(Producer)).Connections.get('regional') as RegionAmqpClient);
+      };
+      const plain = await configured({});
+      const tls = await configured({ host: 'amqps://rabbitmq.internal' });
+
+      expect(plain.Target).to.include({ hostname: 'localhost', port: 5672 });
+      expect(tls.Target).to.include({ hostname: 'rabbitmq.internal', port: 5671 });
+      expect(plain.ClientId).to.equal('regional');
+
+      const { port } = await broker();
+      const made = keep(await DI.resolve(AmqpQueueClient, [{ name: 'watcher', host: `amqp://127.0.0.1:${port}`, clientId: null }]));
+      expect(made.ClientId).to.equal('billing-development-watcher');
     });
 
     it('two owners of one entry share one client, though each resolve checks a copy of its own', async () => {

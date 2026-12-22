@@ -23,6 +23,9 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 const UINT16_MAX = 65535;
 
+// a lazy config value (eg. fs-path://) may read as null
+const optionalText = { type: ['string', 'null'] };
+
 export const AMQP_CONNECTION_OPTIONS_SCHEMA = {
   type: 'object',
   description: 'One queue.connections entry served by AmqpQueueClient',
@@ -30,20 +33,20 @@ export const AMQP_CONNECTION_OPTIONS_SCHEMA = {
   properties: {
     name: { type: 'string', minLength: 1 },
     host: { type: 'string', minLength: 1, default: 'localhost', description: 'Host name, IP address, or amqp:// / amqps:// URL' },
-    port: { type: 'integer', minimum: 1, maximum: UINT16_MAX, description: 'Used when the host has no port of its own. Unset: 5671 for an amqps URL, else 5672' },
-    login: { type: 'string' },
-    password: { type: 'string' },
-    clientId: { type: 'string' },
-    defaultTopicChannel: { type: 'string' },
-    defaultQueueChannel: { type: 'string' },
-    defaultQueueDeadLetterChannel: { type: 'string' },
+    port: { type: ['integer', 'null'], minimum: 1, maximum: UINT16_MAX, description: 'Used when the host has no port of its own. Unset: 5671 for an amqps URL, else 5672' },
+    login: optionalText,
+    password: optionalText,
+    clientId: optionalText,
+    defaultTopicChannel: optionalText,
+    defaultQueueChannel: optionalText,
+    defaultQueueDeadLetterChannel: optionalText,
     reconnectDelay: { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS, default: 5000, description: 'Milliseconds before each reconnect attempt' },
     receiptTimeout: { type: 'integer', minimum: 1, maximum: MAX_TIMER_MS, default: 5000, description: 'Milliseconds one publish attempt waits for the broker ack' },
     retryDelay: { type: 'integer', minimum: 0, default: 0, description: 'Base delay of job retries in milliseconds; emit retries use 200 when it is 0' },
 
     // legal for every transport, not used by this one
-    queue: { type: 'string' },
-    credentialProvider: { type: 'string' },
+    queue: optionalText,
+    credentialProvider: optionalText,
     heartbeatIncoming: { type: 'integer', minimum: 0 },
     heartbeatOutgoing: { type: 'integer', minimum: 0 },
     connectionTimeout: { type: 'integer', minimum: 0 },

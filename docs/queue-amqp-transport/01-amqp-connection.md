@@ -64,7 +64,7 @@ A `host` with `://` that `new URL()` rejects, or whose URL has an `@` after the 
 
 A `host` without `://` that is not a host name or an IP address is refused the same way with `InvalidArgument('Queue connection <name> has a host that is not a host name: <not a URL>; <hint>')`: dialled, the whole value would have gone to the resolver as the host name. One with an `@` (`user:password@broker`) gets the hint to write it as `amqp://user:password@broker/vhost` or to set `login` / `password`; one with a `:`, `/`, `\`, `?`, `#` or whitespace (`broker:5672`, `[::1]`, `broker/prod`) the hint to put the port in `port`, the vhost in `options.vhost`, or to write an `amqp://` URL. An IPv6 address is written without brackets (`::1`).
 
-When neither `username` nor `password` reaches amqplib, amqplib logs in as `guest` / `guest`.
+When neither `username` nor `password` reaches amqplib, amqplib logs in as `guest` / `guest`. When only one does, the other is sent empty: a `login` without a `password` does not fall back to `guest`.
 
 ### Logged broker address
 
@@ -74,7 +74,7 @@ The `Connecting to AMQP queue at ...` line (`info`, on every connect and reconne
 
 Keys of one entry in `queue.connections`. `queue`, `credentialProvider`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout` and `debug` are accepted and ignored by this transport.
 
-An entry with a missing `name`, a value of the wrong type or out of range, or a `null` is refused before anything connects: `InvalidConfiguration` names the path, the connection and the key, never the value. Text from an environment variable is converted (`port: process.env.RABBIT_PORT`), and an unset variable counts as an absent key. Any other key directly on the entry is passed on with a warning and the nearest known key as a hint. A key inside `options` gets no such warning, because every Node socket option is legal there: check the spelling of `options.prefetch` yourself.
+An entry with a missing `name`, or a value of the wrong type or out of range, is refused before anything connects: `InvalidConfiguration` names the path, the connection and the key, never the value. Text from an environment variable is converted (`port: process.env.RABBIT_PORT`), and an unset variable counts as an absent key. `null` counts as absent for `port`, `login`, `password`, `clientId`, `defaultTopicChannel`, `defaultQueueChannel`, `defaultQueueDeadLetterChannel`, `queue` and `credentialProvider`; for `host` and every other key it is refused. Any other key directly on the entry is passed on with a warning and the nearest known key as a hint. A key inside `options` gets no such warning, because every Node socket option is legal there: check the spelling of `options.prefetch` yourself.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
