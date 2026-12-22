@@ -1,20 +1,11 @@
-import { join, normalize, resolve } from 'path';
-
-function dir(path: string) {
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'authn-token', 'lib', path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), '../', 'node_modules', '@spinajs', 'authn-token', 'lib', path))),
-  ];
-}
+import { packageLibDirs } from '@spinajs/configuration';
 
 const authnToken = {
   system: {
     dirs: {
       // CLI commands are found by a filesystem scan ( `@ListFromFiles` ), so
       // without this entry the shipped commands are unreachable in a consuming app.
-      cli: [...dir('cli')],
+      cli: packageLibDirs('@spinajs/authn-token', 'cli'),
 
       // No `migrations` entry: a non-empty `system.dirs.migrations` replaces the app's default scan set. The
       // migrations carry `@Migration` and are found in the DI registry instead.
