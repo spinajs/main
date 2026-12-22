@@ -1,7 +1,7 @@
 import { HTTP_PUBLIC_COOKIE_SECRET } from '../cookie.js';
 import { defaultMiddlewares } from '../default-middlewares.js';
 import { join } from 'path';
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 import os from 'os';
 
 function cwd(...path : string[]) { 
@@ -15,8 +15,8 @@ function lib(...path: string[]) {
 const http = {
   system: {
     dirs: {
-      locales: packageLibDirs('@spinajs/http', 'locales'),
-      cli: packageLibDirs('@spinajs/http', 'cli'),
+      locales: packageLibDirs('http', 'locales'),
+      cli: packageLibDirs('http', 'cli'),
     },
   },
   fs: {
