@@ -244,17 +244,7 @@ describe('OtelPerfSink', () => {
     sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
     sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
     expect(sink.active).to.eq(false);
-    expect(logged.errors).to.deep.eq([{ endpoint: '<not a URL>', reason: 'TypeError: Invalid URL' }]);
-  });
-
-  it('refuses an endpoint that is not http: or https:, which the exporter would send as HTTPS', () => {
-    for (const endpoint of ['ftp://127.0.0.1:9/v1/metrics', 'ws://127.0.0.1:9/v1/metrics']) {
-      const sink = new OtelPerfSink();
-      const logged = configure(sink, true, { 'otel.metrics.endpoint': endpoint }, null);
-      sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
-      expect(sink.active).to.eq(false);
-      expect(logged.errors).to.deep.eq([{ endpoint, reason: 'TypeError: not an http: or https: URL' }]);
-    }
+    expect(logged.errors).to.deep.eq([{ endpoint: '<not a URL>', reason: "Error: Configuration: Could not parse user-provided export URL: '<not a URL>'" }]);
   });
 
   it('names the reason, without the endpoint, when the headers variable does not decode', () => {

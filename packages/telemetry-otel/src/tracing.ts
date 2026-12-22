@@ -1,5 +1,5 @@
 import { Injectable, Singleton, AsyncService, Autoinject } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
 import { ProxyTracerProvider, Tracer, Span, SpanStatusCode, Attributes, trace } from '@opentelemetry/api';
 import { BatchSpanProcessor, SpanProcessor } from '@opentelemetry/sdk-trace-base';
@@ -8,7 +8,11 @@ import { markSpanErrorType } from '@spinajs/tracing';
 import { ensureTracing, readTracingOptions, tracingState } from '@spinajs/tracing';
 import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
+import { OTEL_CONFIGURATION_SCHEMA } from './schemas/otel.configuration.js';
+
 const REMOVED_KEYS = ['otel.serviceName', 'otel.resourceAttributes'];
+
+registerConfigurationSchemaAtImport(OTEL_CONFIGURATION_SCHEMA);
 
 /**
  * Exports the spans of the shared tracer provider of `@spinajs/tracing` over OTLP/HTTP.
@@ -28,10 +32,10 @@ export class OtelTracing extends AsyncService {
   @Logger('otel')
   protected log!: Log;
 
-  @Config('otel.enabled', { defaultValue: false })
+  @Config('otel.enabled')
   protected enabled!: boolean;
 
-  @Config('otel.endpoint', { defaultValue: 'https://otel.highlight.io:4318/v1/traces' })
+  @Config('otel.endpoint')
   protected endpoint!: string;
 
   @Autoinject(Configuration)
