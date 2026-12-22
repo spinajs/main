@@ -2,7 +2,7 @@ import { AUTHZ_CONNECTION } from '@spinajs/authz';
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { CHANGE_LOG_TABLE, HORIZON_TABLE, HORIZON_WIDTHS, LOST_TABLE } from './table.js';
+import { CHANGE_LOG_TABLE, HORIZON_TABLE, HORIZON_WIDTHS, LOST_TABLE } from '../changelog/table.js';
 
 /**
  * authz_change_log_horizon: since when every write of a kind (of a resource type, for `column`) is in the changelog,

@@ -1,8 +1,8 @@
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { DECISION_LOG_TABLE } from './decision-log-model.js';
-import { AUDIT_CONNECTION } from './names.js';
+import { DECISION_LOG_TABLE } from '../../audit/decision-log-model.js';
+import { AUDIT_CONNECTION } from '../../audit/names.js';
 
 /** Append-only: rows are inserted by DbDecisionLog and removed only by retention, which reads `at`. */
 @Migration(AUDIT_CONNECTION)

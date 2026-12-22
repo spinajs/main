@@ -2,7 +2,7 @@ import { AUTHZ_CONNECTION } from '@spinajs/authz';
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { SCOPE_ATTRIBUTE_TABLE, SCOPE_ATTRIBUTE_VERSION_TABLE } from './records.js';
+import { SCOPE_ATTRIBUTE_TABLE, SCOPE_ATTRIBUTE_VERSION_TABLE } from '../scope-attributes/records.js';
 
 /**
  * authz_scope_attribute (design §9.1): one row per scalar leaf path of a scope node's attributes.
