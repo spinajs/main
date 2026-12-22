@@ -1,4 +1,4 @@
-import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Autoinject, DI, Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
 import {
@@ -18,7 +18,7 @@ import {
 } from '@aws-sdk/client-s3';
 
 import { Upload } from '@aws-sdk/lib-storage';
-import { checkOptions, Config, OptionsSchema } from '@spinajs/configuration';
+import { checkOptions, Config, implementationClassOf, OptionsSchema } from '@spinajs/configuration';
 import path, { extname } from 'path';
 import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { createReadStream, existsSync } from 'fs';
@@ -209,6 +209,10 @@ export class fsS3 extends fs {
     if (this.Options.signer) {
       this.Logger.info({ service: this.Options.signer.service }, 'Initializing URL signer for service ${service}');
       this.Signer = await DI.resolve(this.Options.signer.service, [this.signerOptions(this.Options.signer)]);
+      // DI answers null for a name nothing is registered under
+      if (!this.Signer) {
+        throw new ResolveException(`Signer ${this.Options.signer.service} of fs provider ${this.Options.name} is not registered, make sure it is imported`);
+      }
       this.Logger.trace(`URL signer initialized successfully`);
     }
 
@@ -217,8 +221,7 @@ export class fsS3 extends fs {
 
   private signerOptions(signer: NonNullable<IS3Config['signer']>): IS3UrlSigner {
     const options = { ...signer, bucket: this.Options.bucket, s3Client: this.S3 };
-    // DI creates the last class registered under the name
-    const type = DI.getRegisteredTypes<S3UrlSigner>(signer.service)?.at(-1);
+    const type = implementationClassOf(DI.RootContainer, signer.service);
     return type ? checkOptions(type, options, `fs.providers.${this.Options.name}.signer`) : options;
   }
 

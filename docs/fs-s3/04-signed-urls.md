@@ -8,7 +8,7 @@ At boot, in `fsS3.resolve()`:
 
 1. When the provider entry has a `signer`, `fsS3` checks its options against the [options schema](../configuration/06-schema-validation.md#options-schemas) of the signer class, if it has one, and calls `DI.resolve(signer.service, [{ ...signer, bucket, s3Client }])`.
 2. DI looks up `signer.service` as a registration name and creates the last class registered under it, passing the object as the only constructor argument.
-3. The instance is kept in `fsS3.Signer`. An unknown name rejects `resolve()`, so the application does not start.
+3. The instance is kept in `fsS3.Signer`. A name nothing is registered under rejects `resolve()` with a `ResolveException`, so the application does not start.
 
 On each call to `signedUrl(path, { until?, disposition? })`:
 

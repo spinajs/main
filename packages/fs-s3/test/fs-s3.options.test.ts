@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { CreateBucketCommand, HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { checkOptions, ConfigVar, InvalidConfiguration, OptionsSchema } from '@spinajs/configuration';
-import { DI, Injectable, NewInstance, PerInstanceCheck } from '@spinajs/di';
+import { DI, IContainer, Injectable, NewInstance, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
 import { InternalLogger } from '@spinajs/internal-logger';
 
@@ -44,6 +44,13 @@ function offline(options: Partial<IS3Config>): fsS3 {
   Object.defineProperty(s3, 'Logger', { value: quiet });
   Object.defineProperty(s3, 'AwsConfig', { value: { region: 'us-east-1', credentials: { accessKeyId: 'a', secretAccessKey: 'b' } } });
   return s3;
+}
+
+@Injectable()
+@NewInstance()
+@OptionsSchema({ type: 'object', required: ['cdnUrl'], properties: { cdnUrl: { type: 'string' }, ttl: { type: 'integer', default: 60 }, bucket: {}, s3Client: {} } })
+class CdnSigner {
+  constructor(public options: Entry) {}
 }
 
 describe('fsS3 options schema', () => {
@@ -161,6 +168,33 @@ describe('fsS3 options schema', () => {
           expect(error.message).to.not.include(SECRET);
         }
       }
+    });
+
+    it('checks the class registered over CloudFrontSigner', async () => {
+      const snapshot = DI.RootContainer.snapshot();
+      try {
+        DI.register(CdnSigner).as('CloudFrontSigner');
+        const signer = await boot({ service: 'CloudFrontUrlSigner', cdnUrl: 'https://cdn.acme.com' });
+        expect(signer).to.be.instanceOf(CdnSigner);
+        expect((signer as CdnSigner).options).to.include({ cdnUrl: 'https://cdn.acme.com', ttl: 60 });
+        await expect(boot({ service: 'CloudFrontUrlSigner' })).to.be.rejectedWith(InvalidConfiguration, 'fs.providers.media.signer.cdnUrl');
+      } finally {
+        await DI.RootContainer.restore(snapshot);
+      }
+    });
+
+    it('takes a signer from a factory', async () => {
+      const snapshot = DI.RootContainer.snapshot();
+      try {
+        DI.register((_container: IContainer, options: Entry) => new UncheckedSigner(options)).as('FactorySigner');
+        expect(await boot({ service: 'FactorySigner' })).to.be.instanceOf(UncheckedSigner);
+      } finally {
+        await DI.RootContainer.restore(snapshot);
+      }
+    });
+
+    it('stops the boot when nothing is registered under the service', async () => {
+      await expect(boot({ service: 'NoSuchSigner', privateKey: SECRET })).to.be.rejectedWith(ResolveException, 'Signer NoSuchSigner of fs provider media is not registered');
     });
 
     it('checks the class registered last under the name', async () => {
