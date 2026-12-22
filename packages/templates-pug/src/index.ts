@@ -8,6 +8,8 @@ import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { lazyImport } from './lazy-import.js';
 
+export * from './schemas/pug.configuration.js';
+
 const loadPug = lazyImport(() => import('pug'));
 
 @Injectable(TemplateRenderer)
