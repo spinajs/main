@@ -13,9 +13,9 @@ export const newInvitationToken = (): string => randomBytes(TOKEN_BYTES).toStrin
 /** `v1:<hex HMAC-SHA256(secret, token)>`; the prefix names the key so a rotation can add v2 (as share links do). */
 export const invitationTokenHash = (secret: string, token: string): string => `v1:${createHmac('sha256', secret).update(token, 'utf8').digest('hex')}`;
 
-/** Read on every use: the service resolves before an app sets the secret, and a runtime set skips the schema. */
-export function readInvitationSecret(v: unknown): string {
-  if (typeof v !== 'string' || v.length < INVITATION_SECRET_MIN_LENGTH) {
+/** Read on every use: the service resolves before an app sets the secret. The schema checks its length; it has no default, so it may be unset. */
+export function readInvitationSecret(v: string | undefined): string {
+  if (v === undefined) {
     throw new AuthzConfigError(`${INVITATION_SECRET_KEY} must be set to hash invitation tokens: a string of at least ${INVITATION_SECRET_MIN_LENGTH} characters`);
   }
   return v;
