@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `@spinajs/configuration` loads the package config file `lib/config/pdf.js` and merges it with your app's config.
+1. `@spinajs/configuration` loads the package config file `lib/config/pdf.js` and merges it with your app's config. At boot the schema `PDF_TEMPLATES_CONFIGURATION_SCHEMA`, registered when the package is imported, checks `templates.pdf` and fills every key you leave out with the default below; a value outside the allowed ones fails the boot with `InvalidConfiguration`.
 2. `PdfRenderer.Options` is injected with `@Config('templates.pdf')` when the renderer is built.
 3. The values are read lazily, per render:
    - `BrowserPool.acquire()` launches Chromium with `args`, overridden by `executablePath`, on the first render of each renderer instance.
@@ -17,12 +17,12 @@
 | --- | --- | --- | --- | --- |
 | `templates.pdf.args` | `LaunchOptions` (Puppeteer) | `{ headless: true }` | Any Puppeteer launch options | Passed to `puppeteer.launch()` for the pooled browser |
 | `templates.pdf.executablePath` | `string` | not set | Absolute path to a Chrome / Chromium binary | Overrides `args.executablePath`; use it where Puppeteer cannot download Chromium |
-| `templates.pdf.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, or `[]` | Port range of the per-render asset server. A random port is tried up to 10 times on `EADDRINUSE`. An empty array uses an OS-assigned port |
-| `templates.pdf.navigationTimeout` | `number` (ms) | `30000` | `> 0` | `page.setDefaultNavigationTimeout()` |
-| `templates.pdf.renderTimeout` | `number` (ms) | `30000` | `> 0` | `page.setDefaultTimeout()` and the watchdog that closes the page of a render running longer |
-| `templates.pdf.renderDurationWarning` | `number` (ms) | not set | `> 0` | A render longer than this logs a `warn`. Not set means no warning |
-| `templates.pdf.debug.close` | `boolean` | `true` (not set) | `false` | `false` keeps each rendered page open and disables both timeouts, for inspection with `headless: false` |
-| `templates.pdf.options` | `object` | `{}` | none | Default `PDFOptions` for every render. Options the renderer is resolved with override these keys |
+| `templates.pdf.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. A random port is tried up to 10 times on `EADDRINUSE`. An empty array uses an OS-assigned port |
+| `templates.pdf.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
+| `templates.pdf.renderTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it and the watchdog | `page.setDefaultTimeout()` and the watchdog that closes the page of a render running longer |
+| `templates.pdf.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | A render longer than this logs a `warn` |
+| `templates.pdf.debug.close` | `boolean` | `true` | `true`, `false` | `false` keeps each rendered page open and disables both timeouts, for inspection with `headless: false` |
+| `templates.pdf.options` | `object` | `{}` | puppeteer `PDFOptions` | Default `PDFOptions` for every render. Options the renderer is resolved with override these keys |
 | `system.dirs.cli` | `string[]` | appends `node_modules/@spinajs/templates-pdf/lib/cli` under `WORKSPACE_ROOT_PATH ?? cwd`, and the same path one directory up | Directory paths | Makes the [`render-pdf` command](05-render-pdf-command.md) discoverable |
 
 ```ts
@@ -58,12 +58,15 @@ export default {
 A subclass declares its own `Options` property, so one app can run two PDF setups, eg. a fast in-process renderer and a slow one for large reports.
 
 ```ts sample
-import { Config } from '@spinajs/configuration';
+import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { DI, PerInstanceCheck } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
-import { IPuppeteerRendererOptions } from '@spinajs/templates-puppeteer';
+import { IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
 
 // reads templates.pdfReports: { renderTimeout: 300000, args: { headless: true, protocolTimeout: 300000 } }
+// the schema fills the keys the section leaves out, as it does for templates.pdf
+registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.pdfReports', { options: { type: 'object', default: {} } }));
+
 @PerInstanceCheck()
 export class ReportPdfRenderer extends PdfRenderer {
   @Config('templates.pdfReports')

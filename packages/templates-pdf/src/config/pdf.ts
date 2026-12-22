@@ -23,6 +23,12 @@ const pdf = {
       args: {
         headless: true,
       },
+      renderDurationWarning: 5000,
+      navigationTimeout: 30000,
+      renderTimeout: 30000,
+      debug: {
+        close: true,
+      },
       options: {},
     },
   },
