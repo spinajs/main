@@ -2,7 +2,7 @@ import { sha256, timingSafeEqualDigest } from '@spinajs/util/crypto';
 import { PasswordCredentialStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
-/** The fakes' hash: 'fake$' + sha256hex(password). Never used by real lanes. */
+/** The fakes' hash: 'fake$' + sha256(password). Never used by real lanes. */
 export function fakeHash(password: string): string {
   return 'fake$' + sha256(password);
 }

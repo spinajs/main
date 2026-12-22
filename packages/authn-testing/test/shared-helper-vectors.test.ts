@@ -1,16 +1,17 @@
 import { expect } from 'chai';
-import { b64url, contentDigest, fakeHash, fakeVerify, sha256b64, sha256hex, signCompactJws, thumbprint } from '../src/index.js';
+import { contentDigest, fakeHash, fakeVerify, sha256b64, signCompactJws, thumbprint } from '../src/index.js';
+import { encodeB64url, sha256 } from '@spinajs/util/crypto';
 
 // Fixed vectors: the kit's hashes and encodings are compared by the suites that use it.
 describe('kit hashing and encoding vectors', () => {
-  it('sha256hex hashes strings as UTF-8 and bytes as they are', () => {
-    expect(sha256hex('abc')).to.eq('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-    expect(sha256hex(new Uint8Array([0, 255, 16]))).to.eq('2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2');
+  it('sha256 hashes strings as UTF-8 and bytes as they are', () => {
+    expect(sha256('abc')).to.eq('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(sha256(new Uint8Array([0, 255, 16]))).to.eq('2da45f2cd1f9c8e69a67abf7a6b26c282533d0a7686787a9533265418680d4d2');
   });
 
   it('b64url is unpadded base64url of a UTF-8 string or bytes', () => {
-    expect(b64url('zażółć')).to.eq('emHFvMOzxYLEhw');
-    expect(b64url(new Uint8Array([251, 255, 254]))).to.eq('-__-');
+    expect(encodeB64url('zażółć')).to.eq('emHFvMOzxYLEhw');
+    expect(encodeB64url(new Uint8Array([251, 255, 254]))).to.eq('-__-');
   });
 
   it('sha256b64, thumbprint and contentDigest', () => {

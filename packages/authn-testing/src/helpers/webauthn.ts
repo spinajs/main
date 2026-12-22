@@ -1,5 +1,5 @@
 import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
-import { encodeB64url as b64url, sha256 } from '@spinajs/util/crypto';
+import { encodeB64url, sha256 } from '@spinajs/util/crypto';
 import type { KeyObject } from 'node:crypto';
 
 /** The members of a registration response (W3C WebAuthn `RegistrationResponseJSON`) the kit's authenticator fills. */
@@ -96,7 +96,7 @@ export class SoftAuthenticator {
     const seed = sha256(`kit-webauthn-key:${opts.seed ?? 'default'}`, 'buffer');
     this.privateKey = createPrivateKey({ key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]), format: 'der', type: 'pkcs8' });
     this.publicKey = createPublicKey(this.privateKey);
-    this.credentialId = b64url(sha256(`kit-webauthn-credential:${opts.seed ?? 'default'}`, 'buffer'));
+    this.credentialId = encodeB64url(sha256(`kit-webauthn-credential:${opts.seed ?? 'default'}`, 'buffer'));
     this.counter = opts.counter ?? 1;
     this.uv = opts.uv ?? true;
   }
@@ -144,7 +144,7 @@ export class SoftAuthenticator {
       id: this.credentialId,
       rawId: this.credentialId,
       type: 'public-key',
-      response: { clientDataJSON: b64url(clientDataJSON), attestationObject: b64url(attestationObject), transports: ['internal'] },
+      response: { clientDataJSON: encodeB64url(clientDataJSON), attestationObject: encodeB64url(attestationObject), transports: ['internal'] },
       clientExtensionResults: {},
       authenticatorAttachment: 'platform',
     };
@@ -161,7 +161,7 @@ export class SoftAuthenticator {
       id: this.credentialId,
       rawId: this.credentialId,
       type: 'public-key',
-      response: { clientDataJSON: b64url(clientDataJSON), authenticatorData: b64url(authData), signature: b64url(signature), ...(this.userHandle !== undefined ? { userHandle: this.userHandle } : {}) },
+      response: { clientDataJSON: encodeB64url(clientDataJSON), authenticatorData: encodeB64url(authData), signature: encodeB64url(signature), ...(this.userHandle !== undefined ? { userHandle: this.userHandle } : {}) },
       clientExtensionResults: {},
       authenticatorAttachment: 'platform',
     };

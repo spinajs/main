@@ -4,8 +4,6 @@ import { backoffDelayMs } from '@spinajs/util';
 import type { FakeClock } from '../fakes/clock.js';
 import type { BackoffParams } from '../harness/index.js';
 
-export { backoffDelayMs };
-
 /** Earliest offsets (ms from the first attempt) of attempts 1..count made as early as allowed. */
 export function backoffSchedule(p: BackoffParams, count: number): readonly number[] {
   const out: number[] = [];

@@ -1,9 +1,7 @@
 import { createPublicKey, generateKeyPairSync } from 'node:crypto';
-import { encodeB64url, sha256 } from '@spinajs/util/crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import type { KeyAlgorithm, PublicJwk } from '@spinajs/authn/contracts';
 import type { KitKeyPair } from '../harness/index.js';
-
-export const b64url = encodeB64url;
 
 export function b64urlDecode(s: string): Buffer {
   if (!/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) {
@@ -11,8 +9,6 @@ export function b64urlDecode(s: string): Buffer {
   }
   return Buffer.from(s, 'base64url');
 }
-
-export const sha256hex = (data: string | Uint8Array): string => sha256(data);
 
 export function sha256b64(data: Uint8Array): string {
   return sha256(data, 'buffer').toString('base64');
