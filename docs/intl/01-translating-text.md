@@ -5,7 +5,7 @@ The `Intl` service turns a phrase into its translation for the current or a give
 ## How it works
 
 1. `await DI.resolve(Intl)` builds the registered implementation, `SpineJsInternationalizationFromJson` by default. `Intl` extends `AsyncService`, so the resolve is async.
-2. `SpineJsInternationalizationFromJson.resolve()` sets `CurrentLocale` from `intl.defaultLocale` (`'en'` when the key is missing).
+2. `SpineJsInternationalizationFromJson.resolve()` sets `CurrentLocale` from `intl.defaultLocale` (the schema default `'en'` when the key is missing).
 3. It resolves `Array.ofType(TranslationSource)`, awaits `load()` on each and merges the results into `Locales`. See [Translation sources](03-translation-sources.md).
 4. `__(text, ...args)` picks the phrase table:
    - a string `text` uses `Locales[CurrentLocale]`;
@@ -68,7 +68,7 @@ declare global {
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `intl.defaultLocale` | `string` | `'en'` (package config file and code fallback) | Any key present in `Locales` | Initial `CurrentLocale`; the locale `guessLanguage()` and `defaultLanguage()` return when nothing else is set |
+| `intl.defaultLocale` | `string` | `'en'` (package config file and schema default) | Any key present in `Locales` | Initial `CurrentLocale`; the locale `guessLanguage()` and `defaultLanguage()` return when nothing else is set |
 | `intl.locales` | `string[]` | `['en']` | Locale codes | Shipped in the package config, read by **no** code in this package |
 | `intl.queryParameter` | `string` | `'lang'` | Any name | Read by `@spinajs/intl-http`: query parameter, cookie and `x-<name>` header that carry the request language |
 
@@ -84,7 +84,7 @@ const config = {
 };
 ```
 
-`INTL_CONFIGURATION_SCHEMA` checks the section at boot: `locales` must be a list of non-empty strings, and `defaultLocale` and `queryParameter` non-empty strings (`null` is refused). Other keys pass.
+`INTL_CONFIGURATION_SCHEMA` checks the section at boot: `locales` must be a list of non-empty strings, and `defaultLocale` and `queryParameter` non-empty strings (`null` is refused). A missing key gets the default of the table above. Other keys pass.
 
 ## Services and extension points
 
