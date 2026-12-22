@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, dirname } from 'node:path';
 import { appRootOf, packageRootOf, type Manifest, type Diagnostic } from '@spinajs/manifest';
-import { compareCodeUnits } from '../sort.js';
+import { compareStrings } from '@spinajs/util';
 import { readSqlDialects } from '../sql/dialects.js';
 import { readOwnPackages } from './own-packages.js';
 import { DEFAULT_RULES } from './rules/index.js';
@@ -15,11 +15,11 @@ const SEVERITY_ORDER: Record<Diagnostic['severity'], number> = { error: 0, warni
 function compare(a: Diagnostic, b: Diagnostic): number {
   const bySeverity = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity];
   if (bySeverity !== 0) return bySeverity;
-  const byFile = compareCodeUnits(a.source?.file ?? '', b.source?.file ?? '');
+  const byFile = compareStrings(a.source?.file ?? '', b.source?.file ?? '');
   if (byFile !== 0) return byFile;
   const byLine = (a.source?.line ?? 0) - (b.source?.line ?? 0);
   if (byLine !== 0) return byLine;
-  return compareCodeUnits(a.code, b.code);
+  return compareStrings(a.code, b.code);
 }
 
 export function runDoctor(manifest: Manifest, ctx: DoctorContext, rules: DoctorRule[] = DEFAULT_RULES): Diagnostic[] {
