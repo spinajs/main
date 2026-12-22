@@ -14,6 +14,7 @@ export * from './schemas/system.js';
 export * from './helpers.js';
 export * from './fp.js';
 export * from './lib-dirs.js';
+export { PACKAGE_CONFIG_DIRS, pendingPackageConfigDirs, registerPackageConfigDir, registeredPackageConfigDirs, type PackageConfigDir } from './package-config-dirs.js';
 export * from './ajv-plugins.js';
 export * from './non-finite.js';
 export { merge, mergeArrays, mergeConfig, isComposedConfigArray, COMPOSED_CONFIG_ARRAYS, type ArrayMerge } from './util-common.js';

@@ -1,10 +1,11 @@
-import { existsSync } from 'node:fs';
-import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { pendingProperties, PROPERTY_TYPE_RESOLVER, ResolveException, token } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { InternalLogger } from '@spinajs/internal-logger';
 import type { Class, IContainer, IPendingProperty, IPropertyTypeResolver } from '@spinajs/di';
 import { lazyGlob, matchesInAnyDir } from './config-files.js';
+import type { PackageConfigDir } from './package-config-dirs.js';
 import { appRootOf, isPackageSkipped, manifestFileFor, ManifestMissing, MANIFEST_TOKEN, resolvedTypeRef, resolveTypeRef, type Manifest, type ManifestMode, type PropertyInject } from '@spinajs/manifest';
 
 /** Typed key of the runtime manifest; same string key as MANIFEST_TOKEN. */
@@ -265,8 +266,10 @@ function walkToInstall(name: string, appRoot: string): number {
  * Config files of the manifest packages that match `pattern` ( a file-source pattern such as `!(*.*).{cjs,js}` ),
  * in the order the walk lists them: the `node_modules/@spinajs/*\/lib/config/**` glob of the nearest level first.
  * Every file goes through `manifestFileFor`, which keeps it inside its package root. A listed package that is not installed is skipped.
+ * The files of the `registered` dirs ( `registerPackageConfigDir` ) follow, in the order given; `require`
+ * refuses one whose package the manifest does not list.
  */
-export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, cwd: string, mode: ManifestMode = 'prefer'): string[] {
+export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, cwd: string, mode: ManifestMode = 'prefer', registered: readonly PackageConfigDir[] = []): string[] {
   const listed: ListedConfigFile[] = [];
   const appRoot = appRootOf(manifest, cwd);
 
@@ -291,10 +294,32 @@ export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, 
   }
 
   // glob sorts its results with localeCompare( 'en' )
-  return listed.sort((a, b) => a.level - b.level || a.order.localeCompare(b.order, 'en')).map((l) => l.file);
+  const scoped = listed.sort((a, b) => a.level - b.level || a.order.localeCompare(b.order, 'en')).map((l) => l.file);
+  return [...scoped, ...registered.flatMap((entry) => registeredConfigFiles(manifest, entry, pattern, mode))];
+}
+
+// Located through the registered dir, not the manifest: the package may sit outside any node_modules.
+function registeredConfigFiles(manifest: Manifest, { package: name, dir }: PackageConfigDir, pattern: string, mode: ManifestMode): string[] {
+  const pkg = manifest.packages.find((p) => p.name === name);
+  if (!pkg && mode === 'require') {
+    throw new InvalidOperation(`Package ${name} registered its config dir ${dir}, but the manifest, which system.manifest.mode 'require' reads alone, does not list the package: ${name} needs a manifest fragment ( spinajs.manifest in its package.json ), then rebuild the manifest ( spinajs build )`);
+  }
+  const listed = pkg?.configFiles;
+  const files = (listed ?? builtConfigFiles(dir, pattern, pkg ? undefined : 'which the manifest does not list'))
+    .filter((file) => file.startsWith('config/') && matchesInAnyDir(file.slice('config/'.length), pattern))
+    .sort((a, b) => a.localeCompare(b, 'en'))
+    .map((file) => join(dir, file.slice('config/'.length)))
+    .filter((file) => existsSync(file));
+  return listed ? files.filter((file) => liesInside(dir, file)) : files;
+}
+
+// Compared as real paths: a link inside the dir can point anywhere.
+function liesInside(dir: string, file: string): boolean {
+  const rel = relative(realpathSync(dir), realpathSync(file));
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 // A fragment older than `configFiles`: its one config dir is globbed, as without a manifest.
-function builtConfigFiles(configDir: string, pattern: string): string[] {
-  return lazyGlob(`list ${configDir}, whose package fragment has no configFiles (rebuild the package)`).sync(`**/${pattern}`, { cwd: configDir }).map((f) => `config/${relative(configDir, join(configDir, f)).split(sep).join('/')}`);
+function builtConfigFiles(configDir: string, pattern: string, why = 'whose package fragment has no configFiles (rebuild the package)'): string[] {
+  return lazyGlob(`list ${configDir}, ${why}`).sync(`**/${pattern}`, { cwd: configDir }).map((f) => `config/${relative(configDir, join(configDir, f)).split(sep).join('/')}`);
 }

@@ -41,6 +41,7 @@ import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './ut
 import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
+import { countPackageConfigDirs, registeredPackageConfigDirs, type PackageConfigDir } from './package-config-dirs.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
 import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
@@ -143,6 +144,8 @@ function layIntoCopy(root: object, paths: readonly string[], valueOf: (path: str
     Reflect.set(node, at[at.length - 1], valueOf(path));
   }
 }
+
+const NO_PACKAGES: readonly string[] = [];
 
 const MAX_PARSED_PATHS = 10_000;
 
@@ -299,7 +302,31 @@ export class FrameworkConfiguration extends Configuration {
   /** Removed keys already reported, by schema and path: a reload or a polled set() removes the same key again. */
   private ReportedDrops = new Set<string>();
 
+  /** What the last successful load read. */
+  private ReadPackageDirs: { count: number; packages: ReadonlySet<string> } | undefined;
+
+  /** Why the last load() failed, for the reads that wait for a load. */
+  private LoadFailure: { error: unknown } | undefined;
+
+  /** The config dirs that packages registered in this container or an ancestor. */
+  public get PackageConfigDirs(): readonly PackageConfigDir[] {
+    return registeredPackageConfigDirs(this.Container);
+  }
+
+  /** Packages that registered a config dir after the last load; reads throw while it is not empty. */
+  public get PendingPackageConfigDirs(): readonly string[] {
+    const read = this.ReadPackageDirs;
+    if (read === undefined) return NO_PACKAGES;
+    const count = countPackageConfigDirs(this.Container);
+    if (count === read.count) return NO_PACKAGES;
+    const pending = this.PackageConfigDirs.map((e) => e.package).filter((name) => !read.packages.has(name));
+    // The registrations changed (a parent repeated one of its child, a container was cleared), but none is new.
+    if (pending.length === 0) read.count = count;
+    return pending;
+  }
+
   public get RootConfig() {
+    this.throwIfStale();
     return this.Config as IConfigLike;
   }
 
@@ -331,6 +358,7 @@ export class FrameworkConfiguration extends Configuration {
   public get<P extends ConfigPath>(path: P, defaultValue: ConfigPaths[P]): ConfigPaths[P];
   public get<T>(path: string[] | string, defaultValue?: T): T;
   public get<T>(path: string[] | string, defaultValue?: T): T {
+    this.throwIfStale();
     if (this.RefusedModules.size !== 0) this.throwIfRefused(path);
     if (this.BranchRoots.size !== 0) {
       const branched = this.branched(path);
@@ -595,6 +623,19 @@ export class FrameworkConfiguration extends Configuration {
     return roots;
   }
 
+  // The sources read the configuration while a load runs.
+  private throwIfStale() {
+    if (this.Loading) return;
+    const pending = this.PendingPackageConfigDirs;
+    if (pending.length === 0) return;
+    const names = pending.join(', ');
+    const failed = this.LoadFailure === undefined ? '' : ` The last load() failed: ${this.LoadFailure.error instanceof Error ? this.LoadFailure.error.message : String(this.LoadFailure.error)}`;
+    throw new InvalidOperation(
+      `Configuration was loaded before ${names} registered ${pending.length === 1 ? 'its config dir' : 'their config dirs'}. Call "await configuration.load()" after the last import, or import ${names} in the entry before the bootstrappers run.${failed}`,
+      this.LoadFailure?.error,
+    );
+  }
+
   // A schema applied after boot cannot fail the boot; reading the value it refused, or a part of it, must still fail.
   private throwIfRefused(path: string[] | string) {
     const segments = _.toPath(path);
@@ -615,6 +656,8 @@ export class FrameworkConfiguration extends Configuration {
    * @param value - value to set
    */
   public set(path: string[] | string, value: unknown) {
+    // The load() that must follow would drop the value.
+    this.throwIfStale();
     assertSafePath(path);
     const schemas = this.schemasAt(path);
     this.checkChange(schemas, path, (root) => _.set(root, path, copyForCheck(value)));
@@ -629,6 +672,7 @@ export class FrameworkConfiguration extends Configuration {
    * @param value - value to merge
    */
   public merge(path: string[] | string, value: unknown) {
+    this.throwIfStale();
     assertSafePath(path);
     const schemas = this.schemasAt(path);
     this.checkChange(schemas, path, (root) => mergeInto(_.get(root, path), copyForCheck(value)));
@@ -757,16 +801,29 @@ export class FrameworkConfiguration extends Configuration {
       this.configure();
       this.attachBranches();
     } catch (e) {
-      // DI does not cache a Configuration whose resolve failed: a schema registered later must not be checked against it.
-      if (CHECKED.get(this.Container) === this) CHECKED.delete(this.Container);
-      // No logger comes up without a Configuration, and the exit dump never runs when the app calls process.exit().
-      InternalLogger.flush();
+      this.abandonResolve();
       throw e;
     }
 
     await preloadPropertyTypes(this.Container);
+    // The classes imported above, or a section's configure(), may belong to a package that registered its config dir.
+    if (this.PendingPackageConfigDirs.length !== 0) {
+      try {
+        await this.load();
+      } catch (e) {
+        this.abandonResolve();
+        throw e;
+      }
+    }
     checkPendingProperties(this.Container);
     this.reportUsage();
+  }
+
+  private abandonResolve(): void {
+    // DI does not cache a Configuration whose resolve failed: a schema registered later must not be checked against it.
+    if (CHECKED.get(this.Container) === this) CHECKED.delete(this.Container);
+    // No logger comes up without a Configuration, and the exit dump never runs when the app calls process.exit().
+    InternalLogger.flush();
   }
 
   public async mergeSource(sType: Class<ConfigurationSource>) {
@@ -788,34 +845,54 @@ export class FrameworkConfiguration extends Configuration {
   }
 
   /**
-   * Reloads configuration data
+   * Reloads configuration data. What `set()`, `merge()` and the `configure()` hooks wrote is gone; the hooks run again
+   * only when the load reads a package config dir registered after the last one.
    */
   public async load() {
     const previous = this.Config;
+    const readBefore = this.ReadPackageDirs;
     let branches: Map<string, unknown>;
+    let read: { count: number; packages: ReadonlySet<string> };
     this.Loading = true;
     try {
-      branches = await this.loadTree();
+      do {
+        // A config file may import a package that registers its config dir: the sources are read again, so the dir is
+        // loaded whole. It ends, because a module registers once per process.
+        read = this.packageDirsNow();
+        branches = await this.loadTree();
+      } while (this.PackageConfigDirs.some((e) => !read.packages.has(e.package)));
       // resolve() checks the first load itself.
       if (this.ValidationSchemas !== undefined) this.checkAll();
     } catch (e) {
       this.Config = previous;
+      this.LoadFailure = { error: e };
       throw e;
     } finally {
       this.Loading = false;
     }
     this.PendingBranches = branches;
+    // Before the hooks and the branches: both read the configuration.
+    this.ReadPackageDirs = read;
+    this.LoadFailure = undefined;
     // resolve() attaches the branches of the first load itself, once the tree is checked.
     if (this.ValidationSchemas === undefined) return;
     try {
+      // An import made it late, not the application: a late package must not cost the values the hooks wrote.
+      if (readBefore !== undefined && [...read.packages].some((name) => !readBefore.packages.has(name))) this.configure();
       this.attachBranches();
     } catch (e) {
       // A resolver or provider that cannot attach refuses the reload as a refused tree does: the previous tree stays,
       // and attachBranches() assigns nothing before everything that can throw has run.
       this.Config = previous;
       this.PendingBranches = undefined;
+      this.ReadPackageDirs = readBefore;
+      this.LoadFailure = { error: e };
       throw e;
     }
+  }
+
+  private packageDirsNow() {
+    return { count: countPackageConfigDirs(this.Container), packages: new Set(this.PackageConfigDirs.map((e) => e.package)) };
   }
 
   private async loadTree(): Promise<Map<string, unknown>> {
@@ -1151,6 +1228,8 @@ export class FrameworkConfiguration extends Configuration {
 
   /** Validates one module after boot; a refused module stays refused for reads until a later check passes. */
   public validateModule(s: IConfigurationSchema) {
+    // The defaults of the pending package are missing here; load() checks every registered schema.
+    if (this.PendingPackageConfigDirs.length !== 0) return;
     const key = schemaNameOf(s);
     const r = this.checkModule(s);
     try {

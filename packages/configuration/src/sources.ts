@@ -11,6 +11,8 @@ import { listConfigFiles } from './config-files.js';
 import { activeManifestOf, manifestPackageConfigFiles, manifestSettingsOf, projectConfigDirs } from './manifest-runtime.js';
 import { BRANCHES_KEY, Configuration, ConfigurationSource, IConfigLike, normalizeEnvironment } from '@spinajs/configuration-common';
 import { InvalidConfiguration } from './exception.js';
+import { registeredPackageConfigDirs, type PackageConfigDir } from './package-config-dirs.js';
+import type { FrameworkConfiguration } from './configuration.js';
 
 /** A config file to load. `concat` marks a package's file, `replace` an app's; see `ConfigLayers`. */
 export interface ConfigFile {
@@ -92,9 +94,13 @@ export abstract class BaseFileSource extends ConfigurationSource {
 
   private packageDirs: string[] | undefined;
 
+  /** The dirs of the Configuration a listing runs for: an inherited source also serves the one of a child container. */
+  private registeredDirs: readonly PackageConfigDir[] | undefined;
+
   /**
    * `node_modules/@spinajs/*\/lib/config` of every ancestor up to the workspace root, nearest first, plus the
-   * WORKSPACE_ROOT_PATH one. Computed on first use instead of in the constructor, so it never runs with a manifest.
+   * WORKSPACE_ROOT_PATH one, then the dirs of `registerPackageConfigDir` in registration order. Computed on first use
+   * instead of in the constructor, so it never runs with a manifest.
    *
    * Every ancestor with a node_modules is searched, mirroring how Node resolves: an app at <root>/packages/<app>
    * has its dependencies hoisted to <root>/node_modules, two levels up.
@@ -108,7 +114,11 @@ export abstract class BaseFileSource extends ConfigurationSource {
         this.packageDirs.push(normalize(join(resolve(process.env.WORKSPACE_ROOT_PATH), packageGlob)));
       }
     }
-    return this.packageDirs;
+    return [...this.packageDirs, ...this.registered().map((e) => e.dir)];
+  }
+
+  private registered(): readonly PackageConfigDir[] {
+    return this.registeredDirs ?? registeredPackageConfigDirs(this.Container);
   }
 
   /** Every dir globbed without a manifest, in merge order. Assignable by subclasses that own their dirs. */
@@ -257,7 +267,7 @@ export abstract class BaseFileSource extends ConfigurationSource {
     }
 
     const mode = this.Container ? manifestSettingsOf(this.Container)?.mode : undefined;
-    const listed = manifestPackageConfigFiles(manifest, extension, process.cwd(), mode).map((file) => ({ file, arrays: 'concat' as const }));
+    const listed = manifestPackageConfigFiles(manifest, extension, process.cwd(), mode, this.registered()).map((file) => ({ file, arrays: 'concat' as const }));
     return [...listed, ...this.ProjectDirs.flatMap((dir) => globDir(dir, 'replace'))];
   }
 
@@ -294,8 +304,18 @@ export abstract class BaseFileSource extends ConfigurationSource {
       .filter((f, index, self) => self.findLastIndex((o) => o.file === f.file) === index);
   }
 
-  private async mergeFiles(extension: string, callback: (file: string) => Promise<IConfigLike>, target: (file: ConfigFile) => IConfigLike): Promise<void> {
-    const files = this.resolvedFiles(extension);
+  // The listing is synchronous, so two loads of one source cannot see each other's dirs.
+  private listedFor(registered: readonly PackageConfigDir[] | undefined, list: () => ConfigFile[]): ConfigFile[] {
+    this.registeredDirs = registered;
+    try {
+      return list();
+    } finally {
+      this.registeredDirs = undefined;
+    }
+  }
+
+  private async mergeFiles(extension: string, callback: (file: string) => Promise<IConfigLike>, target: (file: ConfigFile) => IConfigLike, registered?: readonly PackageConfigDir[]): Promise<void> {
+    const files = this.listedFor(registered, () => this.resolvedFiles(extension));
     const result = await Promise.all<IConfigLike>(files.map((f) => callback(f.file)));
 
     result.forEach((c, i) => {
@@ -312,11 +332,15 @@ export abstract class BaseFileSource extends ConfigurationSource {
     return config;
   }
 
-  /** Loads the config files matching `extensions`, one pass after the other, each into its layer; branch files last. */
-  protected async loadFileLayers(extensions: string[], callback: (file: string) => Promise<IConfigLike>): Promise<ConfigLayers> {
+  /**
+   * Loads the config files matching `extensions`, one pass after the other, each into its layer; branch files last.
+   * Pass the `config` that `LoadLayers()` got, so the package dirs registered in its container are read.
+   */
+  protected async loadFileLayers(extensions: string[], callback: (file: string) => Promise<IConfigLike>, config?: Configuration): Promise<ConfigLayers> {
+    const registered = (config as Partial<FrameworkConfiguration> | undefined)?.PackageConfigDirs;
     const layers: ConfigLayers = { packages: {}, app: {} };
     for (const extension of extensions) {
-      await this.mergeFiles(extension, callback, (f) => (f.arrays === 'concat' ? layers.packages : layers.app));
+      await this.mergeFiles(extension, callback, (f) => (f.arrays === 'concat' ? layers.packages : layers.app), registered);
     }
     for (const extension of extensions) {
       const files = this.branchFiles(extension);
@@ -342,7 +366,7 @@ export abstract class BaseFileSource extends ConfigurationSource {
 @Injectable(ConfigurationSource)
 export class JsFileSource extends BaseFileSource implements LayeredConfigurationSource {
   public LoadLayers(config: Configuration): Promise<ConfigLayers> {
-    return this.loadFileLayers(['!(*.*).{cjs,js}', `*.${this.getEnvironment(config)}.{cjs,js}`], loadJsConfigFile);
+    return this.loadFileLayers(['!(*.*).{cjs,js}', `*.${this.getEnvironment(config)}.{cjs,js}`], loadJsConfigFile, config);
   }
 
   public async Load(config: Configuration): Promise<IConfigLike> {
@@ -357,7 +381,7 @@ export class JsonFileSource extends BaseFileSource implements LayeredConfigurati
   }
 
   public LoadLayers(config: Configuration): Promise<ConfigLayers> {
-    return this.loadFileLayers(['!(*.*).json', `*.${this.getEnvironment(config)}.json`], _load);
+    return this.loadFileLayers(['!(*.*).json', `*.${this.getEnvironment(config)}.json`], _load, config);
 
     function _load(file: string) {
       try {
