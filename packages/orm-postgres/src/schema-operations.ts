@@ -1,8 +1,10 @@
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { SchemaOperations } from '@spinajs/orm';
 import type { ISchemaDrop, OrmDriver, SchemaDropResult } from '@spinajs/orm';
+import { isPlainObject } from '@spinajs/util';
 import pg from 'pg';
 
+import { namesOf } from './names-of.js';
 import { pgEscapeIdentifier } from './statements.js';
 
 // What DROP SCHEMA ... CASCADE of schema ? would drop or change outside it: `doomed` is the
@@ -70,19 +72,17 @@ const SYSTEM_SCHEMAS = new Set(['public', 'information_schema']);
 /** A lock of the drop (its LOCK, or the DROP's own) was not granted within the timeout; thrown inside the transaction so that it rolls back. */
 class RelationsHeld extends Error {}
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** SQLSTATE 55P03 (`lock_timeout` ran out) on the error or its cause, as the drivers wrap it (`inner`, `cause`). */
 function lockNotGranted(err: unknown): boolean {
   let current: unknown = err;
-  for (let depth = 0; isRecord(current) && depth < 5; depth++) {
+  for (let depth = 0; isPlainObject(current) && depth < 5; depth++) {
     if (current.code === '55P03') return true;
     current = current.inner ?? current.cause;
   }
   return false;
 }
 
-const namesOf = (rows: unknown): string[] => (Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])) : []);
 
 /** PostgreSQL and PGlite. */
 export class PostgresSchemaOperations extends SchemaOperations {
@@ -179,13 +179,13 @@ export class PostgresSchemaOperations extends SchemaOperations {
   protected async dependentsOutside(tx: OrmDriver, name: string): Promise<string[]> {
     const rows: unknown = await tx.schema().raw(DEPENDENTS_OUTSIDE, [name]);
     // A row it cannot read is an object it cannot name: it blocks, it never reads as "nothing outside".
-    return Array.isArray(rows) ? rows.map((row: unknown) => (isRecord(row) && typeof row.object === 'string' ? row.object : 'an object the catalog could not describe')) : [];
+    return Array.isArray(rows) ? rows.map((row: unknown) => (isPlainObject(row) && typeof row.object === 'string' ? row.object : 'an object the catalog could not describe')) : [];
   }
 
   protected async commentOn(driver: OrmDriver, schema: string): Promise<string | null | undefined> {
     const rows: unknown = await driver.schema().raw(`SELECT obj_description(oid, 'pg_namespace') AS comment FROM pg_catalog.pg_namespace WHERE nspname = ?`, [schema]);
     const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
-    if (!isRecord(first)) return undefined;
+    if (!isPlainObject(first)) return undefined;
     return typeof first.comment === 'string' ? first.comment : null;
   }
 

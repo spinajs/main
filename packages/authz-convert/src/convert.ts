@@ -14,7 +14,8 @@ import { RBAC_2X_DEFAULTS } from './legacy.js';
 import type { KeyOutput } from './keys.js';
 import { loadLayers } from './load.js';
 import type { ConfigLayers } from './load.js';
-import { getPath, isPlain, setPath } from './values.js';
+import { getOwnPath, stringItems } from '@spinajs/util';
+import { isPlain, setPath } from './values.js';
 import type { Plain } from './values.js';
 
 export interface ConvertOptions {
@@ -53,7 +54,7 @@ interface LayerOutput {
 }
 
 function grantedRoles(view: Plain): Set<string> {
-  const g = getPath(view, ['rbac', 'grants']);
+  const g = getOwnPath(view, ['rbac', 'grants']);
   return new Set(isPlain(g) ? Object.keys(g) : []);
 }
 
@@ -79,8 +80,6 @@ function roleLiteral(r: RoleOut): Plain {
   };
 }
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-
 /** With DB facts: roles no user or token holds and that only serve as `$extend` targets become `assignable: false`. */
 function markAssignable(layers: LayerOutput[], views: Plain[], db: DbFacts, f: Findings): void {
   const held = new Set([...db.users, ...db.tokens].flatMap((r) => r.roles));
@@ -88,16 +87,16 @@ function markAssignable(layers: LayerOutput[], views: Plain[], db: DbFacts, f: F
   const declared = new Set<string>();
   const implicit = new Set<string>(['guest']);
   for (const view of views) {
-    const grants = getPath(view, ['rbac', 'grants']);
-    for (const d of isPlain(grants) ? Object.values(grants).filter(isPlain) : []) for (const r of strings(d.$extend)) extended.add(r);
-    const roles = getPath(view, ['rbac', 'roles']);
+    const grants = getOwnPath(view, ['rbac', 'grants']);
+    for (const d of isPlain(grants) ? Object.values(grants).filter(isPlain) : []) for (const r of stringItems(d.$extend)) extended.add(r);
+    const roles = getOwnPath(view, ['rbac', 'roles']);
     for (const r of Array.isArray(roles) ? roles : []) if (isPlain(r) && typeof r.Name === 'string') declared.add(r.Name);
-    const dr = getPath(view, ['rbac', 'defaultRole']);
+    const dr = getOwnPath(view, ['rbac', 'defaultRole']);
     if (typeof dr === 'string') implicit.add(dr);
   }
   const marked: string[] = [];
   for (const layer of layers) {
-    const roles = getPath(layer.out.authz, ['authz', 'rbac', 'roles']);
+    const roles = getOwnPath(layer.out.authz, ['authz', 'rbac', 'roles']);
     if (!isPlain(roles)) continue;
     for (const [name, def] of Object.entries(roles)) {
       if (held.has(name) || !extended.has(name) || declared.has(name) || implicit.has(name) || !isPlain(def)) continue;
@@ -114,8 +113,8 @@ function markAssignable(layers: LayerOutput[], views: Plain[], db: DbFacts, f: F
  * part, a scope token in the other). Refused.
  */
 function sharedGrantKeys(common: Plain, env: Plain, name: string, f: Findings): void {
-  const c = getPath(common, ['rbac', 'grants']);
-  const e = getPath(env, ['rbac', 'grants']);
+  const c = getOwnPath(common, ['rbac', 'grants']);
+  const e = getOwnPath(env, ['rbac', 'grants']);
   if (!isPlain(c) || !isPlain(e)) return;
   for (const [role, def] of Object.entries(e)) {
     const base = c[role];
@@ -140,15 +139,15 @@ function defaultStrategy(layers: ConfigLayers, outputs: LayerOutput[]): void {
   const LOCAL = [{ name: 'local', service: 'LocalPasswordStrategy' }];
   const DEFAULT = String(RBAC_2X_DEFAULTS['auth.service']);
   // The provider 2.x logged in with in a view; undefined where the view has no rbac keys at all.
-  const effective = (view: Plain) => (isPlain(view.rbac) ? String(getPath(view, ['rbac', 'auth', 'service']) ?? DEFAULT) : undefined);
-  const unset = (view: Plain) => isPlain(view.rbac) && getPath(view, ['rbac', 'auth', 'service']) === undefined;
+  const effective = (view: Plain) => (isPlain(view.rbac) ? String(getOwnPath(view, ['rbac', 'auth', 'service']) ?? DEFAULT) : undefined);
+  const unset = (view: Plain) => isPlain(view.rbac) && getOwnPath(view, ['rbac', 'auth', 'service']) === undefined;
   const [common, ...envs] = outputs;
   const base = effective(layers.view(null));
   if (base !== undefined && unset(layers.view(null))) setPath(common.out.authn, ['authn', 'strategies'], LOCAL);
   for (const o of envs) {
     const view = layers.view(o.name);
     if (base === undefined) {
-      if (unset(view) && getPath(o.out.authn, ['authn', 'strategies']) === undefined) setPath(o.out.authn, ['authn', 'strategies'], LOCAL);
+      if (unset(view) && getOwnPath(o.out.authn, ['authn', 'strategies']) === undefined) setPath(o.out.authn, ['authn', 'strategies'], LOCAL);
       continue;
     }
     const mine = effective(view);
@@ -199,8 +198,8 @@ export function convertLayers(layers: ConfigLayers, opts: Omit<ConvertOptions, '
     for (const k of SCALAR_TO_ARRAY_KEYS) {
       const p = k.split('.');
       const root = o.out[p[0] as Root];
-      const mine = getPath(root, p);
-      const base = getPath(common.out[p[0] as Root], p);
+      const mine = getOwnPath(root, p);
+      const base = getOwnPath(common.out[p[0] as Root], p);
       if (base !== undefined && o.out.cleared.includes(k)) {
         o.findings.manual('env-array', `Env '${o.name}' turns off what ${k} holds in common; the env file does not set it, so the env keeps the common value. Set ${k} to [] in the env file by hand.`, k);
       }
@@ -210,7 +209,7 @@ export function convertLayers(layers: ConfigLayers, opts: Omit<ConvertOptions, '
       }
       // Equal to common it adds nothing.
       for (let n = p.length; n > 0; n--) {
-        const parent = getPath(root, p.slice(0, n - 1)) as Plain;
+        const parent = getOwnPath(root, p.slice(0, n - 1)) as Plain;
         if (n === p.length || Object.keys(parent[p[n - 1]] as Plain).length === 0) delete parent[p[n - 1]];
       }
     }
@@ -218,7 +217,7 @@ export function convertLayers(layers: ConfigLayers, opts: Omit<ConvertOptions, '
 
   const tail = new Findings();
   for (const s of layers.skipped) tail.warn('file-skipped', `Not converted: ${s}.`);
-  if (outputs.some((o) => getPath(o.out.authn, ['authn', 'mfa', 'steps']) !== undefined)) {
+  if (outputs.some((o) => getOwnPath(o.out.authn, ['authn', 'mfa', 'steps']) !== undefined)) {
     tail.warn('mfa-key', 'TOTP secrets are stored encrypted in 3.0: set authn.mfa.encryptionKey (a secret reference). Outside development and test, boot refuses to start without it while a listed step stores secrets.', 'authn.mfa.encryptionKey');
   }
   for (const [layer, paths] of layers.computed) {

@@ -246,7 +246,6 @@ db: {
 | `isRetryableErrorCode(err)` | Walks `err` and its `inner` / `cause` chain (5 levels) for a `code` or `errno` in `RETRYABLE_ERROR_CODES`. | | Not overridden. |
 | `RETRYABLE_ERROR_CODES` | `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `PROTOCOL_CONNECTION_LOST`, `PROTOCOL_SEQUENCE_TIMEOUT`, `PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR`, `PROTOCOL_ENQUEUE_AFTER_QUIT`, `ER_CON_COUNT_ERROR`, `SQLITE_BUSY` | | Read-only set. |
 | `backoffDelay(attempt, base, max)` | `min(base * 2^attempt, max)`. | | Not overridden. |
-| `delay(ms)` | Promise-based sleep. | | Not overridden. |
 
 ```ts
 import { DI } from '@spinajs/di';
@@ -338,7 +337,8 @@ export async function unhealthyConnections(): Promise<string[]> {
 ### Retry a nightly invoice export on transport failures only
 
 ```ts sample
-import { backoffDelay, delay, isRetryableErrorCode } from '@spinajs/orm';
+import { backoffDelay, isRetryableErrorCode } from '@spinajs/orm';
+import { sleep } from '@spinajs/util';
 
 export async function withTransportRetry<T>(job: () => Promise<T>, maxRetries = 3): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -349,7 +349,7 @@ export async function withTransportRetry<T>(job: () => Promise<T>, maxRetries = 
         throw err;
       }
 
-      await delay(backoffDelay(attempt, 200, 5000));
+      await sleep(backoffDelay(attempt, 200, 5000));
     }
   }
 }

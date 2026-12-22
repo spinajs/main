@@ -5,10 +5,6 @@ import { SCHEDULER_SSE_HEARTBEAT_MS, SchedulerService, TriggeredBy } from '@spin
 import { RUN_WAIT_TIMEOUT_MS } from './defaults.js';
 import { triggeredByFrom } from './principal.js';
 
-export function compact<T extends object>(value: T): Partial<T> {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
-}
-
 /**
  * Shared base of the scheduler controllers. Kept outside `controllers/` so the
  * directory scan does not try to mount it.

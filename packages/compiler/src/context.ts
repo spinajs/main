@@ -11,7 +11,7 @@ import { deriveSchema, type DeriveOptions, type JsonSchema } from './schema/deri
 import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember } from './schema/framework-members.js';
 import { sanitizeName } from './schema/naming.js';
 import { unwrapTransparent, wrapperName } from './schema/wrappers.js';
-import { compareCodeUnits } from './sort.js';
+import { compareStrings } from '@spinajs/util';
 
 /** The engine's context: what a plugin gets, and what the extractors that still live in the engine also use. */
 export interface ExtractorContext extends PluginContext {
@@ -177,7 +177,7 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
   const info = push('info');
   const runtimeTypeFields = (type: ts.Type, node: ts.Node): RuntimeTypeFields => runtimeRefOf(type, node, { checker, packageName, packageRoot: root, inPackage, info });
 
-  const sourceFiles = [...loaded.sourceFiles].sort((a, b) => compareCodeUnits(a.fileName, b.fileName));
+  const sourceFiles = [...loaded.sourceFiles].sort((a, b) => compareStrings(a.fileName, b.fileName));
   const schemas: Record<string, unknown> = {};
   const filesBySource = new Map<string, ts.SourceFile>();
   const fragments = new Map<string, ManifestFragment | undefined>();

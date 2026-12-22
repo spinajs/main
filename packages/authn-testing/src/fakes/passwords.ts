@@ -1,16 +1,14 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { sha256, timingSafeEqualDigest } from '@spinajs/util/crypto';
 import { PasswordCredentialStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
-const digest = (s: string) => createHash('sha256').update(s).digest();
-
-/** The fakes' hash: 'fake$' + sha256hex(password). Never used by real lanes. */
+/** The fakes' hash: 'fake$' + sha256(password). Never used by real lanes. */
 export function fakeHash(password: string): string {
-  return 'fake$' + createHash('sha256').update(password).digest('hex');
+  return 'fake$' + sha256(password);
 }
 
 export function fakeVerify(hash: string, password: string): boolean {
-  return timingSafeEqual(digest(hash), digest(fakeHash(password)));
+  return timingSafeEqualDigest(hash, fakeHash(password));
 }
 
 export const FAKE_DUMMY_HASH: string = fakeHash('authn-testing dummy');

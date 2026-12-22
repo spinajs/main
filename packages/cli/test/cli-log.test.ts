@@ -4,18 +4,7 @@ import { expect } from 'chai';
 import '@spinajs/log';
 import { InternalLoggerProxy } from '@spinajs/internal-logger';
 import { CommanderError } from 'commander';
-import { fatalMessage, reportFatal, resolveCliLog } from '../src/cliLog.js';
-
-describe('fatalMessage', () => {
-  it('keeps what an error hides out of the output', () => {
-    const driver = Object.assign(new Error('Duplicate entry'), { sql: 'INSERT INTO users VALUES (1)', code: 'ER_DUP_ENTRY' });
-    expect(fatalMessage(new Error('Cannot run the query', { cause: driver }))).to.equal('Cannot run the query');
-  });
-
-  it('prints a thrown value that is no Error', () => {
-    expect(fatalMessage('boom')).to.equal('boom');
-  });
-});
+import { reportFatal, resolveCliLog } from '../src/cliLog.js';
 
 describe('reportFatal', () => {
   it('writes a failure to stderr', async () => {

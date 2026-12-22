@@ -115,8 +115,6 @@ export function asNode(value: unknown): SqlNode | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as SqlNode) : undefined;
 }
 
-export const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
-
 /** An identifier as the grammars spell it: a string, `{ value }`, `{ expr: { value } }` or a dotted `[{ value }]` list (its last part). */
 export function nameOf(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
