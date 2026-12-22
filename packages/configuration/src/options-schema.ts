@@ -101,7 +101,8 @@ const isNullOfOtherType = (checked: object, e: ErrorObject): boolean => e.keywor
 
 // Plain objects and arrays are copied and lazy values read; a class instance, a function or a buffer stays as it is.
 const copyNested = (value: unknown): unknown => {
-  if (value instanceof ConfigVar) return _.cloneDeepWith(value.get(), copyNested) as unknown;
+  // null, because lodash takes undefined for "not handled" and would copy the ConfigVar.
+  if (value instanceof ConfigVar) return (_.cloneDeepWith(value.get(), copyNested) as unknown) ?? null;
   return Array.isArray(value) || _.isPlainObject(value) ? undefined : value;
 };
 

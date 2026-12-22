@@ -163,6 +163,14 @@ describe('options schemas', () => {
       expect((checked.list[1] as { ca: Buffer }).ca).to.equal((given.list[1] as { ca: Buffer }).ca);
     });
 
+    it('reads lazy values that no configuration has wrapped', () => {
+      const context = Buffer.from('x');
+      const given = { host: new ConfigVar(() => 'a.example'), tls: new ConfigVar(() => ({ minVersion: '1.3', context })), hosts: [new ConfigVar(() => undefined)] };
+      const checked: object = checkOptions(Store, given);
+      expect(checked).to.deep.equal({ host: 'a.example', port: 21, secure: true, tls: { minVersion: 1.3, context }, hosts: [null] });
+      expect(given.host).to.be.instanceOf(ConfigVar);
+    });
+
     it('warns once per entry for a key no schema of the chain declares, with a hint, and passes it on', () => {
       class Hinted extends RegionStore {}
       const entry = { service: 'Hinted', name: 'main', host: 'a.example', region: 'eu', pasword: SECRET, zzz: 1 };
