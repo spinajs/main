@@ -17,12 +17,13 @@ The scheduler, the workflow engine and the outbox relay already retry this way; 
 
 ## Steps
 
-1. Write the policy as `RetryPolicyOptions` and turn it into a `NormalizedRetry` with `parseDuration`. `@spinajs/durable` exports no normalizer of its own, so the defaults below are this sample's choice.
+1. Write the policy as `RetryPolicyOptions` and turn it into a `NormalizedRetry` with `parseDuration` of `@spinajs/util`. `@spinajs/durable` exports no normalizer of its own, so the defaults below are this sample's choice.
 2. On failure, ask `isRetryable()`. When the row has attempts left, store `DueAt = now + computeBackoff(retry, attempt)` and set it `pending` again; otherwise mark it `failed`. Do it in one fenced `UPDATE` that also releases the claim.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { computeBackoff, DbClock, isRetryable, NonRetryableError, parseDuration, RowLease, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
+import { computeBackoff, DbClock, isRetryable, NonRetryableError, RowLease, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { Orm, type IUpdateResult } from '@spinajs/orm';
 
 export class ExportRejected extends Error {

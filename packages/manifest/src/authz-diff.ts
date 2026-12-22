@@ -1,3 +1,4 @@
+import { isPlainObject } from '@spinajs/util';
 import { canonicalize } from './hash.js';
 import type { Change, ManifestDiff } from './diff.js';
 import type { AuthzSection, Manifest, PolicyRef } from './types.js';
@@ -16,7 +17,6 @@ export type FailLevel = (typeof FAIL_LEVELS)[number];
 type Entry = AuthzSection['entryPoints'][number];
 
 const OPEN_DECLARATIONS = new Set(['Public', 'AllowAnonymous']);
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const optionText = (o: unknown): string => (typeof o === 'string' ? o : canonicalize(o));
 
 /** An `AccessPolicy` as its permissions ANDed, then its options object; any other ref as `Type(options)`. */
@@ -49,11 +49,11 @@ export function isOpenAccess(groups: readonly (readonly PolicyRef[])[]): boolean
 }
 
 const guarded = (groups: PolicyRef[][]): boolean => !isOpenAccess(groups);
-const allowsAnonymous = (groups: PolicyRef[][]): boolean => !guarded(groups) || groups.some((g) => g.some((r) => (r.options ?? []).some((o) => isRecord(o) && o.allowAnonymous === true)));
+const allowsAnonymous = (groups: PolicyRef[][]): boolean => !guarded(groups) || groups.some((g) => g.some((r) => (r.options ?? []).some((o) => isPlainObject(o) && o.allowAnonymous === true)));
 
 /** What one option of an access policy requires: a permission, or its options object without `allowAnonymous`, which is not a requirement. */
 function requirementOf(option: unknown): string | undefined {
-  if (!isRecord(option)) return optionText(option);
+  if (!isPlainObject(option)) return optionText(option);
   const rest = Object.fromEntries(Object.entries(option).filter(([key]) => key !== 'allowAnonymous'));
   return Object.keys(rest).length > 0 ? canonicalize(rest) : undefined;
 }

@@ -1,7 +1,7 @@
 import { NonRetryableError } from '@spinajs/durable';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { SerializedError } from './contract.js';
-import { safeStringify } from './json.js';
+import { tryStringify } from '@spinajs/util';
 
 export class WorkflowNotRegistered extends Error {
   constructor(workflow: string, version?: number) {
@@ -102,18 +102,13 @@ export class WorkflowNestingError extends NonRetryableError {
   }
 }
 
-/** An error with `crash: true` stands for a dead replica: the activation stops writing at once. */
-export function isCrash(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { crash?: unknown }).crash === true;
-}
-
 export function serializeError(err: unknown, step?: string): SerializedError {
   if (err instanceof WorkflowStepFailed) return { ...err.error, step: step ?? err.step };
-  const out: SerializedError = err instanceof Error ? { name: err.name, message: err.message } : { name: 'Error', message: safeStringify(err) ?? Object.prototype.toString.call(err) };
+  const out: SerializedError = err instanceof Error ? { name: err.name, message: err.message } : { name: 'Error', message: tryStringify(err) ?? Object.prototype.toString.call(err) };
   if (err instanceof Error && err.stack) out.stack = err.stack;
   if (step !== undefined) out.step = step;
   if (err instanceof WorkflowFailure && err.details !== undefined) {
-    const json = safeStringify(err.details);
+    const json = tryStringify(err.details);
     if (json !== undefined) out.details = JSON.parse(json) as unknown;
   }
   return out;

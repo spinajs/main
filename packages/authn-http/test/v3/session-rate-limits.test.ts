@@ -2,12 +2,12 @@ import 'mocha';
 import { createHash, createHmac } from 'node:crypto';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, MemoryThrottleStore, RateLimitMiddleware } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IMiddlewareContext, IRateLimitOptions, IRateLimitSettings, IRoute, Response } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_SESSION_RATE_LIMITS, pendingSessionKey, pendingSessionKeyOf } from '../../src/index.js';
@@ -111,7 +111,7 @@ async function mounted(controller: Ctor, method: string, config: Record<string, 
   const options = declared.key === pendingSessionKey ? { ...declared, key: (ctx: IMiddlewareContext) => pendingSessionKeyOf(ctx, COOKIE_SECRET) } : declared;
   const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config });
   const store = new MemoryThrottleStore();
-  const mw = readingFrom(new RateLimitMiddleware(options), container);
+  const mw = bindConfigurationContainer(new RateLimitMiddleware(options), container);
   Object.defineProperty(mw, 'Store', { value: store });
   Object.defineProperty(mw, 'Configuration', { value: await container.resolve(Configuration) });
   Object.defineProperty(mw, 'Validator', { value: await container.resolve(DataValidator) });

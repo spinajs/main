@@ -1,6 +1,7 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { compactVerify, decodeProtectedHeader } from 'jose';
 import { isFiniteNumber } from '@spinajs/util';
+import { timingSafeEqualStr } from '@spinajs/util/crypto';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 
 import type { OidcSigningAlgorithm } from '../contracts.js';
@@ -37,12 +38,6 @@ export function atHashOf(accessToken: string, alg: OidcSigningAlgorithm): string
   const digest = createHash(atHashAlgorithm(alg)).update(accessToken, 'ascii').digest();
   return digest.subarray(0, digest.length / 2).toString('base64url');
 }
-
-const sameText = (a: string, b: string): boolean => {
-  const x = Buffer.from(a, 'utf8');
-  const y = Buffer.from(b, 'utf8');
-  return x.length === y.length && timingSafeEqual(x, y);
-};
 
 /**
  * OIDC Core §3.1.3.7 (D10): signature with an allowed algorithm and a provider key, then iss, aud, azp, exp, iat, nbf,
@@ -86,9 +81,9 @@ export async function validateIdToken(token: string, jwks: OidcJwks, r: IdTokenR
   if (!isFiniteNumber(c.iat) || c.iat > now + skew) refuse('iat');
   if (c.nbf !== undefined && (!isFiniteNumber(c.nbf) || c.nbf > now + skew)) refuse('nbf');
 
-  if (typeof c.nonce !== 'string' || !sameText(c.nonce, r.nonce)) refuse('nonce');
+  if (typeof c.nonce !== 'string' || !timingSafeEqualStr(c.nonce, r.nonce)) refuse('nonce');
   if (typeof c.sub !== 'string' || c.sub.length === 0 || c.sub.length > MAX_SUBJECT) refuse('sub');
-  if (c.at_hash !== undefined && (typeof c.at_hash !== 'string' || !sameText(c.at_hash, atHashOf(r.accessToken, alg as OidcSigningAlgorithm)))) refuse('at_hash');
+  if (c.at_hash !== undefined && (typeof c.at_hash !== 'string' || !timingSafeEqualStr(c.at_hash, atHashOf(r.accessToken, alg as OidcSigningAlgorithm)))) refuse('at_hash');
   if (r.authenticatedSince !== undefined && (!isFiniteNumber(c.auth_time) || c.auth_time + skew < r.authenticatedSince || c.auth_time > now + skew)) refuse('auth_time');
 
   return Object.freeze({ ...c });

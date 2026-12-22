@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { hmacSha256 } from '@spinajs/util/crypto';
 
 export interface PepperEntry {
   readonly secret: string;
@@ -18,7 +18,7 @@ const PEPPER_TAG = /^\$sp([1-9]\d{0,8})\$(\$.*)$/s;
 
 /** The argon2 input under a pepper: the raw 32-byte HMAC-SHA256 of the password. */
 export function pepperInput(password: string, secret: string): Buffer {
-  return createHmac('sha256', secret).update(password, 'utf8').digest();
+  return hmacSha256(secret, password, 'buffer');
 }
 
 export function formatStored(argon2: string, version: number | null): string {

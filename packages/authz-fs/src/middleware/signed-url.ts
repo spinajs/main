@@ -1,5 +1,6 @@
 import type { Decision } from '@spinajs/authz';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { toEpochMs } from '@spinajs/util';
 import { DateTime } from 'luxon';
 import type { Zone } from 'luxon';
 
@@ -37,8 +38,8 @@ export function signingUntil({ asked, defaultTtlSeconds = DEFAULT_SIGNED_URL_TTL
   const terms: number[] = [asked ? asked.millis : now.getTime() + defaultTtlSeconds * 1000];
   if (maxTtlSeconds !== undefined) terms.push(now.getTime() + maxTtlSeconds * 1000);
   for (const d of decisions) {
-    const until = d.validUntil instanceof Date ? d.validUntil.getTime() : NaN;
-    if (Number.isFinite(until)) terms.push(until);
+    const until = toEpochMs(d.validUntil);
+    if (until !== undefined) terms.push(until);
   }
   return DateTime.fromMillis(Math.min(...terms), asked?.zone ? { zone: asked.zone } : {});
 }

@@ -1,5 +1,6 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import type { ReplayRead } from '@spinajs/authz';
+import { defineOwn } from '@spinajs/util';
 
 import { stableStringify } from '../canonical.js';
 import { parseSubjectTypeRef } from '../ir.js';
@@ -104,7 +105,7 @@ function merge(ir: PolicyIR, caveats: PolicyIR['caveats'], opaque: PolicyIR['opa
   for (const [name, def] of Object.entries(caveats)) {
     const had = Object.entries(ir.caveats).find(([n]) => n === name)?.[1];
     if (had !== undefined && stableStringify(had) !== stableStringify(def)) throw new AuthzConfigError(`replay: a spliced caveat ${name} differs from the one the IR holds`);
-    Object.defineProperty(ir.caveats, name, { value: def, enumerable: true, writable: true, configurable: true });
+    defineOwn(ir.caveats, name, def);
   }
   for (const o of opaque) if (!ir.opaque.some((x) => stableStringify(x) === stableStringify(o))) ir.opaque.push(o);
 }

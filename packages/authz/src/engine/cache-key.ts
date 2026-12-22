@@ -1,11 +1,10 @@
-import { compareCodePoints } from '@spinajs/util';
+import { compareCodePoints, isStrictPlainObject, isObjectLike } from '@spinajs/util';
 import { ceilingHash, principalKey } from '../contracts/principal.js';
 import type { Ceiling, Principal, ResourceRef } from '../contracts/principal.js';
 import { isPermission } from '../contracts/permission.js';
 import type { Permission } from '../contracts/permission.js';
 import { resourceKey } from '../contracts/resource.js';
 import type { AuthorizationModel } from '../contracts/model.js';
-import { isObject } from './internal/util.js';
 
 // A collision in these keys would serve one principal another's cached
 // decision. Every function here answers undefined (do not cache) rather than
@@ -46,11 +45,6 @@ const canonical = <T>(f: () => T): T | undefined => {
   }
 };
 
-const isPlain = (v: object): boolean => {
-  const proto = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-};
-
 // No prototype: an own '__proto__' key (JSON.parse keeps one) stays a key instead of hitting the setter.
 const record = (): Record<string, Json> => Object.create(null) as Record<string, Json>;
 
@@ -71,8 +65,8 @@ function ownData(o: object, b: Budget, ignore?: string): Map<string, unknown> {
 
 /** An object whose contract fields must not come from the prototype chain; `plain` also rejects class instances. */
 function fieldsOf(o: unknown, known: readonly string[], b: Budget, options: { readonly plain?: boolean; readonly ignore?: string } = {}): Map<string, unknown> {
-  if (!isObject(o)) return fail();
-  if (options.plain && !isPlain(o)) return fail();
+  if (!isObjectLike(o)) return fail();
+  if (options.plain && !isStrictPlainObject(o)) return fail();
   const fields = ownData(o, b, options.ignore);
   for (const k of known) if (!fields.has(k) && k in o) fail();
   return fields;
@@ -96,7 +90,7 @@ function arrayOf(v: unknown, b: Budget): unknown[] {
 const strings = (v: unknown, b: Budget): string[] => arrayOf(v, b).map((x) => (typeof x === 'string' ? x : fail()));
 
 function dateTime(v: unknown): number | undefined {
-  if (!isObject(v) || Object.getPrototypeOf(v) !== Date.prototype) return undefined;
+  if (!isObjectLike(v) || Object.getPrototypeOf(v) !== Date.prototype) return undefined;
   if (Reflect.ownKeys(v).length !== 0) fail();
   return Date.prototype.getTime.call(v);
 }
@@ -111,14 +105,14 @@ function value(v: unknown, depth: number, path: Set<object>, b: Budget): Json {
   if (v === undefined) return { $undefined: true };
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
   if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0) ? v : fail();
-  if (!isObject(v)) return fail();
+  if (!isObjectLike(v)) return fail();
   const time = dateTime(v);
   if (time !== undefined) return { $date: iso(time) };
   if (depth > MAX_VALUE_DEPTH || path.has(v)) return fail();
   path.add(v);
   try {
     if (Array.isArray(v)) return arrayOf(v, b).map((x) => value(x, depth + 1, path, b));
-    if (!isPlain(v)) return fail();
+    if (!isStrictPlainObject(v)) return fail();
     const out = record();
     for (const [k, x] of ownData(v, b)) out[escapeKey(k)] = value(x, depth + 1, path, b);
     return out;
@@ -216,7 +210,7 @@ export function cacheSafeRef(r: string): boolean {
 }
 
 function state(p: unknown, depth: number, chain: Set<object>, b: Budget): Json {
-  if (!isObject(p) || depth > MAX_DELEGATION_DEPTH || chain.has(p)) return fail();
+  if (!isObjectLike(p) || depth > MAX_DELEGATION_DEPTH || chain.has(p)) return fail();
   // 'identity' is opaque and left out, not even its descriptor is checked: a model must not derive a cacheable vote from it.
   const fields = fieldsOf(p, PRINCIPAL_FIELDS, b, { plain: true, ignore: 'identity' });
   const type = fields.get('type');
@@ -267,7 +261,7 @@ export function versionVector(models: readonly AuthorizationModel[]): string | u
   return canonical(() => {
     const out: string[] = [];
     for (const m of arrayOf(models, budget())) {
-      if (!isObject(m)) fail();
+      if (!isObjectLike(m)) fail();
       const version = (m as { version?: unknown }).version;
       if (version === undefined) {
         out.push('');
@@ -302,7 +296,7 @@ const noSep = (v: unknown): v is string => typeof v === 'string' && !v.includes(
  */
 export function decisionKey(parts: { readonly domain: string; readonly principal: Principal; readonly actor?: Principal; readonly permission: Permission; readonly ref: ResourceRef; readonly versions: string }): string | undefined {
   return canonical(() => {
-    if (!isObject(parts)) return fail();
+    if (!isObjectLike(parts)) return fail();
     const { domain, principal, actor, permission, ref, versions } = parts;
     if (!noSep(domain) || !noSep(versions) || !isPermission(permission)) return fail();
     const r = refOf(ref, budget()) ?? fail();
@@ -313,7 +307,7 @@ export function decisionKey(parts: { readonly domain: string; readonly principal
 }
 
 function principalTags(p: unknown, out: Set<string>, depth: number, chain: Set<object>, b: Budget): void {
-  if (!isObject(p) || depth > MAX_DELEGATION_DEPTH || chain.has(p)) return fail();
+  if (!isObjectLike(p) || depth > MAX_DELEGATION_DEPTH || chain.has(p)) return fail();
   chain.add(p);
   const fields = fieldsOf(p, ['type', 'id', 'companions', 'onBehalfOf'], b, { ignore: 'identity' });
   const subject = (type: unknown, id: unknown) => {
@@ -338,7 +332,7 @@ function principalTags(p: unknown, out: Set<string>, depth: number, chain: Set<o
 /** Tags of an L2 entry; undefined when one cannot be built (then the entry must not be stored, or an invalidation could miss it). */
 export function entryTags(parts: { readonly models: readonly string[]; readonly principals: readonly Principal[]; readonly ref: ResourceRef; readonly ancestors: readonly ResourceRef[] | undefined }): readonly string[] | undefined {
   return canonical(() => {
-    if (!isObject(parts)) return fail();
+    if (!isObjectLike(parts)) return fail();
     const { models, principals, ref, ancestors } = parts;
     const b = budget();
     const out = new Set<string>(['*']);

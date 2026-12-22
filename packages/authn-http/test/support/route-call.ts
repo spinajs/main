@@ -6,7 +6,8 @@ import { DataValidator, ValidationFailed } from '@spinajs/validation';
 
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
 import { clientOf } from '../../src/v3/client.js';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 let validator: DataValidator | undefined;
 
@@ -101,7 +102,7 @@ export async function callRoute(controller: IController, method: string, req: Re
   try {
     for (const m of route.Middlewares ?? []) {
       if (m.Type !== AuthnIpThrottleMiddleware) continue;
-      const gate = readingFrom(new AuthnIpThrottleMiddleware(...(m.Options as ConstructorParameters<typeof AuthnIpThrottleMiddleware>)), fakeContainer({}));
+      const gate = bindConfigurationContainer(new AuthnIpThrottleMiddleware(...(m.Options as ConstructorParameters<typeof AuthnIpThrottleMiddleware>)), fakeContainer({}));
       Object.assign(gate, { Container: ctx.container });
       const answer = await gate.onBefore({ req, res: req.res ?? ({ locals: {} } as unknown as express.Response), storage: req.storage, route, controller });
       if (answer) return answer;
