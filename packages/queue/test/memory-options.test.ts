@@ -45,6 +45,11 @@ describe('MemoryQueueClient options', function () {
     expect(client.Options.retryDelay).to.equal(250);
   });
 
+  it('takes a null channel, as an unset one', () => {
+    const client = new MemoryQueueClient({ ...ENTRY, defaultQueueDeadLetterChannel: null as never });
+    expect(client.Options.defaultQueueDeadLetterChannel).to.equal(null);
+  });
+
   it('checks the entry of queue.connections', async () => {
     const broker = brokerName('options');
     const client = await bootClient({ broker, deferred: 'true' as never });
@@ -57,7 +62,7 @@ describe('MemoryQueueClient options', function () {
     ['a null broker', { options: { broker: null } }, 'options.broker'],
     ['null options', { options: null }, 'options'],
     ['a negative retryDelay', { retryDelay: -1 }, 'retryDelay'],
-    ['a null channel', { defaultQueueChannel: null }, 'defaultQueueChannel'],
+    ['a channel that is an object', { defaultQueueChannel: {} }, 'defaultQueueChannel'],
   ] as const) {
     it(`refuses ${title} and names its key`, () => {
       expect(refusal(entry).violations.map((v) => v.path)).to.deep.equal([`queue.connections.0.${path}`]);

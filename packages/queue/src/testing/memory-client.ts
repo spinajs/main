@@ -82,9 +82,9 @@ function delivered(message: IQueueMessage, headers: Record<string, string> = {})
 const MEMORY_QUEUE_CLIENT_OPTIONS_SCHEMA = {
   type: 'object',
   properties: {
-    defaultQueueChannel: { type: 'string' },
-    defaultTopicChannel: { type: 'string' },
-    defaultQueueDeadLetterChannel: { type: 'string' },
+    defaultQueueChannel: { type: ['string', 'null'] },
+    defaultTopicChannel: { type: ['string', 'null'] },
+    defaultQueueDeadLetterChannel: { type: ['string', 'null'] },
     retryDelay: { type: 'integer', minimum: 0 },
     options: {
       type: 'object',
