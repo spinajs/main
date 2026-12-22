@@ -30,5 +30,3 @@ export class ScheduleOverlap extends RunConflict {
     this.name = 'ScheduleOverlap';
   }
 }
-
-export { isCrash as isCrashError } from '@spinajs/exceptions';

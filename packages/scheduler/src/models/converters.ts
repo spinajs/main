@@ -51,5 +51,3 @@ export function EpochMs() {
 export function jsonColumn(value: unknown): string | null {
   return value === null || value === undefined ? null : JSON.stringify(value);
 }
-
-export { omitUndefined as defined } from '@spinajs/util';

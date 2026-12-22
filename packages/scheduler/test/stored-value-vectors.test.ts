@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { defined, EpochMsConverter, Int8Converter } from '../src/index.js';
+import { EpochMsConverter, Int8Converter } from '../src/index.js';
 
 describe('stored value helpers: fixed vectors', () => {
   const converter = new Int8Converter();
@@ -15,10 +15,5 @@ describe('stored value helpers: fixed vectors', () => {
       expect(converter[direction]('abc')).to.be.NaN;
     }
     expect(new EpochMsConverter().fromDB('7')).to.equal(7);
-  });
-
-  it('defined drops own keys holding undefined and keeps null, 0, empty text and false', () => {
-    expect(defined({ a: undefined, b: null, c: 0, d: '', e: false, f: 'x' })).to.deep.equal({ b: null, c: 0, d: '', e: false, f: 'x' });
-    expect(Object.keys(defined({ a: undefined }))).to.deep.equal([]);
   });
 });
