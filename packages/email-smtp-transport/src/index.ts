@@ -3,10 +3,14 @@ import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, REDACTED } from '@spinajs/email';
 import { Templates } from '@spinajs/templates';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost, redactSecrets, redactError } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost, redactSecrets, safeDecodeURIComponent, redactError } from '@spinajs/util';
 import * as nodemailer from 'nodemailer';
 import { fs, getFs } from '@spinajs/fs';
 import _ from 'lodash';
+
+function isOAuth2Auth(auth: unknown): auth is object {
+  return typeof auth === 'object' && auth !== null && String(Reflect.get(auth, 'type')).toUpperCase() === 'OAUTH2';
+}
 
 /** nodemailer reads `url` with the legacy url.parse(), which takes the user name of a broken-up userinfo for the host. */
 function isDialledAsWritten(url: string): boolean {
@@ -37,7 +41,7 @@ function isMisreadHost(url: string | undefined, host: unknown): boolean {
 
 /** nodemailer's XOAuth2 emits an unhandled 'error' event for a service account without privateKey or user, which ends the process. */
 function isIncompleteServiceAccount(auth: unknown, pooled: boolean): boolean {
-  if (typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return false;
+  if (!isOAuth2Auth(auth)) return false;
   const user: unknown = Reflect.get(auth, 'user');
   // without user or service the transport builds no OAuth2 login, so nothing is emitted; a pool builds one regardless
   if (!pooled && !user && !Reflect.get(auth, 'service')) return false;
@@ -46,7 +50,7 @@ function isIncompleteServiceAccount(auth: unknown, pooled: boolean): boolean {
 
 /** Without a pool, nodemailer drops an OAuth2 login that has neither user nor service and connects without AUTH. */
 function isOAuth2WithoutUser(auth: unknown, pooled: boolean): boolean {
-  if (pooled || typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return false;
+  if (pooled || !isOAuth2Auth(auth)) return false;
   return !Reflect.get(auth, 'user') && !Reflect.get(auth, 'service');
 }
 
@@ -81,7 +85,7 @@ function credentialForms(user: unknown, pass: unknown): string[] {
 
 /** For an OAuth2 login: its secrets, and the AUTH XOAUTH2 argument as nodemailer builds it, base64 with and without padding. */
 function oauth2Forms(options: unknown): string[] {
-  if (typeof options !== 'object' || options === null || String(Reflect.get(options, 'type')).toUpperCase() !== 'OAUTH2') return [];
+  if (!isOAuth2Auth(options)) return [];
   const auth = options;
   const text = (key: string): string => {
     const value: unknown = Reflect.get(auth, key);
@@ -94,21 +98,13 @@ function oauth2Forms(options: unknown): string[] {
   return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
 }
 
-function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-}
-
 /** Every credential nodemailer may log in with: auth, and the userinfo of options.url and of a url in its query, which url.parse() hands over decoded. */
 function credentialFormsOf(url: string | undefined, options: object): string[] {
   const urls = url === undefined ? [] : [url, new URL(url).searchParams.get('url')];
   const fromUrls = urls.flatMap((text) => {
     if (!text) return [];
     const parsed = new URL(text);
-    return credentialForms(decoded(parsed.username), decoded(parsed.password));
+    return credentialForms(safeDecodeURIComponent(parsed.username), safeDecodeURIComponent(parsed.password));
   });
   return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...oauth2Forms(_.get(options, 'auth')), ...fromUrls];
 }
@@ -118,7 +114,7 @@ function credentialFormsOf(url: string | undefined, options: object): string[] {
  * cannot be listed; every AUTH XOAUTH2 argument of this user starts with the same base64, the whole 3-byte groups of its fixed prefix.
  */
 function xoauth2Patterns(auth: unknown): RegExp[] {
-  if (typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return [];
+  if (!isOAuth2Auth(auth)) return [];
   const user: unknown = Reflect.get(auth, 'user');
   const prefix = Buffer.from(`user=${typeof user === 'string' ? user : ''}\u0001auth=Bearer `);
   const stable = prefix.subarray(0, prefix.length - (prefix.length % 3)).toString('base64').replace(/\+/g, '\\+');
