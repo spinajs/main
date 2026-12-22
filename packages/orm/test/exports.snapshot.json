@@ -56,7 +56,6 @@
   "CreateViewCompiler",
   "CreateViewQueryBuilder",
   "CreatedAt",
-  "DEFAULT_EXPLAIN_OPTIONS",
   "DEFAULT_MIGRATION_DIRS",
   "DEFAULT_SAVE_CHUNK",
   "DataException",

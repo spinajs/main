@@ -73,7 +73,7 @@ export class FilesystemMigrationSource extends MigrationSource {
       return [];
     }
 
-    const configured = this.Configuration.get<string[]>('system.dirs.migrations', []) ?? [];
+    const configured = this.Configuration.get<string[]>('system.dirs.migrations', []);
 
     // a configured value REPLACES the defaults rather than adding to them - the config key itself
     // ships empty for exactly this reason, see `config/orm.ts`.

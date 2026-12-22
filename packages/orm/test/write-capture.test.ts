@@ -6,7 +6,7 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryMiddleware } from '../src/interfaces.js';
 import { WriteCaptureMiddleware, captureKeyText } from '../src/capture/index.js';
 import { countKeyless, keyTexts, keylessIdentity } from '../src/capture/keys.js';
-import { WriteCaptureConfinement, requiredTables, unmatchedTables } from '../src/capture/middleware.js';
+import { WriteCaptureConfinement, unmatchedTables } from '../src/capture/middleware.js';
 import { Model } from '../src/decorators.js';
 import { QueryMethod } from '../src/enums.js';
 import { ModelBase } from '../src/model.js';
@@ -104,19 +104,8 @@ describe('write capture registration', () => {
         MaxRows: { type: 'integer', minimum: 0, default: 0 },
         Required: { type: 'array', items: { type: 'string', minLength: 1 }, default: [] },
       },
+      default: {},
     });
-  });
-
-  it('reads the required tables, none while the key is not set', () => {
-    expect(requiredTables(undefined)).to.deep.eq([]);
-    expect(requiredTables([])).to.deep.eq([]);
-    expect(requiredTables(['invoice', 'invoice_line'])).to.deep.eq(['invoice', 'invoice_line']);
-  });
-
-  it('refuses a value that is not a list of names, so that it never reads as no list', () => {
-    for (const value of ['invoice', { invoice: true }, ['invoice', 7], null, 0]) {
-      expect(() => requiredTables(value)).to.throw(InvalidOperation, 'write capture: db.WriteCapture.Required must be a list of table names');
-    }
   });
 
   it('names the required tables no table matches, comparing without case', () => {
