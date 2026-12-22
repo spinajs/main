@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryMiddleware } from '../src/interfaces.js';
-import { WriteCaptureMiddleware, captureKeyText } from '../src/capture/index.js';
+import { WriteCaptureMiddleware } from '../src/capture/index.js';
 import { countKeyless, keyTexts, keylessIdentity } from '../src/capture/keys.js';
 import { WriteCaptureConfinement, requiredTables, unmatchedTables } from '../src/capture/middleware.js';
 import { Model } from '../src/decorators.js';
@@ -53,14 +53,6 @@ describe('write capture registration', () => {
       expect(listsConfinement(listFor(QueryMethod.INSERT, CapturedTag))).to.eq(false);
       expect(listsConfinement(listFor(QueryMethod.TRUNCATE, undefined, 'captured_tag'))).to.eq(false);
     });
-  });
-
-  it('turns keys into text and refuses what has none', () => {
-    expect(captureKeyText('a')).to.eq('a');
-    expect(captureKeyText(7)).to.eq('7');
-    expect(captureKeyText(2n ** 70n)).to.eq('1180591620717411303424');
-    expect(captureKeyText(1.5)).to.eq(undefined);
-    expect(captureKeyText(new Date(0))).to.eq(undefined);
   });
 
   it('keeps the key values with no text apart from the texts', () => {

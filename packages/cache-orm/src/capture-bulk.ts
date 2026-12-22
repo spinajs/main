@@ -4,6 +4,7 @@ import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { WriteObserver, extractModelDescriptor, findColumn, supportsRowLocks } from '@spinajs/orm';
 import type { CaptureInterest, CaptureKind, CapturedWrite, RowChange, WriteStatement } from '@spinajs/orm';
+import { unique } from '@spinajs/util';
 import { CacheableModels } from './cacheable-models.js';
 import type { CacheableEntry } from './cacheable-models.js';
 import { cacheOrmSettings } from './config.js';
@@ -53,7 +54,7 @@ export function capturedTags(entry: CacheableEntry, write: CapturedRows, affecte
     if (parts === undefined) return blindTags(entry);
     tags.push(rowTag(entry.table, id), ...parts);
   }
-  return [...new Set([...tags, anyTag(entry.table)])];
+  return unique([...tags, anyTag(entry.table)]);
 }
 
 declare module '@spinajs/orm' {

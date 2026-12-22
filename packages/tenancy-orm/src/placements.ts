@@ -7,6 +7,7 @@ import { ConnectionRouter, InsertQueryBuilder, Orm, QueryMiddleware, UpdateQuery
 import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TenantMismatch, TenantRequired, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
+import { isPlainObject } from '@spinajs/util';
 
 import { assertTenantSchemaOpen } from './lifecycle/open-check.js';
 import { requireRow } from './lifecycle/record.js';
@@ -33,12 +34,10 @@ interface PlacementOpening {
   readonly own: OrmDriver;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
 /** `tenancy.orm.maxOpenPlacements`, `.idleCloseMs` and `.pool`, read when a tenant connection is registered. */
 function placementSettings(): { maxOpenPlacements: number; idleCloseMs: number; pool: unknown } {
   const raw: unknown = DI.get(Configuration)?.get<unknown>(['tenancy', 'orm']);
-  const section = isRecord(raw) ? raw : {};
+  const section = isPlainObject(raw) ? raw : {};
   const max = section.maxOpenPlacements;
   const idle = section.idleCloseMs;
   return {
@@ -53,7 +52,7 @@ function placementSettings(): { maxOpenPlacements: number; idleCloseMs: number; 
  * `AcquireTimeout` comes from the base's `Pool`, whose size would multiply by the number of open tenants.
  */
 export function tenantPool(base: IPoolOptions | undefined, configured: unknown): IPoolOptions {
-  const own = isRecord(configured) ? configured : {};
+  const own = isPlainObject(configured) ? configured : {};
   const count = (value: unknown, fallback: number | undefined): number | undefined => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : fallback);
   const { Min, Max, IdleTimeout } = TENANCY_ORM_DEFAULTS.pool;
   return { Min: count(own.Min, Min), Max: count(own.Max, Max), IdleTimeout: count(own.IdleTimeout, IdleTimeout), AcquireTimeout: count(own.AcquireTimeout, base?.AcquireTimeout) };

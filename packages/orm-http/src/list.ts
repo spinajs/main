@@ -1,6 +1,6 @@
 import { Builder, IModelDescriptor, IQueryStatement, ISelectQueryBuilder, IWhereBuilder, ModelBase, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { CanceledException } from '@spinajs/util';
+import { CanceledException, isThenable } from '@spinajs/util';
 import './builders.js';
 import { readAggregateRows } from './aggregate.js';
 import { IAggregateColumns, IAggregateRequest, IFilterEntry, IFilterRequest, isFilterGroup } from './interfaces.js';
@@ -58,9 +58,6 @@ function checkSignal(signal: AbortSignal | undefined): void {
 }
 
 const isAggregate = (statement: IQueryStatement): boolean => 'IsAggregate' in statement && statement.IsAggregate === true;
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  (typeof value === 'object' || typeof value === 'function') && value !== null && 'then' in value && typeof value.then === 'function';
 
 function applyScope(query: Query, scope: IListOptions['scope']): void {
   if (!scope) {
