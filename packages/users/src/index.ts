@@ -7,6 +7,7 @@ import { AuthnMailDispatcher, PasswordMailer } from '@spinajs/authn-local';
 
 import { USERS_ACCESS_CONFIGURATION_SCHEMA } from './authn/access-schema.js';
 import { USERS_CONFIGURATION_SCHEMA } from './schemas/users.configuration.js';
+import { USERS_EMAIL_DOMAINS_CONFIGURATION_SCHEMA } from './email-domains/schema.js';
 
 import { User, USER_SECURITY_METADATA_KEYS } from './models/User.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
@@ -50,6 +51,7 @@ export class RbacBootstrapper extends Bootstrapper {
   public bootstrap(): void {
     registerConfigurationSchema(USERS_ACCESS_CONFIGURATION_SCHEMA);
     registerConfigurationSchema(USERS_CONFIGURATION_SCHEMA);
+    registerConfigurationSchema(USERS_EMAIL_DOMAINS_CONFIGURATION_SCHEMA);
 
     /**
      * Credential-bearing metadata never leaves the server in a dehydrated user.
