@@ -4,7 +4,7 @@ import type { IContainer } from '@spinajs/di';
 import '@spinajs/log';
 import { expect } from 'chai';
 import shipped from '../src/config/orm-threading.js';
-import { THREADING_MUTEX_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { OrmThreadingConfigBootstrapper, THREADING_MUTEX_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 class SchemaConf extends FrameworkConfiguration {
   protected loadSources(): void {
@@ -19,6 +19,12 @@ describe('threading.mutex configuration', () => {
     child = DI.RootContainer.child();
     child.register(THREADING_MUTEX_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
     child.register(SchemaConf).as(Configuration);
+  });
+
+  it('registers the schema again from its Bootstrapper after DI.clearCache()', () => {
+    DI.clearCache();
+    new OrmThreadingConfigBootstrapper().bootstrap();
+    expect(DI.get(Array.ofType('__configurationSchema__'))).to.include(THREADING_MUTEX_CONFIGURATION_SCHEMA);
   });
 
   it('fills the values the package config ships from the schema', async () => {
