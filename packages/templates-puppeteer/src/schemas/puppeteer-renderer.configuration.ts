@@ -13,7 +13,6 @@ export function puppeteerRendererSchema(section: string, properties: Record<stri
     $configurationModule: section,
     description: `Puppeteer renderer options (${section}.*)`,
     type: 'object',
-    default: {},
     properties: {
       static: {
         type: 'object',
