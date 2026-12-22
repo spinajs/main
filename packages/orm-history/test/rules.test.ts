@@ -4,8 +4,9 @@ import 'mocha';
 import '@spinajs/log';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import { ModelBase } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
-import { ruleFor } from '../src/rules.js';
+import { AUDIT_DATA_CONFIGURATION_SCHEMA, AuditDataConfigBootstrapper, ruleFor } from '../src/rules.js';
 import type { DataRule } from '../src/rules.js';
 import shipped from '../src/config/orm-history.js';
 
@@ -42,6 +43,12 @@ describe('audit.data.rules', function () {
     } finally {
       await app.dispose();
     }
+  });
+
+  it('registers the schema again from its Bootstrapper after DI.clearCache()', () => {
+    DI.clearCache();
+    new AuditDataConfigBootstrapper().bootstrap();
+    expect(DI.get(Array.ofType('__configurationSchema__'))).to.include(AUDIT_DATA_CONFIGURATION_SCHEMA);
   });
 
   it('defaults the section to the values the package config ships', async () => {
