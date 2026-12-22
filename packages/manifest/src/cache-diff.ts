@@ -48,7 +48,7 @@ const declarationsOf = (c: ControllerEntry, r: RouteEntry): string =>
     .map(describeRef)
     .join(', ');
 
-const routeKey = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;
+export const routeKey = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;
 
 function routeChange(id: string, before: string | undefined, now: string): CacheChange | undefined {
   if (before === undefined) return now ? { kind: 'added', id, breaking: false, detail: `declares ${now}` } : undefined;

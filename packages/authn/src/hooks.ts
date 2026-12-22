@@ -6,6 +6,7 @@ import type { ImpersonationStart } from './impersonation/impersonation-service.j
 import type { LinkResult } from './link/account-link-service.js';
 import { isConstructor } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { isStrictPlainObject } from '@spinajs/util';
 import { ActionHook, ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext, Hooks, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 
@@ -145,11 +146,6 @@ function deepCopy<T>(value: T): T | null {
   }
 }
 
-const isPlainObject = (v: object): boolean => {
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-};
-
 /**
  * The copy of a value structuredClone refused: plain objects, arrays, Dates, Maps, Sets and typed arrays are copied
  * depth-first (frozen when `freeze`); a class instance (an ORM model holding its container) or a function is passed
@@ -161,7 +157,7 @@ function partialCopy(value: unknown, freeze: boolean, seen: Map<object, unknown>
   if (value instanceof Date) return finish(new Date(value.getTime()), freeze);
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return deepCopy(value) ?? value;
   if (value instanceof Map || value instanceof Set || Array.isArray(value)) return copyCollection(value, freeze, seen);
-  if (!isPlainObject(value)) return value;
+  if (!isStrictPlainObject(value)) return value;
   const out = Object.create(Object.getPrototypeOf(value) as object | null) as object;
   seen.set(value, out);
   Object.assign(out, Object.fromEntries(Object.entries(value).map(([k, v]) => [k, partialCopy(v, freeze, seen)])));
@@ -299,7 +295,7 @@ export function credentialAdminRuleRegistered(container: IContainer): boolean {
   return types.some((t) => isConstructor(t) && t.prototype instanceof CredentialAdminRule);
 }
 
-const answerOf = (result: unknown): Readonly<Record<string, unknown>> => (result !== null && typeof result === 'object' && isPlainObject(result) ? (result as Readonly<Record<string, unknown>>) : {});
+const answerOf = (result: unknown): Readonly<Record<string, unknown>> => (isStrictPlainObject(result) ? result : {});
 
 /**
  * Runs `effect` as `authn.admin.credentials` on copies of `input`, once a CredentialAdminRule admitted it. Without

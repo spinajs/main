@@ -4,6 +4,7 @@ import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
+import { errorMessage } from '@spinajs/exceptions';
 
 import { isTableTrail } from '../../own-tables.js';
 import { distinctConnections } from '../../ship/services.js';
@@ -66,8 +67,6 @@ function linesOf(r: AuditVerifyReport): string[] {
   return lines;
 }
 
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 function pinnedOf(head: string | undefined): AuditPinnedHead | undefined {
   if (head === undefined) return undefined;
   const match = HEAD.exec(head);
@@ -93,7 +92,7 @@ async function sourcesOf(name: string): Promise<Sources> {
     try {
       if ((await trailTableOn(driver.schema(), trail.table)) === 'trail') held.push(name);
     } catch (e) {
-      failed.push(`connection ${name}: ${messageOf(e)}`);
+      failed.push(`connection ${name}: ${errorMessage(e)}`);
     }
   }
   return { sources: held.length === 0 && failed.length === 0 ? [undefined] : held, failed };
@@ -134,7 +133,7 @@ export class AuditVerifyCommand extends CliCommand {
       // spinajs-orm-ignore ORM102: one verification per connection
       for (const source of sources) codes.push(await this.verifyOne(trail, source, pinned, sources.length > 1));
     } catch (e) {
-      this.err(messageOf(e));
+      this.err(errorMessage(e));
       codes.push(FAILED);
     }
     const code = codes.includes(TAMPERED) ? TAMPERED : Math.max(0, ...codes);
@@ -148,7 +147,7 @@ export class AuditVerifyCommand extends CliCommand {
       for (const line of linesOf(report)) this.out(line);
       return exitCodeOf(report);
     } catch (e) {
-      this.err(named && source !== undefined ? `connection ${source}: ${messageOf(e)}` : messageOf(e));
+      this.err(named && source !== undefined ? `connection ${source}: ${errorMessage(e)}` : errorMessage(e));
       return FAILED;
     }
   }

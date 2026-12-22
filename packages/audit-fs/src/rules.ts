@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { AUDIT_WIDTHS, AuditConfigError, auditHash, hasHashSecret, trailConfig } from '@spinajs/audit';
 import type { AuditInput, AuditKind, AuditOutcome, AuditSubject, TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
@@ -6,6 +5,7 @@ import { DI } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import { normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsAccess, FsActionContext, FsTarget } from '@spinajs/fs';
+import { sha256 } from '@spinajs/util/crypto';
 
 export interface FsAuditRule {
   readonly trail: string;
@@ -48,7 +48,7 @@ const errorName = (error: unknown): string => (error instanceof Error ? error.co
 
 function subjectOf(provider: string, path: string, hashed: boolean): AuditSubject {
   const key = `${provider}:${hashed ? auditHash(path) : path}`;
-  return { type: 'fs', id: key.length > AUDIT_WIDTHS.subject_id ? createHash('sha256').update(key).digest('hex') : key };
+  return { type: 'fs', id: key.length > AUDIT_WIDTHS.subject_id ? sha256(key) : key };
 }
 
 /** The subject the file events of `path` on `provider` are stored under, for `audit().trail(name).of()` and `forget()`. */

@@ -1,4 +1,5 @@
 import { Exception, NotSupported } from '@spinajs/exceptions';
+import { compareStrings } from '@spinajs/util';
 import { ReplayBudgetExceeded, ReplayHistory, coverageGap, sameImage, stateAt } from '@spinajs/replay';
 import type { KeyState, ReplayBudget, ReplayChange, ReplayMissing, ReplayWindow, RowImage, StateView } from '@spinajs/replay';
 
@@ -12,7 +13,6 @@ interface Candidates {
   readonly current: ReadonlyMap<string, RowImage>;
 }
 
-const byKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const matches = (image: RowImage | null, where: RowImage): boolean => image !== null && Object.entries(where).every(([column, value]) => column in image && sameImage(image[column], value));
 const unknownKeys = (keys: readonly string[], reason: string): ReadonlyMap<string, KeyState> => new Map(keys.map((k): [string, KeyState] => [k, { known: false, reason }]));
 
@@ -143,7 +143,7 @@ export class HistoryStateView implements StateView {
         continue;
       }
       const state = (k: string): KeyState => (moved.has(k) ? { known: false, reason: `${entity} ${k} changed during the replay` } : this.stateOf(entity, k, current.get(k), befores.get(k), since, history));
-      return new Map([...keys].sort(byKey).map((k): [string, KeyState] => [k, state(k)]));
+      return new Map([...keys].sort(compareStrings).map((k): [string, KeyState] => [k, state(k)]));
     }
   }
 

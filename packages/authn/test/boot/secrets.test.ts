@@ -7,7 +7,7 @@ import { DI } from '@spinajs/di';
 import { FakeMfaStep } from '@spinajs/authn-testing';
 import { InvalidOption } from '@spinajs/exceptions';
 
-import { AUTHN_ENV_FALLBACK_WARNING, AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, authnSecretFindings, isLenientAuthnEnv, secretStoringSteps } from '../../src/service/boot/index.js';
+import { AUTHN_ENV_FALLBACK_WARNING, AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, authnSecretFindings, secretStoringSteps } from '../../src/service/boot/index.js';
 import type { AuthnConfigFinding } from '../../src/service/boot/index.js';
 import { buildCore } from '../behaviour/harness.js';
 import { TestLog, useTestLog } from '../audit/test-log.js';
@@ -74,11 +74,6 @@ describe('authn boot: app env', () => {
   it('reads the env the configuration resolved', () => {
     expect(authnAppEnv(config('staging'))).to.eq('staging');
     expect(authnAppEnv(config(undefined))).to.eq(undefined);
-  });
-
-  it('is lenient only in development and test (any spelling the configuration accepts)', () => {
-    for (const env of ['development', 'dev', 'test']) expect(isLenientAuthnEnv(env), env).to.eq(true);
-    for (const env of ['production', 'prod', 'staging', 'qa', 'Development', 'TEST', '', undefined]) expect(isLenientAuthnEnv(env), String(env)).to.eq(false);
   });
 
   it('mirrors the public cookie secret of @spinajs/http', () => {

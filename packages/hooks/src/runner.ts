@@ -3,7 +3,7 @@ import { Autoinject, Container, Injectable, isConstructor } from '@spinajs/di';
 import type { Class, Factory, IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
-import { deepFreeze } from '@spinajs/util';
+import { deepFreeze, isObjectLike } from '@spinajs/util';
 
 import { ActionHook, Hooks } from './contracts.js';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext, InputOf, OutputOf, RunOptions } from './contracts.js';
@@ -24,7 +24,6 @@ class InvalidInput extends Error {}
 
 const phasesOf = (hook: ActionHook) => ({ before: typeof hook.before === 'function', after: typeof hook.after === 'function', failed: typeof hook.failed === 'function' });
 const reasonOf = (error: unknown) => (error instanceof HookTimeout ? 'timeout' : 'error');
-const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
 /** Reads an input as the rest of the run will (a spread, and each mutable key it holds), so a broken one fails while its hook is known. */
 function readAsTheRunDoes(input: object, mutable: Set<PropertyKey>): void {
@@ -57,7 +56,7 @@ interface OutputWalk {
  */
 function isPlainData(value: unknown, walk: OutputWalk): boolean {
   if (typeof value === 'function' || typeof value === 'symbol') return false;
-  if (!isObject(value) || walk.seen.has(value)) return true;
+  if (!isObjectLike(value) || walk.seen.has(value)) return true;
   walk.seen.add(value);
   const proto: unknown = Object.getPrototypeOf(value);
   if (proto === Date.prototype) {
@@ -203,7 +202,7 @@ export class DefaultHooks extends Hooks {
     }
 
     const instance = (type as Factory<ActionHook>)(this.Container);
-    if (!isObject(instance)) throw new Error(`Hook factory ${(type as Factory<ActionHook>).name || 'anonymous factory'} returned no hook instance`);
+    if (!isObjectLike(instance)) throw new Error(`Hook factory ${(type as Factory<ActionHook>).name || 'anonymous factory'} returned no hook instance`);
     return { ...this.entryOf(type, instance, index, instance.constructor.name), instance: Promise.resolve(instance) };
   }
 
@@ -283,9 +282,9 @@ export class DefaultHooks extends Hooks {
         } finally {
           ctx.input = own.input;
         }
-        if (!isObject(ctx.input)) throw new InvalidInput();
+        if (!isObjectLike(ctx.input)) throw new InvalidInput();
       } catch (error) {
-        if (!isObject(ctx.input)) ctx.input = previous;
+        if (!isObjectLike(ctx.input)) ctx.input = previous;
         const refusal = error instanceof ActionRefused && refusals.has(error);
         if (refusable && refusal) throw error;
         this.logFailure(entry.name, state.action, error);
@@ -323,7 +322,7 @@ export class DefaultHooks extends Hooks {
   }
 
   private settleInput<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: object, opts: RunOptions<A>, mutable: Set<PropertyKey>): void {
-    if (!isObject(ctx.input)) return;
+    if (!isObjectLike(ctx.input)) return;
     readAsTheRunDoes(ctx.input, mutable);
     this.warnDropped(hook, state.action, snapshot, ctx.input, mutable);
     // a getter or a Proxy can answer a read-back one value and the next hook another: hand on an object the runner built

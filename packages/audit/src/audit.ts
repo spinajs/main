@@ -6,6 +6,7 @@ import { Configuration } from '@spinajs/configuration';
 import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
+import { quote } from '@spinajs/util';
 
 import { auditContext } from './context.js';
 import { AUDIT_KINDS, AUDIT_OUTCOMES, AUDIT_WIDTHS, AuditService } from './contracts.js';
@@ -15,7 +16,6 @@ import type { AuditEvent, AuditInput, AuditStore, AuditTrail, AuditWriteMode, Au
 import { ERASURE } from './erasure.js';
 import type { RecordErasure } from './erasure.js';
 import { AuditConfigError, AuditWriteFailed } from './errors.js';
-import { quoted } from './guards.js';
 import { canonicalJson } from './hash.js';
 import { maskOf } from './mask.js';
 import { auditStore } from './stores.js';
@@ -76,8 +76,8 @@ function check(input: AuditInput): void {
 function wayOf(trail: TrailConfig, options: AuditWriteOptions): Way {
   const onFailure = options.onFailure ?? trail.onFailure;
   const mode = options.mode ?? (onFailure === 'reject' ? 'confirmed' : 'deferred');
-  if (mode === 'transactional' && options.transaction === undefined) throw new AuditConfigError(`audit: a transactional write to trail ${quoted(trail.name)} needs options.transaction`);
-  if (mode === 'deferred' && onFailure === 'reject') throw new AuditConfigError(`audit: a deferred write cannot reject, and trail ${quoted(trail.name)} is written with onFailure 'reject'; use mode 'confirmed'`);
+  if (mode === 'transactional' && options.transaction === undefined) throw new AuditConfigError(`audit: a transactional write to trail ${quote(trail.name)} needs options.transaction`);
+  if (mode === 'deferred' && onFailure === 'reject') throw new AuditConfigError(`audit: a deferred write cannot reject, and trail ${quote(trail.name)} is written with onFailure 'reject'; use mode 'confirmed'`);
   return { mode, onFailure };
 }
 
@@ -186,7 +186,7 @@ export class DefaultAuditService extends AuditService {
     const { mode, onFailure } = wayOf(trail, options);
     const store = await auditStore(trail, this.Container);
     if (mode === 'transactional' && store.joinsTransaction !== true) {
-      throw new AuditConfigError(`audit: a transactional write to trail ${quoted(trail.name)} needs a store that joins the caller's transaction, and ${store.constructor.name} does not`);
+      throw new AuditConfigError(`audit: a transactional write to trail ${quote(trail.name)} needs a store that joins the caller's transaction, and ${store.constructor.name} does not`);
     }
 
     const events = stamped(inputs, this.Container).map(maskOf(trail, options, this.Container));
@@ -222,7 +222,7 @@ export class DefaultAuditService extends AuditService {
       await store.append({ trail, events, transaction });
     } catch (err) {
       if (err instanceof AuditWriteFailed || err instanceof AuditConfigError) throw err;
-      throw new AuditWriteFailed(`audit: trail ${quoted(trail.name)} could not record ${events.length} event(s) in the transaction of the audited write`, err);
+      throw new AuditWriteFailed(`audit: trail ${quote(trail.name)} could not record ${events.length} event(s) in the transaction of the audited write`, err);
     }
   }
 
@@ -277,7 +277,7 @@ export class DefaultAuditService extends AuditService {
     const events = group.map((p) => p.event);
     const { timeoutMs, blockCeilingMs } = deferredConfig(this.Container);
     const since = this.blocked.get(key);
-    if (since !== undefined && performance.now() - since < blockCeilingMs) return this.lost(trail, events, new AuditWriteFailed(`audit: trail ${quoted(trail.name)} is blocked behind an append that has not settled`));
+    if (since !== undefined && performance.now() - since < blockCeilingMs) return this.lost(trail, events, new AuditWriteFailed(`audit: trail ${quote(trail.name)} is blocked behind an append that has not settled`));
     if (since !== undefined) {
       this.blocked.delete(key);
       this.late.delete(key);
@@ -351,7 +351,7 @@ export class DefaultAuditService extends AuditService {
     } catch (err) {
       if (err instanceof AuditConfigError) throw err;
       if (onFailure === 'continue') return this.lost(trail, events, err);
-      throw new AuditWriteFailed(`audit: trail ${quoted(trail.name)} could not record ${events.length} event(s) after 1 attempt(s)`, err);
+      throw new AuditWriteFailed(`audit: trail ${quote(trail.name)} could not record ${events.length} event(s) after 1 attempt(s)`, err);
     }
   }
 
@@ -366,7 +366,7 @@ export class DefaultAuditService extends AuditService {
       if (late) void this.watch(work, trail, events, { mode: 'confirmed', onFailure });
       if (err instanceof AuditConfigError) throw err;
       if (onFailure === 'continue') return this.lost(trail, events, err, late ? UNCONFIRMED : LOST);
-      throw new AuditWriteFailed(`audit: trail ${quoted(trail.name)} could not record ${events.length} event(s) after ${flight.tries} attempt(s)`, err);
+      throw new AuditWriteFailed(`audit: trail ${quote(trail.name)} could not record ${events.length} event(s) after ${flight.tries} attempt(s)`, err);
     } finally {
       limit.clear();
     }

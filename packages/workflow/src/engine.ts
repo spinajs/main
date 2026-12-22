@@ -4,18 +4,18 @@ import { SpanStatusCode } from '@opentelemetry/api';
 import { Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, DI, Injectable, PerInstanceCheck, type IInstanceCheck } from '@spinajs/di';
 import { Clock, DbClock, FaultInjector, Heartbeat, RowLease } from '@spinajs/durable';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { concat, Orm, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
 import { outboxConfig, outboxTargets, type IQueueOutboxConfig } from '@spinajs/queue';
 import { ActivationContext, type CompensationResult, type Park } from './context.js';
 import { isTerminal, type SerializedError, type WorkflowStatus } from './contract.js';
-import { isCrash, LeaseLostError, NonDeterminismError, serializeError, WorkflowOutboxNotConfigured, type AbortReason } from './errors.js';
+import { LeaseLostError, NonDeterminismError, serializeError, WorkflowOutboxNotConfigured, type AbortReason } from './errors.js';
 import { missingVersions } from './health.js';
 import { identifierProblem } from './identifier.js';
 import { Journal } from './journal.js';
 import { instanceSnapshot, tellWorkflowListeners } from './lifecycle.js';
-import { safeStringify } from './json.js';
+import { tryStringify } from '@spinajs/util';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
@@ -624,7 +624,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       const error = new NonDeterminismError(`the run ended without asking for '${unvisited.slice(0, 3).join("', '")}', which the journal recorded`);
       return this.failed(INTERRUPTION_REASON.nondeterminism, serializeError(error), now);
     }
-    const json = value === undefined ? 'null' : safeStringify(value);
+    const json = value === undefined ? 'null' : tryStringify(value);
     if (json === undefined) return this.failed('error', { name: 'WorkflowResultInvalid', message: 'the workflow returned a value that is not JSON-serializable' }, now);
     const bytes = Buffer.byteLength(json);
     if (bytes > this.config.maxStepResultBytes) {

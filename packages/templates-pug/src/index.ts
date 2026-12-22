@@ -6,9 +6,9 @@ import { CompiledTemplateRenderer, ensureParentDir, TemplateRenderer } from '@sp
 
 import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
-import { lazyImport } from './lazy-import.js';
+import { onceAsync } from '@spinajs/util';
 
-const loadPug = lazyImport(() => import('pug'));
+const loadPug = onceAsync(() => import('pug'));
 
 @Injectable(TemplateRenderer)
 export class PugRenderer extends CompiledTemplateRenderer<pug.compileTemplate> {
