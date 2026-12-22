@@ -44,5 +44,3 @@ export class IdempotencyClaimConflict extends Error {
     this.name = 'IdempotencyClaimConflict';
   }
 }
-
-export { isCrash } from '@spinajs/exceptions';
