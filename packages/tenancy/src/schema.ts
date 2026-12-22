@@ -1,4 +1,5 @@
-import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Bootstrapper, Injectable } from '@spinajs/di';
 import { UNSAFE_KEYS } from '@spinajs/util';
 import { TENANT_STATES } from './contracts.js';
 import { TENANT_ID_PATTERN } from './scope.js';
@@ -93,3 +94,11 @@ export const TENANCY_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(TENANCY_CONFIGURATION_SCHEMA);
+
+/** Registers the tenancy.* schema again at boot: DI.clearCache() drops the registration made at import. */
+@Injectable(Bootstrapper)
+export class TenancyConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerConfigurationSchema(TENANCY_CONFIGURATION_SCHEMA);
+  }
+}

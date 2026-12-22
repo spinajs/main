@@ -76,7 +76,8 @@ export function bootAuthzStack(fragments: readonly Record<string, unknown>[], co
     const cfg = await testHost.installHost();
     cfg.set('logger', SILENT);
     cfg.set('db', { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }], Aliases: { authz: 'default', tenancy: 'default' }, StrictTableCheck: false });
-    cfg.set('tenancy', { tenants: TENANTS });
+    // TestConfiguration checks no schema: it gets the tenancy defaults the schema would fill.
+    cfg.set('tenancy', { registry: 'ConfigTenantRegistry', registryCacheMs: 5000, config: { overridable: [] }, tenants: TENANTS });
     for (const [key, value] of Object.entries(config)) cfg.set(key, value);
     const { orm } = await migrateTestDatabase();
     await orm.reloadTableInfo();
