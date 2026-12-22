@@ -3,7 +3,8 @@ import type { OrmDriver } from './driver.js';
 import { OrmConnectionRemoved } from './exceptions.js';
 import type { IDriverOptions, IPoolOptions } from './interfaces.js';
 import { ORM_METRIC_KEY_ACQUIRE_SECONDS, ORM_METRIC_KEY_CONNECTION_STATE, ORM_METRIC_KEY_POOL_IN_USE, ORM_METRIC_KEY_POOL_SIZE, ORM_METRIC_KEY_POOL_WAITING, ormGauge, ormHistogram, ormMetrics } from './metrics.js';
-import { backoffDelay, ConnectionState, delay } from './resilience.js';
+import { backoffDelay, ConnectionState } from './resilience.js';
+import { sleep } from '@spinajs/util';
 import type { IConnectionResilienceOptions } from './resilience.js';
 
 const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
@@ -234,7 +235,7 @@ export class ConnectionLifecycle {
 
         const wait = backoffDelay(attempt, RetryDelay, MaxRetryDelay);
         this.driver.Log.warn({ error: err, connection: this.driver.Options.Name, attempt: attempt + 1, maxRetries: MaxRetries, wait }, 'connection ${connection} lost; reconnect attempt ${attempt}/${maxRetries} in ${wait}ms');
-        await delay(wait);
+        await sleep(wait);
 
         try {
           this.setState(ConnectionState.Connecting);

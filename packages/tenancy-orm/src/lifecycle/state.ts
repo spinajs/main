@@ -1,4 +1,5 @@
 import { InvalidOperation } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
 
 export const isSchemaToken = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
 
@@ -46,8 +47,6 @@ export interface TenantSuspension {
 
 class Unreadable extends Error {}
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
 function text(v: unknown): string {
   if (typeof v !== 'string') throw new Unreadable();
   return v;
@@ -60,13 +59,13 @@ function texts(v: unknown): string[] {
 
 function failureOf(v: unknown): LifecycleFailure | undefined {
   if (v === undefined) return undefined;
-  if (!isRecord(v)) throw new Unreadable();
+  if (!isPlainObject(v)) throw new Unreadable();
   return { step: text(v.step), message: text(v.message), at: text(v.at) };
 }
 
 function operationOf(v: unknown): LifecycleOperation | undefined {
   if (v === undefined) return undefined;
-  if (!isRecord(v)) throw new Unreadable();
+  if (!isPlainObject(v)) throw new Unreadable();
   const kind = v.kind;
   if (kind !== 'provision' && kind !== 'delete') throw new Unreadable();
   const reason = v.reason === undefined ? undefined : text(v.reason);
@@ -78,7 +77,7 @@ function exportsOf(v: unknown): LifecycleExport[] | undefined {
   if (v === undefined) return undefined;
   if (!Array.isArray(v)) throw new Unreadable();
   return v.map((item: unknown) => {
-    if (!isRecord(item)) throw new Unreadable();
+    if (!isPlainObject(item)) throw new Unreadable();
     return { fs: text(item.fs), path: text(item.path), at: text(item.at) };
   });
 }
@@ -93,7 +92,7 @@ function schemaTokenOf(v: unknown): string | undefined {
 export function readLifecycle(id: string, value: unknown): TenantLifecycleState {
   if (value === null || value === undefined) return {};
   try {
-    if (!isRecord(value)) throw new Unreadable();
+    if (!isPlainObject(value)) throw new Unreadable();
     const operation = operationOf(value.operation);
     const migrated = value.migrated === undefined ? undefined : texts(value.migrated);
     const exports = exportsOf(value.exports);
@@ -115,7 +114,7 @@ export function readLifecycle(id: string, value: unknown): TenantLifecycleState 
 /** The `suspension` column `value` of tenant `id`; undefined when it holds none. */
 export function readSuspension(id: string, value: unknown): TenantSuspension | undefined {
   if (value === null || value === undefined) return undefined;
-  if (!isRecord(value) || typeof value.reason !== 'string' || typeof value.at !== 'string') {
+  if (!isPlainObject(value) || typeof value.reason !== 'string' || typeof value.at !== 'string') {
     throw new InvalidOperation(`tenancy-orm: tenant "${id}" has an unreadable suspension record`);
   }
   return { reason: value.reason, at: value.at };

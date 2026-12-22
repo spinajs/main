@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { _check_arg, _custom, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import type { IContainer } from '@spinajs/di';
@@ -78,12 +79,10 @@ interface StoredFacts {
   external?: { provider: string; sid?: string };
 }
 
-const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
-
-export const storageKeyOf = (rawId: string): string => sha256hex(rawId);
+export const storageKeyOf = (rawId: string): string => sha256(rawId);
 
 /** ISession.ExternalKey of a session issued from `provider` with IdP session id `sid`. */
-const externalKeyOf = (provider: string, sid: string): string => sha256hex(`${provider}\0${sid}`);
+const externalKeyOf = (provider: string, sid: string): string => sha256(`${provider}\0${sid}`);
 
 const MAX_EXTERNAL_LENGTH = 255;
 
@@ -106,7 +105,7 @@ const keyOf = (h: SessionHandle | undefined): string | null => {
 };
 
 /** The listed handle: one-way from the storage key, never the key or the raw id. */
-export const sessionHandleOf = (storageKey: string): string => sha256hex(HANDLE_DOMAIN + storageKey);
+export const sessionHandleOf = (storageKey: string): string => sha256(HANDLE_DOMAIN + storageKey);
 
 const ref = (r: IdentityRef | PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
 

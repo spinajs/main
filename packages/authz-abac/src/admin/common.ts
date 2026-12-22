@@ -1,7 +1,7 @@
 import { AuthzConfigError, GLOBAL, adminActor, adminContainer } from '@spinajs/authz';
 import type { AdminContext, AuthzEvent, AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import type { Policy } from '../contracts.js';
-import { deepFreeze as freeze, isPlainObject } from '@spinajs/util';
+import { quote } from '@spinajs/util';
 
 import { PolicyStore } from '../contracts.js';
 import { AbacModel } from '../model/model.js';
@@ -10,10 +10,6 @@ import { MemoryPolicyStore } from '../model/stores/memory.js';
 import { PolicyRecord, requirePolicyTransaction } from '../model/stores/policy-record.js';
 
 export type WritablePolicyStore = MemoryPolicyStore | DbPolicyStore;
-
-export const quote = (v: unknown): string => JSON.stringify(v) ?? String(v);
-
-export { isPlainObject };
 
 /**
  * The one writable PolicyStore registered in the domain (a MemoryPolicyStore or a DbPolicyStore); config
@@ -79,6 +75,3 @@ export function policyChanged(ctx: AdminContext, p: { readonly id: string; reado
   const scope = scopeOf(p);
   return { type: 'PolicyChanged', domain: ctx.domain, actor: actorRef(ctx), at: ctx.now, data: { id: p.id, ...(scope.type === GLOBAL.type ? {} : { scope }), op } };
 }
-
-/** Stored memory rows are shared with readers and the model; freezing them keeps a caller from changing the store behind its version. */
-export const deepFreeze = <T>(v: T): Readonly<T> => freeze(v, { skipDates: true });

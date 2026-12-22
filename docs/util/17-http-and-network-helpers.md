@@ -17,4 +17,3 @@ Small readers for HTTP answers and addresses: the delay a `Retry-After` header a
 
 - `retryAfterMs` takes the header value, not an HTTP client error; read the value from the response headers of your client first.
 - `readCappedText` ignores a failure of the cancel itself, so the overflow error is always the one thrown.
-- `@spinajs/http` re-exports `parseCidr` and `cidrMatcher`.

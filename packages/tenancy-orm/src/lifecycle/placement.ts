@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import { MigrationRunner, extractMigrationDescriptor } from '@spinajs/orm';
 import type { IDriverOptions, MigrationResolveAction, Orm, OrmDriver } from '@spinajs/orm';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { TENANT_MODEL } from '../models/TenantModel.js';
 import { refreshPlacedColumns } from '../placed-columns.js';
@@ -20,7 +20,7 @@ const PAGE = 500;
  */
 export function tenantSchemaOf(id: string): string {
   if (PLAIN_ID.test(id)) return `t_${id}`;
-  const digest = createHash('sha256').update(id).digest('hex').slice(0, 16);
+  const digest = sha256(id).slice(0, 16);
   return `th_${id.replace(/-/g, '_').slice(0, 43)}_${digest}`;
 }
 

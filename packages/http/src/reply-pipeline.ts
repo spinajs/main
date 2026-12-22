@@ -4,10 +4,12 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { UnexpectedServerError } from '@spinajs/exceptions';
+import { isThenable } from '@spinajs/util';
 import type { HttpMiddleware, IActionLocalStoregeContext, IFinishContext, IMiddlewareContext, IReplyContext, IRouteInvocation, Request, Response, ResponseFunction } from './interfaces.js';
 import { markStage, noteRouteError } from './errors/on-error.js';
 import { excludeFromCapture, responseCaptureOf } from './response-capture.js';
 import type { IRouteMatch, RouteIndex } from './route-index.js';
+import { isResponse } from './guards.js';
 import { redactUrl, urlPath } from './util/redact-url.js';
 import { guardResponseContract } from './contract.js';
 import type { ContractRoute } from './contract.js';
@@ -392,8 +394,6 @@ function innerFirst(entries: readonly IEntered[], hook: 'onAfter' | 'onFinish'):
   return server.length === 0 ? route : route.concat(server);
 }
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as PromiseLike<unknown> | null | undefined)?.then === 'function';
-
 // Started in order without awaiting each other: a slow async onFinish (an audit write) must not hold back the access
 // log or the metrics of the same request.
 function runFinish(state: IReplyState, entries: readonly IEntered[], aborted: boolean): void {
@@ -415,8 +415,6 @@ function inScope<T>(state: IReplyState, entry: IEntered, fn: () => T): T {
   const storage = entry.scope === 'route' ? state.route?.storage : undefined;
   return storage ? storage.run(entry.context.storage, fn) : fn();
 }
-
-const isResponse = (value: unknown): value is Response => typeof (value as Response | null | undefined)?.execute === 'function';
 
 /**
  * The reply pipeline: every framework reply goes out through here. It runs the onAfter hooks of the entered middlewares

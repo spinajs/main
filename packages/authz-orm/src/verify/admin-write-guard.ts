@@ -5,6 +5,7 @@ import type { AdminContext, AuthorizationModel, AuthzCommand, AuthzService, IRCo
 import type { CompiledPolicy, PolicyService } from '@spinajs/authz-ir';
 import { Config } from '@spinajs/configuration';
 import { Injectable, Singleton } from '@spinajs/di';
+import { isObjectLike } from '@spinajs/util';
 
 import { compileDomainPolicy } from '../policy/compile.js';
 import { VERIFY_DEFAULTS } from './schema.js';
@@ -27,9 +28,8 @@ export interface GuardVerifier {
   }>;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
-const isAssertionSet = (v: unknown): v is AssertionSet => isObject(v) && Array.isArray(v.assertions);
-const isVerifier = (v: unknown): v is GuardVerifier => isObject(v) && typeof v.judgePolicyChange === 'function';
+const isAssertionSet = (v: unknown): v is AssertionSet => isObjectLike(v) && Array.isArray(v.assertions);
+const isVerifier = (v: unknown): v is GuardVerifier => isObjectLike(v) && typeof v.judgePolicyChange === 'function';
 
 function contextOf(service: AuthzService, model: AuthorizationModel): IRCompileContext {
   const context = service.irContext?.(model);
@@ -110,7 +110,7 @@ export class AssertionWriteGuard extends PolicyWriteGuard {
   protected async verifier(): Promise<GuardVerifier> {
     const loaded: unknown = await import(this.verifyModule).catch((e: unknown) => {
       // The ts-node/esm loader rethrows a failed resolution without its code, so the message is matched too.
-      if (isObject(e) && (e.code === 'ERR_MODULE_NOT_FOUND' || String(e.message).startsWith(`Cannot find package '${this.verifyModule}'`))) throw new AuthzConfigError('authz.verify.guardAdminWrites is on: install @spinajs/authz-verify', { cause: e });
+      if (isObjectLike(e) && (e.code === 'ERR_MODULE_NOT_FOUND' || String(e.message).startsWith(`Cannot find package '${this.verifyModule}'`))) throw new AuthzConfigError('authz.verify.guardAdminWrites is on: install @spinajs/authz-verify', { cause: e });
       throw e;
     });
     if (!isVerifier(loaded)) throw new AuthzConfigError(`${this.verifyModule} has no judgePolicyChange(): install a version that has the admin-write guard`);
@@ -122,7 +122,7 @@ export class AssertionWriteGuard extends PolicyWriteGuard {
     const loaded: unknown = await import(pathToFileURL(file).href).catch((e: unknown) => {
       throw new AuthzConfigError(`authz.verify.assertions: cannot load ${file}`, { cause: e });
     });
-    const set = isObject(loaded) ? loaded.default : undefined;
+    const set = isObjectLike(loaded) ? loaded.default : undefined;
     if (!isAssertionSet(set)) throw new AuthzConfigError(`authz.verify.assertions: ${file} must export defineAssertions(...) as its default export`);
     return set;
   }
