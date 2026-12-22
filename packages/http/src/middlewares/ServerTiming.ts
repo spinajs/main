@@ -23,7 +23,7 @@ const STARTED = Symbol('serverTimingStarted');
  */
 @Injectable(ServerMiddleware)
 export class ServerTiming extends ServerMiddleware {
-  @Config('http.serverTiming.enabled', { defaultValue: true })
+  @Config('http.serverTiming.enabled')
   protected Enabled!: boolean;
 
   constructor() {

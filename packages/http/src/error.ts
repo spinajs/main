@@ -115,8 +115,8 @@ export function errorReplyFactory(): (err: any, req: Express.Request, quiet?: bo
     const isProductionEnv = isProduction(config ?? undefined);
     const errorMap = DI.get(HTTP_ERROR_MAP) ?? null;
     const baseProblemOptions: ProblemOptions = {
-        includeStack: config ? config.get<boolean>('http.errors.includeStack', false) === true : false,
-        includeFields: config ? (config.get<string[]>('http.errors.includeFields', []) ?? []) : [],
+        includeStack: config ? config.get<boolean>('http.errors.includeStack') : false,
+        includeFields: config ? config.get<string[]>('http.errors.includeFields') : [],
         isProduction: isProductionEnv,
     };
 

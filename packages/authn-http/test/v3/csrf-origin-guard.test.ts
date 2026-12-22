@@ -103,7 +103,9 @@ function expectRefused(s: Sent): void {
   expect(s.ran, 'the refused request never reached the handler').to.eq(false);
 }
 
-const BASE = { 'authn.http.csrf.enabled': true, 'authn.http.csrf.allowedOrigins': [], 'authn.session.cookie': { name: 'ssid' }, 'authn.http.trustProxy': null, 'http.trustProxy': null };
+// The fake container applies no schema defaults, so the http.csrf ones are listed.
+const HTTP_CSRF_DEFAULTS = { 'http.csrf.enabled': true, 'http.csrf.allowedOrigins': [], 'http.csrf.exempt': [], 'http.csrf.ambientCookies': [], 'http.controllers.route.prefix': '' };
+const BASE = { ...HTTP_CSRF_DEFAULTS, 'authn.http.csrf.enabled': true, 'authn.http.csrf.allowedOrigins': [], 'authn.session.cookie': { name: 'ssid' }, 'authn.http.trustProxy': null, 'http.trustProxy': null };
 
 function unitGuard(values: Record<string, unknown>): CsrfOriginGuard {
   const mw = new CsrfOriginGuard();

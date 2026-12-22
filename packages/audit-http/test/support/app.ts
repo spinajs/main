@@ -37,8 +37,8 @@ export interface AuditAppOptions {
 // and merging would scan all their controllers too.
 function configurationOf(options: AuditAppOptions): Class<FrameworkConfiguration> {
   return class extends FrameworkConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
+    public async load(): Promise<void> {
+      await super.load();
 
       this.Config = {
         system: { dirs: { locales: [httpSrc('locales')], controllers: [] } },

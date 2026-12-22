@@ -73,10 +73,10 @@ const named = (handler: express.RequestHandler, name: string): express.RequestHa
 abstract class BuiltInParser<O extends { enabled?: boolean }> extends ServerMiddleware {
   protected abstract readonly Kind: BodyParserKind;
 
-  @Config('http.bodyParsers', { defaultValue: {} })
+  @Config('http.bodyParsers')
   protected ParsersConfig!: IBodyParsersConfiguration;
 
-  @Config('http.middlewares', { defaultValue: [] })
+  @Config('http.middlewares')
   protected RawMiddlewares!: unknown[];
 
   @Logger('http')
@@ -183,13 +183,13 @@ export class CookieParserMiddleware extends BuiltInParser<CookieParserOptions> {
  */
 @Injectable(ServerMiddleware)
 export class BodyLimits extends ServerMiddleware {
-  @Config('http.bodyLimits', { defaultValue: [] })
+  @Config('http.bodyLimits')
   protected Rules!: IBodyLimitRule[];
 
-  @Config('http.bodyParsers', { defaultValue: {} })
+  @Config('http.bodyParsers')
   protected ParsersConfig!: IBodyParsersConfiguration;
 
-  @Config('http.middlewares', { defaultValue: [] })
+  @Config('http.middlewares')
   protected RawMiddlewares!: unknown[];
 
   @Logger('http')
@@ -201,11 +201,11 @@ export class BodyLimits extends ServerMiddleware {
   }
 
   public isEnabled(): boolean {
-    return (this.Rules ?? []).length > 0 && !limitsBeforeMiddlewares(this.RawMiddlewares);
+    return this.Rules.length > 0 && !limitsBeforeMiddlewares(this.RawMiddlewares);
   }
 
   public handler(): express.RequestHandler | null {
-    const limits = createBodyLimitMiddleware(this.Rules ?? [], {
+    const limits = createBodyLimitMiddleware(this.Rules, {
       parsers: this.ParsersConfig,
       onReadEarly: (req) =>
         this.Log.warn(

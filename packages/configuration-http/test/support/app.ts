@@ -27,6 +27,13 @@ function plain(value: unknown): unknown {
   return value;
 }
 
+function overSeeded(seededValue: unknown, value: unknown): unknown {
+  if (!isRecord(seededValue) || !isRecord(value) || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const merged: Record<string, unknown> = { ...seededValue };
+  for (const k of Object.keys(value)) merged[k] = overSeeded(seededValue[k], value[k]);
+  return merged;
+}
+
 let running: { server: HttpServer; controllers: Class<BaseController>[] } | undefined;
 let hostInstalled = false;
 
@@ -53,7 +60,8 @@ export async function startApp(opts: {
   const cfg = await testHost.installHost();
   hostInstalled = true;
   cfg.set([], seeded);
-  for (const [path, value] of Object.entries(opts.config)) cfg.set(path.split('.'), value);
+  // The in-memory configuration applies no schema defaults, so the test's http keys go over the seeded, defaulted ones.
+  for (const [path, value] of Object.entries(opts.config)) cfg.set(path.split('.'), path === 'http' ? overSeeded(seeded.http, value) : value);
 
   const before = new Set(DI.getRegisteredTypes(BaseController) ?? []);
   for (const c of opts.controllers) DI.register(c).as(BaseController);

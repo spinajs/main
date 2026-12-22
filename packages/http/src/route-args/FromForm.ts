@@ -23,11 +23,9 @@ import type { IConfiguredType } from '../configured-types.js';
 
 export const UPLOAD_MIDDLEWARES_KEY = 'http.upload.middlewares';
 
-const DEFAULT_UPLOAD_MIDDLEWARES = [{ service: 'FileInfoMiddleware' }];
-
 /** Checks the `http.upload.middlewares` entries; a controller with upload routes calls it before building them. */
 export function uploadMiddlewareTypes(cfg: Configuration, container: IContainer): IConfiguredType<FileUploadMiddleware>[] {
-  return resolveConfiguredTypes(UPLOAD_MIDDLEWARES_KEY, FileUploadMiddleware, cfg.get<unknown[]>(UPLOAD_MIDDLEWARES_KEY, DEFAULT_UPLOAD_MIDDLEWARES) ?? [], container);
+  return resolveConfiguredTypes(UPLOAD_MIDDLEWARES_KEY, FileUploadMiddleware, cfg.get<unknown[]>(UPLOAD_MIDDLEWARES_KEY), container);
 }
 
 /** The `http.upload.middlewares` instances: a `{ service, options }` entry gets its options as the one constructor argument. */
@@ -179,9 +177,7 @@ export class FromFile extends FromFormBase {
   @Logger('http')
   protected Log: Log;
 
-  @Config(UPLOAD_MIDDLEWARES_KEY, {
-    defaultValue: DEFAULT_UPLOAD_MIDDLEWARES
-  })
+  @Config(UPLOAD_MIDDLEWARES_KEY)
   protected DefaultFileMiddlewares: UploadFileMiddlewareDescriptor[];
 
   public get SupportedType(): ParameterType {
@@ -254,7 +250,7 @@ export class FromFile extends FromFormBase {
     let uFiles: IUploadedFile<any>[] = uplFiles;
 
     const middlewares = [
-      ...uploadMiddlewares(this.DefaultFileMiddlewares ?? [], DI.RootContainer),
+      ...uploadMiddlewares(this.DefaultFileMiddlewares, DI.RootContainer),
       ...(uploadOptions.middlewares ?? []).map((m) => {
         if (typeof m === 'string' || typeof m === 'function') {
           return DI.resolve<FileUploadMiddleware>(m as any);

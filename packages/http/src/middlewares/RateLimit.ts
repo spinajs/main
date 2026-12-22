@@ -1,7 +1,7 @@
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { DEFAULT_IPV6_PREFIX, throttleIp } from '@spinajs/util';
+import { throttleIp } from '@spinajs/util';
 import { DataValidator } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
 
@@ -189,15 +189,6 @@ function customAnswerDoc(answer: unknown, closed: boolean, headers: boolean): Re
   return { [String(doc.status)]: { description: doc.description, ...(doc.type !== undefined ? { type: doc.type } : {}), ...(Object.keys(sent).length > 0 ? { headers: sent } : {}) } };
 }
 
-/** A configured value as written: a string quoted, so `"48"` does not read as the number 48. */
-function shown(value: unknown): string {
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
-  try {
-    return JSON.stringify(value) ?? typeof value;
-  } catch {
-    return typeof value;
-  }
-}
 
 const defined = (settings: Partial<IRateLimitSettings>): Partial<IRateLimitSettings> => Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== undefined));
 
@@ -244,8 +235,8 @@ export class RateLimitMiddleware extends RouteMiddleware {
   @Autoinject(Array.ofType(IdempotencyScopePart))
   protected ScopeParts?: IdempotencyScopePart[];
 
-  @Config('http.throttle.ipv6Prefix', { defaultValue: DEFAULT_IPV6_PREFIX })
-  protected Ipv6Prefix: unknown;
+  @Config('http.throttle.ipv6Prefix')
+  protected Ipv6Prefix: number;
 
   protected readonly options: Readonly<IRateLimitOptions>;
 
@@ -254,7 +245,6 @@ export class RateLimitMiddleware extends RouteMiddleware {
   private base?: RateLimitDefault;
   private route = '';
   private routeBase = '';
-  private prefix = DEFAULT_IPV6_PREFIX;
   /** The root of the configured limit is branched (a tenant may have its own): read on every request. */
   private perRequest = false;
   /** Checked settings per configured value object, for a limit read on every request. */
@@ -294,12 +284,6 @@ export class RateLimitMiddleware extends RouteMiddleware {
   public onRegister(route: IRoute, path: string): void {
     const settings = this.resolveSettings();
     if (settings === false) return;
-
-    const prefix = this.Ipv6Prefix ?? DEFAULT_IPV6_PREFIX;
-    if (!Number.isInteger(prefix) || (prefix as number) < 16 || (prefix as number) > 128) {
-      throw new InvalidOption(`http.throttle.ipv6Prefix must be an integer in 16..128, got ${shown(prefix)}`);
-    }
-    this.prefix = prefix as number;
 
     this.routeBase = `rate:${String(route.InternalType).toUpperCase()} ${path}`;
     this.route = `${this.routeBase}:${settings.limit}/${settings.windowSeconds}`;
@@ -457,7 +441,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
       }
     }
     // Never req.ip: under express's own `trust proxy` it would come from a client-set X-Forwarded-For (SR-03).
-    return `ip:${throttleIp(storage?.realIp ?? req.socket?.remoteAddress ?? 'unknown', this.prefix)}`;
+    return `ip:${throttleIp(storage?.realIp ?? req.socket?.remoteAddress ?? 'unknown', this.Ipv6Prefix)}`;
   }
 }
 

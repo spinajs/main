@@ -2,14 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
 
 import { BaseController, BasePath, Ok, Post } from '../src/index.js';
 import { MemoryThrottleStore, ThrottleMiddleware, IThrottleRule, ThrottleStore } from '../src/middlewares/Throttle.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
-import { createTestApp, disposeTestApps, readingFrom, setPastSchema } from '@spinajs/testing';
+import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { CONTROLLER_CONFIG } from './support/route-index.js';
 
 interface IFakeResult {
   nextCalled: boolean;
@@ -66,7 +65,8 @@ function request(overrides?: Partial<{ path: string; method: string; ip: string 
 /** The paths a controller mounts, given the config values its @BasePath reads. */
 async function mountedPaths(type: new () => BaseController, values: Record<string, unknown>): Promise<string[]> {
   const controller = new type();
-  const cfg = { get: (path: string, fallback?: unknown) => (path in values ? values[path] : fallback) };
+  const tree: Record<string, unknown> = { ...CONTROLLER_CONFIG, ...values };
+  const cfg = { get: (path: string, fallback?: unknown) => (path in tree ? tree[path] : fallback) };
   const noop = () => {};
   const log = { trace: noop, debug: noop, info: noop, warn: noop, error: noop, fatal: noop, security: noop, success: noop };
   for (const [name, value] of Object.entries({ _cfg: cfg, _log: log, _container: DI, _actionLocalStorage: new AsyncLocalStorage() })) {
@@ -118,26 +118,9 @@ describe('ThrottleMiddleware', () => {
       expect((await makeMiddleware({ enabled: false, rules: [{ path: '/', limit: 1, windowSeconds: 1 }] })).isEnabled()).to.eq(false);
     });
 
-    it('refuses a rule set past the schema whose limit or window is not a finite number, rather than never throttling', async () => {
-      const cases: [Record<string, unknown>, string][] = [
-        [{ path: '/auth', windowSeconds: 60 }, 'http.throttle.rules.0.limit'],
-        [{ path: '/auth', limit: NaN, windowSeconds: 60 }, 'http.throttle.rules.0.limit'],
-        [{ path: '/auth', limit: 5 }, 'http.throttle.rules.0.windowSeconds'],
-        [{ path: '/auth', limit: 5, windowSeconds: 0 }, 'http.throttle.rules.0.windowSeconds'],
-        [{ path: '/auth', limit: 5, windowSeconds: Infinity }, 'http.throttle.rules.0.windowSeconds'],
-        [{ path: '/auth', limit: 5, windowSeconds: 60, headers: 'false' }, 'http.throttle.rules.0.headers'],
-      ];
-      for (const [rule, key] of cases) {
-        const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true } } } });
-        setPastSchema((await child.resolve(Configuration)) as Configuration, 'http.throttle.rules', [rule]);
-        const mw = readingFrom(new ThrottleMiddleware(), child);
-        expect(() => mw.isEnabled(), JSON.stringify(rule)).to.throw(InvalidOption, key);
-      }
-    });
-
-    it('keeps a limit of 0 set past the schema: every matching request is refused', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true } } } });
-      setPastSchema((await child.resolve(Configuration)) as Configuration, 'http.throttle.rules', [{ path: '/auth', limit: 0, windowSeconds: 60 }]);
+    it('refuses every matching request with a limit of 0', async () => {
+      const rules = [{ path: '/auth', limit: 0, windowSeconds: 60 }];
+      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true, rules } } } });
       const mw = readingFrom(new ThrottleMiddleware(), child);
       Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
       Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });

@@ -174,8 +174,8 @@ class LaterAnswer extends ServerMiddleware {
 }
 
 class ConcurrencyConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     (this.Config as { http: Record<string, unknown> }).http.concurrency = { enabled: true, max: 1 };
   }
 }

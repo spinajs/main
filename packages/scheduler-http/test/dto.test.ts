@@ -11,8 +11,8 @@ import { SchedulerConflict } from '../src/errors.js';
 import '../src/dto/responses.js';
 
 class EmptyConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config = { logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] } };
   }
 }

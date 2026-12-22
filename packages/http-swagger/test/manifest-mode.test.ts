@@ -16,8 +16,8 @@ type Switch = { path: string; mode: ManifestMode };
 
 function configWith(prefix = '', configured?: Switch) {
   return class extends TestConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
+    public async load(): Promise<void> {
+      await super.load();
       const config = this.Config as Record<string, Record<string, unknown>>;
       config.http.controllers = { route: { prefix } };
       if (configured) config.system.manifest = configured;

@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
-import { FrameworkConfiguration } from '@spinajs/configuration';
+import { FrameworkConfiguration, ManifestConfigurationSource } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { HttpServer } from '@spinajs/http';
 import chai from 'chai';
 import { join, normalize, resolve } from 'path';
@@ -34,10 +35,15 @@ export function req() {
 }
 
 export class TestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  // The manifest source decides system.manifest from the environment; the file sources would bring in the config of
+  // every installed package.
+  protected loadSources(): void {
+    super.loadSources();
+    this.Sources = this.Sources.filter((s) => s instanceof ManifestConfigurationSource);
+  }
 
-    this.Config = {
+  protected onLoad(): IConfigLike {
+    return {
       system: {
         dirs: {
           controllers: [dir('./controllers'), srcDir('./controllers')],

@@ -245,7 +245,12 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
 
     function guard(): CsrfOriginGuard {
       const mw = new CsrfOriginGuard();
+      // The fake container applies no schema defaults, so the http.csrf ones are listed.
       const values = {
+        'http.csrf.enabled': true,
+        'http.csrf.allowedOrigins': [],
+        'http.csrf.exempt': [],
+        'http.csrf.ambientCookies': [],
         'authn.http.csrf.enabled': true,
         'authn.http.csrf.allowedOrigins': [],
         'authn.session.cookie': { name: 'ssid' },
