@@ -3,7 +3,8 @@ import '@spinajs/log';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { defineSchedule, parseDuration, ScheduledTask, ScheduleRegistry, undefineSchedule } from '../src/index.js';
+import { defineSchedule, ScheduledTask, ScheduleRegistry, undefineSchedule } from '../src/index.js';
+import { parseDuration } from '@spinajs/util';
 
 const logging = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },

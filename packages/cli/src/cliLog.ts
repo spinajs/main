@@ -1,4 +1,5 @@
 import { DI } from '@spinajs/di';
+import { errorMessage } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log-common';
 import { InternalLoggerProxy } from '@spinajs/internal-logger';
 import { CommanderError } from 'commander';
@@ -22,11 +23,6 @@ export function resolveCliLog(isRegistered: () => boolean = () => DI.check(Log))
   return isRegistered() ? DI.resolve(Log, ['CLI']) : DI.resolve(InternalLoggerProxy, ['CLI']);
 }
 
-/** The message alone: a stack or a `cause` would print what an error keeps private on purpose, like an OrmException's driver error. */
-export function fatalMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /**
  * Tells why the process is about to exit. Stderr always gets the message, because the configured targets may be a
  * file or nothing a terminal shows; they get it too, and are flushed, since `process.exit` would drop what they hold.
@@ -34,14 +30,14 @@ export function fatalMessage(err: unknown): string {
  */
 export async function reportFatal(err: unknown, write: (line: string) => void = (line) => console.error(line)): Promise<void> {
   if (!(err instanceof CommanderError)) {
-    write(fatalMessage(err));
+    write(errorMessage(err));
   }
   if (!DI.check(Log)) {
     return;
   }
   try {
     if (!(err instanceof CommanderError)) {
-      resolveCliLog().error(fatalMessage(err));
+      resolveCliLog().error(errorMessage(err));
     }
     await Promise.race([Log.flushAll(), new Promise((resolve) => setTimeout(resolve, FLUSH_LIMIT_MS))]);
   } catch {

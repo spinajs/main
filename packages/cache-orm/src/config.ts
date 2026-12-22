@@ -1,5 +1,6 @@
 import { Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import { asPlainObject } from '@spinajs/util';
 
 export type OpaquePolicy = 'throw' | 'skip';
 
@@ -52,7 +53,7 @@ export const CACHE_ORM_CONFIGURATION_SCHEMA = {
 
 registerConfigurationSchemaAtImport(CACHE_ORM_CONFIGURATION_SCHEMA);
 
-const section = (value: unknown): object => (typeof value === 'object' && value !== null ? value : {});
+const section = (value: unknown): object => asPlainObject(value) ?? {};
 const integer = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) ? value : fallback);
 
 /** `cache.orm` over CACHE_ORM_DEFAULTS, read on every call, so a test application or a reload sees its own values. */

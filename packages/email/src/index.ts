@@ -7,7 +7,8 @@ import CONFIGURATION_SCHEMA from './schemas/email.smtp.configuration.js';
 import { EmailSent } from './events/EmailSent.js';
 import { EmailSend } from './jobs/EmailSend.js';
 import { redirectRecipients } from './redirect.js';
-import { hasSecrets, redactError } from './redact.js';
+import { hasSecrets } from './redact.js';
+import { redactError } from '@spinajs/util';
 import { downloadAttachment } from './attachments.js';
 // Registers MjmlRenderer wherever email is: the authn mails are .mjml templates.
 import '@spinajs/templates-mjml';

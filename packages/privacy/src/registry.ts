@@ -1,5 +1,5 @@
 import { AsyncService, DI, Singleton } from '@spinajs/di';
-import { parseDuration } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { Orm, extractModelDescriptor } from '@spinajs/orm';
 import type { IColumnDescriptor, IModelDescriptor, ModelBaseClass } from '@spinajs/orm';
 

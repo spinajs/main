@@ -1,5 +1,6 @@
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { readCappedText } from '@spinajs/util';
 
 export interface SafeFetchOptions {
   readonly timeoutMs: number;
@@ -42,24 +43,6 @@ export class SafeFetch {
       if (err instanceof TypeError && /header/i.test(err.message)) throw new InvalidArgument('invalid request header');
       throw err;
     }
-    return { status: res.status, headers: res.headers, body: await readCapped(res, options.maxBytes) };
+    return { status: res.status, headers: res.headers, body: await readCappedText(res, options.maxBytes, () => new ResponseTooLarge(`response is larger than ${options.maxBytes} bytes`)) };
   }
-}
-
-async function readCapped(res: Response, maxBytes: number): Promise<string> {
-  if (!res.body) return '';
-  const reader = res.body.getReader();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new ResponseTooLarge(`response is larger than ${maxBytes} bytes`);
-    }
-    parts.push(value);
-  }
-  return Buffer.concat(parts).toString('utf8');
 }

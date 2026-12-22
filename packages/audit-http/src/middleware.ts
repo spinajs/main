@@ -10,7 +10,7 @@ import { CodedHttpException, InvalidOption, UnexpectedServerError } from '@spina
 import { HttpServer, LifecycleState, REDACTED, RouteMiddleware, RouteType, answeredAsServerError, redactFields, redactUrl, sensitiveKeyMatcher, stageOf } from '@spinajs/http';
 import type { IFinishContext, IMiddlewareContext, IReplyContext, IRoute, MiddlewareStage } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log-common';
-import { isStringArray } from '@spinajs/util';
+import { isStringArray, omitUndefined } from '@spinajs/util';
 
 import { captureBody, describeError, isEmptyObject, redactPathParams } from './capture.js';
 import type { IAuditError } from './capture.js';
@@ -71,7 +71,6 @@ function stringArray(value: unknown, name: string): string[] | undefined {
   return value;
 }
 
-const compact = (data: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
 
 function checkedAction(action: string): string {
   if (action.trim() === '' || action.length > AUDIT_WIDTHS.action) {
@@ -235,7 +234,7 @@ export class Audit extends RouteMiddleware {
     if (!target?.rejecting) return;
 
     state.invocation = randomUUID();
-    const attempt: AuditInput = { kind: 'action', action: target.action, outcome: 'attempt', at: state.at, data: compact(this.request(ctx, state)) };
+    const attempt: AuditInput = { kind: 'action', action: target.action, outcome: 'attempt', at: state.at, data: omitUndefined(this.request(ctx, state)) };
     return this.confirm(attempt, target, storage);
   }
 
@@ -258,7 +257,7 @@ export class Audit extends RouteMiddleware {
     const ms = Math.round((performance.now() - state.started) * 100) / 100;
     const outcome = aborted ? await this.abortedOutcome(ctx, state) : outcomeOf(state.error, res);
 
-    const data = compact({ ...this.request(ctx, state), status, ms, aborted: aborted ? true : undefined, error: state.error });
+    const data = omitUndefined({ ...this.request(ctx, state), status, ms, aborted: aborted ? true : undefined, error: state.error });
     const event: AuditInput = { kind: 'action', action: target.action, outcome, at: state.at, data };
     // The response is finished, so the outcome can no longer stop anything: a failed write is logged by the audit
     // service, also on a rejecting trail, where it leaves an attempt without an outcome.

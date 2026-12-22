@@ -26,7 +26,7 @@ function tagHolders(model: RbacModel): RbacTagHolders[] {
   return [...groups.values()];
 }
 
-function intersect(a: readonly string[] | undefined, b: readonly string[] | undefined): readonly string[] | undefined {
+export function intersect(a: readonly string[] | undefined, b: readonly string[] | undefined): readonly string[] | undefined {
   if (a === undefined) return b;
   if (b === undefined) return a;
   return a.filter((t) => b.includes(t));

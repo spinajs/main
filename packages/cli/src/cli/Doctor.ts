@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { Autoinject } from '@spinajs/di';
+import { errorMessage } from '@spinajs/exceptions';
 import { Configuration } from '@spinajs/configuration-common';
 import type { Diagnostic } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
@@ -33,7 +34,7 @@ export class DoctorCommand extends CliCommand {
     const path = resolve(process.cwd(), options.manifest);
     const read = await readManifest(path).then(
       (manifest) => ({ manifest }),
-      (err: unknown) => ({ reason: err instanceof Error ? err.message : String(err) }),
+      (err: unknown) => ({ reason: errorMessage(err) }),
     );
     let diagnostics: Diagnostic[];
     let own: (d: Diagnostic) => boolean = () => true;

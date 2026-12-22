@@ -1,4 +1,5 @@
 import type { AuthorizationModel, IRCompileContext, Permission } from '@spinajs/authz';
+import { defineOwn } from '@spinajs/util';
 
 import { stableStringify } from '../canonical.js';
 import { combineVotes, routeFor } from './combine.js';
@@ -56,7 +57,6 @@ export interface MergeConflict {
 /** The constant link of a root type to `$global` (G21): every object's parent is the one `$global` object. */
 export const ROOT_SOURCE: RelationDef['source'] = Object.freeze({ kind: 'ancestor', via: GLOBAL_TYPE });
 
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 /** The relation that holds a combined permission on its type. */
 export const permissionRelation = (permission: Permission): RelationName => `perm_${permission.replace(/[^A-Za-z0-9_]/g, '_')}`;
@@ -95,14 +95,14 @@ type Keep = <T>(into: Record<string, T>, key: string, value: T, path: string) =>
 
 function keeper(conflicts: MergeConflict[]): Keep {
   return <T>(into: Record<string, T>, key: string, value: T, path: string): void => {
-    if (!own(into, key)) Object.defineProperty(into, key, { value, enumerable: true, writable: true, configurable: true });
+    if (!Object.hasOwn(into, key)) defineOwn(into, key, value);
     else if (stableStringify(into[key]) !== stableStringify(value)) conflicts.push({ path, message: `${path} is defined differently by two models; the first definition is kept` });
   };
 }
 
 function addFragment(ir: PolicyIR, f: IRFragment, keep: Keep): void {
   for (const [type, def] of Object.entries(f.types ?? {})) {
-    if (!own(ir.types, type)) keep(ir.types, type, { relations: {}, permissions: {} }, `types.${type}`);
+    if (!Object.hasOwn(ir.types, type)) keep(ir.types, type, { relations: {}, permissions: {} }, `types.${type}`);
     for (const [name, rel] of Object.entries(def.relations)) keep(ir.types[type].relations, name, rel, `types.${type}.relations.${name}`);
     for (const [name, rw] of Object.entries(def.permissions)) keep(ir.types[type].permissions, name, rw, `types.${type}.permissions.${name}`);
   }
@@ -118,7 +118,7 @@ function addFallbacks(ir: PolicyIR, fragments: readonly IRFragment[], keep: Keep
 }
 
 function addFallbacksOf(ir: PolicyIR, type: TypeName, relations: Record<RelationName, RelationDef>, placed: Set<string>, keep: Keep, conflicts: MergeConflict[]): void {
-  if (!own(ir.types, type)) keep(ir.types, type, { relations: {}, permissions: {} }, `types.${type}`);
+  if (!Object.hasOwn(ir.types, type)) keep(ir.types, type, { relations: {}, permissions: {} }, `types.${type}`);
   const def = ir.types[type];
   for (const [name, rel] of Object.entries(relations)) {
     const key = `${type}#${name}`;
@@ -127,7 +127,7 @@ function addFallbacksOf(ir: PolicyIR, type: TypeName, relations: Record<Relation
       conflicts.push({ path: `types.${type}.relations.${name}`, message: `a fallback relation cannot be named parent; ${type}#parent is left to the ancestry` });
       continue;
     }
-    if (!placed.has(key) && (own(def.relations, name) || own(def.permissions, name))) continue;
+    if (!placed.has(key) && (Object.hasOwn(def.relations, name) || Object.hasOwn(def.permissions, name))) continue;
     keep(def.relations, name, rel, `types.${type}.relations.${name}`);
     placed.add(key);
   }
@@ -138,24 +138,24 @@ function addDefaults(ir: PolicyIR, defaults: TypeDef, mine: Record<TypeName, Typ
   for (const [type, def] of Object.entries(ir.types)) {
     if (type === GLOBAL_TYPE) continue;
     for (const name of names) {
-      if (own(def.relations, name) || own(def.permissions, name)) {
-        if (hidesDefault(def, defaults, own(mine, type) ? mine[type] : undefined, name)) {
+      if (Object.hasOwn(def.relations, name) || Object.hasOwn(def.permissions, name)) {
+        if (hidesDefault(def, defaults, Object.hasOwn(mine, type) ? mine[type] : undefined, name)) {
           const path = `types.${type}.relations.${name}`;
           conflicts.push({ path, message: `${path} is defined differently by two models; the first definition is kept` });
         }
         continue;
       }
-      if (own(defaults.relations, name)) def.relations[name] = defaults.relations[name];
-      if (own(defaults.permissions, name)) def.permissions[name] = defaults.permissions[name];
+      if (Object.hasOwn(defaults.relations, name)) def.relations[name] = defaults.relations[name];
+      if (Object.hasOwn(defaults.permissions, name)) def.permissions[name] = defaults.permissions[name];
     }
   }
 }
 
 /** A default relation is a role held at any node, a default permission a role's reach: a name another model defines otherwise would stand in for it silently. */
 function hidesDefault(def: TypeDef, defaults: TypeDef, mine: TypeDef | undefined, name: string): boolean {
-  const same = own(def.relations, name) && stableStringify(def.relations[name]) === stableStringify(defaults.relations[name]);
-  const ours = mine !== undefined && (own(mine.relations, name) || own(mine.permissions, name));
-  return (own(defaults.relations, name) && !same) || (!ours && !own(defaults.relations, name) && own(defaults.permissions, name) && own(def.relations, name));
+  const same = Object.hasOwn(def.relations, name) && stableStringify(def.relations[name]) === stableStringify(defaults.relations[name]);
+  const ours = mine !== undefined && (Object.hasOwn(mine.relations, name) || Object.hasOwn(mine.permissions, name));
+  return (Object.hasOwn(defaults.relations, name) && !same) || (!ours && !Object.hasOwn(defaults.relations, name) && Object.hasOwn(defaults.permissions, name) && Object.hasOwn(def.relations, name));
 }
 
 /** A role whose relation a fragment hands to every type through `defaults` is held wherever that relation landed, so a ceiling's `roles` reach it there. */
@@ -163,7 +163,7 @@ function spreadRoles(ir: PolicyIR, f: IRFragment): void {
   const everywhere = f.defaults?.relations ?? {};
   for (const [role, relations] of Object.entries(f.roles ?? {})) {
     for (const { relation } of relations) {
-      if (!own(everywhere, relation)) continue;
+      if (!Object.hasOwn(everywhere, relation)) continue;
       const types = Object.keys(ir.types)
         .filter((type) => type !== GLOBAL_TYPE && ir.types[type].relations[relation] === everywhere[relation])
         .sort();
@@ -174,7 +174,7 @@ function spreadRoles(ir: PolicyIR, f: IRFragment): void {
 
 function closeAtGlobal(ir: PolicyIR): void {
   for (const [type, def] of Object.entries(ir.types)) {
-    if (type === GLOBAL_TYPE || own(def.relations, 'parent') || own(def.permissions, 'parent')) continue;
+    if (type === GLOBAL_TYPE || Object.hasOwn(def.relations, 'parent') || Object.hasOwn(def.permissions, 'parent')) continue;
     def.relations.parent = { allowed: [GLOBAL_TYPE], source: ROOT_SOURCE };
   }
 }
@@ -214,7 +214,7 @@ function bindOn(ir: PolicyIR, permission: Permission, type: TypeName, votes: rea
   const rewrite = combineVotes(routeFor(ir.combine, type), votes);
   if ('computed' in rewrite) return rewrite.computed;
   const relation = permissionRelation(permission);
-  if (own(ir.types[type].relations, relation) || own(ir.types[type].permissions, relation)) conflicts.push({ path: `types.${type}.permissions.${relation}`, message: `${relation} is already defined; ${permission} overwrites it` });
+  if (Object.hasOwn(ir.types[type].relations, relation) || Object.hasOwn(ir.types[type].permissions, relation)) conflicts.push({ path: `types.${type}.permissions.${relation}`, message: `${relation} is already defined; ${permission} overwrites it` });
   ir.types[type].permissions[relation] = rewrite;
   return relation;
 }

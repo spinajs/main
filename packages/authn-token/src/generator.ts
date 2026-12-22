@@ -1,4 +1,5 @@
-import { randomBytes, createHash } from 'crypto';
+import { randomBytes } from 'crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
@@ -39,6 +40,6 @@ export class SecureRandomTokenProvider extends AccessTokenGenerationProvider {
   }
 
   public hash(plaintext: string): string {
-    return createHash('sha256').update(plaintext).digest('hex');
+    return sha256(plaintext);
   }
 }

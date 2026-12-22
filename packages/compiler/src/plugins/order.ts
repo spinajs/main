@@ -16,7 +16,7 @@ export interface PluginOrder<P extends Orderable> {
   readonly diagnostics: Diagnostic[];
 }
 
-const error = (code: string, message: string): Diagnostic => ({ code, severity: 'error', message });
+export const errorDiagnostic = (code: string, message: string): Diagnostic => ({ code, severity: 'error', message });
 const hooked = (hooks: object | undefined): string[] => Object.keys(hooks ?? {});
 
 function declarationProblems(plugin: Orderable): string[] {
@@ -68,7 +68,7 @@ export function orderPlugins<P extends Orderable>(plugins: readonly P[]): Plugin
   const diagnostics: Diagnostic[] = [];
   const valid = plugins.filter((plugin) => {
     const problems = declarationProblems(plugin);
-    if (problems.length > 0) diagnostics.push(error('PLG006', `compiler plugin ${plugin.name} is not run: ${problems.join('; ')}`));
+    if (problems.length > 0) diagnostics.push(errorDiagnostic('PLG006', `compiler plugin ${plugin.name} is not run: ${problems.join('; ')}`));
     return problems.length === 0;
   });
 
@@ -77,7 +77,7 @@ export function orderPlugins<P extends Orderable>(plugins: readonly P[]): Plugin
     for (const b of valid.slice(index + 1)) {
       const key = sharedKey(a, b);
       if (key === undefined) continue;
-      diagnostics.push(error('PLG008', `compiler plugins ${a.name} and ${b.name} both write '${key}'; neither is run`));
+      diagnostics.push(errorDiagnostic('PLG008', `compiler plugins ${a.name} and ${b.name} both write '${key}'; neither is run`));
       colliding.add(a).add(b);
     }
   });
@@ -90,6 +90,6 @@ export function orderPlugins<P extends Orderable>(plugins: readonly P[]): Plugin
     if (next < 0) break;
     order.push(...pending.splice(next, 1));
   }
-  if (pending.length > 0) diagnostics.push(error('PLG005', `compiler plugins wait for each other and are not run: ${cycleText(pending, waits)}`));
+  if (pending.length > 0) diagnostics.push(errorDiagnostic('PLG005', `compiler plugins wait for each other and are not run: ${cycleText(pending, waits)}`));
   return { order, diagnostics };
 }

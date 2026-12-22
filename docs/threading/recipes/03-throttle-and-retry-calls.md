@@ -81,7 +81,7 @@ See [Critical section and rate limit](../03-critical-section-and-rate-limit.md) 
 - **Poll until a state changes.** `sleep(ms)` waits and resolves with nothing:
 
   ```ts sample
-  import { sleep } from '@spinajs/threading';
+  import { sleep } from '@spinajs/util';
 
   export async function waitForShipment(readStatus: () => Promise<'pending' | 'shipped'>, timeoutMs = 60_000) {
     const deadline = Date.now() + timeoutMs;
@@ -106,7 +106,6 @@ See [Critical section and rate limit](../03-critical-section-and-rate-limit.md) 
 - **The limit is per process.** Three instances with `ms = 250` send three times as many requests. Divide the budget, or route the calls through one worker.
 - **Retrying inside the callback blocks the queue.** A `delay()` inside the `rateLimit()` callback holds every other caller for the whole pause. Retry outside it, as `postWithRetry()` does.
 - **`delay()` cannot be cancelled.** Check a flag inside the callback when the work may become unnecessary.
-- **`sleep()` here takes milliseconds only.** `sleep()` from `@spinajs/util` also takes a `TimeSpan` or a duration string.
 
 ## See also
 

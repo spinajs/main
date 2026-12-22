@@ -29,7 +29,6 @@ export interface WalkOptions {
   readonly blocked: ReadonlySet<string>;
 }
 
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 export const objectLabel = (o: { type: string; id: string }): string => `${o.type}:${o.id}`;
 export const subjectLabel = (s: TupleSubjectRef): string => `${objectLabel(s)}${s.relation === undefined ? '' : `#${s.relation}`}`;
@@ -108,13 +107,13 @@ export class Walker {
     if (++this.calls > this.o.maxCalls) throw new IRLimitExceeded(`maxCalls ${this.o.maxCalls} exceeded at ${key}`);
     this.path.add(key);
     try {
-      const type = own(this.o.ir.types, object.type) ? this.o.ir.types[object.type] : undefined;
+      const type = Object.hasOwn(this.o.ir.types, object.type) ? this.o.ir.types[object.type] : undefined;
       let out: Step;
-      if (type !== undefined && own(type.permissions, name)) out = await this.rewrite(object, name, type.permissions[name], depth);
-      else if (type !== undefined && own(type.relations, name)) out = await this.stored(object, name, depth);
+      if (type !== undefined && Object.hasOwn(type.permissions, name)) out = await this.rewrite(object, name, type.permissions[name], depth);
+      else if (type !== undefined && Object.hasOwn(type.relations, name)) out = await this.stored(object, name, depth);
       else out = { truth: 'deny', cut: false, node: explainNode('no such relation', 'deny', `types.${object.type}`) };
       if (!out.cut) this.memo.set(memoKey, out.truth);
-      return { ...out, node: explainNode(key, out.truth, `types.${object.type}.${type && own(type.permissions, name) ? 'permissions' : 'relations'}.${name}`, [out.node]) };
+      return { ...out, node: explainNode(key, out.truth, `types.${object.type}.${type && Object.hasOwn(type.permissions, name) ? 'permissions' : 'relations'}.${name}`, [out.node]) };
     } finally {
       this.path.delete(key);
     }
@@ -167,7 +166,7 @@ export class Walker {
     const allowed = rel.allowed.map(parseSubjectTypeRef);
     const read = await readSubjects(this.o.tuples, object, tupleset, rel);
     const branches = read.subjects
-      .filter((s) => s.relation === undefined && s.id !== '*' && own(this.o.ir.types, s.type) && admits(allowed, s))
+      .filter((s) => s.relation === undefined && s.id !== '*' && Object.hasOwn(this.o.ir.types, s.type) && admits(allowed, s))
       .map((s) => () => this.caveated(s.caveat?.name, s.caveat?.context ?? {}, () => this.hop({ type: s.type, id: s.id }, computed, depth), `${objectLabel(object)}#${tupleset}@${subjectLabel(s)}`));
     const out = partial(await this.junction('union', branches), read.gap);
     return { ...out, node: explainNode(`${tupleset}->${computed}`, out.truth, 'tupleToUserset', out.node.children) };

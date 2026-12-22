@@ -1,11 +1,11 @@
 import { createHmac, randomBytes } from 'node:crypto';
 
 import { AuthnThrottle } from '@spinajs/authn/contracts';
-import { authnAppEnv, checkThrottleParams, isLenientAuthnEnv } from '@spinajs/authn/env';
+import { authnAppEnv, checkThrottleParams } from '@spinajs/authn/env';
 import type { AuthnConfigSource } from '@spinajs/authn/env';
 import { StoreAuthnThrottle } from '@spinajs/authn/store-throttle';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container, IContainer, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
@@ -105,7 +105,7 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
     if (this.fromConfiguration) await this.configurationContainer().resolve(Configuration);
     if (isNonEmptyString(this.hashSecret())) return;
     const env = authnAppEnv(booting);
-    if (!isLenientAuthnEnv(env)) {
+    if (!isDevOrTestEnv(env)) {
       throw new InvalidOption(`DbAuthnThrottle: authn.audit.hashKey.secret is not set; outside development and test (env ${JSON.stringify(env ?? 'unset')}) the throttle rows must be keyed with a secret of the app`);
     }
   }

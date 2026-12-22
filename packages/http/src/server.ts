@@ -11,8 +11,9 @@ import Express, { ErrorRequestHandler, RequestHandler } from 'express';
 import fs from 'fs';
 
 import { ServerMiddleware, IHttpServerConfiguration, LifecycleState, Request } from './interfaces.js';
-import type { HttpEtag, IActionLocalStoregeContext, Response } from './interfaces.js';
+import type { HttpEtag, IActionLocalStoregeContext } from './interfaces.js';
 import { createBodyLimitMiddleware } from './body-limits.js';
+import { isResponse } from './guards.js';
 import { missingDefaultMiddlewares } from './default-middlewares.js';
 import { __handle_error__ } from './error.js';
 import { deliverReply, lookUpRoutesIn } from './reply-pipeline.js';
@@ -465,8 +466,6 @@ export class HttpServer extends AsyncService {
     this.Express.use(middleware as RequestHandler | ErrorRequestHandler);
   }
 }
-
-const isResponse = (value: unknown): value is Response => typeof (value as Response | null | undefined)?.execute === 'function';
 
 /** An instance of a class that replaces a registered one ( `@Injectable(RealIp)` ) takes that one's place. */
 function registrationIndex(registered: unknown[], m: ServerMiddleware): number {
