@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { AUTHN_RULES, planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
 import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
-import { b64url, generateKeyPair } from '../src/helpers/index.js';
+import { generateKeyPair } from '../src/helpers/index.js';
+import { encodeB64url } from '@spinajs/util/crypto';
 import { ReferenceJwsSigner, ReferenceJwsVerifier } from './reference/jws-verifier.js';
 
 // A17/jws on the reference verifier; both signature algorithms for the signer case.
@@ -43,7 +44,7 @@ class AcceptsDer extends ReferenceJwsVerifier {
     if (sig.length > 64 && sig[0] === 0x30) {
       const r = readInt(sig, 2);
       const t = readInt(sig, r.next);
-      return super.verify(`${h}.${p}.${b64url(Buffer.concat([r.value, t.value]))}`, opts);
+      return super.verify(`${h}.${p}.${encodeB64url(Buffer.concat([r.value, t.value]))}`, opts);
     }
     return super.verify(token, opts);
   };

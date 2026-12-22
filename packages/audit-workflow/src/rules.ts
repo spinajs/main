@@ -1,9 +1,8 @@
 import type { AuditInput, AuditOutcome } from '@spinajs/audit';
 import { WORKFLOW_ENGINE_REASONS } from '@spinajs/workflow';
 import type { SerializedError, WorkflowLifecycleEvent } from '@spinajs/workflow';
+import { matchesNamePattern } from '@spinajs/util';
 
-
-const matches = (patterns: readonly string[], name: string): boolean => patterns.some((pattern) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name));
 
 /** Told in the caller's async context: the caller is their actor. The others come from the activation. */
 export const CALLER_EVENTS: ReadonlySet<WorkflowLifecycleEvent['type']> = new Set(['instance.started', 'instance.signalled', 'instance.cancel-requested', 'instance.retry-requested']);
@@ -28,7 +27,7 @@ export function workflowAuditRules(section: AuditWorkflowConfig | undefined): Wo
   const { trail, events, kinds, workflows, exclude } = section;
   return {
     trail,
-    records: (event) => events.includes(event.type) && (event.type !== 'step.finished' || kinds.includes(event.kind)) && matches(workflows, event.instance.workflow) && !matches(exclude, event.instance.workflow),
+    records: (event) => events.includes(event.type) && (event.type !== 'step.finished' || kinds.includes(event.kind)) && matchesNamePattern(workflows, event.instance.workflow) && !matchesNamePattern(exclude, event.instance.workflow),
   };
 }
 

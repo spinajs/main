@@ -6,6 +6,9 @@ import type { FragmentBinding, IRFragment, RelationDef, Rewrite, TypeDef } from 
 import type { RuleDef } from './contracts.js';
 import type { CompiledGrant, GrantIndex } from './model/grants.js';
 import type { RoleGraph } from './model/roles.js';
+import { uniqueBy } from '@spinajs/util';
+
+const dedupe = (terms: Rewrite[]): Rewrite[] => uniqueBy(terms, (t) => JSON.stringify(t));
 
 export interface RbacIROptions {
   /** Default 'rbac'. */
@@ -261,16 +264,6 @@ class Compiler {
     if (!this.opaque.some((o) => o.name === name)) this.opaque.push({ kind: 'rewrite', name });
     return { opaque: name };
   }
-}
-
-function dedupe(terms: Rewrite[]): Rewrite[] {
-  const seen = new Set<string>();
-  return terms.filter((t) => {
-    const k = JSON.stringify(t);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
 }
 
 /**

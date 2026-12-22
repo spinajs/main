@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
-import { backoffDelayMs, walkBackoff } from '../helpers/backoff.js';
+import { walkBackoff } from '../helpers/backoff.js';
+import { backoffDelayMs } from '@spinajs/util';
 import { ALICE, BOB, CAROL, IP_A, IP_B, WRONG, attackerIp, auth, expectAllowed, expectFail, expectFailure, expectMfaRequired, expectRefused, expectSuccess, expectThrottled, hasEvent, pw, pwKeys, seedUser, throttleParams } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule } from './types.js';

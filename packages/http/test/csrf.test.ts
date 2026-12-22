@@ -8,7 +8,8 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { BaseController, BasePath, CsrfExempt, CsrfGuard, Ok, Post, Put, RouteIndex, ServerMiddleware, isCsrfExempt } from '../src/index.js';
 import { controller, mountRoutes } from './support/route-index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { serverApp } from './support/server-app.js';
 import { closeLoopbackServers, loopbackOrigin } from './support/loopback.js';
 
@@ -71,7 +72,7 @@ class TestGuard extends CsrfGuard {
 
 async function guardWith(csrf: Record<string, unknown> = {}, http: Record<string, unknown> = {}, log: typeof noopLog = noopLog): Promise<TestGuard> {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { csrf, ...http } } });
-  const guard = readingFrom(new TestGuard(), child);
+  const guard = bindConfigurationContainer(new TestGuard(), child);
   Object.defineProperty(guard, 'Log', { value: log });
   return guard;
 }
@@ -192,10 +193,10 @@ describe('CsrfGuard (X1-X3)', function () {
       class AppGuard extends CsrfGuard {}
       const base = { bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: {} };
       const replaced = await createTestApp({ ...base, register: (c) => c.register(AppGuard).as(ServerMiddleware) });
-      expect(readingFrom(new CsrfGuard(), replaced.container).isEnabled()).to.eq(false);
+      expect(bindConfigurationContainer(new CsrfGuard(), replaced.container).isEnabled()).to.eq(false);
       await replaced.dispose();
       const plain = await createTestApp(base);
-      expect(readingFrom(new CsrfGuard(), plain.container).isEnabled()).to.eq(true);
+      expect(bindConfigurationContainer(new CsrfGuard(), plain.container).isEnabled()).to.eq(true);
     });
   });
 

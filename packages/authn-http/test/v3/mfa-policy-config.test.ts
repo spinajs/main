@@ -9,7 +9,8 @@ import { SESSION_PENDING_STEPS_KEY } from '@spinajs/authn-session';
 import '../../src/api.js';
 import { MfaSatisfied, mfaPolicyOf } from '../../src/policies/v3/mfa.js';
 import { pendingSteps } from '../../src/v3/routes.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
 
@@ -29,9 +30,9 @@ describe('authn.mfa.policy.service through @Config', () => {
 
   it('MfaSatisfied reads the configured name from its container', async () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { policy: { service: 'CustomPolicy' } } } } });
-    expect((readingFrom(new MfaSatisfied(), child) as unknown as { PolicyService: string }).PolicyService).to.eq('CustomPolicy');
+    expect((bindConfigurationContainer(new MfaSatisfied(), child) as unknown as { PolicyService: string }).PolicyService).to.eq('CustomPolicy');
     const { container: other } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    expect((readingFrom(new MfaSatisfied(), other) as unknown as { PolicyService: string }).PolicyService).to.eq('DefaultMfaPolicy');
+    expect((bindConfigurationContainer(new MfaSatisfied(), other) as unknown as { PolicyService: string }).PolicyService).to.eq('DefaultMfaPolicy');
   });
 
   it('mfaPolicyOf finds the registration by the name it is given, with no fallback of its own', async () => {

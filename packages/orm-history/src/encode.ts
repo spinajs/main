@@ -1,5 +1,6 @@
 import { canonicalJson } from '@spinajs/audit';
 import type { CapturedRow, RowChange } from '@spinajs/orm';
+import { isObjectLike, isStrictPlainObject } from '@spinajs/util';
 
 import type { HistorySpec } from './registry.js';
 import type { HistoryOp } from './types.js';
@@ -29,14 +30,8 @@ export function toHistoryValue(value: unknown): unknown {
   if (value instanceof Uint8Array) return { $bytes: Buffer.from(value).toString('base64') };
   // A parsed JSON column cannot hold any of the above, so it keeps its identity and comes out as it went in.
   if (Array.isArray(value)) return changedOrSame(value, value.map(toHistoryValue));
-  if (isPlainObject(value)) return changedOrSame(value, Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toHistoryValue(v)])));
+  if (isStrictPlainObject(value)) return changedOrSame(value, Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toHistoryValue(v)])));
   return value;
-}
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  if (typeof v !== 'object' || v === null) return false;
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
 }
 
 function changedOrSame<T extends object>(value: T, mapped: T): T {
@@ -44,10 +39,8 @@ function changedOrSame<T extends object>(value: T, mapped: T): T {
   return Object.values(value).every((v, i) => Object.is(v, after.at(i))) ? value : mapped;
 }
 
-const isObject = (v: unknown): v is object => typeof v === 'object' && v !== null;
-
 // JSON.parse never returns undefined, so it marks text that does not parse.
-function parsedJson(text: string): unknown {
+export function parsedJson(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -91,7 +84,7 @@ function same(a: unknown, b: unknown, json: boolean): boolean {
   if (json && typeof a === 'string' && typeof b === 'string' && a !== b) return sameJsonText(a, b);
   const x = toHistoryValue(a);
   const y = toHistoryValue(b);
-  return Object.is(x, y) || (isObject(x) && isObject(y) && canonicalJson(x) === canonicalJson(y));
+  return Object.is(x, y) || (isObjectLike(x) && isObjectLike(y) && canonicalJson(x) === canonicalJson(y));
 }
 const isNullish = (v: unknown): boolean => v === null || v === undefined;
 

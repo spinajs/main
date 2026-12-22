@@ -1,7 +1,7 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { Hooks } from '@spinajs/hooks';
 
-import { isNonEmptyString, isPlainObject } from '@spinajs/util';
+import { isNonEmptyString, isPlainObject, KeyedMutex } from '@spinajs/util';
 
 import type { AuthnContext, Credentials, ExternalSubject, IdentityRef } from '../contracts/credentials.js';
 import { errorClass } from '../support/guards.js';
@@ -27,19 +27,9 @@ type Guarded = { readonly holder?: Holder; readonly refused?: string };
 type LinkEvent = 'identity.link' | 'identity.unlink';
 
 // Per process, across containers: two parallel unlinks must not both see the other link as the remaining credential.
-const unlinking = new Map<string, Promise<unknown>>();
+const unlinking = new KeyedMutex<string>();
 
-async function oneAtATime<T>(id: IdentityRef, run: () => Promise<T>): Promise<T> {
-  const key = `${id.type}\u0000${id.id}`;
-  const mine = (unlinking.get(key) ?? Promise.resolve()).then(run, run);
-  const tail = mine.catch(() => undefined);
-  unlinking.set(key, tail);
-  try {
-    return await mine;
-  } finally {
-    if (unlinking.get(key) === tail) unlinking.delete(key);
-  }
-}
+const oneAtATime = <T>(id: IdentityRef, run: () => Promise<T>): Promise<T> => unlinking.runExclusive(`${id.type}\u0000${id.id}`, run);
 
 const usable = (k: KeyRecord, owner: IdentityRef, now: Date): boolean => isPlainObject(k) && isPlainObject(k.owner) && sameRef(k.owner, owner) && k.revokedAt === undefined && (k.expiresAt === undefined || (k.expiresAt instanceof Date && now.getTime() < k.expiresAt.getTime()));
 

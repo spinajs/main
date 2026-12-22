@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon';
+import { numberOrNull } from '@spinajs/util';
 import { QueueHeaders } from '../headers.js';
 import { QueueMessageType, type IQueueMessage } from '../interfaces.js';
 
@@ -38,7 +39,6 @@ const STATUSES: readonly OutboxStatus[] = ['pending', 'published', 'dead'];
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : String(v));
 const textOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : text(v));
-const numberOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
 function status(v: unknown): OutboxStatus {
   const found = STATUSES.find((s) => s === v);

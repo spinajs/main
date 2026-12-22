@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { UNTHROTTLED } from '../harness/config.js';
 import type { Harness } from '../harness/ports.js';
-import { assertSameTiming, idBits, repeat, sha256hex } from '../helpers/index.js';
+import { assertSameTiming, idBits, repeat } from '../helpers/index.js';
+import { sha256 } from '@spinajs/util/crypto';
 import { ALICE, BOB, CAROL, DAVE, IP_B, NEW_PW, NOBODY, auth, expectSameBody, expectSuccess, factsAal1, pw, routes, seedUser, send, throttleParams } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
@@ -59,7 +60,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
       const x = await h.secrets.issue(a, 'reset', 60);
       const rows = await h.secretStorage.rows();
       assert.ok(
-        rows.some((r) => r.hash === sha256hex(x)),
+        rows.some((r) => r.hash === sha256(x)),
         'a row holds the SHA-256 hex of the secret',
       );
       assert.ok(!JSON.stringify(rows).includes(x), 'no row holds the raw secret');
