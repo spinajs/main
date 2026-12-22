@@ -40,8 +40,8 @@ aws-parameters://<path>/*[?withDecryption=true|false][&default=<value>|&optional
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `aws.parameterStore` | object | `{}` | `SSMClientConfig` keys | Passed to `new SSMClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
-| `aws.parameterStore.cacheTtl` | number (ms) | `300000` (`DEFAULT_CACHE_TTL`) | any number; `<= 0` disables caching | How long a fetched parameter or tree is reused. See [Caching](04-caching.md). |
+| `aws.parameterStore` | object | `{ cacheTtl: 300000 }` | `SSMClientConfig` keys | Passed to `new SSMClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
+| `aws.parameterStore.cacheTtl` | number (ms) | `300000` | any number; `<= 0` disables caching | How long a fetched parameter or tree is reused. Checked by `AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA`. See [Caching](04-caching.md). |
 | `aws.parameterStore.logger` | - | - | - | Ignored: the client logs through `createSdkLogger('AwsParameterStoreVarProtocol')`. |
 
 ```ts

@@ -53,8 +53,8 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `aws.secretsManager` | object | `{}` | `SecretsManagerClientConfig` keys | Passed to `new SecretsManagerClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
-| `aws.secretsManager.cacheTtl` | number (ms) | `300000` (`DEFAULT_CACHE_TTL`) | any number; `<= 0` disables caching | How long a fetched secret is reused. Removed before the client is built. See [Caching](04-caching.md). |
+| `aws.secretsManager` | object | `{ cacheTtl: 300000 }` | `SecretsManagerClientConfig` keys | Passed to `new SecretsManagerClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
+| `aws.secretsManager.cacheTtl` | number (ms) | `300000` | any number; `<= 0` disables caching | How long a fetched secret is reused. Checked by `AWS_SECRETS_MANAGER_CONFIGURATION_SCHEMA`. Removed before the client is built. See [Caching](04-caching.md). |
 | `aws.secretsManager.logger` | - | - | - | Ignored: the client always logs through `createSdkLogger('AwsSecretsManagerVarProtocol')` into `InternalLogger`. |
 
 ```ts
