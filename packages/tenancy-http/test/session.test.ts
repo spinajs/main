@@ -39,7 +39,7 @@ const outcome = (work: Promise<void>): Promise<string> =>
     (err: unknown) => (err instanceof TenantRefused ? `refused ${err.status}` : `unexpected ${String(err)}`),
   );
 
-const SESSION = { service: 'MemorySessionStore', allowMemoryStore: true, expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 };
+const SESSION = { service: 'MemorySessionStore', allowMemoryStore: true, expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300, touchThresholdSeconds: 60 };
 const alice = { type: 'user', id: 'alice' };
 const signedIn = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 

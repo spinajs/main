@@ -65,7 +65,6 @@ function tenantOfData(data: ReadonlyMap<string, unknown>): string | undefined {
 /** Typed row members. */
 const REFUSED_KEYS = new Set(['Subject', 'State', 'Impersonator']);
 
-const DEFAULT_TOUCH_THRESHOLD_MS = 60_000;
 const MAX_RAW_ID_LENGTH = 128;
 const HANDLE_DOMAIN = 'spinajs:authn-session:handle\0';
 
@@ -417,9 +416,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
   }
 
   private touchThresholdMs(): number {
-    const seconds: unknown = this.TouchThresholdSeconds;
-    // A value set past the schema falls back to the default rather than writing on every request or never.
-    return typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : DEFAULT_TOUCH_THRESHOLD_MS;
+    return this.TouchThresholdSeconds * 1000;
   }
 
   /** Asks the configured strategy; an issuer built without one (by hand, in tests) writes as before. */
