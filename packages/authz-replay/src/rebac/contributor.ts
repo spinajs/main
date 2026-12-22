@@ -4,18 +4,18 @@ import { AUTHZ_REBAC_TUPLE_TABLE, TupleRecord, isSubjectSet, readTuple, subjectK
 import type { Tuple, TupleSubject } from '@spinajs/authz-rebac';
 import { Injectable, Singleton } from '@spinajs/di';
 import { historyOf } from '@spinajs/orm-history';
+import { isPlainObject } from '@spinajs/util';
 import { ReplayBudgetExceeded, replayLimits } from '@spinajs/replay';
 
 import { AUTHZ_REPLAY_DOMAIN, RowContributors, oneEntity } from '../index.js';
 import type { KindLayout } from '../index.js';
+import { isText } from '../row-values.js';
 
 type RowImage = Readonly<Record<string, unknown>>;
 
 // The subject of a current row whose image does not decode; nothing reads it, subjectAt makes the key a gap first.
 const UNREADABLE: TupleSubjectRef = { type: '', id: '' };
 
-const isRecord = (v: unknown): v is RowImage => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isText = (v: unknown): v is string => typeof v === 'string';
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
 
 const subjectRef = (s: TupleSubject): TupleSubjectRef => (isSubjectSet(s) ? { type: s.object.type, id: s.object.id ?? '', relation: s.relation } : { type: s.type, id: s.id });
@@ -24,7 +24,7 @@ const tupleSubject = (s: TupleSubjectRef): TupleSubject => (s.relation === undef
 
 /** The tuple an image of an `authz_rebac_tuple` row holds, checked as a written one; undefined when it holds none. */
 function tupleOfRow(image: unknown): Tuple | undefined {
-  if (!isRecord(image)) return undefined;
+  if (!isPlainObject(image)) return undefined;
   const { namespace, object_id, relation, subject_type, subject_id, subject_relation, caveat, caveat_context } = image;
   if (!isText(namespace) || !isText(object_id) || !isText(relation) || !isText(subject_type) || !isText(subject_id) || !isText(subject_relation) || !isTextOrNull(caveat) || !isTextOrNull(caveat_context)) return undefined;
   try {

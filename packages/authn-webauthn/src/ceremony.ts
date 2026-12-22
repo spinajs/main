@@ -2,12 +2,13 @@ import { generateKeyPairSync } from 'node:crypto';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import type { IdentityRef } from '@spinajs/authn/contracts';
+import { encodeB64url } from '@spinajs/util/crypto';
 import { isPlainObject } from '@spinajs/util';
 
 import type { WebAuthnCredential } from './contracts.js';
 import type { WebAuthnChallenge } from './challenge.js';
 import type { WebAuthnOptions } from './options.js';
-import { CREDENTIAL_ID_MAX } from './store/checks.js';
+import { isCredentialIdText } from './store/checks.js';
 
 /** The assertion check of `@simplewebauthn/server`; a seam for tests that count calls. */
 export type AssertionVerifier = typeof verifyAuthenticationResponse;
@@ -15,13 +16,11 @@ export type AssertionVerifier = typeof verifyAuthenticationResponse;
 const bytes = (b64url: string): Uint8Array<ArrayBuffer> => new Uint8Array(Buffer.from(b64url, 'base64url'));
 
 /** The WebAuthn user handle of an identity: the UTF-8 bytes of its id, as base64url. */
-export const userHandleOf = (id: IdentityRef): string => Buffer.from(id.id, 'utf8').toString('base64url');
-
-const isB64url = (v: unknown, max = CREDENTIAL_ID_MAX): v is string => typeof v === 'string' && v !== '' && v.length <= max && /^[A-Za-z0-9_-]+$/.test(v);
+export const userHandleOf = (id: IdentityRef): string => encodeB64url(id.id);
 
 /** A browser response with the members every ceremony needs; anything else is no response at all. */
 function credentialJson(v: unknown): (Record<string, unknown> & { id: string; response: Record<string, unknown> }) | null {
-  if (!isPlainObject(v) || !isB64url(v.id) || v.type !== 'public-key' || !isPlainObject(v.response)) return null;
+  if (!isPlainObject(v) || !isCredentialIdText(v.id) || v.type !== 'public-key' || !isPlainObject(v.response)) return null;
   return v as Record<string, unknown> & { id: string; response: Record<string, unknown> };
 }
 

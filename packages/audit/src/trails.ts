@@ -1,9 +1,9 @@
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { quote } from '@spinajs/util';
 
 import type { TrailConfig } from './contracts.js';
 import { AuditConfigError } from './errors.js';
-import { quoted } from './guards.js';
 import { assertMaskPaths } from './mask.js';
 import { RETRY_DELAY } from './schema.js';
 import { auditSection } from './section.js';
@@ -46,7 +46,7 @@ const DERIVABLE = /^[a-z][a-z0-9_]{0,56}$/;
 
 function tableOf(name: string, raw: TrailSection): string {
   if (raw.table !== undefined) return raw.table;
-  if (!DERIVABLE.test(name)) throw new AuditConfigError(`audit: trail ${quoted(name)} has no table, and its name is not a plain identifier (${DERIVABLE.source}) to derive audit_<trail> from; set audit.trails.${name}.table`);
+  if (!DERIVABLE.test(name)) throw new AuditConfigError(`audit: trail ${quote(name)} has no table, and its name is not a plain identifier (${DERIVABLE.source}) to derive audit_<trail> from; set audit.trails.${name}.table`);
   return `audit_${name}`;
 }
 
@@ -72,7 +72,7 @@ export function trailConfig(name: string = DEFAULT_TRAIL, container: IContainer 
   const { trails } = auditSection(container);
   const own = Object.hasOwn(trails, name) ? trails[name] : undefined;
   const builtIn = BUILT_IN.get(name);
-  if (own === undefined && builtIn === undefined) throw new AuditConfigError(`audit: no trail named ${quoted(name)} (configured: ${trailNames(container).join(', ')})`);
+  if (own === undefined && builtIn === undefined) throw new AuditConfigError(`audit: no trail named ${quote(name)} (configured: ${trailNames(container).join(', ')})`);
 
   const raw = { ...TRAIL_DEFAULTS, ...builtIn, ...own };
   const retry = { ...RETRY_DEFAULTS, ...raw.retry };
@@ -92,6 +92,6 @@ export function trailConfig(name: string = DEFAULT_TRAIL, container: IContainer 
     reader: raw.reader,
     archiveConnection: raw.archiveConnection,
   };
-  assertMaskPaths(`trail ${quoted(name)}`, { omit: config.omit, mask: config.mask, hash: config.hash });
+  assertMaskPaths(`trail ${quote(name)}`, { omit: config.omit, mask: config.mask, hash: config.hash });
   return config;
 }

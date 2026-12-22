@@ -1,3 +1,4 @@
+import { getOrInsert } from '@spinajs/util';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
@@ -92,16 +93,6 @@ function probesOf(manifest: Manifest): Probes {
   return probes;
 }
 
-function found(manifest: Manifest, key: string, probe: () => string): string {
-  const { found: cache } = probesOf(manifest);
-  let value = cache.get(key);
-  if (value === undefined) {
-    value = probe();
-    cache.set(key, value);
-  }
-  return value;
-}
-
 /** Root of the app itself. SPINAJS_MANIFEST_ROOT re-bases a manifest built elsewhere (bundle, container image). */
 export function appRootOf(manifest: Manifest, cwd: string): string {
   const override = process.env.SPINAJS_MANIFEST_ROOT;
@@ -109,7 +100,7 @@ export function appRootOf(manifest: Manifest, cwd: string): string {
     return resolve(override);
   }
   const { root } = manifest.app;
-  return found(manifest, `app\0${root}\0${cwd}`, () => (existsSync(root) ? root : resolve(cwd)));
+  return getOrInsert(probesOf(manifest).found, `app\0${root}\0${cwd}`, () => (existsSync(root) ? root : resolve(cwd)));
 }
 
 /**
@@ -181,7 +172,7 @@ export function packageRootOf(name: string, manifest: Manifest, cwd: string): st
   }
 
   const appRoot = appRootOf(manifest, cwd);
-  return found(manifest, `package\0${appRoot}\0${process.env.SPINAJS_PACKAGE_ROOTS ?? ''}\0${name}\0${listed.entry}`, () => locatePackageRoot(name, listed.entry, appRoot));
+  return getOrInsert(probesOf(manifest).found, `package\0${appRoot}\0${process.env.SPINAJS_PACKAGE_ROOTS ?? ''}\0${name}\0${listed.entry}`, () => locatePackageRoot(name, listed.entry, appRoot));
 }
 
 function locatePackageRoot(name: string, entryFile: string, appRoot: string): string {

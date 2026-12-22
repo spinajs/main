@@ -3,6 +3,7 @@ import { DI } from '@spinajs/di';
 import { extractMigrationDescriptor } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
+import { isPlainObject } from '@spinajs/util';
 
 import type { TenantModel } from '../models/TenantModel.js';
 
@@ -27,12 +28,10 @@ export interface TenancyMigrationSettings {
   readonly concurrency: number;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
 /** `tenancy.migrations`, read when it is used. */
 export function migrationSettings(): TenancyMigrationSettings {
   const raw: unknown = DI.get(Configuration)?.get<unknown>(['tenancy', 'migrations']);
-  const section = isRecord(raw) ? raw : {};
+  const section = isPlainObject(raw) ? raw : {};
   const concurrency = section.concurrency;
   return {
     onPending: section.onPending === 'serve' ? 'serve' : TENANCY_MIGRATIONS_DEFAULTS.onPending,

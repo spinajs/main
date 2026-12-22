@@ -49,7 +49,7 @@ describe('suite', () => {
 ## Configuration helpers
 
 - `configurationViolations({ schemas, config })` boots in a child and returns the violation paths, `[]` on success.
-- `readingFrom(instance, container)` binds the `@Config` properties of a `new`-ed instance to a container.
+- `bindConfigurationContainer(instance, container)` of `@spinajs/configuration` binds the `@Config` properties of a `new`-ed instance to a container.
 - `fakeContainer({ 'a.b': 1 })` answers `@Config` reads by full path without validation.
 - `setPastSchema(configuration, 'a.b', value)` writes without the schema check.
 - `disposeTestApps()` disposes every app that is still live, in reverse creation order. When a `dispose()` fails, the other apps are still disposed and the first error is rethrown.

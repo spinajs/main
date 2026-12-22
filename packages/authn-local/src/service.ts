@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
@@ -37,6 +37,7 @@ import type { PasswordChangeOutput, PasswordResetOutput } from './hooks.js';
 import { AUTHN_LOCAL_DEFAULTS } from './defaults.js';
 import { DeferredWork } from './deferred.js';
 import { EMAIL_CODE_PURPOSE, EmailCodes } from './email-code/codes.js';
+import { throwaway } from './throwaway.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
 import { PasswordMailer } from './mailer.js';
 import { AuthnMailDispatcher } from './mail/contracts.js';
@@ -92,9 +93,6 @@ export interface LocalPasswordServiceDeps {
 /** D11, D12: exists, not deleted, not banned, and active or invite-pending. */
 const eligible = (s: IdentityStatus) => s.exists && !s.deleted && !s.banned && (s.active || s.invitePending === true);
 
-/** For work that must match a real identity's: a fresh ref no store or cache can know. */
-const throwaway = (): IdentityRef => ({ type: 'user', id: randomUUID() });
-
 /** Its own account key: a verify request must not use up the reset request of the same account. */
 const verifyKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `verify:${id.type}:${id.id}` });
 
@@ -102,7 +100,7 @@ const verifyKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `
 const emailChangeKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `email-change:${id.type}:${id.id}` });
 
 /** Bound to the address, so a link mailed for one pending address never confirms a later one. Fits DbSecretStore's 32 characters. */
-const emailChangePurpose = (address: string): string => `email-change:${createHash('sha256').update(address, 'utf8').digest('hex').slice(0, 16)}`;
+const emailChangePurpose = (address: string): string => `email-change:${sha256(address).slice(0, 16)}`;
 
 /** The SecretStore purpose of the secret a mail of `purpose` to `address` holds. */
 const secretPurpose = (purpose: AuthnMailPurpose, address: string): string => (purpose === 'code' ? EMAIL_CODE_PURPOSE : purpose === 'email-change' ? emailChangePurpose(address) : purpose);

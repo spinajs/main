@@ -1,5 +1,6 @@
 import { resourceKey } from '@spinajs/authz';
 import type { CapturedInputs, ReplayDivergence, ReplayRead, ResourceRef } from '@spinajs/authz';
+import { isPlainObject } from '@spinajs/util';
 
 import type { AttributeHistoryContributor, AttributeLeafImage } from './contributor.js';
 import type { KeyState, KeyStateFunctions, ReplayChange, ReplayHistoryView } from './ports.js';
@@ -20,8 +21,6 @@ interface CapturedStateCheck {
   reads: ReplayRead[];
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const gapRead = (key: string, reason: string): ReplayRead => ({ kind: KIND, key, origin: 'gap', reason });
 const asLeaves = (c: AttributeHistoryContributor, change: ReplayChange): ReplayChange => (c.project === undefined ? change : c.project(change));
 
@@ -30,7 +29,7 @@ export function capturedNodes(inputs: CapturedInputs): CapturedNode[] {
   const nodes = new Map<string, CapturedNode>();
   for (const a of inputs.attributes) {
     const ref = a.ref;
-    if (a.path !== '' || !isRecord(ref) || typeof ref.type !== 'string' || (ref.id != null && typeof ref.id !== 'string') || !isRecord(a.value)) continue;
+    if (a.path !== '' || !isPlainObject(ref) || typeof ref.type !== 'string' || (ref.id != null && typeof ref.id !== 'string') || !isPlainObject(a.value)) continue;
     const node = { ref: ref.id == null ? { type: ref.type } : { type: ref.type, id: ref.id }, value: a.value };
     nodes.set(resourceKey(node.ref), node);
   }
@@ -97,13 +96,13 @@ function candidatePaths(scope: string, now: ReadonlyMap<string, AttributeLeafIma
 }
 
 function leafOf(change: ReplayChange): { scope: string; path: string } | undefined {
-  const image = isRecord(change.payload) ? change.payload : change.before;
-  return isRecord(image) && typeof image.scope === 'string' && typeof image.path === 'string' ? { scope: image.scope, path: image.path } : undefined;
+  const image = isPlainObject(change.payload) ? change.payload : change.before;
+  return isPlainObject(image) && typeof image.scope === 'string' && typeof image.path === 'string' ? { scope: image.scope, path: image.path } : undefined;
 }
 
 function leafIn(captured: Readonly<Record<string, unknown>>, path: string): unknown {
   let seen: unknown = captured;
-  for (const segment of path.split('.')) seen = isRecord(seen) && own(seen, segment) ? seen[segment] : undefined;
+  for (const segment of path.split('.')) seen = isPlainObject(seen) && Object.hasOwn(seen, segment) ? seen[segment] : undefined;
   return seen;
 }
 
@@ -114,7 +113,7 @@ function compare(state: KeyState, key: string, name: string, captured: unknown, 
     return;
   }
   const image = state.value;
-  if (image !== undefined && !(isRecord(image) && own(image, 'value'))) {
+  if (image !== undefined && !(isPlainObject(image) && Object.hasOwn(image, 'value'))) {
     out.reads.push(gapRead(key, `the ${state.origin === 'current' ? 'stored' : 'logged'} leaf holds no readable value`));
     return;
   }
