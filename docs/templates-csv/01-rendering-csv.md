@@ -58,7 +58,7 @@ Malformed JSON text rejects with `Data should be a JSON object or array`.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.csv` | object | unset | json2csv parser options | Spread into every parser; see [CSV format options](02-csv-format-options.md) |
+| `templates.csv` | object | `{}` | json2csv parser options | Spread into every parser; see [CSV format options](02-csv-format-options.md) |
 
 `templates.cache.mode` from `@spinajs/templates` has no effect: `Csv` compiles nothing and caches nothing.
 
