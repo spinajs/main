@@ -1,7 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
-import { isLenientAuthnEnv } from '@spinajs/authn/env';
 import '../register-schema.js';
 import '@spinajs/authn-session/register-schema';
 import { CsrfGuard, HTTP_STATUS_CODE, CSRF_REFUSED_BODY, RawJsonResponse, ServerMiddleware, parseAllowedOrigins, parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
@@ -29,7 +28,7 @@ export interface SameSiteNoneCheck {
  * off or lists no allowed origin.
  */
 export function assertSameSiteNoneProtected(check: SameSiteNoneCheck): void {
-  if (check.sameSite !== 'none' || isLenientAuthnEnv(check.env)) return;
+  if (check.sameSite !== 'none' || isDevOrTestEnv(check.env)) return;
   if (!check.csrfEnabled || check.allowedOrigins.size === 0) {
     throw new InvalidOption(
       'authn.session.cookie.sameSite is none, so browsers send the session cookie on cross-site requests: keep the CSRF guard on (http.csrf.enabled) and list the cross-site origins that use the session in http.csrf.allowedOrigins, or use SameSite strict or lax',

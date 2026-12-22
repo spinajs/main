@@ -1,5 +1,4 @@
 import { DI } from '@spinajs/di';
-import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { THROTTLE_FLOWS } from '../../contracts/throttle.js';
@@ -34,9 +33,6 @@ function resolvedAppEnv(config: AuthnConfigSource): string | undefined {
 export function authnAppEnv(config: AuthnConfigSource): string | undefined {
   return authnEnvFellBack(config) ? undefined : resolvedAppEnv(config);
 }
-
-/** Only development and test relax the secret checks; any other env, an absent one included, is strict (as authn-session). */
-export const isLenientAuthnEnv = isDevOrTestEnv;
 
 /**
  * True when the configuration resolved development and no env source names development (SR-16): authnAppEnv then

@@ -5,7 +5,8 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
-import { authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
+import { authnAppEnv } from '@spinajs/authn/env';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import type { SessionStoragePort } from '../harness/ports.js';
 
 export interface MemorySessionOptions {
@@ -58,7 +59,7 @@ export class MemorySessionIssuer extends SessionIssuer {
   async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
     if (!this.memoryBacked || booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
     const env = authnAppEnv(booting);
-    if (!isLenientAuthnEnv(env)) {
+    if (!isDevOrTestEnv(env)) {
       throw new InvalidOption(`MemorySessionStore is refused in env ${JSON.stringify(env ?? 'unset')}: sessions would vanish on restart and not be shared; use @spinajs/session-provider-db, or set authn.session.allowMemoryStore to true`);
     }
   }
