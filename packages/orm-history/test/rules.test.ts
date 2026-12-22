@@ -7,6 +7,7 @@ import { ModelBase } from '@spinajs/orm';
 import { createTestApp } from '@spinajs/testing';
 import { ruleFor } from '../src/rules.js';
 import type { DataRule } from '../src/rules.js';
+import shipped from '../src/config/orm-history.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -38,6 +39,15 @@ describe('audit.data.rules', function () {
       expect(() => app.config.set('audit.data.rules', [{ models: '*', trail: ' ' }])).to.throw(InvalidConfiguration);
       expect(() => app.config.set('audit.data.rules', [{ models: ['Invoice'], trial: 'billing' }])).to.throw(InvalidConfiguration);
       expect(app.config.get('audit.data.rules')).to.deep.eq([]);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it('defaults the section to the values the package config ships', async () => {
+    const app = await createTestApp({ config: { logger: SILENT } });
+    try {
+      expect(app.config.get('audit.data')).to.deep.eq(shipped.audit.data);
     } finally {
       await app.dispose();
     }
