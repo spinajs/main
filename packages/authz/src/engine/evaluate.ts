@@ -1,9 +1,8 @@
-import { compareCodePoints, getOwnPath } from '@spinajs/util';
+import { compareCodePoints, getOwnPath, isObjectLike } from '@spinajs/util';
 import type { ResourceFilter } from '../contracts/filter.js';
 import type { Principal, ResourceRef, ResourceType } from '../contracts/principal.js';
 import type { RelationResolver } from '../contracts/adapter.js';
 import type { EvaluationContext, NativeFilter } from '../contracts/model.js';
-import { isObject } from './internal/util.js';
 
 /** Kleene truth value: `undefined` is UNKNOWN. */
 export type Truth = boolean | undefined;
@@ -72,7 +71,7 @@ function charge(run: Run, cost: number): boolean {
 async function node(f: unknown, run: Run, depth: number): Promise<Truth> {
   if (depth > MAX_DEPTH || !charge(run, NODE_COST)) return undefined;
   try {
-    if (!isObject(f)) return undefined;
+    if (!isObjectLike(f)) return undefined;
     const op = f.op;
     if (typeof op !== 'string') return undefined;
 
@@ -86,7 +85,7 @@ async function node(f: unknown, run: Run, depth: number): Promise<Truth> {
         return await junction(op, f.args, run, depth);
       case 'not': {
         const arg = f.arg;
-        const v = isObject(arg) ? await node(arg, run, depth + 1) : undefined;
+        const v = isObjectLike(arg) ? await node(arg, run, depth + 1) : undefined;
         return v === undefined ? undefined : !v;
       }
       default:
@@ -129,7 +128,7 @@ async function junction(op: 'and' | 'or', args: unknown, run: Run, depth: number
   let unknown = false;
   for (let i = 0; i < length; i++) {
     const arg: unknown = args[i];
-    const v = isObject(arg) ? await node(arg, run, depth + 1) : undefined;
+    const v = isObjectLike(arg) ? await node(arg, run, depth + 1) : undefined;
     if (v === zero) return zero;
     if (v === undefined) unknown = true;
   }
@@ -274,7 +273,7 @@ function readAttributeOnce(field: string, run: Run): Attr | undefined {
     // A native promise means an async reader: broken, and its rejection must
     // not go unhandled. Any other thenable (an ORM lazy relation) is a plain
     // value, and its then is never called.
-    if (isObject(raw) && Object.getPrototypeOf(raw) === Promise.prototype) {
+    if (isObjectLike(raw) && Object.getPrototypeOf(raw) === Promise.prototype) {
       if (!Object.hasOwn(raw, 'constructor')) Promise.prototype.then.call(raw, undefined, () => undefined);
       return undefined;
     }
@@ -337,7 +336,7 @@ async function native(op: string, args: unknown, run: Run): Promise<Truth> {
 
 /** A fresh ref, or `undefined` when the input is not one; a null id counts as no id. */
 function copyRef(r: unknown): Ref | undefined {
-  if (!isObject(r)) return undefined;
+  if (!isObjectLike(r)) return undefined;
   const type: unknown = r.type;
   const id: unknown = r.id;
   if (typeof type !== 'string') return undefined;

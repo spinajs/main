@@ -2,7 +2,7 @@ import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 import { CacheStore } from './contracts.js';
 import type { CacheConsistency, CacheSettings } from './contracts.js';
-import { parseDuration } from './duration.js';
+import { parseDuration } from '@spinajs/util';
 import { CacheConfigError } from './errors.js';
 
 export const DEFAULT_CACHE = 'default';

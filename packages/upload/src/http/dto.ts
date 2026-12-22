@@ -1,4 +1,5 @@
 import { Schema } from '@spinajs/validation';
+import { isPlainObject } from '@spinajs/util';
 
 const SHA256_HEX = { type: 'string', pattern: '^[0-9a-fA-F]{64}$' };
 
@@ -27,8 +28,6 @@ export const COMPLETE_UPLOAD_SCHEMA = {
   },
 };
 
-const fieldsOf = (data: unknown): object => (typeof data === 'object' && data !== null && !Array.isArray(data) ? data : {});
-
 @Schema(CREATE_UPLOAD_SCHEMA)
 export class CreateUploadDto {
   public name: string;
@@ -39,7 +38,7 @@ export class CreateUploadDto {
   public metadata?: Record<string, unknown>;
 
   constructor(data?: unknown) {
-    Object.assign(this, fieldsOf(data));
+    Object.assign(this, isPlainObject(data) ? data : {});
   }
 }
 
@@ -48,6 +47,6 @@ export class CompleteUploadDto {
   public sha256?: string;
 
   constructor(data?: unknown) {
-    Object.assign(this, fieldsOf(data));
+    Object.assign(this, isPlainObject(data) ? data : {});
   }
 }

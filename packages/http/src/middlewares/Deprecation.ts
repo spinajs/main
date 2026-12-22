@@ -1,6 +1,7 @@
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { ClassInfo } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { isValidDate } from '@spinajs/util';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, Middleware } from '../decorators.js';
 import { RouteMiddleware } from '../interfaces.js';
 import type { IController, IControllerDescriptor, IMiddlewareDescriptor, IReplyContext, IRoute } from '../interfaces.js';
@@ -24,7 +25,7 @@ interface IDeprecationHeaders {
 }
 
 function validDate(name: string, value: unknown): Date {
-  if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
+  if (!isValidDate(value)) {
     throw new InvalidArgument(`@Deprecated ${name} must be a valid Date`);
   }
   return value;

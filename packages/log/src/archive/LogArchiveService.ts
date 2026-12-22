@@ -1,6 +1,7 @@
 import { AsyncService, Class, DI, Injectable, NewInstance, ResolveException } from "@spinajs/di";
 import { Logger, Log } from "@spinajs/log-common";
 import { DateTime } from "luxon";
+import { escapeRegExp } from "@spinajs/util";
 import { parse, posix } from "path";
 import { LogArchiveStrategy } from "./archive-strategy.js";
 import { LogRetentionStrategy } from "./retention-strategy.js";
@@ -191,8 +192,4 @@ export class LogArchiveService extends AsyncService {
     // strategies are plain ( non-async ) services, so resolve is synchronous
     return DI.resolve(type as Class<T>) as T;
   }
-}
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

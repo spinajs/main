@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { ColumnFamily, SqlDialectProfile } from '@spinajs/manifest';
+import { encodeB64url, sha256 } from '@spinajs/util/crypto';
 import { DateTime } from 'luxon';
 import { SortOrder } from './enums.js';
 import { InvalidCursor } from './exceptions.js';
@@ -165,10 +165,7 @@ function fitsFamilies(value: unknown, families: readonly ColumnFamily[] | undefi
 
 /** Names the order a cursor was made for, so a cursor from another listing is refused instead of misread. */
 export function keysetHash(columns: KeysetColumn[]): string {
-  return createHash('sha256')
-    .update(JSON.stringify(columns.map((c) => [c.column, c.order])))
-    .digest('base64url')
-    .slice(0, 16);
+  return sha256(JSON.stringify(columns.map((c) => [c.column, c.order])), 'base64url').slice(0, 16);
 }
 
 function encodeValue(column: string, value: unknown): unknown {
@@ -218,7 +215,7 @@ function decodeValue(value: unknown): unknown {
 export function encodeCursor(columns: KeysetColumn[], row: unknown): string {
   const values = keysetValues(columns, row);
   const payload: CursorPayload = { h: keysetHash(columns), v: columns.map((c, i) => encodeValue(c.column, values.at(i))) };
-  return Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return encodeB64url(JSON.stringify(payload));
 }
 
 export function decodeCursor(columns: KeysetColumn[], cursor: string, families: ReadonlyArray<readonly ColumnFamily[] | undefined> = []): unknown[] {

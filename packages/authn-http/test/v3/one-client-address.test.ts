@@ -7,7 +7,8 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { HTTP_CONFIGURATION_SCHEMA, MemoryThrottleStore, RateLimitMiddleware, RealIp, ServerMiddleware, ThrottleMiddleware, isTrustedPeer, requestProxyTrust } from '@spinajs/http';
 import type { IMiddlewareContext, IRoute, ProxyTrust } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { DataValidator } from '@spinajs/validation';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AuthnRealIp, ClientIp, realIpOverrideFinding, registerAuthnHttpV3 } from '../../src/index.js';
@@ -27,9 +28,9 @@ async function appWith(config: Record<string, unknown>): Promise<IContainer> {
 
 /** AuthnRealIp then ClientIp, as the server runs them. */
 async function addressChain(container: IContainer): Promise<(req: FakeReq) => Storage> {
-  const realIp = readingFrom(new AuthnRealIp(), container);
+  const realIp = bindConfigurationContainer(new AuthnRealIp(), container);
   await realIp.resolve();
-  const clientIp = readingFrom(new ClientIp(), container);
+  const clientIp = bindConfigurationContainer(new ClientIp(), container);
   return (req) => {
     realIp.onBefore(ctxOf(req));
     clientIp.onBefore(ctxOf(req));
@@ -71,7 +72,7 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
 
   it('a bad authn.http.trustProxy or http.trustProxy fails when it is resolved, naming the key', async () => {
     const failure = async (config: Record<string, unknown>) =>
-      readingFrom(new AuthnRealIp(), await appWith(config))
+      bindConfigurationContainer(new AuthnRealIp(), await appWith(config))
         .resolve()
         .then(
           () => undefined,
@@ -88,14 +89,14 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
   });
 
   it('ClientIp reads no trust of its own: without RealIp it is the socket address', async () => {
-    const clientIp = readingFrom(new ClientIp(), await appWith({ authn: { http: { trustProxy: 1 } } }));
+    const clientIp = bindConfigurationContainer(new ClientIp(), await appWith({ authn: { http: { trustProxy: 1 } } }));
     const req = reqFrom('::ffff:10.0.0.5', '203.0.113.7');
     clientIp.onBefore(ctxOf(req));
     expect(req.storage.ClientIp).to.eq(PROXY);
   });
 
   it('ClientIp copies realIp a RealIp subclass wrote without the stored trust', async () => {
-    const clientIp = readingFrom(new ClientIp(), await appWith({}));
+    const clientIp = bindConfigurationContainer(new ClientIp(), await appWith({}));
     const req = reqFrom(PROXY, '203.0.113.7');
     req.storage.realIp = '203.0.113.9';
     clientIp.onBefore(ctxOf(req));
@@ -137,7 +138,7 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
 
       const warnings: unknown[][] = [];
       for (let i = 0; i < 2; i++) {
-        const clientIp = readingFrom(new ClientIp(), child);
+        const clientIp = bindConfigurationContainer(new ClientIp(), child);
         Object.defineProperty(clientIp, 'Container', { value: child });
         const log = (clientIp as unknown as { Log: { warn(...args: unknown[]): void } }).Log;
         const warn = sinon.stub(log, 'warn').callsFake((...args: unknown[]) => void warnings.push(args));
@@ -156,7 +157,7 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
     it('http.throttle counts each client behind the proxy, not the proxy', async () => {
       const container = await appWith(config);
       const run = await addressChain(container);
-      const throttle = readingFrom(new ThrottleMiddleware(), container);
+      const throttle = bindConfigurationContainer(new ThrottleMiddleware(), container);
       Object.defineProperty(throttle, 'Store', { value: new MemoryThrottleStore() });
       Object.defineProperty(throttle, 'Log', { value: { warn: () => undefined } });
       const hit = async (client: string) => {
@@ -170,7 +171,7 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
     it('@RateLimit counts each client behind the proxy, not the proxy', async () => {
       const container = await appWith(config);
       const run = await addressChain(container);
-      const limit = readingFrom(new RateLimitMiddleware(1, 60), container);
+      const limit = bindConfigurationContainer(new RateLimitMiddleware(1, 60), container);
       Object.defineProperty(limit, 'Store', { value: new MemoryThrottleStore() });
       Object.defineProperty(limit, 'Validator', { value: await container.resolve(DataValidator) });
       limit.onRegister({ InternalType: 'post' } as unknown as IRoute, '/auth/login');

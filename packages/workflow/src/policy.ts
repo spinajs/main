@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { parseDuration, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
+import type { NormalizedRetry, RetryPolicyOptions } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 export function normalizeRetry(o: RetryPolicyOptions, where: string): NormalizedRetry {
