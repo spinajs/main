@@ -15,7 +15,7 @@ import { SpinaAttr, errorTypeOf, markSpanErrorType, tracer, withSpan } from '@sp
 import { Configuration } from '@spinajs/configuration';
 import { RouteArgs } from './route-args/index.js';
 import { withDerivedValidators, type DerivedArgValidators } from './route-args/manifest-schema.js';
-import { Request as sRequest, IController, IControllerDescriptor, IPolicyDescriptor, IPolicyGroup, RouteMiddleware, IRoute, IMiddlewareDescriptor, BasePolicy, ParameterType, IActionLocalStoregeContext, IOnErrorDescriptor, IRouteInvocation, Response } from './interfaces.js';
+import { Request as sRequest, IController, IControllerDescriptor, IPolicyDescriptor, IPolicyGroup, RouteMiddleware, IRoute, IMiddlewareDescriptor, BasePolicy, ParameterType, IActionLocalStoregeContext, IOnErrorDescriptor, IRouteInvocation } from './interfaces.js';
 import { RouteRegistrationException } from './exceptions.js';
 import { createOnErrorHandler, markStage, runErrorHandlers, stageOf } from './errors/on-error.js';
 import { __handle_response__ } from './response.js';
@@ -23,6 +23,7 @@ import { answeredAsServerError, errorReplyFactory } from './error.js';
 import { createAroundHandler, recordRouteError, wrapsRoute } from './around.js';
 import { actionEnded, actionStarted, answerEarly, answeredEarly, answerReplayBeforePolicy, beginRoute, enterMiddleware, REPLAY_BEFORE_POLICY, repliedBeforePolicy, repliedInPlace, replaysBeforePolicy, routeContextOf, setErrorReply } from './reply-pipeline.js';
 import { routeChainName } from './route-index.js';
+import { isResponse, named } from './guards.js';
 import type { ErrorReplier, IReplaysBeforePolicy } from './reply-pipeline.js';
 
 /**
@@ -231,13 +232,6 @@ export function createPolicyGate(policies: IResolvedRoutePolicies, route: IRoute
 
 const contextOf = (req: Express.Request, res: Express.Response, route: IRoute, controller: IController, path: string): IRouteInvocation =>
   routeContextOf(res) ?? { req, res, storage: (req as sRequest).storage, route, controller, path: routeChainName(route, path) };
-
-const isResponse = (value: unknown): value is Response => typeof (value as Response | null | undefined)?.execute === 'function';
-
-const named = <T extends Express.RequestHandler>(handler: T, name: string): T => {
-  Object.defineProperty(handler, 'name', { value: name, writable: true });
-  return handler;
-};
 
 /**
  * Express handler running `middleware.onBefore`: a resolved one enters the middleware (unless its around handler
