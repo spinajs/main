@@ -1,12 +1,16 @@
 import { InvalidArgument, IOFail, UnexpectedServerError } from '@spinajs/exceptions';
+import { OptionsSchema } from '@spinajs/configuration';
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, REDACTED } from '@spinajs/email';
+import { IEmail, EmailSender, IEmailAttachement, attachmentFile, REDACTED } from '@spinajs/email';
 import { Templates } from '@spinajs/templates';
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost, redactSecrets, safeDecodeURIComponent, redactError } from '@spinajs/util';
 import * as nodemailer from 'nodemailer';
 import { fs, getFs } from '@spinajs/fs';
 import _ from 'lodash';
+import { SMTP_OPTIONS_SCHEMA, SmtpConnectionOptions } from './options.js';
+
+export type { SmtpConnectionOptions } from './options.js';
 
 function isOAuth2Auth(auth: unknown): auth is object {
   return typeof auth === 'object' && auth !== null && String(Reflect.get(auth, 'type')).toUpperCase() === 'OAUTH2';
@@ -186,6 +190,7 @@ function loggableServer(url: string | undefined, host: unknown, port: unknown, s
 
 @Injectable(EmailSender)
 @NewInstance()
+@OptionsSchema(SMTP_OPTIONS_SCHEMA)
 export class EmailSenderSmtp extends EmailSender {
   @Logger('email')
   protected Log: Log;
@@ -206,7 +211,7 @@ export class EmailSenderSmtp extends EmailSender {
   /** Shapes redacted from an SMTP error beside the forms: an OAuth2 login's tokens are fetched after resolve(). */
   protected CredentialPatterns: RegExp[] = [];
 
-  constructor(public Options: EmailConnectionOptions) {
+  constructor(public Options: SmtpConnectionOptions) {
     super();
   }
 
@@ -218,14 +223,14 @@ export class EmailSenderSmtp extends EmailSender {
   protected buildSendPipeline(): ResiliencePipeline<nodemailer.SentMessageInfo> {
     return new ResiliencePipelineBuilder<nodemailer.SentMessageInfo>()
       .addRetry({
-        MaxRetryAttempts: this.Options.resilience?.retries ?? 2,
-        Delay: this.Options.resilience?.delay ?? 500,
+        MaxRetryAttempts: this.Options.resilience.retries,
+        Delay: this.Options.resilience.delay,
         BackoffType: BackoffType.Exponential,
         UseJitter: true,
         // SMTP 5xx replies are permanent rejections, repeating them cannot succeed
         ShouldHandle: ({ Error: error }) => error !== undefined && ((error as { responseCode?: number }).responseCode ?? 0) < 500,
       })
-      .addTimeout(this.Options.resilience?.timeout ?? 30_000)
+      .addTimeout(this.Options.resilience.timeout)
       .build();
   }
 
@@ -237,7 +242,8 @@ export class EmailSenderSmtp extends EmailSender {
       {
         host: this.Options.host,
         port: this.Options.port,
-        secure: this.Options.ssl, // true for 465, false for other ports
+        // null is not set either: nodemailer picks TLS for port 465 only while secure is undefined
+        secure: this.Options.ssl ?? undefined,
         // nodemailer attempts LOGIN whenever an auth object is present, even an empty one
         auth: this.Options.user || this.Options.password ? { user: this.Options.user, pass: this.Options.password } : undefined,
       },

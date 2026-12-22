@@ -7,7 +7,7 @@
 1. **Register the subclass.** Decorate it `@Injectable(EmailSender)` and `@NewInstance()`. `@Injectable()` registers only the class it decorates, so a subclass without it is invisible to the connection lookup.
 2. **Import it before `EmailService` resolves.** The decorator runs when the module is imported. Import the module from your app's entry or bootstrap code.
 3. **Select it.** Set `service: '<ClassName>'` on the connection entries that should use it. DI compares `service` with `class.name` of every `EmailSender` registration.
-4. **Build.** DI calls `new Subclass(entry)`, then `resolve()`. Your overrides run in place of the parent's; call `super` to keep the parent's steps.
+4. **Build.** The entry is checked against the options schemas of `EmailSenderSmtp` and of your class, then DI calls `new Subclass(entry)` and `resolve()`. Your overrides run in place of the parent's; call `super` to keep the parent's steps.
 5. **Use.** `EmailService` stores the instance in its `Senders` map under `entry.name` and calls `send()` for every mail on that connection.
 
 Errors on the way: a `service` with no matching class name throws `ServiceNotFound('Service <name> is not registered in DI container')` when `EmailService` resolves.
@@ -21,7 +21,8 @@ sequenceDiagram
   App->>App: import './mail/AuditedSmtpSender.js' (@Injectable(EmailSender))
   App->>DI: resolve(EmailService)
   DI->>DI: email.connections[i].service === 'AuditedSmtpSender'
-  DI->>Sub: new AuditedSmtpSender(entry)
+  DI->>DI: check entry: schema of EmailSenderSmtp, then of AuditedSmtpSender
+  DI->>Sub: new AuditedSmtpSender(checked entry)
   DI->>Sub: resolve() -> super.resolve() -> your additions
   DI-->>ES: Senders.set(entry.name, sender)
   ES->>Sub: send(email) -> your checks -> super.send(email)
@@ -32,7 +33,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `email.connections[].service` | `string` | none, required | class name of an `EmailSender` registration | Selects the subclass for this connection. |
-| `email.connections[].<custom key>` | any | none | any | Extra keys pass the schema and reach the instance in `this.Options`. |
+| `email.connections[].<custom key>` | any | from your `@OptionsSchema` | any | Extra keys reach the instance in `this.Options`. Declare them with `@OptionsSchema` on the subclass: they are then checked and defaulted. An undeclared key is passed on with a warning. |
 
 ```ts
 // config/email.ts
@@ -72,20 +73,25 @@ Protected state a subclass can read:
 
 Extend `EmailSenderSmtp` when the mail still goes over SMTP and you add checks, headers or setup. Extend `EmailSender` from `@spinajs/email` when the mail goes somewhere else (an HTTP API, a test outbox); see [`@spinajs/email`](../email/README.md).
 
-The sample enforces a sender-domain allow list read from a custom connection key, and adds an audit header to every message with a `nodemailer` compile plugin.
+The sample enforces a sender-domain allow list read from a custom connection key, which it declares with `@OptionsSchema`, and adds an audit header to every message with a `nodemailer` compile plugin.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { EmailConnectionOptions, EmailSender, IEmail } from '@spinajs/email';
-import { EmailSenderSmtp } from '@spinajs/email-smtp-transport';
+import { EmailSender, IEmail } from '@spinajs/email';
+import { EmailSenderSmtp, SmtpConnectionOptions } from '@spinajs/email-smtp-transport';
 import { InvalidArgument } from '@spinajs/exceptions';
 
-interface AuditedConnectionOptions extends EmailConnectionOptions {
+interface AuditedConnectionOptions extends SmtpConnectionOptions {
   allowedFromDomains?: string[];
 }
 
 @Injectable(EmailSender)
 @NewInstance()
+@OptionsSchema({
+  type: 'object',
+  properties: { allowedFromDomains: { type: 'array', items: { type: 'string' } } },
+})
 export class AuditedSmtpSender extends EmailSenderSmtp {
   public async resolve(): Promise<void> {
     await super.resolve();
@@ -135,11 +141,12 @@ export const config = {
 - Anything you set before `super.resolve()` on `Transporter` or `SendPipeline` is overwritten.
 - `send()` is the only place the `IEmail` is available. A `nodemailer` plugin sees the compiled message, not the `IEmail`.
 - A subclass inherits `@Logger('email')` and `@Autoinject(Templates)`; its own `@Autoinject` fields are injected too.
+- A subclass inherits the options schema. Its own schema adds keys and rules, and its defaults win; it cannot relax a rule of `EmailSenderSmtp`. See [Options schemas](../configuration/06-schema-validation.md).
 
 ## Best practices
 
 - Call `super.resolve()` first and `super.send()` last; add your logic around them, not in place of them, so redaction, template rendering and the pipeline stay.
-- Read custom settings from `this.Options` through an interface that extends `EmailConnectionOptions`, so the connection entry stays the single place to configure a connection.
+- Read custom settings from `this.Options` through an interface that extends `SmtpConnectionOptions`, and declare them with `@OptionsSchema`, so the connection entry stays the single place to configure a connection.
 - Give the subclass a name that says what it adds (`AuditedSmtpSender`), and use it only on the connections that need it.
 - Throw from `send()` before `super.send()` for checks that must stop a mail; `EmailService` logs it and counts `email.send.failed`.
 

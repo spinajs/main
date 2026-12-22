@@ -12,6 +12,7 @@ import { EmailSenderSmtp } from '../src/index.js';
 import { EchoingSmtpServer, credentialForms } from './echoing-smtp-server.js';
 import { DnsTripwire, SocketGuard } from './network-guards.js';
 import { configure } from './proxy-attempt.js';
+import { smtpOptions } from './smtp-options.js';
 
 const random = (prefix: string, bytes: number): string => `${prefix}${randomBytes(bytes).toString('hex')}`;
 const USER = random('u', 6);
@@ -59,16 +60,14 @@ describe('smtp transport - a server that quotes the AUTH line gets no credential
   let logs: LogCall[] = [];
 
   async function connect(connection: Partial<EmailConnectionOptions> = {}): Promise<{ sender: ClosableSender; resolved: unknown }> {
-    const sender = new ClosableSender({
-      service: 'EmailSenderSmtp',
-      name: 'orders-mail',
+    const sender = new ClosableSender(smtpOptions({
       host: '127.0.0.1',
       port: server.Port,
       user: USER,
       password: PASSWORD,
       resilience: { retries: 0, delay: 1, timeout: 5000 },
       ...connection,
-    });
+    }));
     const record = (level: string) => (...args: unknown[]) => void logs.push({ level, args });
     Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, record(level)])) });
     const resolved = await sender.resolve().then(
