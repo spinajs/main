@@ -1,13 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { computeBackoff, isRetryable, parseDuration, type Clock, type DbClock, type FaultInjector, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log-common';
 import { QueueService, type QueueEvent, type QueueJob } from '@spinajs/queue';
 import { markSpanErrorType, SpinaAttr, withSpan } from '@spinajs/tracing';
 import { v5 as uuidv5 } from 'uuid';
 import type { CompensationContext, SerializedError, StepKind, StepMeta, StepStatus, WaitForEventOptions, WorkflowAllOptions, WorkflowContext, WorkflowEvent, WorkflowStepOptions } from './contract.js';
-import { isCrash, LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
+import { LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
 import { nextMacrotask, ReplayGate } from './gate.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
 import { COMPENSATION_SEQ_BASE, type Journal, type StepRow } from './journal.js';

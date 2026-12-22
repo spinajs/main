@@ -102,8 +102,6 @@ export class WorkflowNestingError extends NonRetryableError {
   }
 }
 
-export { isCrash } from '@spinajs/exceptions';
-
 export function serializeError(err: unknown, step?: string): SerializedError {
   if (err instanceof WorkflowStepFailed) return { ...err.error, step: step ?? err.step };
   const out: SerializedError = err instanceof Error ? { name: err.name, message: err.message } : { name: 'Error', message: tryStringify(err) ?? Object.prototype.toString.call(err) };
