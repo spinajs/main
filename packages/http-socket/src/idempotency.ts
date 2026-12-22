@@ -16,41 +16,9 @@ import { untilAborted } from './limits.js';
 import { isStreamResult } from './stream.js';
 import { fromStoredReply, hasBinary, toStoredReply } from './stored-reply.js';
 
-const MAX_TIMER_MS = 2 ** 31 - 1;
 const DEFAULT_LEASE = '30s';
 // An instance built with `new` ( tests, a hand-wired server ) has no injected clock.
 const SYSTEM_CLOCK = new DurableSystemClock();
-
-function assertMaxEntries(maxEntries: unknown): asserts maxEntries is number {
-  if (!(Number.isInteger(maxEntries) && (maxEntries as number) > 0)) {
-    throw new RangeError(`http.socket.idempotency.maxEntries must be an integer above 0, got ${String(maxEntries)}`);
-  }
-}
-
-export function assertIdempotencyConfig(options: ISocketIdempotencyConfig): void {
-  // null binds sockets to the store of IdempotencyService
-  if (options?.service != null && !(typeof options.service === 'string' && options.service.length > 0)) {
-    throw new RangeError(`http.socket.idempotency.service must name an IdempotencyStore class or be null, got ${JSON.stringify(options?.service)}`);
-  }
-
-  if (!(typeof options.ttlMs === 'number' && options.ttlMs > 0 && options.ttlMs <= MAX_TIMER_MS)) {
-    throw new RangeError(`http.socket.idempotency.ttlMs must be within (0, ${MAX_TIMER_MS}], got ${String(options.ttlMs)}`);
-  }
-
-  assertMaxEntries(options.maxEntries);
-
-  if (options.lease !== undefined && !(leaseMsOf(options.lease) > 0)) {
-    throw new RangeError(`http.socket.idempotency.lease must be above 0, got ${String(options.lease)}`);
-  }
-}
-
-function leaseMsOf(lease: unknown): number {
-  try {
-    return parseDuration(lease as string | number, 'http.socket.idempotency.lease');
-  } catch (err) {
-    throw new RangeError(`http.socket.idempotency.lease must be a duration ( e.g. 30s ) or milliseconds above 0, got ${JSON.stringify(lease)}`, { cause: err });
-  }
-}
 
 /**
  * The store sockets claim on: the IdempotencyStore of @spinajs/idempotency that `http.socket.idempotency.service`
@@ -162,7 +130,7 @@ export class SocketIdempotency {
           store: this.Store,
           timers,
           now: () => time.now(),
-          leaseMs: this.Options.lease !== undefined ? leaseMsOf(this.Options.lease) : parseDuration(this.ServiceLease ?? DEFAULT_LEASE, 'idempotency.lease'),
+          leaseMs: this.Options.lease !== undefined ? parseDuration(this.Options.lease, 'http.socket.idempotency.lease') : parseDuration(this.ServiceLease ?? DEFAULT_LEASE, 'idempotency.lease'),
           faults: this.Faults,
           onRenewError: (error, key) => this.Log.warn({ error, key }, 'Renewing the idempotency lease of socket key ${key} failed; it is retried'),
         }),

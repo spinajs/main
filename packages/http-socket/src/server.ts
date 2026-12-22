@@ -24,8 +24,7 @@ import { trackConnection } from './metrics.js';
 import './host.js';
 import './authn-source.js';
 import { outcomeUnknownAfter } from './context.js';
-import { assertIdempotencyConfig } from './idempotency.js';
-import { SHUTDOWN_FLUSH_MS, SHUTDOWN_OVERRUN, assertShutdownConfig, shutdownOverrun } from './limits.js';
+import { SHUTDOWN_FLUSH_MS, SHUTDOWN_OVERRUN, shutdownOverrun } from './limits.js';
 
 /** socket.io hands `data` to the client as the `connect_error` payload. */
 function refusal(wire: SocketError): Error & { data: SocketError } {
@@ -162,8 +161,6 @@ export class SocketServer extends AsyncService {
     await super.resolve();
     // RealIp.resolve() parses the trust, so a bad entry still fails the start
     this.ClientAddress = await this.Container.resolve(RealIp);
-    assertIdempotencyConfig(this.Options.idempotency);
-    assertShutdownConfig(this.Options);
     const overrun = shutdownOverrun(this.Options.drainMs, this.HttpShutdownTimeout);
     if (overrun) {
       this.Log.warn(overrun, SHUTDOWN_OVERRUN);
@@ -309,9 +306,7 @@ export class SocketServer extends AsyncService {
       },
     };
 
-    if (o.transports) {
-      options.transports = [...o.transports];
-    }
+    options.transports = [...o.transports];
 
     if (o.cors.origins.length > 0) {
       options.cors = { origin: [...o.cors.origins], credentials: true };
@@ -321,7 +316,7 @@ export class SocketServer extends AsyncService {
       options.adapter = o.adapter as ServerOptions['adapter'];
     }
 
-    if ((o.recovery?.maxDisconnectionMs ?? 0) > 0) {
+    if (o.recovery.maxDisconnectionMs > 0) {
       options.connectionStateRecovery = { maxDisconnectionDuration: o.recovery.maxDisconnectionMs, skipMiddlewares: true };
     }
 
