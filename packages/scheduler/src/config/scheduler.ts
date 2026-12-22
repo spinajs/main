@@ -1,9 +1,9 @@
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 const scheduler = {
   system: {
     dirs: {
-      cli: [...packageLibDirs('@spinajs/scheduler', 'cli')],
+      cli: [...packageLibDirs('scheduler', 'cli')],
       // Apps append their schedule folders; the files are imported so their @Schedule decorators run.
       schedules: [] as string[],
     },
