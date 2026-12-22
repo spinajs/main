@@ -1,5 +1,5 @@
 import { join, dirname } from 'path';
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 import { existsSync } from 'fs';
 import { ConfigVar, Configuration } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
@@ -39,8 +39,8 @@ const uiDistEnabled = new ConfigVar(() => isSwaggerEnabled() && existsSync(uiDis
 const httpSwagger = {
   system: {
     dirs: {
-      controllers: packageLibDirs('@spinajs/http-swagger', 'controllers'),
-      cli: packageLibDirs('@spinajs/http-swagger', 'cli')
+      controllers: packageLibDirs('http-swagger', 'controllers'),
+      cli: packageLibDirs('http-swagger', 'cli')
     },
   },
   fs: {
