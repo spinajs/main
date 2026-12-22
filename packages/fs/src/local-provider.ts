@@ -3,6 +3,7 @@ import { IOFail, ResourceDuplicated } from '@spinajs/exceptions';
 import { constants, createReadStream, createWriteStream, existsSync, readFileSync, Stats, WriteStream } from 'fs';
 import { rm, stat, readdir, rename, mkdir, access, open, appendFile, readFile, copyFile, lstat, realpath } from 'node:fs/promises';
 import { DateTime } from 'luxon';
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fs, IFsLocalOptions, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from './interfaces.js';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve as pathResolve } from 'path';
@@ -15,6 +16,7 @@ import { finished, PassThrough, Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { onceAsync, toArray } from '@spinajs/util';
 import { getFs } from './helpers.js';
+import { FS_NATIVE_OPTIONS_SCHEMA } from './schemas/provider-options.js';
 import { archiveEntryTarget, findEndRecord, isWithin } from './archive.js';
 
 const loadArchiver = onceAsync(() => import('archiver'));
@@ -161,6 +163,7 @@ async function pipeToClose(source: Readable, target: Writable): Promise<void> {
  */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema(FS_NATIVE_OPTIONS_SCHEMA)
 export class fsNative<T extends IFsLocalOptions> extends fs {
   @Logger('fs')
   protected Logger: Log;

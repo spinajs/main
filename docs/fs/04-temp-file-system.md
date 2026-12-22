@@ -7,10 +7,10 @@
 ## How it works
 
 1. `fsService` creates the backend first: the temp entry's `provider` key makes it a dependency, whatever the config order.
-2. `fsTemp.resolve()` throws `ResolveException` when `provider` is not set, or names the temp provider itself.
+2. It [checks the entry](01-providers-and-configuration.md#provider-options) and fills the defaults below. An entry without `provider` fails with `InvalidConfiguration`.
 3. It takes the backend with `getFs(provider)`. This is the backend provider itself.
-4. It finds the class registered under `TempCleanupStrategy` whose name equals `cleanupStrategy` (default `MaxAgeTempCleanupStrategy`), or throws `ResolveException`.
-5. It resolves a new strategy instance. With `cleanup` not `true` it logs that cleanup is off and stops here.
+4. It finds the class registered under `TempCleanupStrategy` whose name equals `cleanupStrategy`, or throws `ResolveException`.
+5. It resolves a new strategy instance. With `cleanup: false` it logs that cleanup is off and stops here.
 6. Otherwise it calls `strategy.start(backend, options)`. A strategy may throw here, eg. `CronTempCleanupStrategy` without `cleanupCronExpression`, which fails the boot.
 7. Every file call (`read`, `write`, `zip`, ...) runs the backend's public method from the temp provider's `doX` hook. That call happens inside the action frame, so [middlewares](07-middlewares.md#important-behaviour) check it once, as the temp fs; `upload` options are forwarded. `zip()` and `unzip()` default their destination to the temp provider, not the backend.
 8. `dispose()` stops the strategy. It does **not** dispose the backend.
@@ -22,10 +22,10 @@
 | `fs.providers[].service` | `string` | | `fsTemp` | Selects this provider. |
 | `fs.providers[].name` | `string` | required | | Provider name. `fs-temp` is the name `fsNative.zip()` and the `zip()`/`unzip()` helpers fall back to. |
 | `fs.providers[].provider` | `string` | required | name of another provider | Backend that holds the files. |
-| `fs.providers[].cleanup` | `boolean` | unset (off) | | Starts the cleanup strategy at boot. |
+| `fs.providers[].cleanup` | `boolean` | `false` | | Starts the cleanup strategy at boot. |
 | `fs.providers[].cleanupStrategy` | `string` | `MaxAgeTempCleanupStrategy` | `MaxAgeTempCleanupStrategy`, `CronTempCleanupStrategy`, class name of your own strategy | Strategy class. |
-| `fs.providers[].maxFileAge` | `number` | `3600` | seconds | Age after which a file is deleted, used by both shipped strategies. |
-| `fs.providers[].cleanupInterval` | `number` | `600000` | ms | Sweep interval of `MaxAgeTempCleanupStrategy`. Ignored, with a warning, by `CronTempCleanupStrategy`. |
+| `fs.providers[].maxFileAge` | `number` | `3600` | seconds, `0` or more | Age after which a file is deleted, used by both shipped strategies. |
+| `fs.providers[].cleanupInterval` | `integer` | `600000` | ms, `1` to `2147483647` | Sweep interval of `MaxAgeTempCleanupStrategy`. Ignored by `CronTempCleanupStrategy`, with a warning when it is not the default. |
 | `fs.providers[].cleanupCronExpression` | `string` | unset | cron, 6 fields with seconds supported | Schedule of `CronTempCleanupStrategy`. Required by it. |
 
 ```ts sample

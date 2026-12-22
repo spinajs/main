@@ -4,16 +4,7 @@ import { Log, Logger } from '@spinajs/log-common';
 import { CronJob } from 'cron';
 import { DateTime } from 'luxon';
 import { fs, IFsTempOptions } from './interfaces.js';
-
-/**
- * Default file age for temp files in seconds
- */
-const DEFAULT_FILE_AGE = 60 * 60;
-
-/**
- * Default cleanup interval in milliseconds
- */
-const DEFAULT_CLEANUP_INTERVAL = 10 * 60 * 1000;
+import { DEFAULT_CLEANUP_INTERVAL } from './schemas/provider-options.js';
 
 /**
  * Cleanup policy for temporary filesystems. Implement and register
@@ -88,7 +79,7 @@ export class MaxAgeTempCleanupStrategy extends TempCleanupStrategy {
 
     this.cleanupTimer = setInterval(() => {
       void this.safeCleanup(fs, options);
-    }, options.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL);
+    }, options.cleanupInterval);
     // Housekeeping only: a temp provider that some package config declares must not keep a CLI or a test run alive.
     this.cleanupTimer.unref();
   }
@@ -103,7 +94,7 @@ export class MaxAgeTempCleanupStrategy extends TempCleanupStrategy {
   public async cleanup(fs: fs, options: IFsTempOptions): Promise<void> {
     const files = await fs.list('/');
     const now = DateTime.now();
-    const maxFileAge = options.maxFileAge ?? DEFAULT_FILE_AGE;
+    const maxFileAge = options.maxFileAge;
 
     // s3 fills missing times with DateTime.min() - treat epoch-or-older as "no data"
     const valid = (t?: DateTime) => !!t && t.isValid && t.toMillis() > 0;
@@ -150,7 +141,8 @@ export class CronTempCleanupStrategy extends MaxAgeTempCleanupStrategy {
       );
     }
 
-    if (options.cleanupInterval) {
+    // The schema of fsTemp fills the default for every strategy: only another value was set in the entry.
+    if (options.cleanupInterval !== DEFAULT_CLEANUP_INTERVAL) {
       this.Logger.warn(
         { fsName: options.name },
         "Temp filesystem ${fsName} sets 'cleanupInterval' but CronTempCleanupStrategy ignores it, schedule is driven by 'cleanupCronExpression'",

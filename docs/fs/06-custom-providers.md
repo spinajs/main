@@ -6,7 +6,7 @@ A provider is a subclass of the abstract `fs` class. Write one to put a new stor
 
 1. You subclass `fs` and decorate it with `@Injectable('fs')` and `@PerInstanceCheck()`. Importing the module registers it.
 2. You add a provider entry whose `service` is the class name.
-3. `fsService` resolves the class with the entry as the only constructor argument, and awaits `resolve()` (the class is an `AsyncService`).
+3. `fsService` checks the entry against the class's `@OptionsSchema`, when it has one (see [Provider options](01-providers-and-configuration.md#provider-options)), resolves the class with it as the only constructor argument, and awaits `resolve()` (the class is an `AsyncService`).
 4. `fs.__checkInstance__()` compares `Name` with the entry's `name`, so each entry gets one instance.
 5. `fsService` publishes the instance under `name`. Callers get the instance itself; the base class runs the registered [middlewares](07-middlewares.md) around every public method.
 
