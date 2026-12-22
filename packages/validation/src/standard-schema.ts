@@ -1,4 +1,4 @@
-import { escapeJsonPointer, isThenable } from '@spinajs/util';
+import { escapeJsonPointer } from '@spinajs/util';
 import type { IValidationError } from './exceptions/index.js';
 
 /** Structural copy of the Standard Schema v1 interface (standardschema.dev), so no schema library is a dependency. */
@@ -25,8 +25,6 @@ export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
 }
 
 const pointerSegment = (segment: PropertyKey | { key: PropertyKey }): string => escapeJsonPointer(String(typeof segment === 'object' ? segment.key : segment));
-
-export { isThenable };
 
 const GENERIC_MESSAGE = 'Invalid value';
 const MAX_LEAVES = 1000;
