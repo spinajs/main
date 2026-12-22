@@ -128,7 +128,8 @@ function reportUnknown(type: Class<unknown>, schemas: { schema: SchemaObject }[]
   REPORTED.set(type, reported);
 
   for (const key of _.difference(Object.keys(checked), declared)) {
-    const seen = JSON.stringify([at, entry, key]);
+    // A factory may check the entry a second time and not know its path, so the path counts for a nameless entry only.
+    const seen = JSON.stringify([typeof entry === 'string' ? { entry } : { at }, key]);
     if (reported.has(seen)) continue;
     reported.add(seen);
     const suggestion = nearestKey(key, declared);

@@ -204,8 +204,22 @@ describe('options schemas', () => {
       ]);
       expect(JSON.stringify(warn.args)).to.not.include(SECRET);
 
-      checkOptions(Hinted, entry, 'stores.1');
+      checkOptions(Hinted, { ...entry, name: 'backup' }, 'stores.1');
       expect(unknownKeyWarnings()).to.have.length(4);
+    });
+
+    it('warns once when a factory checks a named entry again without its path, and by path for an entry without a name', () => {
+      class Again extends Store {}
+      const nameless = { host: 'a.example', zzz: 1 };
+      const named = { ...nameless, name: 'main' };
+      checkOptions(Again, checkOptions(Again, named, 'stores.0'));
+      expect(unknownKeyWarnings()).to.deep.equal([{ path: 'stores.0.zzz', service: 'Again', entry: 'main' }]);
+
+      for (const path of ['stores.1', 'stores.2', 'stores.1']) checkOptions(Again, nameless, path);
+      expect(unknownKeyWarnings().slice(1)).to.deep.equal([
+        { path: 'stores.1.zzz', service: 'Again' },
+        { path: 'stores.2.zzz', service: 'Again' },
+      ]);
     });
   });
 
