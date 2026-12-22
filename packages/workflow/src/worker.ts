@@ -4,7 +4,7 @@ import { Clock, type TimerHandle } from '@spinajs/durable';
 import { Log, Logger } from '@spinajs/log-common';
 import { WorkflowEngine } from './engine.js';
 import { isCrash } from './errors.js';
-import { resolveWorkflowConfig, type WorkflowConfig } from './workflow-config.js';
+import { resolveWorkflowConfig, type WorkflowSection } from './workflow-config.js';
 
 /** The workflow runtime's only timer: one engine tick per `workflow.tick`, never two at once. Resolve it at boot. */
 @Singleton()
@@ -16,8 +16,8 @@ export class WorkflowWorker extends AsyncService {
   @Autoinject(Clock)
   protected Timers: Clock;
 
-  @Config('workflow', { defaultValue: {} })
-  protected RawConfig: Partial<WorkflowConfig>;
+  @Config('workflow')
+  protected Section: WorkflowSection;
 
   public Engine: WorkflowEngine;
   protected handle?: TimerHandle;
@@ -25,7 +25,7 @@ export class WorkflowWorker extends AsyncService {
   protected grace = 0;
 
   public async resolve(): Promise<void> {
-    const config = resolveWorkflowConfig(this.RawConfig);
+    const config = resolveWorkflowConfig(this.Section);
     this.grace = config.shutdownGrace;
     this.Engine = await DI.resolve(WorkflowEngine);
     if (config.enabled) this.handle = this.Timers.setInterval(() => this.beat(), config.tick);
