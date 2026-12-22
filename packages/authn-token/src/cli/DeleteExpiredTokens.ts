@@ -3,13 +3,14 @@ import { CliCommand, Command } from '@spinajs/cli';
 import { Autoinject } from '@spinajs/di';
 import { TokenService } from '@spinajs/authn/contracts';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { hasMethod } from '../service/has-method.js';
 
 
 interface ExpiredTokenSweeper {
   deleteExpired(now: Date): Promise<number>;
 }
 
-const sweepsExpired = (s: unknown): s is ExpiredTokenSweeper => typeof (s as Partial<ExpiredTokenSweeper> | null)?.deleteExpired === 'function';
+const sweepsExpired = hasMethod<ExpiredTokenSweeper>('deleteExpired');
 
 /** Housekeeping for a scheduler (cron, worker); expired and revoked tokens are already refused on use. */
 @Command('authn:token-delete-expired', 'Deletes expired and revoked API tokens')

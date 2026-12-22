@@ -8,7 +8,8 @@ import type { AuthnContext, PasskeyCeremony, ThrottleFlow, ThrottleKey } from '@
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
 import { callRoute } from '../support/route-call.js';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const IP = '192.0.2.7';
 const RETRY_AFTER = 29;
@@ -83,7 +84,7 @@ function wire<T extends object>(controller: T, services: Map<unknown, unknown>, 
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
   Object.assign(controller, { Container: container });
   Object.defineProperty(controller, '_log', { value: { warn: (m: string) => warnings.push(m) } });
-  return readingFrom(controller, fakeContainer({}));
+  return bindConfigurationContainer(controller, fakeContainer({}));
 }
 
 describe('anonymous routes with an ip throttle', () => {

@@ -4,7 +4,8 @@ import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, Response } from '@spi
 import type { IControllerDescriptor, IMiddlewareContext } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import { AuthnThrottle } from '@spinajs/authn/contracts';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
 import { INVALID_INPUT } from '../../src/validation/answers.js';
@@ -57,7 +58,7 @@ function refusing(withPeek: boolean) {
 }
 
 function gate(mode: 'gate' | 'count', throttle: AuthnThrottle): AuthnIpThrottleMiddleware {
-  const mw = readingFrom(new AuthnIpThrottleMiddleware('login', (s) => new Answer(s), mode), fakeContainer({}));
+  const mw = bindConfigurationContainer(new AuthnIpThrottleMiddleware('login', (s) => new Answer(s), mode), fakeContainer({}));
   Object.assign(mw, { Container: { resolve: async () => throttle } as unknown as IContainer });
   return mw;
 }
@@ -103,7 +104,7 @@ describe('AuthnIpThrottleMiddleware answers a throttled client itself', () => {
           return { allowed: true as const };
         },
       });
-      const mw = readingFrom(new AuthnIpThrottleMiddleware('login', (s) => new Answer(s), 'count'), fakeContainer(values));
+      const mw = bindConfigurationContainer(new AuthnIpThrottleMiddleware('login', (s) => new Answer(s), 'count'), fakeContainer(values));
       Object.assign(mw, { Container: { resolve: async () => throttle } as unknown as IContainer });
       await mw.onBefore(ctxOf('2001:db8:0:ff::1'));
       return keys[0];

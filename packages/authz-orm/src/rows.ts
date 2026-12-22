@@ -1,8 +1,9 @@
 import { SYSTEM, resourceKey, runWithPrincipal } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { ModelBase } from '@spinajs/orm';
+import { idText } from '@spinajs/util';
 
-import { idLookup, idText } from './ids.js';
+import { idLookup } from './ids.js';
 import { classesOf, entryOf, requireSingleKey } from './registry.js';
 import type { ModelClass } from './registry.js';
 

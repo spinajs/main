@@ -4,7 +4,7 @@ import { isIPv4 } from 'node:net';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
-import { InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidOperation, InvalidOption, UnexpectedServerError, errorCode } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { _is_string, _max_length, _reg_match, _try_check_arg, isPlainObject, toEpochMs } from '@spinajs/util';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
@@ -63,8 +63,6 @@ const JWKS_TIMEOUT_MS = 5_000;
 /** The curve jose's JWKS lookup requires for each EC/OKP algorithm (jose 6 selects only Ed25519 for EdDSA). */
 const ALGORITHM_CURVES: Readonly<Record<string, string>> = { ES256: 'P-256', ES384: 'P-384', ES512: 'P-521', EdDSA: 'Ed25519' };
 const MIN_RSA_BITS = 2048;
-
-const codeOf = (err: unknown): unknown => (err as { code?: unknown } | null)?.code;
 
 function isLoopback(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '[::1]' || (isIPv4(hostname) && hostname.startsWith('127.'));
@@ -310,7 +308,7 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
       };
       return { ok: true, external, method: 'jwt' };
     } catch (err) {
-      return { ok: false, reason: codeOf(err) === 'ERR_JWT_EXPIRED' ? 'expired' : 'invalid_credentials' };
+      return { ok: false, reason: errorCode(err) === 'ERR_JWT_EXPIRED' ? 'expired' : 'invalid_credentials' };
     }
   }
 }

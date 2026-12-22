@@ -2,8 +2,10 @@ import type express from 'express';
 import type { Log } from '@spinajs/log';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
+import { isThenable } from '@spinajs/util';
 
-import type { HttpMiddleware, Request, Response, ServerMiddleware } from './interfaces.js';
+import type { HttpMiddleware, Request, ServerMiddleware } from './interfaces.js';
+import { isResponse, named } from './guards.js';
 import { createServerAroundHandler } from './around.js';
 import { deliverReply, enterMiddleware, repliedInPlace, serverContextOf } from './reply-pipeline.js';
 import type { ErrorReplier } from './reply-pipeline.js';
@@ -33,15 +35,6 @@ export function refuseRemovedHooks(m: object): void {
 export function globalErrorReplier(handler: ErrorHandlerMiddleware, req: express.Request): ErrorReplier {
   return async (error) => ({ response: await handler.reply(error, req as Request), error });
 }
-
-const isResponse = (value: unknown): value is Response => typeof (value as Response | null | undefined)?.execute === 'function';
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as PromiseLike<unknown> | null | undefined)?.then === 'function';
-
-const named = <T extends express.RequestHandler>(handler: T, name: string): T => {
-  Object.defineProperty(handler, 'name', { value: name, writable: true });
-  return handler;
-};
 
 const entersOnReach = (m: HttpMiddleware) => typeof m.onAfter === 'function' || typeof m.onFinish === 'function';
 

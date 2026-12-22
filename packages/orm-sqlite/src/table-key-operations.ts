@@ -1,4 +1,5 @@
 import { IdentifierQuoter, OrmException, QueryContext, TableKeyOperations } from '@spinajs/orm';
+import { isObjectLike } from '@spinajs/util';
 import type { SqliteOrmDriver } from './index.js';
 import { withoutUnique } from './rebuild.js';
 
@@ -8,12 +9,8 @@ interface IIndexListRow {
   partial: number;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 function isIndexListRow(row: unknown): row is IIndexListRow {
-  return isRecord(row) && typeof row.name === 'string' && typeof row.origin === 'string' && typeof row.partial === 'number';
+  return isObjectLike(row) && typeof row.name === 'string' && typeof row.origin === 'string' && typeof row.partial === 'number';
 }
 
 /**

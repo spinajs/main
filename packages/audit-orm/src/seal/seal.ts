@@ -4,6 +4,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log-common';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
+import { quote } from '@spinajs/util';
 
 import { assertOwnTable, isTableTrail } from '../own-tables.js';
 import { rowsOf } from '../rows.js';
@@ -16,7 +17,6 @@ import { lastSeal, rowDigest } from './seals.js';
 import type { AuditSeal } from './seals.js';
 import { AUDIT_SEAL_TABLE } from './table.js';
 
-const quoted = (v: string): string => JSON.stringify(v);
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 class SealConflict extends InvalidOperation {}
@@ -44,12 +44,12 @@ interface SealedHead {
  * a chain rewritten without the key, so the database alone can never make it lawful.
  */
 function assertKeying(driver: OrmDriver, table: string, last: AuditSeal | undefined, toSeq: number, options: SealTableOptions): void {
-  const on = `${quoted(table)} on connection ${quoted(driver.Options.Name)}`;
+  const on = `${quote(table)} on connection ${quote(driver.Options.Name)}`;
   if (options.key !== undefined) {
-    if (last !== undefined && last.keyId === undefined && last.toSeq > (options.keylessUpTo ?? 0)) throw new InvalidOperation(`audit: the seal chain of ${on} ends in a keyless seal at seq ${last.toSeq} past audit.seal.keylessUpTo, so a keyed seal after it would vouch for it; if it was sealed before audit.seal.keys was set, set audit.seal.keylessUpTo[${quoted(table)}] to ${last.toSeq}, else run audit:verify`);
+    if (last !== undefined && last.keyId === undefined && last.toSeq > (options.keylessUpTo ?? 0)) throw new InvalidOperation(`audit: the seal chain of ${on} ends in a keyless seal at seq ${last.toSeq} past audit.seal.keylessUpTo, so a keyed seal after it would vouch for it; if it was sealed before audit.seal.keys was set, set audit.seal.keylessUpTo[${quote(table)}] to ${last.toSeq}, else run audit:verify`);
     return;
   }
-  if (last?.keyId !== undefined) throw new InvalidOperation(`audit: the seal chain of ${on} is keyed (key ${quoted(last.keyId)}), so a keyless seal after it would read as tampered; set audit.seal.keys`);
+  if (last?.keyId !== undefined) throw new InvalidOperation(`audit: the seal chain of ${on} is keyed (key ${quote(last.keyId)}), so a keyless seal after it would read as tampered; set audit.seal.keys`);
   if (options.keylessUpTo !== undefined && toSeq > options.keylessUpTo) throw new InvalidOperation(`audit: audit.seal.keylessUpTo ends the keyless seals of ${on} at seq ${options.keylessUpTo}, so a keyless seal up to seq ${toSeq} would read as tampered; set audit.seal.keys`);
 }
 
@@ -81,7 +81,7 @@ async function sealNext(driver: OrmDriver, table: string, options: SealTableOpti
 // The unique index refused our seal because another sealer chained one from the same seal first.
 async function conflictOr(driver: OrmDriver, table: string, from: number | undefined, err: unknown): Promise<never> {
   const latest = from === undefined ? undefined : await lastSeal(driver, table).catch(() => undefined);
-  if (latest !== undefined && latest.fromSeq === from) throw new SealConflict(`audit: another sealer sealed ${quoted(table)} on connection ${quoted(driver.Options.Name)} from seq ${from} at the same time; run one sealer (AuditSealTask runs on the leader)`, err);
+  if (latest !== undefined && latest.fromSeq === from) throw new SealConflict(`audit: another sealer sealed ${quote(table)} on connection ${quote(driver.Options.Name)} from seq ${from} at the same time; run one sealer (AuditSealTask runs on the leader)`, err);
   throw err;
 }
 
@@ -91,7 +91,7 @@ async function conflictOr(driver: OrmDriver, table: string, from: number | undef
  * roll back. sqlite and PGlite hold it until a caller's open transaction ends.
  */
 async function sealTable(driver: OrmDriver, table: string, options: SealTableOptions): Promise<SealedHead> {
-  if (driver.Transactions.Current !== undefined) throw new InvalidOperation(`audit: sealing ${quoted(table)} on connection ${quoted(driver.Options.Name)} needs a transaction of its own; run it outside an open transaction`);
+  if (driver.Transactions.Current !== undefined) throw new InvalidOperation(`audit: sealing ${quote(table)} on connection ${quote(driver.Options.Name)} needs a transaction of its own; run it outside an open transaction`);
   let sealed = 0;
   // spinajs-orm-ignore ORM102: deliberate batching, one transaction per seal
   for (let seals = 1; ; seals += 1) {
@@ -115,7 +115,7 @@ async function sealTargets(trail: TrailConfig): Promise<SealTarget[]> {
   if (trail.archiveConnection !== undefined) return [{ driver: archiveDriver(trail), table: trail.table }];
   // A shipping trail without an archive here is sealed by the service that holds its archive.
   if (trail.sink !== undefined) return [];
-  if (!isTableTrail(trail, TableAuditStore)) throw new AuditConfigError(`audit: trail ${quoted(trail.name)} is sealed, but its store ${trail.store} keeps no table to seal`);
+  if (!isTableTrail(trail, TableAuditStore)) throw new AuditConfigError(`audit: trail ${quote(trail.name)} is sealed, but its store ${trail.store} keeps no table to seal`);
   assertOwnTable(trail, TableAuditStore);
   const targets: SealTarget[] = [];
   // spinajs-orm-ignore ORM102: one metadata query per connection
@@ -175,7 +175,7 @@ async function assertNoReset(target: SealTarget, head: number): Promise<void> {
   if (head === 0) return;
   const last = await lastSeal(target.driver, target.table);
   if (last === undefined || head > last.toSeq || (head === last.toSeq && !last.pruned)) return;
-  throw new InvalidOperation(`audit: the highest seq of ${quoted(target.table)} on connection ${quoted(target.driver.Options.Name)} is ${head}, at or below the end of its seal chain (${last.toSeq}): the seq was reset, and rows up to seq ${last.toSeq} are never sealed`);
+  throw new InvalidOperation(`audit: the highest seq of ${quote(target.table)} on connection ${quote(target.driver.Options.Name)} is ${head}, at or below the end of its seal chain (${last.toSeq}): the seq was reset, and rows up to seq ${last.toSeq} are never sealed`);
 }
 
 const log = (): Log => DI.resolve(Log, ['audit-seal']);

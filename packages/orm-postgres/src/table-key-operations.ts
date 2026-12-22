@@ -1,17 +1,10 @@
 import { OrmException, TableKeyOperations } from '@spinajs/orm';
 import type { PostgresOrmDriver } from './index.js';
+import { namesOf } from './names-of.js';
 import { pgEscapeIdentifier } from './statements.js';
 
 const PARTIAL_INDEXES = 'SELECT c.relname AS name FROM pg_catalog.pg_index ix JOIN pg_catalog.pg_class c ON c.oid = ix.indexrelid WHERE ix.indrelid = to_regclass(quote_ident(?)) AND ix.indpred IS NOT NULL';
 const UNIQUE_CONSTRAINT = "SELECT 1 AS found FROM pg_catalog.pg_constraint WHERE conrelid = to_regclass(quote_ident(?)) AND conname = ? AND contype = 'u'";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function namesOf(rows: unknown): string[] {
-  return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])) : [];
-}
 
 /** PostgreSQL and PGlite. */
 export class PostgresTableKeyOperations extends TableKeyOperations {
