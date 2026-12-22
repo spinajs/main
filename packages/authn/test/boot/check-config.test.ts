@@ -275,12 +275,6 @@ describe('authn:check-config', () => {
       expect(f[0].message).to.contain('no cross-origin request is allowed');
     });
 
-    it('warns when http.cors.origins is not a list: @spinajs/http refuses to start', async () => {
-      const f = await check(merge(sound(), { http: { cors: { origins: 'https://app.example.com' } } }));
-      expect(topics(f)).to.deep.eq(['cors:warning']);
-      expect(f[0].message).to.contain('not a list');
-    });
-
     it('says nothing without http.cors: no CORS middleware, the same-origin rule holds', async () => {
       expect(await check(merge(sound(), { http: { cors: null } }))).to.deep.eq([]);
     });

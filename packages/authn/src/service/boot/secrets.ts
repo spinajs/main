@@ -2,7 +2,7 @@ import { ServiceNotFound } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import type { MfaStep } from '../../contracts/mfa.js';
-import { kindOf, q } from '../../support/format.js';
+import { q } from '../../support/format.js';
 import { AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, isLenientAuthnEnv } from './env.js';
 import type { AuthnConfigSource } from './env.js';
 
@@ -15,8 +15,6 @@ export interface AuthnConfigFinding {
 
 /** Names of the configured MFA steps that store secrets (D3). */
 export type SecretStoringSteps = () => Promise<readonly string[]>;
-
-const absent = (v: unknown): v is undefined | null => v === undefined || v === null;
 
 /**
  * Our readers' InvalidOption and ServiceNotFound messages name keys, names and services only; another error may echo a
@@ -38,16 +36,13 @@ export async function authnSecretFindings(config: AuthnConfigSource, steps: Secr
   const env = authnAppEnv(config);
   const lenient = isLenientAuthnEnv(env);
   const out: AuthnConfigFinding[] = [];
-  const error = (message: string): void => {
-    out.push({ topic: 'secrets', level: 'error', message });
-  };
   const weak = (message: string): void => {
     out.push({ topic: 'secrets', level: lenient ? 'warning' : 'error', message: lenient ? message : `${message} (env ${q(env ?? 'unset')})` });
   };
 
-  const cookie = config.get<unknown>('http.cookie.secret');
-  if (!absent(cookie) && typeof cookie !== 'string') error(`http.cookie.secret must be a string, got ${kindOf(cookie)}`);
-  else if (!cookie) weak('http.cookie.secret is not set: signed cookies and sessions cannot be trusted');
+  // The type is the http schema's.
+  const cookie = config.get<string | undefined>('http.cookie.secret');
+  if (!cookie) weak('http.cookie.secret is not set: signed cookies and sessions cannot be trusted');
   else if (cookie === AUTHN_PUBLIC_COOKIE_SECRET) weak('http.cookie.secret is the public default @spinajs/http ships; set your own');
 
   // The shape of both keys is the schema's; only what depends on the env and on the configured steps is checked here.
