@@ -1,13 +1,4 @@
-import { join, normalize, resolve } from 'path';
-
-function dir(path: string) {
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'users', 'lib', path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), '../', 'node_modules', '@spinajs', 'users', 'lib', path))),
-  ];
-}
+import { packageLibDirs } from '@spinajs/configuration';
 
 /**
  * Identity keys only (`users.*`) and the roles over users' own resource types. Authentication keys (`authn.*`) come with
@@ -16,7 +7,7 @@ function dir(path: string) {
 const usersConfig = {
   system: {
     dirs: {
-      cli: [...dir('cli')],
+      cli: [...packageLibDirs('@spinajs/users', 'cli')],
     },
   },
   queue: {
