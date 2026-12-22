@@ -1,4 +1,4 @@
-import { parseDuration } from '@spinajs/cache';
+import { parseDuration } from '@spinajs/util';
 import { DI } from '@spinajs/di';
 import type { Class, Constructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';

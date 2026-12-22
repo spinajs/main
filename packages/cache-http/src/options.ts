@@ -1,4 +1,4 @@
-import { parseDuration } from '@spinajs/cache';
+import { parseDuration } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { FIELD_NAME_PATTERN } from '@spinajs/http';
 
