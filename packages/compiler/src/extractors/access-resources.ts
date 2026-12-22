@@ -4,7 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import { findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
 import { modelMembers, type ModelMember } from '../model-members.js';
 import { declaringPackage, owningPackage } from '../schema/framework-members.js';
-import { compareCodeUnits } from '../sort.js';
+import { arrayOrEmpty, compareStrings, isPlainObject } from '@spinajs/util';
 import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
 import { constantValueOf, isPlainJson, memberOf, objectLiteralOf, readsConstantsOnly, type MemberRead } from './object-literals.js';
@@ -44,12 +44,10 @@ interface ResourceColumns {
   typeColumn?: string;
 }
 
-const isOptions = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** An owner or a named relation as the options state it: a column name, or `{ column, typeColumn? }`. */
 function columnsOf(value: unknown): ResourceColumns | undefined {
   if (typeof value === 'string') return { column: value };
-  if (!isOptions(value) || typeof value.column !== 'string') return undefined;
+  if (!isPlainObject(value) || typeof value.column !== 'string') return undefined;
   return typeof value.typeColumn === 'string' ? { column: value.column, typeColumn: value.typeColumn } : { column: value.column };
 }
 
@@ -65,7 +63,7 @@ function registrationKey(type: string, o: Readonly<Record<string, unknown>>): st
     o.relations === undefined
       ? null
       : Object.entries(o.relations as Record<string, unknown>)
-          .sort(([a], [b]) => compareCodeUnits(a, b))
+          .sort(([a], [b]) => compareStrings(a, b))
           .map(([name, columns]) => [name, ...(columnsKey(columns) ?? [null, null])]);
   const rls = o.rls === true || o.rls === 'partial' ? o.rls : null;
   return JSON.stringify([type, parents, columnsKey(o.owner), typeof o.self === 'string' ? o.self : null, relations, rls, o.changelog !== false]);
@@ -87,7 +85,7 @@ function optionsOf(argument: ts.Expression | undefined, ctx: ExtractorContext): 
       ctx.info(code, message, node);
     },
   });
-  const options = isOptions(value) ? value : undefined;
+  const options = isPlainObject(value) ? value : undefined;
   const readable = !unread && !!options && isPlainJson(options);
   if (!readable) ctx.info('CMP001', `the options of this access resource registration cannot be read at build time (${argument.getText()}): AUTHZ012 does not compare it`, argument);
   return { ...(options ? { options } : {}), readable };
@@ -205,10 +203,8 @@ function decoratedRelations(symbol: ts.Symbol, scope: RelationScope): ResourceRe
   return modelMembers(scope.ctx.checker, scope.ctx.checker.getDeclaredTypeOfSymbol(symbol)).flatMap((member) => member.decorators.flatMap((d) => decoratedRelation(member, d, scope)));
 }
 
-const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
-
 const optionParents = (parents: unknown): ResourceRelation[] =>
-  listOf(parents).flatMap((p): ResourceRelation[] => (isOptions(p) && typeof p.column === 'string' && typeof p.type === 'string' ? [{ name: 'parent', kind: 'parent', column: p.column, target: p.type }] : []));
+  arrayOrEmpty(parents).flatMap((p): ResourceRelation[] => (isPlainObject(p) && typeof p.column === 'string' && typeof p.type === 'string' ? [{ name: 'parent', kind: 'parent', column: p.column, target: p.type }] : []));
 
 /**
  * The relations of registration options. Options the build read in full give exact columns; from a partial read a type
@@ -227,7 +223,7 @@ function optionRelations(registration: Registration | undefined, scope: Relation
   const owner = columns(options.owner);
   if (owner) out.push({ name: 'owner', kind: 'owner', ...owner });
   if (typeof options.self === 'string') out.push({ name: 'self', kind: 'self', column: options.self });
-  for (const [name, declared] of Object.entries(isOptions(options.relations) ? options.relations : {})) {
+  for (const [name, declared] of Object.entries(isPlainObject(options.relations) ? options.relations : {})) {
     const relation = columns(declared);
     if (relation) out.push({ name, kind: 'relation', ...relation });
   }

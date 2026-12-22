@@ -24,7 +24,7 @@ Without `redact`, or with an empty list, the original error is rethrown unchange
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Error redaction | No token: a module function inside `Templates`, applied by its four render methods | raw and URI-encoded replacement | `redactError` in `@spinajs/email` uses the same rules | Not replaceable on its own. Redact in a `Templates` subclass ([Replacing the `Templates` service](08-replacing-the-templates-service.md)) or before calling it |
+| Error redaction | No token: a module function inside `Templates`, applied by its four render methods | raw and URI-encoded replacement | `redactError` in `@spinajs/util` uses the same rules | Not replaceable on its own. Redact in a `Templates` subclass ([Replacing the `Templates` service](08-replacing-the-templates-service.md)) or before calling it |
 
 ## Important behaviour
 

@@ -18,7 +18,7 @@ export function validateIR(ir: PolicyIR): IRDiagnostic[] {
   v.cycles();
   for (const [name, caveat] of Object.entries(ir.caveats)) checkCaveat(name, caveat.params, caveat.expr, v.out);
   for (const [name, b] of Object.entries(ir.permissions)) {
-    if (b.also !== undefined && own(b.also, b.type)) v.report('IR005', `permissions.${name}.also`, `${name}: also names ${b.type}, the type it is bound to`);
+    if (b.also !== undefined && Object.hasOwn(b.also, b.type)) v.report('IR005', `permissions.${name}.also`, `${name}: also names ${b.type}, the type it is bound to`);
     for (const [type, relation] of [[b.type, b.relation], ...Object.entries(b.also ?? {})]) {
       if (!v.has(type, relation)) v.report('IR005', `permissions.${name}`, `${name} is bound to ${type}#${relation}, which does not exist`);
     }
@@ -33,7 +33,6 @@ export function validateCaveats(caveats: Record<CaveatName, CaveatDef>): IRDiagn
   return out;
 }
 
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 class Validator {
   readonly out: IRDiagnostic[] = [];
@@ -45,12 +44,12 @@ class Validator {
   }
 
   type(name: TypeName): TypeDef | undefined {
-    return own(this.ir.types, name) ? this.ir.types[name] : undefined;
+    return Object.hasOwn(this.ir.types, name) ? this.ir.types[name] : undefined;
   }
 
   has(type: TypeName, name: string): boolean {
     const t = this.type(type);
-    return t !== undefined && (own(t.relations, name) || own(t.permissions, name));
+    return t !== undefined && (Object.hasOwn(t.relations, name) || Object.hasOwn(t.permissions, name));
   }
 
   relations(type: TypeName, def: TypeDef): void {
@@ -58,7 +57,7 @@ class Validator {
       rel.allowed.forEach((ref, i) => {
         const path = `types.${type}.relations.${name}.allowed[${i}]`;
         const s = parseSubjectTypeRef(ref);
-        if (s.caveat !== undefined && !own(this.ir.caveats, s.caveat)) this.report('IR004', path, `unknown caveat ${s.caveat}`);
+        if (s.caveat !== undefined && !Object.hasOwn(this.ir.caveats, s.caveat)) this.report('IR004', path, `unknown caveat ${s.caveat}`);
         if (s.wildcard && s.type.includes('#')) this.report('IR002', path, 'a subject set cannot be a wildcard');
         else if (s.relation !== undefined && !this.has(s.type, s.relation)) this.report('IR002', path, `subject set ${s.type}#${s.relation} names no relation`);
         else if (s.relation !== undefined && rel.source.kind === 'column') this.report('IR002', path, 'a column holds one object, never a subject set');
@@ -68,7 +67,7 @@ class Validator {
 
   rewrite(type: TypeName, self: string, r: Rewrite, path: string): void {
     if ('this' in r) {
-      if (!own(this.type(type)!.relations, self)) this.report('IR001', path, `${type}#${self} reads its stored tuples, but ${self} is not a relation`);
+      if (!Object.hasOwn(this.type(type)!.relations, self)) this.report('IR001', path, `${type}#${self} reads its stored tuples, but ${self} is not a relation`);
     } else if ('computed' in r) {
       if (!this.has(type, r.computed)) this.report('IR001', path, `${type} has no relation ${r.computed}`);
     } else if ('tupleToUserset' in r) {
@@ -81,7 +80,7 @@ class Validator {
       this.rewrite(type, self, r.exclusion.base, `${path}.exclusion.base`);
       this.rewrite(type, self, r.exclusion.subtract, `${path}.exclusion.subtract`);
     } else if ('caveat' in r) {
-      if (!own(this.ir.caveats, r.caveat)) this.report('IR004', path, `unknown caveat ${r.caveat}`);
+      if (!Object.hasOwn(this.ir.caveats, r.caveat)) this.report('IR004', path, `unknown caveat ${r.caveat}`);
       this.rewrite(type, self, r.of, `${path}.of`);
     } else if ('priority' in r) {
       r.priority.forEach((p, i) => this.rewrite(type, self, p.when, `${path}.priority[${i}].when`));
@@ -95,7 +94,7 @@ class Validator {
   }
 
   private arrow(type: TypeName, tupleset: string, computed: string, path: string): void {
-    if (!own(this.type(type)!.relations, tupleset)) {
+    if (!Object.hasOwn(this.type(type)!.relations, tupleset)) {
       this.report('IR001', path, `tupleset ${tupleset} is not a relation of ${type}`);
       return;
     }
@@ -135,7 +134,7 @@ class Validator {
   }
 
   private groundedRewrite(type: TypeName, r: Rewrite, grounded: Set<string>): boolean {
-    if ('computed' in r) return !own(this.type(type)!.permissions, r.computed) || grounded.has(`${type}#${r.computed}`);
+    if ('computed' in r) return !Object.hasOwn(this.type(type)!.permissions, r.computed) || grounded.has(`${type}#${r.computed}`);
     if ('union' in r) return r.union.some((c) => this.groundedRewrite(type, c, grounded));
     if ('intersection' in r) return r.intersection.every((c) => this.groundedRewrite(type, c, grounded));
     if ('exclusion' in r) return this.groundedRewrite(type, r.exclusion.base, grounded);
@@ -149,7 +148,7 @@ class Validator {
     const visit = (name: string, path: string[]): string[] | undefined => {
       for (const next of computedNames(permissions[name])) {
         if (next === start) return [...path, next];
-        if (!own(permissions, next) || path.includes(next)) continue;
+        if (!Object.hasOwn(permissions, next) || path.includes(next)) continue;
         const found = visit(next, [...path, next]);
         if (found) return found;
       }
@@ -187,7 +186,7 @@ function checkCaveat(name: string, params: Record<string, CaveatParamType>, expr
     out.push({ code: 'IR004', path, message: (e as Error).message });
     return;
   }
-  const param = (text: string): CaveatParamType | undefined => (own(params, text) ? params[text] : undefined);
+  const param = (text: string): CaveatParamType | undefined => (Object.hasOwn(params, text) ? params[text] : undefined);
   const walk = (p: ParsedCondition): void => {
     switch (p.kind) {
       case 'all':

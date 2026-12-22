@@ -1,9 +1,9 @@
 import { CORE_FILTER_OPS, GLOBAL, RelationResolver, ResourceAdapter, resourceKey } from '@spinajs/authz';
+import { getOwnPath } from '@spinajs/util';
 import type { FilterOp, PermissionDef, ResourceFilter, ResourceRef, ResourceType } from '@spinajs/authz';
 
 import { evaluateFilter } from '../filter-eval.js';
 import type { FilterEnv } from '../filter-eval.js';
-import { readPath } from '../util.js';
 import { FakeRelationResolver } from './relation-resolver.js';
 
 export interface FakeRow {
@@ -110,7 +110,7 @@ export class FakeAdapter extends ResourceAdapter<FakeRow> {
   }
 
   attribute(subject: unknown, field: string): unknown {
-    return readPath(subject, field);
+    return getOwnPath(subject, field);
   }
 
   relations(): readonly RelationResolver[] {
@@ -146,7 +146,7 @@ export class FakeAdapter extends ResourceAdapter<FakeRow> {
   private columnRelation(r: FakeColumnRelation): RelationResolver {
     return new FakeRelationResolver(r.type, r.relation, async (principal, ref, subject) => {
       const row = subject ?? (await this.load(ref));
-      return row != null && readPath(row, r.column) === principal.id;
+      return row != null && getOwnPath(row, r.column) === principal.id;
     });
   }
 }
