@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
+import { ConfigVar, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import { useTestApp } from '@spinajs/testing';
 import '@spinajs/log';
 import { ORM_CONFIGURATION_SCHEMA } from '../src/configuration-schema.js';
@@ -40,10 +40,18 @@ describe('orm configuration schema defaults', () => {
     expect(config.get('db.WriteCapture.Required')).to.deep.equal([]);
   });
 
-  it('refuses a db.Connections that is not a list of connections and an alias that is not a connection name', () => {
+  it('refuses a db.Connections that is not a list of objects, db.Aliases that is not an object and a db.DefaultConnection that is not a name', () => {
     const config = app().config as FrameworkConfiguration;
     expect(() => config.set(['db', 'Connections'], { Name: 'main', Driver: 'orm-driver-sqlite' })).to.throw(InvalidConfiguration, 'db.Connections');
-    expect(() => config.set(['db', 'Aliases'], { authz: { Name: 'main' } })).to.throw(InvalidConfiguration, 'db.Aliases');
+    expect(() => config.set(['db', 'Connections'], ['main'])).to.throw(InvalidConfiguration, 'db.Connections');
+    expect(() => config.set(['db', 'Aliases'], 'main')).to.throw(InvalidConfiguration, 'db.Aliases');
     expect(() => config.set(['db', 'DefaultConnection'], {})).to.throw(InvalidConfiguration, 'db.DefaultConnection');
+  });
+
+  it('takes an alias that is a ConfigVar, as a package config ships one', () => {
+    const config = app().config as FrameworkConfiguration;
+    const late = new ConfigVar(() => undefined);
+    expect(() => config.set(['db', 'Aliases'], { late })).to.not.throw();
+    expect(config.get('db.Aliases.late')).to.be.instanceOf(ConfigVar);
   });
 });

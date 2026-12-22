@@ -7,20 +7,11 @@ export const ORM_CONFIGURATION_SCHEMA = {
   description: 'ORM configuration (db.*)',
   type: 'object',
   properties: {
-    Connections: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          Name: { type: 'string' },
-          Driver: { type: 'string' },
-        },
-      },
-      default: [],
-    },
+    // Entries and alias targets stay untyped: validation reads every ConfigVar under a key the schema names, before
+    // the var can answer (authz-fs ships an alias as a ConfigVar).
+    Connections: { type: 'array', items: { type: 'object' }, default: [] },
     DefaultConnection: { type: 'string' },
-    // alias -> connection name
-    Aliases: { type: 'object', additionalProperties: { type: 'string' }, default: {} },
+    Aliases: { type: 'object', default: {} },
     // enum, not type: 'boolean': coerceTypes would read null and 0 as false and switch the check off
     StrictTableCheck: { enum: [true, false], default: true },
     MigrationCheck: { enum: ['fail', 'warn', 'off'], default: 'fail' },
