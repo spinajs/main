@@ -15,7 +15,7 @@ registerTenantModel(TeamInvitationUse);
 export { TenantTeamRootScope } from './root-scope.js';
 export { TEAMS_IN_TENANTS } from '../config/tenancy-teams.js';
 // Registers the migration of the four team tables.
-export { TeamsTenancy_2026_12_01_00_00_00 } from '../migrations/TeamsTenancy_2026_12_01_00_00_00.js';
+export { TeamsTenancy_2026_12_01_00_00_00 } from './migration.js';
 export { TEAM_MEMBERS_ADMIT } from './names.js';
 // Registers TenantTeamMembershipHook as the TeamMembershipHook: joining a team makes a tenant member.
 export { TenantTeamMembershipHook, holdsDirectly } from './membership.js';
