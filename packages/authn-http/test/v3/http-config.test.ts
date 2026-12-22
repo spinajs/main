@@ -57,7 +57,14 @@ describe('authn http middlewares through @Config and the schemas', () => {
 
     it('with no user config, the effective authn.http equals the defaults of the former single authn schema', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.http')).to.deep.eq({ csrf: { enabled: true, allowedOrigins: [] }, registration: { notifyExisting: true }, rateLimit: { ...AUTHN_HTTP_RATE_LIMITS, ...AUTHN_HTTP_SESSION_RATE_LIMITS } });
+      expect(configuration.get('authn.http')).to.deep.eq({
+        csrf: { enabled: true, allowedOrigins: [] },
+        registration: { notifyExisting: true },
+        hooks: { request: false },
+        admin: { basePath: 'authn/admin/users' },
+        rateLimit: { ...AUTHN_HTTP_RATE_LIMITS, ...AUTHN_HTTP_SESSION_RATE_LIMITS },
+        logout: { clearSiteData: ['cache', 'cookies', 'storage'] },
+      });
     });
 
     it('fills the csrf and session cookie defaults', async () => {

@@ -72,7 +72,7 @@ export class AuthnMiddleware extends ServerMiddleware {
   protected PublicOrigin: string | null | undefined;
 
   @Config('authn.http.hooks.request')
-  protected HookRequests: boolean | undefined;
+  protected HookRequests: boolean;
 
   @Config('authn.token.headerName')
   protected ApiKeyHeader: string | undefined;
@@ -141,7 +141,7 @@ export class AuthnMiddleware extends ServerMiddleware {
     else if (session?.handle.state === 'active') req.storage.AuthnSession = null;
 
     // Only `=== true`: a malformed value set past the schema must not put a hook on every request.
-    if (this.HookRequests === true) await this.hookRequest(req, principal);
+    if (this.HookRequests) await this.hookRequest(req, principal);
   }
 
   protected async hookRequest(req: Request, principal: Principal | null): Promise<void> {

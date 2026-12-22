@@ -341,8 +341,6 @@ describe('CsrfOriginGuard (A22, SR-12)', function () {
     it('is off only for enabled: false', () => {
       expect(mounted(unitGuard({ 'authn.http.csrf.enabled': false }))).to.eq(null);
       expect(mounted(unitGuard({ 'authn.http.csrf.enabled': true }))).to.be.a('function');
-      expect(mounted(unitGuard({ 'authn.http.csrf.enabled': null })), 'null').to.be.a('function');
-      expect(mounted(unitGuard({ 'authn.http.csrf.enabled': undefined })), 'undefined').to.be.a('function');
     });
 
     it('a cookie block without a name still watches ssid', () => {

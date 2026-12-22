@@ -74,10 +74,10 @@ function warnRefused(log: Log, origin: string | undefined, fetchSite: unknown, o
 @Injectable(ServerMiddleware)
 export class CsrfOriginGuard extends CsrfGuard {
   @Config('authn.http.csrf.enabled')
-  protected DeprecatedEnabled: unknown;
+  protected DeprecatedEnabled: boolean;
 
   @Config('authn.http.csrf.allowedOrigins')
-  protected DeprecatedAllowedOrigins: readonly string[] | null;
+  protected DeprecatedAllowedOrigins: readonly string[];
 
   @Config('authn.http.csrf.unauthenticatedRoutes')
   protected DeprecatedUnauthenticatedRoutes: readonly string[] | undefined;
@@ -93,7 +93,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   protected Log!: Log;
 
   protected enabled(): boolean {
-    return super.enabled() && this.DeprecatedEnabled !== false;
+    return super.enabled() && this.DeprecatedEnabled;
   }
 
   protected allowedOrigins(): ReadonlySet<string> {
@@ -129,8 +129,8 @@ export class CsrfOriginGuard extends CsrfGuard {
 
   private warnDeprecated(): void {
     const used = [
-      this.DeprecatedEnabled === false ? 'enabled' : undefined,
-      (this.DeprecatedAllowedOrigins ?? []).length > 0 ? 'allowedOrigins' : undefined,
+      this.DeprecatedEnabled ? undefined : 'enabled',
+      this.DeprecatedAllowedOrigins.length > 0 ? 'allowedOrigins' : undefined,
       this.DeprecatedUnauthenticatedRoutes !== undefined ? 'unauthenticatedRoutes' : undefined,
     ].filter((k) => k !== undefined);
     if (used.length === 0) return;
