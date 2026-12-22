@@ -17,15 +17,15 @@ A config schema guards what an operator may write, and the class that reads the 
 
 1. Check a config against the schema with `configurationViolations({ schemas, config })`. It boots in a child container and returns the paths of the bad values, `[]` when the boot succeeds.
 2. Boot a child app with `schemas` and `config` to see the validated values, defaults included.
-3. Bind a `@Config` reader built with `new` to that app with `readingFrom(instance, app.container)`.
+3. Bind a `@Config` reader built with `new` to that app with `bindConfigurationContainer(instance, app.container)` of `@spinajs/configuration`.
 4. For a unit test with no boot, bind it to `fakeContainer({ 'full.path': value })`. Its values are not validated.
 5. Put a value the schema refuses into a booted configuration with `setPastSchema(app.config, path, value)`, and check the reader's fallback.
 
 ```ts sample
 import 'mocha';
 import { expect } from 'chai';
-import { Config } from '@spinajs/configuration';
-import { configurationViolations, createTestApp, disposeTestApps, fakeContainer, readingFrom, setPastSchema } from '@spinajs/testing';
+import { Config, bindConfigurationContainer } from '@spinajs/configuration';
+import { configurationViolations, createTestApp, disposeTestApps, fakeContainer, setPastSchema } from '@spinajs/testing';
 
 const MAILER_SCHEMA = {
   $id: 'app/mailer.configuration.schema.json',
@@ -77,20 +77,20 @@ describe('mailer configuration', () => {
 
   it('fills the defaults', async () => {
     const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [MAILER_SCHEMA], config: { mailer: { host: 'smtp.local' } } });
-    const settings = readingFrom(new MailerSettings(), app.container);
+    const settings = bindConfigurationContainer(new MailerSettings(), app.container);
     expect(settings.port).to.equal(587);
     expect(settings.attempts).to.equal(4);
   });
 
   it('reads values without a boot', () => {
-    const settings = readingFrom(new MailerSettings(), fakeContainer({ 'mailer.retryCount': 0 }));
+    const settings = bindConfigurationContainer(new MailerSettings(), fakeContainer({ 'mailer.retryCount': 0 }));
     expect(settings.attempts).to.equal(1);
   });
 
   it('survives a value that got past the schema', async () => {
     const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [MAILER_SCHEMA], config: { mailer: { host: 'smtp.local' } } });
     setPastSchema(app.config, 'mailer.retryCount', 'three');
-    expect(readingFrom(new MailerSettings(), app.container).attempts).to.equal(1);
+    expect(bindConfigurationContainer(new MailerSettings(), app.container).attempts).to.equal(1);
   });
 });
 ```
@@ -99,7 +99,7 @@ describe('mailer configuration', () => {
 
 - `configurationViolations` calls `createTestApp({ scope: 'child', bootstrap: false })`. A config the schema refuses makes `Configuration` throw `InvalidConfiguration`, and the helper returns the `path` of each of its `violations`. Any other boot error is rethrown.
 - Validation changes the values: defaults are filled and types coerced (`port: '2525'` becomes `2525`). The app you boot shows the config as your code will see it. See [Schema validation](../../configuration/06-schema-validation.md#important-behaviour).
-- A `@Config` property reads the configuration of the container that built the instance, or the root container for an instance built with `new`. `readingFrom` sets that container on the instance. See [Injecting config values](../../configuration/07-injecting-config-values.md#how-it-works).
+- A `@Config` property reads the configuration of the container that built the instance, or the root container for an instance built with `new`. `bindConfigurationContainer` sets that container on the instance. See [Injecting config values](../../configuration/07-injecting-config-values.md#how-it-works).
 - `fakeContainer` answers each read by its full dotted path, so `{ 'mailer.retryCount': 0 }` answers `mailer.retryCount`, not `mailer`.
 
 ## Variations
