@@ -1,18 +1,12 @@
 import { InvalidArgument, UnexpectedServerError, isCrash } from '@spinajs/exceptions';
-import { IQueueMessage, IQueueJob, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
+import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import _ from 'lodash';
+import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import { isIPv6 } from 'net';
-
-/**
- * Default prefix that marks a channel as a topic ( pub-sub / fanout exchange ).
- * Every other channel is treated as a durable work queue ( single consumer, job semantics ).
- *
- * This keeps parity with the STOMP transport convention of `/topic/...` vs `/queue/...`.
- */
-const DEFAULT_TOPIC_PREFIX = '/topic/';
+import { AMQP_CONNECTION_OPTIONS_SCHEMA, type IAmqpConnectionOptions } from './options.js';
 
 const FORCED_DELAY_FLOOR_MS = 250;
 const FORCED_DELAY_CEILING_MS = 86_400_000;
@@ -117,7 +111,10 @@ interface IPendingDeadLetter {
 
 @PerInstanceCheck()
 @Injectable(QueueClient)
+@OptionsSchema(AMQP_CONNECTION_OPTIONS_SCHEMA)
 export class AmqpQueueClient extends QueueClient {
+  declare public Options: IAmqpConnectionOptions;
+
   protected Connection: ChannelModel;
 
   /** Confirm channel used for publishing so emit() resolves only after a broker ack. */
@@ -174,24 +171,24 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   protected get TopicPrefix() {
-    return (this.Options.options?.topicPrefix as string) ?? DEFAULT_TOPIC_PREFIX;
+    return this.Options.options.topicPrefix;
   }
 
   protected get ReconnectDelay() {
-    return this.Options.reconnectDelay ?? 5000;
+    return this.Options.reconnectDelay;
   }
 
   protected get Prefetch() {
-    return (this.Options.options?.prefetch as number) ?? 1;
+    return this.Options.options.prefetch;
   }
 
   /** The broker as logs and errors print it: scheme, host, port and vhost, never the userinfo or the query of a url host. */
   protected get LoggableBroker(): string {
-    const host = this.Options.host ?? 'localhost';
+    const { host } = this.Options;
     if (host.includes('://')) return loggableBroker(host);
     // read from the options, not from connectOptionsFromFields(): a subclass may look a secret up there
-    const vhost: unknown = _.get(this.Options.options, 'vhost');
-    const path = typeof vhost === 'string' && vhost !== '/' ? `/${encodeURIComponent(vhost)}` : '';
+    const { vhost } = this.Options.options;
+    const path = vhost !== '/' ? `/${encodeURIComponent(vhost)}` : '';
     return loggableBroker(`amqp://${isIPv6(host) ? `[${host}]` : host}:${this.Options.port ?? 5672}${path}`);
   }
 
@@ -199,7 +196,8 @@ export class AmqpQueueClient extends QueueClient {
     return this.Connected;
   }
 
-  constructor(options: IQueueConnectionOptions) {
+  /** @param options - an entry `checkOptions()` accepted: the client has no defaults of its own */
+  constructor(options: IAmqpConnectionOptions) {
     super(options);
   }
 
@@ -237,15 +235,15 @@ export class AmqpQueueClient extends QueueClient {
    * fields are the fallback when the url carries none ( matching amqplib's own precedence ).
    */
   protected buildConnectionTarget(): Options.Connect {
-    const host = this.Options.host;
+    const { host } = this.Options;
 
     // discrete-fields host ( no scheme ) - build straight from the individual config fields
-    if (!host || !host.includes('://')) {
+    if (!host.includes('://')) {
       // dialled, the whole value, userinfo, port or path included, would go to the resolver as a host name
-      if (host && !isHostName(host)) {
+      if (!isHostName(host)) {
         throw new InvalidArgument(`Queue connection ${this.Options.name} has a host that is not a host name: <not a URL>; ${host.includes('@') ? SCHEMELESS_USERINFO : SCHEMELESS_NOT_A_HOST}`);
       }
-      return this.connectOptionsFromFields(host ?? 'localhost');
+      return this.connectOptionsFromFields(host);
     }
 
     // dialled anyway, the whole value or a piece of its userinfo would go to the resolver as a host name
@@ -294,14 +292,14 @@ export class AmqpQueueClient extends QueueClient {
       port: this.Options.port ?? 5672,
       username: this.Options.login,
       password: this.Options.password,
-      vhost: this.Options.options?.vhost ?? '/',
+      vhost: this.Options.options.vhost,
       ...this.connectTuningFromOptions(),
     };
   }
 
   /** `heartbeat` / `frameMax` / `locale` from `options`; amqplib ignores them as socket options. */
   protected connectTuningFromOptions(): Partial<Options.Connect> {
-    return _.pick(this.Options.options ?? {}, CONNECT_TUNING_OPTIONS);
+    return _.pick(this.Options.options, CONNECT_TUNING_OPTIONS);
   }
 
   public async dispose() {
@@ -846,13 +844,11 @@ export class AmqpQueueClient extends QueueClient {
    * rare duplicates harmless.
    */
   protected buildEmitPipeline(): ResiliencePipeline<void> {
-    const attempts = (this.Options.options?.emitRetries as number) ?? 3;
-    const timeout = this.Options.receiptTimeout ?? 5000;
-    const base = this.Options.retryDelay && this.Options.retryDelay > 0 ? this.Options.retryDelay : 200;
+    const { receiptTimeout, retryDelay } = this.Options;
 
     return new ResiliencePipelineBuilder<void>()
-      .addRetry({ MaxRetryAttempts: attempts, Delay: base, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true })
-      .addTimeout(timeout)
+      .addRetry({ MaxRetryAttempts: this.Options.options.emitRetries, Delay: retryDelay > 0 ? retryDelay : 200, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true })
+      .addTimeout(receiptTimeout)
       .build();
   }
 

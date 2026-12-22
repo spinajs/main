@@ -8,6 +8,7 @@ import { DI } from '@spinajs/di';
 import { QueueMessageType, type IMessageRoutingOption, type IQueueMessage } from '@spinajs/queue';
 import { CONFORMANCE_MAX_DELAY_MS, conformanceRouting, deadLetterBody, describeQueueTransportConformance, type TransportHarness } from '@spinajs/queue/testing';
 import { AmqpQueueClient } from '../../src/connection.js';
+import { clientOptions } from '../support/client-options.js';
 
 // Start a broker with:
 //   docker run -d --name spinajs-queue-test-rabbitmq -p 127.0.0.1:5672:5672 rabbitmq:3.13
@@ -54,7 +55,7 @@ async function realBrokerHarness(routing: Record<string, IMessageRoutingOption> 
   DI.clearCache();
   DI.register(conf(routing)).as(Configuration);
   await DI.resolve(Configuration);
-  const client = new AmqpQueueClient({ service: 'AmqpQueueClient', name: `conf-${id}`, host: BROKER, defaultQueueChannel: queue, defaultTopicChannel: topic, defaultQueueDeadLetterChannel: dlq });
+  const client = new AmqpQueueClient(clientOptions({ service: 'AmqpQueueClient', name: `conf-${id}`, host: BROKER, defaultQueueChannel: queue, defaultTopicChannel: topic, defaultQueueDeadLetterChannel: dlq }));
   await client.resolve();
 
   const admin = await amqp.connect(BROKER);

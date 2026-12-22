@@ -47,19 +47,19 @@ sequenceDiagram
 
 | Strategy | Order | Setting | Source |
 | --- | --- | --- | --- |
-| Retry | outer | `MaxRetryAttempts` | `options.emitRetries ?? 3` |
+| Retry | outer | `MaxRetryAttempts` | `options.emitRetries` |
 | | | `Delay` | `retryDelay` when `> 0`, else `200` ms |
 | | | `MaxDelay` | `30000` ms |
 | | | `BackoffType`, `UseJitter` | `Exponential`, `true` |
-| Timeout | inner, per attempt | timeout | `receiptTimeout ?? 5000` ms |
+| Timeout | inner, per attempt | timeout | `receiptTimeout` ms |
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `queue.connections[].receiptTimeout` | `number` (ms) | `5000` | `> 0` | Time one publish attempt may wait for the broker ack. |
-| `queue.connections[].retryDelay` | `number` (ms) | `0` (`200` for emits) | `>= 0` | Base delay of the emit retry. Also the base of consumer job retries; see [Retry and dead-letter](04-retry-and-dead-letter.md). |
-| `queue.connections[].options.emitRetries` | `number` | `3` | `>= 0` | Retries after the first publish attempt. |
+| `queue.connections[].receiptTimeout` | `number` (ms) | `5000` | integer `1`..`2147483647` | Time one publish attempt may wait for the broker ack. |
+| `queue.connections[].retryDelay` | `number` (ms) | `0` (`200` for emits) | integer `>= 0` | Base delay of the emit retry. Also the base of consumer job retries; see [Retry and dead-letter](04-retry-and-dead-letter.md). |
+| `queue.connections[].options.emitRetries` | `number` | `3` | integer `>= 0` | Retries after the first publish attempt. |
 
 ```ts
 // config/queue.ts
@@ -107,12 +107,10 @@ import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spi
 export class GuardedAmqpQueueClient extends AmqpQueueClient {
   protected buildEmitPipeline(): ResiliencePipeline<void> {
     // runs during construction: only this.Options is available here
-    const timeout = this.Options.receiptTimeout ?? 5000;
-
     return new ResiliencePipelineBuilder<void>()
       .addCircuitBreaker({ FailureRatio: 0.5, MinimumThroughput: 10, SamplingDuration: 30000, BreakDuration: 15000 })
       .addRetry({ MaxRetryAttempts: 2, Delay: 250, BackoffType: BackoffType.Exponential, UseJitter: true })
-      .addTimeout(timeout)
+      .addTimeout(this.Options.receiptTimeout)
       .build();
   }
 }

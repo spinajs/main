@@ -72,7 +72,7 @@ sequenceDiagram
 | `queue.connections[].defaultTopicChannel` | `string` | none | a channel with the topic prefix | Channel for events with no route. |
 | `queue.connections[].defaultQueueChannel` | `string` | none | a channel without the topic prefix | Channel for jobs with no route. |
 | `queue.connections[].options.topicPrefix` | `string` | `/topic/` | any prefix | Channels starting with it are fanout exchanges. |
-| `queue.connections[].options.prefetch` | `number` | `1` | `>= 0`; `0` means no limit | Unacked messages each consumer may hold. |
+| `queue.connections[].options.prefetch` | `number` | `1` | integer `0`..`65535`; `0` means no limit | Unacked messages each consumer may hold. |
 | `queue.routing.<MessageName>` | `string \| object \| array` | none | see [Routing](#routing) | Channels for a message class, by class name. |
 
 ```ts

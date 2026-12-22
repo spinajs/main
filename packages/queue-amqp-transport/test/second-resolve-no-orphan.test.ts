@@ -7,6 +7,7 @@ import { DI } from '@spinajs/di';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 
 import { AmqpQueueClient } from '../src/connection.js';
+import { clientOptions } from './support/client-options.js';
 
 const NAME = 'amqp-second-resolve';
 
@@ -16,7 +17,7 @@ class ProbeClient extends AmqpQueueClient {
   public readonly calls: Call[] = [];
 
   constructor(options: IQueueConnectionOptions) {
-    super(options);
+    super(clientOptions(options));
     const at =
       (level: string) =>
       (...args: unknown[]): void => {

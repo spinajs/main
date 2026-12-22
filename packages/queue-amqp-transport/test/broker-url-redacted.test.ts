@@ -6,6 +6,7 @@ import { expect } from 'chai';
 import { createServer, LookupFunction } from 'net';
 import { inspect } from 'util';
 import { AmqpQueueClient } from '../src/connection.js';
+import { clientOptions } from './support/client-options.js';
 import { BrokerScript, closedPort, fakeBroker, FakeBroker } from './support/fake-broker.js';
 
 const PLANTED = ['planted-user', 'planted-secret'];
@@ -47,7 +48,7 @@ class ConnectionConf extends FrameworkConfiguration {
 /** Keeps every call the client makes on its logger, with the very objects it passes. */
 function recordingClient(options: Partial<IQueueConnectionOptions>): { client: AmqpQueueClient; calls: LogCall[] } {
   const calls: LogCall[] = [];
-  const client = new AmqpQueueClient({ service: 'AmqpQueueClient', name: `amqp-redacted-${Date.now()}`, reconnectDelay: 20, ...options });
+  const client = new AmqpQueueClient(clientOptions({ service: 'AmqpQueueClient', name: `amqp-redacted-${Date.now()}`, reconnectDelay: 20, ...options }));
   const record =
     (level: string) =>
     (vars: unknown, template?: unknown): void =>

@@ -7,7 +7,7 @@ Importing the package registers a factory function under the `AmqpQueueClient` k
 1. `src/connection-factory.ts` runs `DI.register(factory).as(AmqpQueueClient)` on import. It is the last registration under that key, after the class's own.
 2. `DI.resolve(AmqpQueueClient, [entry])`, direct or through `@AutoinjectService`, calls `factory(container, entry)`.
 3. The factory reads `app.name` (default `no-app`) and `process.env.APP_ENV` (default `development`) from the container's `Configuration`.
-4. It calls `new AmqpQueueClient({ ...entry, clientId: entry.clientId ?? '<app.name>-<APP_ENV>-<entry.name>' })`. A `clientId` in the entry is kept.
+4. It checks the entry with `checkOptions(AmqpQueueClient, entry)`, so a direct `DI.resolve()` gets the same defaults and errors as a `queue.connections` entry, then calls `new AmqpQueueClient({ ...entry, clientId: entry.clientId ?? '<app.name>-<APP_ENV>-<entry.name>' })`. A `clientId` in the entry is kept.
 5. It awaits `client.resolve()`, which connects; see [AMQP connection](01-amqp-connection.md). A connect error rejects the resolve.
 6. It returns the connected client. `ClientId` is sent to the broker as the `connection_name` client property.
 
@@ -32,7 +32,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Client factory | key `AmqpQueueClient`; factory, a new instance on every resolve | defaults `clientId`, constructs, connects | your factory, a subclass registered under the key | `DI.register(myFactory).as(AmqpQueueClient)`; the last registration wins |
+| Client factory | key `AmqpQueueClient`; factory, a new instance on every resolve | checks the entry, defaults `clientId`, constructs, connects | your factory, a subclass registered under the key | `DI.register(myFactory).as(AmqpQueueClient)`; the last registration wins |
 | Subclass factory | key of your subclass | none; DI constructs the subclass and calls `resolve()` | a factory like the one below | `DI.register(myFactory).as(MySubclass)` |
 
 ### Client factory: custom implementation
@@ -41,10 +41,10 @@ Replace the factory to change the broker connection name or to fill in options a
 
 ```ts sample
 import '@spinajs/queue-amqp-transport';
-import { Configuration } from '@spinajs/configuration';
+import { checkOptions, Configuration } from '@spinajs/configuration';
 import { DI, IContainer, Injectable, NewInstance } from '@spinajs/di';
 import { IQueueConnectionOptions, QueueClient } from '@spinajs/queue';
-import { AmqpQueueClient } from '@spinajs/queue-amqp-transport';
+import { AmqpQueueClient, IAmqpConnectionOptions } from '@spinajs/queue-amqp-transport';
 
 @NewInstance()
 @Injectable(QueueClient)
@@ -55,7 +55,8 @@ async function podClientFactory(container: IContainer, options: IQueueConnection
   const appName = cfg.get<string>('app.name', 'no-app');
   const pod = process.env.HOSTNAME ?? 'local';
 
-  const client = new PodAmqpQueueClient({ ...options, clientId: `${appName}-${pod}-${options.name}` });
+  const checked = checkOptions(PodAmqpQueueClient, options) as IAmqpConnectionOptions;
+  const client = new PodAmqpQueueClient({ ...checked, clientId: `${appName}-${pod}-${checked.name}` });
   await client.resolve();
 
   return client;
@@ -79,7 +80,7 @@ DI.register(podClientFactory).as(PodAmqpQueueClient);
 ## Best practices
 
 - Set `app.name` per service. With the default `no-app`, every service shows up as `no-app-<env>-<name>` in the broker.
-- When you replace the factory, keep the `await client.resolve()`; DI does not call `resolve()` on what a factory returns.
+- When you replace the factory, keep `checkOptions()`: the client has no defaults of its own, and an entry given to `DI.resolve()` is not checked yet. Keep the `await client.resolve()` too; DI does not call `resolve()` on what a factory returns.
 
 ## Patterns and antipatterns
 

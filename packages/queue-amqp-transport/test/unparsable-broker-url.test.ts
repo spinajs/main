@@ -8,6 +8,7 @@ import dns from 'dns';
 import { createServer, LookupFunction, Server } from 'net';
 import { inspect } from 'util';
 import { AmqpQueueClient } from '../src/connection.js';
+import { clientOptions } from './support/client-options.js';
 
 const BROKEN_USERINFO = "the host url has an '@' after the host: percent-encode a '/', '?', '#' or '@' in its userinfo, vhost or query";
 
@@ -101,7 +102,7 @@ describe('amqp transport - a host that is not a url is refused before any dial',
       looked.push(hostname);
       callback(Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: 'ENOTFOUND', syscall: 'getaddrinfo', hostname }), '', 4);
     };
-    const client = new RecordingClient({ service: 'AmqpQueueClient', name: 'orders', reconnectDelay: 10, ...options, options: { lookup, timeout: 2000, ...options.options } });
+    const client = new RecordingClient(clientOptions({ service: 'AmqpQueueClient', name: 'orders', reconnectDelay: 10, ...options, options: { lookup, timeout: 2000, ...options.options } }));
     const record =
       (level: string) =>
       (vars: unknown, template?: unknown): void =>

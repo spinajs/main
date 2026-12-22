@@ -82,7 +82,7 @@ A non-durable subscription queue is deleted when its consumer goes (`autoDelete`
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `queue.connections[].retryDelay` | `number` (ms) | `0` | `>= 0` | Base of the default exponential backoff. Also the base delay of emit retries; see [Publishing](03-publishing.md). |
+| `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base of the default exponential backoff. Also the base delay of emit retries; see [Publishing](03-publishing.md). |
 | `queue.connections[].defaultQueueDeadLetterChannel` | `string` | none | a work-queue channel | Dead-letter queue for messages with no routed one, and for unparseable messages. Unset means drop. |
 | `queue.routing.<Name>.deadLetterChannel` | `string` | none | a work-queue channel | Dead-letter queue for one message class. |
 | `queue.routing.<Name>.backoff` | `{ kind, delayMs, maxDelayMs? }` | exponential from `retryDelay` | `kind: 'fixed' \| 'exponential'`, integers `>= 0` | The delay before each retry. |
