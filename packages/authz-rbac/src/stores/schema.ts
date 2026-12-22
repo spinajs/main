@@ -179,10 +179,12 @@ export const AUTHZ_RBAC_CONFIGURATION_SCHEMA = {
         maxSubjects: { type: 'integer', minimum: 0, default: DEFAULT_MAX_CACHED_SUBJECTS },
         rolesCheckSeconds: { type: 'number', minimum: 0, default: DEFAULT_ROLES_CHECK_SECONDS },
       },
-      // coerceTypes would read a null as 0, which turns the role version check off. `if` sees the raw value; `const`, unlike
-      // `type: 'null'`, coerces nothing (that would turn a 0 into null).
-      if: { properties: { rolesCheckSeconds: { const: null } }, required: ['rolesCheckSeconds'] },
-      then: { properties: { rolesCheckSeconds: false } },
+      // coerceTypes would read a null as 0, which turns the cache or the role version check off. `if` sees the raw value;
+      // `const`, unlike `type: 'null'`, coerces nothing (that would turn a 0 into null).
+      allOf: ['assignmentsTtlSeconds', 'rolesCheckSeconds'].map((key) => ({
+        if: { properties: { [key]: { const: null } }, required: [key] },
+        then: { properties: { [key]: false } },
+      })),
     },
     links: { type: 'object', properties: { secret: { type: 'string', minLength: LINK_SECRET_MIN_LENGTH } } },
     // Levels a membership walk may climb; a deeper nesting is refused when written (set_too_deep).

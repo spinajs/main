@@ -44,6 +44,12 @@ describe('authz-rbac model configuration through the schema', () => {
     expect(await refused({ cache: { rolesCheckSeconds: null } })).to.include('authz.rbac.cache.rolesCheckSeconds');
   });
 
+  it('takes an assignmentsTtlSeconds of 0 (no assignment cache), but not a null that coercion would turn into 0', async () => {
+    expect((await boot({ cache: { assignmentsTtlSeconds: 0 } })).get('authz.rbac.cache.assignmentsTtlSeconds')).to.equal(0);
+    expect(await refused({ cache: { assignmentsTtlSeconds: null } })).to.include('authz.rbac.cache.assignmentsTtlSeconds');
+    expect((await boot({ cache: { rolesCheckSeconds: 30 } })).get('authz.rbac.cache.assignmentsTtlSeconds')).to.equal(DEFAULT_ASSIGNMENTS_TTL_SECONDS);
+  });
+
   it('refuses at boot what the model refused at init', async function () {
     // Boots one Configuration per case.
     this.timeout(20000);
