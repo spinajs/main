@@ -36,6 +36,8 @@ sequenceDiagram
 
 Target definitions live in `logger.targets`. The keys below can sit flat on the definition or nested in `options`; a nested key wins. Keep `name`, `type` and `enabled` at the top level, because the logger reads them there.
 
+`@spinajs/log-source-graphana-loki` registers a schema that checks these keys, flat or under `options`, in every `logger.targets` entry of type `GraphanaLogTarget` at boot: a wrong type or a value out of range fails the boot with `InvalidConfiguration`. Definitions inside a wrapper target's `options` are not checked. The defaults below are applied by the constructor.
+
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `logger.targets[].name` | `string` | none | unique per target | Rules route to this name. Also the instance identity: one target instance per `name`. |
@@ -47,10 +49,10 @@ Target definitions live in `logger.targets`. The keys below can sit flat on the 
 | `logger.targets[].options.auth.password` | `string` | none | any | Password for Basic auth. |
 | `logger.targets[].options.labels.app` | `string` | none | any | Stream label `app`, also part of the stream key. `labels` is optional. |
 | `logger.targets[].options.labels.<label>` | `string` | none | Loki label values | Extra static labels added to every stream. |
-| `logger.targets[].options.interval` | `number` (ms) | `3000` | `> 0` | Periodic flush tick. |
+| `logger.targets[].options.interval` | `number` (ms) | `3000` | `>= 1` | Periodic flush tick. |
 | `logger.targets[].options.bufferSize` | `number` | `10` | `>= 1` | Flush as soon as this many entries are buffered. |
-| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= bufferSize` | Hard cap on buffered and retained entries; the oldest are dropped beyond it. |
-| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `> 0` | Timeout of each HTTP attempt. |
+| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= 1`, at least `bufferSize` | Hard cap on buffered and retained entries; the oldest are dropped beyond it. |
+| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `>= 0`; `0` waits without a limit | Timeout of each HTTP attempt. |
 
 ```ts sample
 // config/logger.js

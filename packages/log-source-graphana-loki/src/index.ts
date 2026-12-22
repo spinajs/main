@@ -9,6 +9,8 @@ import axios, { AxiosError, AxiosInstance, isAxiosError } from "axios";
 import _ from "lodash";
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan, loggableEndpoint, loggableReason } from "@spinajs/util";
 
+export * from "./schemas/log-source-graphana-loki.configuration.js";
+
 
 class LokiPushError extends Error {
   declare code?: string;
@@ -209,7 +211,7 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
     this.Queue = new BatchQueue<ILogEntry>({
       maxBatch: this.Options.bufferSize,
       maxQueue: this.Options.maxBufferSize,
-      flushIntervalMs: this.Options.interval ?? 3000,
+      flushIntervalMs: this.Options.interval,
       onFlush: (batch) => this.send(batch),
       onOverflow: (droppedItems) => {
         // emit the drop warning ONCE per overflow episode; reset on the next
