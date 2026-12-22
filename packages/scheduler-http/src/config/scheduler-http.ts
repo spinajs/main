@@ -1,13 +1,9 @@
-import { join, normalize, resolve } from 'path';
-
-function dir(path: string) {
-  return resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'scheduler-http', 'lib', path)));
-}
+import { packageLibDir } from '@spinajs/util';
 
 const schedulerHttp = {
   system: {
     dirs: {
-      controllers: [dir('controllers')],
+      controllers: [packageLibDir('scheduler-http', 'controllers')],
     },
   },
   scheduler: {

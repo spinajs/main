@@ -1,13 +1,13 @@
 import type { TenancyModel, TenancyReach } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { compareCodeUnits } from '../sort.js';
+import { compareStrings } from '@spinajs/util';
 import { pathText, type FlowPass } from './authz-flow.js';
 
 const classOf = (id: string): string => id.slice(id.lastIndexOf(':') + 1);
 
 function byPlace(a: TenancyReach, b: TenancyReach): number {
   const [x, y] = [a.source, b.source];
-  return compareCodeUnits(x.file, y.file) || x.line - y.line || x.col - y.col || compareCodeUnits(a.kind, b.kind) || compareCodeUnits(a.entry.id, b.entry.id);
+  return compareStrings(x.file, y.file) || x.line - y.line || x.col - y.col || compareStrings(a.kind, b.kind) || compareStrings(a.entry.id, b.entry.id);
 }
 
 /**

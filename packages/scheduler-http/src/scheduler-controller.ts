@@ -4,10 +4,6 @@ import { BaseController } from '@spinajs/http';
 import { SchedulerService, TriggeredBy } from '@spinajs/scheduler';
 import { triggeredByFrom } from './principal.js';
 
-export function compact<T extends object>(value: T): Partial<T> {
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
-}
-
 /**
  * Shared base of the scheduler controllers. Kept outside `controllers/` so the
  * directory scan does not try to mount it.

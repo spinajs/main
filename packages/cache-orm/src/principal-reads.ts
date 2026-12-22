@@ -1,4 +1,5 @@
 import type { DescribedRead, IQueryStatement, ISelectQueryBuilder, PrincipalRead, SelectQueryBuilder } from '@spinajs/orm';
+import { unique } from '@spinajs/util';
 
 type Reads = Readonly<Record<string, PrincipalRead>>;
 type SelectParts = Pick<ISelectQueryBuilder, 'Statements' | 'JoinStatements' | 'getColumns' | 'Relations'>;
@@ -48,7 +49,7 @@ function combined(own: PrincipalRead | undefined, inner: readonly (PrincipalRead
   return {
     kind: 'read',
     key: JSON.stringify(described.map((read) => read.key)),
-    tags: [...new Set(described.flatMap((read) => read.tags))],
+    tags: unique(described.flatMap((read) => read.tags)),
     ttlMs: Math.min(...described.map((read) => read.ttlMs)),
     statements: own?.kind === 'read' ? own.statements : [],
   };

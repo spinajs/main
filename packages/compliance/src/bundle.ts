@@ -1,5 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { compareStrings } from '@spinajs/util';
 import type { Manifest } from '@spinajs/manifest';
 
 export interface EvidenceWindow {
@@ -51,7 +52,7 @@ export async function collectEvidence(manifest: Manifest, window: EvidenceWindow
   if (Number.isNaN(window.from.getTime()) || Number.isNaN(window.to.getTime())) throw new InvalidArgument('the evidence window needs valid from and to dates');
   if (window.from > window.to) throw new InvalidArgument(`the evidence window starts (${window.from.toISOString()}) after it ends (${window.to.toISOString()})`);
   const generatedAt = new Date().toISOString();
-  const sources = [...DI.resolve(Array.ofType(EvidenceSource))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const sources = [...DI.resolve(Array.ofType(EvidenceSource))].sort((a, b) => compareStrings(a.id, b.id));
   const sections: EvidenceSection[] = [];
   const notes: string[] = [];
   const resolved: EvidenceOptions = { scope: options.scope ?? 'all' };

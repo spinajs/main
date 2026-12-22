@@ -6,7 +6,7 @@ import type { AuthzEffect, FunctionSummary, PathStep } from '../flow/authz-effec
 import { CallGraph, isFunctionLike } from '../flow/call-graph.js';
 import type { FunctionLike } from '../flow/call-graph.js';
 import { summarize } from '../flow/summaries.js';
-import { compareCodeUnits } from '../sort.js';
+import { compareStrings } from '@spinajs/util';
 import { classesBySource, methodOf } from './access-options.js';
 import { sourceKey, type AuthzInputs } from './authz.js';
 
@@ -87,8 +87,8 @@ function findingOf(f: Found): Diagnostic {
 
 function order(a: Diagnostic, b: Diagnostic): number {
   const [x, y] = [a.source, b.source];
-  if (x === undefined || y === undefined) return compareCodeUnits(a.code, b.code);
-  return compareCodeUnits(x.file, y.file) || x.line - y.line || x.col - y.col || compareCodeUnits(a.code, b.code);
+  if (x === undefined || y === undefined) return compareStrings(a.code, b.code);
+  return compareStrings(x.file, y.file) || x.line - y.line || x.col - y.col || compareStrings(a.code, b.code);
 }
 
 /** The effects a rule reports; a single-row read and a static that is no read of rows (`other`) are none of them. */

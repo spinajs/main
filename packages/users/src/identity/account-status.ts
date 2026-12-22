@@ -3,6 +3,7 @@ import type { PrincipalRef } from '@spinajs/authz';
 import { EXPIRED_PASSWORD_MARKER } from '@spinajs/authn-local';
 import { AccountStatusSource } from '@spinajs/authz-rbac';
 import { Injectable } from '@spinajs/di';
+import { chunk } from '@spinajs/util';
 
 import { USER_COMMON_METADATA, User } from '../models/User.js';
 import { userRef } from '../role-assignments.js';
@@ -28,11 +29,11 @@ export class UserAccountStatusSource extends AccountStatusSource {
 
     const ids = [...uuids];
     // spinajs-orm-ignore ORM102: deliberate batching, one query per LOOKUP_CHUNK uuids
-    for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) {
+    for (const part of chunk(ids, LOOKUP_CHUNK)) {
       // The ban and the invite marker live in the metadata; a row read without it would pass as in service.
       const rows = (await User.query()
         .withDeleted()
-        .whereIn('Uuid', ids.slice(i, i + LOOKUP_CHUNK))
+        .whereIn('Uuid', part)
         .populate('Metadata')) as User[];
       for (const u of rows) {
         answers.set(principalKey(userRef(u.Uuid)), inService(u));

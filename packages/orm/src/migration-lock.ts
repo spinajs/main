@@ -1,6 +1,7 @@
 import { NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { createHash, randomBytes } from 'node:crypto';
+import { sleep } from '@spinajs/util';
+import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { hostname } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import type { OrmDriver } from './driver.js';
@@ -36,7 +37,7 @@ export const MIGRATION_LOCK_SESSION_KEEPALIVE = 30_000;
  * under another key's advisory lock may still be live.
  */
 export function migrationLockAdvisoryMark(key: string): string {
-  return `:advisory:${createHash('sha256').update(key).digest('hex').slice(0, 8)}`;
+  return `:advisory:${sha256(key).slice(0, 8)}`;
 }
 
 /** What one connection's migration lock is asked for. */
@@ -120,7 +121,7 @@ export function migrationLockKey(driver: OrmDriver, table: string): string {
 
 /** Two int32 halves of sha256(key), the shape of a two-argument advisory lock id. */
 export function advisoryKeyPair(key: string): [number, number] {
-  const hash = createHash('sha256').update(key).digest();
+  const hash = sha256(key, 'buffer');
   return [hash.readInt32BE(0), hash.readInt32BE(4)];
 }
 
@@ -200,7 +201,7 @@ export class TableMigrationLock extends MigrationLock {
    * has to survive being read on another machine; the nonce tells two runs of one process apart.
    */
   protected lockOwner(): string {
-    return `${hostname()}:${process.pid}:${randomBytes(4).toString('hex')}`;
+    return `${hostname()}:${process.pid}:${randomToken(4, 'hex')}`;
   }
 
   /**
@@ -266,7 +267,7 @@ export class TableMigrationLock extends MigrationLock {
           throw this.timedOut(request, holder, stealsOf(holder), err, waited(), watching);
         }
 
-        await new Promise((resolve) => setTimeout(resolve, MIGRATION_LOCK_POLL_INTERVAL));
+        await sleep(MIGRATION_LOCK_POLL_INTERVAL);
       }
     }
   }
@@ -624,7 +625,7 @@ export abstract class SessionMigrationLock extends MigrationLock {
         return false;
       }
 
-      await new Promise((resolve) => setTimeout(resolve, Math.min(MIGRATION_LOCK_POLL_INTERVAL, deadline - Date.now())));
+      await sleep(Math.min(MIGRATION_LOCK_POLL_INTERVAL, deadline - Date.now()));
     }
   }
 

@@ -5,9 +5,10 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { instantFromDb } from '@spinajs/orm';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { QueueService } from '@spinajs/queue';
+import { isPlainObject } from '@spinajs/util';
 
 import { isTableTrail } from '../own-tables.js';
-import { DATA_SUBJECT_TYPE, REDACTED_DATA, SCOPE_COLUMN, auditConnection, blankIds, erasedTenant, erasureRecords, exceptErasureRecords, ofDataSubject, ofSubject, rowsOf } from '../rows.js';
+import { DATA_SUBJECT_TYPE, REDACTED_DATA, SCOPE_COLUMN, auditConnection, blankIds, erasedTenant, erasureRecords, exceptErasureRecords, ofDataSubject, ofSubject, personKeyOf, rowsOf } from '../rows.js';
 import { archiveDriver } from '../ship/archive.js';
 import { ArchiveAuditSink } from '../ship/archive-sink.js';
 import { OutboxAuditStore } from '../ship/outbox-store.js';
@@ -25,7 +26,6 @@ type Wire = Readonly<Record<string, unknown>>;
 
 class Malformed extends Error {}
 
-const isRecord = (v: unknown): v is Wire => v !== null && typeof v === 'object' && !Array.isArray(v);
 const sized = (v: unknown, width: number): v is string => typeof v === 'string' && v.length <= width;
 
 function text(v: unknown, field: string, width: number): string {
@@ -43,7 +43,7 @@ function oneOf<T extends string>(allowed: readonly T[], v: unknown, field: strin
 
 function subjectOf(v: unknown): AuditSubject | undefined {
   if (v === undefined || v === null) return undefined;
-  if (isRecord(v) && sized(v.type, W.subject_type) && sized(v.id, W.subject_id)) return { type: v.type, id: v.id };
+  if (isPlainObject(v) && sized(v.type, W.subject_type) && sized(v.id, W.subject_id)) return { type: v.type, id: v.id };
   throw new Malformed(`subject is not a type of at most ${W.subject_type} and an id of at most ${W.subject_id} characters`);
 }
 
@@ -57,7 +57,7 @@ function instantOf(v: unknown): Date {
 
 function decode(e: Wire): AuditEvent {
   const data = e.data;
-  if (!isRecord(data)) throw new Malformed('data is not an object');
+  if (!isPlainObject(data)) throw new Malformed('data is not an object');
   return {
     id: text(e.id, 'id', W.id),
     at: instantOf(e.at),
@@ -80,9 +80,9 @@ function decode(e: Wire): AuditEvent {
 // A message comes from another process: each event is decoded, not trusted to be a WireAuditEvent, and the message is
 // refused whole, naming the first event and field, when a field could not be stored the same way on every dialect.
 function fromWire(e: unknown, index: number): AuditEvent {
-  const label = isRecord(e) && sized(e.id, W.id) ? `event ${e.id}` : `event #${index}`;
+  const label = isPlainObject(e) && sized(e.id, W.id) ? `event ${e.id}` : `event #${index}`;
   try {
-    if (!isRecord(e)) throw new Malformed('not an object');
+    if (!isPlainObject(e)) throw new Malformed('not an object');
     return decode(e);
   } catch (err) {
     if (err instanceof Malformed) throw new InvalidOperation(`${MALFORMED}: ${label}: ${err.message}`);
@@ -91,7 +91,6 @@ function fromWire(e: unknown, index: number): AuditEvent {
 }
 
 const keyOf = (type: unknown, id: unknown, tenant: string | undefined): string => JSON.stringify([type, id, tenant ?? null]);
-const personKeyOf = (dataSubject: string, tenant: string | undefined): string => JSON.stringify([dataSubject, tenant ?? null]);
 
 function erasuresOf(driver: OrmDriver, table: string, subjects: readonly AuditSubject[]): SelectQueryBuilder<unknown> {
   return driver

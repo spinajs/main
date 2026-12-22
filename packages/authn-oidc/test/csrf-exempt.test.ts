@@ -4,7 +4,8 @@ import express from 'express';
 import { CsrfGuard, RouteIndex, buildRoutePath, isCsrfExempt } from '@spinajs/http';
 
 import { OidcController } from '../src/controllers/OidcController.js';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const EVIL = 'https://evil.example.net';
 
@@ -33,7 +34,7 @@ class MountedGuard extends CsrfGuard {
 }
 
 function post(path: string, method = 'POST'): number {
-  const guard = readingFrom(new MountedGuard(), fakeContainer({ 'http.controllers.route.prefix': '' }));
+  const guard = bindConfigurationContainer(new MountedGuard(), fakeContainer({ 'http.controllers.route.prefix': '' }));
   Object.defineProperty(guard, 'Log', { value: { debug: () => undefined } });
   const req = { method, path, url: path, headers: { host: 'app.example.test', origin: EVIL }, socket: { remoteAddress: '127.0.0.1' }, storage: {} };
   expect(guard.isEnabled()).to.eq(true);

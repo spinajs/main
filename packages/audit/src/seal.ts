@@ -1,6 +1,4 @@
-import { createHash, createHmac } from 'node:crypto';
-
-const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+import { hmacSha256, sha256 } from '@spinajs/util/crypto';
 
 /** What a seal covers of one event. The payload enters only through its hash, so erasing it leaves the seal intact. */
 export interface SealedEvent {
@@ -41,5 +39,5 @@ export function eventsHash(digests: readonly string[]): string {
  */
 export function sealHash(previous: string | null, sealedAt: Date, events: string, key?: string | Uint8Array): string {
   const text = [previous ?? '', String(sealedAt.getTime()), events].join('\n');
-  return key === undefined ? sha256(text) : createHmac('sha256', key).update(text, 'utf8').digest('hex');
+  return key === undefined ? sha256(text) : hmacSha256(key, text);
 }

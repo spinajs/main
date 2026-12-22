@@ -94,7 +94,7 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 
 ## App env
 
-`authnAppEnv(config)` returns the env the configuration resolved from `--env`, `APP_ENV` or `NODE_ENV`. When none of them was set, the configuration falls back to `development`, but `authnEnvFellBack(config)` is `true` and `authnAppEnv` returns `undefined`: **authn treats such a deployment as production**. `isLenientAuthnEnv(env)` is `true` only for development and test. A development env named only in a config file relaxes nothing.
+`authnAppEnv(config)` returns the env the configuration resolved from `--env`, `APP_ENV` or `NODE_ENV`. When none of them was set, the configuration falls back to `development`, but `authnEnvFellBack(config)` is `true` and `authnAppEnv` returns `undefined`: **authn treats such a deployment as production**. Only an env for which `isDevOrTestEnv(env)` of `@spinajs/configuration` is `true` (development and test) relaxes the checks. A development env named only in a config file relaxes nothing.
 
 ## `checkAuthnConfig` findings
 

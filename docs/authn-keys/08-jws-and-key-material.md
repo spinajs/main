@@ -26,7 +26,6 @@ Related helpers:
 | `signRaw(alg, privateKey, data)` | A raw signature: Ed25519, or ES256 over SHA-256 as IEEE P1363 |
 | `dummyVerify(alg, data, signature)` | One verification under a key nobody holds; always `false`. Equalises the time of an unknown key |
 | `SIGNATURE_BYTES` | `64`, for both algorithms |
-| `decodeB64url(text)` / `encodeB64url(data)` | Strict unpadded base64url: one text form per value, `null` for anything else |
 | `parseStrictJson(bytes, uintKeys?)` | JSON as `serde_json` reads it, or `undefined` |
 
 `parseStrictJson` refuses invalid UTF-8, lone surrogates (keys included), nesting deeper than 127, numbers beyond `f64`, and top-level `uintKeys` whose number is not written as a plain integer. A duplicate key keeps its last value. It never throws.

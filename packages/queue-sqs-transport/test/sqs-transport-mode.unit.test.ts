@@ -165,6 +165,13 @@ describe('sqs transport: retryMode', () => {
     expect(c.deleted).to.deep.equal(['rh-1']);
   });
 
+  it('FIFO: hashes a dedup id SQS would refuse into the same sha256 hex digest as before', async () => {
+    const c = await transport(FIFO, FIFO_DLQ);
+    await c.receive(FIFO, job({ MessageId: 'héllo wörld 日本' }), { system: { ApproximateReceiveCount: '3', MessageGroupId: 'c-7' }, handler: fails(new Error('boom')) });
+
+    expect(c.sent[0].MessageDeduplicationId).to.equal('b2bf50feff368fff6c929d1f29d2f2446865dd04eda5118f46e573a2afcf1399');
+  });
+
   it('FIFO: a forced redelivery extends the visibility, and the receive it causes counts as an attempt', async () => {
     const c = await transport(FIFO, FIFO_DLQ);
     await c.receive(FIFO, job(), { system: { ApproximateReceiveCount: '1', MessageGroupId: 'c-7' }, handler: fails(queueRedelivery(5000, new Error('claim failed'))) });
