@@ -1,18 +1,9 @@
-import { join, normalize, resolve } from 'path';
-
-function dir(path: string) {
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'http-lazy-file-uploader', 'lib', path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), '../', 'node_modules', '@spinajs', 'http-lazy-file-uploader', 'lib', path))),
-  ];
-}
+import { packageLibDirs } from '@spinajs/configuration';
 
 const config = {
   system: {
     dirs: {
-      cli: [...dir('cli')],
+      cli: packageLibDirs('@spinajs/http-lazy-file-uploader', 'cli'),
     },
   },
   queue: {
