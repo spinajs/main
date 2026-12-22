@@ -1,9 +1,10 @@
 import * as chai from 'chai';
 import 'mocha';
+import { DI } from '@spinajs/di';
 import { createRequire } from 'node:module';
 
 import shipped from '../src/config/audit.js';
-import { AUDIT_CONFIGURATION_SCHEMA, deferredConfig } from '../src/index.js';
+import { AUDIT_CONFIGURATION_SCHEMA, AuditConfigBootstrapper, deferredConfig } from '../src/index.js';
 
 const expect = chai.expect;
 const require = createRequire(import.meta.url);
@@ -37,5 +38,23 @@ describe('audit shipped config', () => {
 
   it('is what a container without a Configuration reads', () => {
     expect(deferredConfig()).to.deep.eq({ ...shipped.audit.deferred, blockCeilingMs: 10 * shipped.audit.deferred.timeoutMs });
+  });
+});
+
+describe('AuditConfigBootstrapper', () => {
+  const SCHEMAS = '__configurationSchema__';
+  const schemas = (): object[] => DI.get(Array.ofType<object>(SCHEMAS)) ?? [];
+
+  it('registers the schema again after the import-time registration is gone', () => {
+    const saved = [...schemas()];
+    DI.uncache(SCHEMAS);
+    try {
+      expect(schemas()).to.not.include(AUDIT_CONFIGURATION_SCHEMA);
+      new AuditConfigBootstrapper().bootstrap();
+      expect(schemas()).to.include(AUDIT_CONFIGURATION_SCHEMA);
+    } finally {
+      DI.uncache(SCHEMAS);
+      for (const other of saved) DI.register(other).asValue(SCHEMAS);
+    }
   });
 });
