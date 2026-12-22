@@ -26,6 +26,7 @@ function writableSegments(path: Path): string[] {
 interface SchemaNode {
   readonly default?: unknown;
   readonly properties?: Readonly<Record<string, SchemaNode>>;
+  readonly required?: readonly string[];
 }
 
 // An app boot reads many keys no test set, each a walk over every registered schema.
@@ -40,6 +41,25 @@ function moduleOf(schema: IConfigurationSchema): readonly string[] {
   return module;
 }
 
+/** The default of `node` with the defaults of the keys it leaves out, as Ajv's `useDefaults` fills them. */
+function filledDefault(node: SchemaNode, declared: unknown = node.default): unknown {
+  const value: unknown = structuredClone(declared);
+  if (isRecord(value)) {
+    for (const [key, child] of Object.entries(node.properties ?? {})) {
+      if (value[key] !== undefined) continue;
+      const filled = filledDefault(child);
+      if (filled !== undefined) value[key] = filled;
+    }
+  }
+  return value;
+}
+
+/** What an unset section holds after boot: the defaults of its schema, or nothing when there are none or the schema needs values from the app. */
+function sectionDefault(schema: SchemaNode): unknown {
+  const value = filledDefault(schema, schema.default ?? {});
+  return isRecord(value) && Object.keys(value).length > 0 && (schema.required ?? []).every((key) => value[key] !== undefined) ? value : undefined;
+}
+
 /**
  * The `default` that a schema registered in root declares at `segs`, which the real Configuration would hold there
  * after its boot-time validation; undefined when none does. Only `properties` are walked.
@@ -50,7 +70,8 @@ function schemaDefault(segs: readonly string[]): unknown {
     if (module.length === 0 || module.length > segs.length || module.some((s, i) => s !== segs[i])) continue;
     let node: SchemaNode | undefined = schema;
     for (const seg of segs.slice(module.length)) node = node?.properties !== undefined && Object.hasOwn(node.properties, seg) ? node.properties[seg] : undefined;
-    if (node?.default !== undefined) return structuredClone(node.default);
+    const value = node === schema ? sectionDefault(schema) : node && filledDefault(node);
+    if (value !== undefined) return value;
   }
   return undefined;
 }
