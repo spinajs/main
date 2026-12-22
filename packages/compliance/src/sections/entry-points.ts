@@ -4,6 +4,7 @@ import type { AuthzSection, Manifest, PolicyRef, SourceRef } from '@spinajs/mani
 
 import { EvidenceSource } from '../bundle.js';
 import type { EvidenceSection } from '../bundle.js';
+import { compareStrings, isPlainObject } from '@spinajs/util';
 
 type EntryKind = AuthzSection['entryPoints'][number]['kind'];
 
@@ -22,8 +23,7 @@ export interface EntryPointRow {
 
 // Schedules, queue handlers and CLI commands take no outside caller: an empty access list there is not an open door.
 const CALLER_FACING: ReadonlySet<EntryKind> = new Set(['route', 'socket-command', 'socket-event']);
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const letsAnonymousIn = (r: PolicyRef): boolean => (r.options ?? []).some((o) => isRecord(o) && o.allowAnonymous === true);
+const letsAnonymousIn = (r: PolicyRef): boolean => (r.options ?? []).some((o) => isPlainObject(o) && o.allowAnonymous === true);
 
 export function entryPointRows(section: AuthzSection): EntryPointRow[] {
   return section.entryPoints
@@ -32,7 +32,7 @@ export function entryPointRows(section: AuthzSection): EntryPointRow[] {
       const isPublic = reachable && isOpenAccess(e.access);
       return { kind: e.kind, id: e.id, access: e.access, public: isPublic, anonymous: reachable && (isPublic || e.access.some((g) => g.some(letsAnonymousIn))), ...(e.system === undefined ? {} : { system: e.system }), source: e.source };
     })
-    .sort((a, b) => (a.kind === b.kind ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.kind < b.kind ? -1 : 1));
+    .sort((a, b) => compareStrings(a.kind, b.kind) || compareStrings(a.id, b.id));
 }
 
 /** Every route, socket command and event, queue handler, schedule and CLI command, with the access it requires. */

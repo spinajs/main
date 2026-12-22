@@ -93,7 +93,7 @@ The before and after reads are raw selects on the statement's own connection, so
 
 The key select runs on the connection that runs the write, in the write's database, as the before and after reads do: in a unit of work on a shared server (`SharedServer`) that is the save's connection, inside its transaction, so it sees and locks the rows that transaction wrote; a statement that names another database with `.database(x)` is keyed, read and confined in `x`. The key select runs through `CaptureReadScope`. By default it runs as it is; `@spinajs/authz-orm` registers a scope that runs it as `SYSTEM`, so row-level filters do not hide rows the write reaches. `captureReadScope()` returns the registered scope.
 
-The helpers the middleware uses are exported for observers and tests: `writeTargetKeys(query, pk)`, `upsertKeys(query, pk)`, `insertedKeys(query, result, pk)` and `captureKeyText(value)`, which turns a key into the text `RowChange.id` holds when the value is its own key text (strings, safe integers and bigints; a key named through its converter, above, is not covered by it, and a row with no key text either way counts in `keylessRows` instead).
+The helpers the middleware uses are exported for observers and tests: `writeTargetKeys(query, pk)`, `upsertKeys(query, pk)` and `insertedKeys(query, result, pk)`. `idText(value)` of `@spinajs/util` turns a key into the text `RowChange.id` holds when the value is its own key text (strings, safe integers and bigints; a key named through its converter, above, is not covered by it, and a row with no key text either way counts in `keylessRows` instead).
 
 ## Concurrent writers
 

@@ -1,8 +1,9 @@
 import { resourceKey } from '@spinajs/authz';
 import type { ResourceRef, ResourceType } from '@spinajs/authz';
 import type { OrmDriver } from '@spinajs/orm';
+import { idText } from '@spinajs/util';
 
-import { idLookup, idText, tableOf } from '../ids.js';
+import { idLookup, tableOf } from '../ids.js';
 import { selectFrom } from '../records.js';
 import { classesOf, entryOf, registeredTypes, withTableParents } from '../registry.js';
 import type { ModelClass } from '../registry.js';

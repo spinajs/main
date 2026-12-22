@@ -1,5 +1,6 @@
 import type { AuditInput, AuditOutcome } from '@spinajs/audit';
 import type { RunStatus, ScheduleRunSnapshot, SchedulerLifecycleEvent, StructuredError } from '@spinajs/scheduler';
+import { matchesNamePattern } from '@spinajs/util';
 
 import { scheduleSubject } from './rules.js';
 import type { AuditSchedulerConfig } from './rules.js';
@@ -8,8 +9,6 @@ export type RunAuditEvent = 'started' | 'retrying' | 'finished' | 'paused';
 
 const NAME_OF: Readonly<Record<SchedulerLifecycleEvent['type'], RunAuditEvent>> = { 'run.started': 'started', 'run.retrying': 'retrying', 'run.finished': 'finished', 'schedule.paused': 'paused' };
 const NOT_FAILED: readonly RunStatus[] = ['succeeded', 'emitted'];
-
-const matches = (patterns: readonly string[], name: string): boolean => patterns.some((pattern) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name));
 
 export interface RunRules {
   readonly trail: string;
@@ -24,7 +23,7 @@ export function runRules(section: AuditSchedulerConfig): RunRules {
     records(event: SchedulerLifecycleEvent): boolean {
       if (!events.includes(NAME_OF[event.type])) return false;
       const schedule = event.type === 'schedule.paused' ? event.schedule : event.run.schedule;
-      if (!matches(schedules, schedule) || matches(exclude, schedule)) return false;
+      if (!matchesNamePattern(schedules, schedule) || matchesNamePattern(exclude, schedule)) return false;
       return event.type !== 'run.finished' || statuses === undefined || statuses.includes(event.status);
     },
   };

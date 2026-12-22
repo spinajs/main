@@ -1,14 +1,9 @@
 import type { AuditInput, AuditOutcome } from '@spinajs/audit';
 import { WORKFLOW_ENGINE_REASONS } from '@spinajs/workflow';
 import type { SerializedError, WorkflowLifecycleEvent } from '@spinajs/workflow';
+import { isPlainObject, matchesNamePattern, stringItems } from '@spinajs/util';
 
 import { WORKFLOW_AUDIT_EVENTS } from './schema.js';
-
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const strings = (value: unknown, fallback: readonly string[]): readonly string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : fallback);
-
-const matches = (patterns: readonly string[], name: string): boolean => patterns.some((pattern) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name));
 
 /** Told in the caller's async context: the caller is their actor. The others come from the activation. */
 export const CALLER_EVENTS: ReadonlySet<WorkflowLifecycleEvent['type']> = new Set(['instance.started', 'instance.signalled', 'instance.cancel-requested', 'instance.retry-requested']);
@@ -20,16 +15,16 @@ export interface WorkflowAuditRules {
 
 /** `undefined` without an `audit.workflow` section naming its trail: nothing is recorded. */
 export function workflowAuditRules(section: unknown): WorkflowAuditRules | undefined {
-  if (!isRecord(section) || typeof section.trail !== 'string' || section.trail === '') return undefined;
+  if (!isPlainObject(section) || typeof section.trail !== 'string' || section.trail === '') return undefined;
   const trail = section.trail;
-  const events = strings(section.events, WORKFLOW_AUDIT_EVENTS);
+  const events = stringItems(section.events, WORKFLOW_AUDIT_EVENTS);
   // ctx.now(), uuid() and random() are journaled as markers: one trail row per call unless asked for (GV-Q7 A).
-  const kinds = strings(section.kinds, ['step', 'emit']);
-  const workflows = strings(section.workflows, ['*']);
-  const exclude = strings(section.exclude, []);
+  const kinds = stringItems(section.kinds, ['step', 'emit']);
+  const workflows = stringItems(section.workflows, ['*']);
+  const exclude = stringItems(section.exclude, []);
   return {
     trail,
-    records: (event) => events.includes(event.type) && (event.type !== 'step.finished' || kinds.includes(event.kind)) && matches(workflows, event.instance.workflow) && !matches(exclude, event.instance.workflow),
+    records: (event) => events.includes(event.type) && (event.type !== 'step.finished' || kinds.includes(event.kind)) && matchesNamePattern(workflows, event.instance.workflow) && !matchesNamePattern(exclude, event.instance.workflow),
   };
 }
 

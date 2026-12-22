@@ -1,13 +1,12 @@
-import { createHash } from 'node:crypto';
 import { AUDIT_WIDTHS } from '@spinajs/audit';
 import type { AuditInput, AuditOutcome, AuditSubject } from '@spinajs/audit';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import type { RunStatus, SchedulerAction, SchedulerActionDetails, SchedulerActionInfo } from '@spinajs/scheduler';
+import { isPlainObject } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 
 import type { RunAuditEvent } from './run-rules.js';
 
-// Local: @spinajs/audit does not export its guard, and this package uses public exports only.
-export const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** `audit.scheduler`, with the schema defaults filled in. */
 export interface AuditSchedulerConfig {
@@ -32,7 +31,7 @@ export const actionRules = (section: AuditSchedulerConfig): ActionRules => ({ tr
 /** The schedule as an event's subject; the digest of a name wider than the subject column. */
 export function scheduleSubject(schedule: unknown): AuditSubject | undefined {
   if (typeof schedule !== 'string' || schedule === '') return undefined;
-  return { type: 'schedule', id: schedule.length > AUDIT_WIDTHS.subject_id ? createHash('sha256').update(schedule).digest('hex') : schedule };
+  return { type: 'schedule', id: schedule.length > AUDIT_WIDTHS.subject_id ? sha256(schedule) : schedule };
 }
 
 /**
@@ -43,7 +42,7 @@ export function scheduleSubject(schedule: unknown): AuditSubject | undefined {
 export function requestSnapshot(request: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   try {
     const copy: unknown = JSON.parse(JSON.stringify(request, (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)));
-    return isRecord(copy) ? copy : request;
+    return isPlainObject(copy) ? copy : request;
   } catch {
     return request;
   }

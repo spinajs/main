@@ -5,8 +5,9 @@ import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
-import { InsertBehaviour } from '@spinajs/orm';
-import type { ISelectQueryBuilder, IUpdateResult, WhereFunction } from '@spinajs/orm';
+import { InsertBehaviour, rowsAffected } from '@spinajs/orm';
+import { sameInstant } from '@spinajs/util';
+import type { ISelectQueryBuilder, WhereFunction } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { DateTime } from 'luxon';
@@ -25,8 +26,6 @@ function withoutStoredText(err: unknown, message: string): unknown {
   }
   return err instanceof TypeError ? new TypeError(message) : err;
 }
-
-const rowsAffected = (result: unknown) => (result as IUpdateResult | undefined)?.RowsAffected ?? 0;
 
 /** The datetime converter reads a stored value it cannot parse as null, as it reads NULL; the flag tells the two apart. */
 function withExpirationSet(query: ISelectQueryBuilder<DbSession[]>): ISelectQueryBuilder<DbSession[]> {
@@ -216,7 +215,7 @@ export class DbSessionStore extends SessionProvider {
     }
 
     session.Expiration = renewed.Expiration;
-    return !this.expirationEquals(this.persistable(stored.Expiration), written);
+    return !sameInstant(this.persistable(stored.Expiration) ?? undefined, written ?? undefined);
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -356,12 +355,5 @@ export class DbSessionStore extends SessionProvider {
       return null;
     }
     return DateTime.isDateTime(expiration) && expiration.isValid ? expiration : DateTime.fromMillis(0, { zone: 'utc' });
-  }
-
-  private expirationEquals(a: DateTime | null, b: DateTime | null): boolean {
-    if (a === null || b === null) {
-      return a === b;
-    }
-    return a.toMillis() === b.toMillis();
   }
 }

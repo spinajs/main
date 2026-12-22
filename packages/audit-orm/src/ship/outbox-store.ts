@@ -3,8 +3,9 @@ import type { AuditAppend, AuditFilter, AuditPage, AuditPinnedHead, AuditRedacti
 import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
+import { quote } from '@spinajs/util';
 
-import { insertForWrite, joinsCallerOn, quoted, writeDriver } from '../orm-store.js';
+import { insertForWrite, joinsCallerOn, writeDriver } from '../orm-store.js';
 import { findConnection } from '../rows.js';
 import { blankBuffered, blankBufferedDataSubject, blankBufferedSubjects, bufferRows } from './outbox.js';
 import { distinctConnections, namedService } from './services.js';
@@ -93,7 +94,7 @@ export class ShippedAuditReader extends AuditReader {
   }
 
   async verify(trail: TrailConfig, source?: string, pinned?: AuditPinnedHead): Promise<AuditVerifyReport> {
-    if (!this.shipped.verify) throw new AuditNotSupported(`audit: the reader ${this.shipped.constructor.name} of trail ${quoted(trail.name)} cannot verify seals`);
+    if (!this.shipped.verify) throw new AuditNotSupported(`audit: the reader ${this.shipped.constructor.name} of trail ${quote(trail.name)} cannot verify seals`);
     return this.shipped.verify(trail, source, pinned);
   }
 }
@@ -112,13 +113,13 @@ export class OutboxAuditStore extends AuditStore {
 
   async append(write: AuditAppend): Promise<void> {
     const { trail, events } = write;
-    if (trail.name.length > AUDIT_TRAIL_WIDTH) throw new AuditConfigError(`audit: trail name ${quoted(trail.name)} is longer than ${AUDIT_TRAIL_WIDTH} characters and cannot be buffered`);
+    if (trail.name.length > AUDIT_TRAIL_WIDTH) throw new AuditConfigError(`audit: trail name ${quote(trail.name)} is longer than ${AUDIT_TRAIL_WIDTH} characters and cannot be buffered`);
     const driver = writeDriver(write, 'OutboxAuditStore');
     try {
       await insertForWrite(driver, write, AUDIT_OUTBOX_TABLE, bufferRows(trail.name, events));
     } catch (err) {
       if (err instanceof AuditWriteFailed) throw err;
-      throw new AuditWriteFailed(`audit: buffering ${events.length} event(s) of trail ${quoted(trail.name)} in ${AUDIT_OUTBOX_TABLE} on connection ${quoted(driver.Options.Name)} failed; is the table migrated there (AuditOutboxTableMigration)?`, err);
+      throw new AuditWriteFailed(`audit: buffering ${events.length} event(s) of trail ${quote(trail.name)} in ${AUDIT_OUTBOX_TABLE} on connection ${quote(driver.Options.Name)} failed; is the table migrated there (AuditOutboxTableMigration)?`, err);
     }
   }
 

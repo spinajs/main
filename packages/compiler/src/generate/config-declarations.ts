@@ -1,6 +1,6 @@
 import { compile } from 'json-schema-to-typescript';
 import type { Manifest } from '@spinajs/manifest';
-import { compareCodeUnits } from '../sort.js';
+import { compareStrings } from '@spinajs/util';
 
 export interface ConfigDeclarationsOptions {
   moduleName?: string;
@@ -100,7 +100,7 @@ export async function generateConfigTypes(manifest: Manifest, options: ConfigDec
   for (const requested of options.modules ?? []) {
     if (!manifest.configModules.some((m) => m.module === requested)) warnings.push(`config module '${requested}' is not in the manifest`);
   }
-  const modules = manifest.configModules.filter((m) => !options.modules || options.modules.includes(m.module)).sort((a, b) => compareCodeUnits(a.module, b.module));
+  const modules = manifest.configModules.filter((m) => !options.modules || options.modules.includes(m.module)).sort((a, b) => compareStrings(a.module, b.module));
 
   const entries: string[] = [];
   const add = async (path: string, schema: JsonSchema, root: JsonSchema): Promise<void> => {

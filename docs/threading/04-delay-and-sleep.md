@@ -1,6 +1,6 @@
 # Delay and sleep
 
-`delay(duration, callback)` runs a callback after `duration` milliseconds and resolves with its result. `sleep(duration)` waits `duration` milliseconds and resolves with nothing.
+`delay(duration, callback)` runs a callback after `duration` milliseconds and resolves with its result. `sleep(duration)` of `@spinajs/util` waits and resolves with nothing.
 
 Both use `setTimeout`, so they hold no thread and no lock. They are timers, not schedulers: nothing survives a restart.
 
@@ -13,13 +13,12 @@ Both use `setTimeout`, so they hold no thread and no lock. They are timers, not 
 3. A plain value resolves the promise with it. A returned promise is followed: it resolves or rejects the result.
 4. A synchronous throw rejects the promise.
 
-`sleep(duration: number): Promise<void>` calls `sleep()` from `@spinajs/util` with the number of milliseconds. A negative duration waits `0` ms.
+`sleep(duration: TimeSpanLike): Promise<void>` takes milliseconds, a `TimeSpan` or a duration string. A negative duration waits `0` ms.
 
 ## Important behaviour
 
 - The callback runs on a later macrotask, never synchronously, even with `duration` `0`.
 - `delay()` cannot be cancelled: the timer has no handle you can reach. Check a flag inside the callback if you need to skip work.
-- `sleep()` here takes milliseconds only. `sleep()` from `@spinajs/util` also takes a `TimeSpan` or a duration string.
 - Both keep the Node.js event loop alive until the timer fires.
 
 ## Best practices
@@ -48,7 +47,7 @@ export async function deliverWebhook(send: () => Promise<number>, attempts = 4):
 ### Poll a payment until it settles
 
 ```ts sample
-import { sleep } from '@spinajs/threading';
+import { sleep } from '@spinajs/util';
 
 type PaymentState = 'pending' | 'paid' | 'failed';
 

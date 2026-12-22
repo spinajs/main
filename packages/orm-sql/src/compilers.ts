@@ -6,7 +6,7 @@ import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported }
 import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration, asExecutionBuild } from '@spinajs/orm';import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
-import { inlineBindings } from './literals.js';
+import { escapeStringLiteral, inlineBindings } from './literals.js';
 import { JoinStatement, quoterOf } from '@spinajs/orm';
 import type { IColumnDescriptor, JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
@@ -60,17 +60,6 @@ export function escapeQualifiedIdentifier(name: string): string {
     .split('.')
     .map((part) => escapeIdentifier(part))
     .join('.');
-}
-
-/**
- * Escapes a DDL string *literal* (SET/ENUM member, COMMENT, CHARACTER SET,
- * COLLATE, string DEFAULT). These are single-quoted string literals, NOT
- * identifiers, so the correct escaping is doubling embedded single quotes.
- * Returns the value WITHOUT the surrounding quotes so callers keep their exact
- * quoting; for a value with no quote the output is byte-identical.
- */
-export function escapeStringLiteral(value: string): string {
-  return String(value).replace(/'/g, "''");
 }
 
 @NewInstance()

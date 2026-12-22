@@ -1,13 +1,12 @@
 import type { PolicyIR, Truth } from '@spinajs/authz-ir';
 import type { Permission } from '@spinajs/authz';
+import { isPlainObject } from '@spinajs/util';
 
 import { outcome } from '../witness.js';
 import type { Scenario } from '../witness.js';
 
 /** The answer each permission must keep. */
 export type Expectation = Readonly<Record<Permission, Truth>>;
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 async function keeps(ir: PolicyIR, s: Scenario, expected: Expectation): Promise<boolean> {
   const got = await outcome(ir, s, Object.keys(expected));
@@ -16,15 +15,15 @@ async function keeps(ir: PolicyIR, s: Scenario, expected: Expectation): Promise<
 
 /** Every leaf of the context, as a path. */
 function leaves(v: Record<string, unknown>, prefix: string[] = []): string[][] {
-  return Object.entries(v).flatMap(([k, x]) => (isRecord(x) ? leaves(x, [...prefix, k]) : [[...prefix, k]]));
+  return Object.entries(v).flatMap(([k, x]) => (isPlainObject(x) ? leaves(x, [...prefix, k]) : [[...prefix, k]]));
 }
 
 function without(v: Record<string, unknown>, path: readonly string[]): Record<string, unknown> {
   const [head, ...rest] = path;
   const out = { ...v };
   if (rest.length === 0) delete out[head];
-  else if (isRecord(out[head])) out[head] = without(out[head], rest);
-  if (isRecord(out[head]) && Object.keys(out[head]).length === 0) delete out[head];
+  else if (isPlainObject(out[head])) out[head] = without(out[head], rest);
+  if (isPlainObject(out[head]) && Object.keys(out[head]).length === 0) delete out[head];
   return out;
 }
 

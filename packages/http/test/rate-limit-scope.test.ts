@@ -1,8 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Configuration, ConfigurationBranchProvider, ConfigurationBranchResolver } from '@spinajs/configuration';
+import { Configuration, ConfigurationBranchProvider, ConfigurationBranchResolver, bindConfigurationContainer } from '@spinajs/configuration';
 import { DataValidator } from '@spinajs/validation';
-import { createTestApp, readingFrom } from '@spinajs/testing';
+import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { IdempotencyScopePart, MemoryThrottleStore, RateLimitMiddleware } from '../src/index.js';
@@ -86,7 +86,7 @@ async function limit(options: IRateLimitOptions, setup: { parts?: IdempotencySco
   });
   apps.push(app);
   const mw = new RateLimitMiddleware(options);
-  readingFrom(mw, app.container);
+  bindConfigurationContainer(mw, app.container);
   const store = new RecordingStore();
   Object.defineProperty(mw, 'Validator', { value: await app.container.resolve(DataValidator) });
   Object.defineProperty(mw, 'Configuration', { value: await app.container.resolve(Configuration) });

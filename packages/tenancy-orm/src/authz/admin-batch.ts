@@ -1,5 +1,6 @@
 import type { AuthzCommand, AuthzService, Principal } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
+import { chunk } from '@spinajs/util';
 
 import { tenancyAuthzContainer } from './host.js';
 
@@ -13,7 +14,7 @@ export async function maxBatch(): Promise<number> {
 /** Runs `commands` in batches of `maxBatch()`; the first refused command throws, the batches before it stay done. */
 export async function executeAll(authz: AuthzService, actor: Principal, commands: readonly AuthzCommand[], reason: string): Promise<void> {
   const size = await maxBatch();
-  for (let at = 0; at < commands.length; at += size) {
-    await authz.admin().executeOrThrow(actor, commands.slice(at, at + size), { reason });
+  for (const batch of chunk(commands, size)) {
+    await authz.admin().executeOrThrow(actor, batch, { reason });
   }
 }

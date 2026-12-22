@@ -1,7 +1,7 @@
 import { Injectable, Singleton } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { ScheduleModel } from '../models/ScheduleModel.js';
-import { defined } from '../models/converters.js';
+import { omitUndefined } from '@spinajs/util';
 import { definitionHash, serializeDefinition, timingKey } from '../registry/definitions.js';
 import { nextOccurrence } from '../time/spec.js';
 import type { ScheduleDefinition } from '../interfaces.js';
@@ -80,7 +80,7 @@ export class DefinitionSync {
     // NextRunAt is written only on a timing change: the value read above may have been claimed and advanced since.
     const timingChanged = timingKey(existing.Definition ?? {}) !== timingKey(serialized);
     await ScheduleModel.update(
-      defined({
+      omitUndefined({
         Definition: serialized,
         DefinitionHash: hash,
         Orphaned: false,
@@ -102,7 +102,7 @@ export class DefinitionSync {
     for (const [oldHash, sample] of stale) {
       const timingChanged = timingKey(sample.Definition ?? {}) !== timingKey(serialized);
       await ScheduleModel.update(
-        defined({
+        omitUndefined({
           Definition: serialized,
           DefinitionHash: hash,
           NextRunAt: timingChanged ? firstInstanceRun(def, now) : undefined,

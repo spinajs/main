@@ -1,3 +1,4 @@
+import { isPlainObject, isStrictPlainObject } from '@spinajs/util';
 import { defaultAttribute, evaluateResidual } from '@spinajs/authz';
 import type { DecisionRequest, EvaluationContext, Permission, Principal, ResourceRef, SubjectEnv } from '@spinajs/authz';
 import type { CaveatDef } from '@spinajs/authz-ir';
@@ -18,12 +19,10 @@ export interface CaveatRequest {
 
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function setPath(target: Readonly<Record<string, unknown>>, segments: readonly string[], value: unknown): Record<string, unknown> {
   const [head, ...rest] = segments;
   const below = target[head];
-  return { ...target, [head]: rest.length === 0 ? value : setPath(isRecord(below) ? below : {}, rest, value) };
+  return { ...target, [head]: rest.length === 0 ? value : setPath(isPlainObject(below) ? below : {}, rest, value) };
 }
 
 /**
@@ -68,11 +67,6 @@ function readParam(req: Pick<CaveatRequest, 'principal' | 'env'>, path: string):
 // What a residual's caveatInput may hold, so the vote stays under the engine's 10 000 values (`MAX_DATA_VALUES`).
 const RESIDUAL_VALUES = 8_000;
 
-const isPlain = (v: object): boolean => {
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-};
-
 // The engine refuses vote data nested deeper than 32 (`MAX_DATA_DEPTH`, counted from the args); a parameter value
 // sits two levels down (args, caveatInput).
 const MAX_VALUE_DEPTH = 30;
@@ -89,7 +83,7 @@ function plainSize(v: unknown, limit: number): number | undefined {
     if (x === null || typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean') return true;
     if (typeof x !== 'object' || depth > MAX_VALUE_DEPTH || seen.has(x)) return false;
     if (x instanceof Date) return !Number.isNaN(Date.prototype.getTime.call(x));
-    if (!Array.isArray(x) && !isPlain(x)) return false;
+    if (!Array.isArray(x) && !isStrictPlainObject(x)) return false;
     seen.add(x);
     try {
       return childrenOf(x).every((item) => walk(item, depth + 1, seen));
@@ -108,7 +102,7 @@ function childrenOf(x: object): unknown[] {
 }
 
 function callsFunction(c: unknown): boolean {
-  if (!isRecord(c)) return false;
+  if (!isPlainObject(c)) return false;
   if (typeof c.fn === 'string') return true;
   return [c.all, c.any].some((items) => Array.isArray(items) && items.some(callsFunction)) || callsFunction(c.not);
 }

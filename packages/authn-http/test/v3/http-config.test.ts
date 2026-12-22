@@ -9,7 +9,8 @@ import { AUTHN_SESSION_CONFIGURATION_SCHEMA, PUBLIC_DEFAULT_COOKIE_SECRET } from
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, AuthnRealIp, ClientIp, CsrfOriginGuard, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor, proxyTrustOf } from '../../src/index.js';
 import { registeredSchemasAfter } from '../support/registered-schemas.js';
 import { AuthnHttpConfigBootstrapper } from '../../src/bootstrap.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { mounted } from '../support/server-hooks.js';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
@@ -45,8 +46,8 @@ describe('authn http middlewares through @Config and the schemas', () => {
     // The update interval moved with the last-use stamp to authn-token's TokenStrategy.
     it('gives the api-key and bearer extractors the token header and prefix they read', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      const apiKey = readingFrom(new ApiKeyHeaderExtractor(), child) as unknown as Record<string, unknown>;
-      const bearer = readingFrom(new AuthorizationBearerExtractor(), child) as unknown as Record<string, unknown>;
+      const apiKey = bindConfigurationContainer(new ApiKeyHeaderExtractor(), child) as unknown as Record<string, unknown>;
+      const bearer = bindConfigurationContainer(new AuthorizationBearerExtractor(), child) as unknown as Record<string, unknown>;
       expect([apiKey.HeaderName, apiKey.Prefix, bearer.Prefix]).to.deep.equal(['x-api-key', 'spt_', 'spt_']);
     });
 
@@ -109,8 +110,8 @@ describe('authn http middlewares through @Config and the schemas', () => {
     /** AuthnRealIp then ClientIp on one request, as the server mounts them. */
     const chain = async (config: Record<string, unknown>) => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config });
-      const realIp = mounted(readingFrom(new AuthnRealIp(), child))!;
-      const clientIp = mounted(readingFrom(new ClientIp(), child))!;
+      const realIp = mounted(bindConfigurationContainer(new AuthnRealIp(), child))!;
+      const clientIp = mounted(bindConfigurationContainer(new ClientIp(), child))!;
       return (req: never) => {
         realIp(req, {}, () => undefined);
         clientIp(req, {}, () => undefined);
@@ -130,7 +131,7 @@ describe('authn http middlewares through @Config and the schemas', () => {
 
     it('still refuses a CIDR the schema cannot judge when the middleware is built', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { http: { trustProxy: ['10.0.0.0/33'] } } } });
-      const err = await readingFrom(new AuthnRealIp(), child).resolve().then(
+      const err = await bindConfigurationContainer(new AuthnRealIp(), child).resolve().then(
         () => undefined,
         (e: unknown) => e,
       );
@@ -140,8 +141,8 @@ describe('authn http middlewares through @Config and the schemas', () => {
 
   describe('CsrfOriginGuard', () => {
     const cookieHeaders = (origin: string) => ({ cookie: 'ssid=x', origin, host: 'app.example.org' });
-    const guardOf = (child: Parameters<typeof readingFrom>[1]) => {
-      const guard = readingFrom(new CsrfOriginGuard(), child);
+    const guardOf = (child: Parameters<typeof bindConfigurationContainer>[1]) => {
+      const guard = bindConfigurationContainer(new CsrfOriginGuard(), child);
       Object.defineProperty(guard, 'Log', { value: { warn: () => undefined } });
       return guard;
     };
@@ -171,7 +172,7 @@ describe('authn http middlewares through @Config and the schemas', () => {
   describe('AuthnMiddleware boot', () => {
     const middleware = async (values: Record<string, unknown>, env: string) => {
       const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: values, env: env });
-      const mw = readingFrom(new AuthnMiddleware(), child) as unknown as Record<string, unknown>;
+      const mw = bindConfigurationContainer(new AuthnMiddleware(), child) as unknown as Record<string, unknown>;
       const warnings: string[] = [];
       Object.defineProperty(mw, 'Configuration', { value: configuration });
       Object.defineProperty(mw, 'Log', { value: { warn: (m: string) => warnings.push(m) } as unknown as Log });
