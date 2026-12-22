@@ -43,7 +43,7 @@ export interface AuthzHttpConfig {
   /** The domain GET /user/access, POST /user/access/checks and the explain route answer for. */
   readonly access: { readonly domain: string };
   /** The domain whose AuthzAdmin the authz-http-admin routes use. */
-  readonly admin: { readonly domain: string; readonly basePath?: string };
+  readonly admin: { readonly domain: string; readonly basePath: string };
   /** GET /user/access/events: past `maxStreamsPerPrincipal` open streams of one principal, the oldest is closed. */
   readonly events: { readonly maxStreamsPerPrincipal: number };
   /** A route with no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or its class: logged once at boot, stops the server, or ignored. */
@@ -76,8 +76,8 @@ export const AUTHZ_HTTP_CONFIGURATION_SCHEMA = {
           name: nonEmpty,
           header: nonEmpty,
           token: { anyOf: [serviceToken, { type: 'array', minItems: 1, items: serviceToken }] },
-          attributes: { type: 'object' },
-          authenticated: { type: 'boolean' },
+          attributes: { type: 'object', default: {} },
+          authenticated: { type: 'boolean', default: true },
         },
       },
     },
@@ -97,8 +97,8 @@ export const AUTHZ_HTTP_CONFIGURATION_SCHEMA = {
       properties: { query: { ...nullableName, default: 'link' }, header: { ...nullableName, default: 'X-Authz-Link' }, cookie: { ...nullableName, default: null } },
     },
     access: { type: 'object', default: {}, properties: { domain: { ...nonEmpty, default: 'root' } } },
-    // No default: the controller's own @BasePath default ('authz') applies while the key is unset.
-    admin: { type: 'object', default: {}, properties: { domain: { ...nonEmpty, default: 'root' }, basePath: nonEmpty } },
+    // basePath equals the @BasePath default of authz-http-admin's controller, which the routes take before configuration loads.
+    admin: { type: 'object', default: {}, properties: { domain: { ...nonEmpty, default: 'root' }, basePath: { ...nonEmpty, default: 'authz' } } },
     events: { type: 'object', default: {}, properties: { maxStreamsPerPrincipal: { type: 'integer', minimum: 1, default: 5 } } },
     unguardedRoutes: { type: 'string', enum: ['warn', 'throw', 'off'], default: 'warn' },
     rateLimit: rateLimitsSchema(AUTHZ_HTTP_RATE_LIMITS, AUTHZ_HTTP_RATE_LIMITED_ROUTES),
