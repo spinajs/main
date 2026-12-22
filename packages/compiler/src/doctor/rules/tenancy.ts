@@ -3,6 +3,7 @@ import { configAt, diagnostic, type DoctorContext, type DoctorRule } from '../ru
 import { entryName } from './authz-entries.js';
 import { dialectFor } from './sql-queries.js';
 import { isOwn, ownTenancyEntries, rowColumn, tenantModels, withoutTenancyIgnored, type TenantFacts } from './tenancy-models.js';
+import { isPlainObject } from '@spinajs/util';
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
@@ -84,8 +85,6 @@ export const tenancyEscapeWithoutReason: DoctorRule = {
 
 const POSTGRES_DIALECTS: ReadonlySet<string> = new Set(['postgresql', 'pglite']);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** The `db.Connections` entry a model's connection name resolves to, through `db.Aliases` and `db.DefaultConnection`. */
 function connectionEntry(config: Record<string, unknown> | undefined, connection: string): Record<string, unknown> | undefined {
   const connections = configAt(config, 'db.Connections');
@@ -95,7 +94,7 @@ function connectionEntry(config: Record<string, unknown> | undefined, connection
   const named = typeof alias === 'string' ? alias : fallback;
   const name = typeof named === 'string' ? named : connection;
   const entries: unknown[] = connections;
-  return entries.find((entry): entry is Record<string, unknown> => isRecord(entry) && entry.Name === name);
+  return entries.find((entry): entry is Record<string, unknown> => isPlainObject(entry) && entry.Name === name);
 }
 
 /** Why `@spinajs/tenancy-orm` refuses a schema-mode model on its connection, worded as its run-time error (TEN006). */
@@ -165,9 +164,9 @@ export const globalTenantMountOptions: DoctorRule = {
     const entries: unknown[] = mounts;
     const out: Diagnostic[] = [];
     entries.forEach((entry, i) => {
-      if (!isRecord(entry) || serviceName(entry.service) !== TENANT_MIDDLEWARE || !Array.isArray(entry.options) || entry.options.length === 0) return;
+      if (!isPlainObject(entry) || serviceName(entry.service) !== TENANT_MIDDLEWARE || !Array.isArray(entry.options) || entry.options.length === 0) return;
       const [first]: unknown[] = entry.options;
-      const tenancy = isRecord(first) && typeof first.tenancy === 'string' ? first.tenancy : undefined;
+      const tenancy = isPlainObject(first) && typeof first.tenancy === 'string' ? first.tenancy : undefined;
       const fix = tenancy === 'required' ? `Delete the options: tenancy ${requiredIsDefault}` : 'Mount it without options and declare the routes with @TenantRoute(), @NoTenant() or @AllTenants(reason)';
       out.push(diagnostic('TEN009', 'warning', `${MOUNTS}[${i}] mounts TenantMiddleware with options (tenancy ${tenancy === undefined ? 'not stated' : JSON.stringify(tenancy)}), ${unrecorded}. ${fix}`));
     });

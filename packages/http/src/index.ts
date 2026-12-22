@@ -21,7 +21,6 @@ export * from './headers.js';
 export * from './caching.js';
 export * from './cookie.js';
 export { defaultMiddlewares, missingDefaultMiddlewares } from './default-middlewares.js';
-export * from './cidr.js';
 export * from './route-args/index.js';
 export * from './arg-input-filter.js';
 export * from './exceptions.js';

@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import type { DefinedCompilerPlugin } from '@spinajs/compiler-api';
 import { MANIFEST_VERSION, type Diagnostic, type ManifestFragment } from '@spinajs/manifest';
-import { compareCodeUnits, compareSource } from './sort.js';
+import { compareStrings } from '@spinajs/util';
+import { compareSource } from './sort.js';
 import { createProgramFromTsconfig } from './program.js';
 import { createContext, pluginContext, type ExtractorContext } from './context.js';
 import { declaredDirsOf, isUnderDeclaredDirs, type DirSection } from './extractors/declared-dirs.js';
@@ -32,8 +33,8 @@ export interface AnalyzeOptions extends Partial<AppDirs> {
 
 function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
   return [...diagnostics].sort((a, b) => {
-    if (!a.source || !b.source) return a.source ? 1 : b.source ? -1 : compareCodeUnits(a.code, b.code);
-    return compareSource(a.source, b.source) || compareCodeUnits(a.code, b.code);
+    if (!a.source || !b.source) return a.source ? 1 : b.source ? -1 : compareStrings(a.code, b.code);
+    return compareSource(a.source, b.source) || compareStrings(a.code, b.code);
   });
 }
 
@@ -60,7 +61,7 @@ export function configFilesOf(packageRoot: string): string[] {
     const rel = relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/');
     out.push(`config/${rel.slice(0, rel.length - ext.length)}${built}`);
   }
-  return out.sort(compareCodeUnits);
+  return out.sort(compareStrings);
 }
 
 function pluginsFor(options: AnalyzeOptions, root: string): Promise<LoadedPlugins> {
@@ -158,7 +159,7 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
     ...optionalLists(result),
     ...(authz ? { authz } : {}),
     ...(tenancy ? { tenancy } : {}),
-    schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),
+    schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareStrings(a, b))),
     diagnostics: sortDiagnostics([...ctx.diagnostics, ...hookProblems]),
   };
 }

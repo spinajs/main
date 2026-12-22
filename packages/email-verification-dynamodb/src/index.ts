@@ -7,6 +7,7 @@ import { EmailVerificationStore } from '@spinajs/email-verification';
 import type { CachedVerdict, DynamoDbStoreOptions, ListEntry, ListKind } from '@spinajs/email-verification';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
+import { sleep } from '@spinajs/util';
 
 class DamagedListError extends InvalidOperation {}
 
@@ -33,7 +34,6 @@ const BACKOFF_MS = 20;
 
 const s = (value: string): AttributeValue => ({ S: value });
 const n = (value: number): AttributeValue => ({ N: String(value) });
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const errorName = (err: unknown) => (err as { name?: string } | null)?.name;
 const isConditionFailure = (err: unknown) => errorName(err) === 'ConditionalCheckFailedException';
 const sourcePk = (kind: ListKind, source: string) => `S#${kind}#${source}`;

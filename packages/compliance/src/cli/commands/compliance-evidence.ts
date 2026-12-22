@@ -4,6 +4,7 @@ import { readManifest } from '@spinajs/manifest';
 
 // Through the package entry: a CLI process may load nothing else of this package, and the entry registers the sources.
 import { collectEvidence, writeEvidence } from '../../index.js';
+import { errorMessage } from '@spinajs/exceptions';
 
 export interface ComplianceEvidenceOptions {
   readonly from: string;
@@ -15,8 +16,6 @@ export interface ComplianceEvidenceOptions {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 const END_OF_DAY = 'T23:59:59.999Z';
-
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** An ISO 8601 date or a time with its offset; `new Date()` alone takes `Oct 1` and reads a time without offset as local. */
 function dateOf(option: string, value: string, endOfDay: boolean): Date {
@@ -60,7 +59,7 @@ export class ComplianceEvidenceCommand extends CliCommand {
       this.out(`evidence written to ${dir}: ${files.length} files, ${bundle.sections.length} sections`);
       for (const note of bundle.notes) this.out(`not collected: ${note}`);
     } catch (e) {
-      this.err(messageOf(e));
+      this.err(errorMessage(e));
       process.exitCode = 1;
     }
   }

@@ -8,7 +8,7 @@ import { Log, Logger } from '@spinajs/log';
 import { CodedHttpException, Forbidden } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
-import { SINGLETON_CREDENTIAL_HEADERS, ServerMiddleware, repeatedHeader, withProblemFields } from '@spinajs/http';
+import { SINGLETON_CREDENTIAL_HEADERS, ServerMiddleware, normalizeHeaders, repeatedHeader, withProblemFields } from '@spinajs/http';
 import type { IMiddlewareContext, Request } from '@spinajs/http';
 import { CredentialExtractor, SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Principal, Session, SignedRequest } from '@spinajs/authn/contracts';
@@ -25,17 +25,6 @@ import { publishAuthnEvent } from '../policies/v3/audit.js';
 import '../hooks.js';
 
 const byOrder = (a: { order: number }, b: { order: number }): number => a.order - b.order;
-
-/** From rawHeaders, a repeated header joined with ", ": req.headers keeps only the first copy of some (Host, User-Agent). */
-function headersOf(req: Request): Record<string, string> {
-  const headers: Record<string, string> = Object.create(null);
-  const raw = req.rawHeaders ?? [];
-  for (let i = 0; i + 1 < raw.length; i += 2) {
-    const name = raw[i].toLowerCase();
-    headers[name] = name in headers ? `${headers[name]}, ${raw[i + 1]}` : raw[i + 1];
-  }
-  return headers;
-}
 
 function bodyOf(req: Request): Uint8Array | undefined {
   const raw = (req as { rawBody?: unknown }).rawBody;
@@ -202,7 +191,7 @@ export class AuthnMiddleware extends ServerMiddleware {
     const signed: SignedRequest = {
       method: req.method,
       targetUri: target,
-      headers: headersOf(req),
+      headers: normalizeHeaders(req),
       // Only the signature extractor reads it, so a request without signature headers draws no random bytes.
       get body() {
         if (body === null) body = bodyOf(req);

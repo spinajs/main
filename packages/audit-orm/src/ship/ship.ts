@@ -4,8 +4,9 @@ import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
+import { isPlainObject } from '@spinajs/util';
 
-import { auditConnection } from '../rows.js';
+import { auditConnection, positive } from '../rows.js';
 import { TableAuditReader } from '../table-reader.js';
 import { oldestBuffered, removeBlank, removeBuffered } from './outbox.js';
 import { distinctConnections, namedService } from './services.js';
@@ -46,13 +47,11 @@ interface ShipLimits {
   readonly stopAt: number;
 }
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => v !== null && typeof v === 'object' && !Array.isArray(v);
-const positive = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : fallback);
 const log = (): Log => DI.resolve(Log, ['audit-ship']);
 
 function shipLimits(): ShipLimits {
   const raw: unknown = DI.get(Configuration)?.get<unknown>(['audit', 'ship']);
-  const cfg = isRecord(raw) ? raw : {};
+  const cfg = isPlainObject(raw) ? raw : {};
   const deliverTimeoutMs = positive(cfg.deliverTimeoutMs, DEFAULT_DELIVER_TIMEOUT_MS);
   const budgetMs = positive(cfg.runBudgetMs, DEFAULT_RUN_BUDGET_MS);
   if (budgetMs + deliverTimeoutMs > SCHEDULE_TIMEOUT_MS) throw new AuditConfigError(`audit: audit.ship.runBudgetMs (${budgetMs}) plus audit.ship.deliverTimeoutMs (${deliverTimeoutMs}) is over the ${SCHEDULE_TIMEOUT_MS} ms timeout of the audit.ship schedule; lower one of them`);

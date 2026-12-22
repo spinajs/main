@@ -5,14 +5,6 @@ import type { OrmDriver } from '@spinajs/orm';
 import { nameOf } from './registry.js';
 import type { ModelClass } from './registry.js';
 
-/** A hydrated id as the text authz_resource_ancestor and the list SQL (CAST AS TEXT) hold. */
-export function idText(value: unknown): string | undefined {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return Number.isSafeInteger(value) ? String(value) : undefined;
-  if (typeof value === 'bigint') return value.toString();
-  return undefined;
-}
-
 /**
  * The value to look `id` up by in `column`, or undefined when no row can have it. Such an id is left out
  * of the query rather than bound: binding it fails the cast on some databases and matches a coerced key on others.

@@ -1,5 +1,5 @@
 import { AsyncService, Injectable, Singleton, type Constructor } from '@spinajs/di';
-import { parseDuration } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
 import type { WorkflowContext, WorkflowOptions } from './contract.js';

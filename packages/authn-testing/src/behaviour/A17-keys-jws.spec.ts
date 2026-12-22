@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import type { IdentityRef, JwsClaims, JwsKey, JwsVerifyOptions, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistry } from '@spinajs/authn/contracts';
 import type { Harness, KitKeyPair } from '../harness/ports.js';
-import { b64url, b64urlDecode, backoffDelayMs, generateKeyPair, retryAfterSeconds, signCompactJws, thumbprint } from '../helpers/index.js';
+import { b64urlDecode, generateKeyPair, retryAfterSeconds, signCompactJws, thumbprint } from '../helpers/index.js';
+import { backoffDelayMs } from '@spinajs/util';
+import { encodeB64url } from '@spinajs/util/crypto';
 import { ALICE, auth, expectFail, expectSuccess, probe, send, seedUser, sessionCookieOf } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
@@ -103,7 +105,7 @@ const flipBit = (token: string): string => {
   const [h, p, s] = token.split('.');
   const sig = b64urlDecode(s);
   sig[0] ^= 1;
-  return `${h}.${p}.${b64url(sig)}`;
+  return `${h}.${p}.${encodeB64url(sig)}`;
 };
 
 /** A valid token whose signature part holds '-' or '_' (re-signed with a varying claim), rewritten with the standard base64 characters. */
@@ -118,8 +120,8 @@ const signatureWithStandardBase64 = (f: JwsFixture): string => {
 };
 
 const derEs256Token = (f: JwsFixture): string => {
-  const input = `${b64url(JSON.stringify(baseHeader(f)))}.${b64url(JSON.stringify(baseClaims(f)))}`;
-  return `${input}.${b64url(sign('sha256', Buffer.from(input), { key: f.kp.privateKey, dsaEncoding: 'der' }))}`;
+  const input = `${encodeB64url(JSON.stringify(baseHeader(f)))}.${encodeB64url(JSON.stringify(baseClaims(f)))}`;
+  return `${input}.${encodeB64url(sign('sha256', Buffer.from(input), { key: f.kp.privateKey, dsaEncoding: 'der' }))}`;
 };
 
 const withPart = (token: string, index: number, value: string): string =>
@@ -145,7 +147,7 @@ const JWS_ROWS: readonly JwsRow[] = [
   { label: 'two parts', code: 'malformed', token: () => 'a.b' },
   { label: 'bad base64url', code: 'malformed', token: signatureWithStandardBase64 },
   { label: 'trailing =', code: 'malformed', token: (f) => `${baseToken(f)}=` },
-  { label: '63-byte signature', code: 'malformed', token: (f) => withPart(baseToken(f), 2, b64url(Buffer.alloc(63, 1))) },
+  { label: '63-byte signature', code: 'malformed', token: (f) => withPart(baseToken(f), 2, encodeB64url(Buffer.alloc(63, 1))) },
   { label: 'extra header member', code: 'bad_header', token: (f) => baseToken(f, baseClaims(f), baseHeader(f, { cty: 'x' })) },
   { label: 'missing typ', code: 'bad_header', token: (f) => baseToken(f, baseClaims(f), { alg: f.key.alg, kid: f.key.kid }) },
   { label: 'wrong typ', code: 'bad_header', token: (f) => baseToken(f, baseClaims(f), baseHeader(f, { typ: 'JWT' })) },

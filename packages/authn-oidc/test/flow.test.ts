@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { MemoryNonceStore } from '@spinajs/authn';
 
-import { OIDC_FLOW_COOKIE_MAX_LENGTH, OIDC_FLOW_TTL_SECONDS, appPathOrNull, clearFlowCookie, codeChallengeOf, decodeFlow, encodeFlow, flowCookie, flowCookieName, flowIsLive, flowSecrets, newFlow, sha256hex, stateClaim } from '../src/flow/cookie.js';
+import { OIDC_FLOW_COOKIE_MAX_LENGTH, OIDC_FLOW_TTL_SECONDS, appPathOrNull, clearFlowCookie, codeChallengeOf, decodeFlow, encodeFlow, flowCookie, flowCookieName, flowIsLive, flowSecrets, newFlow, stateClaim } from '../src/flow/cookie.js';
+import { sha256 } from '@spinajs/util/crypto';
 import type { OidcFlow } from '../src/flow/cookie.js';
 import { authorizationUrl } from '../src/flow/authorize.js';
 
@@ -16,7 +17,7 @@ describe('authn-oidc flow', () => {
     it('round-trips a login flow and a link flow', () => {
       const f = login();
       expect(decodeFlow(encodeFlow(f))).to.deep.eq(f);
-      const link = newFlow({ provider: 'corp', redirectUri: REDIRECT, mode: 'link', sessionHash: sha256hex('raw-session'), now: NOW });
+      const link = newFlow({ provider: 'corp', redirectUri: REDIRECT, mode: 'link', sessionHash: sha256('raw-session'), now: NOW });
       expect(decodeFlow(encodeFlow(link))).to.deep.eq(link);
       expect(link.r).to.eq(null);
     });
@@ -59,7 +60,7 @@ describe('authn-oidc flow', () => {
         b64({ ...good, r: '/caf\u00e9' }),
         b64({ ...good, m: 'implicit' }),
         b64({ ...good, x: 1 }),
-        b64({ ...good, h: sha256hex('s') }),
+        b64({ ...good, h: sha256('s') }),
         b64({ ...good, m: 'link' }),
         b64({ ...good, m: 'link', h: 'XYZ' }),
       ];
@@ -108,7 +109,7 @@ describe('authn-oidc flow', () => {
     it('binds the state to every member of the flow (provider: mix-up; browser: seed)', () => {
       const f = login();
       const base = flowSecrets(f).state;
-      const changes: Partial<OidcFlow>[] = [{ p: 'other' }, { s: login().s }, { t: f.t + 1 }, { r: '/elsewhere' }, { r: null }, { u: 'https://evil.example/cb' }, { m: 'link', h: sha256hex('x') }];
+      const changes: Partial<OidcFlow>[] = [{ p: 'other' }, { s: login().s }, { t: f.t + 1 }, { r: '/elsewhere' }, { r: null }, { u: 'https://evil.example/cb' }, { m: 'link', h: sha256('x') }];
       for (const c of changes) {
         expect(flowSecrets({ ...f, ...c } as OidcFlow).state, JSON.stringify(c)).to.not.eq(base);
       }

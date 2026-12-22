@@ -1,7 +1,7 @@
 import { Configuration, isProduction, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { DeleteQueryBuilder, createQuery } from '@spinajs/orm';
+import { DeleteQueryBuilder, createQuery, rowsAffected } from '@spinajs/orm';
 import { Log } from '@spinajs/log-common';
 import { currentTenant, isTenantId } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
@@ -11,8 +11,6 @@ import { tenancySetting } from '../schema.js';
 import { TenantModels } from '../tenant-models.js';
 import { requireRow } from './record.js';
 import type { TenantDataModel } from './walker.js';
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * A deletion that stopped before `deleted`: going on would drop what is not the tenant's, leave something of it, or
@@ -88,7 +86,7 @@ export async function deleteTenantRows(model: TenantDataModel, tenant: string): 
   const { query } = createQuery(model.model, DeleteQueryBuilder);
   query.where(entry.column, tenant);
   const result: unknown = await query;
-  return isRecord(result) && typeof result.RowsAffected === 'number' ? result.RowsAffected : 0;
+  return rowsAffected(result);
 }
 
 /** A deleted tenant keeps its id, slug and name; its domains are free again and its settings are gone. */
