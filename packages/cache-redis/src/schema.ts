@@ -9,8 +9,8 @@ export const CACHE_REDIS_CONFIGURATION_SCHEMA = {
   properties: {
     url: { type: 'string', minLength: 1, description: 'redis://[user:password@]host:port/db; the other keys apply on top of it' },
     keyPrefix: { type: 'string', minLength: 1, default: 'cache:', description: 'Prefix of every key and of the bump channel' },
-    commandTimeout: { type: 'integer', minimum: 1, default: 500, description: 'Milliseconds a cache call waits for Redis before it reads a miss' },
-    maxRetriesPerRequest: { type: 'integer', minimum: 0, default: 1 },
+    commandTimeout: { type: 'integer', minimum: 1, default: 500, description: 'Milliseconds a cache call waits for Redis, also while ioredis reconnects, before it reads a miss' },
+    maxRetriesPerRequest: { type: 'integer', minimum: 0, default: 1, description: 'Retries of one command while ioredis reconnects' },
   },
 };
 
