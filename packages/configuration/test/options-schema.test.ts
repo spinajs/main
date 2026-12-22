@@ -171,6 +171,27 @@ describe('options schemas', () => {
       expect(given.host).to.be.instanceOf(ConfigVar);
     });
 
+    it('checks each class against its own schema when two schemas share an $id', () => {
+      const versionOf = (maximum: number) => ({
+        $id: 'shared.options',
+        type: 'object',
+        properties: { size: { $ref: '#/definitions/size' }, inner: { $ref: 'shared.options' }, limit: { $ref: 'shared.size' } },
+        definitions: { size: { type: 'integer', maximum }, limit: { $id: 'shared.size', type: 'integer', maximum } },
+      });
+      @OptionsSchema(versionOf(10))
+      class Older {}
+      @OptionsSchema(versionOf(20))
+      class Newer {}
+
+      for (const [type, maximum] of [[Older, 10], [Newer, 20], [Older, 10]] as const) {
+        const fits = { size: maximum, limit: maximum, inner: { size: maximum } };
+        expect(checkOptions(type, fits)).to.deep.equal(fits);
+        const { violations } = refusal(() => checkOptions(type, { size: maximum + 1, limit: maximum + 1, inner: { size: maximum + 1 } }));
+        expect(violations.map((v) => v.path)).to.have.members([`${type.name}.size`, `${type.name}.limit`, `${type.name}.inner.size`]);
+        expect(violations.map((v) => v.schema)).to.deep.equal(Array(3).fill('shared.options'));
+      }
+    });
+
     it('warns once per entry for a key no schema of the chain declares, with a hint, and passes it on', () => {
       class Hinted extends RegionStore {}
       const entry = { service: 'Hinted', name: 'main', host: 'a.example', region: 'eu', pasword: SECRET, zzz: 1 };

@@ -302,7 +302,8 @@ const store = new FtpStore(checkOptions(FtpStore, { service: 'FtpStore', name: '
 - Only plain objects and arrays are copied. Functions, class instances and buffers are passed on by reference. The configuration tree does not change.
 - The checked options reach the constructor only. A class that reads its settings through `@Config` sees neither the defaults nor the coercion of its `@OptionsSchema`: declare such settings in the schema of their section.
 - A bare name (`target: 'FtpStore'`) is checked as an entry without options. The constructor gets the defaults, or `undefined` when no default filled anything.
-- Options schemas are checked with the Ajv options of the configuration except `removeAdditional`, by an instance of their own: a format or keyword added in `initValidator()` is unknown to them.
+- Options schemas are checked with the Ajv options of the configuration except `removeAdditional`, each by an instance of its own: a format or keyword added in `initValidator()` is unknown to them.
+- `$id` is optional; it names the schema in `violations`. Two schemas may share one, as two installed copies of a package do. A `$ref` reaches its own schema only, by `#/...` or by `$id`, never the schema of another class.
 - `@AutoinjectNamedService(s)` and `service()` pass no entry to the constructor, so they check nothing. `BrowserFrameworkConfiguration` has no schema validation, and the browser entry exports neither function.
 
 ## Removed keys
