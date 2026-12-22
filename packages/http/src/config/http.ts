@@ -1,6 +1,7 @@
 import { HTTP_PUBLIC_COOKIE_SECRET } from '../cookie.js';
 import { defaultMiddlewares } from '../default-middlewares.js';
-import { join, normalize, resolve } from 'path';
+import { join } from 'path';
+import { packageLibDirs } from '@spinajs/configuration';
 import os from 'os';
 
 function cwd(...path : string[]) { 
@@ -11,21 +12,11 @@ function lib(...path: string[]) {
   return join(cwd(), 'node_modules', '@spinajs', 'http', 'lib', ...path);
 }
 
-function dir(path: string) {
-  return [
-    resolve(normalize(join(lib(), path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(lib(), path))),
-  ];
-}
-
-
 const http = {
   system: {
     dirs: {
-      locales: [...dir('locales')],
-      cli: [...dir('cli')],
+      locales: packageLibDirs('@spinajs/http', 'locales'),
+      cli: packageLibDirs('@spinajs/http', 'cli'),
     },
   },
   fs: {
