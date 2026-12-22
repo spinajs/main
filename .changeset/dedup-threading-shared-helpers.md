@@ -1,5 +1,5 @@
 ---
-"@spinajs/threading": patch
+"@spinajs/threading": major
 ---
 
-`criticalSection` queues through `KeyedMutex` of `@spinajs/util` and `sleep` is re-exported from it (it now also accepts a time span, not only milliseconds); same ordering and error behaviour.
+`sleep` is no longer exported: import it from `@spinajs/util`, where it also accepts a time span. `criticalSection` queues through `KeyedMutex` of `@spinajs/util`; same ordering and error behaviour.

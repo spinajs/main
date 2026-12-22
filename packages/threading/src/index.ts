@@ -5,8 +5,6 @@ import { KeyedMutex } from '@spinajs/util';
 export * from "./mutex.js";
 export * from "./identity.js";
 
-export { sleep } from '@spinajs/util';
-
 const sections = new KeyedMutex<string>();
 
 /**
