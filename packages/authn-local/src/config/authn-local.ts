@@ -1,4 +1,5 @@
-import { isDevOrTestEnv, packageLibDirs } from '@spinajs/configuration';
+import { isDevOrTestEnv } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 // D3: the env as the configuration resolves it, so an app that names no env counts as development, as for `*.dev.js` files.
 // Evaluated once, when the configuration first loads this file.
@@ -11,8 +12,8 @@ const authnLocal = {
   system: {
     dirs: {
       // Commands are found by a filesystem scan (`@ListFromFiles`).
-      cli: packageLibDirs('@spinajs/authn-local', 'cli'),
-      jobs: packageLibDirs('@spinajs/authn-local', 'queue'),
+      cli: packageLibDirs('authn-local', 'cli'),
+      jobs: packageLibDirs('authn-local', 'queue'),
     },
   },
   authn: {

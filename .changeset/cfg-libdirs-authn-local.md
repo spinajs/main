@@ -2,4 +2,4 @@
 '@spinajs/authn-local': patch
 ---
 
-The package config builds its `system.dirs` paths with `packageLibDirs`; the paths are unchanged.
+The package config builds its `system.dirs` paths with `packageLibDirs` from `@spinajs/util`; the paths are unchanged.
