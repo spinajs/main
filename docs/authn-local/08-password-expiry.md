@@ -25,12 +25,13 @@ The `authn.password.expire` [action hooks](16-action-hooks.md) run around every 
 ### `PasswordExpirationJob.run(now?)`
 
 1. With `authn.local.expiration.enabled` off: answers `{ idle: 'disabled' }` and does nothing.
-2. `maxAgeDays` must be a positive finite number. Otherwise it throws `InvalidOption`.
-3. No `PasswordAgeSource` registered: logs a warning and answers `{ idle: 'no_source' }`.
-4. `PasswordAgeSource.passwordsSetBefore(now − maxAgeDays)` lists the identities.
-5. For each one, `PasswordCredentialStore.get(id)`. `null` (no password) or `!expired` counts as `skipped`.
-6. Otherwise `PasswordService.expire(id, { cause: 'aged' }, { now, purpose: 'request' })` and counts `expired`. An error counts `failed`, is logged by error name, and the job goes on.
-7. It answers `{ expired, skipped, failed }`.
+2. No `PasswordAgeSource` registered: logs a warning and answers `{ idle: 'no_source' }`.
+3. `PasswordAgeSource.passwordsSetBefore(now − maxAgeDays)` lists the identities.
+4. For each one, `PasswordCredentialStore.get(id)`. `null` (no password) or `!expired` counts as `skipped`.
+5. Otherwise `PasswordService.expire(id, { cause: 'aged' }, { now, purpose: 'request' })` and counts `expired`. An error counts `failed`, is logged by error name, and the job goes on.
+6. It answers `{ expired, skipped, failed }`.
+
+The schema refuses a `maxAgeDays` of `0` or less at boot (`InvalidConfiguration`). Constructor `deps` are not checked.
 
 ```mermaid
 sequenceDiagram

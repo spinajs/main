@@ -813,8 +813,7 @@ export class LocalPasswordService extends PasswordService {
   }
 
   protected async revokeTokensOf(id: IdentityRef, ctx: AuthnContext, actor?: PrincipalRef): Promise<void> {
-    // Only an explicit false switches revocation off: a missing or malformed value must not leave a reset's tokens alive.
-    const enabled = this.Deps ? (this.Deps.revokeTokens ?? AUTHN_LOCAL_DEFAULTS.reset.revokeTokens) : this.RevokeTokens !== false;
+    const enabled = this.Deps ? (this.Deps.revokeTokens ?? AUTHN_LOCAL_DEFAULTS.reset.revokeTokens) : this.RevokeTokens;
     const tokens = enabled ? await this.tokens() : null;
     if (tokens) {
       await tokens.revokeAllFor(id, ctx, actor ? { actor } : undefined);
