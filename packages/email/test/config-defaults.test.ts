@@ -60,9 +60,9 @@ describe('email shipped config', function () {
     expect(cfg.get('email')).to.deep.eq({ ...shipped.email, connections: [] });
   });
 
-  it('fills the resilience defaults of a connection', async () => {
+  it('leaves the resilience of a connection to its sender class', async () => {
     const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailTransport' }] });
-    expect(cfg.get<{ resilience: unknown }[]>('email.connections')[0].resilience).to.deep.eq({ retries: 2, delay: 500, timeout: 30_000 });
+    expect(cfg.get('email.connections')).to.deep.eq([{ name: 'main', service: 'BlackHoleEmailTransport' }]);
   });
 
   it('keeps a password purpose default the app did not override', async () => {
@@ -92,10 +92,10 @@ describe('email shipped config', function () {
       });
     }
 
-    it('leaves templates.defaults of a connection unset and gives resilience.timeout its default', async () => {
+    it('leaves templates.defaults and resilience.timeout of a connection unset', async () => {
       const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailTransport', templates: { defaults: unset() }, resilience: { timeout: unset() } }] });
       expect(cfg.get('email.connections.0.templates.defaults')).to.eq(null);
-      expect(cfg.get('email.connections.0.resilience.timeout')).to.eq(30_000);
+      expect(cfg.get('email.connections.0.resilience.timeout')).to.eq(null);
     });
 
     it('keeps the attachment check on', async () => {

@@ -105,13 +105,13 @@ const CONFIGURATION_SCHEMA = {
               defaults: { type: ['object', 'null'] },
             },
           },
+          // No defaults: they belong to the sender class, and a value filled here would hide the default of a subclass.
           resilience: {
             type: 'object',
-            default: {},
             properties: {
-              retries: { type: 'integer', minimum: 0, default: 2 },
-              delay: { type: 'integer', minimum: 0, default: 500 },
-              timeout: { type: 'integer', minimum: 1, default: 30_000 },
+              retries: { type: ['integer', 'null'], minimum: 0 },
+              delay: { type: ['integer', 'null'], minimum: 0 },
+              timeout: { type: ['integer', 'null'], minimum: 1 },
             },
           },
           defaults: {
