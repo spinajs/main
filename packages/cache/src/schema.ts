@@ -49,7 +49,7 @@ export const CACHE_CONFIGURATION_SCHEMA = {
 
 registerConfigurationSchemaAtImport(CACHE_CONFIGURATION_SCHEMA);
 
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
+// Registered again at boot: uncaching '__configurationSchema__' drops the registration made at import.
 @Injectable(Bootstrapper)
 export class CacheConfigBootstrapper extends Bootstrapper {
   public bootstrap(): void {
