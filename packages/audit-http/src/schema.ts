@@ -1,5 +1,6 @@
 import { DEFAULT_TRAIL } from '@spinajs/audit';
-import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Bootstrapper, Injectable } from '@spinajs/di';
 
 import { DEFAULT_ABORT_WAIT_MS, DEFAULT_AUDIT_REDACT, DEFAULT_MAX_BODY_BYTES, MAX_ABORT_WAIT_MS } from './options.js';
 
@@ -47,3 +48,11 @@ export const AUDIT_HTTP_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUDIT_HTTP_CONFIGURATION_SCHEMA);
+
+// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
+@Injectable(Bootstrapper)
+export class AuditHttpConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerConfigurationSchema(AUDIT_HTTP_CONFIGURATION_SCHEMA);
+  }
+}
