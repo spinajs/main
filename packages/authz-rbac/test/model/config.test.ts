@@ -53,6 +53,8 @@ describe('authz-rbac model configuration through the schema', () => {
     expect(await refused({ cache: { maxSubjects: 1.5 } })).to.include('authz.rbac.cache.maxSubjects');
     expect(await refused({ cache: { rolesCheckSeconds: -1 } })).to.include('authz.rbac.cache.rolesCheckSeconds');
     expect(await refused({ cache: { rolesCheckSeconds: null } })).to.include('authz.rbac.cache.rolesCheckSeconds');
+    for (const ttl of ['soon', Infinity, {}]) expect(await refused({ cache: { assignmentsTtlSeconds: ttl } }), JSON.stringify(ttl)).to.include('authz.rbac.cache.assignmentsTtlSeconds');
+    expect(await refused({ cache: { rolesCheckSeconds: Infinity } })).to.include('authz.rbac.cache.rolesCheckSeconds');
     expect(await refused({ groupPrincipal: { role: '' } })).to.include('authz.rbac.groupPrincipal.role');
     expect(await refused({ groupPrincipal: 'group.member' })).to.include('authz.rbac.groupPrincipal');
     expect(await refused({ groupPrincipal: { name: 'x' } })).to.include('authz.rbac.groupPrincipal.name');

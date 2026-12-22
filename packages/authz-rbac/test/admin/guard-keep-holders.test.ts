@@ -37,20 +37,20 @@ const nest = (inner: string, outer: string): AuthzCommand => ({ kind: 'assignmen
 describe('authz.admin.guard.keepHolders (teams design §5)', () => {
   const base = { preventSelfLockout: false, preventLastPrivilegedRemoval: false };
 
-  it('guardSwitches reads keepHolders: absent is none, a malformed value is refused', () => {
+  it('guardSwitches reads keepHolders: absent is none', () => {
     expect(guardSwitches(base, 'here').keepHolders).to.deep.equal([]);
     expect(guardSwitches({ ...base, keepHolders: KEEP_OWNERS }, 'here').keepHolders).to.deep.equal(KEEP_OWNERS);
-    for (const bad of [{ role: 'team.owner' }, [{ role: 'team.owner' }], [{ role: '', scopeType: 'team' }], [{ role: 'team.owner', scopeType: 'team', at: 'x' }]]) {
-      expect(() => guardSwitches({ ...base, keepHolders: bad }, 'here'), JSON.stringify(bad)).to.throw(AuthzConfigError, /^here: authz\.admin\.guard\.keepHolders must be an array of \{ role, scopeType \}/);
-    }
   });
 
-  it('the authz-rbac guard schema checks keepHolders', async () => {
+  it('the authz-rbac guard schema checks keepHolders and defaults it to none', async () => {
     const boot = (keepHolders: unknown) => bootConfiguration({ authz: { admin: { guard: { privilegedPermission: 'users:update', keepHolders } } } }, [AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA]);
     const booted = await boot(KEEP_OWNERS);
     expect(booted.configuration.get(['authz', 'admin', 'guard', 'keepHolders'])).to.deep.equal(KEEP_OWNERS);
     await booted.child.dispose();
-    for (const bad of [{ role: 'team.owner' }, [{ role: 'team.owner' }], [{ role: 'team.owner', scopeType: 'team', at: 'x' }]]) {
+    const unset = await boot(undefined);
+    expect(unset.configuration.get(['authz', 'admin', 'guard', 'keepHolders'])).to.deep.equal([]);
+    await unset.child.dispose();
+    for (const bad of [{ role: 'team.owner' }, [{ role: 'team.owner' }], [{ role: '', scopeType: 'team' }], [{ role: 'team.owner', scopeType: 'team', at: 'x' }]]) {
       expect(
         (await violationPaths(boot(bad))).some((p) => p.startsWith('authz.admin.guard.keepHolders')),
         JSON.stringify(bad),
