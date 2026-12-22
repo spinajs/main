@@ -3,13 +3,12 @@ import type { AuditBatch, AuditEvent } from '@spinajs/audit';
 import { Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { OrmDriver } from '@spinajs/orm';
+import { chunk } from '@spinajs/util';
 
-import { insertRows, rowsOf, storedColumns } from '../rows.js';
+import { ID_CHUNK, insertRows, rowsOf, storedColumns } from '../rows.js';
 import { archiveDriver } from './archive.js';
 import { AUDIT_SOURCE_WIDTH } from './table.js';
 
-// Keeps the id list of one dedup select under the bind limit of every driver (MSSQL 2100; SQLite 32766 since 3.32).
-const ID_CHUNK = 500;
 // A delivery of the same events running beside this one (an abandoned delivery landing late, a second shipper) can commit
 // between our select and our insert: the unique index on id refuses ours, and the next attempt finds those ids stored.
 const ATTEMPTS = 3;
@@ -17,8 +16,7 @@ const ATTEMPTS = 3;
 async function storeNew(driver: OrmDriver, table: string, source: string, events: readonly AuditEvent[]): Promise<number> {
   let stored = 0;
   // spinajs-orm-ignore ORM102: deliberate batching, one SELECT and one INSERT per ID_CHUNK events
-  for (let i = 0; i < events.length; i += ID_CHUNK) {
-    const chunk = events.slice(i, i + ID_CHUNK);
+  for (const part of chunk(events, ID_CHUNK)) {
     const present = rowsOf(
       await driver
         .select()
@@ -26,13 +24,13 @@ async function storeNew(driver: OrmDriver, table: string, source: string, events
         .columns(['id'])
         .whereIn(
           'id',
-          chunk.map((e) => e.id),
+          part.map((e) => e.id),
         ),
     );
     // Also catches an id repeated inside one batch.
     const known = new Set<unknown>(present.map((r) => r.id));
     const rows: Record<string, unknown>[] = [];
-    for (const e of chunk) {
+    for (const e of part) {
       if (known.has(e.id)) continue;
       known.add(e.id);
       rows.push({ source, ...storedColumns(e) });

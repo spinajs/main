@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { _between, _check_arg, _integer, _is_array, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
@@ -7,8 +7,6 @@ import { MfaSecretStore } from './store.js';
 import type { MfaRecord } from './store.js';
 
 const MAX_STEP = 32;
-
-const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
 
 function text(value: unknown, what: string, max = Number.MAX_SAFE_INTEGER): string {
   return _check_arg(_is_string(_non_empty(), _max_length(max)))(value, what);
@@ -70,7 +68,7 @@ export class MemoryMfaSecretStore extends MfaSecretStore {
   async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
     const identity = identityKey(id);
     _check_arg(_is_array())(rawCodes, 'rawCodes');
-    const hashes = rawCodes.map((code) => sha256hex(text(code, 'a recovery code')));
+    const hashes = rawCodes.map((code) => sha256(text(code, 'a recovery code')));
     if (new Set(hashes).size !== hashes.length) {
       throw new InvalidArgument('MemoryMfaSecretStore.replaceRecoveryCodes: the codes repeat');
     }
@@ -82,7 +80,7 @@ export class MemoryMfaSecretStore extends MfaSecretStore {
     if (!_try_check_arg(_is_string(_non_empty()))(raw, 'raw')[0] || !set) {
       return false;
     }
-    const hash = sha256hex(raw);
+    const hash = sha256(raw);
     if (set.get(hash) !== false) {
       return false;
     }

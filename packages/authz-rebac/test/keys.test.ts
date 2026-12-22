@@ -32,4 +32,10 @@ describe('authz-rebac: caveated tuple keys', () => {
     expect(sameCaveat({ name: 'c' }, undefined)).to.equal(false);
     expect(sameCaveat({ name: 'c', context: { 'env.a': 1 } }, { name: 'c', context: { 'env.a': 2 } })).to.equal(false);
   });
+
+  it('caveatKey is a fixed sha256 of the canonical caveat', () => {
+    expect(caveatKey({ name: 'ip_in', context: { b: 1, a: ['x', 'y'], z: true } })).to.equal('63edfde1655223a59c360b85cc105924f8001a4c8ab7f2b7877267e200f4fa78');
+    expect(caveatKey({ name: 'plain' })).to.equal('5b1fef1871e59fb7ad65bfa767f1a7efef1cc9c24c11cf5e651a76370d182767');
+    expect(caveatKey({ name: 'ünï', context: { 'ключ': 'żółć 😀' } })).to.equal('3555ca2a8146f269ccd71eb17f3c1be50383aeb0e4defa6d23d510583de20719');
+  });
 });
