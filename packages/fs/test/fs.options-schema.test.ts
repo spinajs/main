@@ -17,6 +17,10 @@ const SECRET = 'hunter2-secret';
 @OptionsSchema({ type: 'object', required: ['urlSecret'], properties: { urlSecret: { type: 'string', minLength: 20 }, ttl: { type: 'integer', default: 900 } } })
 class fsSignedLinks extends fsNative<IFsLocalOptions & { urlSecret: string; ttl: number }> {}
 
+@PerInstanceCheck()
+@OptionsSchema({ type: 'object', required: ['region'], properties: { region: { type: 'string' }, replicas: { type: 'integer', default: 2 } } })
+class fsRegionDisk extends fsNative<IFsLocalOptions & { region: string; replicas: number }> {}
+
 @Injectable(TempCleanupStrategy)
 @NewInstance()
 class QuotaStrategy extends MaxAgeTempCleanupStrategy {}
@@ -255,6 +259,21 @@ describe('fs provider options schemas', () => {
         { service: 'fsNative', name: 'disk', basePath: '' },
       ]);
       expect(pathsOf(error)).to.deep.equal(['fs.providers.2.basePath']);
+    });
+
+    it('checks an entry against the class registered over the one it names', async () => {
+      DI.register(fsRegionDisk).as(fsNative);
+      const disk = { service: 'fsNative', name: 'disk', basePath: root };
+
+      const error = await refusedBoot([disk]);
+      expect(pathsOf(error)).to.deep.equal(['fs.providers.0.region']);
+      expect(error.message).to.include('entry disk, class fsRegionDisk');
+
+      await boot([{ ...disk, region: 'eu' }]);
+      const published = publishedFs('disk');
+      expect(published).to.be.instanceOf(fsRegionDisk);
+      expect((published as fsRegionDisk).Options).to.include({ region: 'eu', replicas: 2 });
+      expect(unknownKeys()).to.deep.equal([]);
     });
 
     it('does not check an entry that a later one of the same name replaces', async () => {

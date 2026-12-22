@@ -10,7 +10,7 @@ A provider is a named file system instance, eg. `documents` on local disk or `me
 4. It collapses `fs.providers` by `name`: when two entries share a name, the last one wins.
 5. It orders the entries with `sortByDependencies()`, so an entry whose `provider` key names another entry is created after it. A missing, self or circular reference fails the boot.
 6. For each entry it finds the class registered under the `fs` token whose class name equals `service`. No match throws `ResolveException` (`Type <service> not registered`).
-7. It checks the entry against the [options schema of that class](#provider-options), resolves the class with the checked copy as the only constructor argument, awaits its `resolve()`, and stores it in the `'__file_provider_instance__'` map under `name`. The map holds the provider itself: nothing wraps it.
+7. It checks the entry against the [options schema of the class DI builds for it](#provider-options), resolves the class with the checked copy as the only constructor argument, awaits its `resolve()`, and stores it in the `'__file_provider_instance__'` map under `name`. The map holds the provider itself: nothing wraps it.
 8. `getFs('documents')` resolves `'__file_provider__'` with `['documents']`. The factory returns the map entry, or throws `ResolveException` (`File provider documents not registered`). Every call on that provider then runs the registered [middlewares](07-middlewares.md).
 
 ```mermaid
@@ -86,6 +86,7 @@ The options of an entry belong to the class it names in `service`. `fsNative`, `
 - A bad value or a missing required key fails the boot with `InvalidConfiguration`, eg. `fs.providers.1.maxFileAge must be number ( entry fs-temp, class fsTemp )`. When two entries share a name, the index is that of the last one, the entry in use.
 - A key the class does not declare is logged as a warning, with the nearest declared key as a hint, and passed on.
 - A subclass inherits the check and declares its own keys with a schema of its own: see [Extending `fsNative`](03-local-provider.md#extending-fsnative). A class with no schema in its chain gets the entry unchecked.
+- The class DI builds counts: after `DI.register(MyDisk).as(fsNative)`, an entry with `service: 'fsNative'` is checked as a `MyDisk`.
 - `new fsNative({ ... })` and `DI.resolve(fsTemp, [{ ... }])` skip the check: pass `checkOptions(fsTemp, { ... })` instead. `fsTemp` has no defaults without it.
 
 ## Services and extension points
