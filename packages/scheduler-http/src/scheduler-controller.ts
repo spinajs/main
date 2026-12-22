@@ -1,8 +1,7 @@
 import { Autoinject } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { BaseController } from '@spinajs/http';
-import { SCHEDULER_SSE_HEARTBEAT_MS, SchedulerService, TriggeredBy } from '@spinajs/scheduler';
-import { RUN_WAIT_TIMEOUT_MS } from './defaults.js';
+import { SchedulerService, TriggeredBy } from '@spinajs/scheduler';
 import { triggeredByFrom } from './principal.js';
 
 export function compact<T extends object>(value: T): Partial<T> {
@@ -17,10 +16,10 @@ export abstract class SchedulerControllerBase extends BaseController {
   @Autoinject(SchedulerService)
   protected Scheduler: SchedulerService;
 
-  @Config('scheduler.http.sse.heartbeat', { defaultValue: SCHEDULER_SSE_HEARTBEAT_MS })
+  @Config('scheduler.http.sse.heartbeat')
   protected HeartbeatMs: number;
 
-  @Config('scheduler.http.runWaitTimeout', { defaultValue: RUN_WAIT_TIMEOUT_MS })
+  @Config('scheduler.http.runWaitTimeout')
   protected RunWaitTimeoutMs: number;
 
   protected triggeredBy(): TriggeredBy {
