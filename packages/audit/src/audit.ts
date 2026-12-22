@@ -2,7 +2,6 @@ import { AsyncResource } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { inspect } from 'node:util';
-import { Configuration } from '@spinajs/configuration';
 import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
@@ -19,6 +18,7 @@ import { quoted } from './guards.js';
 import { canonicalJson } from './hash.js';
 import { maskOf } from './mask.js';
 import { auditStore } from './stores.js';
+import { auditSection } from './section.js';
 import { StoreAuditTrail } from './trail.js';
 import { deferredConfig, trailConfig } from './trails.js';
 
@@ -145,11 +145,6 @@ function deadline(ms: number, mode: 'deferred' | 'confirmed' = 'deferred'): Dead
   void expired.catch(() => undefined);
   const timer = setTimeout(() => controller.abort(), ms);
   return { signal: controller.signal, expired, clear: () => clearTimeout(timer) };
-}
-
-function confirmTimeoutMs(container: IContainer): number {
-  const value = container.get(Configuration)?.get<unknown>(['audit', 'confirmTimeoutMs']);
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 10000;
 }
 
 /** One per container: it reads `audit.*` and resolves its stores through the lineage of the container that resolved it. */
@@ -356,7 +351,7 @@ export class DefaultAuditService extends AuditService {
   }
 
   private async confirm(store: AuditStore, trail: TrailConfig, events: readonly AuditEvent[], onFailure: 'continue' | 'reject', connection: string | undefined): Promise<void> {
-    const limit = deadline(confirmTimeoutMs(this.Container), 'confirmed');
+    const limit = deadline(auditSection(this.Container).confirmTimeoutMs, 'confirmed');
     const flight = { appending: false, tries: 0 };
     const work = DETACHED.runInAsyncScope(() => this.attempt(store, trail, events, connection, limit.signal, flight));
     try {
