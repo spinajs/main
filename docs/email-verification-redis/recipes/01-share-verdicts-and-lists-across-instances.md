@@ -44,7 +44,7 @@ const config = {
 export default config;
 ```
 
-`emailVerification.redis` is passed to `new Redis()` as ioredis options. Without `keyPrefix` the store uses `ev:`.
+`emailVerification.redis` is passed to `new Redis()` as ioredis options. Without `keyPrefix` the schema sets `ev:`.
 
 3. Fill the lists. The first sync is not automatic. Run it once by hand, then keep it running: import `@spinajs/email-verification/scheduler` at boot (with `@spinajs/scheduler` installed), or run the same command from cron.
 
