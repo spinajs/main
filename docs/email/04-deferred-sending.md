@@ -8,7 +8,7 @@ Queueing, in `DefaultEmailService.sendDeferred(email)`:
 
 1. A mail with any non-empty `redact` value is refused with `InvalidOperation` (`An email with secret values (redact) cannot be sent deferred, use send()`). Nothing is emitted.
 2. A new `EmailSend` job is built and `hydrate(email)` copies every field of the mail onto it.
-3. `RetryCount` is set to `email.retryCount`, else `email.retry.count`, else `3`.
+3. `RetryCount` is set to `email.retryCount`, else `email.retry.count` (`3` by default).
 4. `email.schedule` is copied to `ScheduleCron`, `ScheduleDelay`, `SchedulePeriod` and `ScheduleRepeat`.
 5. `QueueService.emit(job)` sends it to the connection routed by `queue.routing.EmailSend`. The job is returned.
 
@@ -46,7 +46,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `email.retry.count` | `number` | `3` | `>= 0` | Queue retries of a deferred mail; `IEmail.retryCount` overrides it per mail. |
+| `email.retry.count` | `number` | `3` | integer `>= 0` | Queue retries of a deferred mail; `IEmail.retryCount` overrides it per mail. |
 | `queue.routing.EmailSend.connection` | `string` | `'email-queue-black-hole'` | a `queue.connections` name | Queue connection that carries the jobs. |
 | `queue.routing.EmailSent.connection` | `string` | `'email-queue-black-hole'` | a `queue.connections` name | Where `EmailSent` events go. |
 | `queue.routing.EmailSendFailed.connection` | `string` | `'email-queue-black-hole'` | a `queue.connections` name | Where `EmailSendFailed` events go. |
