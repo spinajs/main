@@ -1,3 +1,4 @@
+import { OptionsSchema } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, IFileInfo } from '@spinajs/fs';
@@ -12,9 +13,12 @@ import type { IFsUploadOptions, IWriteStreamOptions } from '@spinajs/fs';
 export interface IFtpConfig {
   host: string;
   port: number;
-  user: string;
-  password: string;
-  secure?: boolean;
+  /** Without it basic-ftp logs in as anonymous. */
+  user?: string;
+  /** Without it basic-ftp sends guest. */
+  password?: string;
+  /** `true`: explicit FTPS (AUTH TLS). `'implicit'`: TLS from the first byte, usually on port 990. */
+  secure?: boolean | 'implicit';
   logVerbose: boolean;
   name: string;
 }
@@ -30,6 +34,22 @@ export interface IFtpConfig {
  */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  required: ['host'],
+  properties: {
+    // basic-ftp connects to localhost when it gets no host
+    host: { type: 'string', minLength: 1 },
+    port: { type: 'integer', minimum: 1, maximum: 65535, default: 21 },
+    user: { type: 'string' },
+    password: { type: 'string' },
+    // The const has no type: a string type there would turn true into 'true'.
+    secure: { anyOf: [{ const: 'implicit' }, { type: 'boolean' }], default: false },
+    logVerbose: { type: 'boolean', default: false },
+    // fsService reads it from every entry, to order the providers
+    provider: { type: 'string', minLength: 1 },
+  },
+})
 export class fsFTP extends fs {
   @Logger('fs')
   protected Logger: Log;
@@ -95,10 +115,10 @@ export class fsFTP extends fs {
     try {
       await this.FtpClient.access({
         host: this.Options.host,
-        port: this.Options.port ?? 21,
+        port: this.Options.port,
         user: this.Options.user,
         password: this.Options.password,
-        secure: this.Options.secure ?? false,
+        secure: this.Options.secure,
       });
 
       this.Logger.info({ host: this.Options.host, port: this.Options.port }, 'Connected to ftp server at ${host}:${port}');
@@ -311,7 +331,7 @@ export class fsFTP extends fs {
   protected async isSameFile(path: string, dest: string, dstFs: fs): Promise<boolean> {
     if (dstFs instanceof fsFTP) {
       const other = dstFs.Options;
-      if (other.host.toLowerCase() !== this.Options.host.toLowerCase() || (other.port ?? 21) !== (this.Options.port ?? 21)) {
+      if (other.host.toLowerCase() !== this.Options.host.toLowerCase() || other.port !== this.Options.port) {
         return false;
       }
       // The login decides the root, so only the same account names one file by one path.

@@ -93,7 +93,7 @@ The whole flow, with a diagram, is in [FTP provider](../01-ftp-provider.md#how-i
 
 ## Variations
 
-- **Implicit FTPS on port 990.** Some older servers expect TLS from the first byte. `basic-ftp` takes `secure: 'implicit'`, and `fsFTP` passes the value through. `IFtpConfig` types `secure` as `boolean`, so write it in a plain JavaScript config file, and set the port: the default stays `21`.
+- **Implicit FTPS on port 990.** Some older servers expect TLS from the first byte. Use `secure: 'implicit'` and set the port: the default stays `21`.
 
   ```js
   { service: 'fsFTP', name: 'ftp-bank', host: 'ftps.bank.example', port: 990, user: 'acme', password: process.env.BANK_FTP_PASSWORD, secure: 'implicit' }
