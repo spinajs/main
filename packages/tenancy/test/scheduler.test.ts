@@ -12,7 +12,7 @@ import '@spinajs/orm-sqlite';
 import type { Principal } from '@spinajs/principal';
 import { Job, QueueJob, SystemTask } from '@spinajs/queue';
 import type { IMessageOptions, QueueMessage } from '@spinajs/queue';
-import { Clock, DbTimeSource, FakeClock, RunModel, ScheduleModel, ScheduleRunHook, Scheduler, ScheduledTask, defineSchedule, undefineSchedule } from '@spinajs/scheduler';
+import { Clock, DbTimeSource, FakeClock, RunModel, SCHEDULER_CONFIGURATION_SCHEMA, ScheduleModel, ScheduleRunHook, Scheduler, ScheduledTask, defineSchedule, undefineSchedule } from '@spinajs/scheduler';
 import type { RunContext, ScheduleRunInfo } from '@spinajs/scheduler';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -218,6 +218,8 @@ describe('@spinajs/tenancy/scheduler: runs of the scheduler loop', function () {
     clock = new FakeClock(T0);
     app = await createTestApp({
       bootstrap: false,
+      // what SchedulerBootstrapper registers in an app: the schema fills the scheduler defaults
+      schemas: [SCHEDULER_CONFIGURATION_SCHEMA],
       config: {
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
         db: { DefaultConnection: 'sqlite', Connections: [sqlite('sqlite'), sqlite('queue')] },

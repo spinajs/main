@@ -54,7 +54,7 @@ const occurrenceRow = (o: OccurrenceInput) => scheduleRow({ name: o.name, tenant
 @NewInstance()
 @Injectable()
 export class LeaseStore {
-  @Config('scheduler.leaseTtl', { defaultValue: 60_000 })
+  @Config('scheduler.leaseTtl')
   public LeaseTtl: number;
 
   constructor(public readonly ReplicaId: string = defaultReplicaId()) {}

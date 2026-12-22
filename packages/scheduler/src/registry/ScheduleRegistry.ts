@@ -5,7 +5,7 @@ import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
 import { DataValidator } from '@spinajs/validation';
 import { ScheduleNotFound, ScheduleTenantRequired } from '../contract.js';
 import { getBuiltinDeclarations, getScheduleDeclarations } from '../decorators.js';
-import { resolveSchedulerConfig, ScheduleDefinition, SchedulerConfig } from '../interfaces.js';
+import type { ScheduleDefinition, SchedulerConfig } from '../interfaces.js';
 import { buildDefinitions } from './definitions.js';
 import { NoScheduleTenancy, ScheduleTenancy } from '../tenancy.js';
 import { blackHoleConnections, type QueueRoutingConfig } from '../emit/routing.js';
@@ -18,8 +18,8 @@ export class ScheduleRegistry extends AsyncService {
   @Logger('SCHEDULER')
   protected Log: Log;
 
-  @Config('scheduler', { defaultValue: {} })
-  protected RawConfig: Partial<SchedulerConfig>;
+  @Config('scheduler')
+  protected Config: SchedulerConfig;
 
   @Config('queue', { defaultValue: {} })
   protected QueueConfig: QueueRoutingConfig;
@@ -36,7 +36,7 @@ export class ScheduleRegistry extends AsyncService {
 
   public async resolve(): Promise<void> {
     await this.ScheduleFiles;
-    this.config = resolveSchedulerConfig(this.RawConfig);
+    this.config = this.Config;
     const validator = await DI.resolve(DataValidator);
 
     this.validateParamsSchema = (schema) => {

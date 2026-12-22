@@ -6,7 +6,7 @@ import type { IWhereBuilder } from '@spinajs/orm';
 import { JobModel, JobStatus } from '@spinajs/queue';
 import type { RunStatus, StructuredError } from '../contract.js';
 import { QueueJobFailedError } from '../errors.js';
-import { resolveSchedulerConfig, SchedulerConfig } from '../interfaces.js';
+import type { SchedulerConfig } from '../interfaces.js';
 import { defined } from '../models/converters.js';
 import { RunModel } from '../models/RunModel.js';
 import { ScheduleRegistry } from '../registry/ScheduleRegistry.js';
@@ -107,8 +107,8 @@ export class EmitMirror {
   @Autoinject(ScheduleRegistry)
   protected Registry: ScheduleRegistry;
 
-  @Config('scheduler', { defaultValue: {} })
-  protected RawConfig: Partial<SchedulerConfig>;
+  @Config('scheduler')
+  protected Config: SchedulerConfig;
 
   protected batchSize = 100;
   protected warned = false;
@@ -156,10 +156,7 @@ export class EmitMirror {
 
   /** The longer of `scheduler.emitTimeout` and the schedule's `timeout`. */
   public emitTimeoutMs(schedule: string): number {
-    this.configuredEmitTimeout ??= parseDuration(
-      resolveSchedulerConfig(this.RawConfig).emitTimeout,
-      'scheduler.emitTimeout',
-    );
+    this.configuredEmitTimeout ??= parseDuration(this.Config.emitTimeout, 'scheduler.emitTimeout');
     return Math.max(this.configuredEmitTimeout, this.Registry.find(schedule)?.timeoutMs ?? 0);
   }
 
