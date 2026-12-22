@@ -1,11 +1,11 @@
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
+import { parseDuration } from '@spinajs/util';
 import { Breaker } from './breaker.js';
 import { decodeValue, encodeValue } from './codec.js';
 import { Cache } from './contracts.js';
 import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, CacheStoreRead, TagBump } from './contracts.js';
-import { parseDuration } from './duration.js';
 import { CacheConfigError } from './errors.js';
 import { cacheKey } from './keys.js';
 import { cacheLog } from './log.js';

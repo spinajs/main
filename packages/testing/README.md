@@ -19,6 +19,6 @@ describe('my service', () => {
 - `scope: 'root'` (default) snapshots and restores the root container, for code that uses the static `DI` API; one root app at a time. `scope: 'child'` boots in an isolating child container; several can be live at once.
 - `useTestApp(options)` creates a fresh app before each mocha test and disposes it after.
 - `disposeTestApps()` disposes every live app in reverse creation order.
-- Configuration helpers: `configurationViolations`, `readingFrom`, `fakeContainer`, `setPastSchema`.
+- Configuration helpers: `configurationViolations`, `fakeContainer`, `setPastSchema`.
 
 Options and details: [docs/testing](../../docs/testing/README.md).

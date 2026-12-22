@@ -8,6 +8,7 @@ import { baseChain } from '../symbols.js';
 import { classSymbolOf, modelIdOf, otherPackageOf } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
+import { isPlainObject } from '@spinajs/util';
 
 export const CACHE_ORM = '@spinajs/cache-orm';
 
@@ -23,12 +24,10 @@ interface Found {
   registration?: Registration;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** Only what the options state as literals. */
 function optionsOf(options: ts.Expression | undefined, ctx: ExtractorContext): CacheOptions {
   const raw = literalValue(options, ctx);
-  const stated: Record<string, unknown> = isRecord(raw) ? raw : {};
+  const stated: Record<string, unknown> = isPlainObject(raw) ? raw : {};
   const { ttl, partitionBy, cache } = stated;
   return {
     ...(typeof ttl === 'number' || typeof ttl === 'string' ? { ttl } : {}),

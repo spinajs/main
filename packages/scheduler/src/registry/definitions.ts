@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import type { Constructor } from '@spinajs/di';
-import { parseDuration, type NormalizedRetry } from '@spinajs/durable';
+import type { NormalizedRetry } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { parseSpec } from '../time/spec.js';
 import { ScheduleValidationError } from '../errors.js';
 import { ScheduledTask } from '../ScheduledTask.js';

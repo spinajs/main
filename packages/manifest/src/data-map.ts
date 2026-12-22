@@ -1,3 +1,4 @@
+import { compareStrings } from '@spinajs/util';
 import type { Manifest, ModelEntry, PersonalDataEntry } from './types.js';
 
 export interface DataMapColumn { readonly column: string; readonly category: string; readonly retention?: string; readonly purpose?: string }
@@ -23,8 +24,6 @@ interface Declared {
   columns: Map<string, PersonalDataEntry>;
 }
 
-const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** Dependencies come before the app in a merged manifest, so a later declaration of the same key wins, as at run time. */
 function declaredByModel(entries: readonly PersonalDataEntry[]): Map<string, Declared> {
   const out = new Map<string, Declared>();
@@ -48,7 +47,7 @@ function columnOf(column: string, entry: PersonalDataEntry): DataMapColumn {
 }
 
 function modelOf(id: string, declared: Declared, entry: ModelEntry | undefined): DataMapModel {
-  const columns = [...declared.columns].map(([column, c]) => columnOf(column, c)).sort((a, b) => compareCodeUnits(a.column, b.column));
+  const columns = [...declared.columns].map(([column, c]) => columnOf(column, c)).sort((a, b) => compareStrings(a.column, b.column));
   const model = declared.model;
   return {
     model: id,
@@ -70,7 +69,7 @@ function modelOf(id: string, declared: Declared, entry: ModelEntry | undefined):
 export function dataMap(manifest: Manifest): DataMap {
   const declared = declaredByModel(manifest.personalData ?? []);
   const models = new Map(manifest.models.map((m) => [m.id, m]));
-  const ids = [...declared.keys()].sort(compareCodeUnits);
+  const ids = [...declared.keys()].sort(compareStrings);
   return {
     subjects: ids.flatMap((id) => {
       const subject = declared.get(id)?.subject;

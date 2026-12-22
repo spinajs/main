@@ -3,7 +3,8 @@ import { InvalidOption } from '@spinajs/exceptions';
 
 import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcEndpoints, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTokenEndpointAuth } from '../contracts.js';
 import { DEFAULT_CLAIMS, OIDC_PRESETS, resolveEndpoints, resolveIssuer } from '../presets.js';
-import { checkedUrl, deepFreeze, isRelaxedEnv } from '../support.js';
+import { checkedUrl, deepFreeze } from '../support.js';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 
 /** One configured provider after defaults and presets; deep frozen. */
 export interface OidcProviderOptions {
@@ -110,7 +111,7 @@ function sourceOf(raw: Record<string, unknown>): OidcProviderSource {
 function buildProvider(name: string, provider: ConfiguredProvider, env: string | undefined, extra: BuildOidcOptionsExtra): OidcProviderOptions {
   const at = `${ROOT}.providers.${name}`;
   const raw = provider as unknown as Record<string, unknown>;
-  checkUrls(at, raw, isRelaxedEnv(env));
+  checkUrls(at, raw, isDevOrTestEnv(env));
 
   // The schema's typeof passes NaN and Infinity, which a JS config file can hold; no claim ever equals them.
   for (const [k, v] of Object.entries(provider.requiredClaims ?? {})) {

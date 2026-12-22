@@ -1,8 +1,8 @@
 import { NewInstance } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
+import { sha256 } from '@spinajs/util/crypto';
 import type { DateTime } from 'luxon';
-import { createHash } from 'node:crypto';
 import type { TableQueryBuilder } from './builders.js';
 import type { OrmDriver } from './driver.js';
 import { MigrationTransactionMode } from './interfaces.js';
@@ -99,7 +99,7 @@ export interface IMigrationStatusEntry {
  * after it had already been applied.
  */
 export function migrationChecksum(type: Class<OrmMigration>): string {
-  return createHash('sha256').update(type.toString()).digest('hex');
+  return sha256(type.toString());
 }
 
 export interface IMigrationStatusOptions {

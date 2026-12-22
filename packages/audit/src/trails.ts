@@ -1,10 +1,10 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { asNonEmptyString, isPlainObject, quote, stringItems } from '@spinajs/util';
 
 import type { TrailConfig } from './contracts.js';
 import { AuditConfigError } from './errors.js';
-import { isRecord, quoted } from './guards.js';
 import { assertMaskPaths } from './mask.js';
 
 export const DEFAULT_TRAIL = 'default';
@@ -30,18 +30,16 @@ export interface DeferredConfig {
 // The resolved Configuration nearest to `container` in its lineage; with none, every trail is the built-in one.
 const section = (name: string, container: IContainer): Record<string, unknown> => {
   const value = container.get(Configuration)?.get<unknown>(['audit', name]);
-  return isRecord(value) ? value : {};
+  return isPlainObject(value) ? value : {};
 };
 
-const text = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
-const list = (v: unknown): readonly string[] => (Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : []);
 // Bounded so that audit_<trail> fits the schema's 63-character table names.
 const DERIVABLE = /^[a-z][a-z0-9_]{0,56}$/;
 
 function tableOf(name: string, raw: Record<string, unknown>): string {
-  const own = text(raw.table);
+  const own = asNonEmptyString(raw.table);
   if (own !== undefined) return own;
-  if (!DERIVABLE.test(name)) throw new AuditConfigError(`audit: trail ${quoted(name)} has no table, and its name is not a plain identifier (${DERIVABLE.source}) to derive audit_<trail> from; set audit.trails.${name}.table`);
+  if (!DERIVABLE.test(name)) throw new AuditConfigError(`audit: trail ${quote(name)} has no table, and its name is not a plain identifier (${DERIVABLE.source}) to derive audit_<trail> from; set audit.trails.${name}.table`);
   return `audit_${name}`;
 }
 
@@ -51,7 +49,7 @@ function delayMs(value: unknown, trail: string): number {
   if (value === undefined) return 100;
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
   const match = typeof value === 'string' ? /^(\d+)(ms|s|m)?$/.exec(value) : null;
-  if (!match) throw new AuditConfigError(`audit: trail ${quoted(trail)}: retry.delay must be milliseconds or a duration like "100ms", "2s" or "1m"`);
+  if (!match) throw new AuditConfigError(`audit: trail ${quote(trail)}: retry.delay must be milliseconds or a duration like "100ms", "2s" or "1m"`);
   return Number(match[1]) * (match[2] === 's' ? 1000 : match[2] === 'm' ? 60000 : 1);
 }
 
@@ -71,26 +69,26 @@ export function trailConfig(name: string = DEFAULT_TRAIL, container: IContainer 
   const trails = section('trails', container);
   const own: unknown = Object.hasOwn(trails, name) ? trails[name] : undefined;
   const builtIn = BUILT_IN.get(name);
-  if (!isRecord(own) && builtIn === undefined) throw new AuditConfigError(`audit: no trail named ${quoted(name)} (configured: ${trailNames(container).join(', ')})`);
+  if (!isPlainObject(own) && builtIn === undefined) throw new AuditConfigError(`audit: no trail named ${quote(name)} (configured: ${trailNames(container).join(', ')})`);
 
-  const raw: Record<string, unknown> = { ...builtIn, ...(isRecord(own) ? own : {}) };
-  const retry = isRecord(raw.retry) ? raw.retry : {};
+  const raw: Record<string, unknown> = { ...builtIn, ...(isPlainObject(own) ? own : {}) };
+  const retry = isPlainObject(raw.retry) ? raw.retry : {};
   const config: TrailConfig = {
     name,
-    store: text(raw.store) ?? 'TableAuditStore',
+    store: asNonEmptyString(raw.store) ?? 'TableAuditStore',
     table: tableOf(name, raw),
-    connection: text(raw.connection) ?? 'default',
+    connection: asNonEmptyString(raw.connection) ?? 'default',
     onFailure: raw.onFailure === 'reject' ? 'reject' : 'continue',
     retry: { attempts: positive(retry.attempts, 3), delayMs: delayMs(retry.delay, name) },
     integrity: raw.integrity === 'sealed' ? 'sealed' : 'none',
-    omit: list(raw.omit),
-    mask: list(raw.mask),
-    hash: list(raw.hash),
+    omit: stringItems(raw.omit),
+    mask: stringItems(raw.mask),
+    hash: stringItems(raw.hash),
     retentionDays: typeof raw.retentionDays === 'number' ? raw.retentionDays : undefined,
-    sink: text(raw.sink),
-    reader: text(raw.reader),
-    archiveConnection: text(raw.archiveConnection),
+    sink: asNonEmptyString(raw.sink),
+    reader: asNonEmptyString(raw.reader),
+    archiveConnection: asNonEmptyString(raw.archiveConnection),
   };
-  assertMaskPaths(`trail ${quoted(name)}`, { omit: config.omit, mask: config.mask, hash: config.hash });
+  assertMaskPaths(`trail ${quote(name)}`, { omit: config.omit, mask: config.mask, hash: config.hash });
   return config;
 }

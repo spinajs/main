@@ -5,13 +5,14 @@ import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { Orm, UniqueViolation } from '@spinajs/orm';
 import { _between, _check_arg, _integer, _is_array, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import type { IWhereBuilder } from '@spinajs/orm';
 import type { DateTime } from 'luxon';
 
 import { identityKey } from '../identity.js';
 import { AuthnMfa } from '../models/AuthnMfa.js';
 import { AuthnRecoveryCode } from '../models/AuthnRecoveryCode.js';
-import { checkedMs, checkedText, dateOf, instant, sha256hex } from '../support/sql.js';
+import { checkedMs, checkedText, dateOf, instant } from '../support/sql.js';
 import { columnValues } from '../support/values.js';
 
 /** Each retry means a parallel `remove` deleted the row between this call's insert and update. */
@@ -43,7 +44,7 @@ const confirmed = (r: Pick<AuthnMfa, 'confirmed_at'>): boolean => r.confirmed_at
 
 /** The columns `putPending` writes: unconfirmed, no accepted time step. */
 function pending(secretEnc: string, keyId: string, createdAt: DateTime): Partial<AuthnMfa> {
-  return columnValues<AuthnMfa>({ secret_enc: secretEnc, secret_hash: sha256hex(secretEnc), key_id: keyId, confirmed_at: null, last_step: null, created_at: createdAt });
+  return columnValues<AuthnMfa>({ secret_enc: secretEnc, secret_hash: sha256(secretEnc), key_id: keyId, confirmed_at: null, last_step: null, created_at: createdAt });
 }
 
 /**
@@ -116,7 +117,7 @@ export class DbMfaStore {
       .where('identity', identity)
       .where('step', name);
     if (expectedSecretEnc !== undefined) {
-      q.whereNull('confirmed_at').where('secret_hash', sha256hex(expectedSecretEnc));
+      q.whereNull('confirmed_at').where('secret_hash', sha256(expectedSecretEnc));
     }
     return (await q).RowsAffected === 1;
   }
@@ -159,7 +160,7 @@ export class DbMfaStore {
   public async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
     const identity = identityKey(id);
     _check_arg(_is_array())(rawCodes, 'rawCodes');
-    const hashes = rawCodes.map((code) => sha256hex(checkedText(code, Number.MAX_SAFE_INTEGER, 'DbMfaStore: a recovery code')));
+    const hashes = rawCodes.map((code) => sha256(checkedText(code, Number.MAX_SAFE_INTEGER, 'DbMfaStore: a recovery code')));
     if (new Set(hashes).size !== hashes.length) throw new InvalidArgument('DbMfaStore.replaceRecoveryCodes: the codes repeat');
 
     await AuthnRecoveryCode.destroy().where('identity', identity);
@@ -174,7 +175,7 @@ export class DbMfaStore {
     const ms = checkedMs(new Date(), 'DbMfaStore.redeemRecoveryCode: the clock');
     const r = await AuthnRecoveryCode.update({ used_at: instant(ms) })
       .where('identity', identity)
-      .where('code_hash', sha256hex(raw))
+      .where('code_hash', sha256(raw))
       .whereNull('used_at');
     return r.RowsAffected > 0;
   }

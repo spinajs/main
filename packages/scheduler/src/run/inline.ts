@@ -3,7 +3,9 @@ import type { Context } from '@opentelemetry/api';
 import { v4 as uuidv4 } from 'uuid';
 import { Autoinject, DI, Injectable, NewInstance, Singleton } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
-import { isCrashError, RunAbortedError, ScheduleOverlap } from '../errors.js';
+import { isCrash } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
+import { RunAbortedError, ScheduleOverlap } from '../errors.js';
 import type { AbortReason, RunStatus, TriggeredBy } from '../contract.js';
 import type { ScheduleDefinition } from '../interfaces.js';
 import { RunModel } from '../models/RunModel.js';
@@ -80,8 +82,6 @@ export class InlineRunExecutor extends RunExecutor {
   }
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /**
  * Runs a function now, in the caller's process, as a `manual` run of a schedule. The run row is inserted
  * already claimed by this replica, so no scheduler loop can pick it up and run the schedule's task instead.
@@ -119,7 +119,7 @@ export class InlineRunner {
       try {
         end = await this.executor().runBody(run, inlineDef, body);
       } catch (err) {
-        if (!run.Forced && !isCrashError(err)) {
+        if (!run.Forced && !isCrash(err)) {
           await this.Leases.releaseScheduleLease(key, this.Clock.now()).catch(() => false);
         }
         throw err;
@@ -168,7 +168,7 @@ export class InlineRunner {
         Trigger: 'manual',
         TriggeredBy: triggeredBy(opts.triggeredBy),
         ParentRunId: null,
-        Params: isRecord(opts.params) ? opts.params : null,
+        Params: isPlainObject(opts.params) ? opts.params : null,
         Status: 'running',
         Reason: null,
         Attempt: 1,
@@ -186,7 +186,7 @@ export class InlineRunner {
         ResumeFrom: null,
       });
     } catch (err) {
-      if (lease === 'free' && !isCrashError(err)) await this.Leases.releaseScheduleLease(key, now);
+      if (lease === 'free' && !isCrash(err)) await this.Leases.releaseScheduleLease(key, now);
       throw err;
     }
   }
@@ -213,7 +213,10 @@ export class InlineRunner {
 
 function resultOf<T>(end: InlineEnd | undefined): T {
   const outcome = end?.outcome;
-  if (outcome?.kind === 'error' && isCrashError(outcome.error)) throw outcome.error;
+  if (outcome?.kind === 'error' && isCrash(outcome.error)) {
+    const crash: unknown = outcome.error;
+    throw crash;
+  }
   if (end?.status === 'succeeded' && outcome?.kind === 'ok') return outcome.value as T;
   if (end?.status === 'failed' && outcome?.kind === 'error') throw outcome.error;
   // any other end was not recorded by this executor (lease lost) or ended the run early (cancel, timeout)

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, verify } from 'node:crypto';
 import 'mocha';
 import type { PublicJwk } from '@spinajs/authn/contracts';
-import { b64url, b64urlDecode, base32Decode, compactJws, generateKeyPair, parseOtpauth, sha256b64, sha256hex, signCompactJws, thumbprint, totp, totpFromProvisioning } from '../../src/helpers/index.js';
+import { b64urlDecode, base32Decode, compactJws, generateKeyPair, parseOtpauth, sha256b64, signCompactJws, thumbprint, totp, totpFromProvisioning } from '../../src/helpers/index.js';
+import { encodeB64url, sha256 } from '@spinajs/util/crypto';
 import type { KitKeyPair } from '../../src/harness/index.js';
 
 // RFC 8037 appendix A.1 key
@@ -15,9 +16,7 @@ function rfc8037Key(): KitKeyPair {
 }
 
 describe('encoding helpers', () => {
-  it('b64url round-trips bytes and strings without padding', () => {
-    assert.equal(b64url('hi?>'), 'aGk_Pg');
-    assert.equal(b64url(new Uint8Array([251, 255])), '-_8');
+  it('b64urlDecode reads unpadded base64url', () => {
     assert.deepEqual(b64urlDecode('-_8'), Buffer.from([251, 255]));
   });
 
@@ -29,7 +28,7 @@ describe('encoding helpers', () => {
   });
 
   it('hashes', () => {
-    assert.equal(sha256hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    assert.equal(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
     assert.equal(sha256b64(Buffer.from('abc')), 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=');
   });
 });
@@ -59,7 +58,7 @@ describe('keys and JWS', () => {
   it('thumbprint uses lexicographic members', () => {
     const ec = generateKeyPair('ES256').publicJwk as { x: string; y: string };
     const json = `{"crv":"P-256","kty":"EC","x":"${ec.x}","y":"${ec.y}"}`;
-    assert.equal(thumbprint(ec as unknown as PublicJwk), b64url(Buffer.from(sha256hex(json), 'hex')));
+    assert.equal(thumbprint(ec as unknown as PublicJwk), encodeB64url(Buffer.from(sha256(json), 'hex')));
   });
 
   it('ES256 signs ieee-p1363 (64 bytes) and verifies', () => {

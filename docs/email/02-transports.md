@@ -79,7 +79,8 @@ import { readFile } from 'node:fs/promises';
 import { Injectable, NewInstance, ResolveException } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { attachmentFile, EmailConnectionOptions, EmailSender, IEmail, redactError } from '@spinajs/email';
+import { attachmentFile, EmailConnectionOptions, EmailSender, IEmail } from '@spinajs/email';
+import { redactError } from '@spinajs/util';
 
 interface HttpApiOptions {
   endpoint: string;
@@ -235,6 +236,6 @@ public async resolve() { await super.resolve(); this.Client = createClient(this.
 
 - [Sending email](01-sending-email.md): the pipeline around `send()`.
 - [Attachments](05-attachments.md): `attachmentFile()` and `downloadAttachment()`.
-- [Secret redaction](07-secret-redaction.md): `redactError()` for transport errors.
+- [Secret redaction](07-secret-redaction.md): `redactError()` of `@spinajs/util` for transport errors.
 - [`@spinajs/configuration`](../configuration/README.md): `@AutoinjectService`.
 - [`@spinajs/email-smtp-transport`](../email-smtp-transport/README.md): the SMTP sender.
