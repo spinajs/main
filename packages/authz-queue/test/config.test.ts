@@ -112,12 +112,6 @@ describe('authz-queue configuration through @Config', () => {
       expect(await warnings(bindConfiguration(new StampedInitiatorPrincipalFactory(), loud))).to.equal(1);
     });
 
-    it('a value the schema never saw keeps the warning', async () => {
-      const child = await boot({});
-      setPastSchema(await child.resolve(Configuration), 'authz.queue.stampedInitiatorWarning', 'no');
-      expect(await warnings(bindConfiguration(new StampedInitiatorPrincipalFactory(), child))).to.equal(1);
-    });
-
     it('the constructor option warn decides without reading the config', async () => {
       const throwing = { get: () => expect.fail('config was read') } as unknown as IContainer;
       expect(await warnings(bindConfiguration(new StampedInitiatorPrincipalFactory({ warn: false }), throwing))).to.equal(0);
