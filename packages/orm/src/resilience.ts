@@ -62,8 +62,6 @@ export function backoffDelay(attempt: number, base: number, max: number): number
   return Math.min(base * Math.pow(2, attempt), max);
 }
 
-export { sleep as delay } from '@spinajs/util';
-
 /**
  * Walks an error and its `inner` / `cause` chain looking for a retryable code. Driver errors are
  * frequently wrapped ( OrmException carries the original in `inner` ), so a shallow check misses

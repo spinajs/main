@@ -26,8 +26,6 @@ export function captureReadScope(): CaptureReadScope {
   return DI.RootContainer.hasRegistered(CaptureReadScope) ? DI.resolve(CaptureReadScope) : DIRECT;
 }
 
-export { idText as captureKeyText };
-
 /** The model text of a raw value without text of its own, accepted only when it converts back to that exact value. */
 function convertedKeyText(descriptor: IModelDescriptor, column: string, value: unknown): string | undefined {
   try {
