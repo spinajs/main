@@ -1,3 +1,4 @@
+import { checkOptions, OptionsSchema } from '@spinajs/configuration';
 import { Autoinject, Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 import { Clock } from '@spinajs/durable';
@@ -6,7 +7,7 @@ import { decideDelivery, resolveDeliveryPolicy, retryCountOf } from '../delivery
 import type { DeliveryDecision } from '../delivery.js';
 import { QueueClient, QueueMessageType } from '../interfaces.js';
 import { QueueHeaders } from '../headers.js';
-import type { IQueueMessage, QueueMessage } from '../interfaces.js';
+import type { IQueueConnectionOptions, IQueueMessage, QueueMessage } from '../interfaces.js';
 
 type Callback = (e: IQueueMessage) => Promise<void>;
 
@@ -78,9 +79,42 @@ function delivered(message: IQueueMessage, headers: Record<string, string> = {})
   return copy;
 }
 
+const MEMORY_QUEUE_CLIENT_OPTIONS_SCHEMA = {
+  type: 'object',
+  properties: {
+    defaultQueueChannel: { type: 'string' },
+    defaultTopicChannel: { type: 'string' },
+    defaultQueueDeadLetterChannel: { type: 'string' },
+    retryDelay: { type: 'integer', minimum: 0 },
+    options: {
+      type: 'object',
+      default: {},
+      properties: {
+        broker: { type: 'string', default: 'default' },
+        deferred: { type: 'boolean', default: false },
+      },
+    },
+    // Not read here: a test configuration swaps the service of a real connection and keeps the rest of its entry.
+    clientId: {},
+    login: {},
+    password: {},
+    host: {},
+    port: {},
+    queue: {},
+    reconnectDelay: {},
+    heartbeatIncoming: {},
+    heartbeatOutgoing: {},
+    connectionTimeout: {},
+    receiptTimeout: {},
+    debug: {},
+    credentialProvider: {},
+  },
+};
+
 /** A transport without a server, for tests. It keeps what it was given as JSON, as a broker would. */
 @PerInstanceCheck()
 @Injectable(QueueClient)
+@OptionsSchema(MEMORY_QUEUE_CLIENT_OPTIONS_SCHEMA)
 export class MemoryQueueClient extends QueueClient {
   /** Every message this client accepted, in order. Append-only. */
   readonly published: IQueueMessage[] = [];
@@ -96,17 +130,22 @@ export class MemoryQueueClient extends QueueClient {
 
   private broker: MemoryBroker;
 
+  // Tests build the client with partial options, which no configuration has checked.
+  constructor(options: IQueueConnectionOptions) {
+    super(checkOptions(new.target, options));
+  }
+
   /** Alias of {@link MemoryQueueClient.published}. */
   get Emitted(): IQueueMessage[] {
     return this.published;
   }
 
-  protected get MemoryOptions(): IMemoryQueueClientOptions {
-    return (this.Options.options as IMemoryQueueClientOptions | undefined) ?? {};
+  protected get MemoryOptions(): Required<IMemoryQueueClientOptions> {
+    return this.Options.options as Required<IMemoryQueueClientOptions>;
   }
 
   get Deferred(): boolean {
-    return this.MemoryOptions.deferred === true;
+    return this.MemoryOptions.deferred;
   }
 
   // only deferred mode executes a RedeliverLater as a later delivery; the default mode has nothing to redeliver from
@@ -115,7 +154,7 @@ export class MemoryQueueClient extends QueueClient {
   }
 
   async resolve(): Promise<void> {
-    this.broker = MemoryBroker.named(this.MemoryOptions.broker ?? 'default');
+    this.broker = MemoryBroker.named(this.MemoryOptions.broker);
     this.broker.clients.add(this);
     await super.resolve();
   }

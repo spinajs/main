@@ -84,6 +84,15 @@ queue: {
 | `options.broker` | `'default'` | Clients that name the same broker share subscribers. `MemoryBroker.drop(name)` forgets one |
 | `options.deferred` | `false` | `false`: an event reaches every subscriber of the broker during `emit()`; a job is only recorded, and `deliver(message)` hands it to this client's subscribers. `true`: `emit()` only queues, `deliverAll()` delivers |
 
+The entry is checked by an [options schema](../configuration/06-schema-validation.md#options-schemas) on the class, also when a test builds the client with `new MemoryQueueClient({ service, name, options })`: `deferred` is a boolean (`'true'` and `'false'` are converted), `broker` a string, `retryDelay` an integer `>= 0`, and any other value throws `InvalidConfiguration`. The other keys of a connection entry (`host`, `login`, …) are accepted and ignored, so a test can swap the `service` of a real connection. A subclass declares only the options it adds:
+
+```ts
+@PerInstanceCheck()
+@Injectable(QueueClient)
+@OptionsSchema({ type: 'object', properties: { latency: { type: 'integer', minimum: 0, default: 0 } } })
+export class SlowMemoryQueueClient extends MemoryQueueClient {}
+```
+
 With `deferred: true` the client behaves like a broker that you drive by hand. It starts no timers and takes time from the injected `Clock` (`@spinajs/durable`); register a `FakeClock` to move it:
 
 - `published` lists every message the client accepted, in order. Nothing removes an entry. A subscriber receives a copy whose `Headers` also carry `x-spinajs-message-id`, as on AMQP and STOMP, and, on a retried copy, the headers of the [delivery decision](11-delivery-contract.md).
