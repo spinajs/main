@@ -5,7 +5,8 @@ import type { ThrottleKey } from '@spinajs/authn/contracts';
 import { FakeClock } from '../../src/fakes/index.js';
 import { DEFAULT_THROTTLE } from '../../src/harness/index.js';
 import type { BackoffParams } from '../../src/harness/index.js';
-import { backoffDelayMs, backoffSchedule, retryAfterSeconds, walkBackoff } from '../../src/helpers/index.js';
+import { backoffSchedule, retryAfterSeconds, walkBackoff } from '../../src/helpers/index.js';
+import { backoffDelayMs } from '@spinajs/util';
 import { ReferenceBackoffThrottle } from '../reference/throttle.js';
 
 const IP = '192.0.2.10';
