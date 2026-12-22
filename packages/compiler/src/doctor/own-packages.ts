@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Diagnostic, Manifest } from '@spinajs/manifest';
 import type { DoctorContext } from './rule.js';
+import { escapeRegExp } from '@spinajs/util';
 
 /** `package.json#spinajs.doctor.ownPackages` of the app; entries that are not non-empty strings are dropped. */
 export function readOwnPackages(appRoot: string): string[] {
@@ -16,10 +17,9 @@ export function readOwnPackages(appRoot: string): string[] {
   }
 }
 
-const escaped = (text: string): string => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 
 // `*` is any run of characters but `/`: `@acme/*` is every package of the scope, never a deeper path.
-const patternOf = (pattern: string): RegExp => new RegExp(`^${pattern.split('*').map(escaped).join('[^/]*')}$`);
+const patternOf = (pattern: string): RegExp => new RegExp(`^${pattern.split('*').map(escapeRegExp).join('[^/]*')}$`);
 
 /** Whether a package is the app's own: the app itself, or a package `ownPackages` names. */
 export function ownPackage(manifest: Manifest, ctx: Pick<DoctorContext, 'ownPackages'>): (name: string | undefined) => boolean {

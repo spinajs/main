@@ -1,7 +1,9 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { idLookup, idText } from '../src/ids.js';
+import { idText } from '@spinajs/util';
+
+import { idLookup } from '../src/ids.js';
 import { TestDb } from './support/db.js';
 import type { Dialect } from './support/db.js';
 

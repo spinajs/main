@@ -23,7 +23,7 @@ import type { OidcRequest } from '../login.js';
 import { OidcAccountLinks } from '../links.js';
 import { OidcProviders } from '../providers.js';
 import { OIDC_ORIGIN_HEADER_MAX, checkedRequestOrigin } from '../origin.js';
-import { isRelaxedEnv } from '../support.js';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { flowCookieName } from '../flow/cookie.js';
 import { OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery, oidcHeader, oidcProviderParam } from '../dto.js';
 import type { BackchannelForm } from '../dto.js';
@@ -276,7 +276,7 @@ export class OidcController extends BaseController {
     const configured = publicOriginOf(this.PublicOrigin);
     const origin = configured ?? this.checkedOriginOf(f);
     if (origin === undefined) return undefined;
-    if (!this.warnedHttpOrigin && origin.startsWith('http:') && !isRelaxedEnv(this.env)) {
+    if (!this.warnedHttpOrigin && origin.startsWith('http:') && !isDevOrTestEnv(this.env)) {
       this.warnedHttpOrigin = true;
       this.Log?.warn(
         configured === undefined

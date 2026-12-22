@@ -14,7 +14,8 @@ import { LocalPasswordPolicy } from '../src/policy.js';
 import { LocalPasswordService } from '../src/service.js';
 import { PasswordExpirationJob } from '../src/expiration.js';
 import { registeredSchemasAfter } from './support/registered-schemas.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA];
 
@@ -210,7 +211,7 @@ describe('authn.local through the schema', function () {
   describe('through @Config', () => {
     it('LocalPasswordPolicy reads its bounds and rule from the booted configuration', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { minLength: 10, maxLength: 20, rule: { type: 'string', pattern: '[0-9]' }, description: 'needs a digit' } } } } });
-      const policy = readingFrom(new LocalPasswordPolicy(), child);
+      const policy = bindConfigurationContainer(new LocalPasswordPolicy(), child);
       policy.resolve();
       expect(policy.policy()).to.deep.include({ minLength: 10, maxLength: 20, pattern: '[0-9]', description: 'needs a digit' });
       expect(await policy.check('abcdefghij')).to.deep.eq(['rule']);
@@ -219,16 +220,16 @@ describe('authn.local through the schema', function () {
 
     it('LocalPasswordPolicy still refuses a rule that does not compile and a blocklist that is not registered', async () => {
       const compile = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { rule: { type: 'no-such-type' } } } } } });
-      expect(() => readingFrom(new LocalPasswordPolicy(), compile.container).resolve()).to.throw(/does not compile/);
+      expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), compile.container).resolve()).to.throw(/does not compile/);
       const blocklist = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { blocklist: 'NoSuchBlocklist' } } } } });
-      expect(() => readingFrom(new LocalPasswordPolicy(), blocklist.container).resolve()).to.throw(/not registered as a PasswordBlocklist/);
+      expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), blocklist.container).resolve()).to.throw(/not registered as a PasswordBlocklist/);
     });
 
     it('LocalPasswordPolicy generates within the policy bounds and refuses a generator outside them', async () => {
       const ok = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL });
-      expect(readingFrom(new LocalPasswordPolicy(), ok.container).generate()).to.have.length(16);
+      expect(bindConfigurationContainer(new LocalPasswordPolicy(), ok.container).generate()).to.have.length(16);
       const outside = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { minLength: 20 }, generator: { length: 16 } } } } });
-      expect(() => readingFrom(new LocalPasswordPolicy(), outside.container).generate()).to.throw(/outside authn.local.policy bounds/);
+      expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), outside.container).generate()).to.throw(/outside authn.local.policy bounds/);
     });
 
     it('the schema refuses an empty pepper secret; null and an absent pepper mean no pepper', async () => {
@@ -236,7 +237,7 @@ describe('authn.local through the schema', function () {
       expect(await bad({ pepper: { secret: null, version: 1 } })).to.deep.eq([]);
       for (const local of [{ pepper: { secret: null } }, {}]) {
         const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local } } });
-        const hasher = readingFrom(new Argon2PasswordHasher(), child);
+        const hasher = bindConfigurationContainer(new Argon2PasswordHasher(), child);
         await hasher.resolve();
         expect((await hasher.hash('correct horse battery')).startsWith('$sp'), JSON.stringify(local)).to.eq(false);
       }
@@ -248,13 +249,13 @@ describe('authn.local through the schema', function () {
 
     it('Argon2PasswordHasher hashes under the configured pepper and verifies a hash made under a previous one', async () => {
       const old = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper: { secret: 'old-pepper', version: 1 } } } } });
-      const oldHasher = readingFrom(new Argon2PasswordHasher(), old.container);
+      const oldHasher = bindConfigurationContainer(new Argon2PasswordHasher(), old.container);
       await oldHasher.resolve();
       const stored = await oldHasher.hash('correct horse battery');
       expect(stored.startsWith('$sp1$')).to.eq(true);
 
       const rotated = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper: { secret: 'new-pepper', version: 2, previous: [{ secret: 'old-pepper', version: 1 }] } } } } });
-      const hasher = readingFrom(new Argon2PasswordHasher(), rotated.container);
+      const hasher = bindConfigurationContainer(new Argon2PasswordHasher(), rotated.container);
       await hasher.resolve();
       expect(await hasher.verify(stored, 'correct horse battery')).to.eq(true);
       expect(hasher.needsRehash(stored)).to.eq(true);
@@ -280,7 +281,7 @@ describe('authn.local through the schema', function () {
 
     it('PasswordExpirationJob reads enabled and maxAgeDays; the Deps seam keeps its own literals equal to the schema defaults', async () => {
       const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { expiration: { enabled: true, maxAgeDays: 7 } } } } });
-      const job = readingFrom(new PasswordExpirationJob(), child) as unknown as { Enabled: boolean; MaxAgeDays: number };
+      const job = bindConfigurationContainer(new PasswordExpirationJob(), child) as unknown as { Enabled: boolean; MaxAgeDays: number };
       expect([job.Enabled, job.MaxAgeDays]).to.deep.eq([true, 7]);
       expect(configuration.get('authn.local.expiration.maxAgeDays')).to.eq(7);
       const defaults = (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL })).config;

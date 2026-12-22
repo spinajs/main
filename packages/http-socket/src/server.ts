@@ -25,7 +25,7 @@ import './host.js';
 import './authn-source.js';
 import { outcomeUnknownAfter } from './context.js';
 import { assertIdempotencyConfig } from './idempotency.js';
-import { SHUTDOWN_FLUSH_MS, SHUTDOWN_OVERRUN, assertShutdownConfig, shutdownOverrun } from './limits.js';
+import { SHUTDOWN_FLUSH_MS, SHUTDOWN_OVERRUN, assertShutdownConfig, shutdownOverrun, within } from './limits.js';
 
 /** socket.io hands `data` to the client as the `connect_error` payload. */
 function refusal(wire: SocketError): Error & { data: SocketError } {
@@ -46,20 +46,6 @@ function transportsClosed(transports: Array<Socket['conn']>, ms: number): Promis
     open.map((conn) => new Promise<void>((resolve) => conn.once('close', () => resolve()))),
     ms,
   );
-}
-
-/** True once every promise settled; false when `ms` passes first. */
-function within(work: Array<Promise<unknown>>, ms: number): Promise<boolean> {
-  if (work.length === 0) {
-    return Promise.resolve(true);
-  }
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), ms);
-  });
-
-  return Promise.race([Promise.all(work).then(() => true), timeout]).finally(() => clearTimeout(timer));
 }
 
 const HOST_EVENTS = ['request', 'upgrade', 'close', 'listening'] as const;

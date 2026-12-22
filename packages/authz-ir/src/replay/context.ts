@@ -1,5 +1,6 @@
 import { BUILTIN_CONDITION_FUNCTIONS, parseResourceKey, resourceKey } from '@spinajs/authz';
 import type { Condition, DecisionRecord, PrincipalFactsRecord, ReplayMissing } from '@spinajs/authz';
+import { isPlainObject } from '@spinajs/util';
 
 import type { CaveatContext } from '../eval/caveats.js';
 import { GLOBAL_TYPE, parseSubjectTypeRef, readsCompanions } from '../ir.js';
@@ -13,8 +14,6 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d
 const NUMBER_TAG = /^<number:(NaN|Infinity|-Infinity)>$/;
 const OPAQUE_TAG = /^<(bigint|function|symbol|cycle|invalid date)>$/;
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const entriesOf = (v: Record<string, unknown>, f: (k: string, x: unknown) => [string, unknown] | undefined): Record<string, unknown> =>
   Object.fromEntries(Object.entries(v).flatMap(([k, x]) => {
     const e = f(k, x);
@@ -88,9 +87,9 @@ function malformedField(r: DecisionRecord): string | undefined {
     ['at', () => typeof r.at === 'string' && !Number.isNaN(Date.parse(r.at)) && (r.loggedAt === undefined || !Number.isNaN(Date.parse(r.loggedAt)))],
     ['durationMs', () => r.durationMs === undefined || (Number.isFinite(r.durationMs) && r.durationMs >= 0)],
     ['principal', () => typeof r.principal === 'string' && validKey(r.principal)],
-    ['resource', () => isRecord(r.resource) && typeof r.resource.type === 'string' && (r.resource.id == null || typeof r.resource.id === 'string')],
+    ['resource', () => isPlainObject(r.resource) && typeof r.resource.type === 'string' && (r.resource.id == null || typeof r.resource.id === 'string')],
     ['policyHash', () => typeof r.policyHash === 'string' && typeof r.inputsHash === 'string'],
-    ['facts', () => r.facts === undefined || (isRecord(r.facts) && validFacts(r.facts.principal) && (r.facts.actor === undefined || validFacts(r.facts.actor)))],
+    ['facts', () => r.facts === undefined || (isPlainObject(r.facts) && validFacts(r.facts.principal) && (r.facts.actor === undefined || validFacts(r.facts.actor)))],
     ['inputs', () => r.inputs === undefined || validInputs(r.inputs)],
   ];
   return checks.find(([, ok]) => !ok())?.[0];
@@ -105,19 +104,19 @@ function validKey(key: string): boolean {
 }
 
 const validFacts = (f: unknown): boolean =>
-  isRecord(f) && typeof f.type === 'string' && typeof f.id === 'string' && (f.companions === undefined || (Array.isArray(f.companions) && f.companions.every((k) => typeof k === 'string' && validKey(k)))) && (f.onBehalfOf === undefined || validFacts(f.onBehalfOf));
+  isPlainObject(f) && typeof f.type === 'string' && typeof f.id === 'string' && (f.companions === undefined || (Array.isArray(f.companions) && f.companions.every((k) => typeof k === 'string' && validKey(k)))) && (f.onBehalfOf === undefined || validFacts(f.onBehalfOf));
 const validInputs = (i: unknown): boolean =>
-  isRecord(i) && isRecord(i.env) && Array.isArray(i.attributes) && Array.isArray(i.relations) && isRecord(i.modelVersions) && (i.principalState === null || typeof i.principalState === 'string') && (i.actorState === null || typeof i.actorState === 'string');
+  isPlainObject(i) && isPlainObject(i.env) && Array.isArray(i.attributes) && Array.isArray(i.relations) && isPlainObject(i.modelVersions) && (i.principalState === null || typeof i.principalState === 'string') && (i.actorState === null || typeof i.actorState === 'string');
 
 /** Every context path a condition reads (`attr`, `{ ref }` operands, what built-in functions read), and `fn.<name>` per app function. */
 export const conditionReads = (c: Condition): string[] => readsOf(c);
 
 function readsOf(c: unknown): string[] {
-  if (!isRecord(c)) return [];
+  if (!isPlainObject(c)) return [];
   if (typeof c.fn === 'string') {
     const out = refsIn(c.args);
     if (!BUILTIN_FUNCTIONS.has(c.fn)) out.push(`fn.${c.fn}`);
-    if (c.fn === 'ip.in' && !(isRecord(c.args) && own(c.args, 'ip'))) out.push('env.ip');
+    if (c.fn === 'ip.in' && !(isPlainObject(c.args) && Object.hasOwn(c.args, 'ip'))) out.push('env.ip');
     if (c.fn === 'time.between') out.push('env.now');
     return out;
   }
@@ -127,7 +126,7 @@ function readsOf(c: unknown): string[] {
 
 function refsIn(v: unknown): string[] {
   if (Array.isArray(v)) return v.flatMap(refsIn);
-  if (!isRecord(v)) return [];
+  if (!isPlainObject(v)) return [];
   const keys = Object.keys(v);
   if (keys.length === 1 && keys[0] === 'ref' && typeof v.ref === 'string') return [v.ref];
   return Object.values(v).flatMap(refsIn);
@@ -171,7 +170,7 @@ export function replayContext(record: DecisionRecord): ReplayContext {
     if (root === 'resource') return 'the resource row is not part of the captured inputs';
     if (inputs === undefined) return 'inputs are captured only with authz.decisionLog.captureInputs';
     if (root === 'env') return undefined;
-    return root === 'scope' && head !== undefined && own(scope, head) ? undefined : `the decision read no ${head ?? ''} scope node`;
+    return root === 'scope' && head !== undefined && Object.hasOwn(scope, head) ? undefined : `the decision read no ${head ?? ''} scope node`;
   };
   return { principal, ...(actor === undefined ? {} : { actor }), context, at, unheld };
 }
@@ -222,7 +221,7 @@ function principalStateOf(text: string, unknowable: Set<string>, root: 'principa
     return undefined;
   }
   const decode = (s: unknown, path: string): DecodedState | undefined => {
-    if (!isRecord(s) || typeof s.type !== 'string' || typeof s.id !== 'string' || !isRecord(s.attributes)) return undefined;
+    if (!isPlainObject(s) || typeof s.type !== 'string' || typeof s.id !== 'string' || !isPlainObject(s.attributes)) return undefined;
     const onBehalfOf = decode(s.onBehalfOf, path);
     const attributes = fromState(s.attributes, `${path}.attributes`, unknowable) as Record<string, unknown>;
     return { type: s.type, id: s.id, attributes, ...(onBehalfOf === undefined ? {} : { onBehalfOf }) };
@@ -232,7 +231,7 @@ function principalStateOf(text: string, unknowable: Set<string>, root: 'principa
 
 function fromState(v: unknown, path: string, unknowable: Set<string>): unknown {
   if (Array.isArray(v)) return v.map((x) => fromState(x, path, unknowable));
-  if (!isRecord(v)) return v;
+  if (!isPlainObject(v)) return v;
   const keys = Object.keys(v);
   if (keys.length === 1 && keys[0] === '$undefined') return undefined;
   if (keys.length === 1 && keys[0] === '$date') {
@@ -250,7 +249,7 @@ function fromState(v: unknown, path: string, unknowable: Set<string>): unknown {
 /** `canonical()` JSON as the tap stores a capture: tags back to values where they hold one, else the path is unknowable. */
 function fromCanonical(v: unknown, path: string, unknowable: Set<string>): unknown {
   if (Array.isArray(v)) return v.map((x) => fromCanonical(x, path, unknowable));
-  if (isRecord(v)) return entriesOf(v, (k, x) => [k, fromCanonical(x, `${path}.${k}`, unknowable)]);
+  if (isPlainObject(v)) return entriesOf(v, (k, x) => [k, fromCanonical(x, `${path}.${k}`, unknowable)]);
   if (typeof v !== 'string' || v === '<undefined>') return v === '<undefined>' ? undefined : v;
   const n = NUMBER_TAG.exec(v);
   if (n) return Number(n[1]);
@@ -261,7 +260,7 @@ function fromCanonical(v: unknown, path: string, unknowable: Set<string>): unkno
 function scopeOf(attributes: ReadonlyArray<{ ref: unknown; value: unknown }>, unknowable: Set<string>): Record<string, Record<string, unknown>> {
   const scope = new Map<string, { id: unknown; value: Record<string, unknown> }>();
   for (const a of attributes) {
-    if (!isRecord(a.ref) || typeof a.ref.type !== 'string' || !isRecord(a.value)) continue;
+    if (!isPlainObject(a.ref) || typeof a.ref.type !== 'string' || !isPlainObject(a.value)) continue;
     const type = a.ref.type;
     const seen = scope.get(type);
     if (seen !== undefined && seen.id !== a.ref.id) unknowable.add(`scope.${type}`);

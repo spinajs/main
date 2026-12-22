@@ -13,13 +13,12 @@ import type {} from './typings/unzipper.js';
 import { cp, FileHandle } from 'fs/promises';
 import { finished, PassThrough, Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { toArray } from '@spinajs/util';
+import { onceAsync, toArray } from '@spinajs/util';
 import { getFs } from './helpers.js';
-import { lazyImport } from './lazy-import.js';
 import { archiveEntryTarget, findEndRecord, isWithin } from './archive.js';
 
-const loadArchiver = lazyImport(() => import('archiver'));
-const loadUnzipper = lazyImport(() => import('unzipper'));
+const loadArchiver = onceAsync(() => import('archiver'));
+const loadUnzipper = onceAsync(() => import('unzipper'));
 
 // Positional reads: unzipper destroys each entry's stream, and destroying a FileHandle stream closes the handle.
 function rangeStream(handle: FileHandle, start: number, end: number): Readable {

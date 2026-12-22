@@ -5,7 +5,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { isTerminalStatus, type RunStatus } from '../contract.js';
 import { ScheduleModel } from '../models/ScheduleModel.js';
 import { RunModel } from '../models/RunModel.js';
-import { defined } from '../models/converters.js';
+import { omitUndefined } from '@spinajs/util';
 import { GLOBAL_TENANT, runScheduleKey, scheduleRow, type ScheduleRef } from './keys.js';
 import { defaultReplicaId } from './replica.js';
 
@@ -174,7 +174,7 @@ export class LeaseStore {
     now: number,
     patch: RunProgressPatch = {},
   ): Promise<{ ok: boolean; cancelRequested: boolean }> {
-    const r = await RunModel.update({ ...defined(patch), LeaseUntil: now + this.LeaseTtl, UpdatedAt: now })
+    const r = await RunModel.update({ ...omitUndefined(patch), LeaseUntil: now + this.LeaseTtl, UpdatedAt: now })
       .where('Id', runId)
       .where('LeaseOwner', this.ReplicaId)
       .where('Attempt', attempt)

@@ -2,7 +2,7 @@ import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, IOFail } from '@spinajs/exceptions';
 import { readManifest, type Diagnostic, type Manifest } from '@spinajs/manifest';
-import { buildTargetSchema, diffSchema, generateMigration, introspectSchema, isActionable, Orm, renderSql, type ActionableChange, type OrmDriver, type SchemaChange, type TargetTable } from '@spinajs/orm';
+import { buildTargetSchema, diffSchema, generateMigration, introspectSchema, isActionable, Orm, renderSql, toSingleLine, type ActionableChange, type OrmDriver, type SchemaChange, type TargetTable } from '@spinajs/orm';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CONNECTION_NAME_REGEXP, DEFAULT_MIGRATION_DIR, MIGRATION_NAME_REGEXP } from '../migration-scaffold.js';
@@ -32,8 +32,7 @@ const report = (line: string): void => {
   process.stderr.write(`${line}\n`);
 };
 // a line terminator in a live or model name would split one entry into lines a script reads as two
-const oneLine = (text: string): string => text.replace(/[\r\n\p{Zl}\p{Zp}]/gu, ' ');
-const describeChange = (c: SchemaChange): string => oneLine(`${c.destructive ? 'DESTRUCTIVE ' : ''}${c.kind} ${c.table}${c.reason ? `: ${c.reason}` : ''}`);
+const describeChange = (c: SchemaChange): string => toSingleLine(`${c.destructive ? 'DESTRUCTIVE ' : ''}${c.kind} ${c.table}${c.reason ? `: ${c.reason}` : ''}`);
 const list = (value: string | undefined): string[] =>
   (value ?? '')
     .split(',')
@@ -84,7 +83,7 @@ export class MigrateDiffCommand extends CliCommand {
 
     const diagnostics: Diagnostic[] = [];
     const { driver, changes } = await this.diff(connection, options, diagnostics);
-    diagnostics.forEach((d) => report(oneLine(`${d.severity} ${d.code}: ${d.message}`)));
+    diagnostics.forEach((d) => report(toSingleLine(`${d.severity} ${d.code}: ${d.message}`)));
     if (diagnostics.some((d) => d.severity === 'error')) {
       process.exitCode = 1;
       return;
