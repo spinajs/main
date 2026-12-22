@@ -293,14 +293,17 @@ const store = new FtpStore(checkOptions(FtpStore, { service: 'FtpStore', name: '
 
 - Every schema in the class chain applies, base class first; a class without one in the middle changes nothing. Where two declare a default for the same key, the subclass default is used. A subclass cannot relax a rule of its base.
 - A class with no schema in its chain gets the entry as it is, the same object.
+- The schemas are those of the class DI builds. After `DI.register(PartnerStore).as(FtpStore)`, an entry that names `FtpStore` is checked as a `PartnerStore`. A factory registered over `FtpStore` gets the options checked against `FtpStore`. Code that resolves such a class itself finds the class to check with `implementationClassOf(container, type)`.
 - A refused entry throws `InvalidConfiguration` with the path, the entry's `name`, the class and each bad key. Values are left out, because entries hold passwords. Two things a message can repeat: a map key, and the value a `$data` rule reads (`minimum: { $data: '1/min' }`), so point `$data` at no secret.
-- A key no schema in the chain declares under its top-level `properties` is logged as a warning, with the nearest declared key as a hint, and passed on. `service` and `name` are always declared. One warning per class, path, entry name and key.
+- A key no schema in the chain declares under its top-level `properties` is logged as a warning, with the nearest declared key as a hint, and passed on. `service` and `name` are always declared. One warning per class, entry name and key, wherever the entry is checked again; for an entry without a name, one per class, path and key.
 - Leave `additionalProperties: false` out of the top level: it refuses `service`, `name` and every key a subclass adds. In a nested object it refuses an unknown key; nothing is removed.
 - `null` is refused unless the key's `type` includes `'null'`; it is never coerced to `0`, `false` or `''`. A `ConfigVar` that is not ready reads `null`.
 - `ConfigVar`s are read for the check, so the schema sees their values and the instance keeps those: a value that changes later does not reach it.
 - Only plain objects and arrays are copied. Functions, class instances and buffers are passed on by reference. The configuration tree does not change.
+- The checked options reach the constructor only. A class that reads its settings through `@Config` sees neither the defaults nor the coercion of its `@OptionsSchema`: declare such settings in the schema of their section.
 - A bare name (`target: 'FtpStore'`) is checked as an entry without options. The constructor gets the defaults, or `undefined` when no default filled anything.
-- Options schemas are checked with the Ajv options of the configuration except `removeAdditional`, by an instance of their own: a format or keyword added in `initValidator()` is unknown to them.
+- Options schemas are checked with the Ajv options of the configuration except `removeAdditional`, each by an instance of its own: a format or keyword added in `initValidator()` is unknown to them.
+- `$id` is optional; it names the schema in `violations`. Two schemas may share one, as two installed copies of a package do. A `$ref` reaches its own schema only, by `#/...` or by `$id`, never the schema of another class.
 - `@AutoinjectNamedService(s)` and `service()` pass no entry to the constructor, so they check nothing. `BrowserFrameworkConfiguration` has no schema validation, and the browser entry exports neither function.
 
 ## Removed keys
