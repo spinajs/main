@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AUDIT_WIDTHS, AuditConfigError, DEFAULT_TRAIL, auditHash, hasHashSecret, trailConfig } from '@spinajs/audit';
+import { AUDIT_WIDTHS, AuditConfigError, auditHash, hasHashSecret, trailConfig } from '@spinajs/audit';
 import type { AuditInput, AuditKind, AuditOutcome, AuditSubject, TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -7,28 +7,20 @@ import { Forbidden } from '@spinajs/exceptions';
 import { normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsAccess, FsActionContext, FsTarget } from '@spinajs/fs';
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
 export interface FsAuditRule {
   readonly trail: string;
   readonly access: ReadonlySet<FsAccess>;
 }
 
-const KINDS: readonly FsAccess[] = ['read', 'stat', 'list', 'write', 'delete', 'share'];
-const DEFAULT_ACCESS: readonly FsAccess[] = ['read', 'share'];
+/** `audit.fs`, with the schema defaults filled in. */
+export interface AuditFsConfig {
+  readonly trail: string;
+  readonly providers: Readonly<Record<string, { readonly trail?: string; readonly access: readonly FsAccess[] }>>;
+}
 
-const accessOf = (value: unknown): ReadonlySet<FsAccess> => new Set(Array.isArray(value) ? KINDS.filter((kind) => value.includes(kind)) : DEFAULT_ACCESS);
-
-/** `audit.fs.providers` by provider name, each with its trail (its own, else `audit.fs.trail`, else 'default'). */
-export function fsAuditRules(section: unknown): ReadonlyMap<string, FsAuditRule> {
-  const rules = new Map<string, FsAuditRule>();
-  if (!isRecord(section) || !isRecord(section.providers)) return rules;
-  const shared = typeof section.trail === 'string' ? section.trail : DEFAULT_TRAIL;
-  for (const [name, entry] of Object.entries(section.providers)) {
-    const own = isRecord(entry) ? entry : {};
-    rules.set(name, { trail: typeof own.trail === 'string' ? own.trail : shared, access: accessOf(own.access) });
-  }
-  return rules;
+/** `audit.fs.providers` by provider name, each with its trail (its own, else `audit.fs.trail`). */
+export function fsAuditRules(section: AuditFsConfig): ReadonlyMap<string, FsAuditRule> {
+  return new Map(Object.entries(section.providers).map(([name, own]) => [name, { trail: own.trail ?? section.trail, access: new Set(own.access) }]));
 }
 
 function kindOf(access: readonly FsAccess[]): AuditKind {
@@ -61,7 +53,8 @@ function subjectOf(provider: string, path: string, hashed: boolean): AuditSubjec
 
 /** The subject the file events of `path` on `provider` are stored under, for `audit().trail(name).of()` and `forget()`. */
 export function fsAuditSubject(provider: string, path: string): AuditSubject {
-  const rule = fsAuditRules(DI.get(Configuration)?.get<unknown>(['audit', 'fs'])).get(provider);
+  const section = DI.get(Configuration)?.get<AuditFsConfig>(['audit', 'fs']);
+  const rule = section === undefined ? undefined : fsAuditRules(section).get(provider);
   if (rule === undefined) throw new AuditConfigError(`audit-fs: provider ${JSON.stringify(provider)} is not listed in audit.fs.providers`);
   const trail = trailConfig(rule.trail);
   const form = fsPathForm(trail);
