@@ -40,7 +40,17 @@ describe('authn.token and authn.jwt through the schema', () => {
 
     it('with no user config, the effective authn.token and authn.jwt equal the defaults of the former single authn schema', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.token')).to.deep.eq({ prefix: 'spt_', length: 32, maxTtlDays: 90, defaultTtlDays: 30, agentMaxTtlMinutes: 1440, headerName: 'x-api-key', lastUsedUpdateInterval: 60, cache: { ttlSeconds: 10, maxEntries: 10000 } });
+      expect(configuration.get('authn.token')).to.deep.eq({
+        prefix: 'spt_',
+        length: 32,
+        generation: { service: 'SecureRandomTokenProvider' },
+        maxTtlDays: 90,
+        defaultTtlDays: 30,
+        agentMaxTtlMinutes: 1440,
+        headerName: 'x-api-key',
+        lastUsedUpdateInterval: 60,
+        cache: { ttlSeconds: 10, maxEntries: 10000 },
+      });
       expect(configuration.get('authn.jwt')).to.deep.eq({ issuers: [] });
     });
 
@@ -51,10 +61,7 @@ describe('authn.token and authn.jwt through the schema', () => {
 
     it('equals the shipped package config', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      const shipped = authnToken.authn.token;
-      for (const key of ['prefix', 'length', 'maxTtlDays', 'defaultTtlDays', 'agentMaxTtlMinutes', 'headerName', 'lastUsedUpdateInterval'] as const) {
-        expect(configuration.get(`authn.token.${key}`), key).to.eq(shipped[key]);
-      }
+      expect(configuration.get('authn.token')).to.deep.eq(authnToken.authn.token);
     });
 
     it('ships no rbac root key and no AccessToken queue routing', () => {
@@ -81,6 +88,11 @@ describe('authn.token and authn.jwt through the schema', () => {
         [{ headerName: '' }, 'authn.token.headerName'],
         [{ lastUsedUpdateInterval: -1 }, 'authn.token.lastUsedUpdateInterval'],
         [{ lastUsedUpdateInterval: 'sixty' }, 'authn.token.lastUsedUpdateInterval'],
+        [{ generation: { service: '' } }, 'authn.token.generation.service'],
+        [{ cache: { ttlSeconds: -1 } }, 'authn.token.cache.ttlSeconds'],
+        [{ cache: { ttlSeconds: 1.5 } }, 'authn.token.cache.ttlSeconds'],
+        [{ cache: { ttlSeconds: 301 } }, 'authn.token.cache.ttlSeconds'],
+        [{ cache: { maxEntries: 0 } }, 'authn.token.cache.maxEntries'],
       ];
       for (const [token, path] of cases) {
         it(`${JSON.stringify(token)} at ${path}`, async () => {

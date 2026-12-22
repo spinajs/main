@@ -40,27 +40,13 @@ describe('SecureRandomTokenProvider', () => {
   });
 
   // An empty prefix or a length under 32 or not whole is refused by the authn schema (test/v3/config-schema.test.ts).
-  it('refuses to mint without a configured format or over 1024 characters', async () => {
-    const rows: Array<[unknown, unknown]> = [
-      [undefined, 32],
-      ['spt_', undefined],
-      ['spt_', 16],
-      ['spt_', 32.5],
-      // 4 + 1023 characters: TokenStrategy would never accept it
-      ['spt_', 767],
-    ];
-
-    for (const [prefix, length] of rows) {
-      const p = make();
-      Object.defineProperty(p, 'Prefix', { value: prefix, writable: true });
-      Object.defineProperty(p, 'Length', { value: length, writable: true });
-      const err = await p.generate().catch((e: unknown) => e);
-      expect(err, `prefix ${String(prefix)}, length ${String(length)}`).to.be.instanceOf(Error);
-      if (typeof prefix === 'string') {
-        expect((err as Error).constructor).to.equal(InvalidOption);
-        expect((err as Error).message).to.match(/authn\.token\.length|authn\.token\.prefix and/);
-      }
-    }
+  it('refuses to mint over 1024 characters', async () => {
+    const p = make();
+    // 4 + 1023 characters: TokenStrategy would never accept it
+    Object.defineProperty(p, 'Length', { value: 767, writable: true });
+    const err = await p.generate().catch((e: unknown) => e);
+    expect((err as Error).constructor).to.equal(InvalidOption);
+    expect((err as Error).message).to.match(/authn\.token\.prefix and/);
   });
 });
 

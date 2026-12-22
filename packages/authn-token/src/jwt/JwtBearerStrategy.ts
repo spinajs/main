@@ -4,7 +4,7 @@ import { isIPv4 } from 'node:net';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
-import { InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { _is_string, _max_length, _reg_match, _try_check_arg, isPlainObject, toEpochMs } from '@spinajs/util';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
@@ -152,7 +152,6 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
 
   /** Fails boot on an issuer the schema cannot judge; builds one key resolver per issuer and keeps it, so its JWKS cache lives. */
   public async resolve(): Promise<void> {
-    if (!this.Issuers) throw new InvalidOperation('authn.jwt.issuers is unset: AUTHN_CONFIGURATION_SCHEMA is not registered');
     const issuers = new Map<string, Issuer>();
     const providers = new Set<string>();
     this.Issuers.forEach((item, i) => {
@@ -163,9 +162,6 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
       if (providers.has(issuer.provider)) {
         throw new InvalidOption(`${at}: provider ${issuer.provider} is used by another issuer`);
       }
-      if (issuers.has(issuer.issuer)) {
-        throw new InvalidOption(`${at}: issuer ${issuer.issuer} is configured twice`);
-      }
       issuers.set(issuer.issuer, issuer);
       providers.add(issuer.provider);
     });
@@ -174,13 +170,6 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
   }
 
   protected issuerOf(o: ConfiguredIssuer, at: string): Issuer {
-    // The schema is the gate; this floor holds for values that never went through it (jose skips the aud check without an audience).
-    if (typeof o.audience !== 'string' || o.audience.length === 0) {
-      throw new InvalidOption(`${at}.audience must be a non-empty string`);
-    }
-    if (!(Number.isInteger(o.clockSkewSeconds) && o.clockSkewSeconds >= 0 && o.clockSkewSeconds <= 60)) {
-      throw new InvalidOption(`${at}.clockSkewSeconds must be an integer from 0 to 60`);
-    }
     const provider = o.provider ?? `jwt:${o.issuer}`;
     // The schema bounds an explicit provider; a derived one is the issuer plus a prefix.
     if (provider.length > MAX_PROVIDER) {
