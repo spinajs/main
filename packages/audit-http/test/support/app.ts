@@ -3,7 +3,6 @@ import os from 'node:os';
 import { join, normalize, resolve } from 'node:path';
 import chai from 'chai';
 import chaiHttp from 'chai-http';
-import { AUDIT_CONFIGURATION_SCHEMA } from '@spinajs/audit';
 import '@spinajs/audit/testing';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -13,8 +12,6 @@ import { BaseController, Controllers, HttpServer, defaultMiddlewares } from '@sp
 import { Intl } from '@spinajs/intl';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-
-import { AUDIT_HTTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 
 chai.use(chaiHttp);
 
@@ -35,12 +32,11 @@ export interface AuditAppOptions {
 }
 
 // Replaces the loaded configuration instead of merging into it: every @spinajs package in node_modules ships a config,
-// and merging would scan all their controllers too.
+// and merging would scan all their controllers too. Replaced inside the boot check, so every registered schema checks
+// and defaults these values, and a refused boot leaves no checked Configuration behind.
 function configurationOf(options: AuditAppOptions): Class<FrameworkConfiguration> {
   return class extends FrameworkConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-
+    protected override validate(): void {
       this.Config = {
         system: { dirs: { locales: [httpSrc('locales')], controllers: [] } },
         fs: {
@@ -67,9 +63,7 @@ function configurationOf(options: AuditAppOptions): Class<FrameworkConfiguration
         audit: options.audit,
         ...options.sections,
       };
-      // The boot check ran on the loaded configuration, so audit and audit.http are checked here as the boot would check them.
-      this.validateModule(AUDIT_CONFIGURATION_SCHEMA);
-      this.validateModule(AUDIT_HTTP_CONFIGURATION_SCHEMA);
+      super.validate();
     }
   };
 }
