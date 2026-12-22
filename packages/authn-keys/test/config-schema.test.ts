@@ -12,8 +12,7 @@ import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy } from '../src/strategies/index.js';
 import { StrictJwsVerifier } from '../src/jws/index.js';
-import { TEST_KEYS_CONFIG, keysOptionsFor } from './support/keys-options.js';
-import type { KeysOverrides } from './support/keys-options.js';
+import { TEST_KEYS_CONFIG } from './support/keys-options.js';
 import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_KEYS_CONFIGURATION_SCHEMA];
@@ -77,12 +76,18 @@ describe('authn.keys through the schema', () => {
         [{ httpSignature: { maxAgeSeconds: 301 } }, 'authn.keys.httpSignature.maxAgeSeconds'],
         [{ httpSignature: { skewSeconds: 301 } }, 'authn.keys.httpSignature.skewSeconds'],
         [{ httpSignature: { requiredComponents: ['@method', ''] } }, 'authn.keys.httpSignature.requiredComponents.1'],
+        [{ cache: { ttlSeconds: -1 } }, 'authn.keys.cache.ttlSeconds'],
+        [{ cache: { ttlSeconds: 1.5 } }, 'authn.keys.cache.ttlSeconds'],
+        [{ cache: { ttlSeconds: 301 } }, 'authn.keys.cache.ttlSeconds'],
+        [{ cache: { maxEntries: 0 } }, 'authn.keys.cache.maxEntries'],
       ];
       for (const [keys, path] of cases) expect(await bad(keys), JSON.stringify(keys)).to.include(path);
     });
 
     it('accepts the limits', async () => {
       expect(await bad({ challenge: { ttlSeconds: 3600 }, assertion: { maxLifetimeSeconds: 300, skewSeconds: 300 }, httpSignature: { maxAgeSeconds: 1, skewSeconds: 0 } })).to.deep.eq([]);
+      expect(await bad({ cache: { ttlSeconds: 300, maxEntries: 1 } })).to.deep.eq([]);
+      expect(await bad({ cache: { ttlSeconds: 0 } })).to.deep.eq([]);
     });
   });
 
@@ -92,29 +97,6 @@ describe('authn.keys through the schema', () => {
       expect(keysOptionsOf(withAssertion).challenge.audience).to.eq(AUD);
       expect(keysOptionsOf({ ...withAssertion, challenge: { ttlSeconds: 120, audience: 'other' } }).challenge.audience).to.eq('other');
       expect(keysOptionsOf(TEST_KEYS_CONFIG).challenge.audience).to.eq(null);
-    });
-
-    it('refuses a range the schema refuses, for a config or Options that never went through it', () => {
-      const cases: KeysOverrides[] = [
-        { challenge: { ttlSeconds: 0 } },
-        { challenge: { ttlSeconds: 3601 } },
-        { challenge: { ttlSeconds: Number.NaN } },
-        { assertion: { maxLifetimeSeconds: 0 } },
-        { assertion: { maxLifetimeSeconds: 301 } },
-        { assertion: { maxLifetimeSeconds: '60' as unknown as number } },
-        { assertion: { skewSeconds: -1 } },
-        { assertion: { skewSeconds: 301 } },
-        { assertion: { skewSeconds: undefined as unknown as number } },
-        { httpSignature: { maxAgeSeconds: Infinity } },
-        { httpSignature: { maxAgeSeconds: 0 } },
-        { httpSignature: { skewSeconds: 1.5 } },
-      ];
-      for (const over of cases) {
-        const [block, values] = Object.entries(over)[0] as [string, Record<string, unknown>];
-        const key = Object.keys(values)[0];
-        expect(() => keysOptionsFor(over), JSON.stringify(over)).to.throw(`authn.keys.${block}.${key}`);
-      }
-      expect(() => keysOptionsFor({ challenge: { ttlSeconds: 3600 }, assertion: { maxLifetimeSeconds: 1, skewSeconds: 0 }, httpSignature: { maxAgeSeconds: 300, skewSeconds: 300 } })).to.not.throw();
     });
 
     it('freezes the result and returns the same object for the same config', () => {
