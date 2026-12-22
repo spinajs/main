@@ -1,8 +1,7 @@
 import { CronTime } from 'cron';
 import { DateTime, IANAZone } from 'luxon';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { BoundedMap } from '@spinajs/util';
-import { parseDuration } from '@spinajs/durable';
+import { parseDuration, BoundedMap } from '@spinajs/util';
 import type { ScheduleSpecInfo } from '../contract.js';
 
 export type ScheduleSpec =
