@@ -63,13 +63,6 @@ export function backoffDelay(attempt: number, base: number, max: number): number
 }
 
 /**
- * Promise-returning sleep used by the retry loop.
- */
-export function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
  * Walks an error and its `inner` / `cause` chain looking for a retryable code. Driver errors are
  * frequently wrapped ( OrmException carries the original in `inner` ), so a shallow check misses
  * exactly the cases that matter.
