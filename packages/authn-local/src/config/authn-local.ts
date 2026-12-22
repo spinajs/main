@@ -1,5 +1,4 @@
-import { join, normalize, resolve } from 'path';
-import { isDevOrTestEnv } from '@spinajs/configuration';
+import { isDevOrTestEnv, packageLibDirs } from '@spinajs/configuration';
 
 // D3: the env as the configuration resolves it, so an app that names no env counts as development, as for `*.dev.js` files.
 // Evaluated once, when the configuration first loads this file.
@@ -8,21 +7,12 @@ function appEnv(): string {
   return (flag >= 0 ? process.argv[flag + 1] : undefined) ?? process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development';
 }
 
-function dir(path: string) {
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'authn-local', 'lib', path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), '../', 'node_modules', '@spinajs', 'authn-local', 'lib', path))),
-  ];
-}
-
 const authnLocal = {
   system: {
     dirs: {
       // Commands are found by a filesystem scan (`@ListFromFiles`).
-      cli: [...dir('cli')],
-      jobs: [...dir('queue')],
+      cli: packageLibDirs('@spinajs/authn-local', 'cli'),
+      jobs: packageLibDirs('@spinajs/authn-local', 'queue'),
     },
   },
   authn: {
