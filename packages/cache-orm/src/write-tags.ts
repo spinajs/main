@@ -1,13 +1,13 @@
 import { anyTag, partTag, rowTag } from '@spinajs/cache';
 import { DeleteQueryBuilder, InStatement, InsertQueryBuilder, QueryBuilder, QueryContext, SelectQueryBuilder, ServerResponseMapper, SqlOperator, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
 import type { IQueryStatement, WriteHint } from '@spinajs/orm';
+import { unique } from '@spinajs/util';
 import { rowTagKey, tagValue } from './tag-value.js';
 import { CacheableModels } from './cacheable-models.js';
 import type { CacheableEntry } from './cacheable-models.js';
 import { blindTags } from './tags.js';
 
 const isText = (value: string | undefined): value is string => value !== undefined;
-const unique = (tags: readonly string[]): string[] => [...new Set(tags)];
 
 /**
  * The cacheable table a statement writes, when it is a write the ORM can describe.

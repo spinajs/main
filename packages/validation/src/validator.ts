@@ -7,7 +7,8 @@ import { SCHEMA_SYMBOL } from './decorators.js';
 import { IValidationOptions, SchemaSource, ISchemaObject } from './types.js';
 import { Logger, Log } from '@spinajs/log-common';
 import { addSafeKeywords, dropNonFiniteDuplicates, isTooDeep, nonFiniteErrors, TOO_DEEP_ERROR } from './keywords.js';
-import { isStandardSchema, isThenable, standardOutcome, type StandardResult, type StandardSchemaV1 } from './standard-schema.js';
+import { isStandardSchema, standardOutcome, type StandardResult, type StandardSchemaV1 } from './standard-schema.js';
+import { isThenable } from '@spinajs/util';
 import { addSpinajsFormats, type FormatHost } from './formats.js';
 
 // import default souces

@@ -120,3 +120,17 @@ export function shutdownOverrun(drainMs: number, shutdownTimeoutMs: number): { d
 
   return { drainMs, graceMs, shutdownTimeoutMs };
 }
+
+/** True once every promise settled; false when `ms` passes first. */
+export function within(work: Array<Promise<unknown>>, ms: number): Promise<boolean> {
+  if (work.length === 0) {
+    return Promise.resolve(true);
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+
+  return Promise.race([Promise.all(work).then(() => true), timeout]).finally(() => clearTimeout(timer));
+}

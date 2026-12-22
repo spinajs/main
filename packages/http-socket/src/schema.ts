@@ -18,7 +18,7 @@ const neitherNullNorBoolean = (...keys: string[]) => ({
   allOf: keys.map((key) => ({ if: { properties: { [key]: { enum: [null, true, false] } }, required: [key] }, then: { properties: { [key]: false } } })),
 });
 
-// parseDuration's grammar (durable/src/duration.ts), units case-insensitive; the lookahead refuses a zero amount
+// parseDuration's grammar (util/src/date.ts), units case-insensitive; the lookahead refuses a zero amount
 const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
 
 export const SOCKET_CONFIGURATION_SCHEMA = {

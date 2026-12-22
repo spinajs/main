@@ -6,11 +6,12 @@ import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm, everyNthCall } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { _check_arg, _finite, _gt, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import type { DateTime } from 'luxon';
 
 import { identityKey } from '../identity.js';
 import { AuthnSecret } from '../models/AuthnSecret.js';
-import { checkedMs, checkedText, instant, sha256hex } from '../support/sql.js';
+import { checkedMs, checkedText, instant } from '../support/sql.js';
 import { columnValues } from '../support/values.js';
 
 const PURPOSE_MAX = 32;
@@ -45,7 +46,7 @@ export class DbSecretStore extends SecretStore {
 
     const raw = value ?? randomBytes(32).toString('base64url');
     await AuthnSecret.destroy().where('identity', key).where('purpose', purpose);
-    await AuthnSecret.insert(columnValues<AuthnSecret>({ id: randomUUID(), identity: key, purpose, secret_hash: sha256hex(raw), expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) }));
+    await AuthnSecret.insert(columnValues<AuthnSecret>({ id: randomUUID(), identity: key, purpose, secret_hash: sha256(raw), expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) }));
     return raw;
   }
 
@@ -60,7 +61,7 @@ export class DbSecretStore extends SecretStore {
     const nowMs = checkedMs(new Date(), 'DbSecretStore.redeem: the clock');
     await this.purgeNowAndThen(nowMs);
 
-    const rows = await AuthnSecret.query().columns(['id', 'identity', 'purpose', 'expires_at']).where('secret_hash', sha256hex(raw)).where('identity', key).where('purpose', purpose).whereNull('used_at');
+    const rows = await AuthnSecret.query().columns(['id', 'identity', 'purpose', 'expires_at']).where('secret_hash', sha256(raw)).where('identity', key).where('purpose', purpose).whereNull('used_at');
     // MySQL and MSSQL default collations ignore case: the binding to identity and purpose is checked exactly here.
     const row = rows.find((r) => r.identity === key && r.purpose === purpose);
     if (!row || !this.liveInNode(row.expires_at, nowMs)) return false;

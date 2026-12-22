@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { compareStrings, isPlainObject } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import { AuthzConfigError } from '@spinajs/authz';
 import type { Permission, ResourceType } from '@spinajs/authz';
 import { validateCaveats } from '@spinajs/authz-ir';
@@ -48,8 +49,6 @@ const fail = (message: string): never => {
   throw new AuthzConfigError(`rebac: ${message}`);
 };
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function name(v: unknown, where: string): string {
   if (typeof v !== 'string' || !NAME_PATTERN.test(v)) return fail(`${where}: ${q(v)} is not a valid name`);
   return v;
@@ -65,12 +64,12 @@ function parseShortRewrite(r: string, where: string): CompiledRewrite {
 
 function parseRewrite(r: unknown, where: string): CompiledRewrite {
   if (typeof r === 'string') return parseShortRewrite(r, where);
-  const keys = isRecord(r) ? Object.keys(r) : [];
-  if (!isRecord(r) || keys.length !== 1 || !REWRITE_KEYS.includes(keys[0])) return fail(`${where}: not a rewrite: ${q(r)}`);
+  const keys = isPlainObject(r) ? Object.keys(r) : [];
+  if (!isPlainObject(r) || keys.length !== 1 || !REWRITE_KEYS.includes(keys[0])) return fail(`${where}: not a rewrite: ${q(r)}`);
   if ('computed' in r) return { kind: 'computed', name: name(r.computed, where) };
   if ('tupleToUserset' in r) {
     const t = r.tupleToUserset;
-    if (!isRecord(t)) return fail(`${where}: not a rewrite: ${q(r)}`);
+    if (!isPlainObject(t)) return fail(`${where}: not a rewrite: ${q(r)}`);
     return { kind: 'ttu', tupleset: name(t.tupleset, where), computed: name(t.computed, where) };
   }
   if ('exclusion' in r) return parseExclusion(r.exclusion, where);
@@ -81,7 +80,7 @@ function parseRewrite(r: unknown, where: string): CompiledRewrite {
 }
 
 function parseExclusion(e: unknown, where: string): CompiledRewrite {
-  if (!isRecord(e) || e.base === undefined || e.subtract === undefined) return fail(`${where}: exclusion needs a base and a subtract rewrite`);
+  if (!isPlainObject(e) || e.base === undefined || e.subtract === undefined) return fail(`${where}: exclusion needs a base and a subtract rewrite`);
   return { kind: 'exclusion', base: parseRewrite(e.base, where), subtract: parseRewrite(e.subtract, where) };
 }
 
@@ -133,12 +132,12 @@ const FITS: Readonly<Record<CaveatParamType, (v: CaveatValue) => boolean>> = {
 const isParamType = (v: unknown): v is CaveatParamType => typeof v === 'string' && Object.hasOwn(FITS, v);
 
 function compileCaveats(caveats: CaveatConfig): Map<string, CaveatDef> {
-  if (!isRecord(caveats)) return fail('caveats must be an object');
+  if (!isPlainObject(caveats)) return fail('caveats must be an object');
   const out = new Map<string, CaveatDef>();
   for (const [n, def] of Object.entries(caveats)) {
     name(n, 'caveat');
     const raw: unknown = def;
-    if (!isRecord(raw) || !isRecord(raw.params) || raw.expr === undefined) return fail(`caveats.${n} must be { params, expr }`);
+    if (!isPlainObject(raw) || !isPlainObject(raw.params) || raw.expr === undefined) return fail(`caveats.${n} must be { params, expr }`);
     for (const [p, type] of Object.entries(raw.params)) {
       if (!CAVEAT_ROOTS.some((r) => p.startsWith(r))) fail(`caveats.${n}: parameter ${q(p)}: ReBAC caveats read env.* and principal.* only`);
       if (!isParamType(type)) fail(`caveats.${n}: parameter ${q(p)} has no parameter type (${Object.keys(FITS).join(', ')})`);
@@ -163,12 +162,12 @@ function contextProblem(def: CaveatDef, caveat: TupleCaveat): TupleProblem | und
 }
 
 function parseNamespace(type: string, def: unknown): CompiledNamespace {
-  if (!isRecord(def)) return fail(`${type}: a namespace must be an object with relations and permissions`);
+  if (!isPlainObject(def)) return fail(`${type}: a namespace must be an object with relations and permissions`);
   for (const k of Object.keys(def)) if (k !== 'relations' && k !== 'permissions') fail(`${type}: unknown key ${q(k)}`);
   const relations = new Map<string, CompiledRelation>();
   const permissions = new Map<string, CompiledRewrite>();
-  if (def.relations !== undefined && !isRecord(def.relations)) fail(`${type}: relations must be an object`);
-  if (def.permissions !== undefined && !isRecord(def.permissions)) fail(`${type}: permissions must be an object`);
+  if (def.relations !== undefined && !isPlainObject(def.relations)) fail(`${type}: relations must be an object`);
+  if (def.permissions !== undefined && !isPlainObject(def.permissions)) fail(`${type}: permissions must be an object`);
   for (const [r, subjects] of Object.entries((def.relations ?? {}) as Record<string, unknown>)) relations.set(name(r, type), parseRelation(type, r, subjects));
   for (const [p, rewrite] of Object.entries((def.permissions ?? {}) as Record<string, unknown>)) {
     name(p, type);
@@ -200,13 +199,13 @@ export class NamespaceSchema {
     readonly caveats: ReadonlyMap<string, CaveatDef>,
   ) {
     this.targets = targets;
-    this.digest = createHash('sha256').update(JSON.stringify(canonical(namespaces, targets, caveats))).digest('hex').slice(0, 16);
+    this.digest = sha256(JSON.stringify(canonical(namespaces, targets, caveats))).slice(0, 16);
   }
 
   /** @throws AuthzConfigError naming the first problem */
   static compile(namespaces: NamespaceConfig, permissions: PermissionMap = {}, caveats: CaveatConfig = {}): NamespaceSchema {
-    if (!isRecord(namespaces)) return fail('namespaces must be an object');
-    if (!isRecord(permissions)) return fail('permissions must be an object');
+    if (!isPlainObject(namespaces)) return fail('namespaces must be an object');
+    if (!isPlainObject(permissions)) return fail('permissions must be an object');
     const definitions = compileCaveats(caveats);
     const compiled = new Map<ResourceType, CompiledNamespace>();
     for (const [type, def] of Object.entries(namespaces)) compiled.set(name(type, 'namespace'), parseNamespace(type, def));
@@ -345,7 +344,7 @@ function refuseCycles(ns: CompiledNamespace): void {
 
 // Without caveats and conditional subject types the result, and so the hash, is the one schemas had before caveats.
 function canonical(namespaces: ReadonlyMap<string, CompiledNamespace>, targets: ReadonlyMap<string, { type: string; name: string }>, caveats: ReadonlyMap<string, CaveatDef>): unknown {
-  const sorted = <V>(m: ReadonlyMap<string, V>): [string, V][] => [...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const sorted = <V>(m: ReadonlyMap<string, V>): [string, V][] => [...m].sort(([a], [b]) => compareStrings(a, b));
   const relation = ({ conditional, ...rest }: CompiledRelation) => (conditional.length > 0 ? { ...rest, conditional } : rest);
   return {
     namespaces: sorted(namespaces).map(([type, ns]) => [type, sorted(ns.relations).map(([n, r]) => [n, relation(r)]), sorted(ns.permissions)]),

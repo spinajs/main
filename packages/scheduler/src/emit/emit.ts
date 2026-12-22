@@ -7,13 +7,13 @@ import { JobModel, JobStatus } from '@spinajs/queue';
 import type { RunStatus, StructuredError } from '../contract.js';
 import { QueueJobFailedError } from '../errors.js';
 import { resolveSchedulerConfig, SchedulerConfig } from '../interfaces.js';
-import { defined } from '../models/converters.js';
+import { omitUndefined } from '@spinajs/util';
 import { RunModel } from '../models/RunModel.js';
 import { ScheduleRegistry } from '../registry/ScheduleRegistry.js';
 import { journalAttemptEnd } from '../run/end.js';
 import { RunEventWriter } from '../run/RunEventWriter.js';
 import { RunFinalizer } from '../run/RunFinalizer.js';
-import { parseDuration } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { jsonValue, toStructuredError } from '../tracking/structured.js';
 
 export const SCHEDULER_JOB_NAMESPACE = '5f0c5c2e-8f52-4a39-9d55-0b6f2c6f9a41';
@@ -237,7 +237,7 @@ export class EmitMirror {
   protected async finish(run: RunModel, end: MirroredEnd, now: number): Promise<boolean> {
     const progress = end.status === 'succeeded' ? 100 : run.Progress;
     const r = await RunModel.update(
-      defined({
+      omitUndefined({
         Status: end.status,
         Reason: end.reason,
         FinishedAt: now,

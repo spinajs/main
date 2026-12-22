@@ -5,7 +5,7 @@ import type { AdminContext } from '../contracts/admin.js';
 import { AuthzConfigError } from '../contracts/errors.js';
 import type { Principal, PrincipalRef, ResourceRef } from '../contracts/principal.js';
 import { GLOBAL } from '../contracts/resource.js';
-import { isObject } from '../engine/internal/util.js';
+import { isObjectLike, isPlainObject } from '@spinajs/util';
 import { idField, isValidField } from '../schemas/fields.js';
 
 /**
@@ -19,13 +19,11 @@ export interface AdminCallContext extends AdminContext {
   readonly dryRun: boolean;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => isObject(v) && !Array.isArray(v);
-
 function callContext(ctx: AdminContext, what: string): AdminCallContext {
   const c = ctx as unknown as Record<string, unknown> | undefined;
   const actor = c?.actor;
   const container = c?.container;
-  if (!isObject(actor) || typeof actor.type !== 'string' || typeof actor.id !== 'string' || !isObject(container) || typeof container.resolve !== 'function') {
+  if (!isObjectLike(actor) || typeof actor.type !== 'string' || typeof actor.id !== 'string' || !isObjectLike(container) || typeof container.resolve !== 'function') {
     throw new AuthzConfigError(`${what} needs the AdminCallContext AuthzAdmin passes; this context has no actor or container`);
   }
   return ctx as AdminCallContext;
@@ -65,7 +63,7 @@ export function readId(v: unknown, field = 'id'): string {
 
 /** A plain copy: a ref without an id has no `id` key, so equal refs compare equal. */
 export function readRef(v: unknown, field: string): ResourceRef {
-  if (!isRecord(v) || typeof v.type !== 'string' || v.type === '' || (v.id != null && (typeof v.id !== 'string' || v.id === ''))) throw invalid(field, `${field} must be a resource ref { type, id? }`);
+  if (!isPlainObject(v) || typeof v.type !== 'string' || v.type === '' || (v.id != null && (typeof v.id !== 'string' || v.id === ''))) throw invalid(field, `${field} must be a resource ref { type, id? }`);
   return v.id == null ? { type: v.type } : { type: v.type, id: v.id as string };
 }
 
@@ -85,7 +83,7 @@ export function readNode(v: unknown, field: string): ResourceRef {
 }
 
 export function readPrincipal(v: unknown, field: string): PrincipalRef {
-  if (!isRecord(v) || typeof v.type !== 'string' || v.type === '' || typeof v.id !== 'string' || v.id === '') throw invalid(field, `${field} must be a principal ref { type, id }`);
+  if (!isPlainObject(v) || typeof v.type !== 'string' || v.type === '' || typeof v.id !== 'string' || v.id === '') throw invalid(field, `${field} must be a principal ref { type, id }`);
   if (v.type === '*') throw invalid(field, `${field} must name a principal type; '*:*' is refused, a wildcard is { type, id: '*' }`);
   return { type: v.type, id: v.id };
 }

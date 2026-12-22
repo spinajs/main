@@ -2,7 +2,7 @@ import { createHash, createPublicKey } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import type { Ed25519PublicJwk, KeyAlgorithm, KeyMaterial, P256PublicJwk, PublicJwk } from '@spinajs/authn/contracts';
 import { isPlainObject } from '@spinajs/util';
-import { decodeB64url } from './base64url.js';
+import { decodeB64url } from '@spinajs/util/crypto';
 import { isCanonicalPoint, isSmallOrder } from './ed25519.js';
 
 export const KEY_ALGORITHMS: readonly KeyAlgorithm[] = Object.freeze(['EdDSA', 'ES256']);
