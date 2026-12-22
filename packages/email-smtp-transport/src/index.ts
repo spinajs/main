@@ -222,14 +222,14 @@ export class EmailSenderSmtp extends EmailSender {
   protected buildSendPipeline(): ResiliencePipeline<nodemailer.SentMessageInfo> {
     return new ResiliencePipelineBuilder<nodemailer.SentMessageInfo>()
       .addRetry({
-        MaxRetryAttempts: this.Options.resilience?.retries ?? 2,
-        Delay: this.Options.resilience?.delay ?? 500,
+        MaxRetryAttempts: this.Options.resilience.retries,
+        Delay: this.Options.resilience.delay,
         BackoffType: BackoffType.Exponential,
         UseJitter: true,
         // SMTP 5xx replies are permanent rejections, repeating them cannot succeed
         ShouldHandle: ({ Error: error }) => error !== undefined && ((error as { responseCode?: number }).responseCode ?? 0) < 500,
       })
-      .addTimeout(this.Options.resilience?.timeout ?? 30_000)
+      .addTimeout(this.Options.resilience.timeout)
       .build();
   }
 

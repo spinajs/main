@@ -19,7 +19,7 @@ guard.AllowedPorts.add(server.Port);
 await configure();
 
 const logs: unknown[] = [];
-const sender = new EmailSenderSmtp({ service: 'EmailSenderSmtp', name: 'orders-mail', host: '127.0.0.1', port: server.Port, user, password, resilience: { retries: 0, timeout: 5000 } });
+const sender = new EmailSenderSmtp({ service: 'EmailSenderSmtp', name: 'orders-mail', host: '127.0.0.1', port: server.Port, user, password, resilience: { retries: 0, delay: 1, timeout: 5000 } });
 const record = (...args: unknown[]) => void logs.push(args);
 Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, record])) });
 const thrown = await sender.resolve().then(

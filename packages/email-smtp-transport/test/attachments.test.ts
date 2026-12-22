@@ -17,7 +17,7 @@ const noopLog = new Proxy({}, { get: () => () => undefined }) as any;
  */
 function makeSender() {
   const sent: any[] = [];
-  const sender = new EmailSenderSmtp({ service: 'EmailSenderSmtp', name: 'test', host: 'localhost', port: 25, resilience: { retries: 0, timeout: 1000 } });
+  const sender = new EmailSenderSmtp({ service: 'EmailSenderSmtp', name: 'test', host: 'localhost', port: 25, resilience: { retries: 0, delay: 1, timeout: 1000 } });
   Object.defineProperty(sender, 'Log', { value: noopLog, writable: true, configurable: true });
   Object.defineProperty(sender, 'DefaultFileProvider', { value: 'not-registered', configurable: true });
   (sender as any).Transporter = { sendMail: async (options: any) => (sent.push(options), { messageId: 'ok' }) };

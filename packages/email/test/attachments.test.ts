@@ -191,7 +191,7 @@ describe('BlackHoleEmailSender attachments', () => {
   const publish = fakeFilesystems();
 
   function blackHole() {
-    const sender = new BlackHoleEmailSender({ name: 'test', service: 'BlackHoleEmailSender' });
+    const sender = new BlackHoleEmailSender({ name: 'test', service: 'BlackHoleEmailSender', resilience: { retries: 0, delay: 1, timeout: 1000 } });
     Object.defineProperty(sender, 'Log', { value: recordingLog().log, configurable: true });
     Object.defineProperty(sender, 'DefaultFileProvider', { value: 'uploads', configurable: true });
     return sender;

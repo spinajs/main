@@ -94,6 +94,7 @@ async function email2() {
       port: 2525,
       user: 'ddd',
       password: '222',
+      resilience: { retries: 2, delay: 500, timeout: 30_000 },
     },
   ]);
 }

@@ -35,9 +35,9 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `email.connections[].resilience.retries` | `number` | `2` | `0` or more | Retries after the first attempt. `0` sends once. |
-| `email.connections[].resilience.delay` | `number` | `500` | ms, `0` or more | Base delay before the first retry; doubles each retry, with jitter. |
-| `email.connections[].resilience.timeout` | `number` | `30000` | ms, above `0` | Budget for one attempt. |
+| `email.connections[].resilience.retries` | `number` | `2` | integer, `0` or more | Retries after the first attempt. `0` sends once. |
+| `email.connections[].resilience.delay` | `number` | `500` | ms, integer, `0` or more | Base delay before the first retry; doubles each retry, with jitter. |
+| `email.connections[].resilience.timeout` | `number` | `30000` | ms, integer, above `0` | Budget for one attempt. |
 | `email.retry.count` | `number` | `3` | `0` or more | Queue-level retries of a deferred mail, in `@spinajs/email`. |
 
 ```ts
@@ -101,8 +101,8 @@ export class GuardedSmtpSender extends EmailSenderSmtp {
     return new ResiliencePipelineBuilder<SentMessageInfo>()
       .addCircuitBreaker({ FailureRatio: 0.5, MinimumThroughput: 10, SamplingDuration: 60_000, BreakDuration: 30_000, ShouldHandle: isTransient })
       .addRetry({
-        MaxRetryAttempts: r?.retries ?? 3,
-        Delay: r?.delay ?? 1_000,
+        MaxRetryAttempts: r.retries,
+        Delay: r.delay,
         BackoffType: BackoffType.Exponential,
         UseJitter: true,
         ShouldHandle: isTransient,
@@ -110,7 +110,7 @@ export class GuardedSmtpSender extends EmailSenderSmtp {
           this.Log.warn({ connection: this.Options.name, attempt: AttemptNumber, delay: RetryDelay.totalMilliseconds }, 'Retrying smtp send on ${connection}, attempt ${attempt} in ${delay} ms');
         },
       })
-      .addTimeout(r?.timeout ?? 15_000)
+      .addTimeout(r.timeout)
       .build();
   }
 }

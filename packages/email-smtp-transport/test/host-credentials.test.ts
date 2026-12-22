@@ -143,7 +143,7 @@ interface Attempt {
 const show = (value: unknown): string => inspect(value, { depth: 8, showHidden: true });
 
 async function attempt(options: Partial<EmailConnectionOptions>): Promise<Attempt> {
-  const sender = new ClosableSender({ service: 'EmailSenderSmtp', name: 'orders-mail', resilience: { retries: 0, timeout: 3000 }, ...options });
+  const sender = new ClosableSender({ service: 'EmailSenderSmtp', name: 'orders-mail', resilience: { retries: 0, delay: 1, timeout: 3000 }, ...options });
   const logs: LogCall[] = [];
   const record = (level: string) => (...args: unknown[]) => void logs.push({ level, args });
   Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, record(level)])) });

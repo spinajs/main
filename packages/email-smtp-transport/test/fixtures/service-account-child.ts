@@ -54,7 +54,7 @@ const sender = new ProbedSender({
   name: 'orders-mail',
   host: '127.0.0.1',
   port: smtp.Port,
-  resilience: { retries: 0, timeout: 5000 },
+  resilience: { retries: 0, delay: 1, timeout: 5000 },
   options: typeof raw === 'object' && raw !== null ? raw : {},
 });
 Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, () => undefined])) });

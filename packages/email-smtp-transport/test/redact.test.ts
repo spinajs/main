@@ -11,7 +11,7 @@ const LINK = `https://app.example.com/password-reset?token=${encodeURIComponent(
 function senderFailingWith(err: Error) {
   const logged: unknown[][] = [];
   const record = (...args: unknown[]) => void logged.push(args);
-  const options: EmailConnectionOptions = { service: 'EmailSenderSmtp', name: 'test', host: 'localhost', port: 25, resilience: { retries: 0, timeout: 1000 } };
+  const options: EmailConnectionOptions = { service: 'EmailSenderSmtp', name: 'test', host: 'localhost', port: 25, resilience: { retries: 0, delay: 1, timeout: 1000 } };
   const sender = new EmailSenderSmtp(options);
   // @Logger installs a getter-only `Log` accessor, so redefine it rather than assign
   Object.defineProperty(sender, 'Log', { value: { trace: record, info: record, success: record, warn: record, error: record, debug: record }, configurable: true });

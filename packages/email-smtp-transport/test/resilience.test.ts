@@ -122,7 +122,7 @@ describe('smtp resilience pipeline', function () {
     // never-resolving send: only the timeout strategy can unblock this
     const t = fakeTransporter(() => new Promise<any>(() => undefined));
 
-    const sender = makeSender({ retries: 0, timeout: 100 }, t);
+    const sender = makeSender({ retries: 0, delay: 1, timeout: 100 }, t);
 
     await expect(sender.send(textEmail())).to.be.rejectedWith(TimeoutRejectedException);
     expect(t.calls).to.equal(1);

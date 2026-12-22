@@ -58,7 +58,7 @@ const toEmail = (mail: Mail): IEmail => ({
 function emailHandle(domain: string): EmailLaneHandle {
   const hook = new DomainQueueHook(domain);
   const queued: EmailSend[] = [];
-  const options: EmailConnectionOptions = { name: CONNECTION, service: 'BlackHoleEmailSender' };
+  const options: EmailConnectionOptions = { name: CONNECTION, service: 'BlackHoleEmailSender', resilience: { retries: 0, delay: 1, timeout: 1000 } };
   const service = new DefaultEmailService();
 
   (service as unknown as { Senders: Map<string, BlackHoleEmailSender> }).Senders = new Map([[CONNECTION, new BlackHoleEmailSender(options)]]);

@@ -302,19 +302,19 @@ export interface EmailConnectionOptions {
    * In-process SMTP send resilience ( retry / timeout ) applied by transports when
    * talking to the SMTP server, independent of the queue-level job retry.
    */
-  resilience?: {
+  resilience: {
     /**
      * How many times the transport retries a failed SMTP send.
      */
-    retries?: number;
+    retries: number;
     /**
      * Delay ( ms ) between SMTP send retries.
      */
-    delay?: number;
+    delay: number;
     /**
      * Timeout ( ms ) for a single SMTP send attempt.
      */
-    timeout?: number;
+    timeout: number;
   };
 
   /**
