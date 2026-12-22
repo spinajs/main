@@ -1,5 +1,5 @@
 import type { AuthzTx } from '@spinajs/authz';
-import { sortedUnique } from '@spinajs/util';
+import { compareStrings, sortedUnique } from '@spinajs/util';
 
 import { honoured, setRolesOf } from '../admin/role-index.js';
 import type { RoleIndex } from '../admin/role-index.js';
@@ -36,7 +36,7 @@ async function expectedMemberships(s: MembershipSources): Promise<Map<string, Me
 
 const pair = (r: MembershipRow): string => JSON.stringify([r.memberKey, r.setKey]);
 const same = (a: MembershipRow, b: MembershipRow): boolean => a.depth === b.depth && (a.expiresAt?.getTime() ?? null) === (b.expiresAt?.getTime() ?? null);
-const byPair = (a: MembershipRow, b: MembershipRow): number => (pair(a) < pair(b) ? -1 : pair(a) > pair(b) ? 1 : 0);
+const byPair = (a: MembershipRow, b: MembershipRow): number => compareStrings(pair(a), pair(b));
 
 /** Live stored rows against the expected closure; expired stored rows are ignored (they no longer count). */
 export async function diffMemberships(s: MembershipSources): Promise<MembershipDiff> {

@@ -8,7 +8,7 @@ import '@spinajs/authn/bus';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
 import { AuthnThrottle, CredentialChangeBus, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
-import { _between, _contains, _is_string, _try_check_arg, isPlainObject } from '@spinajs/util';
+import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
@@ -53,15 +53,13 @@ function principalRefOf(v: unknown): PrincipalRef | null {
   return encodePrincipalRef(ref).length <= MAX_CREATED_BY ? ref : null;
 }
 
-const strings = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === 'string');
-
 /** The Ceiling shape (design §5), so a malformed scope never reaches storage. */
 function isCeiling(v: unknown): v is Ceiling {
   if (!isPlainObject(v) || Object.keys(v).some((k) => !CEILING_KEYS.includes(k))) {
     return false;
   }
   const resources = v.resources;
-  return (v.roles === undefined || strings(v.roles)) && (v.permissions === undefined || strings(v.permissions)) && (resources === undefined || (Array.isArray(resources) && resources.every((r) => isPlainObject(r) && typeof r.type === 'string' && (r.id === undefined || typeof r.id === 'string')))) && (v.expiresAt === undefined || (v.expiresAt instanceof Date && !Number.isNaN(v.expiresAt.getTime()))) && (v.reason === undefined || typeof v.reason === 'string');
+  return (v.roles === undefined || isStringArray(v.roles)) && (v.permissions === undefined || isStringArray(v.permissions)) && (resources === undefined || (Array.isArray(resources) && resources.every((r) => isPlainObject(r) && typeof r.type === 'string' && (r.id === undefined || typeof r.id === 'string')))) && (v.expiresAt === undefined || (v.expiresAt instanceof Date && !Number.isNaN(v.expiresAt.getTime()))) && (v.reason === undefined || typeof v.reason === 'string');
 }
 
 /** Usable for verification: neither revoked nor expired at `now`, and created at a readable instant. */

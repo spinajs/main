@@ -1,7 +1,8 @@
 import type { AuditInput, AuditOutcome } from '@spinajs/audit';
 import type { RunStatus, ScheduleRunSnapshot, SchedulerLifecycleEvent, StructuredError } from '@spinajs/scheduler';
+import { isPlainObject, matchesNamePattern, stringItems } from '@spinajs/util';
 
-import { isRecord, scheduleSubject, trailOf } from './rules.js';
+import { scheduleSubject, trailOf } from './rules.js';
 
 export type RunAuditEvent = 'started' | 'retrying' | 'finished' | 'paused';
 
@@ -11,28 +12,24 @@ const DEFAULT_EVENTS: readonly string[] = ['finished', 'paused'];
 const DEFAULT_EXCLUDE: readonly string[] = ['audit.*'];
 const NOT_FAILED: readonly RunStatus[] = ['succeeded', 'emitted'];
 
-const strings = (value: unknown, fallback: readonly string[]): readonly string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : fallback);
-
-const matches = (patterns: readonly string[], name: string): boolean => patterns.some((pattern) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name));
-
 export interface RunRules {
   readonly trail: string;
   records(event: SchedulerLifecycleEvent): boolean;
 }
 
 export function runRules(section: unknown): RunRules {
-  const runs: Record<string, unknown> = isRecord(section) && isRecord(section.runs) ? section.runs : {};
-  const events = strings(runs.events, DEFAULT_EVENTS);
-  const schedules = strings(runs.schedules, ['*']);
-  const exclude = strings(runs.exclude, DEFAULT_EXCLUDE);
-  const statuses = Array.isArray(runs.statuses) ? strings(runs.statuses, []) : undefined;
+  const runs: Record<string, unknown> = isPlainObject(section) && isPlainObject(section.runs) ? section.runs : {};
+  const events = stringItems(runs.events, DEFAULT_EVENTS);
+  const schedules = stringItems(runs.schedules, ['*']);
+  const exclude = stringItems(runs.exclude, DEFAULT_EXCLUDE);
+  const statuses = Array.isArray(runs.statuses) ? stringItems(runs.statuses, []) : undefined;
 
   return {
     trail: trailOf(section),
     records(event: SchedulerLifecycleEvent): boolean {
       if (!events.includes(NAME_OF[event.type])) return false;
       const schedule = event.type === 'schedule.paused' ? event.schedule : event.run.schedule;
-      if (!matches(schedules, schedule) || matches(exclude, schedule)) return false;
+      if (!matchesNamePattern(schedules, schedule) || matchesNamePattern(exclude, schedule)) return false;
       return event.type !== 'run.finished' || statuses === undefined || statuses.includes(event.status);
     },
   };

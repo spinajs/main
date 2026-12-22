@@ -1,12 +1,10 @@
-import { createHash } from 'node:crypto';
 import { AUDIT_WIDTHS } from '@spinajs/audit';
 import type { AuditInput, AuditOutcome, AuditSubject } from '@spinajs/audit';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import { SCHEDULER_ACTIONS } from '@spinajs/scheduler';
 import type { SchedulerAction, SchedulerActionDetails, SchedulerActionInfo } from '@spinajs/scheduler';
-
-// Local: @spinajs/audit does not export its guard, and this package uses public exports only.
-export const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+import { isPlainObject } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 
 export interface ActionRules {
   readonly trail: string;
@@ -15,11 +13,11 @@ export interface ActionRules {
 
 /** `audit.scheduler.trail`, else 'default'. */
 export function trailOf(section: unknown): string {
-  return isRecord(section) && typeof section.trail === 'string' && section.trail !== '' ? section.trail : 'default';
+  return isPlainObject(section) && typeof section.trail === 'string' && section.trail !== '' ? section.trail : 'default';
 }
 
 export function actionRules(section: unknown): ActionRules {
-  const listed: unknown = isRecord(section) ? section.actions : undefined;
+  const listed: unknown = isPlainObject(section) ? section.actions : undefined;
   const actions = Array.isArray(listed) ? SCHEDULER_ACTIONS.filter((action) => listed.includes(action)) : SCHEDULER_ACTIONS;
   return { trail: trailOf(section), actions: new Set(actions) };
 }
@@ -27,7 +25,7 @@ export function actionRules(section: unknown): ActionRules {
 /** The schedule as an event's subject; the digest of a name wider than the subject column. */
 export function scheduleSubject(schedule: unknown): AuditSubject | undefined {
   if (typeof schedule !== 'string' || schedule === '') return undefined;
-  return { type: 'schedule', id: schedule.length > AUDIT_WIDTHS.subject_id ? createHash('sha256').update(schedule).digest('hex') : schedule };
+  return { type: 'schedule', id: schedule.length > AUDIT_WIDTHS.subject_id ? sha256(schedule) : schedule };
 }
 
 /**
@@ -38,7 +36,7 @@ export function scheduleSubject(schedule: unknown): AuditSubject | undefined {
 export function requestSnapshot(request: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   try {
     const copy: unknown = JSON.parse(JSON.stringify(request, (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)));
-    return isRecord(copy) ? copy : request;
+    return isPlainObject(copy) ? copy : request;
   } catch {
     return request;
   }

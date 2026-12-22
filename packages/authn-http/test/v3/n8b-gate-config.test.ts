@@ -12,7 +12,8 @@ import type { BasePolicy, IController, IRoute, Request } from '@spinajs/http';
 import '../../src/api.js';
 import { KeyRoutesOn } from '../../src/keys/gate.js';
 import { TotpEnrolmentOn } from '../../src/mfa/index.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_KEYS_CONFIGURATION_SCHEMA];
 const AUDIENCE = 'https://gate-config.example.test';
@@ -20,7 +21,7 @@ const AUDIENCE = 'https://gate-config.example.test';
 /** `gate` built the way DI builds it from `container`: its Container and the container its `@Config` reads. */
 async function answer(gate: BasePolicy, container: IContainer): Promise<'open' | 'not_found'> {
   (gate as unknown as { Container: IContainer }).Container = container;
-  readingFrom(gate, container);
+  bindConfigurationContainer(gate, container);
   try {
     await gate.execute({ storage: {} } as unknown as Request, {} as IRoute, {} as IController);
     return 'open';

@@ -34,6 +34,7 @@ import type { IContainer } from '@spinajs/di';
 import { AuthzClock, AuthzContributor, AuthorizationModel, ChangeBus, DecisionAudit, RelationResolver, ResourceAdapter, ScopeAttributeStore, ScopeResolver, resourceKey } from '@spinajs/authz';
 import type { AuthzService, ResourceRef } from '@spinajs/authz';
 import { isPlainObject as isRecord } from '@spinajs/util';
+import { clonePlain } from '../util.js';
 import type { BehaviourAuthz, BehaviourDomains, BehaviourHarness, HarnessSession, SetupContext } from '../behaviour/harness.js';
 import type { Facet, World } from '../behaviour/types.js';
 import { instantiateWorld } from '../behaviour/world.js';
@@ -82,13 +83,6 @@ class WorldAttributeStore extends ScopeAttributeStore {
   }
 }
 
-// Plain objects and arrays are copied; anything else (functions, class instances) is kept as is.
-function copy<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(copy) as unknown as T;
-  if (isRecord(value) && Object.getPrototypeOf(value) === Object.prototype) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)])) as T;
-  return value;
-}
-
 /** Config writes of one case, undone in reverse order; parents the case created are removed when left empty. */
 class ConfigScope {
   private readonly undo: (() => void)[] = [];
@@ -123,7 +117,7 @@ function permissionsConfig(world: World): Record<string, unknown> {
     world.permissions.map((p) => {
       if (typeof p === 'string') return [p, {}];
       const { name, source: _source, ...def } = p;
-      return [name, copy(def)];
+      return [name, clonePlain(def)];
     }),
   );
 }
@@ -178,17 +172,17 @@ export function hostHarness(opts: HostHarnessOptions = {}): BehaviourHarness {
       try {
         const wc = world.config ?? {};
         const caching = ctx.facets.includes('cache') || wc.cache !== undefined;
-        const configured = isRecord(wc.domains) ? (copy(wc.domains) as Record<string, unknown>) : {};
+        const configured = isRecord(wc.domains) ? (clonePlain(wc.domains) as Record<string, unknown>) : {};
         const domainConfig = (name: string, derived: Record<string, unknown>): Record<string, unknown> => {
           const base = configured[name];
           delete configured[name];
           return { ...(isRecord(base) ? base : {}), ...derived };
         };
-        const own: Record<string, unknown> = { permissions: permissionsConfig(world), combine: copy(world.combine), models: kit.models.map((m) => m.name) };
+        const own: Record<string, unknown> = { permissions: permissionsConfig(world), combine: clonePlain(world.combine), models: kit.models.map((m) => m.name) };
         for (const [key, value] of Object.entries(wc)) {
           if (value === undefined || key === 'domains') continue;
-          if (DOMAIN_KEYS.has(key)) own[key] = copy(value);
-          else scope.set(['authz', key], copy(value));
+          if (DOMAIN_KEYS.has(key)) own[key] = clonePlain(value);
+          else scope.set(['authz', key], clonePlain(value));
         }
         if (!caching) own.cache = { maxEntries: 0 };
         scope.set(['authz', 'domains', domain], domainConfig(domain, own));
@@ -213,7 +207,7 @@ export function hostHarness(opts: HostHarnessOptions = {}): BehaviourHarness {
         for (const { name, parent } of children) {
           const d = world.domains![name];
           const childCfg: Record<string, unknown> = {};
-          if (d.combine) childCfg.combine = copy(d.combine);
+          if (d.combine) childCfg.combine = clonePlain(d.combine);
           if (d.disable) childCfg.disable = [...d.disable];
           const domainModels = kit.domainModels.get(name) ?? [];
           if (domainModels.length > 0) childCfg.models = domainModels.map((m) => m.name);

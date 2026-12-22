@@ -22,7 +22,8 @@ import { holdsAt } from '../services/members.js';
 import { readEmail, readId, readPage, readRole } from '../validate.js';
 import { dateOf, toGroupView, toTeamView } from '../views.js';
 import { toInvitationView } from './rows.js';
-import { INVITATION_TOKEN_MAX_LENGTH, hashesEqual, invitationTokenHash, newInvitationToken, readInvitationSecret } from './token.js';
+import { INVITATION_TOKEN_MAX_LENGTH, invitationTokenHash, newInvitationToken, readInvitationSecret } from './token.js';
+import { timingSafeEqualStr } from '@spinajs/util/crypto';
 
 const MAX_TTL_HOURS = 24 * 365;
 
@@ -140,7 +141,8 @@ export class DefaultInvitationService extends InvitationService {
   /** accept() once the token is hashed, in the scope InvitationAcceptance chose. */
   protected async acceptHashed(principal: Principal, hash: string): Promise<AcceptedInvitation> {
     const invitation = await TeamInvitation.where('token_hash', hash).first();
-    if (!invitation || !hashesEqual(invitation.token_hash, hash)) throw new InvitationRefused('unknown');
+    // The row was found by this hash; the keyed hash already makes the indexed lookup timing-safe.
+    if (!invitation || !timingSafeEqualStr(invitation.token_hash, hash)) throw new InvitationRefused('unknown');
 
     const result: AcceptedInvitation = Object.freeze({ invitationId: invitation.id, teamId: invitation.team_id, groupId: invitation.group_id ?? null, role: invitation.role });
     const who = principalKey(principal);

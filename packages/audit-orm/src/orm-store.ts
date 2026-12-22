@@ -1,12 +1,12 @@
 import { AuditConfigError, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditAppend, TrailConfig } from '@spinajs/audit';
 import { OrmDriver } from '@spinajs/orm';
+import { quote } from '@spinajs/util';
 
 import { auditConnection, findConnection, insertRows } from './rows.js';
 
 // What the stores of this package that write through the ORM share for a write.
 
-export const quoted = (v: string): string => JSON.stringify(v);
 // `instanceof` alone narrows to OrmDriver<any>.
 const isDriver = (v: unknown): v is OrmDriver => v instanceof OrmDriver;
 
@@ -14,8 +14,8 @@ const isDriver = (v: unknown): v is OrmDriver => v instanceof OrmDriver;
 export function writeDriver(write: AuditAppend, store: string): OrmDriver {
   const { trail, transaction } = write;
   if (transaction === undefined) return auditConnection(write.connection ?? trail.connection);
-  if (!isDriver(transaction)) throw new AuditConfigError(`audit: ${store} takes the OrmDriver of the audited write as the transaction of trail ${quoted(trail.name)}`);
-  if (transaction.Transactions.Current === undefined) throw new AuditWriteFailed(`audit: a transactional write to trail ${quoted(trail.name)} found no open transaction on connection ${quoted(transaction.Options.Name)}`);
+  if (!isDriver(transaction)) throw new AuditConfigError(`audit: ${store} takes the OrmDriver of the audited write as the transaction of trail ${quote(trail.name)}`);
+  if (transaction.Transactions.Current === undefined) throw new AuditWriteFailed(`audit: a transactional write to trail ${quote(trail.name)} found no open transaction on connection ${quote(transaction.Options.Name)}`);
   return transaction;
 }
 
@@ -51,7 +51,7 @@ async function inSavepoint(driver: OrmDriver, write: AuditAppend, table: string,
     });
   } catch (err) {
     if (step.inside && err === step.failure) throw err;
-    const failed = `audit: recording ${write.events.length} event(s) of trail ${quoted(write.trail.name)} on connection ${quoted(driver.Options.Name)} failed at its savepoint in the caller's transaction`;
+    const failed = `audit: recording ${write.events.length} event(s) of trail ${quote(write.trail.name)} on connection ${quote(driver.Options.Name)} failed at its savepoint in the caller's transaction`;
     throw new AuditWriteFailed(step.inside ? `${failed}; that transaction may be unusable` : failed, err);
   }
 }

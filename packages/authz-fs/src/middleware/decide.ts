@@ -1,6 +1,7 @@
 import { AccessDenied, AuthzDomains, AuthzService, DEFAULT_DENY_PRIORITY, DefaultAuthzDomains, FALSE, definite, principalKey, resourceKey } from '@spinajs/authz';
 import type { AuthzLog, CheckInput, Decision, Permission, Principal, ResourceRef } from '@spinajs/authz';
 import type { IContainer } from '@spinajs/di';
+import { isValidDate } from '@spinajs/util';
 
 import type { FsAccessMode } from '../access-config/index.js';
 import type { FsPathKind, FsRow } from '../refs/index.js';
@@ -55,7 +56,7 @@ export async function domainService(container: IContainer, domain: string): Prom
 }
 
 /** `now` when it is a valid Date, else the system time. */
-export const validNow = (now: unknown): Date => (now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date());
+export const validNow = (now: unknown): Date => (isValidDate(now) ? now : new Date());
 
 /** The AuthzClock the domain's service booted with, else the system time. */
 export async function domainNow(container: IContainer, domain: string): Promise<Date> {
