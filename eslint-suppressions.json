@@ -700,7 +700,7 @@
   },
   "packages/authn-totp/test/v3/totp-step.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 3
     },
     "promise/param-names": {
       "count": 2
