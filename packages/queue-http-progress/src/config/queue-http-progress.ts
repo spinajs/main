@@ -1,19 +1,9 @@
-﻿import { join } from 'path';
-
-function lib(...path: string[]) {
-    return join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'queue-http-progress', 'lib', ...path);
-}
-
-function dir(path: string) {
-    return [
-        join(lib(), path),
-    ];
-}
+﻿import { packageLibDirs } from '@spinajs/configuration';
 
 const config = {
     system: {
         dirs: {
-            controllers: [...dir('controllers')],
+            controllers: packageLibDirs('@spinajs/queue-http-progress', 'controllers'),
         },
     },
 };
