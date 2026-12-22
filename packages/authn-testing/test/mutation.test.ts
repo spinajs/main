@@ -6,7 +6,7 @@ import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
 import { MemorySessionIssuer } from '../src/fakes/index.js';
 import type { FakeIdentityStore, FakeStrategy, MemorySessionOptions } from '../src/fakes/index.js';
 import type { ThrottleParams } from '../src/harness/index.js';
-import { sha256hex } from '../src/helpers/index.js';
+import { sha256 } from '@spinajs/util/crypto';
 import { fakeStoreHarness, referenceHarness, throttleHarness } from './reference/harness.js';
 import { ReferenceAuthnService } from './reference/service.js';
 import { ReferenceBackoffThrottle } from './reference/throttle.js';
@@ -149,7 +149,7 @@ class AcceptsHash extends MemorySessionIssuer {
   private readonly byHash = new Map<string, string>();
   async issue(...a: Parameters<MemorySessionIssuer['issue']>): Promise<SessionHandle> {
     const h = await super.issue(...a);
-    this.byHash.set(sha256hex(h.id), h.id);
+    this.byHash.set(sha256(h.id), h.id);
     return h;
   }
   async restore(raw: string) {

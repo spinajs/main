@@ -8,7 +8,7 @@ import { isTerminal, type SerializedError, type StartOptions, type StepMeta, typ
 import { WorkflowIdConflict, WorkflowNotFound, WorkflowNotRetryable, WorkflowStartConflict } from './errors.js';
 import { missingVersions } from './health.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
-import { safeStringify } from './json.js';
+import { tryStringify } from '@spinajs/util';
 import { instanceSnapshot, tellWorkflowListeners, type WorkflowLifecycleEvent } from './lifecycle.js';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
@@ -100,7 +100,7 @@ function unobservedFailures(rows: WorkflowStepModel[]): WorkflowStepModel[] {
 
 function jsonText(value: unknown, what: string): string | null {
   if (value === null || value === undefined) return null;
-  const text = safeStringify(value);
+  const text = tryStringify(value);
   if (text === undefined) throw new InvalidArgument(`${what} must be representable as JSON`);
   return text;
 }

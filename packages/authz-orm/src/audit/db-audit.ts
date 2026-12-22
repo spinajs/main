@@ -4,15 +4,10 @@ import { Autoinject, Singleton } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
+import { fit } from './fit.js';
 import { AUDIT_TABLE, AuthzAuditEntry } from './model.js';
 
 type AuditRecord = Parameters<DecisionAudit['record']>[0];
-
-// A value longer than its column fails the whole insert on some databases, and the row would be lost.
-const fit = (s: string, max: number): string => {
-  const chars = Array.from(s);
-  return chars.length <= max ? s : chars.slice(0, max).join('');
-};
 
 const optional = (v: unknown, max: number): string | null => (v === undefined || v === null ? null : fit(String(v), max));
 

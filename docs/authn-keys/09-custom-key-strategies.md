@@ -120,7 +120,8 @@ if (!found.key) {
 import { Autoinject, Injectable } from '@spinajs/di';
 import { AuthenticationStrategy, NonceStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
-import { KeyStrategy, MAX_CREDENTIAL_LENGTH, decodeB64url, failure, keyThrottleKeys, nonceKey, usableKey, verifySignature } from '@spinajs/authn-keys';
+import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, nonceKey, usableKey, verifySignature } from '@spinajs/authn-keys';
+import { decodeB64url } from '@spinajs/util/crypto';
 
 const WINDOW_SECONDS = 300;
 

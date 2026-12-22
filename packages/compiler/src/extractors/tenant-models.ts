@@ -8,6 +8,7 @@ import { declaredDecorator, isFunctionOf, programDeclares } from './decorator-or
 import { modelDeclarationOf } from './models.js';
 import { baseChain } from '../symbols.js';
 import { fragmentOf } from '../dependency-bases.js';
+import { isPlainObject } from '@spinajs/util';
 
 export const TENANCY_ORM = '@spinajs/tenancy-orm';
 
@@ -21,12 +22,10 @@ interface Found {
   registration?: Registration;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** Only what the options state: a member that is missing or not a literal is the application's default. */
 function tenantOf(options: ts.Expression | undefined, ctx: ExtractorContext): ModelTenant {
   const raw = literalValue(options, ctx);
-  const stated: Record<string, unknown> = isRecord(raw) ? raw : {};
+  const stated: Record<string, unknown> = isPlainObject(raw) ? raw : {};
   const { isolation, column, rls } = stated;
   return {
     ...(isolation === 'row' || isolation === 'schema' ? { isolation } : {}),

@@ -7,7 +7,7 @@ import { Log, ILogEntry, LogTarget, ICommonTargetOptions, Logger, BatchQueue } f
 
 import axios, { AxiosError, AxiosInstance, isAxiosError } from "axios";
 import _ from "lodash";
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan, loggableEndpoint, loggableReason } from "@spinajs/util";
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan, loggableEndpoint, loggableReason, isRetryableHttpStatus, retryAfterMs as parseRetryAfterMs } from "@spinajs/util";
 
 
 class LokiPushError extends Error {
@@ -31,8 +31,6 @@ function pushFailure(err: unknown, host: string): LokiPushError {
  */
 const MAX_RETRY_DELAY_MS = 5000;
 
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
 /**
  * Decide whether a failed Loki push is worth retrying.
  *
@@ -43,16 +41,7 @@ const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
  * must surface rather than loop forever.
  */
 export function isRetryableLokiError(error: unknown): boolean {
-  const status = (error as AxiosError | undefined)?.response?.status;
-
-  // No HTTP response -> network / timeout / DNS failure ( axios reports these
-  // without a `.response`, carrying codes like ECONNREFUSED / ETIMEDOUT /
-  // ECONNRESET / EAI_AGAIN ) -> retryable.
-  if (status === undefined) {
-    return true;
-  }
-
-  return RETRYABLE_STATUS.has(status);
+  return isRetryableHttpStatus((error as AxiosError | undefined)?.response?.status);
 }
 
 /**
@@ -61,29 +50,8 @@ export function isRetryableLokiError(error: unknown): boolean {
  * Returns `undefined` when there is no usable header.
  */
 export function retryAfterMs(error: unknown): number | undefined {
-  const err = error as AxiosError | undefined;
-  const headers = err?.response?.headers as Record<string, unknown> | undefined;
-  const raw = headers?.["retry-after"];
-
-  if (raw === undefined || raw === null) {
-    return undefined;
-  }
-
-  const value = Array.isArray(raw) ? raw[0] : raw;
-
-  // numeric delta-seconds ( either a real number or a numeric string )
-  const asNumber = typeof value === "number" ? value : Number(value);
-  if (typeof value !== "boolean" && !Number.isNaN(asNumber) && `${value}`.trim() !== "") {
-    return Math.max(0, asNumber * 1000);
-  }
-
-  // HTTP-date form
-  const asDate = Date.parse(String(value));
-  if (!Number.isNaN(asDate)) {
-    return Math.max(0, asDate - Date.now());
-  }
-
-  return undefined;
+  const headers = (error as AxiosError | undefined)?.response?.headers as Record<string, unknown> | undefined;
+  return parseRetryAfterMs(headers?.["retry-after"]);
 }
 
 export interface IGraphanaOptions extends ICommonTargetOptions {

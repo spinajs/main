@@ -78,15 +78,10 @@ export class FlowController extends BaseController {
 
 ## IP ranges
 
-| Function | Returns |
-| --- | --- |
-| `parseCidr(value)` | `{ network, prefix, type }` for `10.0.0.0/8`, `2001:db8::/32` or a single address (prefix 32 or 128); `type` is `'ipv4'` or `'ipv6'`. `null` for anything else, for a zone id (`fe80::1%eth0`), and for a network with host bits set (`10.0.0.1/8`), so a typo cannot widen a range. |
-| `cidrMatcher(cidrs)` | A function `(ip) => boolean` that is `true` when `ip` lies in one of the ranges, or `null` when any entry fails `parseCidr`. A value that is not an IP address, or carries a zone id, matches nothing. IPv4 and IPv4-mapped IPv6 forms match each other, so `::/0` matches IPv4 addresses too. |
-
-These are stricter than `http.trustProxy` (see [Client IP and trusted proxies](17-client-ip-and-trust-proxy.md)), which accepts host bits and the names `loopback`, `linklocal` and `uniquelocal`.
+`parseCidr` and `cidrMatcher` of `@spinajs/util` read and match CIDR ranges; see [HTTP and network helpers](../util/17-http-and-network-helpers.md). They are stricter than `http.trustProxy` (see [Client IP and trusted proxies](17-client-ip-and-trust-proxy.md)), which accepts host bits and the names `loopback`, `linklocal` and `uniquelocal`.
 
 ```ts sample
-import { cidrMatcher } from '@spinajs/http';
+import { cidrMatcher } from '@spinajs/util';
 
 const office = cidrMatcher(['10.20.0.0/16', '2001:db8:20::/48']);
 if (!office) throw new Error('bad office ranges');

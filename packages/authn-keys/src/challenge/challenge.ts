@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import type { KeyAlgorithm, KeyChallenge, KeyMaterial } from '@spinajs/authn/contracts';
 import { _between, _custom, _is_string, _try_check_arg } from '@spinajs/util';
-import { decodeB64url, encodeB64url } from '../jwk/base64url.js';
+import { decodeB64url, encodeB64url } from '@spinajs/util/crypto';
 import { signRaw, verifySignature } from '../jwk/signature.js';
 
 export type ChallengePurpose = 'register' | 'login';

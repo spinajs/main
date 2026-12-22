@@ -1,4 +1,4 @@
-import { UNSAFE_KEYS, deepFreeze } from '@spinajs/util';
+import { UNSAFE_KEYS, defineOwn, deepFreeze, isStrictPlainObject } from '@spinajs/util';
 import { AuthzConfigError } from '../contracts/errors.js';
 import type { ResourceType } from '../contracts/principal.js';
 import type { ScopeAttributeSchema } from '../contracts/adapter.js';
@@ -27,7 +27,7 @@ export function schemaIndex(schemas: readonly ScopeAttributeSchema[] | undefined
     let plain: boolean;
     try {
       ({ scopeType, defaults } = schema as { scopeType?: unknown; defaults?: unknown });
-      plain = isPlainObject(defaults);
+      plain = isStrictPlainObject(defaults);
     } catch (e) {
       throw new AuthzConfigError('a scope attribute schema cannot be read', { cause: e });
     }
@@ -54,7 +54,7 @@ export function mergeAttributes(layers: readonly unknown[]): Readonly<Record<str
     const layer: unknown = layers[i];
     let plain: boolean;
     try {
-      plain = isPlainObject(layer);
+      plain = isStrictPlainObject(layer);
     } catch (e) {
       throw new AuthzConfigError(`scope attribute layer ${i} cannot be read`, { cause: e });
     }
@@ -95,7 +95,7 @@ function mergeInto(target: Obj, source: Obj, depth: number, walk: Walk): boolean
       }
       const copy = copyValue(v, depth + 1, walk);
       if (copy === BAD) delete target[k];
-      else define(target, k, copy);
+      else defineOwn(target, k, copy);
     }
     return true;
   } finally {
@@ -112,7 +112,7 @@ function copyValue(v: unknown, depth: number, walk: Walk): unknown {
 
   let kind: 'date' | 'array' | 'plain' | 'other';
   try {
-    kind = v instanceof Date ? 'date' : Array.isArray(v) ? 'array' : isPlainObject(v) ? 'plain' : 'other';
+    kind = v instanceof Date ? 'date' : Array.isArray(v) ? 'array' : isStrictPlainObject(v) ? 'plain' : 'other';
   } catch {
     return BAD;
   }
@@ -173,21 +173,11 @@ function spend(walk: Walk, n: number): void {
   walk.left -= n;
 }
 
-function isPlainObject(v: unknown): v is Obj {
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
-  const proto = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-}
-
 function isPlainSafe(v: unknown): boolean {
   try {
-    return isPlainObject(v);
+    return isStrictPlainObject(v);
   } catch {
     return false;
   }
 }
 
-// defineProperty: never goes through an inherited setter.
-function define(o: Obj, k: string, value: unknown): void {
-  Object.defineProperty(o, k, { value, enumerable: true, writable: true, configurable: true });
-}
