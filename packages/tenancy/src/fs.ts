@@ -2,7 +2,7 @@ import { realpathSync, statSync } from 'node:fs';
 import type { WriteStream } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { PassThrough } from 'node:stream';
-import { Config, OptionsSchema, checkOptions } from '@spinajs/configuration';
+import { Config, OptionsSchema, checkOptions, implementationClassOf } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, ResourceDuplicated } from '@spinajs/exceptions';
 import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsTemp, fsWrapper, getFs, normalizeFsPath, publishedFs } from '@spinajs/fs';
@@ -82,13 +82,16 @@ function chainOf(name: string, entries: ProviderEntries): string[] {
   return chain;
 }
 
-// The class fsService creates for the entry.
-const fsTypeOf = (service: unknown) => (DI.RootContainer.Registry.getTypes(fs) ?? []).find((candidate) => candidate.name === service);
+// The class fsService creates for the entry, also when it is registered over the one the entry names.
+function fsTypeOf(service: unknown) {
+  const named = (DI.RootContainer.Registry.getTypes(fs) ?? []).find((candidate) => candidate.name === service);
+  return isConstructor(named) ? implementationClassOf(DI.RootContainer, named) : undefined;
+}
 
 // By class, so that a subclass under a service name of its own counts too.
 function isServiceOf(service: unknown, base: abstract new (...args: never[]) => object): boolean {
   const type = fsTypeOf(service);
-  return isConstructor(type) && (type === base || type.prototype instanceof base);
+  return type !== undefined && (type === base || type.prototype instanceof base);
 }
 
 // Each entry as its instance gets it: read as written, a provider name that the schema of its class converts, or a
@@ -99,7 +102,7 @@ function entriesAsCreated(providers: unknown): unknown[] {
   return entries.map((entry, i) => {
     if (!isPlainObject(entry) || last.get(entry.name) !== i) return entry;
     const type = fsTypeOf(entry.service);
-    return isConstructor(type) ? checkOptions(type, entry, `fs.providers.${i}`) : entry;
+    return type === undefined ? entry : checkOptions(type, entry, `fs.providers.${i}`);
   });
 }
 

@@ -7,7 +7,7 @@ import { InvalidConfiguration, OptionsSchema, checkOptions } from '@spinajs/conf
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { fsNative, fsService } from '@spinajs/fs';
+import { fsNative, fsService, fsWrapper } from '@spinajs/fs';
 import type { IFsLocalOptions } from '@spinajs/fs';
 import { LOG, Log, LogLevel } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
@@ -37,6 +37,18 @@ class fsTenantVaulted extends fsTenant {}
 @PerInstanceCheck()
 @OptionsSchema({ type: 'object', properties: { basePath: { type: 'string', default: join(uploads, 'vault') } } })
 class fsTenantTestVault extends fsNative<IFsLocalOptions> {}
+
+// Registered over fsNative by a test, as an application replaces a provider class.
+@PerInstanceCheck()
+@OptionsSchema({ type: 'object', properties: { basePath: { type: 'string', default: join(uploads, 'tenants', 'acme') } } })
+class fsNativeReplacement extends fsNative<IFsLocalOptions> {}
+
+@Injectable('fs')
+@PerInstanceCheck()
+class fsTenantTestPlain extends fsWrapper {}
+
+@PerInstanceCheck()
+class fsPlainReplacement extends fsTenant {}
 
 class WarningLog extends Log {
   public static seen: ILogEntry[] = [];
@@ -73,13 +85,16 @@ function refusal(options: Record<string, unknown>, type = fsTenant): InvalidConf
 
 const refusedKeys = (options: Record<string, unknown>): string[] => refusal(options).violations.map((v) => v.path);
 
-async function bootError(entries: Array<Record<string, unknown>>): Promise<unknown> {
+async function bootError(entries: Array<Record<string, unknown>>, replace?: (container: IContainer) => unknown): Promise<unknown> {
   mkdirSync(uploads, { recursive: true });
   const shared = { service: 'fsNative', name: 'uploads-shared', basePath: uploads };
   try {
     const app = await createTestApp({
       config: { fs: { defaultProvider: 'uploads-shared', providers: [shared, ...entries] } },
-      register: registerLog,
+      register: (container) => {
+        registerLog(container);
+        replace?.(container);
+      },
       resolve: [fsService],
     });
     await app.dispose();
@@ -168,6 +183,25 @@ describe('fsTenant: the boot checks read each entry as its instance gets it', fu
     ]);
     expect(error).to.be.instanceOf(InvalidOption);
     expect(String(error)).to.match(/fs "vault", dedicated to the tenant "bigcorp" \(directory ".+vault"\) are the same local directory or lie one inside the other/);
+  });
+
+  it("a class registered over fsNative is read by its own schema: its default directory lies in another tenant's files", async () => {
+    const entries = [
+      { service: 'fsNative', name: 'vault' },
+      { ...ENTRY, dedicated: { bigcorp: 'vault' } },
+    ];
+    const error = await bootError(entries, (container) => container.register(fsNativeReplacement).as(fsNative));
+    expect(error).to.be.instanceOf(InvalidOption);
+    expect(String(error)).to.match(/fs "vault", dedicated to the tenant "bigcorp" \(directory ".+acme"\) are the same local directory or lie one inside the other/);
+    expect(String(await bootError(entries))).to.contain('the boot resolved');
+  });
+
+  it('an fsTenant subclass registered over another provider class counts as a tenant provider', async () => {
+    const entries = [{ ...ENTRY }, { service: 'fsTenantTestPlain', name: 'archive', provider: 'uploads-shared' }];
+    const error = await bootError(entries, (container) => container.register(fsPlainReplacement).as(fsTenantTestPlain));
+    expect(error).to.be.instanceOf(InvalidOption);
+    expect(String(error)).to.contain('fs "archive" and fs "uploads" are tenant providers on the same backend ("uploads-shared")');
+    expect(String(await bootError(entries))).to.contain('the boot resolved');
   });
 
   it('a bad entry of another tenant provider fails the boot', async () => {

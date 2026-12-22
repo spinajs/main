@@ -114,7 +114,7 @@ The tenant provider's `ReadOnly` answers for the provider the current tenant's f
 
 ## Refused configurations
 
-Every tenant provider checks the whole `fs.providers` configuration when it is created, so a configuration on this list fails the boot with `InvalidOption`. The message names the provider and the reason. Each entry is read as its provider gets it, with the defaults and the coercion of the options schema of its class, so an entry of another provider that its schema refuses fails the boot here too, with `InvalidConfiguration`.
+Every tenant provider checks the whole `fs.providers` configuration when it is created, so a configuration on this list fails the boot with `InvalidOption`. The message names the provider and the reason. Each entry is read as its provider gets it, with the defaults and the coercion of the options schema of its class (the class registered over the one it names, when an application replaces a provider with `DI.register(MyFs).as(fsNative)`), so an entry of another provider that its schema refuses fails the boot here too, with `InvalidConfiguration`.
 
 | Configuration | Why |
 | --- | --- |
