@@ -88,8 +88,19 @@ export class FrameworkLogger extends Log {
       throw new Error(`Configuration module is not avaible. Please resolve configuration module before any logging can occur`);
     }
 
-    const options = { ...config.get<ILogOptions & Required<Pick<ILogOptions, "filters">>>("logger") };
-    this.Options = options;
+    // The schema defaults targets, rules and filters too. These fallbacks stay for test configurations of other
+    // packages that assign the tree after the schema check.
+    const configured = config.get<Partial<ILogOptions>>("logger", {});
+    this.Options = {
+      ...configured,
+      targets: configured.targets ?? [
+        {
+          name: "Console",
+          type: "ConsoleTarget",
+        },
+      ],
+      rules: configured.rules ?? [{ name: "*", level: "trace", target: "Console" }],
+    } as ILogOptions;
 
     // make unique targets
     // some modules may add same logger so we have multiple console loggers etc.
@@ -100,7 +111,8 @@ export class FrameworkLogger extends Log {
     // Composable filter pipeline. Each configured filter is resolved by its DI
     // string name ( same mechanism as targets, see resolveLogTargets ) with its
     // own config entry passed as options, and applied IN ORDER in write().
-    this.Filters = options.filters.map((f) => resolveFilter(f));
+    const filterSpecs: ILogFilterOptions[] = this.Options.filters ?? [];
+    this.Filters = filterSpecs.map((f) => resolveFilter(f));
 
     this.matchRulesToLogger();
     this.resolveLogTargets();
