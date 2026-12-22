@@ -18,10 +18,19 @@ const ENTRY_KEYS = ['service', 'name'];
 
 const UNKNOWN_KEY_MESSAGE = 'Option ${path} is not declared by the options schema of ${service} and is passed on unchecked${?suggestion}; did you mean ${suggestion}?${/suggestion}';
 
-const validators = _.once(() => ({
+// Own instances for each schema: one Ajv refuses a second schema of the same $id, which two copies of a package bring.
+const VALIDATORS = new WeakMap<SchemaObject, ReturnType<typeof createValidators>>();
+
+const createValidators = () => ({
   exact: createValidator({ removeAdditional: false, coerceTypes: false }),
   coercing: createValidator({ removeAdditional: false }),
-}));
+});
+
+function validatorsOf(schema: SchemaObject) {
+  const validators = VALIDATORS.get(schema) ?? createValidators();
+  VALIDATORS.set(schema, validators);
+  return validators;
+}
 
 // By class and place, not by entry object: a reload, and each read of a branched path, gives new objects.
 const REPORTED = new WeakMap<Class<unknown>, Set<string>>();
@@ -62,16 +71,21 @@ export function checkOptions<T extends object>(type: Class<unknown>, options: T,
 
   const at = path ?? type.name;
   const checked = copyOf(options);
-  const { exact, coercing } = validators();
 
   // Subclass first, so that its defaults win. Without coercion: coerceTypes would accept null as 0, false or ''.
   const nulls = schemas.toReversed().flatMap(({ name, schema }) => {
+    const { exact } = validatorsOf(schema);
     exact.validate(schema, checked);
     return toViolations(at, name, (exact.errors ?? []).filter((e) => isNullOfOtherType(checked, e)));
   });
   // A null refused above is 0, false or '' from here on: what else its key breaks says nothing about the entry.
   const nullPaths = new Set(nulls.map((v) => v.path));
-  const refused = schemas.flatMap(({ name, schema }) => (coercing.validate(schema, checked) ? [] : toViolations(at, name, coercing.errors ?? []))).filter((v) => !nullPaths.has(v.path));
+  const refused = schemas
+    .flatMap(({ name, schema }) => {
+      const { coercing } = validatorsOf(schema);
+      return coercing.validate(schema, checked) ? [] : toViolations(at, name, coercing.errors ?? []);
+    })
+    .filter((v) => !nullPaths.has(v.path));
   // Ajv coerces '1e999' to Infinity. A number that was given as one is not the coercion's.
   const nonFinite = findNonFinite(checked, true).filter((p) => typeof _.get(options, segmentsOf(p)) !== 'number');
 
@@ -101,7 +115,8 @@ const isNullOfOtherType = (checked: object, e: ErrorObject): boolean => e.keywor
 
 // Plain objects and arrays are copied and lazy values read; a class instance, a function or a buffer stays as it is.
 const copyNested = (value: unknown): unknown => {
-  if (value instanceof ConfigVar) return _.cloneDeepWith(value.get(), copyNested) as unknown;
+  // null, because lodash takes undefined for "not handled" and would copy the ConfigVar.
+  if (value instanceof ConfigVar) return (_.cloneDeepWith(value.get(), copyNested) as unknown) ?? null;
   return Array.isArray(value) || _.isPlainObject(value) ? undefined : value;
 };
 
@@ -113,7 +128,8 @@ function reportUnknown(type: Class<unknown>, schemas: { schema: SchemaObject }[]
   REPORTED.set(type, reported);
 
   for (const key of _.difference(Object.keys(checked), declared)) {
-    const seen = JSON.stringify([at, entry, key]);
+    // A factory may check the entry a second time and not know its path, so the path counts for a nameless entry only.
+    const seen = JSON.stringify([typeof entry === 'string' ? { entry } : { at }, key]);
     if (reported.has(seen)) continue;
     reported.add(seen);
     const suggestion = nearestKey(key, declared);
