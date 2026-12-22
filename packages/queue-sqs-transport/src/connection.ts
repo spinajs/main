@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, readQueueHeaders, withoutTransportHeaders, decideDelivery, resolveDeliveryPolicy, retryCountOf, unparseableMessage, UnparseableMessageError, type DeliveryDecision, type DeliveryPolicy } from '@spinajs/queue';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import { sha256 } from '@spinajs/util/crypto';
 import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageCommand, ChangeMessageVisibilityCommand, GetQueueAttributesCommand, type Message, type SendMessageCommandInput } from '@aws-sdk/client-sqs';
 import { DateTime } from 'luxon';
 import _ from 'lodash';
@@ -29,7 +29,7 @@ const SQS_ID = /^[\x21-\x7E]{1,128}$/;
 const toDelayMs = (ms: number | undefined): number => (ms === undefined || Number.isNaN(ms) ? 0 : Math.min(Math.max(0, Math.round(ms)), MAX_TIMER_MS));
 
 // hashing keeps one MessageId one deduplication id where SQS would refuse the MessageId itself
-const toDedupId = (id: string): string => (SQS_ID.test(id) ? id : createHash('sha256').update(id).digest('hex'));
+const toDedupId = (id: string): string => (SQS_ID.test(id) ? id : sha256(id));
 
 function groupIdValue(value: unknown): string {
   if (typeof value === 'string') return value;
