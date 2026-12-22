@@ -1,6 +1,7 @@
 import { CronTime } from 'cron';
 import { DateTime, IANAZone } from 'luxon';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { BoundedMap } from '@spinajs/util';
 import { parseDuration } from '@spinajs/durable';
 import type { ScheduleSpecInfo } from '../contract.js';
 
@@ -102,12 +103,11 @@ function endOfRepeatedHour(t: number, zone: IANAZone): number {
 }
 
 const CRON_CACHE_SIZE = 256;
-const cronCache = new Map<string, CronTime>();
+const cronCache = new BoundedMap<string, CronTime>(CRON_CACHE_SIZE);
 
 function wallCron(expression: string): CronTime {
   let cron = cronCache.get(expression);
   if (!cron) {
-    if (cronCache.size >= CRON_CACHE_SIZE) cronCache.delete(cronCache.keys().next().value as string);
     cron = new CronTime(expression, 'UTC');
     cronCache.set(expression, cron);
   }
