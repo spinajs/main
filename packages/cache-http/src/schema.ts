@@ -2,9 +2,7 @@ import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const RESPONSE_CACHE_DEFAULT_TIMEOUT_MS = 250;
 
-export const RESPONSE_CACHE_DEFAULT_WAIT_TIMEOUT_MS = 5000;
-
-const CACHE_HTTP_CONFIGURATION_SCHEMA = {
+export const CACHE_HTTP_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/cache.http.configuration.schema.json',
   $configurationModule: 'cache.http',
   description: 'The response cache of @spinajs/cache-http (cache.http.*)',
@@ -20,7 +18,7 @@ const CACHE_HTTP_CONFIGURATION_SCHEMA = {
     waitTimeout: {
       type: 'integer',
       minimum: 1,
-      default: RESPONSE_CACHE_DEFAULT_WAIT_TIMEOUT_MS,
+      default: 5000,
       description: 'Milliseconds a request that missed waits for a run of the same key by another request of this process; past it the request runs the route itself and may store its reply. Default 5000.',
     },
   },
