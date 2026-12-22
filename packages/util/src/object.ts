@@ -399,3 +399,8 @@ function enter(v: object, path: Set<object>): void {
   if (path.has(v)) throw new TypeError('deepMerge: the value holds a cycle');
   path.add(v);
 }
+
+/** A shallow copy without the own enumerable keys whose value is `undefined`, so `'key' in copy` sees only what was set. */
+export function omitUndefined<T extends object>(value: T): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
+}

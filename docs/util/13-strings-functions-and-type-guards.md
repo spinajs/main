@@ -20,6 +20,12 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | `compareCodePoints(a, b)` | Unicode code-point order (UTF-8 byte order); differs from `compareStrings` only for characters above U+FFFF against U+E000-U+FFFF |
 | `quote(v)` | A value for an error message: strings JSON-quoted, anything else through `String`; never throws |
 | `describeValue(v)` | A short, safe description of an unknown value: strings quoted and cut to 64 code points, `array(n)`, `object` or the class name; runs no getter or `toString` of the value |
+| `safeDecodeURIComponent(s)` | The percent-decoded text, or `s` itself when it is not valid percent-encoding |
+| `escapeRegExp(s)` | `s` with the regular expression metacharacters and `/` escaped, so `new RegExp(escapeRegExp(s))` matches `s` literally |
+| `formUrlEncode(s)` | One value in `application/x-www-form-urlencoded` form (a space is `+`), as OAuth client credentials need it (RFC 6749 section 2.3.1) |
+| `matchesNamePattern(patterns, name)` | `true` when `name` equals a pattern, or starts with the part before the trailing `*` of one: `audit.*` matches `audit.purge` |
+| `idText(v)` | A row id as text: a string as is, a safe integer or a bigint in decimal; `undefined` for a float, `null` or an object |
+| `redactError(err, secrets, mask = '[redacted]')` | `err` itself when no secret is non-empty; otherwise a new `Error` with the same name whose message and name have every secret, raw and URI-encoded, replaced by `mask`, and no cause. Unlike `redactSecrets` it redacts secrets of any length |
 
 ### Dates
 
@@ -28,6 +34,8 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | `toEpochMs(v)` | Milliseconds of a valid `Date`, also one from another realm (read through `Date.prototype.getTime`); `undefined` for an invalid Date or anything else |
 | `isValidDate(v)` | Type guard: a `Date` from any realm that holds a time |
 | `parseIsoInstant(text, { dateOnly? })` | Strict ISO 8601 instant: `YYYY-MM-DDThh:mm[:ss[.fraction]]` with `Z` or `±hh:mm`. A time needs a zone, and every field must be in range, so `2026-02-30`, `24:00` and `:60` give `undefined` instead of rolling over. `dateOnly: true` also reads `YYYY-MM-DD` as UTC midnight. Fractions past milliseconds are truncated |
+| `sameInstant(a?, b?)` | `true` when two optional Luxon `DateTime`s are the same moment; two absent values are equal, an absent and a present one are not |
+| `parseDuration(value, field = 'duration')` | Milliseconds from a number (taken as milliseconds) or text such as `500ms`, `10s`, `5m`, `2h`, `30d`, `1w`; a negative or non-finite number, or other text, throws `InvalidArgument` naming `field` |
 
 ### Maybe-async values
 
@@ -60,6 +68,8 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | `isStringArray(v, { nonEmpty? })` | An array of strings; with `nonEmpty: true` no element may be `''` (an empty array still matches) |
 | `isFiniteNumber(v)` | A number other than `NaN` and `±Infinity` |
 | `isNonNegativeInt(v)` | A safe integer `>= 0` |
+| `isObjectLike(v)` | Any non-null object, arrays included; narrows to `Record<string, unknown>`. `isPlainObject` is the one that refuses arrays |
+| `isIntInRange(v, min, max)` | An integer from `min` to `max`, both included |
 
 ### Readers for untyped data
 
@@ -70,6 +80,8 @@ Each reader returns the value when it has the expected shape, otherwise `undefin
 | `asPlainObject(v)` | `v` when it is a non-null object that is not an array, otherwise `undefined` |
 | `asString(v)` | `v` when it is a string, `''` included, otherwise `undefined` |
 | `toFiniteNumber(v)` | A finite number from a number or a numeric string, surrounding whitespace allowed: `' 12.25 '` gives `12.25`, `'1e3'` gives `1000`. A blank string, `'12 rows'`, `NaN`, `±Infinity` (also `'Infinity'`) and any other type give `undefined` |
+| `asNonEmptyString(v)` | `v` when it is a string other than `''`, otherwise `undefined` |
+| `numberOrNull(v)` | `null` for `null` and `undefined`, otherwise `Number(v)`: a BIGINT column that a driver returns as a string becomes a number |
 
 ## Services and extension points
 

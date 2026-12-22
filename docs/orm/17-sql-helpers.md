@@ -24,6 +24,10 @@ All of them are exported from `@spinajs/orm`. None of them asks which database i
 
 `rowsAffected()` returns `0` when the result has no numeric `RowsAffected`. A conditional write such as "revoke if not yet revoked" therefore reads an unknown count as "nothing happened", never as success.
 
+### One-line text
+
+`toSingleLine(text)` replaces every line terminator, U+2028 and U+2029 included, with a space. Use it for a name or a message that goes into a `--` SQL comment or a source comment: a terminator would end the comment and turn the rest into code.
+
 ### Duplicate keys
 
 A statement that breaks a unique or primary key constraint rejects with `UniqueViolation` from `@spinajs/orm`. It extends `ResourceDuplicated` (from `@spinajs/exceptions`), so catching either works. Its `inner` is the client's error; `table`, `constraint` and `columns` carry what the server reported, where it reports them. A `NOT NULL`, `CHECK` or foreign-key failure rejects with `ConstraintViolation`, an `OrmException` whose `kind` is `not_null`, `check`, `foreign_key` or `other`. Each driver maps its own server's signal:

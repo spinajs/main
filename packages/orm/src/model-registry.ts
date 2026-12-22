@@ -13,3 +13,8 @@ export function registerModelBase(type: ModelBaseClass): void {
 export function isModel(value: unknown): value is ModelBase {
   return modelBase !== undefined && value instanceof modelBase;
 }
+
+/** Whether `value` is a model class: a class that extends `ModelBase`. */
+export function isModelClass(value: unknown): value is ModelBaseClass {
+  return modelBase !== undefined && typeof value === 'function' && value.prototype instanceof modelBase;
+}

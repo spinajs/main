@@ -103,3 +103,28 @@ export const sortedUnique = <T>(items: Iterable<T>, compare: (a: T, b: T) => num
   const sorted = Array.from(items).sort(compare);
   return sorted.filter((item, i) => i === 0 || compare(sorted[i - 1], item) !== 0);
 };
+
+/**
+ * `v` when it is an array, otherwise an empty one: a malformed or absent list contributes nothing.
+ *
+ * @example
+ * arrayOrEmpty(undefined); // []
+ */
+export function arrayOrEmpty<T>(v: readonly T[] | undefined): readonly T[];
+export function arrayOrEmpty(v: unknown): readonly unknown[];
+export function arrayOrEmpty(v: unknown): readonly unknown[] {
+  return Array.isArray(v) ? v : [];
+}
+
+/**
+ * The strings of an array ( other elements dropped ); `fallback` ( default `[]` ) when `v` is not an array.
+ *
+ * @example
+ * stringItems(['a', 1, 'b']); // ['a', 'b']
+ * stringItems('x', ['*']); // ['*']
+ */
+export function stringItems(v: unknown): string[];
+export function stringItems(v: unknown, fallback: readonly string[]): readonly string[];
+export function stringItems(v: unknown, fallback: readonly string[] = []): readonly string[] {
+  return Array.isArray(v) ? v.filter((item): item is string => typeof item === 'string') : fallback;
+}

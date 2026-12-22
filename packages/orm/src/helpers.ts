@@ -108,3 +108,8 @@ export function findColumn(columns: readonly IColumnDescriptor[] | null | undefi
   const folded = columns.filter((c) => c.Name.toLowerCase() === name.toLowerCase());
   return folded.length === 1 ? folded[0] : undefined;
 }
+
+/** `text` with every line terminator ( also U+2028 and U+2029 ) replaced by a space, so it stays on one line of SQL or source. */
+export function toSingleLine(text: string): string {
+  return text.replace(/[\r\n\p{Zl}\p{Zp}]/gu, ' ');
+}

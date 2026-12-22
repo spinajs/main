@@ -199,3 +199,49 @@ function describeObject(v: object): string {
     return 'object';
   }
 }
+
+/** The percent-decoded text, or `s` itself when it is not valid percent-encoding. */
+export function safeDecodeURIComponent(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/** Escapes the regular expression metacharacters of `s`, and `/`, so it matches itself literally. */
+export function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+}
+
+/** `application/x-www-form-urlencoded` form of one value ( a space is `+` ), as OAuth client credentials need it ( RFC 6749 §2.3.1 ). */
+export function formUrlEncode(s: string): string {
+  return new URLSearchParams({ v: s }).toString().slice(2);
+}
+
+/** Whether `name` equals one of `patterns`, or starts with the part before a trailing `*` of one. */
+export function matchesNamePattern(patterns: readonly string[], name: string): boolean {
+  return patterns.some((pattern) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name));
+}
+
+/** A row id as text: a string as is, a safe integer or a bigint in decimal; `undefined` for anything else ( a float, `null`, an object ). */
+export function idText(v: unknown): string | undefined {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number') return Number.isSafeInteger(v) ? String(v) : undefined;
+  if (typeof v === 'bigint') return v.toString();
+  return undefined;
+}
+
+/**
+ * `err` itself when no secret is non-empty. Otherwise a new `Error` with the same name and its message and name
+ * redacted ( each non-empty secret, raw and URI-encoded, longest first, replaced by `mask` ), and no cause: the
+ * original's stack, cause and own fields may hold a secret too.
+ */
+export function redactError<T>(err: T, secrets: readonly string[] | undefined, mask = '[redacted]'): T | Error {
+  const forms = [...new Set((secrets ?? []).filter((s) => s !== '').flatMap((s) => [s, encodeURIComponent(s)]))].sort((a, b) => b.length - a.length);
+  if (forms.length === 0) return err;
+  const redact = (text: string): string => forms.reduce((t, s) => t.split(s).join(mask), text);
+  const e = new Error(redact(err instanceof Error ? err.message : String(err)));
+  e.name = redact(err instanceof Error ? err.name : 'Error');
+  return e;
+}
