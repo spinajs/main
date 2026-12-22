@@ -1,6 +1,6 @@
 import { AuditConfigError, AuditEventSink, AuditNotSupported, AuditReader, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditBatch, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
-import { Configuration } from '@spinajs/configuration';
+import { cfg } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
@@ -8,16 +8,12 @@ import type { OrmDriver } from '@spinajs/orm';
 import { auditConnection } from '../rows.js';
 import { TableAuditReader } from '../table-reader.js';
 import { oldestBuffered, removeBlank, removeBuffered } from './outbox.js';
+import './schema.js';
+import type { AuditShipSection } from './schema.js';
 import { distinctConnections, namedService } from './services.js';
 import { AUDIT_OUTBOX_TABLE } from './table.js';
 import { shippingTrails } from './trails.js';
 
-const DEFAULT_BATCH = 200;
-// Keeps a batch under the bind limit of every driver: the guarded delete binds the seq and the id of each event (MSSQL 2100; SQLite 32766 since 3.32).
-const MAX_BATCH = 500;
-const DEFAULT_MAX_BATCHES = 50;
-const DEFAULT_DELIVER_TIMEOUT_MS = 30000;
-const DEFAULT_RUN_BUDGET_MS = 300000;
 // The timeout of the audit.ship schedule (scheduler.ts), which this module cannot import: the scheduler is an optional peer.
 const SCHEDULE_TIMEOUT_MS = 600000;
 
@@ -46,17 +42,12 @@ interface ShipLimits {
   readonly stopAt: number;
 }
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => v !== null && typeof v === 'object' && !Array.isArray(v);
-const positive = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : fallback);
 const log = (): Log => DI.resolve(Log, ['audit-ship']);
 
 function shipLimits(): ShipLimits {
-  const raw: unknown = DI.get(Configuration)?.get<unknown>(['audit', 'ship']);
-  const cfg = isRecord(raw) ? raw : {};
-  const deliverTimeoutMs = positive(cfg.deliverTimeoutMs, DEFAULT_DELIVER_TIMEOUT_MS);
-  const budgetMs = positive(cfg.runBudgetMs, DEFAULT_RUN_BUDGET_MS);
+  const { batchSize, maxBatches, deliverTimeoutMs, runBudgetMs: budgetMs } = cfg<AuditShipSection>('audit.ship');
   if (budgetMs + deliverTimeoutMs > SCHEDULE_TIMEOUT_MS) throw new AuditConfigError(`audit: audit.ship.runBudgetMs (${budgetMs}) plus audit.ship.deliverTimeoutMs (${deliverTimeoutMs}) is over the ${SCHEDULE_TIMEOUT_MS} ms timeout of the audit.ship schedule; lower one of them`);
-  return { batchSize: Math.min(positive(cfg.batchSize, DEFAULT_BATCH), MAX_BATCH), maxBatches: positive(cfg.maxBatches, DEFAULT_MAX_BATCHES), deliverTimeoutMs, budgetMs, stopAt: Date.now() + budgetMs };
+  return { batchSize, maxBatches, deliverTimeoutMs, budgetMs, stopAt: Date.now() + budgetMs };
 }
 
 /** The connections that hold audit_outbox; `only` narrows to one name. A connection that cannot answer is handed to `unreachable`, or, without it, fails the call. */
