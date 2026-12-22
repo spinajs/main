@@ -1,4 +1,4 @@
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 const EVENTS = 'upload-events';
 
@@ -12,7 +12,7 @@ const upload = {
   system: {
     dirs: {
       // CLI commands are found by a filesystem scan; without this entry upload:sweep is unreachable in a consuming app.
-      cli: [...packageLibDirs('@spinajs/upload', 'cli')],
+      cli: [...packageLibDirs('upload', 'cli')],
     },
   },
   db: {
