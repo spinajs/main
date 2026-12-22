@@ -8,17 +8,11 @@ import _ from 'lodash';
 import { FileHasher } from './interfaces.js';
 
 /**
- * Hard fallback algorithm used when nothing is provided and no config default is set.
- */
-const DEFAULT_ALGORITHM = 'sha256';
-
-/**
  * Default {@link FileHasher} implementation backed by node's `crypto` module.
  *
  * The algorithm is fixed per instance and provided as the first constructor
  * argument ( eg. `DI.resolve(FileHasher, ['md5'])` ). When no algorithm is
- * given it falls back to the value configured under `fs.hasher.defaultAlgorithm`,
- * and finally to {@link DEFAULT_ALGORITHM} ( sha256 ).
+ * given it uses `fs.hasher.defaultAlgorithm` ( schema default sha256 ).
  *
  * Instances are cached per algorithm and hash options via {@link PerInstanceCheck} /
  * {@link __checkInstance__}, so resolving the same arguments twice reuses the
@@ -28,13 +22,12 @@ const DEFAULT_ALGORITHM = 'sha256';
 @PerInstanceCheck()
 export class DefaultFileHasher extends FileHasher {
   /**
-   * Default algorithm read from configuration ( `fs.hasher.defaultAlgorithm` ),
-   * falling back to {@link DEFAULT_ALGORITHM} when the key is not set.
+   * Default algorithm read from configuration ( `fs.hasher.defaultAlgorithm` ).
    *
    * Exposed as a lazily evaluated config property so both the constructor and
    * {@link __checkInstance__} resolve the default the same way.
    */
-  @Config('fs.hasher.defaultAlgorithm', { defaultValue: DEFAULT_ALGORITHM })
+  @Config('fs.hasher.defaultAlgorithm')
   protected ConfiguredAlgorithm!: string;
 
   /**
@@ -56,8 +49,7 @@ export class DefaultFileHasher extends FileHasher {
 
   /**
    * @param Algorithm hash algorithm to use ( eg. `sha256`, `md5` ). When omitted,
-   *                  the configured default ( `fs.hasher.defaultAlgorithm` ) or
-   *                  sha256 is used.
+   *                  the configured default ( `fs.hasher.defaultAlgorithm` ) is used.
    * @param HashOptions optional node `crypto` hash options ( eg. `outputLength`
    *                    for XOF algorithms such as shake256 )
    */
