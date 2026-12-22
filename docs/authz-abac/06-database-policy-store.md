@@ -59,7 +59,7 @@ sequenceDiagram
 | `authz.abac.cache.policiesCheckSeconds` | `number` | `60` | 0 or more | How soon a policy changed past this process's change bus takes effect. Each check reads every row once (`version()`). |
 | `authz.abac.connection` | none | none | none | Not read. The schema accepts it only so `AbacModel.init` can fail with an `AuthzConfigError` naming `db.Aliases.authz`. |
 
-A model with another name reads `authz.<name>.*` (`stores`, `policies`, and fails on `connection`); the schema checks `authz.abac` only.
+A model with another name reads the same keys under `authz.<name>`, checked and defaulted by the same schema, and fails on `connection` too ([Policy stores](05-policy-stores.md#configuration)).
 
 ```ts sample
 const config = {
