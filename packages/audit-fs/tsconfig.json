@@ -14,6 +14,7 @@
     { "path": "../exceptions/tsconfig.json" },
     { "path": "../fs/tsconfig.json" },
     { "path": "../log/tsconfig.json" },
-    { "path": "../testing/tsconfig.json" }
+    { "path": "../testing/tsconfig.json" },
+    { "path": "../util/tsconfig.json" }
   ]
 }

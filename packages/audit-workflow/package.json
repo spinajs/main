@@ -48,6 +48,7 @@
     "@spinajs/audit": "3.0.23",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "@spinajs/workflow": "3.0.23"
   },
   "devDependencies": {

@@ -23,6 +23,7 @@
     { "path": "../queue/tsconfig.json" },
     { "path": "../scheduler/tsconfig.json" },
     { "path": "../testing/tsconfig.json" },
-    { "path": "../testing-orm/tsconfig.json" }
+    { "path": "../testing-orm/tsconfig.json" },
+    { "path": "../util/tsconfig.json" }
   ]
 }

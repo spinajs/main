@@ -53,12 +53,13 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.658.0",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
-    "@spinajs/log": "3.0.23",
-    "@spinajs/exceptions": "3.0.23",
     "@spinajs/email-verification": "3.0.23",
-    "@aws-sdk/client-dynamodb": "^3.658.0"
+    "@spinajs/exceptions": "3.0.23",
+    "@spinajs/log": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
     "@types/node": "^22.14.1"

@@ -67,6 +67,9 @@
     },
     {
       "path": "../tracing/tsconfig.json"
+    },
+    {
+      "path": "../util/tsconfig.json"
     }
   ]
 }

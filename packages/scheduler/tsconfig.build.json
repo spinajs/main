@@ -49,6 +49,9 @@
     },
     {
       "path": "../tracing/tsconfig.build.json"
+    },
+    {
+      "path": "../util/tsconfig.build.json"
     }
   ]
 }

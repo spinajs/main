@@ -17,6 +17,7 @@
     { "path": "../orm/tsconfig.build.json" },
     { "path": "../orm-pglite/tsconfig.build.json" },
     { "path": "../tenancy/tsconfig.build.json" },
-    { "path": "../testing/tsconfig.build.json" }
+    { "path": "../testing/tsconfig.build.json" },
+    { "path": "../util/tsconfig.build.json" }
   ]
 }

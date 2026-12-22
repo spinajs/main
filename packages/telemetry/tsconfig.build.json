@@ -40,6 +40,9 @@
     },
     {
       "path": "../authz-http/tsconfig.build.json"
+    },
+    {
+      "path": "../util/tsconfig.build.json"
     }
   ]
 }

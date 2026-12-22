@@ -61,6 +61,7 @@
     "@spinajs/log": "3.0.23",
     "@spinajs/principal": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "@spinajs/validation": "3.0.23"
   },
   "peerDependencies": {

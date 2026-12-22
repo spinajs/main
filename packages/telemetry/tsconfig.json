@@ -55,6 +55,9 @@
     },
     {
       "path": "../manifest/tsconfig.json"
+    },
+    {
+      "path": "../util/tsconfig.json"
     }
   ]
 }
