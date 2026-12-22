@@ -12,6 +12,7 @@ import * as sinon from 'sinon';
 import { StompQueueClient } from '../src/connection.js';
 import { describeWebSocketError } from '../src/websocket.js';
 import '../src/connection-factory.js';
+import { connectionOptions } from './support/connection.js';
 
 chai.use(chaiAsPromised);
 
@@ -151,13 +152,13 @@ class ConnectionConf extends FrameworkConfiguration {
 }
 
 function options(extra: Record<string, unknown> = {}) {
-  return {
+  return connectionOptions({
     host: 'ws://localhost:61614/ws',
     name: `unit-${DateTime.now().toMillis()}-${Math.round(Math.random() * 1e6)}`,
     defaultQueueChannel: '/queue/default',
     defaultTopicChannel: '/topic/default',
     ...extra,
-  } as any;
+  });
 }
 
 /** Build a client and drive it to the connected state. */
@@ -329,11 +330,6 @@ describe('stomp queue transport - unit', function () {
       expect(() => c.fake.onWebSocketClose(undefined)).to.not.throw();
     });
 
-    it('rejects when no host is configured', async () => {
-      const c = new TestableStompClient(options({ host: undefined }));
-      await expect(c.resolve()).to.be.rejectedWith(InvalidArgument);
-    });
-
     it('rejects and deactivates when the credential provider is not registered', async () => {
       const c = new TestableStompClient(options({ credentialProvider: 'NotRegisteredCredProvider' }));
       const p = c.resolve();
@@ -427,13 +423,6 @@ describe('stomp queue transport - unit', function () {
       const sub = c.fake.subscriptions.find((s) => s.destination === '/queue/work');
       expect(sub!.headers['activemq.prefetchSize']).to.eq('3');
     });
-
-    for (const bad of [0, -2, 1.5, 'many', null, '', '  ', '1e1', '0x10']) {
-      it(`rejects resolve() for an invalid prefetch ( ${String(bad)} )`, async () => {
-        const c = new TestableStompClient(options({ options: { prefetch: bad } }));
-        await expect(c.resolve()).to.be.rejectedWith(InvalidArgument, /prefetch/i);
-      });
-    }
 
     it('records a subscription made before connect and applies it on connect', async () => {
       const c = new TestableStompClient(options());
@@ -1418,11 +1407,6 @@ describe('stomp queue transport - unit', function () {
   });
 
   describe('virtual topics', () => {
-    it('rejects resolve() for an options.virtualTopics that is not a boolean', async () => {
-      const c = new TestableStompClient(options({ options: { virtualTopics: 'yes' } }));
-      await expect(c.resolve()).to.be.rejectedWith(InvalidArgument);
-    });
-
     it('declares RedeliversFailedEvents only with virtual topics', async () => {
       expect((await connected()).RedeliversFailedEvents).to.equal(false);
       expect((await virtual()).RedeliversFailedEvents).to.equal(true);

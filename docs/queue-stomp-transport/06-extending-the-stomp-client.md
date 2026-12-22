@@ -7,7 +7,7 @@
 1. **Register the subclass.** Decorate it `@Injectable(QueueClient)` and `@PerInstanceCheck()`. `@Injectable()` registers only the class it decorates, so a subclass without it is invisible to the connection lookup.
 2. **Import it before `QueueService` resolves.** The decorator runs when the module is imported. Import the module from your app's entry or bootstrap code.
 3. **Select it.** Set `service: '<ClassName>'` on the connection entries that should use it. DI compares `service` with the `name` of every class registered under `QueueClient`.
-4. **Build.** DI resolves the subclass key with the entry as options. With no factory registered under that key, DI calls `new Subclass(entry)` and then `resolve()`, because `StompQueueClient` is an `AsyncService`. Your overrides run in place of the parent's; call `super` to keep the parent's steps.
+4. **Build.** The entry is checked against the options schemas of `StompQueueClient` and, when it has one, of the subclass. DI resolves the subclass key with the checked copy as options. With no factory registered under that key, DI calls `new Subclass(entry)` and then `resolve()`, because `StompQueueClient` is an `AsyncService`. Your overrides run in place of the parent's; call `super` to keep the parent's steps.
 5. **Use.** `DefaultQueueService` stores the instance under `entry.name` and calls `emit()`, `subscribe()` and `unsubscribe()` on it.
 
 Errors on the way: a `service` with no matching class name throws `ServiceNotFound('Service <name> is not registered in DI container')` when `QueueService` resolves.
@@ -32,7 +32,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `queue.connections[].service` | `string` | none, required | class name of a `QueueClient` registration | Selects the subclass for this connection. |
-| `queue.connections[].<custom key>` | any | none | any | Extra keys reach the instance in `this.Options`; read them through an interface that extends `IQueueConnectionOptions`. |
+| `queue.connections[].<custom key>` | any | from your schema | from your schema | Extra keys reach the instance in `this.Options`. Declare them with `@OptionsSchema`, or each is logged as an unknown key, and type them with an interface that extends `IStompConnectionOptions`; see [the example](#websocket-custom-tls-and-handshake-headers). |
 
 ```ts
 // config/queue.ts
@@ -65,9 +65,8 @@ Protected hooks, in the order they run:
 
 | Hook | Runs | Default | Override to |
 | --- | --- | --- | --- |
-| `buildEmitPipeline()` | once, in a field initializer during construction | exponential retry, `options.emitRetries ?? 3` | add a circuit breaker, timeout or concurrency limit; see [Publishing](02-publishing-messages.md#publish-pipeline-custom-implementation) |
+| `buildEmitPipeline()` | once, in a field initializer during construction | exponential retry, `options.emitRetries` attempts | add a circuit breaker, timeout or concurrency limit; see [Publishing](02-publishing-messages.md#publish-pipeline-custom-implementation) |
 | `resolve()` (public) | once, at boot | builds the client, installs handlers, connects | log, add metrics, adjust `this.Client` after `super.resolve()` |
-| `readTransportOptions()` | once, in `resolve()`, before the client is built | reads `options.prefetch` and `options.virtualTopics`; a bad value throws `InvalidArgument` | validate your own option keys; call `super` |
 | `createClient(config)` | once, in `resolve()` | `new Client(config)` from `@stomp/stompjs` | return a fake for tests, or a client with extra handlers |
 | `connectOnce(signal)` | at boot and for every reconnect attempt | activates the client; resolves on the `CONNECTED` frame, rejects on its first failure or when `signal` aborts | log or time each attempt; call `super` |
 | `createWebSocket()` | before every connect attempt | calls the factory registered under `STOMP_WEBSOCKET`; the default, `createStompWebSocket`, opens `new WebSocket(host, protocols)` from `ws` | TLS client certificates, proxies, handshake headers |
@@ -79,7 +78,7 @@ Protected hooks, in the order they run:
 | `applySubscription(desc)` | on `subscribe()` while connected, and for every subscription on each connect | `client-individual` ack, prefetch `1`, STOMP id from `frameIdOf()`, ActiveMQ durable name | change subscription headers; it also wires parsing, ack and failure handling, so prefer the hooks below |
 | `publishMessage(message)` | on `emit()` and when flushing buffered emits | routing, header mapping, one pipeline run per channel | change the message or headers before `super` |
 | `publishWithReceipt(channel, body, headers, message)` | per channel and attempt | receipt watch with `ReceiptTimeout` | stamp headers on every frame; see [Publishing](02-publishing-messages.md#message-to-frame-custom-headers) |
-| `ReceiptTimeout` (getter) | per attempt | `receiptTimeout ?? options.receiptTimeout ?? 5000` | compute it per connection |
+| `ReceiptTimeout` (getter) | per attempt | `receiptTimeout`, else `options.receiptTimeout` | compute it per connection |
 | `handleFailedMessage(message, qMessage, desc, err)` | handler rejected | leave a crash unsettled, otherwise `decideDelivery()` | change the error the decision sees; see [Consuming](03-consuming-retries-and-dead-letters.md#failure-policy-custom-implementation) |
 | `executeDecision(message, qMessage, desc, decision)` | after every decision | ack, republish to the retry target, or `deadLetter()` | observe or count decisions; call `super` |
 | `handleUnparseableMessage(message, desc, err)` | body is not JSON | dead-letter to `defaultQueueDeadLetterChannel` | quarantine elsewhere |
@@ -96,7 +95,7 @@ Protected state a subclass can read:
 
 | Member | From | Holds |
 | --- | --- | --- |
-| `Options` | `QueueClient` (public) | The connection entry, custom keys included |
+| `Options` | `StompConnection` (public) | The checked connection entry, `IStompConnectionOptions`: defaults filled in, custom keys included |
 | `Client` | `StompConnection` (the base of `StompQueueClient`) | The `stompjs` client, set in `resolve()` |
 | `Subscriptions` | `StompQueueClient` | Tracked subscriptions by `subscriptionKey()`, each with the handlers of every message class on it, replayed on connect, cleared by `dispose()` |
 | `PendingEmits` | `StompQueueClient` | Emits buffered while disconnected |
@@ -136,30 +135,39 @@ DI.register(withAgent).asToken(STOMP_WEBSOCKET);
 
 Register an arrow function: `@spinajs/di` constructs a `function` declaration as a class. The host is checked before your factory runs, and a throw or a value that is not a socket fails the connect attempt as it does for the default factory.
 
-An internal broker that requires client certificates. The certificate paths come from a custom `tls` key on the connection entry, so one class serves every connection that needs it.
+An internal broker that requires client certificates. The certificate paths come from a custom `tls` key on the connection entry, so one class serves every connection that needs it. The subclass declares only its own key with `@OptionsSchema`; the keys of `StompQueueClient` stay checked. An entry without `tls.keyFile` fails the boot with `InvalidConfiguration`.
 
 ```ts sample
 import WebSocket from 'ws';
 import { readFileSync } from 'fs';
 import { IStompSocket, Versions } from '@stomp/stompjs';
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
-import { IQueueConnectionOptions, QueueClient } from '@spinajs/queue';
-import { StompQueueClient } from '@spinajs/queue-stomp-transport';
+import { QueueClient } from '@spinajs/queue';
+import { IStompConnectionOptions, StompQueueClient } from '@spinajs/queue-stomp-transport';
 
-interface MutualTlsConnectionOptions extends IQueueConnectionOptions {
-  tls?: { caFile: string; certFile: string; keyFile: string };
+interface MutualTlsConnectionOptions extends IStompConnectionOptions {
+  tls: { caFile: string; certFile: string; keyFile: string };
 }
 
 @PerInstanceCheck()
 @Injectable(QueueClient)
+@OptionsSchema({
+  type: 'object',
+  required: ['tls'],
+  properties: {
+    tls: {
+      type: 'object',
+      required: ['caFile', 'certFile', 'keyFile'],
+      properties: { caFile: { type: 'string' }, certFile: { type: 'string' }, keyFile: { type: 'string' } },
+    },
+  },
+})
 export class MutualTlsStompClient extends StompQueueClient {
-  protected createWebSocket(): IStompSocket {
-    const { host, tls, name } = this.Options as MutualTlsConnectionOptions;
+  declare public Options: MutualTlsConnectionOptions;
 
-    if (!host || !tls) {
-      throw new InvalidArgument(`Queue connection ${name} needs host and tls { caFile, certFile, keyFile }`);
-    }
+  protected createWebSocket(): IStompSocket {
+    const { host, tls, name } = this.Options;
 
     // files are read on every connect attempt, so rotated certificates are picked up on reconnect
     return new WebSocket(host, Versions.default.protocolVersions(), {
@@ -212,7 +220,7 @@ DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
 - A subclass selected by its own name does not go through the shipped factory: its client id is `clientId ?? name`. See [Factory for a subclass](05-client-factory-and-client-id.md#factory-for-a-subclass).
 - `buildEmitPipeline()` runs before the subclass's own field initializers. Use only `this.Options` in it.
 - `createClient()` runs in `resolve()` before the handlers are installed; anything you set on the client's `onConnect`, `onStompError`, `onWebSocketError`, `onWebSocketClose`, `onDisconnect`, `onUnhandledMessage` or `debug` there is overwritten. Wrap them after `super.resolve()` instead, keeping the original handler. A `beforeConnect` set there is kept and wrapped like `options.beforeConnect` (a throw before the first connect rejects `resolve()`), unless a `credentialProvider` replaces it. `config.connectionTimeout` holds the configured value; once `createClient()` returns, `resolve()` takes the client's `connectionTimeout` for its own watcher and sets it to `0`, so code that reads `client.connectionTimeout` later sees `0`. Set the timeout through `connectionTimeout` (options) or on the client `createClient()` returns; a value written to `client.connectionTimeout` after `resolve()` is honoured by `stompjs`'s own watcher again, which keeps a process alive for that long after `dispose()`. The client's `reconnectDelay` is taken the same way, as the base of the transport's reconnect backoff, and set to `0`. An `onChangeState` set there is kept and still called.
-- `createWebSocket()` is called inside the `stompjs` connect loop. An exception there before the first connect rejects `resolve()` with `InvalidArgument` naming the connection and the broker, with the exception's name and message as the reason and the broker's userinfo, query and secret path parts masked in it. On a reconnect it is logged at `error`, and the attempt fails and the next one follows the backoff. Your own error class does not reach the caller: validate options in `resolve()` before `super.resolve()` when it must.
+- `createWebSocket()` is called inside the `stompjs` connect loop. An exception there before the first connect rejects `resolve()` with `InvalidArgument` naming the connection and the broker, with the exception's name and message as the reason and the broker's userinfo, query and secret path parts masked in it. On a reconnect it is logged at `error`, and the attempt fails and the next one follows the backoff. Your own error class does not reach the caller: check options with `@OptionsSchema`.
 - A `Client.deactivate()` of your own during the boot rejects `resolve()` with `UnexpectedServerError("Queue connection <name> was deactivated before it connected")`; during a reconnect attempt it ends the loop; between two attempts it is not seen. Use `dispose()` to stop a connection.
 - Overriding `subscribe()`, `emit()` or `dispose()` without calling `super` drops reconnect replay, buffering or the rejection of buffered emits.
 
@@ -220,7 +228,7 @@ DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
 
 - Prefer configuration to a hook: the route `backoff` sets the retry delay. Override the narrowest hook: `publishWithReceipt()` before `publishMessage()`, `createWebSocket()` before `createClient()`.
 - Call `super` first in `resolve()` and add your logic after it; call `super` last in `deadLetter()` only when your step must run before the message leaves.
-- Read custom settings from `this.Options` through an interface that extends `IQueueConnectionOptions`, so the connection entry stays the one place to configure a connection.
+- Read custom settings from `this.Options`, typed with an interface that extends `IStompConnectionOptions` and declared with `@OptionsSchema`, so the connection entry stays the one place to configure a connection.
 - Name subclasses after what they add (`MutualTlsStompClient`, `AlertingStompClient`) and use them only on the connections that need them.
 
 ## Patterns and antipatterns
@@ -258,12 +266,12 @@ public async resolve() {
 
 ### Test emit headers without a broker
 
-`createClient()` is the seam the package's own unit tests use. This subclass returns an in-memory client that connects at once and confirms every publish, so a test can assert on the frames a job produces.
+`createClient()` is the seam the package's own unit tests use. This subclass returns an in-memory client that connects at once and confirms every publish, so a test can assert on the frames a job produces. `checkOptions()` fills in the defaults that the configuration would.
 
 ```ts sample
 import { Client, StompHeaders } from '@stomp/stompjs';
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
+import { checkOptions, Configuration } from '@spinajs/configuration';
 import { IQueueJob, QueueMessageType } from '@spinajs/queue';
 import { StompQueueClient } from '@spinajs/queue-stomp-transport';
 import { DateTime } from 'luxon';
@@ -305,12 +313,14 @@ export class InMemoryStompClient extends StompQueueClient {
 export async function invoiceJobIsPersistentAndCorrelated() {
   await DI.resolve(Configuration);
 
-  const client = new InMemoryStompClient({
-    service: 'InMemoryStompClient',
-    name: 'test',
-    host: 'ws://unused',
-    defaultQueueChannel: '/queue/test',
-  });
+  const client = new InMemoryStompClient(
+    checkOptions(InMemoryStompClient, {
+      service: 'InMemoryStompClient',
+      name: 'test',
+      host: 'ws://unused',
+      defaultQueueChannel: '/queue/test',
+    }),
+  );
   await client.resolve();
 
   const job: IQueueJob = {

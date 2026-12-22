@@ -10,7 +10,7 @@ Importing `@spinajs/queue-stomp-transport` registers a factory under the `StompQ
 4. It uses `entry.clientId` when set, else builds the client id `<app.name>-<APP_ENV>-<entry.name>`:
    - `app.name` defaults to `'no-app'` here; `@spinajs/configuration`'s own config sets it to `'spinajs'`;
    - `APP_ENV` is the config value `process.env.APP_ENV`, which `Configuration` fills from `--env`, the `APP_ENV` variable, `NODE_ENV`, or `'development'`, and defaults to `'development'` here.
-5. It calls `new StompQueueClient({ ...entry, clientId })`. The client appends `-<options.clientIdSuffix>`, else `-<QUEUE_INSTANCE_ID>` from the environment, when either is a non-empty string.
+5. It checks the options against the schema of `StompQueueClient`, which changes nothing for an entry of `queue.connections` and refuses a bad object given to `DI.resolve()` with `InvalidConfiguration`. Then it calls `new StompQueueClient({ ...entry, clientId })`. The client appends `-<options.clientIdSuffix>`, else `-<QUEUE_INSTANCE_ID>` from the environment, when either is a non-empty string.
 6. It awaits `client.resolve()`, the first connect, and returns the client. A failed connect rejects the factory and with it the boot.
 
 With the defaults, a connection named `activemq` in an app with `app.name: 'orders'` running with `APP_ENV=production` connects as `orders-production-activemq`.

@@ -2,20 +2,15 @@ import { UnexpectedServerError, InvalidArgument, isCrash } from '@spinajs/except
 import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueJob, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, isJob, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
+import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
 import { randomUUID } from 'crypto';
 import { DateTime } from 'luxon';
 
+import { MESSAGING_OPTIONS_SCHEMA } from './options.js';
 import { StompConnection } from './stomp-connection.js';
 
-/**
- * Default time to wait for a broker RECEIPT frame when publishing a message
- * before the emit is considered failed. Can be overridden via `Options.receiptTimeout`.
- */
-const DEFAULT_RECEIPT_TIMEOUT_MS = 5000;
-
-const DEFAULT_PREFETCH = 1;
 const TOPIC_PREFIX = '/topic/';
 const VIRTUAL_TOPIC_PREFIX = '/topic/VirtualTopic.';
 
@@ -57,61 +52,27 @@ interface IPendingEmit {
   reject: (err: unknown) => void;
 }
 
-const DEFAULT_EMIT_RECONNECT_TIMEOUT_MS = 60000;
-
 @PerInstanceCheck()
 @Injectable(QueueClient)
+@OptionsSchema(MESSAGING_OPTIONS_SCHEMA)
 export class StompQueueClient extends StompConnection {
   protected Subscriptions = new Map<string, ISubscriptionDescriptor>();
 
   protected PendingEmits: IPendingEmit[] = [];
 
-  protected PrefetchSize = DEFAULT_PREFETCH;
-  protected VirtualTopics = false;
+  protected PrefetchSize = this.TransportOptions.prefetch;
+  protected VirtualTopics = this.TransportOptions.virtualTopics;
 
   /** Publisher-side resilience: retry each receipt-confirmed publish with backoff so a transient
    * broker hiccup / receipt timeout doesn't fail the emit. Duplicates are handled by consumer dedup. */
   protected EmitPipeline: ResiliencePipeline<void> = this.buildEmitPipeline();
 
   protected get ReceiptTimeout(): number {
-    return this.Options.receiptTimeout ?? this.TransportOptions?.receiptTimeout ?? DEFAULT_RECEIPT_TIMEOUT_MS;
+    return this.Options.receiptTimeout ?? this.TransportOptions.receiptTimeout;
   }
 
   protected get EmitReconnectTimeout(): number {
-    return this.TransportOptions?.emitReconnectTimeout ?? DEFAULT_EMIT_RECONNECT_TIMEOUT_MS;
-  }
-
-  /** Reads `options.prefetch`; same key as queue-amqp-transport. */
-  protected readPrefetch(): number {
-    const raw = this.TransportOptions?.prefetch;
-    if (raw === undefined) {
-      return DEFAULT_PREFETCH;
-    }
-
-    const value = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-      throw new InvalidArgument(`Queue connection ${this.Options.name}: options.prefetch must be a positive integer, got ${JSON.stringify(raw)}`);
-    }
-
-    return value;
-  }
-
-  protected readVirtualTopics(): boolean {
-    const raw = this.TransportOptions?.virtualTopics;
-    if (raw === undefined) {
-      return false;
-    }
-
-    if (typeof raw !== 'boolean') {
-      throw new InvalidArgument(`Queue connection ${this.Options.name}: options.virtualTopics must be a boolean, got ${JSON.stringify(raw)}`);
-    }
-
-    return raw;
-  }
-
-  protected readTransportOptions(): void {
-    this.PrefetchSize = this.readPrefetch();
-    this.VirtualTopics = this.readVirtualTopics();
+    return this.TransportOptions.emitReconnectTimeout;
   }
 
   protected onConnected(): void {
@@ -481,10 +442,9 @@ export class StompQueueClient extends StompConnection {
    * publish with exponential backoff ( the per-attempt timeout lives in publishWithReceipt ).
    */
   protected buildEmitPipeline(): ResiliencePipeline<void> {
-    const attempts = this.TransportOptions?.emitRetries ?? 3;
-    const base = this.Options.retryDelay && this.Options.retryDelay > 0 ? this.Options.retryDelay : 200;
+    const { retryDelay } = this.Options;
 
-    return new ResiliencePipelineBuilder<void>().addRetry({ MaxRetryAttempts: attempts, Delay: base, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true }).build();
+    return new ResiliencePipelineBuilder<void>().addRetry({ MaxRetryAttempts: this.TransportOptions.emitRetries, Delay: retryDelay > 0 ? retryDelay : 200, MaxDelay: 30000, BackoffType: BackoffType.Exponential, UseJitter: true }).build();
   }
 
   /**

@@ -42,7 +42,6 @@ export function appConfig(o: IAppOptions): Record<string, unknown> {
         {
           service: 'StompQueueClient',
           name: 'jobs',
-          type: 'job',
           clientId: `queue-it-app-${randomUUID().slice(0, 8)}`,
           host: STOMP_URL,
           login: STOMP_LOGIN,

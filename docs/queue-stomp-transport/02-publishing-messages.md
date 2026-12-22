@@ -74,7 +74,7 @@ The `AMQ_SCHEDULED_*` headers are ActiveMQ's. ActiveMQ Classic applies them only
 | `queue.connections[].defaultTopicChannel` | `string` | `undefined` | STOMP destination | Channel for events with no route. |
 | `queue.connections[].receiptTimeout` | `number` (ms) | `options.receiptTimeout`, else `5000` | `> 0` | Wait for the receipt of one publish attempt. |
 | `queue.connections[].options.receiptTimeout` | `number` (ms) | `5000` | `> 0` | Used when the top-level key is not set. |
-| `queue.connections[].options.emitRetries` | `number` | `3` | `>= 0` | Retries after the first attempt; `0` disables retry. |
+| `queue.connections[].options.emitRetries` | `number` | `3` | integer `>= 0` | Retries after the first attempt; `0` disables retry. |
 | `queue.connections[].retryDelay` | `number` (ms) | `0`, which means a `200` ms base here | `>= 0` | Base delay of the exponential publish backoff, capped at `30000` ms. Also the job retry base; see [Consuming](03-consuming-retries-and-dead-letters.md). |
 
 ```ts
@@ -111,16 +111,17 @@ export default {
 | Publish pipeline | `protected buildEmitPipeline(): ResiliencePipeline<void>`, built once per client | exponential retry, `emitRetries` attempts, jitter | circuit breaker, timeout, concurrency limit from `@spinajs/util` | Override in a subclass; see below |
 | Message to frame | `protected publishMessage(message)` | the header table above | | Override, call `super.publishMessage()` with a changed message, or build your own headers and call `publishWithReceipt()` |
 | One confirmed publish | `protected publishWithReceipt(channel, body, headers, message)` | receipt watch plus timeout | | Override to add headers to every frame, then call `super` |
-| Receipt timeout | `protected get ReceiptTimeout()` | `receiptTimeout ?? options.receiptTimeout ?? 5000` | | Override the getter |
+| Receipt timeout | `protected get ReceiptTimeout()` | `receiptTimeout`, else `options.receiptTimeout` | | Override the getter |
 | Channel routing | `public getChannelForMessage(message)` from `QueueClient` | `queue.routing`, then the connection defaults | | Override in a subclass, eg. to add a tenant prefix |
 
 ### Publish pipeline: custom implementation
 
 Replace the pipeline when the defaults do not fit: here a circuit breaker makes emits fail at once while the broker keeps failing, instead of every caller waiting through four receipt timeouts. The breaker is outermost, so one `emit()` counts as one action; its state is shared by all emits of the connection.
 
-`buildEmitPipeline()` runs in a field initializer of `StompQueueClient`, before your subclass's own fields exist. Read only `this.Options` in it.
+`buildEmitPipeline()` runs in a field initializer of `StompQueueClient`, before your subclass's own fields exist. Read only `this.Options` in it. The subclass also changes the default of `options.emitRetries` to `2` with an [options schema](06-extending-the-stomp-client.md#websocket-custom-tls-and-handshake-headers) of its own.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { QueueClient } from '@spinajs/queue';
 import { StompQueueClient } from '@spinajs/queue-stomp-transport';
@@ -128,13 +129,15 @@ import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spi
 
 @PerInstanceCheck()
 @Injectable(QueueClient)
+@OptionsSchema({
+  type: 'object',
+  properties: { options: { type: 'object', default: {}, properties: { emitRetries: { type: 'integer', default: 2 } } } },
+})
 export class FailFastStompClient extends StompQueueClient {
   protected buildEmitPipeline(): ResiliencePipeline<void> {
-    const retries = (this.Options.options?.emitRetries as number | undefined) ?? 2;
-
     return new ResiliencePipelineBuilder<void>()
       .addCircuitBreaker({ FailureRatio: 0.5, MinimumThroughput: 20, SamplingDuration: 30000, BreakDuration: 10000 })
-      .addRetry({ MaxRetryAttempts: retries, Delay: 250, MaxDelay: 5000, BackoffType: BackoffType.Exponential, UseJitter: true })
+      .addRetry({ MaxRetryAttempts: this.Options.options.emitRetries, Delay: 250, MaxDelay: 5000, BackoffType: BackoffType.Exponential, UseJitter: true })
       .build();
   }
 }

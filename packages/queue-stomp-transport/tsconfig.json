@@ -24,6 +24,9 @@
       "path": "../exceptions/tsconfig.json"
     },
     {
+      "path": "../internal-logger/tsconfig.json"
+    },
+    {
       "path": "../log/tsconfig.json"
     },
     {
