@@ -6,7 +6,7 @@ import type { IInstanceCheck } from '@spinajs/di';
 import { Clock, computeBackoff, DbClock, FaultInjector, parseDuration, type NormalizedRetry, type TimerHandle } from '@spinajs/durable';
 import { Log, Logger } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
-import { isCrash } from '../crash.js';
+import { isCrash } from '@spinajs/exceptions';
 import { runBeforeRelay } from '../hook-runner.js';
 import { QueueService } from '../interfaces.js';
 import { withRelayPublishSpan } from '../tracing.js';
