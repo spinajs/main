@@ -52,7 +52,7 @@ export class PrivacyAuditRecorder extends PrivacyListener {
   public override readonly required = true;
   public override readonly erasesAudit = true;
 
-  @Config('privacy.audit.keep', { defaultValue: [] })
+  @Config('privacy.audit.keep')
   protected keep: readonly string[];
 
   /** A table trail forgets on every connection that holds its table, which only a statement can tell: so every connection. */
