@@ -1,9 +1,10 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { canonicalJson } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { PermanentJobFailure } from '@spinajs/queue';
+import { isPlainObject } from '@spinajs/util';
+import { hmacSha256, timingSafeEqualStr } from '@spinajs/util/crypto';
 
 import type { AuditBatchRecorded } from './event.js';
 
@@ -17,10 +18,8 @@ interface VerifySettings {
   readonly keys: ReadonlyMap<string, readonly AuditQueueKey[]>;
 }
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
 function keyOf(v: unknown, idField: 'id' | 'keyId'): AuditQueueKey | undefined {
-  if (!isRecord(v)) return undefined;
+  if (!isPlainObject(v)) return undefined;
   const id = idField === 'id' ? v.id : v.keyId;
   return typeof id === 'string' && typeof v.secret === 'string' ? { id, secret: v.secret } : undefined;
 }
@@ -32,21 +31,15 @@ export const signingKey = (): AuditQueueKey | undefined => keyOf(queueSection('s
 
 function verifySettings(): VerifySettings | undefined {
   const v = queueSection('verify');
-  if (!isRecord(v) || !isRecord(v.keys)) return undefined;
+  if (!isPlainObject(v) || !isPlainObject(v.keys)) return undefined;
   const keys = Object.entries(v.keys).map(([source, list]): [string, AuditQueueKey[]] => [source, Array.isArray(list) ? list.flatMap((k) => keyOf(k, 'id') ?? []) : []]);
   return { required: v.required === true, keys: new Map(keys) };
 }
 
 /** HMAC-SHA256, base64url, of the canonical JSON of `{ trail, source, events }`, the events as they travel. */
 export function batchSignature(secret: string, trail: string, source: string, events: unknown): string {
-  return createHmac('sha256', secret).update(canonicalJson({ trail, source, events }), 'utf8').digest('base64url');
+  return hmacSha256(secret, canonicalJson({ trail, source, events }), 'base64url');
 }
-
-const sameText = (a: string, b: string): boolean => {
-  const left = Buffer.from(a, 'utf8');
-  const right = Buffer.from(b, 'utf8');
-  return left.length === right.length && timingSafeEqual(left, right);
-};
 
 function refusal(message: AuditBatchRecorded, settings: VerifySettings): string | undefined {
   const keyId: unknown = message.KeyId;
@@ -57,7 +50,7 @@ function refusal(message: AuditBatchRecorded, settings: VerifySettings): string 
   if (keys === undefined) return 'the source is not listed in audit.queue.verify.keys';
   const key = keys.find((k) => k.id === keyId);
   if (key === undefined) return `key ${JSON.stringify(keyId)} is not listed for this source in audit.queue.verify.keys`;
-  return sameText(sig, batchSignature(key.secret, message.Trail, message.Source, message.Events)) ? undefined : 'the signature does not match';
+  return timingSafeEqualStr(sig, batchSignature(key.secret, message.Trail, message.Source, message.Events)) ? undefined : 'the signature does not match';
 }
 
 /**

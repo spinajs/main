@@ -6,6 +6,7 @@ import { Config } from '@spinajs/configuration';
 import { ROOT_CONTEXT, SpanKind, SpanStatusCode, TraceFlags, context, isSpanContextValid, trace } from '@opentelemetry/api';
 import type { Context, Span } from '@opentelemetry/api';
 import { Log, Logger } from '@spinajs/log';
+import { isThenable } from '@spinajs/util';
 import { SpinaAttr, childTraceIds, extractTraceContext, tracer } from '@spinajs/tracing';
 import type { TraceIds } from '@spinajs/tracing';
 import { CommandReply, CommandRequest, ErrorCode, SocketException, WIRE_EVENTS, isCancelFrame, isCommandRequest, isEventFrame, isStreamCredit } from '@spinajs/http-socket-common';
@@ -13,7 +14,7 @@ import { CommandOutcome, IConnectionRuntime, IRegisteredHandler, ISocketCallCont
 import { SocketConnection } from './connection.js';
 import { SocketClientGone, SocketCommandContext } from './context.js';
 import { SocketErrorMapper } from './errors.js';
-import { TokenBucket, assertPayloadSize, assertRate, untilAborted, withSlot } from './limits.js';
+import { TokenBucket, assertPayloadSize, assertRate, untilAborted, withSlot, within } from './limits.js';
 import { SocketHandlerRegistry } from './registry.js';
 import { SOCKET_UNKNOWN_COMMAND, observeCommand, observeStream } from './metrics.js';
 import { SocketArgumentResolver } from './args.js';
@@ -41,26 +42,10 @@ function unsentPackets(socket: Socket): number {
   return (socket.conn as unknown as { writeBuffer?: unknown[] }).writeBuffer?.length ?? 0;
 }
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as PromiseLike<unknown> | null)?.then === 'function';
-
 const settle = (work: Promise<unknown>): Promise<CommandOutcome> => work.then(
   (result) => ({ result }),
   (error: unknown) => ({ error }),
 );
-
-/** True once every promise settled; false when `ms` passes first. */
-function within(work: Array<Promise<unknown>>, ms: number): Promise<boolean> {
-  if (work.length === 0) {
-    return Promise.resolve(true);
-  }
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), ms);
-  });
-
-  return Promise.race([Promise.all(work).then(() => true), timeout]).finally(() => clearTimeout(timer));
-}
 
 @Injectable()
 export class SocketDispatcher extends AsyncService {

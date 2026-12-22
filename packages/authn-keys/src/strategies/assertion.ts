@@ -3,7 +3,7 @@ import { AuthenticationStrategy, JwsVerifier, NonceStore } from '@spinajs/authn/
 import type { AuthnContext, AuthnFailure, Credentials, JwsClaims, KeyAlgorithm, KeyRecord, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { _is_string, _max_length, _try_check_arg, isPlainObject } from '@spinajs/util';
 import { InvalidOption } from '@spinajs/exceptions';
-import { decodeB64url } from '../jwk/base64url.js';
+import { decodeB64url } from '@spinajs/util/crypto';
 import { KEY_ALGORITHMS } from '../jwk/keys.js';
 import { parseStrictJson } from '../jws/json.js';
 import { nonceKey } from './nonce-key.js';

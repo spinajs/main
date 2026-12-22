@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CONFIGURATION_CONTAINER_KEY } from '@spinajs/configuration';
+import { CONFIGURATION_CONTAINER_KEY, bindConfigurationContainer } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, RouteType } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
@@ -13,7 +13,7 @@ import { TokenServiceRegistered } from '../../src/token/gate.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
 import { callRoute } from '../support/route-call.js';
 import { mounted } from '../support/server-hooks.js';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
 
 const ROUTE = '/auth/tokens/revoke';
 const IP = '192.0.2.7';
@@ -101,7 +101,7 @@ function world(): World {
     [AuthnThrottle, throttle],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  const controller = readingFrom(new AuthnTokenRevocationController(), fakeContainer({}));
+  const controller = bindConfigurationContainer(new AuthnTokenRevocationController(), fakeContainer({}));
   (controller as unknown as { Container: IContainer }).Container = container;
 
   // No session, no principal and no cookie: the route is for a caller who holds nothing but the secret.

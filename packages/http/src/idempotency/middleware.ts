@@ -5,7 +5,7 @@ import type { IContainer } from '@spinajs/di';
 import { Logger } from '@spinajs/log';
 import type { Log } from '@spinajs/log';
 import { InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
-import { CodedHttpException, InvalidArgument } from '@spinajs/exceptions';
+import { CodedHttpException, InvalidArgument, isCrash } from '@spinajs/exceptions';
 import type { Principal } from '@spinajs/principal';
 import type * as Idempotency from '@spinajs/idempotency';
 import { Response, RouteMiddleware } from '../interfaces.js';
@@ -62,8 +62,6 @@ interface IdempotencyGate {
   /** Thrown by the route run when the client went away before the reply: the service keeps the claim. */
   outcomeUnknown: new (message: string) => Error;
   fingerprint: (data: string | Uint8Array) => string;
-  /** Crash contract: an error with `crash: true` stands for a dead process, whose claim is neither stored nor released. */
-  isCrash: (error: unknown) => boolean;
   /** The principal part of the scope: the principal's key, plus its authority when it is restricted. */
   scopeOf: (principal: Principal) => string;
   isRestricted: (principal: Principal) => boolean;
@@ -217,7 +215,6 @@ export class IdempotencyMiddleware extends RouteMiddleware implements IReplaysBe
       claimConflict: idempotency.IdempotencyClaimConflict,
       outcomeUnknown: idempotency.IdempotencyOutcomeUnknown,
       fingerprint: idempotency.fingerprintOf,
-      isCrash: idempotency.isCrash,
       scopeOf: idempotency.idempotencyPrincipal,
       isRestricted: idempotency.isRestrictedPrincipal,
       isShared: idempotency.isSharedScope,
@@ -332,8 +329,9 @@ export class IdempotencyMiddleware extends RouteMiddleware implements IReplaysBe
         }
         throw err;
       }
-      if (gate.isCrash(outcome.error)) {
-        throw outcome.error;
+      const failure: unknown = outcome.error;
+      if (isCrash(outcome.error)) {
+        throw failure;
       }
       return outcome.reply;
     };
@@ -402,7 +400,7 @@ export class IdempotencyMiddleware extends RouteMiddleware implements IReplaysBe
       this._log.warn({ route: gate.namespace }, 'Idempotent route ${route}: the client went away during the claim; the route did not run and its key is released');
     } else if (err instanceof gate.outcomeUnknown) {
       this._log.warn({ route: gate.namespace }, 'Idempotent route ${route}: the client went away before the reply; its key stays claimed until the lease ends');
-    } else if (gate.isCrash(err)) {
+    } else if (isCrash(err)) {
       this._log.warn({ route: gate.namespace }, 'Idempotent route ${route} crashed; its key stays claimed until the lease ends');
     } else {
       this._log.error({ error: err, route: gate.namespace }, 'Idempotent route ${route}: recording its reply failed after it answered');

@@ -19,7 +19,8 @@ Decide who may call a route with a policy, and run code around the route (loggin
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
-import { BasePolicy, cidrMatcher, IController, IRoute, Request } from '@spinajs/http';
+import { BasePolicy, IController, IRoute, Request } from '@spinajs/http';
+import { cidrMatcher } from '@spinajs/util';
 import * as express from 'express';
 
 declare module '@spinajs/http' {

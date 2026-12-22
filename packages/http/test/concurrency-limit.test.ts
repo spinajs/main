@@ -5,7 +5,8 @@ import { DI } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 import { appPort, httpApp, TestConfiguration } from './common.js';
 import { BaseController, BasePath, ConcurrencyLimit, Controllers, Get, HttpServer, Ok, ServerMiddleware } from '../src/index.js';
@@ -16,7 +17,7 @@ import { serverApp } from './support/server-app.js';
 /** A ConcurrencyLimit reading `http.concurrency` (absent when undefined) from a Configuration the http schema checked. */
 async function middleware(concurrency: unknown) {
   const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: concurrency === undefined ? {} : { http: { concurrency } } });
-  return readingFrom(new ConcurrencyLimit(), container);
+  return bindConfigurationContainer(new ConcurrencyLimit(), container);
 }
 
 /** An app whose `/hold` requests wait until `release()`; `held` counts those that reached the route. */

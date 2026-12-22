@@ -1,11 +1,12 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { DI } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
+import { SessionIssuer, resolveSession, sameRef } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
-import { authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
+import { authnAppEnv } from '@spinajs/authn/env';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import type { SessionStoragePort } from '../harness/ports.js';
 
 export interface MemorySessionOptions {
@@ -29,10 +30,8 @@ interface Row {
 }
 
 const RESERVED = new Set(['Subject', 'Impersonator', 'State', 'authn:facts']);
-const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
-const handleOf = (rowKey: string) => sha256hex('authn-testing/handle\0' + rowKey);
+const handleOf = (rowKey: string) => sha256('authn-testing/handle\0' + rowKey);
 const seal = (f: AuthnFacts): AuthnFacts => Object.freeze({ ...f, mfa: Object.freeze([...f.mfa]) });
-const sameRef = (a: PrincipalRef, b: PrincipalRef) => a.type === b.type && a.id === b.id;
 
 export class MemorySessionIssuer extends SessionIssuer {
   readonly storage: SessionStoragePort;
@@ -58,13 +57,13 @@ export class MemorySessionIssuer extends SessionIssuer {
   async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
     if (!this.memoryBacked || booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
     const env = authnAppEnv(booting);
-    if (!isLenientAuthnEnv(env)) {
+    if (!isDevOrTestEnv(env)) {
       throw new InvalidOption(`MemorySessionStore is refused in env ${JSON.stringify(env ?? 'unset')}: sessions would vanish on restart and not be shared; use @spinajs/session-provider-db, or set authn.session.allowMemoryStore to true`);
     }
   }
 
   private newId(): string {
-    return randomBytes(16).toString('base64url');
+    return randomToken(16);
   }
 
   private alive(row: Row, now: number): boolean {
@@ -73,7 +72,7 @@ export class MemorySessionIssuer extends SessionIssuer {
 
   /** Live row of a handle by raw id; expired rows are swept. */
   private find(h: SessionHandle): { key: string; row: Row } | null {
-    const key = sha256hex(h.id);
+    const key = sha256(h.id);
     const row = this.rows.get(key);
     if (!row) {
       return null;
@@ -96,7 +95,7 @@ export class MemorySessionIssuer extends SessionIssuer {
 
   private place(row: Row): SessionHandle {
     const id = this.newId();
-    const key = sha256hex(id);
+    const key = sha256(id);
     row.facts = seal({ ...row.facts, sessionHandle: handleOf(key) });
     this.rows.set(key, row);
     return { id, state: row.state };
@@ -118,7 +117,7 @@ export class MemorySessionIssuer extends SessionIssuer {
   }
 
   async restore(rawId: string): Promise<Session | null> {
-    const key = sha256hex(rawId);
+    const key = sha256(rawId);
     const row = this.rows.get(key);
     if (!row) {
       return null;
@@ -178,11 +177,11 @@ export class MemorySessionIssuer extends SessionIssuer {
   }
 
   async revoke(h: SessionHandle): Promise<boolean> {
-    return this.rows.delete(sha256hex(h.id));
+    return this.rows.delete(sha256(h.id));
   }
 
   async revokeAll(subject: IdentityRef, opts?: { except?: SessionHandle; includeImpersonations?: boolean }): Promise<number> {
-    const exceptKey = opts?.except ? sha256hex(opts.except.id) : null;
+    const exceptKey = opts?.except ? sha256(opts.except.id) : null;
     const now = Date.now();
     let count = 0;
     for (const [key, row] of [...this.rows]) {
@@ -224,7 +223,7 @@ export class MemorySessionIssuer extends SessionIssuer {
   }
 
   async list(subject: IdentityRef, opts?: { current?: SessionHandle }): Promise<readonly { handle: string; createdAt: Date; lastSeenAt: Date; ip?: string; userAgent?: string; current?: boolean }[]> {
-    const currentKey = opts?.current ? sha256hex(opts.current.id) : null;
+    const currentKey = opts?.current ? sha256(opts.current.id) : null;
     const now = Date.now();
     const out: { handle: string; createdAt: Date; lastSeenAt: Date; current?: boolean }[] = [];
     for (const [key, row] of this.rows) {

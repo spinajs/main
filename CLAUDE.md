@@ -1,3 +1,8 @@
+## Shared helpers
+
+Before writing a small helper (type guard, string, array, object, date, crypto, async or error helper), or when
+replacing a local copy with a shared one, use the `shared-helpers` skill.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

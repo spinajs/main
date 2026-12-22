@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import type { OrmDriver } from '@spinajs/orm';
@@ -34,8 +33,6 @@ export type TenantSchemaDrop =
   | { readonly status: 'unmarked'; readonly relations: readonly string[] };
 
 const MARK = /^spinajs:tenant(-deleted)?:([a-z0-9_-]{1,64}):([0-9a-f]{32})$/;
-
-export const newSchemaToken = (): string => randomBytes(16).toString('hex');
 
 /** A comment that is not a whole mark of this form (one without a token included) is no mark. */
 export function schemaMarkOf(comment: unknown): TenantSchemaMark | null {

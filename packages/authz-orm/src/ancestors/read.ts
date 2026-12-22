@@ -1,6 +1,7 @@
 import { resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import type { OrmDriver } from '@spinajs/orm';
+import { compareStrings } from '@spinajs/util';
 
 import { selectFrom } from '../records.js';
 import { groupIds } from './group-ids.js';
@@ -8,7 +9,7 @@ import { locksRows } from './lock.js';
 import { AncestorRecord } from './record.js';
 import type { AncestorRow } from './table.js';
 
-export const byDepth = (a: AncestorRow, b: AncestorRow): number => a.depth - b.depth || (a.ancestor_type < b.ancestor_type ? -1 : a.ancestor_type > b.ancestor_type ? 1 : 0) || (a.ancestor_id < b.ancestor_id ? -1 : a.ancestor_id > b.ancestor_id ? 1 : 0);
+export const byDepth = (a: AncestorRow, b: AncestorRow): number => a.depth - b.depth || compareStrings(a.ancestor_type, b.ancestor_type) || compareStrings(a.ancestor_id, b.ancestor_id);
 
 /**
  * The table rows of each ref (as resource), by resourceKey, nearest first. A write passes its connection as `lockOn`: the

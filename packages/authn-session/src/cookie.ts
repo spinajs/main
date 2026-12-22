@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
-import { AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
+import { AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv } from '@spinajs/authn/env';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from './schema.js';
 import type { Configuration } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
@@ -53,7 +54,7 @@ export const PUBLIC_DEFAULT_COOKIE_SECRET = AUTHN_PUBLIC_COOKIE_SECRET;
 
 function flagOn(flag: SessionCookieFlag | undefined, env: string | undefined): boolean {
   if (flag === undefined || flag === 'auto') {
-    return !isLenientAuthnEnv(env);
+    return !isDevOrTestEnv(env);
   }
   return flag !== false && flag !== 'false';
 }
@@ -76,7 +77,7 @@ export function assertSessionCookieSecret(secret: string | undefined, env?: stri
   if (!secret) {
     throw new InvalidOption('http.cookie.secret is not set; session cookies cannot be signed');
   }
-  if (secret === PUBLIC_DEFAULT_COOKIE_SECRET && !isLenientAuthnEnv(env)) {
+  if (secret === PUBLIC_DEFAULT_COOKIE_SECRET && !isDevOrTestEnv(env)) {
     throw new InvalidOption('http.cookie.secret is the public default shipped with @spinajs/http; set a secret of your own');
   }
 }

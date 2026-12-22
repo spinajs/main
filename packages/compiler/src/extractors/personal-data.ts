@@ -8,6 +8,7 @@ import { baseChain } from '../symbols.js';
 import { classSymbolOf, modelIdOf, otherPackageOf, unwrapped } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, originOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
+import { isPlainObject } from '@spinajs/util';
 
 export const PRIVACY = '@spinajs/privacy';
 
@@ -26,11 +27,9 @@ type Local = Map<ts.Symbol, Map<Key, Required<Declaration>>>;
 
 type Declarations = Map<Key, Declaration>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 function statedOf(options: ts.Expression | undefined, ctx: ExtractorContext): Record<string, unknown> {
   const raw = literalValue(options, ctx);
-  return isRecord(raw) ? raw : {};
+  return isPlainObject(raw) ? raw : {};
 }
 
 function timing(stated: Record<string, unknown>): Pick<Facts, 'retention' | 'retentionFrom' | 'purpose'> {

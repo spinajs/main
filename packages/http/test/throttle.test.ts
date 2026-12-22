@@ -2,12 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
 import { BaseController, BasePath, Ok, Post } from '../src/index.js';
 import { MemoryThrottleStore, ThrottleMiddleware, IThrottleRule, ThrottleStore } from '../src/middlewares/Throttle.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { CONTROLLER_CONFIG } from './support/route-index.js';
 
 interface IFakeResult {
@@ -21,7 +22,7 @@ interface IFakeResult {
 /** A ThrottleMiddleware reading `http.throttle` (absent when undefined) from a Configuration the http schema checked. */
 async function makeMiddleware(cfg: { enabled?: boolean; rules?: IThrottleRule[]; ipv6Prefix?: number } | undefined, store?: ThrottleStore) {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: cfg === undefined ? {} : { http: { throttle: cfg } } });
-  const mw = readingFrom(new ThrottleMiddleware(), child);
+  const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
   // decorator-injected properties are getter-only; redefine them for the unit test
   Object.defineProperty(mw, 'Store', { value: store ?? new MemoryThrottleStore() });
   Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });
@@ -121,7 +122,7 @@ describe('ThrottleMiddleware', () => {
     it('refuses every matching request with a limit of 0', async () => {
       const rules = [{ path: '/auth', limit: 0, windowSeconds: 60 }];
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true, rules } } } });
-      const mw = readingFrom(new ThrottleMiddleware(), child);
+      const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
       Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
       Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });
 

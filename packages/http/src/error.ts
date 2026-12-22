@@ -4,6 +4,7 @@ import _ from 'lodash';
 import { DI, Constructor } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { HTTP_ERROR_MAP } from './tokens.js';
+import { isErrorStatus } from './guards.js';
 import { HTTP_STATUS_CODE, HttpAcceptHeaders, Response as HttpResponse } from './interfaces.js';
 import { deliverReply, endedWithoutAction, loggableUrl, repliedInPlace, routePathOf } from './reply-pipeline.js';
 import { ServerError } from './response-methods/serverError.js';
@@ -36,8 +37,6 @@ export function __resolve_error_response__(errorMap: Map<string, Constructor<Htt
 
     return null;
 }
-
-const isErrorStatus = (status: unknown): status is number => Number.isInteger(status) && (status as number) >= 400 && (status as number) <= 599;
 
 // what scanners and clients polling without credentials produce on every request
 const QUIET_STATUSES: ReadonlySet<number> = new Set<number>([HTTP_STATUS_CODE.UNAUTHORIZED, HTTP_STATUS_CODE.NOT_FOUND]);

@@ -4,7 +4,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidOperation } from '@spinajs/exceptions';
 
-import { EmailSent, IEmail, redactError, redactText, REDACTED } from '../src/index.js';
+import { EmailSent, IEmail, redactText, REDACTED } from '../src/index.js';
 import { capturingEmailService, dump, holds, recordPerf } from './capture.js';
 
 chai.use(chaiAsPromised);
@@ -33,34 +33,13 @@ describe('redaction helpers', () => {
     expect(out).to.equal(`link ${REDACTED} token ${REDACTED} encoded ${REDACTED} nested ${REDACTED}`);
   });
 
+  it('replaces short values', () => {
+    expect(redactText('a1b2', ['1', '2'])).to.equal('a[redacted]b[redacted]');
+  });
+
   it('ignores empty values and leaves text without them untouched', () => {
     expect(redactText('nothing here', ['', TOKEN])).to.equal('nothing here');
     expect(redactText('nothing here', undefined)).to.equal('nothing here');
-  });
-
-  it('returns the original error when there is nothing to redact', () => {
-    const err = new Error(`refused ${TOKEN}`);
-    expect(redactError(err, undefined)).to.equal(err);
-    expect(redactError(err, [])).to.equal(err);
-    expect(redactError(err, [''])).to.equal(err);
-  });
-
-  it('builds a new error with the same name, a redacted message and no cause', () => {
-    const inner = new Error(`inner ${TOKEN}`);
-    const err = new TypeError(`refused ${TOKEN}`, { cause: inner });
-    (err as any).response = `550 ${LINK}`;
-    const out = redactError(err, [TOKEN, LINK]) as Error;
-    expect(out).to.not.equal(err);
-    expect(out.name).to.equal('TypeError');
-    expect(out.message).to.equal(`refused ${REDACTED}`);
-    expect((out as any).cause).to.equal(undefined);
-    expect(holds(dump(out), TOKEN)).to.equal(false);
-  });
-
-  it('redacts a thrown non-error value', () => {
-    const out = redactError(`refused ${TOKEN}`, [TOKEN]) as Error;
-    expect(out).to.be.instanceOf(Error);
-    expect(out.message).to.equal(`refused ${REDACTED}`);
   });
 });
 
