@@ -1,5 +1,6 @@
 ---
 "@spinajs/durable": patch
+"@spinajs/scheduler": major
 ---
 
-Uses the shared `parseDuration` (still exported from `@spinajs/durable`) and the orm `rowsAffected` instead of local copies; `parseDuration` errors now carry the field name as `fieldName`, and a non-numeric `RowsAffected` reads as 0 rows.
+`parseDuration` is no longer exported from `@spinajs/scheduler`, and `@spinajs/durable` does not export one: import it from `@spinajs/util`. Its errors carry the field name as `fieldName`. A non-numeric `RowsAffected` reads as 0 rows.
