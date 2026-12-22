@@ -3,7 +3,7 @@ import { AsyncService, Autoinject, DI, Injectable, Singleton } from '@spinajs/di
 import { Clock, type TimerHandle } from '@spinajs/durable';
 import { Log, Logger } from '@spinajs/log-common';
 import { WorkflowEngine } from './engine.js';
-import { isCrash } from './errors.js';
+import { isCrash } from '@spinajs/exceptions';
 import { resolveWorkflowConfig, type WorkflowSection } from './workflow-config.js';
 
 /** The workflow runtime's only timer: one engine tick per `workflow.tick`, never two at once. Resolve it at boot. */
@@ -51,12 +51,13 @@ export class WorkflowWorker extends AsyncService {
 
   protected tickFailed(err: unknown): void {
     // crash contract: the replica is dead, so it claims nothing more; its leases expire on their own
+    const failure = err as Error;
     if (!isCrash(err)) {
-      this.Log.error(err as Error, 'workflow tick failed');
+      this.Log.error(failure, 'workflow tick failed');
       return;
     }
     this.stopLoop();
-    this.Log.error(err as Error, 'workflow tick crashed; the replica is dead and its worker loop stopped');
+    this.Log.error(failure, 'workflow tick crashed; the replica is dead and its worker loop stopped');
   }
 
   protected stopLoop(): void {

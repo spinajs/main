@@ -36,7 +36,7 @@ const INDEX_VALUES = [
   'OIDC_SIGNING_ALGORITHMS', 'OidcAccountLinks', 'OidcBootstrapper', 'OidcDiscovery', 'OidcHttpClient', 'OidcJwks', 'OidcLogin', 'OidcLogoutExtension', 'OidcProvider', 'OidcProviders',
   'OidcStrategy', 'appPathOrNull', 'atHashOf', 'authorizationUrl', 'checkedRequestOrigin', 'clearFlowCookie', 'codeChallengeOf', 'decodeFlow', 'discoveryUrlOf', 'encodeFlow',
   'exchangeCode', 'fetchUserinfo', 'flowCookie', 'flowCookieName', 'flowIsLive', 'flowSecrets', 'hasRequiredClaims', 'mapClaims', 'newFlow', 'providerNamesOf',
-  'rawClaims', 'readClaim', 'registerOidcStrategies', 'requestOrigin', 'resolveEndpoints', 'resolveIssuer', 'sessionBindingOf', 'sha256hex',
+  'rawClaims', 'readClaim', 'registerOidcStrategies', 'requestOrigin', 'resolveEndpoints', 'resolveIssuer', 'sessionBindingOf',
   'stateClaim', 'validateIdToken', 'buildOidcOptions', 'AUTHN_OIDC_RATE_LIMITS', 'AUTHN_OIDC_RATE_LIMITED_ROUTES', 'AUTHN_OIDC_SESSION_RATE_LIMITS', 'OidcRateLimit', 'OidcSessionRateLimit', 'OidcThrottledResponse', 'isNavigation', 'oidcFailure', 'oidcThrottled',
 ].sort();
 

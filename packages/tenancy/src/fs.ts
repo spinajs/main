@@ -7,6 +7,7 @@ import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, ResourceDuplicated } from '@spinajs/exceptions';
 import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsTemp, fsWrapper, getFs, normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsActionContext, FsActionTarget, FsTarget, FsTargetSpec, IFileInfo, IFsUploadOptions, IProviderConfiguration, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
+import { isPlainObject } from '@spinajs/util';
 import { TenantRequired } from './errors.js';
 import { TenantDataPart, TenantExportStore, assertDeletingTenant } from './lifecycle.js';
 import type { TenantDataPartContext, TenantExportTarget, TenantExportWriter } from './lifecycle.js';
@@ -33,8 +34,6 @@ export interface TenantFsTarget {
   readonly prefix?: string;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
 function checkedPrefix(value: unknown, name: string): string {
   const prefix = typeof value === 'string' ? value : DEFAULT_TENANT_PREFIX;
   if (prefix.split(PLACEHOLDER).length !== 2) throw new InvalidOption(`fs "${name}": prefix ${prefix} must hold ${PLACEHOLDER} exactly once`);
@@ -47,7 +46,7 @@ function checkedPrefix(value: unknown, name: string): string {
 
 /** The `dedicated` option's entries that name a provider for a valid tenant id. */
 function dedicatedEntries(value: unknown): Array<[string, string]> {
-  return Object.entries(isRecord(value) ? value : {}).filter((entry): entry is [string, string] => isTenantId(entry[0]) && typeof entry[1] === 'string' && entry[1] !== '');
+  return Object.entries(isPlainObject(value) ? value : {}).filter((entry): entry is [string, string] => isTenantId(entry[0]) && typeof entry[1] === 'string' && entry[1] !== '');
 }
 
 type ProviderEntries = ReadonlyMap<string, Record<string, unknown>>;
@@ -55,7 +54,7 @@ type ProviderEntries = ReadonlyMap<string, Record<string, unknown>>;
 // The last entry of a name wins, as in fsService.
 function providerEntries(providers: unknown): ProviderEntries {
   const entries = new Map<string, Record<string, unknown>>();
-  for (const entry of (Array.isArray(providers) ? providers : []).filter(isRecord)) if (typeof entry.name === 'string') entries.set(entry.name, entry);
+  for (const entry of (Array.isArray(providers) ? providers : []).filter(isPlainObject)) if (typeof entry.name === 'string') entries.set(entry.name, entry);
   return entries;
 }
 
@@ -253,7 +252,7 @@ function refuseMeetingHolders(providers: unknown): void {
 
 /** The names of the `fs.providers` entries whose `provider` chain reaches `name` (read from configuration, so it works at boot). */
 function aboveOf(name: string, providers: unknown): Set<string> {
-  const entries = (Array.isArray(providers) ? providers : []).filter(isRecord);
+  const entries = (Array.isArray(providers) ? providers : []).filter(isPlainObject);
   const above = new Set<string>();
   for (let grew = true; grew; ) {
     grew = false;
@@ -272,11 +271,11 @@ const describeProvider = (name: string, view: string): string => (name === view 
 
 // The file ACL of authz-fs is keyed by provider name and path, with no tenant: one grant would act in every tenant.
 function refuseGuardedProviders(view: string, names: ReadonlySet<string>, authzFs: unknown): void {
-  if (!isRecord(authzFs)) return;
+  if (!isPlainObject(authzFs)) return;
   const guarded = new Map(Object.entries(authzFs));
   for (const name of names) {
     const entry = guarded.get(name);
-    const mode: unknown = isRecord(entry) ? entry.mode : undefined;
+    const mode: unknown = isPlainObject(entry) ? entry.mode : undefined;
     if (mode === 'audit' || mode === 'enforce') {
       throw new InvalidOption(
         `${describeProvider(name, view)}, which @spinajs/authz-fs guards (authz.fs.${name}.mode is "${mode}"). The file ACL of authz-fs has no tenant, so a grant, an owner or a removal in one tenant would act on the same path in every tenant, and authz-fs refuses the file ACL of a provider whose paths are per tenant in every mode. Keep files that need file ACLs on a provider that is neither a tenant provider nor on top of one.`,
@@ -294,8 +293,8 @@ interface FrameworkUse {
 
 function logTargetUses(targets: unknown, uses: Map<string, string>): void {
   for (const [i, target] of (Array.isArray(targets) ? targets : []).entries()) {
-    const options: unknown = isRecord(target) ? target.options : undefined;
-    for (const [key, name] of Object.entries(isRecord(options) ? { fs: options.fs, archiveFs: options.archiveFs } : {})) {
+    const options: unknown = isPlainObject(target) ? target.options : undefined;
+    for (const [key, name] of Object.entries(isPlainObject(options) ? { fs: options.fs, archiveFs: options.archiveFs } : {})) {
       if (typeof name === 'string') uses.set(name, `logger.targets[${i}].options.${key} names it`);
     }
   }
@@ -308,7 +307,7 @@ const UPLOAD_PROVIDER_KEYS = ['temp', 'files'] as const;
 // rotation, the cleanup of a temporary file system.
 function frameworkUses(use: FrameworkUse): Map<string, string> {
   const uses = new Map<string, string>();
-  const upload = new Map(Object.entries(isRecord(use.upload) ? use.upload : {}));
+  const upload = new Map(Object.entries(isPlainObject(use.upload) ? use.upload : {}));
   for (const key of UPLOAD_PROVIDER_KEYS) {
     const name = upload.get(key);
     if (typeof name === 'string') uses.set(name, `upload.fs.${key} names it`);
@@ -316,7 +315,7 @@ function frameworkUses(use: FrameworkUse): Map<string, string> {
   if (typeof use.emailTemplates === 'string') uses.set(use.emailTemplates, 'email.templateFs names it');
   logTargetUses(use.logTargets, uses);
   for (const entry of Array.isArray(use.providers) ? use.providers : []) {
-    if (!isRecord(entry) || !isServiceOf(entry.service, fsTemp)) continue;
+    if (!isPlainObject(entry) || !isServiceOf(entry.service, fsTemp)) continue;
     if (typeof entry.name === 'string') uses.set(entry.name, 'it is a temporary file system (fsTemp)');
     if (typeof entry.provider === 'string') uses.set(entry.provider, `it is the backend of the temporary file system "${String(entry.name)}"`);
   }
@@ -410,7 +409,7 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
   public override get ReadOnly(): boolean {
     const scope = tenantScope();
     if (scope?.kind !== 'tenant') return super.ReadOnly;
-    const own: unknown = new Map(Object.entries(isRecord(this.Options.dedicated) ? this.Options.dedicated : {})).get(scope.tenant.id);
+    const own: unknown = new Map(Object.entries(isPlainObject(this.Options.dedicated) ? this.Options.dedicated : {})).get(scope.tenant.id);
     if (own === undefined) return super.ReadOnly;
     const provider = typeof own === 'string' ? publishedFs(own) : undefined;
     return provider === undefined || provider.ReadOnly;
@@ -456,7 +455,7 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
     // resolvePath() and target() are public and no action normalises their argument: 'x/../../beta/y' behind the prefix would name another tenant's file.
     const path = normalizeFsPath(raw, this.Provider.BasePath);
     // Own keys only: a tenant id such as "constructor" must not read the prototype.
-    const own: unknown = new Map(Object.entries(isRecord(this.Options.dedicated) ? this.Options.dedicated : {})).get(tenant);
+    const own: unknown = new Map(Object.entries(isPlainObject(this.Options.dedicated) ? this.Options.dedicated : {})).get(tenant);
     let target: TenantFsTarget;
     if (own !== undefined) {
       const provider = typeof own === 'string' ? publishedFs(own) : undefined;
@@ -669,7 +668,7 @@ function refuseFilesWithoutView(providers: readonly fs[], action: string, tenant
 function tenantAreas(tenant: string): Array<[fs, string | undefined]> {
   const areas: Array<[fs, string | undefined]> = [];
   for (const view of tenantProviders()) {
-    const dedicated = new Map(Object.entries(isRecord(view.Options.dedicated) ? view.Options.dedicated : {}));
+    const dedicated = new Map(Object.entries(isPlainObject(view.Options.dedicated) ? view.Options.dedicated : {}));
     const backend = view.Backend;
     if (backend !== undefined) areas.push([backend, dedicated.has(tenant) ? undefined : view.prefixOf(tenant)]);
     for (const [owner, name] of dedicated) {
@@ -736,7 +735,7 @@ interface HeldDirectory {
 function heldDirectories(): HeldDirectory[] {
   const held: HeldDirectory[] = [];
   for (const view of tenantProviders()) {
-    const dedicated = Object.values(isRecord(view.Options.dedicated) ? view.Options.dedicated : {});
+    const dedicated = Object.values(isPlainObject(view.Options.dedicated) ? view.Options.dedicated : {});
     for (const holder of [view.Backend, ...dedicated.map((name) => (typeof name === 'string' ? publishedFs(name) : undefined))]) {
       const directory = holder === undefined ? undefined : localProviderOf(holder)?.BasePath;
       const key = directory === undefined ? undefined : directoryKey(directory);

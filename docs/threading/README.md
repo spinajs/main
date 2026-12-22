@@ -17,7 +17,7 @@ npm install @spinajs/threading
 | [Named mutex](01-named-mutex.md) | `mutex_acquire`, `mutex_renew`, `mutex_release`, `mutex_wait` and the other helpers: lock a named resource across processes through the registered `Mutex`; `processIdentity()`, the default per-process owner |
 | [Mutex backends](02-mutex-backends.md) | The `Mutex` DI token: its contract, how it is resolved, and how to register, replace or extend a backend |
 | [Critical section and rate limit](03-critical-section-and-rate-limit.md) | `criticalSection` and `rateLimit`: queue callbacks by name inside one Node.js process |
-| [Delay and sleep](04-delay-and-sleep.md) | `delay` runs a callback after a timeout and returns its result; `sleep` waits |
+| [Delay and sleep](04-delay-and-sleep.md) | `delay` runs a callback after a timeout and returns its result; `sleep` of `@spinajs/util` waits |
 
 ## Recipes
 

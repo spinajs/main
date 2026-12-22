@@ -2,6 +2,7 @@ import { NotSupported } from '@spinajs/exceptions';
 import { RawQuery } from '../builders/raw.js';
 import type { AlterTableQueryBuilder, TableQueryBuilder } from '../builders/schema/table.js';
 import type { OrmDriver, TransactionCallback } from '../driver.js';
+import { toSingleLine } from '../helpers.js';
 import { planMigration, type CallArg, type ColumnCall, type MigrationStep } from './codegen.js';
 import type { SchemaChange } from './types.js';
 
@@ -46,7 +47,7 @@ export async function runStep(driver: OrmDriver, step: MigrationStep): Promise<v
 }
 
 // a line terminator in a name, a reason or a message would end the comment and turn the rest into SQL
-const comment = (text: string): string => `-- ${text.replace(/[\r\n\p{Zl}\p{Zp}]/gu, ' ')}`;
+const comment = (text: string): string => `-- ${toSingleLine(text)}`;
 
 /**
  * The DDL `changes` run on `driver`'s dialect, compiled without touching the database: the steps run on a copy of the

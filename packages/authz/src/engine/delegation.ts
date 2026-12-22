@@ -5,7 +5,7 @@ import type { DenyReason } from '../contracts/decision.js';
 import { SYSTEM, UNATTENDED, principalKey } from '../contracts/principal.js';
 import type { Ceiling, Principal } from '../contracts/principal.js';
 import { DENY_ALL_CEILING, readCeiling } from './ceiling.js';
-import { isObject } from './internal/util.js';
+import { defineOwn, isDefined, isObjectLike } from '@spinajs/util';
 
 export interface Delegation {
   /** Who the models run with. */
@@ -36,11 +36,9 @@ type Identity = { readonly type: string; readonly id: string };
 /** A principal's chain fields, each read once. `ceiling` is undefined when absent or malformed (`ceilingOk` tells which). */
 type Snapshot = { readonly ok: false; readonly who?: Identity } | { readonly ok: true; readonly who: Identity; readonly onBehalfOf: unknown; readonly delegation: unknown; readonly ceiling?: Ceiling; readonly ceilingOk: boolean };
 
-const present = (v: unknown): boolean => v !== undefined && v !== null;
-
 function identity(p: unknown): Identity | undefined {
   try {
-    if (!isObject(p)) return undefined;
+    if (!isObjectLike(p)) return undefined;
     const type = p.type;
     const id = p.id;
     return typeof type === 'string' && type !== '' && typeof id === 'string' ? { type, id } : undefined;
@@ -84,25 +82,20 @@ function intersectRoles(delegate: readonly string[] | undefined, agent: readonly
 
 function copyPrincipal(source: Record<string, unknown>, s: Snapshot & { ok: true }, roles: readonly string[] | undefined): Principal {
   const out: Record<string, unknown> = {};
-  for (const k of Object.keys(source)) if (!CHAIN_KEYS.has(k)) define(out, k, source[k]);
-  define(out, 'type', s.who.type);
-  define(out, 'id', s.who.id);
-  if (s.onBehalfOf !== undefined) define(out, 'onBehalfOf', s.onBehalfOf);
-  if (s.delegation !== undefined) define(out, 'delegation', s.delegation);
+  for (const k of Object.keys(source)) if (!CHAIN_KEYS.has(k)) defineOwn(out, k, source[k]);
+  defineOwn(out, 'type', s.who.type);
+  defineOwn(out, 'id', s.who.id);
+  if (s.onBehalfOf !== undefined) defineOwn(out, 'onBehalfOf', s.onBehalfOf);
+  if (s.delegation !== undefined) defineOwn(out, 'delegation', s.delegation);
   const base = appliedCeiling(s);
   if (base !== undefined || roles !== undefined) {
     const ceiling: { -readonly [K in keyof Ceiling]: Ceiling[K] } = { ...base };
     if (roles !== undefined) ceiling.roles = roles;
     // Freezing does not stop setTime: the copy handed to models must not share the instant the engine applies.
     if (base?.expiresAt !== undefined) ceiling.expiresAt = new Date(base.expiresAt.getTime());
-    define(out, 'ceiling', Object.freeze(ceiling));
+    defineOwn(out, 'ceiling', Object.freeze(ceiling));
   }
   return Object.freeze(out) as unknown as Principal;
-}
-
-// defineProperty: a '__proto__' key from parsed JSON stays an own data key instead of hitting the setter.
-function define(o: Record<string, unknown>, k: string, value: unknown): void {
-  Object.defineProperty(o, k, { value, enumerable: true, writable: true, configurable: true });
 }
 
 /** Throws AuthzConfigError when the onBehalfOf chain (a cycle counts as endless) is deeper than `maxDelegation`. */
@@ -143,7 +136,7 @@ export function resolveDelegation(principal: Principal, actor: Principal | undef
 
   let cur: Snapshot & { ok: true } = root;
   let roles = rolesOf(root);
-  while (present(cur.onBehalfOf) && cur.delegation === 'inherit') {
+  while (isDefined(cur.onBehalfOf) && cur.delegation === 'inherit') {
     const next = cur.onBehalfOf;
     const step = hop(next);
     if ('denial' in step) return result(step);
@@ -160,7 +153,7 @@ export function resolveDelegation(principal: Principal, actor: Principal | undef
     cur = s;
   }
 
-  if (!present(cur.onBehalfOf)) return result();
+  if (!isDefined(cur.onBehalfOf)) return result();
 
   const first = hop(cur.onBehalfOf);
   if ('denial' in first) return result(first);
@@ -175,7 +168,7 @@ export function resolveDelegation(principal: Principal, actor: Principal | undef
   // The nested check resolves the rest itself; walking it here keeps one
   // depth budget for the whole chain and puts every link into `chain`.
   let rest = first.snap;
-  while (present(rest.onBehalfOf)) {
+  while (isDefined(rest.onBehalfOf)) {
     const step = hop(rest.onBehalfOf);
     if ('denial' in step) return result({ denial: step.denial, hopsUsed });
     rest = step.snap;
@@ -207,7 +200,7 @@ type StripState = { readonly keep: ReadonlySet<string> | undefined; readonly byP
 
 function strip(f: unknown, negated: boolean, depth: number, memo: StripState): ResourceFilter {
   const missing = negated ? TRUE : FALSE;
-  if (!isObject(f) || depth > MAX_FILTER_DEPTH) return missing;
+  if (!isObjectLike(f) || depth > MAX_FILTER_DEPTH) return missing;
   const cache = memo.byPolarity[negated ? 1 : 0];
   const hit = cache.get(f);
   if (hit !== undefined) return hit;

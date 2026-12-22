@@ -2,14 +2,14 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { BaseController, BasePath, Ok, Post } from '../src/index.js';
 import { MemoryThrottleStore, ThrottleMiddleware, IThrottleRule, ThrottleStore } from '../src/middlewares/Throttle.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
-import { createTestApp, disposeTestApps, readingFrom, setPastSchema } from '@spinajs/testing';
+import { createTestApp, disposeTestApps, setPastSchema } from '@spinajs/testing';
 
 interface IFakeResult {
   nextCalled: boolean;
@@ -22,7 +22,7 @@ interface IFakeResult {
 /** A ThrottleMiddleware reading `http.throttle` (absent when undefined) from a Configuration the http schema checked. */
 async function makeMiddleware(cfg: { enabled?: boolean; rules?: IThrottleRule[]; ipv6Prefix?: number } | undefined, store?: ThrottleStore) {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: cfg === undefined ? {} : { http: { throttle: cfg } } });
-  const mw = readingFrom(new ThrottleMiddleware(), child);
+  const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
   // decorator-injected properties are getter-only; redefine them for the unit test
   Object.defineProperty(mw, 'Store', { value: store ?? new MemoryThrottleStore() });
   Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });
@@ -130,7 +130,7 @@ describe('ThrottleMiddleware', () => {
       for (const [rule, key] of cases) {
         const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true } } } });
         setPastSchema((await child.resolve(Configuration)) as Configuration, 'http.throttle.rules', [rule]);
-        const mw = readingFrom(new ThrottleMiddleware(), child);
+        const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
         expect(() => mw.isEnabled(), JSON.stringify(rule)).to.throw(InvalidOption, key);
       }
     });
@@ -138,7 +138,7 @@ describe('ThrottleMiddleware', () => {
     it('keeps a limit of 0 set past the schema: every matching request is refused', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true } } } });
       setPastSchema((await child.resolve(Configuration)) as Configuration, 'http.throttle.rules', [{ path: '/auth', limit: 0, windowSeconds: 60 }]);
-      const mw = readingFrom(new ThrottleMiddleware(), child);
+      const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
       Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
       Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });
 

@@ -1,3 +1,4 @@
+import { compareStrings, isPlainObject, isStringArray } from '@spinajs/util';
 import type { ListSupport, ModelListPlan, Permission, PrincipalRef, ResourceType } from '@spinajs/authz';
 
 import type { Tuple, TupleCaveat, TupleStore, TupleSubject } from '../contracts.js';
@@ -187,8 +188,6 @@ export function rebacHolders(schema: NamespaceSchema, store: TupleStore, princip
   return holders;
 }
 
-const byCaveat = (a: RebacPlanGroup, b: RebacPlanGroup): number => (a.caveat < b.caveat ? -1 : a.caveat > b.caveat ? 1 : 0);
-
 /**
  * Design §6.2: the rewrite of the mapped name as a condition on the row, with every subject set and
  * tuple-to-userset target expanded from the principal's side, at most maxDepth hops deep, so the plan
@@ -220,7 +219,7 @@ export async function rebacListPlan(input: RebacListPlanInput): Promise<ModelLis
       const subjects = maybe.filter((s) => admitsTuple(rel, { subject: s, caveat: cv })).map(subjectKey);
       if (subjects.length > 0) out.push({ caveat: caveatKey(cv), subjects: [...new Set(subjects)].sort() });
     }
-    return out.sort(byCaveat);
+    return out.sort((a, b) => compareStrings(a.caveat, b.caveat));
   };
 
   const leaf = async (relation: string, rel: CompiledRelation, candidates: readonly TupleSubject[]): Promise<RebacPlanExpr | undefined> => {
@@ -284,18 +283,14 @@ export async function rebacListPlan(input: RebacListPlanInput): Promise<ModelLis
   return { kind: 'terms', permit: [{ op: REBAC_TUPLES_PLAN_OP, args: expr }], deny: [], ...(truths.size > 0 ? { validUntil: now ?? new Date(0) } : {}) };
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 const CAVEAT_KEY = /^[0-9a-f]{64}$/;
-
-const isSubjectKeys = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 function parseGroups(v: unknown, fail: (problem: string) => never): RebacPlanGroup[] {
   if (!Array.isArray(v) || v.length === 0) return fail('tuples.conditional must be a non-empty array');
   return v.map((g: unknown) => {
-    if (!isRecord(g) || Object.keys(g).some((k) => k !== 'caveat' && k !== 'subjects')) return fail('tuples.conditional groups must be { caveat, subjects }');
+    if (!isPlainObject(g) || Object.keys(g).some((k) => k !== 'caveat' && k !== 'subjects')) return fail('tuples.conditional groups must be { caveat, subjects }');
     if (typeof g.caveat !== 'string' || !CAVEAT_KEY.test(g.caveat)) return fail('tuples.conditional caveat must be a caveat key');
-    if (!isSubjectKeys(g.subjects) || g.subjects.length === 0) return fail('tuples.conditional subjects must be a non-empty array of subject keys');
+    if (!isStringArray(g.subjects, { nonEmpty: true }) || g.subjects.length === 0) return fail('tuples.conditional subjects must be a non-empty array of subject keys');
     return { caveat: g.caveat, subjects: [...g.subjects] };
   });
 }
@@ -305,7 +300,7 @@ export function parseRebacPlanArgs(args: unknown): RebacPlanExpr {
   const fail = (problem: string): never => {
     throw new Error(`${REBAC_TUPLES_PLAN_OP}: ${problem}`);
   };
-  if (!isRecord(args)) return fail(`args must be an object, got ${q(args)}`);
+  if (!isPlainObject(args)) return fail(`args must be an object, got ${q(args)}`);
   const keys = Object.keys(args);
   if (keys.length !== 1 || !['tuples', 'any', 'all'].includes(keys[0])) return fail(`args must have exactly one of tuples, any, all; got ${q(keys)}`);
   const [key] = keys;
@@ -316,9 +311,9 @@ export function parseRebacPlanArgs(args: unknown): RebacPlanExpr {
     return key === 'any' ? { any: parts } : { all: parts };
   }
   const t = args.tuples;
-  if (!isRecord(t) || Object.keys(t).some((k) => k !== 'relation' && k !== 'subjects' && k !== 'conditional')) return fail('tuples must be { relation, subjects, conditional? }');
+  if (!isPlainObject(t) || Object.keys(t).some((k) => k !== 'relation' && k !== 'subjects' && k !== 'conditional')) return fail('tuples must be { relation, subjects, conditional? }');
   if (typeof t.relation !== 'string' || !NAME_PATTERN.test(t.relation)) return fail('tuples.relation must be a relation name');
-  if (!isSubjectKeys(t.subjects)) return fail('tuples.subjects must be an array of subject keys');
+  if (!isStringArray(t.subjects, { nonEmpty: true })) return fail('tuples.subjects must be an array of subject keys');
   if (t.conditional === undefined) return { tuples: { relation: t.relation, subjects: [...t.subjects] } };
   return { tuples: { relation: t.relation, subjects: [...t.subjects], conditional: parseGroups(t.conditional, fail) } };
 }

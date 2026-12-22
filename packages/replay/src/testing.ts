@@ -1,3 +1,4 @@
+import { isPlainObject } from '@spinajs/util';
 import type { ReplayChange, ReplayChangeOp, RowImage } from './change.js';
 import type { ChangePage, ChangeReader } from './reader.js';
 
@@ -22,12 +23,10 @@ export interface PendingChange {
   readonly seq: number;
 }
 
-const isRow = (v: unknown): v is RowImage => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function json(image: RowImage | undefined): RowImage | null {
   if (image === undefined) return null;
   const copy: unknown = JSON.parse(JSON.stringify(image));
-  return isRow(copy) ? copy : null;
+  return isPlainObject(copy) ? copy : null;
 }
 
 /**

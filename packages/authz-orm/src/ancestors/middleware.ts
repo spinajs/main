@@ -3,8 +3,7 @@ import type { ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 import { WriteObserver, upsertKeys } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, InsertQueryBuilder, OrmDriver, RowChange, WriteStatement } from '@spinajs/orm';
-
-import { idText } from '../ids.js';
+import { idText } from '@spinajs/util';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';

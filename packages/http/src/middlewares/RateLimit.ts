@@ -1,7 +1,7 @@
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { DEFAULT_IPV6_PREFIX, throttleIp } from '@spinajs/util';
+import { DEFAULT_IPV6_PREFIX, omitUndefined, throttleIp } from '@spinajs/util';
 import { DataValidator } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
 
@@ -199,8 +199,6 @@ function shown(value: unknown): string {
   }
 }
 
-const defined = (settings: Partial<IRateLimitSettings>): Partial<IRateLimitSettings> => Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== undefined));
-
 /** The declaration `@RateLimit({ config: false })`. */
 function isDeclaredOff(m: { Type: unknown; Options?: unknown[] }): boolean {
   const type = m.Type as { prototype?: unknown } | undefined;
@@ -366,7 +364,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
   private current(): Partial<IRateLimitSettings> {
     if (this.settings) return this.settings;
-    return { ...this.options.default, ...defined({ limit: this.options.limit, windowSeconds: this.options.windowSeconds, by: this.options.by }) };
+    return { ...this.options.default, ...omitUndefined({ limit: this.options.limit, windowSeconds: this.options.windowSeconds, by: this.options.by }) };
   }
 
   private resolveSettings(): RateLimitDefault | false {
@@ -374,7 +372,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
     this.validate(OPTIONS_SCHEMA, this.options, '@RateLimit', InvalidArgument);
     const { config, limit, windowSeconds, by, default: fallback } = this.options;
-    const inline = defined({ limit, windowSeconds, by });
+    const inline = omitUndefined({ limit, windowSeconds, by });
 
     if (config === false) {
       const others = Object.keys(this.options).filter((k) => k !== 'config');
@@ -401,7 +399,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
     if (this.options.headers === false && (configured as IRateLimitSettings).headers !== undefined) {
       throw new InvalidOption(`${config} has unknown key headers: the route declares headers: false`);
     }
-    return { ...base, ...defined(configured) };
+    return { ...base, ...omitUndefined(configured) };
   }
 
   private effectiveSettings(): RateLimitDefault | false | undefined {
@@ -422,7 +420,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
   private complete(settings: unknown, label: string, refusal: Refusal): RateLimitDefault {
     this.validate(COMPLETE_SETTINGS_SCHEMA, settings, label, refusal);
-    return { by: 'ip', ...defined(settings as IRateLimitSettings) } as RateLimitDefault;
+    return { by: 'ip', ...omitUndefined(settings as IRateLimitSettings) } as RateLimitDefault;
   }
 
   private validate(schema: object, value: unknown, label: string, refusal: Refusal): void {

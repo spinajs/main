@@ -3,7 +3,7 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { HttpResponse, ProbeBody } from '../harness/http.js';
 import type { Need } from '../harness/ports.js';
 import type { CookieJar } from '../helpers/cookies.js';
-import { sha256hex } from '../helpers/crypto.js';
+import { sha256 } from '@spinajs/util/crypto';
 import { BOB, in4xx, probe, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
@@ -59,7 +59,7 @@ async function expectNoSecretIn(h: HarnessWith<'secretStorage'>, id: IdentityRef
   const values = [...collectStrings(res.body, []), ...Object.values(res.headers), ...res.setCookie];
   const candidates = new Set(values.flatMap((v) => [v, ...v.split(/[^A-Za-z0-9_-]+/)]).filter((v) => v !== ''));
   for (const c of candidates) {
-    assert.ok(!hashes.has(sha256hex(c)), 'the answer holds a stored secret');
+    assert.ok(!hashes.has(sha256(c)), 'the answer holds a stored secret');
   }
 }
 

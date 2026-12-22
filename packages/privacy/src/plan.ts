@@ -1,6 +1,6 @@
 import { InvalidArgument } from '@spinajs/exceptions';
+import { compareStrings } from '@spinajs/util';
 
-import { byText } from './graph.js';
 import type { GraphEdge, RelationGraph } from './graph.js';
 
 export type StepAction = 'blank' | 'delete' | 'keep';
@@ -160,14 +160,14 @@ const longest = (paths: readonly (readonly GraphEdge[])[]): number => Math.max(.
 /** The erasure order of one subject model's rows and of every row that belongs to them, from the relation graph alone. */
 export function cascadePlan(graph: RelationGraph, subjectModel: string, models: PersonalModels): ErasurePlan {
   if (!models.subjects.has(subjectModel)) throw new InvalidArgument(`cascadePlan: ${subjectModel} is no @DataSubject model`);
-  const edges = [...graph.edges].sort((a, b) => byText(`${a.from}.${a.column}>${a.to}`, `${b.from}.${b.column}>${b.to}`));
+  const edges = [...graph.edges].sort((a, b) => compareStrings(`${a.from}.${a.column}>${a.to}`, `${b.from}.${b.column}>${b.to}`));
   const owned = new Set(edges.filter((e) => models.subjects.has(e.to) && !models.subjects.has(e.from)).map((e) => e.from));
   const reached = new Map([...models.subjects].map((s) => [s, reach(edges, s, models.subjects, owned)]));
   const own = reached.get(subjectModel)!;
 
   const ordered = parts(edges, [...own.keys()].sort());
   const cyclic = new Set(ordered.filter((p) => p.length > 1 || edges.some((e) => e.from === p[0] && e.to === p[0])).flat());
-  const steps = ordered.flatMap((part) => part.sort((a, b) => longest(own.get(b)!) - longest(own.get(a)!) || byText(a, b)).map((m) => stepOf(graph, m, own.get(m)!, models, m === subjectModel || !owned.has(m) ? undefined : onlyThroughOf(edges, m, subjectModel, own))));
+  const steps = ordered.flatMap((part) => part.sort((a, b) => longest(own.get(b)!) - longest(own.get(a)!) || compareStrings(a, b)).map((m) => stepOf(graph, m, own.get(m)!, models, m === subjectModel || !owned.has(m) ? undefined : onlyThroughOf(edges, m, subjectModel, own))));
 
   const outward = outwardEdges(edges, subjectModel, own, models, owned);
   const covered = new Map([...reached].map(([s, paths]) => [s, new Set([...paths.keys(), ...outwardEdges(edges, s, paths, models, owned).map((e) => e.to)])]));

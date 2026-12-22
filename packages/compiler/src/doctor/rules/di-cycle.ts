@@ -1,6 +1,6 @@
 import type { Diagnostic, Manifest } from '@spinajs/manifest';
 import { isUnresolvedTokenKey } from '../../token-key.js';
-import { compareCodeUnits } from '../../sort.js';
+import { compareStrings } from '@spinajs/util';
 import { diagnostic, type DoctorRule } from '../rule.js';
 import { servicesByToken } from './providers.js';
 
@@ -65,7 +65,7 @@ function cycleThrough(start: string, adjacency: Map<string, string[]>, members: 
   const queue = [start];
   for (let head = 0; head < queue.length; head++) {
     const v = queue[head];
-    const next = (adjacency.get(v) ?? []).filter((w) => members.has(w)).sort(compareCodeUnits);
+    const next = (adjacency.get(v) ?? []).filter((w) => members.has(w)).sort(compareStrings);
     for (const w of next) {
       if (w === start) {
         const path = [v];
@@ -92,7 +92,7 @@ export const diCycle: DoctorRule = {
     const out: Diagnostic[] = [];
     const report = (component: string[], adjacency: Map<string, string[]>, severity: Diagnostic['severity']) => {
       const members = new Set(component);
-      const start = [...members].sort(compareCodeUnits)[0];
+      const start = [...members].sort(compareStrings)[0];
       const names = cycleThrough(start, adjacency, members).map((id) => byId.get(id)!.className);
       out.push(diagnostic('DI002', severity, `Dependency cycle: ${names.join(' -> ')} -> ${names[0]}`, byId.get(start)!.source));
     };

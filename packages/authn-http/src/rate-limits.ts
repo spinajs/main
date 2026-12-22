@@ -1,5 +1,5 @@
 import './register-schema.js';
-import { createHmac } from 'node:crypto';
+import { hmacSha256 } from '@spinajs/util/crypto';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { configuredRateLimit } from '@spinajs/http';
@@ -21,7 +21,7 @@ const PENDING_KEY_DOMAIN = 'spinajs.authn-http.rate-limit.pending-session\0';
 export function pendingSessionKeyOf(ctx: Pick<IMiddlewareContext, 'storage'>, secret: unknown): string | undefined {
   const handle = ctx.storage.AuthnSession?.handle;
   if (handle?.state !== 'pending' || typeof secret !== 'string' || secret === '') return undefined;
-  return `pending:${createHmac('sha256', secret).update(PENDING_KEY_DOMAIN + handle.id).digest('hex')}`;
+  return `pending:${hmacSha256(secret, PENDING_KEY_DOMAIN + handle.id)}`;
 }
 
 /**
