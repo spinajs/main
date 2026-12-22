@@ -9,7 +9,7 @@
 1. Importing `@spinajs/session-provider-redis` runs `@Injectable(SessionProvider)` on `RedisSessionStore`. It is registered under the `SessionProvider` token and as itself.
 2. `DefaultSessionIssuer` (from `@spinajs/authn-session`) declares `@AutoinjectService('authn.session', SessionProvider) Store`. When the issuer is built, the DI container reads `authn.session.service` and picks the registered `SessionProvider` whose class name equals that value.
 3. The container builds `RedisSessionStore` once (singleton) and awaits `RedisSessionStore.resolve()`:
-   - `createClient()` builds `new Redis(authn.session.redis ?? {})`;
+   - `createClient()` builds `new Redis(authn.session.redis)` (the schema makes an unset section `{}`);
    - an `error` listener on the client writes connection errors to the `redis-session-store` logger.
 
    `resolve()` sends no command, so the boot does not wait for Redis.
@@ -87,16 +87,16 @@ sequenceDiagram
 
 ## Configuration
 
-`RedisSessionStore` reads `authn.session.redis`. The other keys belong to `@spinajs/authn-session` and are listed because the store depends on them.
+`RedisSessionStore` reads `authn.session.redis`; its schema types the keys below and passes any other ioredis option through. The other keys belong to `@spinajs/authn-session` and are listed because the store depends on them.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.session.service` | `string` | `'MemorySessionStore'` | `'RedisSessionStore'` or the class name of a subclass | Picks this store |
 | `authn.session.redis` | `RedisOptions` (ioredis) | not set: `{}`, so `127.0.0.1:6379`, db `0` | any ioredis constructor options | Passed whole to `new Redis()` |
 | `authn.session.redis.host` | `string` | `'localhost'` (ioredis) | | Redis host |
-| `authn.session.redis.port` | `number` | `6379` (ioredis) | | Redis port |
+| `authn.session.redis.port` | `integer` | `6379` (ioredis) | `1`-`65535` | Redis port |
 | `authn.session.redis.password` | `string` | none | | `AUTH` password |
-| `authn.session.redis.db` | `number` | `0` (ioredis) | `0`-`15` on a default server | Database index |
+| `authn.session.redis.db` | `integer` | `0` (ioredis) | `>= 0`; `0`-`15` on a default server | Database index |
 | `authn.session.redis.keyPrefix` | `string` | `''` | | Prefix of every key the store writes, scans and truncates |
 | `authn.session.redis.tls` | `object` | none | Node `tls.connect` options | Turns on TLS |
 | `authn.session.redis.sentinels`, `authn.session.redis.name` | `{ host, port }[]`, `string` | none | | Connects through Redis Sentinel to the named master |

@@ -12,6 +12,9 @@ import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
+export * from './bootstrap.js';
+export * from './schemas/session-redis.configuration.js';
+
 /** The JSON value of `session:<SessionId>`. */
 interface IStoredSession {
   Subject: string;
@@ -376,7 +379,7 @@ export class RedisSessionStore extends SessionProvider {
 
   protected createClient(): Redis {
     // The whole config object goes to ioredis (host, port, password, db, keyPrefix, tls, ...).
-    return new Redis(this.RedisConfig ?? {});
+    return new Redis(this.RedisConfig);
   }
 
   protected sessionKey(sessionId: string): string {
