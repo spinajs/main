@@ -2,7 +2,7 @@ import { FALSE, TRUE, simplify } from '../contracts/filter.js';
 import type { ResourceFilter } from '../contracts/filter.js';
 import type { DenyReason, FieldSet, TraceStep, Vote } from '../contracts/decision.js';
 import type { ResourceRef } from '../contracts/principal.js';
-import { isObject } from './internal/util.js';
+import { defineOwn, isFiniteNumber, isObjectLike, isStrictPlainObject } from '@spinajs/util';
 
 export { deepFreeze } from '@spinajs/util';
 
@@ -35,11 +35,6 @@ export const budget = (n: number): Budget => ({ left: n });
 /** Which non-structural ops a filter may hold; `'*'` = any well-formed op. */
 export type OpPolicy = ReadonlySet<string> | '*';
 
-const isPlain = (v: object): boolean => {
-  const proto = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-};
-
 export const describeError = (e: unknown): string => {
   try {
     if (e instanceof Error) return `${e.name}: ${e.message}`;
@@ -62,7 +57,7 @@ export function faultVote(model: string, error: string): Vote {
  */
 export function sanitizeVote(raw: unknown, model: string, capabilities: { readonly effects?: unknown; readonly residuals?: unknown }): Vote {
   try {
-    if (!isObject(raw)) throw new VoteFault(`vote is not an object (${raw === null ? 'null' : typeof raw})`);
+    if (!isObjectLike(raw)) throw new VoteFault(`vote is not an object (${raw === null ? 'null' : typeof raw})`);
     if (raw.error !== undefined) return faultVote(model, `model reported an error: ${describeError(raw.error)}`);
 
     const ops = new Set(Array.isArray(capabilities.residuals) ? capabilities.residuals.filter((o): o is string => typeof o === 'string') : []);
@@ -102,7 +97,7 @@ export function sanitizeVote(raw: unknown, model: string, capabilities: { readon
 export function sanitizeFilter(f: unknown, ops: OpPolicy, where: string, nodes: Budget, values: Budget, depth = 1): ResourceFilter {
   if (depth > MAX_FILTER_DEPTH) throw new VoteFault(`${where} is nested deeper than ${MAX_FILTER_DEPTH}`);
   spend(nodes, where);
-  if (!isObject(f)) throw new VoteFault(`${where} is not a filter`);
+  if (!isObjectLike(f)) throw new VoteFault(`${where} is not a filter`);
   const op = f.op;
   if (typeof op !== 'string') throw new VoteFault(`${where} has no string op`);
   if (!STRUCTURAL.has(op)) {
@@ -169,8 +164,6 @@ function spend(nodes: Budget, where: string): void {
   if (--nodes.left < 0) throw new VoteFault(`${where}: the filters hold more than the budget of nodes`);
 }
 
-const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-
 function sanitizeValue(v: unknown, where: string, nodes: Budget): unknown {
   if (v === null || typeof v === 'string' || typeof v === 'boolean' || isFiniteNumber(v)) return v;
   if (Array.isArray(v)) {
@@ -183,13 +176,13 @@ function sanitizeValue(v: unknown, where: string, nodes: Budget): unknown {
     }
     return Object.freeze(out);
   }
-  if (isObject(v) && isPlain(v) && Object.keys(v).length === 1 && Object.hasOwn(v, 'ref') && typeof v.ref === 'string') return Object.freeze({ ref: v.ref });
+  if (isObjectLike(v) && isStrictPlainObject(v) && Object.keys(v).length === 1 && Object.hasOwn(v, 'ref') && typeof v.ref === 'string') return Object.freeze({ ref: v.ref });
   throw new VoteFault(`${where}: cmp value is not a literal (string, finite number, boolean, null, list) or a { ref }`);
 }
 
 /** A frozen `{ type, id? }` copy, or undefined when not ref-shaped (`id: null` = no id). */
 export function copyRef(v: unknown): ResourceRef | undefined {
-  if (!isObject(v) || typeof v.type !== 'string' || v.type === '') return undefined;
+  if (!isObjectLike(v) || typeof v.type !== 'string' || v.type === '') return undefined;
   const id = v.id;
   if (id === undefined || id === null) return Object.freeze({ type: v.type });
   return typeof id === 'string' ? Object.freeze({ type: v.type, id }) : undefined;
@@ -201,30 +194,30 @@ function sanitizeDenies(v: unknown, ops: OpPolicy, nodes: Budget, values: Budget
   const out: { readonly when: ResourceFilter; readonly reason: DenyReason }[] = [];
   for (let i = 0; i < v.length; i++) {
     const entry = i in v ? v[i] : undefined;
-    if (!isObject(entry)) throw new VoteFault(`denies[${i}] is not an object`);
+    if (!isObjectLike(entry)) throw new VoteFault(`denies[${i}] is not an object`);
     out.push(Object.freeze({ when: simplify(sanitizeFilter(entry.when, ops, `denies[${i}].when`, nodes, values)), reason: sanitizeReason(entry.reason, `denies[${i}].reason`, values) }));
   }
   return Object.freeze(out);
 }
 
 function sanitizeReason(v: unknown, where: string, values: Budget): DenyReason {
-  if (!isObject(v) || !isPlain(v) || typeof v.code !== 'string' || v.code === '') throw new VoteFault(`${where} is not a deny reason with a string code`);
+  if (!isObjectLike(v) || !isStrictPlainObject(v) || typeof v.code !== 'string' || v.code === '') throw new VoteFault(`${where} is not a deny reason with a string code`);
   return copyData(v, true, values) as DenyReason;
 }
 
 function sanitizeRoles(v: unknown, values: Budget): Readonly<Record<string, string>> {
-  if (!isObject(v) || !isPlain(v)) throw new VoteFault('roles is not a plain object');
+  if (!isObjectLike(v) || !isStrictPlainObject(v)) throw new VoteFault('roles is not a plain object');
   const out: Record<string, string> = {};
   for (const k of Object.keys(v)) {
     if (typeof v[k] !== 'string') throw new VoteFault(`roles.${k} is not a string`);
     spendValues(values, 1);
-    define(out, k, v[k]);
+    defineOwn(out, k, v[k]);
   }
   return Object.freeze(out);
 }
 
 function sanitizeFields(v: unknown, values: Budget): FieldSet {
-  if (!isObject(v)) throw new VoteFault('fields is not an object');
+  if (!isObjectLike(v)) throw new VoteFault('fields is not an object');
   const out: { -readonly [K in keyof FieldSet]: FieldSet[K] } = {};
   for (const key of ['read', 'write', 'hide'] as const) {
     const list = v[key];
@@ -242,7 +235,7 @@ function sanitizeTrace(v: unknown, model: string, values: Budget): readonly Trac
   const out: TraceStep[] = [];
   for (let i = 0; i < v.length && i < MAX_TRACE_STEPS; i++) {
     const s: unknown = v[i];
-    if (!isObject(s) || typeof s.step !== 'string' || typeof s.note !== 'string') continue;
+    if (!isObjectLike(s) || typeof s.step !== 'string' || typeof s.note !== 'string') continue;
     out.push(traceStep(model, s, values));
   }
   return Object.freeze(out);
@@ -309,11 +302,11 @@ function copyValue(v: unknown, depth: number, path: Set<object>, strict: boolean
       for (let i = 0; i < v.length; i++) out.push(copyValue(i in v ? v[i] : undefined, depth + 1, path, strict, values));
       return Object.freeze(out);
     }
-    if (!isPlain(v)) return reject('class instance in data');
+    if (!isStrictPlainObject(v)) return reject('class instance in data');
     const out: Record<string, unknown> = {};
     for (const k of Object.keys(v)) {
-      const item = copyValue((v as Record<string, unknown>)[k], depth + 1, path, strict, values);
-      if (item !== undefined) define(out, k, item);
+      const item = copyValue(v[k], depth + 1, path, strict, values);
+      if (item !== undefined) defineOwn(out, k, item);
     }
     return Object.freeze(out);
   } finally {
@@ -321,7 +314,3 @@ function copyValue(v: unknown, depth: number, path: Set<object>, strict: boolean
   }
 }
 
-// defineProperty: a '__proto__' key from parsed JSON stays an own data key instead of hitting the setter.
-function define(o: Record<string, unknown>, k: string, value: unknown): void {
-  Object.defineProperty(o, k, { value, enumerable: true, writable: true, configurable: true });
-}

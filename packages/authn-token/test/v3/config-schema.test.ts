@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { generateKeyPairSync } from 'node:crypto';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { AUTHN_JWT_CONFIGURATION_SCHEMA, AUTHN_TOKEN_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import { AuthnTokenConfigBootstrapper } from '../../src/bootstrap.js';
@@ -11,7 +11,7 @@ import authnToken from '../../src/config/authn-token.js';
 import { SecureRandomTokenProvider } from '../../src/generator.js';
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_TOKEN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA];
 const bad = (authn: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn } });
@@ -22,7 +22,7 @@ const issuers = (...items: Record<string, unknown>[]) => ({ jwt: { issuers: item
 async function jwtBootError(...items: Record<string, unknown>[]): Promise<string> {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: issuers(...items) } });
   try {
-    await readingFrom(new JwtBearerStrategy(), child).resolve();
+    await bindConfigurationContainer(new JwtBearerStrategy(), child).resolve();
     return '';
   } catch (e) {
     return String(e);
@@ -159,7 +159,7 @@ describe('authn.token and authn.jwt through the schema', () => {
     it('refuses a prefix and length that make a token over 1024 characters', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { token: { prefix: 'p'.repeat(1000), length: 300 } } } });
       await child.resolve(Configuration);
-      const provider = readingFrom(new SecureRandomTokenProvider(), child);
+      const provider = bindConfigurationContainer(new SecureRandomTokenProvider(), child);
       let error: unknown;
       try {
         await provider.generate();
@@ -167,7 +167,7 @@ describe('authn.token and authn.jwt through the schema', () => {
         error = e;
       }
       expect(String(error)).to.contain('longer than 1024');
-      const strategy = readingFrom(new TokenStrategy(), child);
+      const strategy = bindConfigurationContainer(new TokenStrategy(), child);
       let boot1: unknown;
       try {
         await strategy.resolve();
@@ -179,7 +179,7 @@ describe('authn.token and authn.jwt through the schema', () => {
 
     it('reads the configured token format through @Config', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { token: { prefix: 'acme_', length: 48 } } } });
-      const token = await readingFrom(new SecureRandomTokenProvider(), child).generate();
+      const token = await bindConfigurationContainer(new SecureRandomTokenProvider(), child).generate();
       expect(token.Plaintext.startsWith('acme_')).to.eq(true);
       expect(token.Plaintext.length).to.eq('acme_'.length + Math.ceil((48 * 4) / 3));
     });

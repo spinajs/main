@@ -2,7 +2,7 @@ import type express from 'express';
 import type { IContainer } from '@spinajs/di';
 import type { Configuration } from '@spinajs/configuration';
 import type { Log } from '@spinajs/log';
-import { InvalidOption } from '@spinajs/exceptions';
+import { InvalidOption, isCrash } from '@spinajs/exceptions';
 
 import { Response } from '../interfaces.js';
 import { describeConfigEntry, resolveConfiguredTypes } from '../configured-types.js';
@@ -53,8 +53,6 @@ export function stageOf(res: express.Response | undefined): ErrorStage {
 }
 
 const ROUTE_ERROR = Symbol('routeError');
-
-const isCrash = (error: unknown): boolean => (error as { crash?: unknown } | null | undefined)?.crash === true;
 
 /** The error the route's reply answers, for `proceed()` of an around middleware. */
 export function routeErrorOf(res: express.Response): unknown {

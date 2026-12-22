@@ -5,6 +5,7 @@ import type { JsonSchema } from '../schema/derive.js';
 import { isDeclaredIn } from '../schema/framework-members.js';
 import { unwrapTransparent } from '../schema/wrappers.js';
 import { isReference } from '../type-shapes.js';
+import { inDefaultLib } from '../schema/naming.js';
 
 const PAGE_KINDS = new Map<string, RoutePagination['kind']>([['Page', 'offset'], ['CursorPage', 'cursor']]);
 const PAGE_NAMES: Record<RoutePagination['kind'], string[]> = { offset: ['page'], cursor: ['cursor', 'after'] };
@@ -26,8 +27,6 @@ interface FoundPage {
   kind: RoutePagination['kind'];
   item: ts.Type;
 }
-
-const inDefaultLib = (symbol: ts.Symbol): boolean => symbol.declarations?.[0]?.getSourceFile().hasNoDefaultLib === true;
 
 function itemOf(checker: ts.TypeChecker, type: ts.Type, node: ts.Node): ts.Type | undefined {
   const items = checker.getPropertyOfType(type, 'items');

@@ -1,11 +1,11 @@
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { quote } from '@spinajs/util';
 
 import { AUDIT_WIDTHS } from './contracts.js';
 import type { AuditFilter, AuditPage, AuditPinnedHead, AuditQuery, AuditReader, AuditSubject, AuditTrail, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from './contracts.js';
 import type { RecordErasure } from './erasure.js';
 import { AuditConfigError, AuditNotSupported } from './errors.js';
-import { quoted } from './guards.js';
 import { auditHash, hasHashSecret } from './mask.js';
 import { auditStore } from './stores.js';
 
@@ -16,7 +16,7 @@ const TRACE_ID = /^[0-9a-f]{32}$/;
 async function readerOf(config: TrailConfig, operation: string, container: IContainer): Promise<AuditReader> {
   const store = await auditStore(config, container);
   const reader = await store.reader(config);
-  if (!reader) throw new AuditNotSupported(`audit: trail ${quoted(config.name)} (store ${store.constructor.name}) cannot be read from this application (${operation})`);
+  if (!reader) throw new AuditNotSupported(`audit: trail ${quote(config.name)} (store ${store.constructor.name}) cannot be read from this application (${operation})`);
   return reader;
 }
 
@@ -24,18 +24,18 @@ async function readerOf(config: TrailConfig, operation: string, container: ICont
 function dataSubjectLookup(config: TrailConfig, dataSubject: string, container: IContainer): string {
   if (dataSubject.length === 0 || dataSubject.length > AUDIT_WIDTHS.data_subject) throw new AuditConfigError(`audit: dataSubject must be 1 to ${AUDIT_WIDTHS.data_subject} characters`);
   if (config.omit.includes('dataSubject') || config.mask.includes('dataSubject')) {
-    throw new AuditConfigError(`audit: trail ${quoted(config.name)} masks or omits dataSubject; it cannot be read or erased by data subject`);
+    throw new AuditConfigError(`audit: trail ${quote(config.name)} masks or omits dataSubject; it cannot be read or erased by data subject`);
   }
   if (!config.hash.includes('dataSubject')) return dataSubject;
   if (!hasHashSecret(container)) {
-    throw new AuditConfigError(`audit: trail ${quoted(config.name)} hashes dataSubject without audit.hashKey.secret; a key that is random per process cannot find the events, so it cannot be read or erased by data subject`);
+    throw new AuditConfigError(`audit: trail ${quote(config.name)} hashes dataSubject without audit.hashKey.secret; a key that is random per process cannot find the events, so it cannot be read or erased by data subject`);
   }
   return auditHash(dataSubject, container);
 }
 
 // A reader written before AuditFilter.dataSubject ignores the key and would hand out other people's events.
 function ownEvents(config: TrailConfig, reader: AuditReader, lookup: string, events: readonly StoredAuditEvent[]): readonly StoredAuditEvent[] {
-  if (events.some((e) => e.dataSubject !== lookup)) throw new AuditNotSupported(`audit: the reader ${reader.constructor.name} of trail ${quoted(config.name)} does not filter by dataSubject`);
+  if (events.some((e) => e.dataSubject !== lookup)) throw new AuditNotSupported(`audit: the reader ${reader.constructor.name} of trail ${quote(config.name)} does not filter by dataSubject`);
   return events;
 }
 
@@ -64,7 +64,7 @@ export class StoreAuditTrail implements AuditTrail {
   }
 
   byTrace(traceId: string, query?: AuditQuery): Promise<readonly StoredAuditEvent[]> {
-    if (!TRACE_ID.test(traceId)) return Promise.reject(new AuditConfigError(`audit: ${quoted(traceId)} is not a trace id`));
+    if (!TRACE_ID.test(traceId)) return Promise.reject(new AuditConfigError(`audit: ${quote(traceId)} is not a trace id`));
     return listAudit(this.config, 'byTrace', { traceId }, query, this.container);
   }
 
@@ -75,7 +75,7 @@ export class StoreAuditTrail implements AuditTrail {
   async *sinceEach(seq: number, query: AuditQuery = {}): AsyncGenerator<AuditPage> {
     const afterSeq = Math.max(seq, query.afterSeq ?? seq);
     if (afterSeq > 0 && query.source === undefined) {
-      throw new AuditConfigError(`audit: afterSeq is a position on one connection, and sinceEach reads trail ${quoted(this.config.name)} on every connection its reader walks; pass query.source to resume one of them`);
+      throw new AuditConfigError(`audit: afterSeq is a position on one connection, and sinceEach reads trail ${quote(this.config.name)} on every connection its reader walks; pass query.source to resume one of them`);
     }
     const limit = pageLimit(query);
     const reader = await readerOf(this.config, 'sinceEach', this.container);
@@ -145,11 +145,11 @@ export class StoreAuditTrail implements AuditTrail {
 
   private async verifier(operation: string): Promise<AuditReader> {
     const { name, integrity } = this.config;
-    if (integrity !== 'sealed') throw new AuditNotSupported(`audit: trail ${quoted(name)} is not sealed, so it has nothing to verify (audit.trails.${name}.integrity)`);
+    if (integrity !== 'sealed') throw new AuditNotSupported(`audit: trail ${quote(name)} is not sealed, so it has nothing to verify (audit.trails.${name}.integrity)`);
     return readerOf(this.config, operation, this.container);
   }
 
   private cannotVerify(reader: AuditReader): AuditNotSupported {
-    return new AuditNotSupported(`audit: the reader ${reader.constructor.name} of trail ${quoted(this.config.name)} cannot verify seals`);
+    return new AuditNotSupported(`audit: the reader ${reader.constructor.name} of trail ${quote(this.config.name)} cannot verify seals`);
   }
 }

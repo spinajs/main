@@ -35,7 +35,8 @@ export default {
 
 ```ts sample
 import { Forbidden } from '@spinajs/exceptions';
-import { BasePolicy, cidrMatcher } from '@spinajs/http';
+import { BasePolicy } from '@spinajs/http';
+import { cidrMatcher } from '@spinajs/util';
 import type { ISocketPolicyRequest } from '@spinajs/http-socket';
 
 const office = cidrMatcher(['10.20.0.0/16']);

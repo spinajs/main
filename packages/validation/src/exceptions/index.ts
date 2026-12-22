@@ -1,5 +1,6 @@
 import { Exception } from '@spinajs/exceptions';
 import { ErrorObject } from 'ajv';
+import { unescapeJsonPointer } from '@spinajs/util';
 import { NON_FINITE_MARK } from '../keywords.js';
 
 /**
@@ -296,7 +297,7 @@ function schemaNodeAt(schema: unknown, schemaPath: string): unknown {
 
   let node: any = schema;
   for (const segment of schemaPath.slice(2).split('/')) {
-    const key = decodeURIComponent(segment).replace(/~1/g, '/').replace(/~0/g, '~');
+    const key = unescapeJsonPointer(decodeURIComponent(segment));
     if (node === null || typeof node !== 'object' || !(key in node)) {
       return undefined;
     }

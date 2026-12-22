@@ -10,6 +10,7 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Config } from '@spinajs/configuration';
+import { sameInstant } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
@@ -468,10 +469,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   protected expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean {
-    if (a === undefined || b === undefined) {
-      return a === b;
-    }
-    return a.toMillis() === b.toMillis();
+    return sameInstant(a, b);
   }
 
   protected async isTimeToLiveEnabled(): Promise<boolean> {

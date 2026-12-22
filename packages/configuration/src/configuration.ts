@@ -31,7 +31,7 @@ import {
   normalizeEnvironment,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, IContainer, Injectable } from '@spinajs/di';
-import { isPathPrefix, isUnsafeKey, unsafeKeyIn } from '@spinajs/util';
+import { isPathPrefix, isUnsafeKey, unescapeJsonPointer, unsafeKeyIn } from '@spinajs/util';
 import { reportUsage, type UsageOptions } from '@spinajs/usage';
 
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
@@ -192,8 +192,6 @@ export interface RefusedBranch {
 const DROPPED_KEY_MESSAGE = 'Configuration key ${path} is not declared by schema ${schema} and was removed${?suggestion}; did you mean ${suggestion}?${/suggestion}';
 const nonFiniteError = (instancePath: string): ErrorObject => ({ keyword: 'type', instancePath, schemaPath: '#', params: { type: 'finite number' }, message: 'must be a finite number' });
 
-const decodePointer = (segment: string) => segment.replace(/~1/g, '/').replace(/~0/g, '~');
-
 // Ajv tags the sub-errors of a propertyNames check with `propertyName`; the check itself reports the key in `params`.
 const isNameError = (e: ErrorObject) => e.propertyName !== undefined;
 
@@ -208,7 +206,7 @@ function toViolations(module: string, schema: string, errors: ErrorObject[]): Co
   for (const e of errors) {
     if (isNameError(e)) continue;
 
-    const segments = e.instancePath.split('/').filter((p) => p !== '').map(decodePointer);
+    const segments = e.instancePath.split('/').filter((p) => p !== '').map(unescapeJsonPointer);
     const key = keyOf(e);
     if (key !== undefined) segments.push(String(key));
 
@@ -1247,7 +1245,7 @@ export class FrameworkConfiguration extends Configuration {
     let violations = toViolations(s.$configurationModule, schema, errors);
     if (violations.length === 0) {
       // An invalid configuration must never pass, whatever shape Ajv reported.
-      violations = errors.map((e) => ({ path: [s.$configurationModule, ...e.instancePath.split('/').filter((p) => p !== '').map(decodePointer)].join('.'), schema, message: e.message ?? e.keyword }));
+      violations = errors.map((e) => ({ path: [s.$configurationModule, ...e.instancePath.split('/').filter((p) => p !== '').map(unescapeJsonPointer)].join('.'), schema, message: e.message ?? e.keyword }));
     }
     return { errors, violations };
   }

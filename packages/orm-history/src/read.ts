@@ -2,9 +2,8 @@ import { audit } from '@spinajs/audit';
 import type { AuditQuery, AuditSubject, AuditTrail, StoredAuditEvent } from '@spinajs/audit';
 import { auditSubjectId } from '@spinajs/audit-orm';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
-import type { Constructor } from '@spinajs/di';
-import { ModelBase, Orm, extractModelDescriptor } from '@spinajs/orm';
-import type { ModelBaseClass } from '@spinajs/orm';
+import { Orm, extractModelDescriptor, isModelClass } from '@spinajs/orm';
+import type { ModelBase, ModelBaseClass } from '@spinajs/orm';
 
 import { asOfFrom, assertInstant } from './as-of.js';
 import { currentRows, currentWhere, possibleKeys, tableOf } from './current.js';
@@ -130,10 +129,8 @@ function modelHistory(model: ModelBaseClass, spec: HistorySpec | undefined): Mod
   };
 }
 
-const isModelClass = (c: unknown): c is Constructor<ModelBase> => typeof c === 'function' && c.prototype instanceof ModelBase;
-
 // A JS caller can hand over an object whose `constructor` is not a model class.
-function classOf(row: ModelBase): Constructor<ModelBase> {
+function classOf(row: ModelBase): ModelBaseClass {
   const model: unknown = row.constructor;
   if (isModelClass(model)) return model;
   throw new HistoryConfigError(`orm-history: ${typeof model === 'function' ? model.name : typeof model} is not tracked (no @History and no audit.data.rules match)`);
