@@ -6,6 +6,7 @@ import { expect } from 'chai';
 import { CreateQueueCommand, DeleteMessageCommand, DeleteQueueCommand, GetQueueAttributesCommand, ReceiveMessageCommand, SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { SqsQueueClient } from '../../src/connection.js';
+import { resolveSqsClient } from '../support/client.js';
 import { TestConfiguration, SQS_ENDPOINT, SQS_REGION, SQS_CREDENTIALS } from './common.js';
 
 // raw SDK client used by the test harness ( NOT the transport under test ) to
@@ -115,18 +116,15 @@ describe('sqs queue transport', function () {
   it('emit sends the JSON envelope to SQS', async () => {
     // resolve the transport pointing its default queue channel at the URL we just
     // created ( getChannelForMessage falls back to defaultQueueChannel for jobs ).
-    const client = await DI.resolve(SqsQueueClient, [
-      {
-        service: 'SqsQueueClient',
-        name: 'sqs',
-        defaultQueueChannel: queueUrl,
-        options: {
-          region: SQS_REGION,
-          endpoint: SQS_ENDPOINT,
-          credentials: SQS_CREDENTIALS,
-        },
+    const client = await resolveSqsClient(SqsQueueClient, {
+      name: 'sqs',
+      defaultQueueChannel: queueUrl,
+      options: {
+        region: SQS_REGION,
+        endpoint: SQS_ENDPOINT,
+        credentials: SQS_CREDENTIALS,
       },
-    ]);
+    });
 
     await client.emit({
       Name: 'TestJob',
@@ -168,17 +166,14 @@ describe('sqs queue transport', function () {
 
     try {
       // resolve() must NOT throw even though no connection-level destination is set.
-      const client = await DI.resolve(SqsQueueClient, [
-        {
-          service: 'SqsQueueClient',
-          name: 'sqs-routing-only',
-          options: {
-            region: SQS_REGION,
-            endpoint: SQS_ENDPOINT,
-            credentials: SQS_CREDENTIALS,
-          },
+      const client = await resolveSqsClient(SqsQueueClient, {
+        name: 'sqs-routing-only',
+        options: {
+          region: SQS_REGION,
+          endpoint: SQS_ENDPOINT,
+          credentials: SQS_CREDENTIALS,
         },
-      ]);
+      });
 
       await client.emit({
         Name: 'TestJob',
@@ -220,21 +215,18 @@ describe('sqs queue transport', function () {
     let client: SqsQueueClient;
 
     async function makeClient(name: string, options: Record<string, unknown>) {
-      return DI.resolve(SqsQueueClient, [
-        {
-          service: 'SqsQueueClient',
-          name,
-          defaultQueueChannel: subQueueUrl,
-          options: {
-            region: SQS_REGION,
-            endpoint: SQS_ENDPOINT,
-            credentials: SQS_CREDENTIALS,
-            // short long-poll so the loop cycles / tears down fast in tests
-            waitTimeSeconds: 1,
-            ...options,
-          },
+      return resolveSqsClient(SqsQueueClient, {
+        name,
+        defaultQueueChannel: subQueueUrl,
+        options: {
+          region: SQS_REGION,
+          endpoint: SQS_ENDPOINT,
+          credentials: SQS_CREDENTIALS,
+          // short long-poll so the loop cycles / tears down fast in tests
+          waitTimeSeconds: 1,
+          ...options,
         },
-      ]);
+      });
     }
 
     beforeEach(async () => {
@@ -448,7 +440,7 @@ describe('sqs queue transport ( stubbed SQS )', function () {
   });
 
   function resolveClient(name: string, extra: Record<string, unknown> = {}) {
-    return DI.resolve(SqsQueueClient, [{ service: 'SqsQueueClient', name, options: { region: SQS_REGION }, ...extra }]);
+    return resolveSqsClient(SqsQueueClient, { name, options: { region: SQS_REGION }, ...extra });
   }
 
   // Each receive hands out the next of `bodies`, or none after a short wait.

@@ -6,6 +6,7 @@ import { DI } from '@spinajs/di';
 import type { IMessageRoutingOption, IQueueMessage } from '@spinajs/queue';
 import { CONFORMANCE_MAX_DELAY_MS, conformanceRouting, deadLetterBody, type TransportHarness } from '@spinajs/queue/testing';
 import { readMessageAttributes, SqsQueueClient } from '../../src/index.js';
+import { resolveSqsClient } from '../support/client.js';
 import { SQS_CREDENTIALS, SQS_ENDPOINT, SQS_REGION } from './common.js';
 
 // localstack has no "queue drained" signal, so "nothing more arrives" is a fixed wait, as on the other real brokers
@@ -93,15 +94,13 @@ async function setUp(o: { fifo: boolean }, created: string[]): Promise<Transport
   // every conformance message carries a MessageId, so on FIFO each one is its own group
   DI.register(conf(conformanceRouting(o.fifo ? { groupBy: 'MessageId' } : {}))).as(Configuration);
   await DI.resolve(Configuration);
-  const client = new SqsQueueClient({
-    service: 'SqsQueueClient',
+  const client = await resolveSqsClient(SqsQueueClient, {
     name: `conf-${id}`,
     defaultQueueChannel: queue,
     defaultTopicChannel: topic,
     defaultQueueDeadLetterChannel: dlq,
     options: { region: SQS_REGION, endpoint: SQS_ENDPOINT, credentials: SQS_CREDENTIALS, retryMode: 'transport', waitTimeSeconds: 1, visibilityTimeout: VISIBILITY_SECONDS },
   });
-  await client.resolve();
 
   return {
     client,

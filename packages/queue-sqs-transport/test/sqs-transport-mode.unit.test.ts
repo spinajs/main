@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Job, QueueJob, QueueHeaders, QueueMessageType, queueRedelivery, type IMessageRoutingOption, type IQueueJob, type IQueueMessage } from '@spinajs/queue';
@@ -32,8 +33,8 @@ const transport = (queue: string, dlq?: string, routing: Record<string, unknown>
 describe('sqs transport: retryMode', () => {
   afterEach(() => DI.clearCache());
 
-  it('rejects resolve() for an unknown options.retryMode', async () => {
-    expect(await failure(recordingClient({ queue: STANDARD, options: { retryMode: 'both' } }))).to.be.instanceOf(InvalidArgument);
+  it('refuses an unknown options.retryMode', async () => {
+    expect(await failure(recordingClient({ queue: STANDARD, options: { retryMode: 'both' } }))).to.be.instanceOf(InvalidConfiguration);
   });
 
   it('standard queue: retries with a delayed copy that carries the decision headers, and deletes the original', async () => {

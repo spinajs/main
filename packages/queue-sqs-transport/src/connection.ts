@@ -1,4 +1,5 @@
 import { IQueueMessage, IQueueConnectionOptions, QueueClient, QueueHeaders, QueueMessage, readQueueHeaders, withoutTransportHeaders, decideDelivery, resolveDeliveryPolicy, retryCountOf, unparseableMessage, UnparseableMessageError, type DeliveryDecision, type DeliveryPolicy } from '@spinajs/queue';
+import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { sha256 } from '@spinajs/util/crypto';
@@ -6,8 +7,7 @@ import { SQSClient, SendMessageCommand, ReceiveMessageCommand, DeleteMessageComm
 import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { MAX_SQS_DELAY_MS, NOT_BEFORE_ATTRIBUTE, readMessageAttributes, toMessageAttributes } from './attributes.js';
-
-const MAX_TIMER_MS = 2 ** 31 - 1;
+import { MAX_TIMER_MS, SQS_CONNECTION_OPTIONS_SCHEMA } from './connection.schema.js';
 
 /** SQS allows 12 hours of visibility counted from the receive; an hour is left for the handler that already ran. */
 const MAX_FIFO_RETRY_SECONDS = 39_600;
@@ -67,6 +67,9 @@ export interface ISqsConnectionOptions {
   retryMode?: 'redrive' | 'transport';
 }
 
+/** The bag once the options schema has filled its defaults. */
+type CheckedSqsOptions = ISqsConnectionOptions & Required<Pick<ISqsConnectionOptions, 'waitTimeSeconds' | 'maxMessages' | 'receiveErrorBackoffMs' | 'receiveErrorBackoffMaxMs' | 'retryMode'>>;
+
 /** What the transport reads of a received SQS message. */
 export type SqsReceived = Pick<Message, 'Body' | 'ReceiptHandle' | 'MessageId' | 'MessageAttributes' | 'Attributes'>;
 
@@ -111,6 +114,7 @@ export interface ISqsSubscriptionDescriptor {
 
 @PerInstanceCheck()
 @Injectable(QueueClient)
+@OptionsSchema(SQS_CONNECTION_OPTIONS_SCHEMA)
 export class SqsQueueClient extends QueueClient {
   /**
    * Underlying AWS SQS client. SQS is a plain HTTP service so there is no
@@ -147,7 +151,7 @@ export class SqsQueueClient extends QueueClient {
   }
 
   public async resolve(): Promise<void> {
-    const o = (this.Options.options ?? {}) as ISqsConnectionOptions;
+    const o = this.Options.options as CheckedSqsOptions;
 
     // SQS is HTTP based - there is no eager connection to establish and no
     // connection-level destination to validate here. Destinations are resolved
@@ -210,14 +214,7 @@ export class SqsQueueClient extends QueueClient {
   }
 
   protected readRetryMode(): 'redrive' | 'transport' {
-    // the bag is typed any; a typed local keeps the read out of no-unsafe-member-access
-    const options: Record<string, unknown> = this.Options.options ?? {};
-    const raw = options.retryMode;
-    if (raw === undefined) return 'redrive';
-    if (raw !== 'redrive' && raw !== 'transport') {
-      throw new InvalidArgument(`Queue connection ${this.Options.name}: options.retryMode must be 'redrive' or 'transport', got ${JSON.stringify(raw)}`);
-    }
-    return raw;
+    return (this.Options.options as CheckedSqsOptions).retryMode;
   }
 
   /**
@@ -392,7 +389,7 @@ export class SqsQueueClient extends QueueClient {
    * ( by unsubscribe / dispose ). Each received message goes to {@link handleMessage}.
    */
   protected async pollLoop(desc: ISqsSubscriptionDescriptor): Promise<void> {
-    const o = (this.Options.options ?? {}) as ISqsConnectionOptions;
+    const o = this.Options.options as CheckedSqsOptions;
 
     // Escalating backoff for the receive-error branch. Starts at the base delay,
     // doubles on each consecutive failure up to the cap, and is reset to the base
@@ -400,8 +397,8 @@ export class SqsQueueClient extends QueueClient {
     // ( deleted queue, revoked credentials, permanently dead endpoint ) makes the
     // SDK send throw immediately and the loop spins as a tight infinite loop,
     // spamming logs and hammering the SQS API.
-    const baseBackoff = Math.max(0, o.receiveErrorBackoffMs ?? 500);
-    const maxBackoff = Math.max(baseBackoff, o.receiveErrorBackoffMaxMs ?? 10000);
+    const baseBackoff = o.receiveErrorBackoffMs;
+    const maxBackoff = Math.max(baseBackoff, o.receiveErrorBackoffMaxMs);
     let backoff = baseBackoff;
 
     try {
@@ -412,8 +409,8 @@ export class SqsQueueClient extends QueueClient {
           res = await this.Sqs.send(
             new ReceiveMessageCommand({
               QueueUrl: desc.url,
-              WaitTimeSeconds: o.waitTimeSeconds ?? 20,
-              MaxNumberOfMessages: o.maxMessages ?? 1,
+              WaitTimeSeconds: o.waitTimeSeconds,
+              MaxNumberOfMessages: o.maxMessages,
               VisibilityTimeout: o.visibilityTimeout,
               MessageAttributeNames: ['All'],
               MessageSystemAttributeNames: ['ApproximateReceiveCount', 'MessageGroupId'],
@@ -553,7 +550,7 @@ export class SqsQueueClient extends QueueClient {
       return;
     }
 
-    if (this.RetryMode === 'redrive') {
+    if (this.RetryMode !== 'transport') {
       this.Log.error({ error, messageName: message.Name, queueUrl: desc.url }, 'Handler failed for ${messageName} on ${queueUrl}, leaving message for redelivery');
       return;
     }
@@ -569,7 +566,7 @@ export class SqsQueueClient extends QueueClient {
 
   /** A body that is not a JSON object has no type and no route. Redrive mode leaves it to AWS; transport mode dead-letters it. */
   protected async handleUnparseable(desc: ISqsSubscriptionDescriptor, m: SqsReceived, cause: unknown): Promise<void> {
-    if (this.RetryMode === 'redrive') {
+    if (this.RetryMode !== 'transport') {
       this.Log.error({ error: cause, queueUrl: desc.url, connection: this.Options.name }, 'Unparseable SQS message on ${queueUrl} ( ${connection} ), leaving for redelivery / DLQ');
       return;
     }

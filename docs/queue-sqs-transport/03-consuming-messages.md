@@ -148,8 +148,8 @@ For a `QueueJob` consumed through `QueueService`, a failed attempt marks the `qu
 | `queue.connections[].options.waitTimeSeconds` | `number` | `20` | `0`-`20` | Long-poll wait. Lower values make `dispose()` in tests faster but cost more empty receives. |
 | `queue.connections[].options.maxMessages` | `number` | `1` | `1`-`10` | Messages per receive. They are handled one after another, not in parallel. |
 | `queue.connections[].options.visibilityTimeout` | `number` | the queue's setting | `0`-`43200` seconds | Hide time of each received message. Must exceed the longest handler time times `maxMessages`. |
-| `queue.connections[].options.receiveErrorBackoffMs` | `number` | `500` | `>= 0` | First sleep after a failed receive. |
-| `queue.connections[].options.receiveErrorBackoffMaxMs` | `number` | `10000` | `>= receiveErrorBackoffMs` | Cap of the doubling sleep. |
+| `queue.connections[].options.receiveErrorBackoffMs` | `number` | `500` | `0`-`2147483647` ms | First sleep after a failed receive. |
+| `queue.connections[].options.receiveErrorBackoffMaxMs` | `number` | `10000` | `0`-`2147483647` ms; raised to `receiveErrorBackoffMs` when lower | Cap of the doubling sleep. |
 | `queue.connections[].options.retryMode` | `string` | `'redrive'` | `'redrive'`, `'transport'` | Who retries and dead-letters a failed message; see [Retry modes](#retry-modes). |
 
 Set on the SQS queue itself, not in SpinaJS: the redrive policy (`deadLetterTargetArn`, `maxReceiveCount`), the default visibility timeout, the message retention period and the delivery delay.
