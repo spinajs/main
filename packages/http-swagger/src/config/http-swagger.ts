@@ -1,4 +1,5 @@
-import { join, normalize, resolve, dirname } from 'path';
+import { join, dirname } from 'path';
+import { packageLibDirs } from '@spinajs/configuration';
 import { existsSync } from 'fs';
 import { ConfigVar, Configuration } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
@@ -35,16 +36,11 @@ const isSwaggerEnabled = () => DI.get<Configuration>(Configuration)?.get<unknown
 const swaggerEnabled = new ConfigVar(isSwaggerEnabled);
 const uiDistEnabled = new ConfigVar(() => isSwaggerEnabled() && existsSync(uiDist));
 
-function dir(path: string) {
-  return resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'http-swagger', 'lib', path)));
-}
-
-
 const httpSwagger = {
   system: {
     dirs: {
-      controllers: [dir('controllers')],
-      cli: [dir('cli')]
+      controllers: packageLibDirs('@spinajs/http-swagger', 'controllers'),
+      cli: packageLibDirs('@spinajs/http-swagger', 'cli')
     },
   },
   fs: {
