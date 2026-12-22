@@ -1,10 +1,10 @@
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 // Only cli/commands: the Cli takes the first export of each file there, so helpers and barrels must stay out.
 const authzOrmCli = {
   system: {
     dirs: {
-      cli: packageLibDirs('@spinajs/authz-orm', 'cli/commands'),
+      cli: packageLibDirs('authz-orm', 'cli/commands'),
     },
   },
 };
