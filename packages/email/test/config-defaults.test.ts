@@ -92,10 +92,10 @@ describe('email shipped config', function () {
       });
     }
 
-    it('leaves templates.defaults and resilience.timeout of a connection unset', async () => {
+    it('leaves templates.defaults of a connection unset and gives resilience.timeout its default', async () => {
       const cfg = await boot({ connections: [{ name: 'main', service: 'BlackHoleEmailTransport', templates: { defaults: unset() }, resilience: { timeout: unset() } }] });
       expect(cfg.get('email.connections.0.templates.defaults')).to.eq(null);
-      expect(cfg.get('email.connections.0.resilience.timeout')).to.eq(null);
+      expect(cfg.get('email.connections.0.resilience.timeout')).to.eq(30_000);
     });
 
     it('keeps the attachment check on', async () => {

@@ -49,8 +49,7 @@ export class DefaultEmailService extends EmailService {
     return typeof flag === 'boolean' ? flag : normalizeEnvironment(process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development') === 'prod';
   }
 
-  // A lazy value whose variable is not set reads null, which the schema default does not replace: the check must stay on.
-  @Config('email.attachments.check', { defaultValue: true })
+  @Config('email.attachments.check')
   protected CheckAttachments: boolean;
 
   @Config('fs.defaultProvider')
@@ -184,8 +183,7 @@ export class DefaultEmailService extends EmailService {
     const dEmail = new EmailSend();
     dEmail.hydrate(email);
 
-    // null when the count is a lazy value whose variable is not set
-    dEmail.RetryCount = email.retryCount ?? this.Configuration.retry.count ?? 3;
+    dEmail.RetryCount = email.retryCount ?? this.Configuration.retry.count;
 
     /** set queue schedule */
     if (email.schedule) {

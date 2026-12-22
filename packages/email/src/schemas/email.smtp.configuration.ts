@@ -111,7 +111,7 @@ const CONFIGURATION_SCHEMA = {
             properties: {
               retries: { type: 'integer', minimum: 0, default: 2 },
               delay: { type: 'integer', minimum: 0, default: 500 },
-              timeout: { type: ['integer', 'null'], minimum: 1, default: 30_000 },
+              timeout: { type: 'integer', minimum: 1, default: 30_000 },
             },
           },
           defaults: {
