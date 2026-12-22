@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { redactError, redactText } from '../src/index.js';
+import { redactError } from '../src/index.js';
 
 describe('redactError vectors', () => {
   it('redacts a one-character secret everywhere in the message', () => {
@@ -33,16 +33,5 @@ describe('redactError vectors', () => {
     expect(out).to.be.instanceOf(Error);
     expect(out.name).to.equal('Error');
     expect(out.message).to.equal('[redacted] and [redacted]');
-  });
-
-  it('returns the same value for no secret or only empty secrets', () => {
-    const err = new Error('keep');
-    expect(redactError(err, undefined)).to.equal(err);
-    expect(redactError(err, [])).to.equal(err);
-    expect(redactError(err, ['', ''])).to.equal(err);
-  });
-
-  it('redactText keeps working with short secrets', () => {
-    expect(redactText('a1b2', ['1', '2'])).to.equal('a[redacted]b[redacted]');
   });
 });

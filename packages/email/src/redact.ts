@@ -22,5 +22,3 @@ export function hasSecrets(email: Pick<IEmail, 'redact'>): boolean {
 export function redactText(text: string, secrets: readonly string[] | undefined): string {
   return secrets ? forms(secrets).reduce((t, s) => t.split(s).join(REDACTED), text) : text;
 }
-
-export { redactError } from '@spinajs/util';
