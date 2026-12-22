@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import crypto, { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { mock } from 'node:test';
-import { checkPublicJwk, decodeB64url, isCanonicalPoint, isSmallOrder, isValidKid, publicKeyObject, SMALL_ORDER, thumbprint, verifySignature } from '../src/jwk/index.js';
+import { checkPublicJwk, isCanonicalPoint, isSmallOrder, isValidKid, publicKeyObject, SMALL_ORDER, thumbprint, verifySignature } from '../src/jwk/index.js';
+import { decodeB64url } from '@spinajs/util/crypto';
 
 const RFC8037_X = '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo';
 const P = 2n ** 255n - 19n;
@@ -29,17 +30,6 @@ function hasRoot(y: bigint): boolean {
 }
 
 const ecJwk = () => generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' }) as { x: string; y: string };
-
-describe('jwk: strict base64url', () => {
-  it('decodes unpadded base64url only, with one text form', () => {
-    assert.deepStrictEqual(decodeB64url('AQID'), Buffer.from([1, 2, 3]));
-    for (const bad of ['AQID=', 'AQ+D', 'AQ/D', 'AQ D', 'A', 'AR', 'AQI\n', 7, null]) {
-      assert.strictEqual(decodeB64url(bad), null, String(bad));
-    }
-    // 'AR' would decode to 0x01 with stray bits; only 'AQ' is its canonical form.
-    assert.deepStrictEqual(decodeB64url('AQ'), Buffer.from([1]));
-  });
-});
 
 describe('jwk: Ed25519 point checks', () => {
   it('accepts the RFC 8037 A.1 key and its thumbprint is the A.3 value', () => {

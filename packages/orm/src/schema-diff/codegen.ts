@@ -3,6 +3,7 @@ import type { ColumnFamily, ColumnSqlSpec, ModelIndex } from '@spinajs/manifest'
 import { DateTime } from 'luxon';
 import { RawQuery } from '../builders/raw.js';
 import type { IColumnDescriptor } from '../interfaces.js';
+import { toSingleLine } from '../helpers.js';
 import { indexName } from './diff.js';
 import { autoIncrementOf, nullsNotDistinctOf } from './target.js';
 import type { SchemaChange, TargetColumn, TargetForeignKey, TargetTable } from './types.js';
@@ -122,9 +123,6 @@ const ESCAPES = new Map([
 // \p{Zl} and \p{Zp} are U+2028 and U+2029, which end a line in JavaScript source too.
 const quote = (text: string): string => `'${text.replace(/[\\'\n\r\p{Zl}\p{Zp}]/gu, (c) => ESCAPES.get(c) ?? `\\u${c.charCodeAt(0).toString(16)}`)}'`;
 
-// A line terminator in a live name would end the comment and turn the rest into code.
-const commentText = (text: string): string => text.replace(/[\r\n\p{Zl}\p{Zp}]/gu, ' ');
-
 function renderArg(arg: CallArg): string {
   if (typeof arg === 'string') return quote(arg);
   if (typeof arg === 'number') return String(arg);
@@ -229,8 +227,8 @@ export function planMigration(changes: SchemaChange[]): PlannedStep[] {
 
 function renderPlanned(planned: PlannedStep, allowDestructive: boolean): string[] {
   const lines = renderStep(planned.step);
-  if (!planned.destructive) return planned.reason ? [`// ${commentText(planned.reason)}`, ...lines] : lines;
-  const marker = `// DESTRUCTIVE: ${commentText(planned.reason ?? planned.step.kind)}`;
+  if (!planned.destructive) return planned.reason ? [`// ${toSingleLine(planned.reason)}`, ...lines] : lines;
+  const marker = `// DESTRUCTIVE: ${toSingleLine(planned.reason ?? planned.step.kind)}`;
   return allowDestructive ? [marker, ...lines] : [`${marker} (pass --allow-destructive to run it)`, ...lines.map((l) => `// ${l}`)];
 }
 

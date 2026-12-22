@@ -3,7 +3,7 @@ import type { OpaqueRef, PolicyIR } from '@spinajs/authz-ir';
 import { accessOf, permissionMatrix } from '@spinajs/authz-verify';
 import type { Access } from '@spinajs/authz-verify';
 import { Injectable } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { errorMessage, InvalidArgument } from '@spinajs/exceptions';
 import type { Manifest } from '@spinajs/manifest';
 
 import { EvidenceSource } from '../bundle.js';
@@ -28,7 +28,7 @@ export function manifestPolicy(text: string): PolicyIR {
   try {
     invalid = validateIR(parsed);
   } catch (e) {
-    throw new InvalidArgument(`the manifest authz.ir is invalid: ${e instanceof Error ? e.message : String(e)}`);
+    throw new InvalidArgument(`the manifest authz.ir is invalid: ${errorMessage(e)}`);
   }
   if (invalid.length > 0) throw new InvalidArgument(`the manifest authz.ir is invalid: ${invalid.map((d) => `${d.code} at ${d.path}`).join(', ')}`);
   return parsed;

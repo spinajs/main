@@ -12,7 +12,8 @@ import '@spinajs/idempotency';
 import { Intl } from '@spinajs/intl';
 import { Log } from '@spinajs/log';
 import type { TestApp } from '@spinajs/testing';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 import { appPort, httpApp, req, TestConfiguration } from './common.js';
 import { BaseController, BasePath, ConcurrencyLimit, Controllers, Deadline, DeadlineMiddleware, Get, HttpServer, Idempotent, Middleware, Ok, Post, Req, RequestDeadline, RouteMiddleware, ServerMiddleware } from '../src/index.js';
@@ -36,7 +37,7 @@ async function until(condition: () => boolean, ms = 5000): Promise<void> {
 /** A RequestDeadline reading `http.deadline` (absent when undefined) from a Configuration the http schema checked. */
 async function middleware(deadline: unknown) {
   const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: deadline === undefined ? {} : { http: { deadline } } });
-  const mw = readingFrom(new RequestDeadline(), container);
+  const mw = bindConfigurationContainer(new RequestDeadline(), container);
   Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub(), error: sinon.stub(), debug: sinon.stub() } });
   return mw;
 }

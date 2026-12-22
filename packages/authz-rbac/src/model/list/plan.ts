@@ -5,6 +5,7 @@ import type { RelationColumnPlanArgs, RelationPlanArgs } from '@spinajs/authz-or
 import { compareStrings, sortedUnique, unique } from '@spinajs/util';
 
 import { RBAC_ASSIGNMENT_PLAN_OP, rbacPlanArgs } from '../../plan/args.js';
+import { intersect } from '../../plan/rls.js';
 import type { RbacAssignmentPlanArgs, RbacPlanRole } from '../../plan/args.js';
 import { subjectKeyOf } from '../../stores/columns.js';
 import { subjectKey } from '../assignments.js';
@@ -120,12 +121,6 @@ function admits(g: CompiledGrant, type: ResourceType): boolean {
   if (!g.patterns) return true;
   if (g.patterns.some((p) => p.id !== undefined)) throw new Error(`rbac: role '${g.role}' limits ${g.permission} with \`on\` ids, so it is not list-filterable`);
   return g.patterns.some((p) => p.type === type);
-}
-
-function intersect(a: readonly string[] | undefined, b: readonly string[] | undefined): readonly string[] | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return a.filter((t) => b.includes(t));
 }
 
 /**

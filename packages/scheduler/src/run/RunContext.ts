@@ -1,5 +1,5 @@
 import { trace } from '@opentelemetry/api';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
 import type { Log, LogVariables } from '@spinajs/log-common';
 import { SpinaAttr, markSpanErrorType, withSpan } from '@spinajs/tracing';
 import type {
@@ -10,9 +10,10 @@ import type {
   StructuredError,
   TriggeredBy,
 } from '../contract.js';
-import { isCrashError, RunAbortedError } from '../errors.js';
+import { RunAbortedError } from '../errors.js';
 import type { ScheduleDefinition, SchedulerConfig } from '../interfaces.js';
-import { defined, jsonColumn } from '../models/converters.js';
+import { omitUndefined } from '@spinajs/util';
+import { jsonColumn } from '../models/converters.js';
 import type { RunModel } from '../models/RunModel.js';
 import { RunStepModel } from '../models/RunStepModel.js';
 import type { RunProgressPatch } from '../store/LeaseStore.js';
@@ -243,7 +244,7 @@ export class RunContext {
       return value;
     } catch (err) {
       // a dead process writes nothing, not even its own step's failure
-      if (isCrashError(err)) throw err;
+      if (isCrash(err)) throw err;
       const aborted = this.signal.aborted;
       const error = aborted
         ? null
@@ -348,7 +349,7 @@ export class RunContext {
     if (open && !open.closed) {
       void this.enqueue(() =>
         RunStepModel.update(
-          defined({
+          omitUndefined({
             Progress: Math.round(open.fraction * 100),
             // null, not undefined: a plain number after { done, total } must clear them
             Done: open.done ?? null,
@@ -367,14 +368,14 @@ export class RunContext {
       progress,
       step: this.currentStepName,
       stepProgress: open ? Math.round(open.fraction * 100) : null,
-      ...defined(this.detail),
+      ...omitUndefined(this.detail),
     });
   }
 
   /** Ends a step the task left open (it did not settle after an abort) and waits for every queued write. */
   public async close(outcome: ExecutionOutcome): Promise<void> {
     const s = this.open;
-    const crashed = outcome.kind === 'error' && isCrashError(outcome.error);
+    const crashed = outcome.kind === 'error' && isCrash(outcome.error);
     if (s && !s.closed && !crashed) await this.closeStep(s, 'aborted', null);
     this.closed = true;
     await this.queue;
@@ -489,7 +490,7 @@ export class RunContext {
     const stored = kept !== undefined && (kept.value === undefined || fits);
     await this.enqueue(() =>
       RunStepModel.update(
-        defined({
+        omitUndefined({
           Status: status,
           FinishedAt: now,
           Progress: status === 'succeeded' ? 100 : Math.round(s.fraction * 100),

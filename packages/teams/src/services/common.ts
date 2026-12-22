@@ -1,6 +1,6 @@
 import { AccessDenied, SYSTEM, principalKey } from '@spinajs/authz';
 import type { Principal, PrincipalRef } from '@spinajs/authz';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, errorMessage } from '@spinajs/exceptions';
 import type { ColumnName, ISelectQueryBuilder } from '@spinajs/orm';
 
 import type { Page, Paged } from '../api.js';
@@ -59,8 +59,6 @@ export async function undoOnFailure<T>(work: () => Promise<T>, undo: () => Promi
   }
 }
 
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 /**
  * Runs `work`; when it fails, runs `undo` and rethrows the failure of `work`. When `undo` fails too, the error names
  * both: what was left behind is the undo's to report, not only the cause.
@@ -72,7 +70,7 @@ export async function undoOrReportBoth<T>(work: () => Promise<T>, undo: () => Pr
     try {
       await undo();
     } catch (u) {
-      throw new AggregateError([e, u], `${what}: ${messageOf(e)}; undoing it failed too: ${messageOf(u)}`, { cause: u });
+      throw new AggregateError([e, u], `${what}: ${errorMessage(e)}; undoing it failed too: ${errorMessage(u)}`, { cause: u });
     }
     throw e;
   }

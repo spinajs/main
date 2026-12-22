@@ -5,8 +5,8 @@ import { EmailVerificationStore } from '@spinajs/email-verification';
 import type { CachedVerdict, ListEntry, ListKind, OrmStoreOptions, VerdictResult } from '@spinajs/email-verification';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { Orm } from '@spinajs/orm';
-import type { IUpdateResult, IWhereBuilder, OrmDriver } from '@spinajs/orm';
+import { Orm, rowsAffected } from '@spinajs/orm';
+import type { IWhereBuilder, OrmDriver } from '@spinajs/orm';
 import { chunk } from '@spinajs/util';
 
 import { ENTRIES_TABLE, META_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from './tables.js';
@@ -34,7 +34,6 @@ const CLEANUP_BATCH = 500;
 const DEAD_GENERATION_GRACE_MS = 60 * 60 * 1000;
 const LIST_VERSION = 'listVersion';
 
-const rowsAffected = (result: unknown) => (result as IUpdateResult | undefined)?.RowsAffected ?? 0;
 const sourceKey = (kind: ListKind, source: string) => `${kind}|${source}`;
 const splitSourceKey = (key: string): [ListKind, string] => {
   const at = key.indexOf('|');

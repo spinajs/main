@@ -1,16 +1,13 @@
 import { OrmException, TableKeyOperations } from '@spinajs/orm';
+import { isObjectLike } from '@spinajs/util';
 import type { MsSqlOrmDriver } from './index.js';
 import { msSqlEscapeIdentifier } from './statements.js';
 
 const FILTERED_INDEXES = "SELECT i.name AS name FROM sys.indexes i WHERE i.object_id = OBJECT_ID(QUOTENAME(?) + '.' + QUOTENAME(?)) AND i.has_filter = 1";
 const UNIQUE_CONSTRAINT = "SELECT 1 AS found FROM sys.key_constraints WHERE name = ? AND parent_object_id = OBJECT_ID(QUOTENAME(?) + '.' + QUOTENAME(?)) AND type = 'UQ'";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 function namesOf(rows: unknown): string[] {
-  return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])) : [];
+  return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isObjectLike(row) && typeof row.name === 'string' ? [row.name] : [])) : [];
 }
 
 export class MsSqlTableKeyOperations extends TableKeyOperations {

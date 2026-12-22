@@ -1,4 +1,5 @@
 import type { IContainer } from '@spinajs/di';
+import { isDefined } from '@spinajs/util';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration, resolveNamedService } from '@spinajs/configuration';
 import { CONFIGURATION_SCHEMA } from '@spinajs/configuration';
 import type { IConfigurationSchema } from '@spinajs/configuration';
@@ -17,8 +18,6 @@ import type { AuthnConfigSource } from './env.js';
 import { authnSecretFindings, safeMessage, secretStoringSteps } from './secrets.js';
 import { clientAddressFindings } from './client-address.js';
 import type { AuthnConfigFinding } from './secrets.js';
-
-const set = (v: unknown): boolean => v !== undefined && v !== null;
 
 function strategyFindings(container: IContainer, config: AuthnConfigSource): AuthnConfigFinding[] {
   const entries = config.get<StrategyEntry[]>('authn.strategies');
@@ -141,7 +140,7 @@ export async function checkAuthnConfig(container: IContainer): Promise<AuthnConf
 
   out.push(...(await enrolmentFindings(container, config)));
 
-  if (!set(config.get('authn.http.trustProxy')) && !set(config.get('http.trustProxy'))) {
+  if (!isDefined(config.get('authn.http.trustProxy')) && !isDefined(config.get('http.trustProxy'))) {
     out.push({ topic: 'proxy', level: 'warning', message: 'Neither authn.http.trustProxy nor http.trustProxy is set: behind a proxy every client has the proxy address, so per-IP throttling and audit see one client (0 says there is no proxy)' });
   }
   out.push(...clientAddressFindings(config));

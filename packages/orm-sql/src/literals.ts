@@ -4,6 +4,17 @@ import { DatetimeValueConverter, LiteralQuoter } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 /**
+ * Escapes a DDL string *literal* (SET/ENUM member, COMMENT, CHARACTER SET,
+ * COLLATE, string DEFAULT). These are single-quoted string literals, NOT
+ * identifiers, so the correct escaping is doubling embedded single quotes.
+ * Returns the value WITHOUT the surrounding quotes so callers keep their exact
+ * quoting; for a value with no quote the output is byte-identical.
+ */
+export function escapeStringLiteral(value: string): string {
+  return String(value).replace(/'/g, "''");
+}
+
+/**
  * The plain ANSI spelling: single quotes with embedded quotes doubled, 1 / 0 for booleans.
  * Valid sqlite as it is; the other drivers override `quoteString` / `quoteBoolean`.
  */
@@ -41,7 +52,7 @@ export class SqlLiteralQuoter extends LiteralQuoter {
   }
 
   protected quoteString(value: string): string {
-    return `'${value.replace(/'/g, "''")}'`;
+    return `'${escapeStringLiteral(value)}'`;
   }
 
   protected quoteBoolean(value: boolean): string {

@@ -1,7 +1,7 @@
 import type { Decision, DecisionRequest } from '../../contracts/decision.js';
 import type { CheckInput } from '../../contracts/service.js';
 import type { DecisionReadSet } from '../../contracts/tap.js';
-import { isObject } from '../internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import { isThenable } from '../run.js';
 import { thrownError } from '../vote.js';
 import { newDecisionId } from '../support/ids.js';
@@ -65,5 +65,5 @@ function tapRequest(input: CheckInput, decision: Decision, instant: Date, given:
 
 /** The env of a check that ended before the models: the caller's keys and `now`. */
 function envAt(env: unknown, instant: Date): Readonly<Record<string, unknown>> {
-  return Object.freeze({ ...(isObject(env) && !Array.isArray(env) ? env : {}), now: new Date(instant.getTime()) });
+  return Object.freeze({ ...(isObjectLike(env) && !Array.isArray(env) ? env : {}), now: new Date(instant.getTime()) });
 }

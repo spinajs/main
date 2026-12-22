@@ -2,7 +2,8 @@ import { Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
-import { deepFreeze, quote as q } from '@spinajs/util';
+import { deepFreeze, quote as q, isObjectLike, tryStringify } from '@spinajs/util';
+import { describeError } from '../describe.js';
 
 import { AdminGuard, AuthzAdmin, AuthzAdminFailure, AuthzEventSink, AuthzWriteHandler } from '../contracts/admin.js';
 import { consistencyToken } from '../contracts/consistency.js';
@@ -29,7 +30,6 @@ import { PolicyWriteRefused, checkPolicyWrites } from './policy-guard.js';
 import type { PolicyWriteNote, PolicyWriteVerdict } from './policy-guard.js';
 import { bindContext, keptFailure, wasListChecked } from './refusals.js';
 import { AuthzAdminReader } from './ports.js';
-import { isObject } from '../engine/internal/util.js';
 import { idempotencyKeyField, isValidField, reasonField } from '../schemas/fields.js';
 // The default AuthzEventSink registration.
 import './sink.js';
@@ -63,10 +63,9 @@ interface BatchOutcome {
   readonly dryRun: boolean;
 }
 
-const describeError = (e: unknown): string => (e instanceof Error ? e.message : q(e));
 const typeName = (t: unknown): string => (typeof t === 'function' && typeof t.name === 'string' ? t.name : '');
-const className = (v: unknown): string => (isObject(v) ? typeName(v.constructor) : '') || q(v);
-const kindOf = (c: unknown): AuthzCommand['kind'] => (isObject(c) && typeof c.kind === 'string' ? c.kind : q(isObject(c) ? c.kind : c)) as AuthzCommand['kind'];
+const className = (v: unknown): string => (isObjectLike(v) ? typeName(v.constructor) : '') || q(v);
+const kindOf = (c: unknown): AuthzCommand['kind'] => (isObjectLike(c) && typeof c.kind === 'string' ? c.kind : q(isObjectLike(c) ? c.kind : c)) as AuthzCommand['kind'];
 const refOf = (p: Principal): PrincipalRef => Object.freeze({ type: p.type, id: p.id });
 // The sugar kinds belong to models the core cannot see, so their commands are put together untyped.
 const sugar = (kind: string, fields: object): AuthzCommand => ({ ...fields, kind }) as unknown as AuthzCommand;
@@ -74,7 +73,7 @@ const sugar = (kind: string, fields: object): AuthzCommand => ({ ...fields, kind
 /** A deep copy without keys that look like secrets; a link token never reaches events, audit or the idempotency store. */
 function redact<T>(value: T, seen: WeakSet<object> = new WeakSet()): T {
   if (value instanceof Date) return new Date(value.getTime()) as T;
-  if (!isObject(value)) return value;
+  if (!isObjectLike(value)) return value;
   if (seen.has(value)) return '[circular]' as T;
   seen.add(value);
   try {
@@ -135,7 +134,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
 
   async assign(actor: Principal, a: AuthzCommandFields<'assignment.grant'>, opts?: AuthzAdminOptions): Promise<AuthzCommandRow<'assignment.grant'>> {
     const { row } = await this.one(actor, sugar('assignment.grant', a), opts, { row: true });
-    if (!isObject(row) || typeof row.id !== 'string') throw new AuthzConfigError('AuthzAdmin.assign: the handler of "assignment.grant" returned no Assignment row');
+    if (!isObjectLike(row) || typeof row.id !== 'string') throw new AuthzConfigError('AuthzAdmin.assign: the handler of "assignment.grant" returned no Assignment row');
     return row;
   }
 
@@ -146,7 +145,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
   async createLink(actor: Principal, l: AuthzCommandFields<'link.create'>, opts?: AuthzAdminOptions): Promise<{ link: AuthzCommandRow<'link.create'>; token: string }> {
     const { result, row, replayed, dryRun } = await this.one(actor, sugar('link.create', l), opts, { row: true, token: true });
     if (replayed) throw new AuthzAdminFailure('conflict', 'the link token is shown once; this idempotency key already created the link', 'idempotencyKey');
-    if (!isObject(row) || typeof row.id !== 'string') throw new AuthzConfigError('AuthzAdmin.createLink: the handler of "link.create" returned no LinkDef row');
+    if (!isObjectLike(row) || typeof row.id !== 'string') throw new AuthzConfigError('AuthzAdmin.createLink: the handler of "link.create" returned no LinkDef row');
     const link = row as AuthzCommandRow<'link.create'>;
     // A dry run returns token '': the link was rolled back, so no token was ever valid.
     if (dryRun) return { link, token: '' };
@@ -276,7 +275,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
         let verdict = await this.check(env, handlers, actor, command, ctx);
         // The command a hook leaves meets validate() and the permission check again; the guard sees the changed one too.
         if (env.hooks.has('authz.admin.command')) {
-          const seen = fingerprint(command);
+          const seen = tryStringify(command);
           bindContext(command, ctx);
           await mapRefusal('authz.admin.command', () =>
             env.hooks.run(
@@ -286,7 +285,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
                 // The output is a copy: an after hook can change a Date in place, and phase B applies only `command`.
                 // ListSupportHook always runs, so a command no hook changed is not checked twice. deepFreeze does not stop
                 // a hook from changing a Date in place, so identity alone proves nothing; the fingerprint shows that change.
-                if (merged.command === command && seen !== undefined && fingerprint(merged.command) === seen) return { command: frozenCommand(command, i) };
+                if (merged.command === command && seen !== undefined && tryStringify(merged.command) === seen) return { command: frozenCommand(command, i) };
                 command = frozenCommand(merged.command, i);
                 verdict = await this.check(env, handlers, actor, command, ctx);
                 // A hook that ran after ListSupportHook replaced the command it judged.
@@ -333,7 +332,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
             if (actor !== SYSTEM) await env.guard.check(actor, c, ctx);
             const a = appliedOf(await checked[i].handler.apply(c, ctx, tx), c.kind, env.where);
             // Checked here, not by the caller: a missing row or token must roll the write back.
-            if (needs.row && !(isObject(a.row) && typeof a.row.id === 'string')) throw new AuthzConfigError(`${env.where}: AuthzAdmin.${what}: the handler of ${q(c.kind)} returned no row with an id`);
+            if (needs.row && !(isObjectLike(a.row) && typeof a.row.id === 'string')) throw new AuthzConfigError(`${env.where}: AuthzAdmin.${what}: the handler of ${q(c.kind)} returned no row with an id`);
             if (needs.token && typeof a.token !== 'string') throw new AuthzConfigError(`${env.where}: AuthzAdmin.${what}: the handler of ${q(c.kind)} returned no token`);
             applied.push(a);
           } catch (e) {
@@ -358,7 +357,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
       });
     } catch (e) {
       // A backend may wrap the rejection of fn.
-      if (e !== rollback && !(isObject(e) && (e as { cause?: unknown }).cause === rollback)) throw e;
+      if (e !== rollback && !(isObjectLike(e) && (e as { cause?: unknown }).cause === rollback)) throw e;
     }
 
     if (state.failure) return { results: failedAt(list, state.failure.index, state.failure.error), ...none };
@@ -381,7 +380,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
     if (!handler) throw new AuthzAdminFailure('not_found', `no AuthzWriteHandler handles command kind ${q(kind)}`);
     await handler.validate(c, ctx);
     const wanted: unknown = await handler.permission(c, ctx);
-    if (!isObject(wanted) || typeof wanted.permission !== 'string' || !isObject(wanted.resource) || typeof wanted.resource.type !== 'string') {
+    if (!isObjectLike(wanted) || typeof wanted.permission !== 'string' || !isObjectLike(wanted.resource) || typeof wanted.resource.type !== 'string') {
       throw new AuthzConfigError(`${env.where}: ${className(handler)}.permission() for ${q(kind)} must return { permission, resource }, got ${q(wanted)}`);
     }
     const resource = wanted.resource as unknown as ResourceRef;
@@ -451,7 +450,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
 
   private async buildEnv(): Promise<Env> {
     const c = this.container;
-    if (!isObject(c) || typeof c.resolve !== 'function') throw new AuthzConfigError('DefaultAuthzAdmin needs the container it is resolved in');
+    if (!isObjectLike(c) || typeof c.resolve !== 'function') throw new AuthzConfigError('DefaultAuthzAdmin needs the container it is resolved in');
     const service = (await c.resolve(AuthzService)) as AuthzService;
     const domain = service.domain;
     const where = `Authz domain ${q(domain)}`;
@@ -459,9 +458,9 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
 
     if (cfg.guard === undefined) throw new AuthzConfigError(`${where}: authz.admin.guard.service is not set; AuthzAdmin refuses every call until it names a registered AdminGuard class`);
     const guard = await pickNamed(c, AdminGuard, cfg.guard, 'authz.admin.guard.service', where);
-    if (!isObject(guard) || typeof guard.check !== 'function') throw new AuthzConfigError(`${where}: authz.admin.guard.service resolved to ${q(guard)}, which has no check()`);
+    if (!isObjectLike(guard) || typeof guard.check !== 'function') throw new AuthzConfigError(`${where}: authz.admin.guard.service resolved to ${q(guard)}, which has no check()`);
     const backend = await pickNamed(c, AuthzAdminBackend, cfg.backend, 'authz.admin.backend', where);
-    if (!isObject(backend) || typeof backend.transaction !== 'function') throw new AuthzConfigError(`${where}: authz.admin.backend resolved to ${q(backend)}, which has no transaction()`);
+    if (!isObjectLike(backend) || typeof backend.transaction !== 'function') throw new AuthzConfigError(`${where}: authz.admin.backend resolved to ${q(backend)}, which has no transaction()`);
 
     const domains: unknown = await c.resolve(AuthzDomains);
     if (!(domains instanceof DefaultAuthzDomains)) throw new AuthzConfigError(`${where}: DefaultAuthzAdmin needs DefaultAuthzDomains as the AuthzDomains singleton`);
@@ -473,7 +472,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
   private async readers(where: string): Promise<ReadonlyMap<string, AuthzAdminReader>> {
     const readers = new Map<string, AuthzAdminReader>();
     for (const r of await resolveChain(this.container, AuthzAdminReader)) {
-      if (!isObject(r) || !Array.isArray(r.kinds) || typeof r.list !== 'function') throw new AuthzConfigError(`${where}: ${className(r)} is not an AuthzAdminReader (kinds, list)`);
+      if (!isObjectLike(r) || !Array.isArray(r.kinds) || typeof r.list !== 'function') throw new AuthzConfigError(`${where}: ${className(r)} is not an AuthzAdminReader (kinds, list)`);
       for (const kind of r.kinds) {
         const other = readers.get(kind);
         if (other !== undefined && other !== r) throw new AuthzConfigError(`${where}: two AuthzAdminReaders claim query kind ${q(kind)}: ${className(other)} and ${className(r)}`);
@@ -486,7 +485,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
   private async handlers(where: string): Promise<ReadonlyMap<string, AuthzWriteHandler>> {
     const map = new Map<string, AuthzWriteHandler>();
     for (const h of await resolveChain(this.container, AuthzWriteHandler)) {
-      if (!isObject(h) || !Array.isArray(h.kinds) || typeof h.validate !== 'function' || typeof h.permission !== 'function' || typeof h.apply !== 'function') {
+      if (!isObjectLike(h) || !Array.isArray(h.kinds) || typeof h.validate !== 'function' || typeof h.permission !== 'function' || typeof h.apply !== 'function') {
         throw new AuthzConfigError(`${where}: ${className(h)} is not an AuthzWriteHandler (kinds, validate, permission, apply)`);
       }
       for (const kind of h.kinds) {
@@ -501,7 +500,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
 
 function readOptions(opts: unknown): { readonly reason?: string; readonly idempotencyKey?: string; readonly dryRun: boolean; readonly consistency: boolean } {
   if (opts === undefined || opts === null) return Object.freeze({ dryRun: false, consistency: false });
-  if (!isObject(opts)) throw new AuthzAdminFailure('invalid_batch', `options must be an object, got ${q(opts)}`);
+  if (!isObjectLike(opts)) throw new AuthzAdminFailure('invalid_batch', `options must be an object, got ${q(opts)}`);
   const { reason, idempotencyKey, dryRun, consistency } = opts;
   if (reason !== undefined && !isValidField(reasonField, reason)) throw new AuthzAdminFailure('invalid_batch', `reason must be a string of at most ${reasonField.maxLength} characters`, 'reason');
   if (idempotencyKey !== undefined && !isValidField(idempotencyKeyField, idempotencyKey)) throw new AuthzAdminFailure('invalid_batch', `idempotencyKey must be a non-empty string of at most ${idempotencyKeyField.maxLength} characters`, 'idempotencyKey');
@@ -519,19 +518,19 @@ function appliedOf(out: unknown, kind: string, where: string): Applied {
   const bad = (what: string): never => {
     throw new AuthzConfigError(`${where}: the handler of ${q(kind)} returned ${what} from apply()`);
   };
-  if (!isObject(out)) return bad(q(out));
+  if (!isObjectLike(out)) return bad(q(out));
   if (typeof out.affected !== 'number' || !Number.isInteger(out.affected) || out.affected < 0) bad(`affected ${q(out.affected)}`);
   if (!Array.isArray(out.tags) || !out.tags.every((t) => typeof t === 'string')) bad('tags that are not an array of strings');
-  if (!Array.isArray(out.events) || !out.events.every((e) => isObject(e) && typeof e.type === 'string' && isObject(e.data))) bad('events without a type and a data object');
+  if (!Array.isArray(out.events) || !out.events.every((e) => isObjectLike(e) && typeof e.type === 'string' && isObjectLike(e.data))) bad('events without a type and a data object');
   if (out.id !== undefined && typeof out.id !== 'string') bad(`id ${q(out.id)}`);
   if (out.token !== undefined && typeof out.token !== 'string') bad('a token that is not a string');
-  if (out.row !== undefined && !isObject(out.row)) bad(`row ${q(out.row)}`);
+  if (out.row !== undefined && !isObjectLike(out.row)) bad(`row ${q(out.row)}`);
   return out as unknown as Applied;
 }
 
 /** What a reader returned, checked: `{ items, total }`, and a `next` only when it is a cursor. */
 function readerAnswer(out: unknown, where: string, reader: AuthzAdminReader): { items: readonly unknown[]; total: number; next?: string } {
-  if (!isObject(out) || !Array.isArray(out.items) || typeof out.total !== 'number' || !Number.isInteger(out.total) || out.total < 0) throw new AuthzConfigError(`${where}: ${className(reader)}.list() must return { items, total }, got ${q(out)}`);
+  if (!isObjectLike(out) || !Array.isArray(out.items) || typeof out.total !== 'number' || !Number.isInteger(out.total) || out.total < 0) throw new AuthzConfigError(`${where}: ${className(reader)}.list() must return { items, total }, got ${q(out)}`);
   const next = out.next;
   if (next === undefined) return { items: out.items as unknown[], total: out.total };
   if (typeof next !== 'string' || next === '') throw new AuthzConfigError(`${where}: ${className(reader)}.list() returned a next that is not a non-empty string: ${q(next)}`);
@@ -539,7 +538,7 @@ function readerAnswer(out: unknown, where: string, reader: AuthzAdminReader): { 
 }
 
 function assertActor(actor: unknown, where: string, what: string): asserts actor is Principal {
-  if (!isObject(actor) || typeof actor.type !== 'string' || typeof actor.id !== 'string') throw new AuthzConfigError(`${where}: AuthzAdmin.${what} needs a principal as the actor, got ${q(actor)}`);
+  if (!isObjectLike(actor) || typeof actor.type !== 'string' || typeof actor.id !== 'string') throw new AuthzConfigError(`${where}: AuthzAdmin.${what} needs a principal as the actor, got ${q(actor)}`);
 }
 
 // The first-party models' kinds stay known without their reader, so a missing reader answers not_found, not invalid_query.
@@ -560,12 +559,12 @@ function readQuery(query: unknown, readers: ReadonlyMap<string, unknown>): Authz
   const bad = (message: string, field?: string): never => {
     throw new AuthzAdminFailure('invalid_query', message, field);
   };
-  if (!isObject(query)) return bad(`a query must be an object, got ${q(query)}`);
+  if (!isObjectLike(query)) return bad(`a query must be an object, got ${q(query)}`);
   const kind = query.kind;
   const known = new Set([...FIRST_PARTY_QUERY_KINDS, ...readers.keys()]);
   if (typeof kind !== 'string' || !known.has(kind)) return bad(`a query needs a kind of ${[...known].join(', ')}, got ${q(kind)}`, 'kind');
   const scope = query.scope;
-  if (scope !== undefined && (!isObject(scope) || typeof scope.type !== 'string' || (scope.id !== undefined && typeof scope.id !== 'string'))) bad(`scope must be a resource ref, got ${q(scope)}`, 'scope');
+  if (scope !== undefined && (!isObjectLike(scope) || typeof scope.type !== 'string' || (scope.id !== undefined && typeof scope.id !== 'string'))) bad(`scope must be a resource ref, got ${q(scope)}`, 'scope');
   if (kind === 'attributes') {
     if (scope === undefined) bad('an attributes query needs a scope', 'scope');
     return { kind, scope: copyOf(scope) } as AuthzAdminQuery;
@@ -578,7 +577,7 @@ function readQuery(query: unknown, readers: ReadonlyMap<string, unknown>): Authz
   let page: { limit: number; offset: number; after?: string } = { ...DEFAULT_PAGE };
   if (query.page !== undefined) {
     const p = query.page;
-    if (!isObject(p)) return bad(`page must be { limit, offset }, got ${q(p)}`, 'page');
+    if (!isObjectLike(p)) return bad(`page must be { limit, offset }, got ${q(p)}`, 'page');
     const limit = p.limit ?? DEFAULT_PAGE.limit;
     const offset = p.offset ?? DEFAULT_PAGE.offset;
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) bad(`page.limit must be an integer >= 1, got ${q(limit)}`, 'page.limit');
@@ -592,15 +591,6 @@ function readQuery(query: unknown, readers: ReadonlyMap<string, unknown>): Authz
 }
 
 /** The refusal of a before hook as the failure every admin caller already handles; errors of other actions run inside the impl pass through. */
-/** The command as JSON (a Date as its ISO string), or undefined when it has none. */
-function fingerprint(c: unknown): string | undefined {
-  try {
-    return JSON.stringify(c);
-  } catch {
-    return undefined;
-  }
-}
-
 async function mapRefusal<T>(action: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -618,7 +608,7 @@ function assertBatch(env: Env, commands: unknown): asserts commands is readonly 
 
 function frozenCommand(c: unknown, index: number): AuthzCommand {
   try {
-    if (!isObject(c) || typeof c.kind !== 'string') throw new TypeError('a command is an object with a kind');
+    if (!isObjectLike(c) || typeof c.kind !== 'string') throw new TypeError('a command is an object with a kind');
     return deepFreeze<AuthzCommand>(structuredClone(c as unknown as AuthzCommand));
   } catch (e) {
     throw new AuthzAdminFailure('invalid_batch', `command ${index} is not plain data: ${describeError(e)}`, String(index));
