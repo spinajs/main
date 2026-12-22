@@ -1,11 +1,11 @@
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 const authnToken = {
   system: {
     dirs: {
       // CLI commands are found by a filesystem scan ( `@ListFromFiles` ), so
       // without this entry the shipped commands are unreachable in a consuming app.
-      cli: packageLibDirs('@spinajs/authn-token', 'cli'),
+      cli: packageLibDirs('authn-token', 'cli'),
 
       // No `migrations` entry: a non-empty `system.dirs.migrations` replaces the app's default scan set. The
       // migrations carry `@Migration` and are found in the DI registry instead.
