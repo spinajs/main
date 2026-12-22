@@ -163,6 +163,35 @@ describe('options schemas', () => {
       expect((checked.list[1] as { ca: Buffer }).ca).to.equal((given.list[1] as { ca: Buffer }).ca);
     });
 
+    it('reads lazy values that no configuration has wrapped', () => {
+      const context = Buffer.from('x');
+      const given = { host: new ConfigVar(() => 'a.example'), tls: new ConfigVar(() => ({ minVersion: '1.3', context })), hosts: [new ConfigVar(() => undefined)] };
+      const checked: object = checkOptions(Store, given);
+      expect(checked).to.deep.equal({ host: 'a.example', port: 21, secure: true, tls: { minVersion: 1.3, context }, hosts: [null] });
+      expect(given.host).to.be.instanceOf(ConfigVar);
+    });
+
+    it('checks each class against its own schema when two schemas share an $id', () => {
+      const versionOf = (maximum: number) => ({
+        $id: 'shared.options',
+        type: 'object',
+        properties: { size: { $ref: '#/definitions/size' }, inner: { $ref: 'shared.options' }, limit: { $ref: 'shared.size' } },
+        definitions: { size: { type: 'integer', maximum }, limit: { $id: 'shared.size', type: 'integer', maximum } },
+      });
+      @OptionsSchema(versionOf(10))
+      class Older {}
+      @OptionsSchema(versionOf(20))
+      class Newer {}
+
+      for (const [type, maximum] of [[Older, 10], [Newer, 20], [Older, 10]] as const) {
+        const fits = { size: maximum, limit: maximum, inner: { size: maximum } };
+        expect(checkOptions(type, fits)).to.deep.equal(fits);
+        const { violations } = refusal(() => checkOptions(type, { size: maximum + 1, limit: maximum + 1, inner: { size: maximum + 1 } }));
+        expect(violations.map((v) => v.path)).to.have.members([`${type.name}.size`, `${type.name}.limit`, `${type.name}.inner.size`]);
+        expect(violations.map((v) => v.schema)).to.deep.equal(Array(3).fill('shared.options'));
+      }
+    });
+
     it('warns once per entry for a key no schema of the chain declares, with a hint, and passes it on', () => {
       class Hinted extends RegionStore {}
       const entry = { service: 'Hinted', name: 'main', host: 'a.example', region: 'eu', pasword: SECRET, zzz: 1 };
@@ -175,8 +204,22 @@ describe('options schemas', () => {
       ]);
       expect(JSON.stringify(warn.args)).to.not.include(SECRET);
 
-      checkOptions(Hinted, entry, 'stores.1');
+      checkOptions(Hinted, { ...entry, name: 'backup' }, 'stores.1');
       expect(unknownKeyWarnings()).to.have.length(4);
+    });
+
+    it('warns once when a factory checks a named entry again without its path, and by path for an entry without a name', () => {
+      class Again extends Store {}
+      const nameless = { host: 'a.example', zzz: 1 };
+      const named = { ...nameless, name: 'main' };
+      checkOptions(Again, checkOptions(Again, named, 'stores.0'));
+      expect(unknownKeyWarnings()).to.deep.equal([{ path: 'stores.0.zzz', service: 'Again', entry: 'main' }]);
+
+      for (const path of ['stores.1', 'stores.2', 'stores.1']) checkOptions(Again, nameless, path);
+      expect(unknownKeyWarnings().slice(1)).to.deep.equal([
+        { path: 'stores.1.zzz', service: 'Again' },
+        { path: 'stores.2.zzz', service: 'Again' },
+      ]);
     });
   });
 
@@ -301,6 +344,48 @@ describe('options schemas', () => {
       const error = refusal(() => refused.container.resolve(One));
       expect(pathsOf(error)).to.deep.equal(['app.target.port']);
       expect(error.message).to.not.include(SECRET);
+    });
+
+    describe('checks against the class DI builds', () => {
+      @NewInstance()
+      @OptionsSchema({ type: 'object', required: ['region'], properties: { region: { type: 'string' }, port: { type: 'integer', default: 990 } } })
+      class Replacement extends Checked {}
+
+      const entry = { service: 'Checked', name: 'main', host: 'a.example' };
+      const checkedByBoth = { ...entry, region: 'eu', port: 990, secure: true, tls: { minVersion: 1.2 } };
+
+      it('a class registered over the named one', async () => {
+        const { container } = await boot({ target: { ...entry, region: 'eu' } });
+        container.register(Replacement).as(Checked);
+        const { Target: target } = container.resolve(One);
+        expect(target).to.be.instanceOf(Replacement);
+        expect(target.Options).to.deep.equal(checkedByBoth);
+
+        const refused = await boot({ target: entry });
+        refused.container.register(Replacement).as(Checked);
+        const error = refusal(() => refused.container.resolve(One));
+        expect(pathsOf(error)).to.deep.equal(['app.target.region']);
+        expect(error.message).to.include('class Replacement');
+      });
+
+      it('a class only a child container registers over it', async () => {
+        const { container } = await boot({ target: { ...entry, region: 'eu' } });
+        const child = container.child();
+        child.register(Replacement).as(Checked);
+        expect(child.resolve(One).Target.Options).to.deep.equal(checkedByBoth);
+
+        const { Target: own } = container.resolve(One);
+        expect(own).to.not.be.instanceOf(Replacement);
+        expect(own.Options!.port).to.equal(21);
+      });
+
+      it('the named class when a factory is registered over it', async () => {
+        const { container } = await boot({ target: { ...entry, port: '22' } });
+        container.register((_: IContainer, options: StoreOptions) => new Unchecked(options)).as(Checked);
+        const { Target: target } = container.resolve(One);
+        expect(target).to.be.instanceOf(Unchecked);
+        expect(target.Options).to.deep.equal({ ...entry, port: 22, secure: true, tls: { minVersion: 1.2 } });
+      });
     });
 
     it('leaves an unknown service to the DI error', async () => {
