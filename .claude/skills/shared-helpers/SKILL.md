@@ -1,0 +1,44 @@
+---
+name: shared-helpers
+description: Use before writing a small helper in a package (type guard, string, array, object, date, JSON, crypto, async or error helper), when replacing a local copy with a shared helper, or when adding a helper to @spinajs/util.
+---
+
+# Shared helpers
+
+Look for the helper before writing it: `graphify query "<what it does>"`, then `docs/util/`. Prefer a built-in
+(`Object.hasOwn`, `structuredClone`, `toSorted`, `Number.isSafeInteger`).
+
+| Kind | Import |
+| --- | --- |
+| Guards, objects, strings, arrays, JSON, dates, durations, IP/CIDR, env, async, `sleep`, `TimeSpan` | `@spinajs/util` |
+| Hashes, HMAC, base64url, random tokens, constant-time compare | `@spinajs/util/crypto` (Node only) |
+| Error message, class, code, crash checks | `@spinajs/exceptions` |
+| `isModelClass`, `rowsAffected`, `toSingleLine` | `@spinajs/orm` |
+| `lib/` paths in `config/*.ts` | `packageLibDir` / `packageLibDirs`, not a local `dir()` |
+
+## Adding one
+
+Needed by two or more packages and free of one package's domain: add it to util (error helpers to exceptions, model
+helpers to orm), in the module of its kind, in its own PR with tests, a `docs/util/` section and a changeset.
+Never export a private helper from a feature package for another to import. A package without util gets it in
+`dependencies` at the pinned version plus a tsconfig `references` entry.
+
+## Replacing a local copy
+
+Compare it with the shared one for every input its callers can pass:
+1. Same, or differs only for inputs that cannot reach it, or only in log/error text: swap, say so in the commit.
+2. Differs in anything stored, hashed, signed, on the wire, used for authorization, or public: leave it, or first
+   add a test pinning the old output and keep that test.
+
+Never edit migrations or stored hashes and canonical forms to remove a copy. A removed public export stays as an
+alias (`export { isPlainObject as isRecord } from '@spinajs/util';`). Delete tests whose only subject was the copy.
+
+No util in browser code (`client`, browser entries of `configuration-common`, `log-common`, `http-socket-common`)
+or in `exceptions`.
+
+## Traps
+
+- `isPlainObject` accepts class instances; prototype check: `isStrictPlainObject`; arrays too: `isObjectLike`.
+- `quote` JSON-quotes strings only. `compareStrings` is code-unit order, not locale.
+- `errorMessage` gives `[object Object]` for non-Error objects. `onceAsync` does not cache a rejection.
+- `truncate` counts the suffix. `decodeB64url` returns `null`, never throws.
