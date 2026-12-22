@@ -1,7 +1,7 @@
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
-import { isPlainObject } from '@spinajs/util';
+import { asNonEmptyString, isPlainObject, stringItems } from '@spinajs/util';
 import { TENANT_STATES, TenantRegistry } from './contracts.js';
 import type { TenantPlacement, TenantRecord, TenantRef, TenantState } from './contracts.js';
 import { tenantRef } from './scope.js';
@@ -63,11 +63,7 @@ export abstract class ListedTenantRegistry extends TenantRegistry {
   }
 }
 
-const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
-
 const stateOf = (value: unknown): TenantState | undefined => TENANT_STATES.find((state) => state === value);
-
-const textsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : []);
 
 function placementOf(value: unknown): TenantPlacement | undefined {
   return isPlainObject(value) && value.kind === 'schema' && typeof value.schema === 'string' ? { kind: 'schema', schema: value.schema } : undefined;
@@ -84,10 +80,10 @@ function listedTenant(entry: unknown, index: number): TenantRecord {
   }
   return tenantRecord({
     id: entry.id,
-    slug: textOf(entry.slug),
-    name: textOf(entry.name),
+    slug: asNonEmptyString(entry.slug),
+    name: asNonEmptyString(entry.name),
     state,
-    domains: textsOf(entry.domains),
+    domains: stringItems(entry.domains),
     placement: placementOf(entry.placement),
     settings: isPlainObject(entry.settings) ? entry.settings : undefined,
   });

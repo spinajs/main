@@ -1,4 +1,5 @@
 import { AssertionError } from 'node:assert';
+import { errorMessage } from '@spinajs/exceptions';
 import { FakeClock } from '../fakes/clock.js';
 import type { Harness, Need } from '../harness/ports.js';
 import { CookieJar } from '../helpers/cookies.js';
@@ -63,8 +64,6 @@ export function markPending(t: TestThis, reason: string, log?: PendingLog, summa
   log?.record(name ?? '(untitled)', summary);
   t.skip();
 }
-
-const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * The error a case ends with. A failure of the body is rethrown unchanged (mocha keeps its diff), with the cleanup

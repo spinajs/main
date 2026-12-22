@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { createRequire } from 'node:module';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 
@@ -14,7 +14,7 @@ import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SES
 import { OidcProviders } from '../src/providers.js';
 import { withSchemaDefaults } from './support/oidc-config.js';
 import { recordingLog } from './support/recording-log.js';
-import { configurationOf, configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationOf, configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA];
 const SECRET = 'SUPER-SECRET-VALUE-42';
@@ -289,7 +289,7 @@ describe('authn.oidc through its own schema', function () {
         const values: Record<string, unknown> = { 'authn.oidc': { providers: {}, redirects: { success: '/', failure: '/' } }, 'authn.linking': linking };
         const configuration = { get: (path: string) => values[path] };
         const container = { Registry: { ownsRegistration: () => true }, getRegisteredTypes: () => [], get: () => configuration, resolve: async () => configuration } as unknown as IContainer;
-        const providers = readingFrom(new OidcProviders(), container);
+        const providers = bindConfigurationContainer(new OidcProviders(), container);
         (providers as unknown as { Configuration: unknown }).Configuration = configuration;
         await providers.resolve();
         expect(providers.linking, JSON.stringify(linking)).to.deep.eq({ jit: false, byVerifiedEmail: false });

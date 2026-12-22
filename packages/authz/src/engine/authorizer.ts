@@ -1,4 +1,4 @@
-import { quote } from '@spinajs/util';
+import { quote, isObjectLike } from '@spinajs/util';
 import { Perf } from '@spinajs/log-common';
 import { SpinaAttr, withSpan } from '@spinajs/tracing';
 import { CHECK_SPAN, EXPLAIN_SPAN, decisionAttributes } from './tracing.js';
@@ -22,7 +22,6 @@ import { runAsync, runSync, settleWithin } from './run.js';
 import type { Pipeline } from './run.js';
 import { deepFreeze, describeError, thrownError } from './vote.js';
 import { ALL_PLAN, nonePlan } from './plan.js';
-import { isObject } from './internal/util.js';
 import { CachedPlan, DEADLINE_FACTOR, DELEGATE_PRIORITY, ENGINE_FAULT, GLOBAL_TYPE, INVALID_REQUEST, MAX_PRELOADED, NO_FIELDS, NO_LOG, NO_ROLES, SYSTEM_REF, UNKNOWN_RESOURCE, nextGeneration } from './types.js';
 import type { AuthorizerOptions, Engine, Checked, RequestScope, Run } from './types.js';
 import { Deadline, THREW } from './support/deadline.js';
@@ -58,11 +57,11 @@ export class Authorizer {
 
   constructor(options: AuthorizerOptions) {
     const generation = nextGeneration();
-    if (!isObject(options)) throw new AuthzConfigError('Authorizer options must be an object');
+    if (!isObjectLike(options)) throw new AuthzConfigError('Authorizer options must be an object');
     if (typeof options.domain !== 'string' || options.domain === '') throw new AuthzConfigError(`Authorizer domain must be a non-empty string, got ${quote(options.domain)}`);
     this.domain = options.domain;
     const where = `Authz domain ${quote(this.domain)}`;
-    if (!isObject(options.registry)) throw new AuthzConfigError(`${where}: a permission registry is required`);
+    if (!isObjectLike(options.registry)) throw new AuthzConfigError(`${where}: a permission registry is required`);
     if (!Array.isArray(options.models)) throw new AuthzConfigError(`${where}: models must be an array`);
     const modelList = Object.freeze([...options.models]);
     const config = readConfig(where, options.config ?? {});
@@ -107,7 +106,7 @@ export class Authorizer {
 
   /** Introspection, not an access attempt: unaudited, no decision cache read or stored, models read fresh. */
   async inspect(input: CheckInput, scope?: RequestScope): Promise<Decision> {
-    if (!isObject(input)) throw new AuthzConfigError(`${this.engine.where}: check input must be an object`);
+    if (!isObjectLike(input)) throw new AuthzConfigError(`${this.engine.where}: check input must be an object`);
     for (const flag of ['fresh', 'explain'] as const) if (input[flag] !== undefined && typeof input[flag] !== 'boolean') throw new AuthzConfigError(`${this.engine.where}: ${flag} must be a boolean`);
     const run: Run = { ...this.newRun(false, scope), bypass: true, quiet: true };
     return (await runAsync(this.pipeline({ ...input, explain: false, fresh: true }, run))).decision;
@@ -115,7 +114,7 @@ export class Authorizer {
 
   /** Every model evaluated, trace attached, caches bypassed. */
   async explain(input: CheckInput, scope?: RequestScope, options?: ExplainOptions): Promise<Decision> {
-    if (!isObject(input)) throw new AuthzConfigError(`${this.engine.where}: check input must be an object`);
+    if (!isObjectLike(input)) throw new AuthzConfigError(`${this.engine.where}: check input must be an object`);
     return withSpan(EXPLAIN_SPAN, { attributes: { [SpinaAttr.AuthzDomain]: this.domain } }, () => this.check({ ...input, explain: true }, scope, undefined, options?.askedBy));
   }
 
@@ -173,7 +172,7 @@ export class Authorizer {
     if (!Array.isArray(requests)) throw new AuthzConfigError(`${this.engine.where}: checkAll requests must be an array`);
     const out: Decision[] = [];
     const items = (requests as readonly unknown[]).map((r, i) => {
-      if (!isObject(r)) throw new AuthzConfigError(`${this.engine.where}: checkAll request ${i} must be an object`);
+      if (!isObjectLike(r)) throw new AuthzConfigError(`${this.engine.where}: checkAll request ${i} must be an object`);
       const ref = requireRef(this.engine, r.resource);
       const def = typeof r.permission === 'string' ? this.engine.registry.get(r.permission) : undefined;
       if (!def || lateType(this.engine, ref.type) !== undefined || (ref.type !== GLOBAL_TYPE && !def.types.includes(ref.type))) {

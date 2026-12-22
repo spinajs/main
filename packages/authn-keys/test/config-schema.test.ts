@@ -14,7 +14,8 @@ import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy } fro
 import { StrictJwsVerifier } from '../src/jws/index.js';
 import { TEST_KEYS_CONFIG, keysOptionsFor } from './support/keys-options.js';
 import type { KeysOverrides } from './support/keys-options.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_KEYS_CONFIGURATION_SCHEMA];
 const bad = (keys: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn: { keys } } });
@@ -22,7 +23,7 @@ const AUD = 'https://keys.example.test';
 
 async function parts(keys: Record<string, unknown>) {
   const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { keys } } });
-  const registry = readingFrom(new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()) }), child);
+  const registry = bindConfigurationContainer(new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()) }), child);
   return { child, configuration, registry };
 }
 
@@ -141,7 +142,7 @@ describe('authn.keys through the schema', () => {
 
     it('JwsAssertionStrategy and KeyChallengeStrategy fail their boot without an audience', async () => {
       const { child, registry } = await parts({});
-      const assertion = readingFrom(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child);
+      const assertion = bindConfigurationContainer(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child);
       let error: unknown;
       try {
         await assertion.resolve();
@@ -149,7 +150,7 @@ describe('authn.keys through the schema', () => {
         error = e;
       }
       expect(String(error)).to.contain('authn.keys.assertion.audience');
-      const challenge = readingFrom(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child);
+      const challenge = bindConfigurationContainer(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child);
       error = undefined;
       try {
         await challenge.resolve();
@@ -161,9 +162,9 @@ describe('authn.keys through the schema', () => {
 
     it('the strategies boot with an audience, and HttpSignatureStrategy needs none', async () => {
       const { child, registry } = await parts({ assertion: { audience: AUD } });
-      await readingFrom(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child).resolve();
-      await readingFrom(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child).resolve();
-      await readingFrom(new HttpSignatureStrategy({ registry, nonces: new MemoryNonceStore() }), child).resolve();
+      await bindConfigurationContainer(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child).resolve();
+      await bindConfigurationContainer(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child).resolve();
+      await bindConfigurationContainer(new HttpSignatureStrategy({ registry, nonces: new MemoryNonceStore() }), child).resolve();
     });
   });
 });

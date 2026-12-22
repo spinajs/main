@@ -1,7 +1,7 @@
 import { Autoinject, Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 import { Clock } from '@spinajs/durable';
-import { isCrash } from '../crash.js';
+import { isCrash } from '@spinajs/exceptions';
 import { decideDelivery, resolveDeliveryPolicy, retryCountOf } from '../delivery.js';
 import type { DeliveryDecision } from '../delivery.js';
 import { QueueClient, QueueMessageType } from '../interfaces.js';

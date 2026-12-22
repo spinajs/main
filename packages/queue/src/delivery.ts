@@ -1,8 +1,8 @@
 import { DateTime } from 'luxon';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import { isNonNegativeInt } from '@spinajs/util';
 import type { Constructor } from '@spinajs/di';
 import { NonRetryableError } from '@spinajs/durable';
-import { isCrash } from './crash.js';
 import { QueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';
@@ -132,14 +132,12 @@ export function resolveDeliveryPolicy(client: QueueClient, message: IQueueMessag
   };
 }
 
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
-
 // the values come from configuration, so they are checked as unknown, whatever IMessageRoutingOption says
 const isBackoff = (v: unknown): v is DeliveryBackoff => {
   if (typeof v !== 'object' || v === null) return false;
   const kind: unknown = Reflect.get(v, 'kind');
   const maxDelayMs: unknown = Reflect.get(v, 'maxDelayMs');
-  return (kind === 'fixed' || kind === 'exponential') && isCount(Reflect.get(v, 'delayMs')) && (maxDelayMs === undefined || isCount(maxDelayMs));
+  return (kind === 'fixed' || kind === 'exponential') && isNonNegativeInt(Reflect.get(v, 'delayMs')) && (maxDelayMs === undefined || isNonNegativeInt(maxDelayMs));
 };
 
 /** Called by consume(): a bad routing value fails the subscription, not the failure handler that would read it. */

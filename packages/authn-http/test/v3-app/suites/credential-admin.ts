@@ -19,7 +19,7 @@ import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdminGuardCalls, laneEvents, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
-import { readingFrom } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 export const ADMIN_ROUTES_V3 = ['POST /authn/admin/users/:uuid/password-reset', 'POST /authn/admin/users/:uuid/mfa-reset', 'DELETE /authn/admin/users/:uuid/sessions', 'DELETE /authn/admin/users/:uuid/tokens'];
 
@@ -133,7 +133,7 @@ export function credentialAdminGateSuite(): void {
       enabled = () => on;
     }).as(MfaEnrolmentService);
     for (const container of [new Container(), registering]) {
-      const gate = readingFrom(new AdminMfaResetOn(), container);
+      const gate = bindConfigurationContainer(new AdminMfaResetOn(), container);
       (gate as unknown as { Container: unknown }).Container = container;
       await gate.execute(req, route, ctrl).then(
         () => expect.fail('the MFA reset gate passed'),
@@ -145,7 +145,7 @@ export function credentialAdminGateSuite(): void {
       );
     }
     on = true;
-    const gate = readingFrom(new AdminMfaResetOn(), registering);
+    const gate = bindConfigurationContainer(new AdminMfaResetOn(), registering);
     (gate as unknown as { Container: unknown }).Container = registering;
     await gate.execute(req, route, ctrl);
   });

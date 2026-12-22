@@ -1,4 +1,4 @@
-import { UNSAFE_KEYS } from '@spinajs/util';
+import { UNSAFE_KEYS, defineOwn, isStrictPlainObject } from '@spinajs/util';
 import { AuthzAdminFailure } from '../../contracts/admin.js';
 import { AuthzConfigError } from '../../contracts/errors.js';
 import type { ScopeAttributeLeaf } from '../ports.js';
@@ -27,19 +27,7 @@ export function attributeKeyCount(paths: Iterable<string>): number {
 
 export type ScopeAttributeRows = Readonly<Record<string, ScopeAttributeLeaf>>;
 
-
-const isPlainObject = (v: unknown): v is Record<string, unknown> => {
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
-  const proto = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-};
-
 const isLeaf = (v: unknown): v is ScopeAttributeLeaf => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v));
-
-// defineProperty: an own '__proto__' key must never reach a prototype setter.
-const define = (o: Record<string, unknown>, k: string, value: unknown): void => {
-  Object.defineProperty(o, k, { value, enumerable: true, writable: true, configurable: true });
-};
 
 /** Why `key` cannot be a path segment, or undefined. */
 function badKey(key: string): string | undefined {
@@ -60,7 +48,7 @@ export function flattenAttributes(value: unknown, opts: { readonly nulls?: boole
   const fail = (path: string, why: string): never => {
     throw new AuthzAdminFailure('invalid_attributes', `${path === '' ? field : `attribute ${path}`}: ${why}`, path === '' ? field : path);
   };
-  if (!isPlainObject(value)) return fail('', 'must be a plain object');
+  if (!isStrictPlainObject(value)) return fail('', 'must be a plain object');
 
   const set: Record<string, ScopeAttributeLeaf> = Object.create(null);
   const remove: string[] = [];
@@ -74,7 +62,7 @@ export function flattenAttributes(value: unknown, opts: { readonly nulls?: boole
       if (depth > SCOPE_ATTRIBUTE_LIMITS.depth) fail(path, `paths are at most ${SCOPE_ATTRIBUTE_LIMITS.depth} keys deep`);
       if (++count > SCOPE_ATTRIBUTE_LIMITS.keys) fail('', `holds more than ${SCOPE_ATTRIBUTE_LIMITS.keys} keys (nested objects included)`);
       const v = obj[key];
-      if (isPlainObject(v)) {
+      if (isStrictPlainObject(v)) {
         walk(v, path, depth + 1);
         continue;
       }
@@ -104,12 +92,12 @@ export function unflattenAttributes(rows: ScopeAttributeRows): Record<string, un
       if (why) throw new AuthzConfigError(`scope attribute row ${JSON.stringify(path)}: ${why}`);
       if (i === keys.length - 1) {
         if (Object.hasOwn(cur, key)) throw new AuthzConfigError(`scope attribute row ${JSON.stringify(path)} conflicts with a row below it`);
-        define(cur, key, value);
+        defineOwn(cur, key, value);
         break;
       }
-      if (!Object.hasOwn(cur, key)) define(cur, key, {});
+      if (!Object.hasOwn(cur, key)) defineOwn(cur, key, {});
       const next = cur[key];
-      if (!isPlainObject(next)) throw new AuthzConfigError(`scope attribute row ${JSON.stringify(path)} lies below the scalar row ${JSON.stringify(keys.slice(0, i + 1).join('.'))}`);
+      if (!isStrictPlainObject(next)) throw new AuthzConfigError(`scope attribute row ${JSON.stringify(path)} lies below the scalar row ${JSON.stringify(keys.slice(0, i + 1).join('.'))}`);
       cur = next;
     }
   }

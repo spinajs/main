@@ -4,6 +4,7 @@ import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
 import { Hooks } from '@spinajs/hooks';
 import { Log, Logger } from '@spinajs/log';
 import { DateTime } from 'luxon';
+import { isPlainObject } from '@spinajs/util';
 
 import { ContentTypeCheck, allowsType } from './content/check.js';
 import type { ContentCheckResult } from './content/check.js';
@@ -32,7 +33,7 @@ const MAX_NAME_LENGTH = 255;
 const invalid = (message: string): UploadError => new UploadError('upload.invalid', message);
 
 function assertMetadata(value: unknown): asserts value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid('metadata must be an object');
+  if (!isPlainObject(value)) throw invalid('metadata must be an object');
 }
 
 function assertName(name: unknown): void {

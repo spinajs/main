@@ -365,6 +365,19 @@ describe('templates perf instrumentation', () => {
     }
   });
 
+  it('redacts secrets of one, two and three characters, raw and URI-encoded, in message and name', async () => {
+    const t = await setup();
+    const err = await failure(t.render('mail.throw-tpl', { Token: 'q', ResetUrl: 'x/y' }, undefined, { redact: ['q', 'x/y', 'ab'] }));
+
+    expect(err).to.not.equal(ThrowingRenderer.Thrown);
+    expect(err.name).to.eq('Error');
+    expect(err.message).to.eq('helper failed on [redacted] ([redacted])');
+    expect((err as any).cause).to.eq(undefined);
+
+    const encoded = await failure(t.render('mail.throw-tpl', { Token: 'x%2Fy', ResetUrl: 'abab' }, undefined, { redact: ['x/y', 'ab'] }));
+    expect(encoded.message).to.eq('helper failed on [redacted][redacted] ([redacted])');
+  });
+
   it('without redact, a failed render keeps the original error', async () => {
     const t = await setup();
     const err = await failure(t.render('mail.throw-tpl', { Token: TOKEN, ResetUrl: LINK }));

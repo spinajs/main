@@ -4,7 +4,7 @@ import { JwsSigner } from '@spinajs/authn/contracts';
 import type { JwsClaims, JwsKey, JwsSignOptions } from '@spinajs/authn/contracts';
 import { _is_string, _non_empty, _try_check_arg, isNonNegativeInt } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { decodeB64url, encodeB64url } from '../jwk/base64url.js';
+import { decodeB64url, encodeB64url } from '@spinajs/util/crypto';
 import { checkPublicJwk, isValidKid } from '../jwk/keys.js';
 import { signRaw } from '../jwk/signature.js';
 import { parseStrictJson } from './json.js';
