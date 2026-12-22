@@ -1,6 +1,7 @@
 import { parseDuration } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { QueryBuilder } from '@spinajs/orm';
+import { unique } from '@spinajs/util';
 import { portCheck } from './port.js';
 import { cacheTransactionRule } from './transaction-rule.js';
 
@@ -68,7 +69,7 @@ function tagList(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value) || !value.every((tag): tag is string => typeof tag === 'string' && tag !== '')) {
     throw new InvalidArgument('.cache(): tags must be a list of non-empty strings', 'tags');
   }
-  return [...new Set(value)];
+  return unique(value);
 }
 
 function cacheName(value: unknown): string | undefined {
