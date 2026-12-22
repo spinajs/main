@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `fsService` creates `fsNative` with the provider entry as `Options`. Missing options throw `IOFail`.
+1. `fsService` [checks the provider entry](01-providers-and-configuration.md#provider-options) and creates `fsNative` with it as `Options`. Missing options throw `IOFail`.
 2. `fsNative.resolve()` turns a relative `basePath` into an absolute one (`path.resolve()` against `cwd`).
 3. It creates the base directory with its parents when it is missing, and logs a warning.
 4. Each public action normalises its paths against `BasePath` first (see [Path normalisation](07-middlewares.md#path-normalisation)). `..` above the root, a NUL byte and a drive or UNC path outside `BasePath` throw `InvalidArgument`.
@@ -21,7 +21,8 @@
 | --- | --- | --- | --- | --- |
 | `fs.providers[].service` | `string` | | `fsNative` | Selects this provider. |
 | `fs.providers[].name` | `string` | required | | Provider name. |
-| `fs.providers[].basePath` | `string` | unset | absolute or `cwd`-relative path | Root of the provider, and the value of `BasePath` (`path.resolve(basePath ?? '')`). Without it the root is the process `cwd`. |
+| `fs.providers[].basePath` | `string` | unset | absolute or `cwd`-relative path, not empty | Root of the provider, and the value of `BasePath` (`path.resolve(basePath ?? '')`). Without it the root is the process `cwd`. |
+| `fs.providers[].provider` | `string` | unset | name of another provider | Creates that provider first; `fsNative` itself does not use it. |
 
 ```ts
 { service: 'fsNative', name: 'documents', basePath: '/var/app/documents' }
@@ -35,7 +36,7 @@
 
 ### Extending `fsNative`
 
-Subclass `fsNative` when local storage fits and you need one more behaviour. The type parameter `T` lets the subclass add its own options. Override the protected `doX` hooks (`doRead`, `doWrite`, `doSignedUrl`, ...), **not** the public methods: the base constructor throws `InvalidOperation` for a subclass that overrides one, because it would skip path normalisation and the [middlewares](07-middlewares.md).
+Subclass `fsNative` when local storage fits and you need one more behaviour. The type parameter `T` lets the subclass add its own options; declare them with `@OptionsSchema`, or each one is logged as an undeclared key. `basePath` stays checked by the schema of `fsNative`. Override the protected `doX` hooks (`doRead`, `doWrite`, `doSignedUrl`, ...), **not** the public methods: the base constructor throws `InvalidOperation` for a subclass that overrides one, because it would skip path normalisation and the [middlewares](07-middlewares.md).
 
 | Member | Override to |
 | --- | --- |
@@ -50,6 +51,7 @@ Subclass `fsNative` when local storage fits and you need one more behaviour. The
 
 ```ts sample
 import { createHmac } from 'crypto';
+import { OptionsSchema } from '@spinajs/configuration';
 import { DateTime } from 'luxon';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsNative, fsService, getFs, IFsLocalOptions, IStat } from '@spinajs/fs';
@@ -64,6 +66,14 @@ interface IPublicFsOptions extends IFsLocalOptions {
 //           publicUrl: 'https://example.com/files', urlSecret: 'change-me' }
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  required: ['publicUrl', 'urlSecret'],
+  properties: {
+    publicUrl: { type: 'string', format: 'uri' },
+    urlSecret: { type: 'string', minLength: 1 },
+  },
+})
 export class PublicLocalFs extends fsNative<IPublicFsOptions> {
   protected async doSignedUrl(path: string, opts?: { until?: DateTime; disposition?: string }): Promise<string> {
     const expires = (opts?.until ?? DateTime.now().plus({ hours: 1 })).toUnixInteger();

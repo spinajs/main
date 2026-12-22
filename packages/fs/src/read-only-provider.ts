@@ -1,3 +1,4 @@
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { WriteStream } from 'fs';
@@ -5,6 +6,7 @@ import type { PassThrough } from 'stream';
 import { FsMiddleware } from './actions.js';
 import type { FsActionContext } from './actions.js';
 import type { fs, IZipResult } from './interfaces.js';
+import { FS_READ_ONLY_OPTIONS_SCHEMA } from './schemas/provider-options.js';
 import { fsWrapper } from './wrapper-provider.js';
 
 const refusal = (name: string, action: string): InvalidOperation => new InvalidOperation(`fs ${name} is read-only: ${action} refused`);
@@ -12,6 +14,7 @@ const refusal = (name: string, action: string): InvalidOperation => new InvalidO
 /** Reads go to the backend; every write is refused. The backend stays writable under its own name. */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema(FS_READ_ONLY_OPTIONS_SCHEMA)
 export class fsReadOnly extends fsWrapper {
   public override get ReadOnly(): boolean {
     return true;

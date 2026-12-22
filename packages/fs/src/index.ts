@@ -1,4 +1,4 @@
-import { Config, InvalidConfiguration } from '@spinajs/configuration';
+import { checkOptions, Config, InvalidConfiguration } from '@spinajs/configuration';
 import { AsyncService, ResolveException, sortByDependencies } from '@spinajs/di';
 import { Injectable, Bootstrapper, DI, IContainer, token } from '@spinajs/di';
 import { fs, IFsConfiguration, IProviderConfiguration } from './interfaces.js';
@@ -52,13 +52,13 @@ export class fsService extends AsyncService {
       throw new InvalidConfiguration('fs default provider is not set. Please set default file provider ');
     }
 
-    const providers = new Map<string, IProviderConfiguration>();
+    const providers = new Map<string, { entry: IProviderConfiguration; index: number }>();
     // collapse provider config
     // when name is the same, addes last is created
     // eg fs-temp can have default config from package
     // but is overriden in application
-    this.Config.providers.forEach((x) => {
-      providers.set(x.name, x);
+    this.Config.providers.forEach((entry, index) => {
+      providers.set(entry.name, { entry, index });
     });
 
     // getTypes() returns null when nothing is registered under the token
@@ -69,28 +69,26 @@ export class fsService extends AsyncService {
     // regardless of config order. Fails fast on missing / self / circular reference.
     const ordered = sortByDependencies(
       Array.from(providers.values()),
-      (p) => p.name,
-      (p) => p.provider,
+      (p) => p.entry.name,
+      (p) => p.entry.provider,
     );
 
-    const list = ordered.map((value) => ({ name: value.name, value }));
-
-    for (const cProvider of list) {
-      const type = rProviders.find((x: any) => x.name === cProvider.value.service);
+    for (const { entry, index } of ordered) {
+      const type = rProviders.find((x: any) => x.name === entry.service);
 
       if (!type) {
         throw new ResolveException(
-          `Type ${cProvider.value.service} not registered, make sure all fs providers are registered`,
+          `Type ${entry.service} not registered, make sure all fs providers are registered`,
         );
       }
 
-      const fs = await DI.resolve<fs>(type, [cProvider.value]);
-      DI.register(fs).asMapValue(FILE_PROVIDER_INSTANCES, cProvider.value.name);
-      DI.register(this).asMapValue(PROVIDER_PUBLISHERS, cProvider.value.name);
-      this.published.set(cProvider.value.name, fs);
+      const fs = await DI.resolve<fs>(type, [checkOptions(type, entry, `fs.providers.${index}`)]);
+      DI.register(fs).asMapValue(FILE_PROVIDER_INSTANCES, entry.name);
+      DI.register(this).asMapValue(PROVIDER_PUBLISHERS, entry.name);
+      this.published.set(entry.name, fs);
 
       this.Logger.info(
-        { provider: cProvider.value.name, service: cProvider.value.service },
+        { provider: entry.name, service: entry.service },
         'File provider ${provider} registered, type: ${service}',
       );
     }
