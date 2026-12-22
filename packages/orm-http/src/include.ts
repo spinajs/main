@@ -1,12 +1,9 @@
-import { InvalidArgument } from '@spinajs/exceptions';
-import { InvalidInput } from './paging.js';
+import { isStringArray } from '@spinajs/util';
+import { throwInvalidArgument } from './invalid.js';
+import type { InvalidInput } from './paging.js';
 
 /** Ceiling of relations one request may ask for. */
 export const MAX_INCLUDES = 16;
-
-const throwInvalidArgument: InvalidInput = (field, message) => {
-  throw new InvalidArgument(message, field);
-};
 
 function names(input: unknown, invalid: InvalidInput): unknown {
   if (typeof input !== 'string') {
@@ -28,10 +25,6 @@ function names(input: unknown, invalid: InvalidInput): unknown {
   }
 }
 
-function isTextList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((name) => typeof name === 'string');
-}
-
 /**
  * The relations a request asks to load, from `?include=A,B`, `?include=["A","B"]` or a list:
  * each must be in `includable`, repeats are dropped, absent input is no relations.
@@ -44,7 +37,7 @@ export function readInclude(input: unknown, includable: readonly string[], optio
   }
 
   const requested = names(input, invalid);
-  if (!isTextList(requested)) {
+  if (!isStringArray(requested)) {
     return invalid('include', 'include is a comma separated text or a list of relation names');
   }
   if (requested.length > MAX_INCLUDES) {
