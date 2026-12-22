@@ -3,6 +3,7 @@ import os from 'node:os';
 import { join, normalize, resolve } from 'node:path';
 import chai from 'chai';
 import chaiHttp from 'chai-http';
+import { AUDIT_CONFIGURATION_SCHEMA } from '@spinajs/audit';
 import '@spinajs/audit/testing';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -66,7 +67,8 @@ function configurationOf(options: AuditAppOptions): Class<FrameworkConfiguration
         audit: options.audit,
         ...options.sections,
       };
-      // The boot check ran on the loaded configuration, so audit.http is checked here as the boot would check it.
+      // The boot check ran on the loaded configuration, so audit and audit.http are checked here as the boot would check them.
+      this.validateModule(AUDIT_CONFIGURATION_SCHEMA);
       this.validateModule(AUDIT_HTTP_CONFIGURATION_SCHEMA);
     }
   };
