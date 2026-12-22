@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IOFail, InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { FsMiddleware, URI, _read, copy as copyHelper, fs, fsService, fsTemp, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
@@ -554,7 +555,10 @@ describe('files per tenant: the configuration at boot', function () {
     }
     expect(readFileSync(join(docs, 'by-tenant', 'alpha', 'a.txt'), 'utf-8')).to.equal('A');
     for (const prefix of ['tenants/', '${tenant}/${tenant}/', '../${tenant}/', '/${tenant}/', 'a\\${tenant}/', 'a/./${tenant}/']) {
-      await expect(boot({ uploads: { prefix } }), prefix).to.be.rejectedWith(InvalidOption, /fs "uploads": prefix/);
+      // InvalidConfiguration when the options schema of the class refuses the entry before fsTenant reads it
+      const error = await bootRefusal({ uploads: { prefix } });
+      expect(error instanceof InvalidOption || error instanceof InvalidConfiguration, `${prefix}: ${String(error)}`).to.equal(true);
+      expect(String(error)).to.contain('prefix');
     }
   });
 
