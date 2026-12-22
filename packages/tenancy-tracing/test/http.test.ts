@@ -10,7 +10,7 @@ import { fsService } from '@spinajs/fs';
 import { BaseController, BasePath, Controllers, Get, HttpServer, Ok } from '@spinajs/http';
 import { MemoryTenantRegistry, currentTenant, tenantRegistry } from '@spinajs/tenancy';
 import '@spinajs/tenancy-http';
-import { SpinaAttr } from '@spinajs/tracing';
+import { DEFAULT_TRACING_OPTIONS, SpinaAttr } from '@spinajs/tracing';
 import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
 import type { InMemorySpans } from '@spinajs/tracing/testing';
 import { createTestApp } from '@spinajs/testing';
@@ -39,6 +39,8 @@ class TracedTenancyConfiguration extends FrameworkConfiguration {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '${message}' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       http: { port: 0, middlewares: [], AcceptHeaders: 1 | 2, routes: { middlewares: ['TenantMiddleware'] } },
       tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1'] } },
+      // Replacing Config drops the schema defaults that turn tracing on.
+      tracing: structuredClone(DEFAULT_TRACING_OPTIONS),
     };
   }
 }
