@@ -29,7 +29,7 @@ export class OutboxWriter {
   protected Log: Log;
 
   @Config('queue.outbox')
-  protected Raw: Partial<IQueueOutboxConfig> | undefined;
+  protected Raw: IQueueOutboxConfig;
 
   @Autoinject(DbClock)
   protected Time: DbClock;

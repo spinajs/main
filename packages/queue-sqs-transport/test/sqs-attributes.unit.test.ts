@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Event, QueueEvent, QueueHeaders, QueueMessageType, type IQueueMessage } from '@spinajs/queue';
@@ -99,12 +100,16 @@ describe('sqs transport: attributes, FIFO, delays', () => {
     expect(c.sent).to.deep.equal([]);
   });
 
-  it('refuses a FIFO send whose groupBy is not a field name, as a configuration without the routing schema can give it', async () => {
-    for (const groupBy of [true, 5, ' ', 'true']) {
-      const c = await recordingClient({ queue: FIFO, routing: { OrderPlaced: { groupBy } } });
-      expect(await failure(c.emit(message({ CustomerId: 'c-7' }))), String(groupBy)).to.be.instanceOf(InvalidArgument);
-      expect(c.sent).to.deep.equal([]);
+  it('fails the boot on a groupBy that is not a field name', async () => {
+    for (const groupBy of [true, 5, ' ']) {
+      expect(await failure(recordingClient({ queue: FIFO, routing: { OrderPlaced: { groupBy } } })), String(groupBy)).to.be.instanceOf(InvalidConfiguration);
     }
+  });
+
+  it('refuses a FIFO send whose groupBy names a field the message does not have', async () => {
+    const c = await recordingClient({ queue: FIFO, routing: { OrderPlaced: { groupBy: 'true' } } });
+    expect(await failure(c.emit(message({ CustomerId: 'c-7' })))).to.be.instanceOf(InvalidArgument);
+    expect(c.sent).to.deep.equal([]);
   });
 
   it('gives a FIFO send whose MessageId SQS would refuse a dedup id derived from it, the same for the same MessageId', async () => {

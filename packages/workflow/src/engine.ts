@@ -118,7 +118,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   protected RawConfig: Partial<WorkflowConfig>;
 
   @Config('queue.outbox')
-  protected RawOutbox: Partial<IQueueOutboxConfig> | undefined;
+  protected RawOutbox: IQueueOutboxConfig;
 
   protected outboxReady = false;
 
@@ -156,8 +156,8 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   }
 
   /**
-   * Read through the outbox's own functions: the default of `queue.outbox.connections` lives only there, and a
-   * connection is matched by its driver, because `workflow` is an alias of a connection the outbox names differently.
+   * Read through the outbox's own functions, and a connection is matched by its driver, because `workflow` is an alias
+   * of a connection the outbox names differently.
    */
   protected async outboxCovers(driver: OrmDriver): Promise<boolean> {
     const outbox = outboxConfig(this.RawOutbox);

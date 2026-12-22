@@ -3,14 +3,14 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import type { OrmDriver } from '@spinajs/orm';
-import { OutboxRelay, OutboxStore, type IQueueOutboxConfig, type OutboxRelayOptions } from '../src/index.js';
-import { bootOutbox, broker, deferred, disposeOutbox, OrderPlaced, outboxRows, T0, TestCrash, type OutboxEnv } from './support/outbox-env.js';
+import { OutboxRelay, OutboxStore, type OutboxRelayOptions } from '../src/index.js';
+import { bootOutbox, broker, deferred, disposeOutbox, OrderPlaced, outboxRows, T0, TestCrash, type OutboxEnv, type OutboxSettings } from './support/outbox-env.js';
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
 
 const relay = (replicaId = 'r1') => DI.resolve(OutboxRelay, [{ replicaId, autoStart: false, random: () => 0.5 }]);
-const FIXED: Partial<IQueueOutboxConfig> = { backoff: { backoff: 'fixed', delay: 1000 } };
+const FIXED: OutboxSettings = { backoff: { backoff: 'fixed', delay: 1000 } };
 const DAY = 86_400_000;
 
 interface StoreSwapOptions extends OutboxRelayOptions {

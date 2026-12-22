@@ -4,7 +4,7 @@ With the outbox enabled, `emit()` inside a database transaction writes the messa
 
 ## Configuration
 
-The outbox is off by default. Every key under `queue.outbox`, with its default from `OUTBOX_DEFAULTS`:
+The outbox is off by default. Every key under `queue.outbox`, with its default from the `queue.outbox` configuration schema:
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
