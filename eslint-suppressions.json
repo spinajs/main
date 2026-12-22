@@ -284,11 +284,6 @@
       "count": 1
     }
   },
-  "packages/authn-local/src/expiration.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authn-local/src/limiter.ts": {
     "promise/param-names": {
       "count": 1
