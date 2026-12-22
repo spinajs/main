@@ -1,9 +1,9 @@
-﻿import { packageLibDirs } from '@spinajs/configuration';
+﻿import { packageLibDirs } from '@spinajs/util';
 
 const config = {
     system: {
         dirs: {
-            controllers: packageLibDirs('@spinajs/queue-http-progress', 'controllers'),
+            controllers: packageLibDirs('queue-http-progress', 'controllers'),
         },
     },
 };
