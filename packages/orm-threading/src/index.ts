@@ -6,11 +6,13 @@ import { IUpdateResult, modelDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import { __mutex__ } from './models/__mutex__.js';
 import { dbNowMs } from './db-clock.js';
+import './register-schema.js';
 
 export * from './migrations/Mutex_2024_12_03_11_41_00.js';
 export * from './migrations/MutexHolder_2026_11_16_00_00_00.js';
 export * from './models/__mutex__.js';
 export * from './db-clock.js';
+export * from './schemas/threading.configuration.js';
 
 /**
  * Database-backed mutex.
@@ -24,25 +26,19 @@ export class OrmMutex extends Mutex {
    * Fixed default holder. Empty = identity of the current process. Setting one value on
    * every replica makes them share the holder, so they no longer exclude each other.
    */
-  @Config('threading.mutex.holder', {
-    defaultValue: '',
-  })
+  @Config('threading.mutex.holder')
   protected ConfiguredHolder: string;
 
   /**
    * When waiting, interval time for check in db in ms
    */
-  @Config('threading.mutex.checkInterval', {
-    defaultValue: 500,
-  })
+  @Config('threading.mutex.checkInterval')
   protected MutexWaitInterval: number;
 
   /**
    * Lock lifetime in ms when `ttl` is not passed. 0 = never expires.
    */
-  @Config('threading.mutex.ttl', {
-    defaultValue: 0,
-  })
+  @Config('threading.mutex.ttl')
   protected DefaultTtl: number;
 
   public async acquire(options: MutexLockOptions): Promise<LockResult> {
@@ -226,7 +222,8 @@ export class OrmMutex extends Mutex {
   }
 
   protected ttlOf(options: MutexLockOptions): number {
-    const ttl = options.ttl ?? this.DefaultTtl;
+    const ttl = options.ttl;
+    if (ttl === undefined) return this.DefaultTtl;
 
     if (!Number.isFinite(ttl) || ttl < 0) {
       throw new InvalidArgument(`mutex ttl must be a non-negative number of ms, got ${ttl}`);

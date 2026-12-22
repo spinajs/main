@@ -13,7 +13,7 @@ A lock is a row: its `Name`, its `Holder`, a `Locked` flag and an optional expir
 3. [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) applies the migrations on the `default` connection, which creates the `__mutex__` table; `Orm.resolve()` fails while one is pending. See [Migrations](../orm/10-migrations.md).
 4. The first `mutex_*` helper call, or `DI.resolve(Mutex)`, builds one `OrmMutex` (singleton, the DI default).
 
-Every method trims `Name` and throws `InvalidArgument` for an empty name. An empty or missing `Holder` becomes `threading.mutex.holder`, or, when that is empty, `processIdentity()` from `@spinajs/threading`: `<host>:<pid>:<random>`, at most 32 characters, generated once per process. A missing `ttl` becomes `threading.mutex.ttl`; a negative or non-finite `ttl` throws `InvalidArgument`.
+Every method trims `Name` and throws `InvalidArgument` for an empty name. An empty or missing `Holder` becomes `threading.mutex.holder`, or, when that is empty, `processIdentity()` from `@spinajs/threading`: `<host>:<pid>:<random>`, at most 32 characters, generated once per process. A missing `ttl` becomes `threading.mutex.ttl`; a negative or non-finite `ttl` passed to a method throws `InvalidArgument`.
 
 ### `acquire(options)`
 
@@ -81,7 +81,7 @@ sequenceDiagram
 | `threading.mutex.ttl` | `number` | `0` | ms, `0` or greater | Lock lifetime when `options.ttl` is not passed. `0` means the lock never expires. |
 | `threading.mutex.checkInterval` | `number` | `500` | ms, greater than `0` | Poll interval of `wait()`. Read once per `wait()` call. |
 
-All three are read through `@Config` getters on every access, so a config reload applies to the next call. See [Injecting config values](../configuration/07-injecting-config-values.md).
+A value outside its allowed values fails the boot with `InvalidConfiguration` (schema `spinajs/orm-threading.threading-mutex.configuration.schema.json`). All three are read through `@Config` getters on every access, so a config reload applies to the next call. See [Injecting config values](../configuration/07-injecting-config-values.md).
 
 ```ts
 this.Config = _.merge(this.Config, {
