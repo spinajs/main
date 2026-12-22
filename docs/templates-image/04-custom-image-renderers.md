@@ -46,10 +46,12 @@ Render Open Graph cards as WebP, cropped to the `.og-card` element, with their o
 ```ts sample
 import { Page, ScreenshotOptions } from 'puppeteer';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { TemplateRenderer, Templates } from '@spinajs/templates';
-import { IPuppeteerRendererOptions } from '@spinajs/templates-puppeteer';
+import { IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
 import { ImageRenderer } from '@spinajs/templates-image';
+
+registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.ogCard'));
 
 @Injectable(TemplateRenderer)
 @PerInstanceCheck()
@@ -96,7 +98,7 @@ void publishLaunchCard();
 
 ### Give a renderer its own config section
 
-Redeclaring `Options` with `@Config('templates.ogCard')`, as above, makes the subclass read its own section. The section has no defaults: add it to your config.
+Redeclaring `Options` with `@Config('templates.ogCard')`, as above, makes the subclass read its own section. `puppeteerRendererSchema('templates.ogCard')`, registered next to the class, checks it and fills the keys your config leaves out with the defaults of [Configuration](02-configuration.md#configuration):
 
 ```js
 export default {
@@ -111,7 +113,7 @@ export default {
 };
 ```
 
-Without the section, `Options` is `undefined`: Chromium launches with Puppeteer's defaults, the OS picks the asset server port, timeouts are `30000` ms, and no slow-render warning is logged.
+Without the schema the base class finds no timeouts: the watchdog closes every page at once. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, which drops the registration made at import.
 
 ### Replace the default `.png` renderer
 
