@@ -1,40 +1,9 @@
-import { join, normalize, resolve } from 'path';
-
-function dir(path: string) {
-  return [
-    resolve(
-      normalize(
-        join(
-          process.env.WORKSPACE_ROOT_PATH ?? process.cwd(),
-          'node_modules',
-          '@spinajs',
-          'scheduler',
-          'lib',
-          path,
-        ),
-      ),
-    ),
-    // one up, for when the process runs from an app or build folder
-    resolve(
-      normalize(
-        join(
-          process.env.WORKSPACE_ROOT_PATH ?? process.cwd(),
-          '../',
-          'node_modules',
-          '@spinajs',
-          'scheduler',
-          'lib',
-          path,
-        ),
-      ),
-    ),
-  ];
-}
+import { packageLibDirs } from '@spinajs/configuration';
 
 const scheduler = {
   system: {
     dirs: {
-      cli: [...dir('cli')],
+      cli: [...packageLibDirs('@spinajs/scheduler', 'cli')],
       // Apps append their schedule folders; the files are imported so their @Schedule decorators run.
       schedules: [] as string[],
     },
