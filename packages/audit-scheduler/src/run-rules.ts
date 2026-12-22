@@ -1,17 +1,13 @@
 import type { AuditInput, AuditOutcome } from '@spinajs/audit';
 import type { RunStatus, ScheduleRunSnapshot, SchedulerLifecycleEvent, StructuredError } from '@spinajs/scheduler';
 
-import { isRecord, scheduleSubject, trailOf } from './rules.js';
+import { scheduleSubject } from './rules.js';
+import type { AuditSchedulerConfig } from './rules.js';
 
 export type RunAuditEvent = 'started' | 'retrying' | 'finished' | 'paused';
 
 const NAME_OF: Readonly<Record<SchedulerLifecycleEvent['type'], RunAuditEvent>> = { 'run.started': 'started', 'run.retrying': 'retrying', 'run.finished': 'finished', 'schedule.paused': 'paused' };
-const DEFAULT_EVENTS: readonly string[] = ['finished', 'paused'];
-// The audit package's own maintenance schedules: each of their runs would add an event to the trail they ship and seal.
-const DEFAULT_EXCLUDE: readonly string[] = ['audit.*'];
 const NOT_FAILED: readonly RunStatus[] = ['succeeded', 'emitted'];
-
-const strings = (value: unknown, fallback: readonly string[]): readonly string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : fallback);
 
 const matches = (patterns: readonly string[], name: string): boolean => patterns.some((pattern) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name));
 
@@ -20,15 +16,11 @@ export interface RunRules {
   records(event: SchedulerLifecycleEvent): boolean;
 }
 
-export function runRules(section: unknown): RunRules {
-  const runs: Record<string, unknown> = isRecord(section) && isRecord(section.runs) ? section.runs : {};
-  const events = strings(runs.events, DEFAULT_EVENTS);
-  const schedules = strings(runs.schedules, ['*']);
-  const exclude = strings(runs.exclude, DEFAULT_EXCLUDE);
-  const statuses = Array.isArray(runs.statuses) ? strings(runs.statuses, []) : undefined;
+export function runRules(section: AuditSchedulerConfig): RunRules {
+  const { events, schedules, exclude, statuses } = section.runs;
 
   return {
-    trail: trailOf(section),
+    trail: section.trail,
     records(event: SchedulerLifecycleEvent): boolean {
       if (!events.includes(NAME_OF[event.type])) return false;
       const schedule = event.type === 'schedule.paused' ? event.schedule : event.run.schedule;

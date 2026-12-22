@@ -2,27 +2,32 @@ import { createHash } from 'node:crypto';
 import { AUDIT_WIDTHS } from '@spinajs/audit';
 import type { AuditInput, AuditOutcome, AuditSubject } from '@spinajs/audit';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
-import { SCHEDULER_ACTIONS } from '@spinajs/scheduler';
-import type { SchedulerAction, SchedulerActionDetails, SchedulerActionInfo } from '@spinajs/scheduler';
+import type { RunStatus, SchedulerAction, SchedulerActionDetails, SchedulerActionInfo } from '@spinajs/scheduler';
+
+import type { RunAuditEvent } from './run-rules.js';
 
 // Local: @spinajs/audit does not export its guard, and this package uses public exports only.
 export const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** `audit.scheduler`, with the schema defaults filled in. */
+export interface AuditSchedulerConfig {
+  readonly trail: string;
+  readonly actions: readonly SchedulerAction[];
+  readonly runs: {
+    readonly events: readonly RunAuditEvent[];
+    readonly schedules: readonly string[];
+    readonly exclude: readonly string[];
+    /** Unset: every status. */
+    readonly statuses?: readonly RunStatus[];
+  };
+}
 
 export interface ActionRules {
   readonly trail: string;
   readonly actions: ReadonlySet<SchedulerAction>;
 }
 
-/** `audit.scheduler.trail`, else 'default'. */
-export function trailOf(section: unknown): string {
-  return isRecord(section) && typeof section.trail === 'string' && section.trail !== '' ? section.trail : 'default';
-}
-
-export function actionRules(section: unknown): ActionRules {
-  const listed: unknown = isRecord(section) ? section.actions : undefined;
-  const actions = Array.isArray(listed) ? SCHEDULER_ACTIONS.filter((action) => listed.includes(action)) : SCHEDULER_ACTIONS;
-  return { trail: trailOf(section), actions: new Set(actions) };
-}
+export const actionRules = (section: AuditSchedulerConfig): ActionRules => ({ trail: section.trail, actions: new Set(section.actions) });
 
 /** The schedule as an event's subject; the digest of a name wider than the subject column. */
 export function scheduleSubject(schedule: unknown): AuditSubject | undefined {
