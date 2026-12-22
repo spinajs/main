@@ -1,9 +1,8 @@
 import { DateTime } from 'luxon';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { isNonNegativeInt } from '@spinajs/util';
 import type { Constructor } from '@spinajs/di';
 import { NonRetryableError } from '@spinajs/durable';
-import { isCrash } from './crash.js';
 import { QueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';

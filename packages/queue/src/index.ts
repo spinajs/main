@@ -1,4 +1,4 @@
-import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError } from '@spinajs/exceptions';
+import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError, isCrash } from '@spinajs/exceptions';
 import { truncate } from '@spinajs/util';
 import { Autoinject, Constructor, DI, Injectable, ServiceNotFound } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
@@ -14,12 +14,10 @@ import { assertDeliveryRouting, forcedCountOf, isNonRetryableFailure } from './d
 import { OutboxRelay } from './outbox/relay.js';
 import { OutboxWriter } from './outbox/writer.js';
 import { CLAIM_FAILURE_REDELIVERY_MAX_MS, CLAIM_FAILURE_REDELIVERY_MS, queueRedelivery } from './redeliver.js';
-import { isCrash } from './crash.js';
 import { context } from '@opentelemetry/api';
 import { markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
 
 export * from './BlackHoleQueueClient.js';
-export * from './crash.js';
 export * from './redeliver.js';
 export { SystemTask, systemTaskOf } from '@spinajs/util';
 export * from './interfaces.js';
