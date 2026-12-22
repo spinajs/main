@@ -98,6 +98,8 @@ export default {
 
 At startup, when the master switch and at least one check are on, `BotCheckService` builds the verifiers and checks the `verifier` and `fallback` of every enabled check. An unknown name throws `InvalidOption` naming the key (eg. `http.bot.checks.newsletter.verifier`), and the routes are not built.
 
+The adapter's own options are checked at the same moment, when the class in `service` declares them with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas), as the reCAPTCHA verifiers do: a bad entry throws `InvalidConfiguration`. While no check is on, no verifier is built, so a bad entry goes unnoticed until the first start with a check on.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | How to replace or extend |
@@ -111,12 +113,14 @@ At startup, when the master switch and at least one check are on, `BotCheckServi
 A verifier:
 
 ```ts
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { BotVerifier } from '@spinajs/http';
 import type { BotCheckInput, BotVerdict, IBotVerifierOptions } from '@spinajs/http';
 
 @Injectable(BotVerifier)
 @NewInstance()
+@OptionsSchema({ type: 'object', required: ['url'], properties: { url: { type: 'string', format: 'uri' } } })
 export class InternalScoreVerifier extends BotVerifier {
   constructor(protected readonly options: IBotVerifierOptions & { url: string }) {
     super(options);

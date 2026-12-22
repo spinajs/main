@@ -51,12 +51,13 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
-    "@spinajs/configuration": "3.0.23",
+    "@spinajs/internal-logger": "3.0.23",
+    "@spinajs/testing": "3.0.23",
     "@types/node": "^22.14.1"
   },
   "dependencies": {
+    "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
-    "@spinajs/exceptions": "3.0.23",
     "@spinajs/http": "3.0.23",
     "@spinajs/log": "3.0.23"
   },
