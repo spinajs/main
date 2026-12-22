@@ -1,14 +1,6 @@
-import { join, normalize, resolve } from 'path';
+import { packageLibDirs } from '@spinajs/configuration';
 
 const EVENTS = 'upload-events';
-
-function dir(path: string) {
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'upload', 'lib', path))),
-    // one up if we run from app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), '../', 'node_modules', '@spinajs', 'upload', 'lib', path))),
-  ];
-}
 
 /**
  * The alias puts the upload tables on the app's default connection; an app's db.Aliases.upload wins, since package config
@@ -20,7 +12,7 @@ const upload = {
   system: {
     dirs: {
       // CLI commands are found by a filesystem scan; without this entry upload:sweep is unreachable in a consuming app.
-      cli: [...dir('cli')],
+      cli: [...packageLibDirs('@spinajs/upload', 'cli')],
     },
   },
   db: {
