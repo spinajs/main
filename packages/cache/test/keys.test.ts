@@ -1,9 +1,9 @@
 import { expect } from 'chai';
 import 'mocha';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { anyTag, bulkTag, cacheKey, hashKey, parseDuration, partTag, rowTag } from '../src/index.js';
+import { anyTag, bulkTag, cacheKey, hashKey, partTag, rowTag } from '../src/index.js';
 
-describe('keys, tags and durations', () => {
+describe('keys and tags', () => {
   it('builds a store key that no cache name or segment can forge', () => {
     expect(cacheKey('default', 'k', [])).to.eq('default//k');
     expect(cacheKey('a', 'k', ['t/1', 'x'])).to.eq('a/t%2F1/x//k');
@@ -26,9 +26,5 @@ describe('keys, tags and durations', () => {
     expect(partTag('invoice', 'customer_id', '5')).to.eq('part:invoice:customer_id=5');
     expect(anyTag('invoice')).to.eq('any:invoice');
     expect(bulkTag('invoice')).to.eq('bulk:invoice');
-  });
-
-  it('keeps parseDuration exported', () => {
-    expect(parseDuration('5m')).to.eq(300_000);
   });
 });

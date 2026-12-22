@@ -1,4 +1,4 @@
-import { parseDuration } from '@spinajs/cache';
+import { parseDuration } from '@spinajs/util';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { QueryBuilder } from '@spinajs/orm';
 import { portCheck } from './port.js';
