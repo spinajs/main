@@ -2,8 +2,9 @@ import { eventsHash, payloadHash, sealHash } from '@spinajs/audit';
 import type { AuditPinnedHead, AuditSubject, AuditTamper, AuditUncoveredRow, AuditUnverifiableSeal, AuditVerifyReport, StoredAuditEvent } from '@spinajs/audit';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
+import { chunk } from '@spinajs/util';
 
-import { DATA_SUBJECT_TYPE, erasedTenant, erasureRecords, rowsOf, toStored } from '../rows.js';
+import { DATA_SUBJECT_TYPE, erasedTenant, erasureRecords, personKeyOf, rowsOf, toStored } from '../rows.js';
 import type { AuditRow } from '../rows.js';
 import { keylessUpToFor, sealConfig } from './config.js';
 import type { SealKey } from './config.js';
@@ -175,7 +176,6 @@ async function checkSeal(driver: OrmDriver, table: string, seal: AuditSeal, afte
 }
 
 const keyOf = (subject: AuditSubject | undefined, tenant: string | undefined): string => JSON.stringify([subject?.type, subject?.id, tenant ?? null]);
-const personKeyOf = (dataSubject: string, tenant: string | undefined): string => JSON.stringify([dataSubject, tenant ?? null]);
 
 function raise(latest: Map<string, number>, key: string, at: number): void {
   latest.set(key, Math.max(latest.get(key) ?? Number.NEGATIVE_INFINITY, at));
@@ -200,11 +200,10 @@ async function dataSubjectErasures(driver: OrmDriver, table: string, redactions:
   const people = [...new Set(redactions.flatMap((r) => (r.dataSubject === undefined ? [] : [r.dataSubject])))];
   const erasedAt = new Map<string, number>();
   // spinajs-orm-ignore ORM102: deliberate batching, one SELECT per SUBJECT_CHUNK erased data subjects
-  for (let i = 0; i < people.length; i += SUBJECT_CHUNK) {
-    const chunk = people.slice(i, i + SUBJECT_CHUNK);
-    const select = driver.select().from(table).where(erasureRecords).whereExactly('subject_type', DATA_SUBJECT_TYPE).whereIn('data_subject', chunk);
+  for (const part of chunk(people, SUBJECT_CHUNK)) {
+    const select = driver.select().from(table).where(erasureRecords).whereExactly('subject_type', DATA_SUBJECT_TYPE).whereIn('data_subject', part);
     for (const erasure of rowsOf(await select).map(toStored)) {
-      if (erasure.dataSubject === undefined || !chunk.includes(erasure.dataSubject) || !vouched(erasure, v)) continue;
+      if (erasure.dataSubject === undefined || !part.includes(erasure.dataSubject) || !vouched(erasure, v)) continue;
       raise(erasedAt, personKeyOf(erasure.dataSubject, erasedTenant(erasure.tenant)), erasure.at.getTime());
     }
   }
@@ -219,10 +218,9 @@ async function unexplained(driver: OrmDriver, table: string, redactions: readonl
   const subjects = [...new Map(redactions.flatMap((r) => (r.subject === undefined ? [] : [[keyOf(r.subject, undefined), r.subject] as const]))).values()];
   const erasedAt = new Map<string, number>();
   // spinajs-orm-ignore ORM102: deliberate batching, one SELECT per SUBJECT_CHUNK erased subjects
-  for (let i = 0; i < subjects.length; i += SUBJECT_CHUNK) {
-    const chunk = subjects.slice(i, i + SUBJECT_CHUNK);
+  for (const part of chunk(subjects, SUBJECT_CHUNK)) {
     const select = driver.select().from(table).where(erasureRecords);
-    select.whereIn('subject_type', [...new Set(chunk.map((s) => s.type))]).whereIn('subject_id', [...new Set(chunk.map((s) => s.id))]);
+    select.whereIn('subject_type', [...new Set(part.map((s) => s.type))]).whereIn('subject_id', [...new Set(part.map((s) => s.id))]);
     for (const erasure of rowsOf(await select).map(toStored)) {
       if (!vouched(erasure, v)) continue;
       raise(erasedAt, keyOf(erasure.subject, erasedTenant(erasure.tenant)), erasure.at.getTime());

@@ -1,4 +1,5 @@
 import * as chai from 'chai';
+import { sleep } from '@spinajs/util';
 import type { CachedVerdict, EmailVerificationStore, ListEntry } from '../contracts.js';
 
 const { expect } = chai;
@@ -13,7 +14,6 @@ const domainsOf = (entries: ListEntry[], kind: string, source: string) =>
     .filter((e) => e.kind === kind && e.source === source)
     .map((e) => e.domain)
     .sort();
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const range = (count: number, name: (i: number) => string) => Array.from({ length: count }, (_, i) => name(i));
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((d, i) => d === b.at(i));
 const bigSet = (count: number, prefix: string) => range(count, (i) => `${prefix}${i}.example.com`);

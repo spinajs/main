@@ -1,4 +1,4 @@
-import { compareCodePoints } from '@spinajs/util';
+import { arrayOrEmpty, compareCodePoints, isObjectLike } from '@spinajs/util';
 import { AuthzConfigError } from '../contracts/errors.js';
 import { CORE_FILTER_OPS } from '../contracts/filter.js';
 import type { AuthorizationModel, NativeFilter } from '../contracts/model.js';
@@ -9,7 +9,6 @@ import type { RelationResolver, ResourceAdapter, ScopeResolver } from '../contra
 import { BUILTIN_COMBINATORS } from './combinators.js';
 import { compileRoutes, DEFAULT_COMBINE } from './routes.js';
 import type { CombineConfig, CombineEntry, RouteTable } from './routes.js';
-import { isObject } from './internal/util.js';
 
 export interface PermissionRefDecl {
   readonly permission: string;
@@ -107,7 +106,7 @@ export function validateBoot(input: BootInput): { readonly warnings: readonly st
   const caps = new Map<AuthorizationModel, ModelCaps>();
   const named: NamedModel[] = [];
   if (input.models !== undefined && !Array.isArray(input.models)) add({ rule: 'models', text: 'models must be an array' });
-  listOf(input.models).forEach((model, index) => guard('models', () => readModel(model, index, named, caps, add)));
+  arrayOrEmpty(input.models).forEach((model, index) => guard('models', () => readModel(model, index, named, caps, add)));
 
   const counts = new Map<string, number>();
   for (const { name } of named) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -119,7 +118,7 @@ export function validateBoot(input: BootInput): { readonly warnings: readonly st
 
   const algorithms: string[] = BUILTIN_COMBINATORS.map((c) => c.name);
   if (input.combinators !== undefined && !Array.isArray(input.combinators)) add({ rule: 'combine', text: 'combinators must be an array of algorithm names' });
-  listOf(input.combinators).forEach((name: unknown, index) => {
+  arrayOrEmpty(input.combinators).forEach((name: unknown, index) => {
     if (typeof name === 'string') algorithms.push(name);
     else add({ rule: 'combine', text: `combinators[${index}] is not a string` });
   });
@@ -139,7 +138,7 @@ export function validateBoot(input: BootInput): { readonly warnings: readonly st
   }
 
   const adapters: AdapterView[] = [];
-  listOf(input.adapters).forEach((adapter, index) => guard(3, () => readAdapter(adapter, index, adapters, add)));
+  arrayOrEmpty(input.adapters).forEach((adapter, index) => guard(3, () => readAdapter(adapter, index, adapters, add)));
   const adaptersByType = new Map<string, AdapterView[]>();
   for (const adapter of adapters) {
     for (const type of new Set(adapter.types)) {
@@ -155,22 +154,22 @@ export function validateBoot(input: BootInput): { readonly warnings: readonly st
   if (table) {
     const routes = table;
     const natives = new Set<string>();
-    listOf(input.nativeFilters).forEach((f, index) =>
+    arrayOrEmpty(input.nativeFilters).forEach((f, index) =>
       guard(4, () => {
-        const op: unknown = isObject(f) ? f.op : undefined;
+        const op: unknown = isObjectLike(f) ? f.op : undefined;
         if (typeof op === 'string' && op.startsWith('native:')) natives.add(op);
         else add({ rule: 4, text: `nativeFilters[${index}] has no "native:<name>" op` });
       }),
     );
-    const joinTypes = new Set<unknown>(listOf(input.joinTypes));
+    const joinTypes = new Set<unknown>(arrayOrEmpty(input.joinTypes));
     guard(4, () => checkRoutes(routes, caps, adaptersByType, natives, joinTypes, add));
-    const listTypes = input.listTypes === undefined ? undefined : new Set<unknown>(listOf(input.listTypes));
-    guard(12, () => checkListPermissions(routes, registry, listTypes, relationLookup(listOf(input.relations), adapters), add));
+    const listTypes = input.listTypes === undefined ? undefined : new Set<unknown>(arrayOrEmpty(input.listTypes));
+    guard(12, () => checkListPermissions(routes, registry, listTypes, relationLookup(arrayOrEmpty(input.relations), adapters), add));
   }
 
-  guard(7, () => checkPermissions(registry, listOf(input.permissionRefs), add));
-  guard(8, () => checkRelations(listOf(input.relations), adapters, listOf(input.relationRefs), add));
-  guard(10, () => checkScopeRefs(adaptersByType, listOf(input.scopeResolvers), listOf(input.scopeRefs), add));
+  guard(7, () => checkPermissions(registry, arrayOrEmpty(input.permissionRefs), add));
+  guard(8, () => checkRelations(arrayOrEmpty(input.relations), adapters, arrayOrEmpty(input.relationRefs), add));
+  guard(10, () => checkScopeRefs(adaptersByType, arrayOrEmpty(input.scopeResolvers), arrayOrEmpty(input.scopeRefs), add));
 
   if (problems.length > 0) {
     const lines = [
@@ -190,7 +189,7 @@ export function validateBoot(input: BootInput): { readonly warnings: readonly st
 }
 
 function readModel(model: unknown, index: number, named: NamedModel[], caps: Map<AuthorizationModel, ModelCaps>, add: Add): void {
-  if (!isObject(model)) {
+  if (!isObjectLike(model)) {
     add({ rule: 'models', text: `models[${index}] is not an object` });
     return;
   }
@@ -201,7 +200,7 @@ function readModel(model: unknown, index: number, named: NamedModel[], caps: Map
   }
   named.push({ model: model as unknown as AuthorizationModel, name });
   const c: unknown = model.capabilities;
-  if (!isObject(c)) {
+  if (!isObjectLike(c)) {
     add({ rule: 'models', model: name, text: 'has no capabilities object' });
     return;
   }
@@ -211,11 +210,11 @@ function readModel(model: unknown, index: number, named: NamedModel[], caps: Map
     add({ rule: 'models', model: name, text: `capabilities.resourceTypes must be absent, '*' or an array of resource types, got ${q(allowed)}` });
     return;
   }
-  caps.set(model as unknown as AuthorizationModel, { effects: listOf(c.effects as unknown[]), residuals: listOf(c.residuals as unknown[]), sync: c.sync });
+  caps.set(model as unknown as AuthorizationModel, { effects: arrayOrEmpty(c.effects as unknown[]), residuals: arrayOrEmpty(c.residuals as unknown[]), sync: c.sync });
 }
 
 function readAdapter(adapter: unknown, index: number, out: AdapterView[], add: Add): void {
-  if (!isObject(adapter)) {
+  if (!isObjectLike(adapter)) {
     add({ rule: 3, text: `adapters[${index}] is not an object` });
     return;
   }
@@ -227,19 +226,19 @@ function readAdapter(adapter: unknown, index: number, out: AdapterView[], add: A
   }
   const compiles: unknown = adapter.compiles;
   const relations: unknown = adapter.relations;
-  out.push({ kind, types, compiles: compiles === undefined ? undefined : listOf(compiles as unknown[]), relations: typeof relations === 'function' ? once(() => relations.call(adapter)) : undefined });
+  out.push({ kind, types, compiles: compiles === undefined ? undefined : arrayOrEmpty(compiles as unknown[]), relations: typeof relations === 'function' ? once(() => relations.call(adapter)) : undefined });
 }
 
 /** Reports combine problems and returns a config compileRoutes accepts, or undefined when the shape is too broken to route. */
 function checkCombine(combine: CombineConfig, registered: ReadonlySet<string>, routable: ReadonlySet<string>, algorithms: readonly string[], add: Add): CombineConfig | undefined {
-  if (!isObject(combine)) {
+  if (!isObjectLike(combine)) {
     add({ rule: 'combine', text: 'the combine config must be an object' });
     return undefined;
   }
   let shapeOk = true;
 
   const entry = (raw: unknown, label: string, type?: ResourceType): CombineEntry | undefined => {
-    if (!isObject(raw) || typeof raw.algorithm !== 'string') {
+    if (!isObjectLike(raw) || typeof raw.algorithm !== 'string') {
       add({ rule: 'combine', type, text: `${label} must be an object with a string algorithm` });
       shapeOk = false;
       return undefined;
@@ -277,7 +276,7 @@ function checkCombine(combine: CombineConfig, registered: ReadonlySet<string>, r
 
   const dflt = entry(combine.default, 'combine.default');
   const rawTypes: unknown = combine.types ?? {};
-  if (!isObject(rawTypes) || Array.isArray(rawTypes)) {
+  if (!isObjectLike(rawTypes) || Array.isArray(rawTypes)) {
     add({ rule: 'combine', text: 'combine.types must be an object keyed by resource type' });
     return undefined;
   }
@@ -339,12 +338,12 @@ function once(fn: () => unknown): () => unknown {
 function relationLookup(relations: readonly RelationResolver[], adapters: readonly AdapterView[]): ListSupportContext {
   const byKey = new Map<string, RelationResolver>();
   const index = (r: unknown) => {
-    if (isObject(r) && typeof r.type === 'string' && typeof r.relation === 'string') byKey.set(relationKey(r.type, r.relation), r as unknown as RelationResolver);
+    if (isObjectLike(r) && typeof r.type === 'string' && typeof r.relation === 'string') byKey.set(relationKey(r.type, r.relation), r as unknown as RelationResolver);
   };
   relations.forEach(index);
   for (const adapter of adapters) {
     try {
-      if (adapter.relations) listOf(adapter.relations() as unknown[]).forEach(index);
+      if (adapter.relations) arrayOrEmpty(adapter.relations() as unknown[]).forEach(index);
     } catch {
       // reported by the relation check
     }
@@ -356,7 +355,7 @@ function relationLookup(relations: readonly RelationResolver[], adapters: readon
 function checkListPermissions(table: RouteTable, registry: PermissionRegistry, listTypes: ReadonlySet<unknown> | undefined, relations: ListSupportContext, add: Add): void {
   for (const def of registry.all()) {
     if (def.list !== true) continue;
-    for (const type of new Set(listOf(def.types))) {
+    for (const type of new Set(arrayOrEmpty(def.types))) {
       if (listTypes && type !== GLOBAL_TYPE && !listTypes.has(type)) add({ rule: 12, type, permission: def.name, text: 'no list-scoped resource serves this type (an ORM type needs an @AccessResource model)' });
       const plan = table.get(def.name, type);
       if (!plan) continue;
@@ -379,7 +378,7 @@ function listProblem(model: AuthorizationModel, def: PermissionDef, type: Resour
     return `listSupport() threw: ${message(err)}`;
   }
   if (answer === true) return typeof (model as { listPlan?: unknown }).listPlan === 'function' ? undefined : 'answers listSupport() true but has no listPlan()';
-  if (isObject(answer) && typeof answer.reason === 'string') return `not list-filterable: ${answer.reason}`;
+  if (isObjectLike(answer) && typeof answer.reason === 'string') return `not list-filterable: ${answer.reason}`;
   return `listSupport() answered ${q(answer)}; expected true or { reason }`;
 }
 
@@ -393,13 +392,13 @@ function checkPermissions(registry: PermissionRegistry, refs: readonly Permissio
   };
 
   for (const def of registry.all()) {
-    for (const implied of listOf(def.implies)) {
+    for (const implied of arrayOrEmpty(def.implies)) {
       if (!lookup(implied)) add({ rule: 7, permission: def.name, text: `implies ${q(implied)}, which is not registered` });
     }
   }
 
   refs.forEach((ref: unknown, index) => {
-    if (!isObject(ref)) {
+    if (!isObjectLike(ref)) {
       add({ rule: 7, text: `permissionRefs[${index}] is not an object` });
       return;
     }
@@ -416,14 +415,14 @@ function checkPermissions(registry: PermissionRegistry, refs: readonly Permissio
 function checkRelations(relations: readonly RelationResolver[], adapters: readonly AdapterView[], refs: readonly RelationRefDecl[], add: Add): void {
   const known = new Set<string>();
   const index = (r: unknown, where: string) => {
-    if (isObject(r) && typeof r.type === 'string' && typeof r.relation === 'string') known.add(relationKey(r.type, r.relation));
+    if (isObjectLike(r) && typeof r.type === 'string' && typeof r.relation === 'string') known.add(relationKey(r.type, r.relation));
     else add({ rule: 8, text: `${where} is not a RelationResolver with a string type and relation` });
   };
   relations.forEach((r, i) => index(r, `relations[${i}]`));
   for (const adapter of adapters) {
     if (!adapter.relations) continue;
     try {
-      listOf(adapter.relations() as unknown[]).forEach((r, i) => index(r, `adapter ${q(adapter.kind)} relations()[${i}]`));
+      arrayOrEmpty(adapter.relations() as unknown[]).forEach((r, i) => index(r, `adapter ${q(adapter.kind)} relations()[${i}]`));
     } catch (err) {
       const text = `adapter ${q(adapter.kind)} threw from relations(): ${message(err)}`;
       if (adapter.types.length === 0) add({ rule: 8, text });
@@ -431,7 +430,7 @@ function checkRelations(relations: readonly RelationResolver[], adapters: readon
     }
   }
   refs.forEach((ref: unknown, i) => {
-    if (!isObject(ref)) add({ rule: 8, text: `relationRefs[${i}] is not an object` });
+    if (!isObjectLike(ref)) add({ rule: 8, text: `relationRefs[${i}] is not an object` });
     else if (!known.has(relationKey(ref.type, ref.relation))) add({ rule: 8, type: ref.type, text: `relation ${q(ref.relation)} used by ${str(ref.source)} has no RelationResolver` });
   });
 }
@@ -439,12 +438,12 @@ function checkRelations(relations: readonly RelationResolver[], adapters: readon
 function checkScopeRefs(adaptersByType: ReadonlyMap<string, readonly AdapterView[]>, resolvers: readonly ScopeResolver[], refs: readonly ScopeRefDecl[], add: Add): void {
   const ancestorTypes = new Set<unknown>(adaptersByType.keys());
   resolvers.forEach((resolver: unknown, i) => {
-    const types: unknown = isObject(resolver) ? resolver.types : undefined;
+    const types: unknown = isObjectLike(resolver) ? resolver.types : undefined;
     if (Array.isArray(types)) types.forEach((t) => ancestorTypes.add(t));
     else add({ rule: 10, text: `scopeResolvers[${i}] has no types array` });
   });
   refs.forEach((ref: unknown, i) => {
-    if (!isObject(ref)) add({ rule: 10, text: `scopeRefs[${i}] is not an object` });
+    if (!isObjectLike(ref)) add({ rule: 10, text: `scopeRefs[${i}] is not an object` });
     else if (ref.type !== GLOBAL_TYPE && !ancestorTypes.has(ref.type)) add({ rule: 10, type: ref.type, text: `referenced by ${str(ref.source)}, but no adapter or scope resolver returns it as an ancestor` });
   });
 }
@@ -482,9 +481,6 @@ function compareLines(a: Line, b: Line): number {
 const sorted = (xs: string[]): string[] => xs.sort(compareCodePoints);
 
 const sortedBy = <T>(xs: T[], key: (x: T) => string): T[] => xs.sort((a, b) => compareCodePoints(key(a), key(b)));
-
-// Fail closed on malformed declarations: anything that is not an array contributes nothing.
-const listOf = <T>(value: readonly T[] | undefined): readonly T[] => (Array.isArray(value) ? value : []);
 
 const message = (err: unknown): string => (err instanceof Error ? str(err.message) : str(err));
 

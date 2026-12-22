@@ -5,12 +5,12 @@ import { roleRelation } from '@spinajs/authz-rbac';
 import type { AssignmentSubject } from '@spinajs/authz-rbac';
 import { Injectable, Singleton } from '@spinajs/di';
 import { historyOf } from '@spinajs/orm-history';
+import { isPlainObject } from '@spinajs/util';
 import { ReplayBudgetExceeded, replayLimits } from '@spinajs/replay';
 
 import { AUTHZ_REPLAY_DOMAIN, RowContributors, oneEntity } from '../index.js';
 import type { KindLayout } from '../index.js';
-
-type RowImage = Readonly<Record<string, unknown>>;
+import { instantOf, isText } from '../row-values.js';
 
 interface AclRow {
   readonly fs: string;
@@ -23,16 +23,6 @@ interface AclRow {
 // The subject of a current row whose image does not decode; nothing reads it, subjectAt makes the key a gap first.
 const UNREADABLE: TupleSubjectRef = { type: '', id: '' };
 
-const isRecord = (v: unknown): v is RowImage => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isText = (v: unknown): v is string => typeof v === 'string';
-
-/** null: no expiry; undefined: not an instant. Images hold the trail's ISO text. */
-function expiryOf(v: unknown): number | null | undefined {
-  if (v === null) return null;
-  const ms = typeof v === 'string' ? Date.parse(v) : Number.NaN;
-  return Number.isNaN(ms) ? undefined : ms;
-}
-
 function subjectRef(s: AssignmentSubject): TupleSubjectRef {
   if (!('set' in s)) return { type: s.type, id: s.id };
   const { role, scope } = s.set;
@@ -43,10 +33,10 @@ function subjectRef(s: AssignmentSubject): TupleSubjectRef {
 
 /** The row an `fs_acl` image holds, its subject as the IR names it; undefined when it holds none. */
 function aclRowOf(image: unknown): AclRow | undefined {
-  if (!isRecord(image)) return undefined;
+  if (!isPlainObject(image)) return undefined;
   const { fs, path, relation, subject_key, expires_at } = image;
   if (!isText(fs) || !isText(path) || !isText(relation) || !isText(subject_key) || !('expires_at' in image)) return undefined;
-  const expiresAt = expiryOf(expires_at);
+  const expiresAt = instantOf(expires_at);
   if (expiresAt === undefined) return undefined;
   try {
     return { fs, path, relation, subject: subjectRef(subjectOfKey(subject_key, FS_ACL_TABLE)), expiresAt };

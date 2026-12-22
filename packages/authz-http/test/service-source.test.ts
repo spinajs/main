@@ -64,6 +64,14 @@ describe('ServicePrincipalSource', () => {
     expect(await source.authenticate(request({ 'x-long-token': `${longest}t` }))).to.eq(null);
   });
 
+  it('compares the UTF-8 bytes: a non-ASCII token matches itself and not a lookalike', async () => {
+    configure([{ name: 'unicode', header: 'X-U-Token', token: 'zażółć-ключ-🔑' }]);
+
+    expect(await source.authenticate(request({ 'x-u-token': 'zażółć-ключ-🔑' }))).to.deep.include({ id: 'unicode' });
+    expect(await source.authenticate(request({ 'x-u-token': 'zazółć-ключ-🔑' }))).to.eq(null);
+    expect(await source.authenticate(request({ 'x-u-token': 'zażółć-ключ-' }))).to.eq(null);
+  });
+
   it('the configuration schema caps a service token at 1024 characters', () => {
     const token = (AUTHZ_HTTP_CONFIGURATION_SCHEMA.properties.services.items.properties.token as { anyOf: { maxLength?: number; items?: { maxLength?: number } }[] }).anyOf;
     expect(token[0].maxLength).to.eq(1024);

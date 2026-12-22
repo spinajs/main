@@ -4,7 +4,8 @@ import { Configuration, defaultMigrationDirs } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { publishedManifest, validateManifest } from '@spinajs/manifest';
 import type { Manifest } from '@spinajs/manifest';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { errorMessage, InvalidOperation } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
 import { CliCommand, Command, Option } from '../index.js';
 import { loadIr } from './AuthzExport.js';
 import type { AuthzIrModule } from './AuthzExport.js';
@@ -32,8 +33,6 @@ function physical(path: string): string {
 const dirOf = (dir: string): string => (resolve(dir).split(sep).includes('node_modules') ? resolve(dir) : physical(resolve(dir)));
 
 const entriesOf = (m: Manifest): number => m.controllers.length + m.socketControllers.length + m.schedules.length + m.commands.length + m.migrations.length;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 type Compiler = typeof import('@spinajs/compiler');
 type AppDirs = import('@spinajs/compiler').AppDirs;
@@ -70,7 +69,7 @@ export class Build extends CliCommand {
     try {
       return await this.importIr();
     } catch (e) {
-      if (e instanceof Error && isRecord(e.cause) && e.cause.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/authz-ir so that spinajs build can record the policy IR', { cause: e });
+      if (e instanceof Error && isPlainObject(e.cause) && e.cause.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/authz-ir so that spinajs build can record the policy IR', { cause: e });
       throw e;
     }
   }
@@ -137,7 +136,7 @@ export class Build extends CliCommand {
       if (invalid.length > 0) return { problem: `invalid IR: ${invalid.map((d) => d.code).join(', ')}` };
       return { ir: ir.canonicalize(parsed), policyHash: ir.policyHash(parsed) };
     } catch (e) {
-      return { problem: e instanceof Error ? e.message : String(e) };
+      return { problem: errorMessage(e) };
     }
   }
 

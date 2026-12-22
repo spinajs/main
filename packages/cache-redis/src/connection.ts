@@ -1,6 +1,7 @@
 import { CacheConfigError } from '@spinajs/cache';
 import { Config } from '@spinajs/configuration';
 import { AsyncService, Injectable, Singleton } from '@spinajs/di';
+import { settleWithin } from '@spinajs/util';
 import { Redis } from 'ioredis';
 import type { RedisOptions } from 'ioredis';
 import { warnCache } from './log.js';
@@ -18,17 +19,8 @@ async function close(client: Redis): Promise<void> {
     client.disconnect();
     return;
   }
-  let timer: NodeJS.Timeout | undefined;
-  const quit = client.quit().then(
-    () => true,
-    () => false,
-  );
-  const late = new Promise<false>((resolve) => {
-    timer = setTimeout(() => resolve(false), QUIT_TIMEOUT_MS);
-  });
-  const quitted = await Promise.race([quit, late]);
-  clearTimeout(timer);
-  if (!quitted) client.disconnect();
+  const quit = await settleWithin(client.quit(), QUIT_TIMEOUT_MS);
+  if (quit.status !== 'fulfilled') client.disconnect();
 }
 
 /** The Redis connections of every cache store and bus of a container: their own, not shared with other Redis packages. */

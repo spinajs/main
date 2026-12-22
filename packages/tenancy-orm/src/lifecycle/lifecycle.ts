@@ -5,6 +5,8 @@ import { checkTenantSettings, isTenantId, sweepTenantPart, tenantChanged, tenant
 import { Orm } from '@spinajs/orm';
 import type { MigrationResolveAction, OrmDriver } from '@spinajs/orm';
 import type { TenantDataPartContext, TenantExportTarget, TenantPlacement, TenantRecord } from '@spinajs/tenancy';
+import { isPlainObject } from '@spinajs/util';
+import { randomToken } from '@spinajs/util/crypto';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -21,7 +23,7 @@ import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
 import type { LifecycleLease } from './lease.js';
 import { assertSchemaFree, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
 import { checkTenantSchema } from './schema-checks.js';
-import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
+import { TenantProvisioner, schemaMarkText } from './provisioner.js';
 import type { TenantSchemaMark } from './provisioner.js';
 import { assertBridges, checkLeftBridges, lifecycleBridges, withBridges } from './bridges.js';
 import { TenantDeletionStopped, deleteTenantRows, lifecycleDrainMs, onSharedConnection, scrubDeletedTenant } from './delete.js';
@@ -35,8 +37,6 @@ import { tenantDataPlan } from './walker.js';
 import type { TenantDataPlan } from './walker.js';
 
 const NAME_MAX = 128;
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** What `provision()` writes, checked and normalized. */
 export interface ProvisionPlan {
@@ -259,7 +259,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       if (placement.kind !== 'schema') throw new InvalidArgument('tenancy-orm: a placement is { kind: "schema", schema }', 'placement');
       checkTenantSchema(placement.schema, bases);
     }
-    if (input.settings !== undefined && !isRecord(input.settings)) throw new InvalidArgument('tenancy-orm: the settings of a tenant are an object', 'settings');
+    if (input.settings !== undefined && !isPlainObject(input.settings)) throw new InvalidArgument('tenancy-orm: the settings of a tenant are an object', 'settings');
     return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: storableSettings(id, input.settings ?? {}), placement };
   }
 
@@ -307,7 +307,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       // The token is on the row before the schema exists, so a crash after the CREATE finds its own mark.
       let token = (await requireRow(id)).lifecycleRecord().schemaToken;
       if (token === undefined) {
-        token = newSchemaToken();
+        token = randomToken(16, 'hex');
         await steps.record({ schemaToken: token });
       }
       for (const base of placedBaseDrivers(orm)) await provisioner.create(base, schema, id, token);
@@ -420,7 +420,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     // A row without a token (written past provision()) gets one, so a drop compares a whole mark.
     let token = (await requireRow(id)).lifecycleRecord().schemaToken;
     if (token === undefined) {
-      token = newSchemaToken();
+      token = randomToken(16, 'hex');
       await steps.record({ schemaToken: token });
     }
     const blocked: string[] = [];
@@ -476,7 +476,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const provisioner = await DI.resolve(TenantProvisioner);
     let token = state.schemaToken;
     if (token === undefined) {
-      token = newSchemaToken();
+      token = randomToken(16, 'hex');
       await writeLifecycle(id, { ...state, schemaToken: token }, lease.fence);
     }
     for (const base of placedBaseDrivers(await DI.resolve(Orm))) {

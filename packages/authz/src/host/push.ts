@@ -1,6 +1,6 @@
 import { Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { sortedUnique } from '@spinajs/util';
+import { sortedUnique, isObjectLike } from '@spinajs/util';
 
 import { AuthzConfigError } from '../contracts/errors.js';
 import type { ResourceRef } from '../contracts/principal.js';
@@ -10,7 +10,6 @@ import type { AccessChangedEvent, AuthzChange, ChangeBus } from '../contracts/se
 import { resolveChain } from './di.js';
 import { engineLog, thrownError } from './log.js';
 import type { AuthzLog } from './log.js';
-import { isObject } from '../engine/internal/util.js';
 
 /** The event name every push transport sends an AccessChangedEvent under (design §10.4). */
 export const AUTHZ_CHANGED_EVENT = 'authz.changed';
@@ -21,8 +20,8 @@ const EVERYONE: Audience = Object.freeze({ principals: '*' });
 
 const nameOf = (v: unknown): string => {
   try {
-    if (isObject(v) && typeof v.name === 'string') return v.name;
-    return isObject(v) && typeof v.constructor === 'function' ? v.constructor.name : String(v);
+    if (isObjectLike(v) && typeof v.name === 'string') return v.name;
+    return isObjectLike(v) && typeof v.constructor === 'function' ? v.constructor.name : String(v);
   } catch {
     return '<unreadable>';
   }
@@ -30,13 +29,13 @@ const nameOf = (v: unknown): string => {
 
 /** Throws on a malformed answer, which widens the push to every session. */
 function readAudience(raw: unknown): Audience {
-  if (!isObject(raw)) throw new Error(`expected { principals, objects? }, got ${raw === null ? 'null' : typeof raw}`);
+  if (!isObjectLike(raw)) throw new Error(`expected { principals, objects? }, got ${raw === null ? 'null' : typeof raw}`);
   const p = raw.principals;
   if (p !== '*' && !(Array.isArray(p) && p.every((x) => typeof x === 'string'))) throw new Error('principals must be "*" or a list of principal keys');
   const principals = p === '*' ? '*' : Object.freeze([...(p as string[])]);
   const o = raw.objects;
   if (o === undefined) return { principals };
-  if (!Array.isArray(o) || !o.every((r) => isObject(r) && typeof r.type === 'string' && r.type !== '' && (r.id === undefined || typeof r.id === 'string'))) throw new Error('objects must be a list of resource refs');
+  if (!Array.isArray(o) || !o.every((r) => isObjectLike(r) && typeof r.type === 'string' && r.type !== '' && (r.id === undefined || typeof r.id === 'string'))) throw new Error('objects must be a list of resource refs');
   return { principals, objects: (o as ResourceRef[]).map((r) => Object.freeze(r.id === undefined ? { type: r.type } : { type: r.type, id: r.id })) };
 }
 
@@ -80,7 +79,7 @@ export class AccessChangeRouter {
   }
 
   private async audienceOf(change: AuthzChange, container: IContainer): Promise<Audience> {
-    const tags: unknown = isObject(change) ? change.tags : undefined;
+    const tags: unknown = isObjectLike(change) ? change.tags : undefined;
     if (!Array.isArray(tags) || tags.includes('*')) return EVERYONE;
     const audiences = await resolveChain(container, ChangeAudience);
     if (audiences.length === 0) return EVERYONE;

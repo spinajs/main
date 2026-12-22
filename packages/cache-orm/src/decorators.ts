@@ -1,9 +1,10 @@
-import { parseDuration } from '@spinajs/cache';
+import { parseDuration } from '@spinajs/util';
 import { DI } from '@spinajs/di';
 import type { Class, Constructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Orm, extractDecoratorDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, ModelBase } from '@spinajs/orm';
+import { unique } from '@spinajs/util';
 import { DECLARED_CACHEABLE_MODELS, nameOf } from './cacheable-models.js';
 import type { CacheableDeclaration, CacheableOptions } from './cacheable-models.js';
 
@@ -28,7 +29,7 @@ function partitionsOf(value: unknown, where: string): readonly string[] {
   if (!Array.isArray(value) || !value.every((column): column is string => typeof column === 'string' && column !== '')) {
     throw new InvalidArgument(`${where}: partitionBy must be a list of column names, got ${JSON.stringify(value)}`, 'partitionBy');
   }
-  return Object.freeze([...new Set(value)]);
+  return Object.freeze(unique(value));
 }
 
 function cacheOf(value: unknown, where: string): string | undefined {

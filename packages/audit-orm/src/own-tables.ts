@@ -3,6 +3,7 @@ import type { TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
+import { quote } from '@spinajs/util';
 
 import { findConnection } from './rows.js';
 import { AUDIT_SEAL_TABLE } from './seal/table.js';
@@ -26,7 +27,6 @@ function isTableStore(store: string, registered: readonly unknown[], tableStore:
   return type !== undefined && (type === tableStore || Object.prototype.isPrototypeOf.call(tableStore, type));
 }
 
-const quoted = (v: string): string => JSON.stringify(v);
 
 // Tables of this package that hold the rows of every trail: reads, erasure and retention of a trail there would act on them all.
 const RESERVED = new Map([
@@ -46,9 +46,9 @@ const collide = (a: Claim, b: Claim): boolean => a.table === b.table && (a.archi
 function refusal(owner: Claim, claim: Claim): string {
   const archived = claim.archive === undefined ? owner : claim;
   let where = '';
-  if (owner.archive !== undefined && claim.archive !== undefined) where = ` (their archives on connection ${quoted(claim.archive)})`;
-  else if (archived.archive !== undefined) where = ` (the archive of ${quoted(archived.trail)} on connection ${quoted(archived.archive)})`;
-  return `audit: trails ${quoted(owner.trail)} and ${quoted(claim.trail)} both use table ${quoted(claim.table)}${where}; give each trail its own table`;
+  if (owner.archive !== undefined && claim.archive !== undefined) where = ` (their archives on connection ${quote(claim.archive)})`;
+  else if (archived.archive !== undefined) where = ` (the archive of ${quote(archived.trail)} on connection ${quote(archived.archive)})`;
+  return `audit: trails ${quote(owner.trail)} and ${quote(claim.trail)} both use table ${quote(claim.table)}${where}; give each trail its own table`;
 }
 
 function claimsOf(trail: TrailConfig, registered: readonly unknown[], tableStore: Class<AuditStore>): Claim[] {
@@ -66,7 +66,7 @@ function refusalsOf(registered: readonly unknown[], tableStore: Class<AuditStore
     const trail = configOf(name);
     const claims = trail === undefined ? [] : claimsOf(trail, registered, tableStore);
     const reserved = claims.find((claim) => RESERVED.has(claim.table))?.table;
-    const taken = reserved === undefined ? undefined : `audit: trail ${quoted(name)} uses table ${quoted(reserved)}, which is ${RESERVED.get(reserved) ?? ''}; give the trail its own table`;
+    const taken = reserved === undefined ? undefined : `audit: trail ${quote(name)} uses table ${quote(reserved)}, which is ${RESERVED.get(reserved) ?? ''}; give the trail its own table`;
     const clash = taken ?? claims.flatMap((claim) => owned.filter((o) => collide(o, claim)).map((o) => refusal(o, claim)))[0];
     if (clash === undefined) owned.push(...claims);
     else refusals.set(name, clash);

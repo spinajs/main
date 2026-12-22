@@ -1,4 +1,5 @@
-import { parseDuration, type NormalizedRetry } from '@spinajs/durable';
+import type { NormalizedRetry } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 export type OutboxMode = 'when-in-transaction' | 'always';
