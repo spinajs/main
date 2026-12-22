@@ -20,8 +20,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
  * the token key is then ignored. Runs again without adding duplicates.
  */
 export function bridgeTelemetryToken(cfg: Pick<Configuration, 'get' | 'set'>, log?: { info(message: string): void }): void {
-  const token = cfg.get<unknown>(['telemetry', 'auth', 'token']);
-  if (typeof token !== 'string' || token.length === 0) return;
+  const token = cfg.get<string | undefined>(['telemetry', 'auth', 'token']);
+  if (!token) return;
 
   const services = cfg.get<unknown>(SERVICES) ?? [];
   // authz-http's schema refuses a list that is not an array; this skips one that never went through it.
