@@ -1,4 +1,5 @@
-import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError } from '@spinajs/exceptions';
+import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError, isCrash } from '@spinajs/exceptions';
+import { truncate } from '@spinajs/util';
 import { Autoinject, Constructor, DI, Injectable, ServiceNotFound } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { QueueClient, QueueJob, QueueEvent, IQueueMessage, IJobProgressMeta, QueueMessage, QueueService, JobRetentionService, isJob, PublishDirectOptions } from './interfaces.js';
@@ -13,12 +14,10 @@ import { assertDeliveryRouting, forcedCountOf, isNonRetryableFailure } from './d
 import { OutboxRelay } from './outbox/relay.js';
 import { OutboxWriter } from './outbox/writer.js';
 import { CLAIM_FAILURE_REDELIVERY_MAX_MS, CLAIM_FAILURE_REDELIVERY_MS, queueRedelivery } from './redeliver.js';
-import { isCrash } from './crash.js';
 import { context } from '@opentelemetry/api';
 import { markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
 
 export * from './BlackHoleQueueClient.js';
-export * from './crash.js';
 export * from './redeliver.js';
 export { SystemTask, systemTaskOf } from '@spinajs/util';
 export * from './interfaces.js';
@@ -53,10 +52,6 @@ const DEFAULT_PROGRESS_MIN_INTERVAL_MS = 1000;
 const LAST_ERROR_MAX_LENGTH = 1024;
 const PHASE_MAX_LENGTH = 32;
 const MESSAGE_MAX_LENGTH = 512;
-
-function truncate(value: string, max: number): string {
-  return value.length > max ? value.substring(0, max) : value;
-}
 
 const ACK_REPLY = { kind: 'ack', body: null };
 
@@ -329,7 +324,7 @@ export class DefaultQueueService extends QueueService {
                       if (jModel.Status === 'dead') {
                         jModel.FinishedAt = DateTime.now();
                       }
-                      jModel.LastError = truncate(err instanceof Error ? err.message : String(err), LAST_ERROR_MAX_LENGTH);
+                      jModel.LastError = truncate(err instanceof Error ? err.message : String(err), LAST_ERROR_MAX_LENGTH, '');
 
                       await tracked(() => jModel.update());
 
@@ -356,10 +351,10 @@ export class DefaultQueueService extends QueueService {
 
                       // apply meta eagerly so a phase / message change is never lost to throttling
                       if (meta?.phase !== undefined) {
-                        jModel.Phase = truncate(meta.phase, PHASE_MAX_LENGTH);
+                        jModel.Phase = truncate(meta.phase, PHASE_MAX_LENGTH, '');
                       }
                       if (meta?.message !== undefined) {
-                        jModel.Message = truncate(meta.message, MESSAGE_MAX_LENGTH);
+                        jModel.Message = truncate(meta.message, MESSAGE_MAX_LENGTH, '');
                       }
 
                       // always persist the final 100% or a meta change; otherwise throttle by delta + time

@@ -3,7 +3,8 @@ import { Access } from '@spinajs/authz-http';
 import { parseSseEventId } from '@spinajs/scheduler';
 import type { RunStatus, RunTrigger } from '@spinajs/scheduler';
 
-import { compact, SchedulerControllerBase } from '../scheduler-controller.js';
+import { omitUndefined } from '@spinajs/util';
+import { SchedulerControllerBase } from '../scheduler-controller.js';
 import { SCHEDULER_READ, SCHEDULER_RUN } from '../permissions.js';
 import { REQUEST_SCOPE } from '../access.js';
 import { DEFAULT_PAGE_SIZE, LAST_EVENT_ID_SCHEMA, MAX_PAGE_SIZE, RetryRunDto, RUN_ID_SCHEMA, RUN_STATUSES, RUN_TRIGGERS } from '../dto/requests.js';
@@ -45,7 +46,7 @@ export class RunsController extends SchedulerControllerBase {
     @Query({ type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE }) limit?: number,
     @Query({ type: 'integer', minimum: 0 }) offset?: number,
   ) {
-    return new Ok(await this.Scheduler.listRuns(compact({ schedule, status, trigger, from, to, limit: limit ?? DEFAULT_PAGE_SIZE, offset: offset ?? 0 })));
+    return new Ok(await this.Scheduler.listRuns(omitUndefined({ schedule, status, trigger, from, to, limit: limit ?? DEFAULT_PAGE_SIZE, offset: offset ?? 0 })));
   }
 
   /**
@@ -104,7 +105,7 @@ export class RunsController extends SchedulerControllerBase {
   public async retry(@Param(RUN_ID_SCHEMA) id: string, @Body() body: RetryRunDto) {
     const dto = body ?? new RetryRunDto();
     const result = await this.Scheduler.retry(id, {
-      ...compact({ fromStep: dto.fromStep, params: dto.params, resume: dto.resume }),
+      ...omitUndefined({ fromStep: dto.fromStep, params: dto.params, resume: dto.resume }),
       triggeredBy: this.triggeredBy(),
     });
 

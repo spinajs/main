@@ -6,7 +6,7 @@ import { DateTime } from 'luxon';
 
 import { DI } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { sleep } from '@spinajs/threading';
+import { sleep } from '@spinajs/util';
 import { CronTempCleanupStrategy, fs, IFsTempOptions, IStat, MaxAgeTempCleanupStrategy } from '../src/index.js';
 import type { TestApp } from '@spinajs/testing';
 

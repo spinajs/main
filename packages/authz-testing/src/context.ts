@@ -2,10 +2,11 @@ import { ConditionCompiler, PermissionRegistry, resourceKey } from '@spinajs/aut
 import type { Decision, DecisionRequest, EvaluationContext, ModelInitContext, NativeFilter, PermissionDef, RelationResolver, ResourceAdapter, ResourceRef, ResourceType, ScopeResolver, TraceStep } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { getOwnPath } from '@spinajs/util';
 
 import { FakePermissionRegistry, toPermissionDef } from './registry.js';
 import type { FakePermissionInput } from './registry.js';
-import { defaultAncestors, readPath } from './util.js';
+import { defaultAncestors } from './util.js';
 
 export class ThrowingConditionCompiler extends ConditionCompiler {
   async compile(): Promise<never> {
@@ -152,7 +153,7 @@ export function fakeModelInitContext(opts: FakeModelInitContextOptions = {}): Fa
     container: opts.container ?? DI.RootContainer,
     permissions: registry,
     config: <T>(path: string, dflt?: T): T => {
-      const v = readPath(opts.config ?? {}, path);
+      const v = getOwnPath(opts.config ?? {}, path);
       return (v === undefined ? dflt : v) as T;
     },
     registerPermissions(defs) {

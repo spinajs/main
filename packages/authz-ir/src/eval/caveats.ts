@@ -1,5 +1,6 @@
 import { DefaultConditionCompiler, defaultAttribute, evaluateResidual } from '@spinajs/authz';
 import type { ConditionFunction, DecisionRequest, EvaluationContext, Permission, PermissionRegistry, Principal, ResourceRef, SubjectEnv } from '@spinajs/authz';
+import { isPlainObject } from '@spinajs/util';
 
 import type { CaveatDef, ObjectRef, PolicyIR, PrincipalFacts } from '../ir.js';
 import type { Truth } from './explain.js';
@@ -28,8 +29,6 @@ export interface CaveatInput {
 }
 
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
  * Evaluates a caveat with the engine's own `DefaultConditionCompiler` and `evaluateResidual`, so the answer is
@@ -52,7 +51,7 @@ export class CaveatEvaluator {
    * as the actor, as the ReBAC engine does.
    */
   async evaluate(name: string, input: CaveatInput, tupleContext?: Readonly<Record<string, unknown>>): Promise<Truth> {
-    if (!own(this.ir.caveats, name)) return 'unknown';
+    if (!Object.hasOwn(this.ir.caveats, name)) return 'unknown';
     const def = this.ir.caveats[name];
     try {
       const context = withTupleContext(input.context ?? {}, tupleContext);
@@ -60,10 +59,10 @@ export class CaveatEvaluator {
       if (!targetsPrincipal(def, principal)) return 'deny';
       // The ReBAC engine reads a conditional tuple's caveat with the principal as the actor; a tuple's caveat always comes with a tuple context.
       const actor = tupleContext !== undefined || input.actor === undefined ? principal : asPrincipal(input.actor, context.actor);
-      const subject = isRecord(context.resource) ? context.resource : {};
+      const subject = isPlainObject(context.resource) ? context.resource : {};
       const resource: ResourceRef = { type: input.resource.type, id: input.resource.id };
-      const req: DecisionRequest = { principal, actor, permission: input.permission, resource, subject, env: isRecord(context.env) ? context.env : {} };
-      const ctx = evaluationContext(input.at, isRecord(context.scope) ? context.scope : {}, this.compiler);
+      const req: DecisionRequest = { principal, actor, permission: input.permission, resource, subject, env: isPlainObject(context.env) ? context.env : {} };
+      const ctx = evaluationContext(input.at, isPlainObject(context.scope) ? context.scope : {}, this.compiler);
       const { filter } = await this.compiler.compile(def.expr, req, ctx);
       const env: SubjectEnv = { principal, ref: resource, attribute: defaultAttribute, relation: () => undefined, ancestors: () => Promise.resolve(null), native: () => undefined, ctx };
       const truth = await evaluateResidual(filter, subject, env);
@@ -75,8 +74,8 @@ export class CaveatEvaluator {
 }
 
 function asPrincipal(facts: PrincipalFacts, overlay: unknown): Principal {
-  const extra = isRecord(overlay) ? overlay : {};
-  const attributes = { ...(facts.attributes ?? {}), ...(isRecord(extra.attributes) ? extra.attributes : {}) };
+  const extra = isPlainObject(overlay) ? overlay : {};
+  const attributes = { ...(facts.attributes ?? {}), ...(isPlainObject(extra.attributes) ? extra.attributes : {}) };
   const companions = (facts.companions ?? []).map((c) => ({ type: c.type, id: c.id }));
   return { ...extra, type: facts.type, id: facts.id, authenticated: true, source: 'authz-ir', attributes, companions };
 }
@@ -106,7 +105,7 @@ function withTupleContext(context: CaveatContext, tuple: Readonly<Record<string,
     const segments = path.split('.');
     let at = out;
     for (const s of segments.slice(0, -1)) {
-      if (!isRecord(at[s])) at[s] = {};
+      if (!isPlainObject(at[s])) at[s] = {};
       at = at[s] as Record<string, unknown>;
     }
     at[segments[segments.length - 1]] = value;
@@ -122,7 +121,7 @@ function evaluationContext(now: Date, scope: Readonly<Record<string, Readonly<Re
     now,
     permissions: undefined as unknown as PermissionRegistry,
     ancestors: () => Promise.resolve(scopeTypes.map((type) => ({ type, id: type }))),
-    attributes: (ref) => Promise.resolve(own(scope, ref.type) && isRecord(scope[ref.type]) ? scope[ref.type] : null),
+    attributes: (ref) => Promise.resolve(Object.hasOwn(scope, ref.type) && isPlainObject(scope[ref.type]) ? scope[ref.type] : null),
     conditions,
     relation: () => undefined,
     check: () => Promise.reject(new Error('caveats do not run nested checks')),

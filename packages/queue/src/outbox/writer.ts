@@ -1,10 +1,9 @@
 import { Config } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
 import { DbClock, FaultInjector } from '@spinajs/durable';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { ORM_CONNECTION, Orm, type OrmDriver } from '@spinajs/orm';
-import { isCrash } from '../crash.js';
 import type { IQueueMessage } from '../interfaces.js';
 import { outboxConfig, type IQueueOutboxConfig } from './config.js';
 import { OutboxAmbiguousTransaction, OutboxConnectionNotCovered, OutboxMessageIdConflict } from './errors.js';

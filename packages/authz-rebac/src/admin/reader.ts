@@ -1,3 +1,4 @@
+import { isPlainObject } from '@spinajs/util';
 import { AuthzAdminFailure, AuthzAdminReader } from '@spinajs/authz';
 import type { AdminContext, AuthzAdminQuery, ResourceRef } from '@spinajs/authz';
 import { Injectable, Singleton } from '@spinajs/di';
@@ -7,19 +8,17 @@ import { NAME_PATTERN } from '../keys.js';
 import { querySubject, rebacModels, writableStore } from './common.js';
 import type { RebacModel } from '../model/model.js';
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 // AuthzAdmin passes a checked page; a direct caller gets the admin's default.
 function pageOf(p: unknown): { limit: number; offset: number } {
   if (p === undefined) return { limit: 50, offset: 0 };
-  if (!isRecord(p) || !Number.isInteger(p.limit) || !Number.isInteger(p.offset) || (p.limit as number) < 0 || (p.offset as number) < 0) throw new AuthzAdminFailure('invalid_query', 'page must be { limit, offset } with non-negative integers', 'page');
+  if (!isPlainObject(p) || !Number.isInteger(p.limit) || !Number.isInteger(p.offset) || (p.limit as number) < 0 || (p.offset as number) < 0) throw new AuthzAdminFailure('invalid_query', 'page must be { limit, offset } with non-negative integers', 'page');
   if (p.after !== undefined) throw new AuthzAdminFailure('invalid_query', 'tuples pages by offset; page.after is not supported', 'page.after');
   return { limit: p.limit as number, offset: p.offset as number };
 }
 
 function readQuery(q: Record<string, unknown>): TupleQuery {
   const scope = q.scope;
-  if (scope !== undefined && (!isRecord(scope) || typeof scope.type !== 'string' || scope.type === '' || (scope.id != null && (typeof scope.id !== 'string' || scope.id === '')))) throw new AuthzAdminFailure('invalid_query', 'scope must be a resource ref { type, id? }', 'scope');
+  if (scope !== undefined && (!isPlainObject(scope) || typeof scope.type !== 'string' || scope.type === '' || (scope.id != null && (typeof scope.id !== 'string' || scope.id === '')))) throw new AuthzAdminFailure('invalid_query', 'scope must be a resource ref { type, id? }', 'scope');
   if (q.relation !== undefined && (typeof q.relation !== 'string' || !NAME_PATTERN.test(q.relation))) throw new AuthzAdminFailure('invalid_query', 'relation must be a relation name', 'relation');
   return {
     ...(scope !== undefined ? { object: (scope.id == null ? { type: scope.type } : { type: scope.type, id: scope.id }) as ResourceRef } : {}),
@@ -29,7 +28,7 @@ function readQuery(q: Record<string, unknown>): TupleQuery {
 }
 
 function objectOf(v: unknown): ResourceRef {
-  if (!isRecord(v) || typeof v.type !== 'string' || v.type === '' || typeof v.id !== 'string' || v.id === '') throw new AuthzAdminFailure('invalid_query', 'scope must be an object ref { type, id }', 'scope');
+  if (!isPlainObject(v) || typeof v.type !== 'string' || v.type === '' || typeof v.id !== 'string' || v.id === '') throw new AuthzAdminFailure('invalid_query', 'scope must be an object ref { type, id }', 'scope');
   return { type: v.type, id: v.id };
 }
 
@@ -58,7 +57,7 @@ export class RebacExpandReader extends AuthzAdminReader {
     const relation = nameOf(raw.relation, 'relation');
     const model = modelFor(ctx, object, relation);
     if (q.kind === 'tuples.expand') return { items: [await model.expand(object, relation)], total: 1 };
-    if (raw.env !== undefined && !isRecord(raw.env)) throw new AuthzAdminFailure('invalid_query', 'env must be an object', 'env');
+    if (raw.env !== undefined && !isPlainObject(raw.env)) throw new AuthzAdminFailure('invalid_query', 'env must be an object', 'env');
     const out = await model.listSubjects(object, relation, nameOf(raw.subjectType, 'subjectType'), raw.env === undefined ? undefined : { env: raw.env });
     // A list cut short by maxDepth would show holders as missing; an admin UI must not read it as the answer.
     if (!out.complete) throw new AuthzAdminFailure('limit_exceeded', `${object.type}#${relation} nests deeper than maxDepth; its subjects cannot be listed in full`, 'relation');

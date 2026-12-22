@@ -3,6 +3,7 @@ import addFormats from 'ajv-formats';
 import { Autoinject, Container, Injectable, type IContainer } from '@spinajs/di';
 import { addKeywordPluginsOnUse, effectiveManifestOf } from '@spinajs/configuration';
 import type { Manifest } from '@spinajs/manifest';
+import { isPlainObject, unescapeJsonPointer } from '@spinajs/util';
 import { ValidationFailed, type IValidationError } from './exceptions/index.js';
 import { addSpinajsFormats } from './formats.js';
 import { SchemaSource, type ISchema, type ISchemaObject } from './types.js';
@@ -20,10 +21,9 @@ const manifestId = (key: string): string => (key.startsWith(BASE) ? key.slice(BA
 // Keys of these hold schemas by name, so a property called `x-foo` or `$ref` is data, not a keyword.
 const NAMED_SCHEMAS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
 
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isPartial = (schema: unknown): boolean => isObject(schema) && schema['x-explicit'] === 'partial';
+const isPartial = (schema: unknown): boolean => isPlainObject(schema) && schema['x-explicit'] === 'partial';
 // An `allOf` node with its own `additionalProperties: false` accepts only its own `properties`, as a prepared intersection does.
-const isClosedObject = (schema: Json): boolean => schema.additionalProperties === false && isObject(schema.properties) && !schema.anyOf && !schema.oneOf;
+const isClosedObject = (schema: Json): boolean => schema.additionalProperties === false && isPlainObject(schema.properties) && !schema.anyOf && !schema.oneOf;
 
 function opened(schema: Json): Json {
   const copy = { ...schema };
@@ -55,12 +55,12 @@ export class UnenforceableSchema extends Error {
 
 const namesProto = (list: unknown): boolean => Array.isArray(list) && list.includes(PROTO);
 // A JSON pointer segment unescapes `~1` and `~0`; `/a~1__proto__` names `a/__proto__`, not `__proto__`.
-const pointsAtProto = (pointer: unknown): boolean => typeof pointer === 'string' && pointer.split('/').some((segment) => segment.replace(/~1/g, '/').replace(/~0/g, '~') === PROTO);
+const pointsAtProto = (pointer: unknown): boolean => typeof pointer === 'string' && pointer.split('/').some((segment) => unescapeJsonPointer(segment) === PROTO);
 
 const declaresProto = (schema: Json): boolean =>
-  (isObject(schema.properties) && Object.hasOwn(schema.properties, PROTO)) ||
+  (isPlainObject(schema.properties) && Object.hasOwn(schema.properties, PROTO)) ||
   namesProto(schema.required) ||
-  (isObject(schema.dependencies) && (Object.hasOwn(schema.dependencies, PROTO) || Object.values(schema.dependencies).some(namesProto))) ||
+  (isPlainObject(schema.dependencies) && (Object.hasOwn(schema.dependencies, PROTO) || Object.values(schema.dependencies).some(namesProto))) ||
   namesProto(schema.anyRequired) ||
   namesProto(schema.oneRequired) ||
   namesProto(schema.prohibited) ||
@@ -95,7 +95,7 @@ class ManifestSchemaPreparer {
 
   protected prepare(value: unknown, named = false): unknown {
     if (Array.isArray(value)) return value.map((item) => this.prepare(item));
-    if (!isObject(value)) return value;
+    if (!isPlainObject(value)) return value;
 
     const copy: Json = {};
     for (const [key, child] of Object.entries(value)) {
@@ -113,7 +113,7 @@ class ManifestSchemaPreparer {
 
   /** What an `allOf` member validates against: the schema it references, or itself. */
   protected target(member: unknown): Json | undefined {
-    if (!isObject(member)) return undefined;
+    if (!isPlainObject(member)) return undefined;
     if (typeof member.$ref !== 'string' || Object.keys(member).length !== 1) return member;
 
     const id = manifestId(member.$ref);
@@ -138,7 +138,7 @@ class ManifestSchemaPreparer {
     if (!allClosed) {
       return { ...node, allOf };
     }
-    const properties = { ...(isObject(node.properties) ? node.properties : {}), ...Object.fromEntries([...names].map((name) => [name, true])) };
+    const properties = { ...(isPlainObject(node.properties) ? node.properties : {}), ...Object.fromEntries([...names].map((name) => [name, true])) };
     return { ...node, allOf, properties, additionalProperties: false };
   }
 }
@@ -146,7 +146,7 @@ class ManifestSchemaPreparer {
 /** Whether `schema`, or a subschema of it, declares a property named `__proto__`. */
 function containsProto(value: unknown, named = false): boolean {
   if (Array.isArray(value)) return value.some((item) => containsProto(item));
-  if (!isObject(value)) return false;
+  if (!isPlainObject(value)) return false;
   if (!named && declaresProto(value)) return true;
   return Object.entries(value).some(([key, child]) => (named || !key.startsWith('x-')) && containsProto(child, !named && NAMED_SCHEMAS.has(key)));
 }
@@ -218,7 +218,7 @@ export class ManifestValidator {
    */
   public closedRootProperties(id: string): readonly string[] | undefined {
     const schema = this.schemas.get(manifestSchemaKey(id));
-    if (!schema || schema.additionalProperties !== false || !isObject(schema.properties) || schema.patternProperties !== undefined) {
+    if (!schema || schema.additionalProperties !== false || !isPlainObject(schema.properties) || schema.patternProperties !== undefined) {
       return undefined;
     }
     return Object.keys(schema.properties);

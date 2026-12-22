@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import type { IdentityRef, TokenCreateOptions } from '@spinajs/authn/contracts';
 import type { Harness } from '../harness/ports.js';
-import { idBits, sha256hex } from '../helpers/index.js';
+import { idBits } from '../helpers/index.js';
+import { sha256 } from '@spinajs/util/crypto';
 import { ALICE, BOB, probe, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
@@ -92,7 +93,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
       const t = await mint(h, k, a);
       const listed = JSON.stringify(await h.tokens.list(a));
       assert.ok(!listed.includes(t.plaintext), 'the list holds no plaintext');
-      assert.ok(!listed.includes(sha256hex(t.plaintext)), 'the list holds no hash');
+      assert.ok(!listed.includes(sha256(t.plaintext)), 'the list holds no hash');
     },
   }),
   defineCase({

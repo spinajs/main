@@ -13,7 +13,7 @@ import { AddressInfo } from 'net';
 import { RenderProgressReporter } from './progress.js';
 import { LocalAssetServer } from './asset-server.js';
 import { BrowserPool } from './browser-pool.js';
-import { loggableEndpoint } from '@spinajs/util';
+import { loggableEndpoint, noop } from '@spinajs/util';
 
 export * from './progress.js';
 export * from './asset-server.js';
@@ -47,11 +47,6 @@ export interface IPuppeteerRendererOptions {
     close: boolean;
   };
 }
-
-/** Watchdog canceller used when timeouts are disabled. */
-const noop = () => {
-  /* nothing to cancel */
-};
 
 // A URL up to a space, a quote or a bracket; a sentence mark after it is not part of it.
 const URL_RUN = /\b[a-z][a-z\d+.-]*:\/\/[^\s'"`<>()[\]{}]*[^\s'"`<>()[\]{}.,;:!?]/gi;
