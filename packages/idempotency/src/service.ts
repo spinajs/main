@@ -1,9 +1,9 @@
 import { AsyncService, Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { Clock, DbClock, FaultInjector, parseDuration } from '@spinajs/durable';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { IdempotencyInFlight, IdempotencyOutcomeUnknown, isCrash } from './errors.js';
+import { IdempotencyInFlight, IdempotencyOutcomeUnknown } from './errors.js';
 import { idempotencyKey } from './key.js';
 import { IdempotencyLeases } from './leases.js';
 import type { IdempotencyAcquisition, IdempotencyHandle } from './leases.js';

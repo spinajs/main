@@ -1,10 +1,10 @@
 import { AddDependencyForProperty, Autoinject, Injectable } from '@spinajs/di';
 import type { Class, IContainer, IInjectDescriptor } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
-import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { InvalidOperation, InvalidOption, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { Clock, DbClock, DurableSystemClock, FaultInjector, parseDuration } from '@spinajs/durable';
-import { IdempotencyKeyReuse, IdempotencyLeases, IdempotencyService, IdempotencyStore as LeasedIdempotencyStore, OrmIdempotencyStore, fingerprintOf, idempotencyKey, idempotencyPrincipal, isCrash } from '@spinajs/idempotency';
+import { IdempotencyKeyReuse, IdempotencyLeases, IdempotencyService, IdempotencyStore as LeasedIdempotencyStore, OrmIdempotencyStore, fingerprintOf, idempotencyKey, idempotencyPrincipal } from '@spinajs/idempotency';
 import type { IdempotencyHandle, StoredReply } from '@spinajs/idempotency';
 import { IdempotencyScopePart, idempotencyScopeParts } from '@spinajs/http';
 import { SocketException } from '@spinajs/http-socket-common';
