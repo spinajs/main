@@ -1,5 +1,6 @@
 import { InvalidOption } from '@spinajs/exceptions';
-import { authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
+import { authnAppEnv } from '@spinajs/authn/env';
+import { isDevOrTestEnv } from '@spinajs/configuration';
 import type { AuthnConfigSource } from '@spinajs/authn/env';
 
 const ROUTE = 'queue.routing.AuthnMailJob';
@@ -20,7 +21,7 @@ function routedConnections(config: AuthnConfigSource): (string | undefined)[] {
  * `BlackHoleQueueClient` (what authn-local ships as `authn-mail`) would lose every reset and invite mail.
  */
 export function checkAuthnMailRouting(config: AuthnConfigSource): void {
-  if (isLenientAuthnEnv(authnAppEnv(config))) {
+  if (isDevOrTestEnv(authnAppEnv(config))) {
     return;
   }
   const connections = config.get<QueueConnection[] | undefined>('queue.connections') ?? [];

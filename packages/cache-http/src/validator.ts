@@ -1,9 +1,10 @@
 import { CACHE_METRICS, hashKey } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { BaseController, NotModified, RouteClientGone, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
+import { BaseController, NotModified, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, RouteMiddleware } from '@spinajs/http';
 import { Perf } from '@spinajs/log-common';
 import { ResponseCacheMiddleware } from './middleware.js';
+import { repliesPerPrincipal, runRoute } from './route-support.js';
 import { ResponseReads } from './reads.js';
 import type { ReadRefusal } from './reads.js';
 
@@ -20,9 +21,6 @@ const NO_CACHE = /(?:^|,)\s*no-cache\s*(?:,|$)/i;
 
 // an entity-tag (RFC 9110 8.8.3); anything else could make setHeader throw on the 304
 const ENTITY_TAG = /^(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"$/;
-
-/** middleware.ts keeps this convention module-local. */
-const repliesPerPrincipal = (type: object): boolean => 'PerPrincipalReply' in type && type.PerPrincipalReply === true;
 
 /** The ETag of a kept entry or of reply headers; undefined for a value another version or application wrote. */
 function etagIn(value: unknown): string | undefined {
@@ -54,7 +52,7 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
     const { req, res, storage } = invocation;
     const key = this.servesFromStore(invocation) ? this.keyOf(req, storage) : undefined;
     if (key === undefined) {
-      await this.run(proceed);
+      await runRoute(proceed);
       return;
     }
     // before If-None-Match is read: a 304 here would skip the onAfter of a filter entered before this middleware
@@ -66,7 +64,7 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
     storage.responseReads = reads;
     // on a body route the body cache waits for it, on a miss only
     if (this.options.store === 'validator') await reads.ready();
-    const outcome = await this.run(proceed);
+    const outcome = await runRoute(proceed);
     if (outcome === undefined) return;
     if (shaped) this.refused(reads.refusal());
     else await this.keepValidator(reads, outcome, res, storage);
@@ -111,16 +109,6 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
     if (etag === undefined || !etagMatches(asked, etag)) return false;
     await sendReply(req, res, new NotModified({ Headers: [{ Name: 'ETag', Value: etag }] }));
     return true;
-  }
-
-  /** A route the client left leaves no reply to keep. */
-  private async run(proceed: () => Promise<IRouteOutcome>): Promise<IRouteOutcome | undefined> {
-    try {
-      return await proceed();
-    } catch (error) {
-      if (error instanceof RouteClientGone) return undefined;
-      throw error;
-    }
   }
 
   private async keepValidator(reads: ResponseReads, outcome: IRouteOutcome, res: HttpResponse, storage: IActionLocalStoregeContext): Promise<void> {

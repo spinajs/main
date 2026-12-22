@@ -1,8 +1,9 @@
-import type { ModelInitContext, Principal, ResourceRef, ResourceType } from '@spinajs/authz';
+import type { ModelInitContext, Principal, ResourceType } from '@spinajs/authz';
 import type { Assignment, AssignmentSubject } from '../../contracts.js';
 import { compareStrings } from '@spinajs/util';
 
 import { SubjectResolver } from '../../contracts.js';
+import { copyRef } from '../../admin/rows.js';
 import { expiryTime, subjectKey } from '../assignments.js';
 import { assignmentProblem } from '../roles.js';
 import type { RoleGraph } from '../roles.js';
@@ -101,4 +102,3 @@ export function groupPrincipalConfig(ctx: ModelInitContext): GroupPrincipalConfi
   return value === null ? null : Object.freeze({ ...DEFAULT_GROUP_PRINCIPAL, ...value });
 }
 
-const copyRef = (ref: ResourceRef): ResourceRef => (ref.id == null ? { type: ref.type } : { type: ref.type, id: ref.id });

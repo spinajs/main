@@ -27,15 +27,6 @@ export function firstNonData(value: unknown, root: string): string | undefined {
   return root;
 }
 
-export function getPath(root: unknown, path: readonly string[]): unknown {
-  let at = root;
-  for (const k of path) {
-    if (!isPlain(at)) return undefined;
-    at = at[k];
-  }
-  return at;
-}
-
 export function setPath(root: Plain, path: readonly string[], value: unknown): void {
   let at = root;
   for (const k of path.slice(0, -1)) {

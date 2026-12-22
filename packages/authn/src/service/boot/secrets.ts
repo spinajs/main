@@ -3,7 +3,8 @@ import { InvalidOption } from '@spinajs/exceptions';
 
 import type { MfaStep } from '../../contracts/mfa.js';
 import { kindOf, q } from '../../support/format.js';
-import { AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, isLenientAuthnEnv } from './env.js';
+import { AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv } from './env.js';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import type { AuthnConfigSource } from './env.js';
 
 /** One finding of the boot checks and of authn:check-config. */
@@ -36,7 +37,7 @@ export function secretStoringSteps(steps: ReadonlyMap<string, MfaStep>): string[
  */
 export async function authnSecretFindings(config: AuthnConfigSource, steps: SecretStoringSteps): Promise<AuthnConfigFinding[]> {
   const env = authnAppEnv(config);
-  const lenient = isLenientAuthnEnv(env);
+  const lenient = isDevOrTestEnv(env);
   const out: AuthnConfigFinding[] = [];
   const error = (message: string): void => {
     out.push({ topic: 'secrets', level: 'error', message });

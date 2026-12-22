@@ -1,8 +1,8 @@
 import { RelationResolver, resourceKey } from '@spinajs/authz';
 import type { Principal, PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
 import { ModelBase } from '@spinajs/orm';
+import { idText } from '@spinajs/util';
 
-import { idText } from './ids.js';
 import { classesOf, entryOf, namedRelation, registeredTypes, requireSingleKey } from './registry.js';
 import type { ResourceEntry } from './registry.js';
 import { findRows } from './rows.js';

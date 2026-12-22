@@ -1,11 +1,13 @@
 import { DateTime } from 'luxon';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
-import { authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
+import { authnAppEnv } from '@spinajs/authn/env';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
-import { belongsTo, expirationEquals } from './match.js';
+import { sameInstant } from '@spinajs/util';
+import { belongsTo } from './match.js';
 
 /**
  * A stored session row. `SessionId` is the storage key the issuer gives it
@@ -111,7 +113,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
 
     const renewed = new UserSession({ ...stored, Data: session.Data });
     this.applyRenewedExpiration(renewed);
-    const changed = !expirationEquals(stored.Expiration, renewed.Expiration);
+    const changed = !sameInstant(stored.Expiration, renewed.Expiration);
     stored.Expiration = renewed.Expiration;
     session.Expiration = renewed.Expiration;
     return changed;
@@ -174,7 +176,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   public async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
     if (booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
     const env = authnAppEnv(booting);
-    if (!isLenientAuthnEnv(env)) {
+    if (!isDevOrTestEnv(env)) {
       throw new InvalidOption(`MemorySessionStore keeps sessions in process memory, so they vanish on restart and are not shared between instances; outside development and test (env ${JSON.stringify(env ?? 'unset')}) use a shared store such as @spinajs/session-provider-db, or set authn.session.allowMemoryStore to true`);
     }
   }

@@ -10,7 +10,8 @@ import { sendReply } from '../src/reply-pipeline.js';
 import { controller, mountRoutes } from './support/route-index.js';
 import { Cors, CorsMiddleware, parseOrigin } from '../src/middlewares/Cors.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { serverApp } from './support/server-app.js';
 import { closeLoopbackServers, loopbackOrigin } from './support/loopback.js';
 
@@ -22,7 +23,7 @@ const EVIL = 'https://evil.example.test';
 /** A CorsMiddleware reading `http.cors` (absent when undefined) from a Configuration the http schema checked. */
 async function middleware(cors: unknown, type: new () => CorsMiddleware = CorsMiddleware) {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: cors === undefined ? {} : { http: { cors } } });
-  const mw = readingFrom(new type(), child);
+  const mw = bindConfigurationContainer(new type(), child);
   const warn = sinon.stub();
   const info = sinon.stub();
   Object.defineProperty(mw, 'Log', { value: { warn, info } });

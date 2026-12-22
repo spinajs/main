@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { Configuration } from '@spinajs/configuration-common';
-import { AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
+import { AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv } from '@spinajs/authn/env';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 
 import { PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, sessionCookieOptions } from '../src/index.js';
 
@@ -20,7 +21,7 @@ describe('authn-session shares the authn env helpers', () => {
 
   it('relaxes the cookie flags in exactly the envs where authn relaxes its secret checks', () => {
     for (const env of ['development', 'dev', 'test', 'production', 'prod', 'staging', 'qa', 'Development', 'TEST', '', undefined]) {
-      expect(sessionCookieOptions({}, undefined, env).secure, String(env)).to.equal(!isLenientAuthnEnv(env));
+      expect(sessionCookieOptions({}, undefined, env).secure, String(env)).to.equal(!isDevOrTestEnv(env));
     }
   });
 });

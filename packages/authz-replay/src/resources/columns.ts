@@ -1,6 +1,7 @@
 import type { ResourceEntry } from '@spinajs/authz-orm';
 import { UuidConverter, extractModelDescriptor, findColumn, lookupValue } from '@spinajs/orm';
 import type { ModelBaseClass } from '@spinajs/orm';
+import { idText, isPlainObject } from '@spinajs/util';
 
 /** A relation column of a resource: `@Parent` (relation `parent`), `@Owner` or `@Relation`. `@Self` is not replayed. */
 export interface RelationColumn {
@@ -24,9 +25,7 @@ export type ColumnImage = { readonly entity: string; readonly column: string; re
 
 type Row = Readonly<Record<string, unknown>>;
 
-export const isRow = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-const isBytes = (v: unknown): v is { readonly $bytes: string } => isRow(v) && typeof v.$bytes === 'string';
+const isBytes = (v: unknown): v is { readonly $bytes: string } => isPlainObject(v) && typeof v.$bytes === 'string';
 
 // authz-orm keeps changelogColumns out of its index; the columns are the same ones, so a column read means the same here.
 export function relationColumns(entry: ResourceEntry): RelationColumn[] {
@@ -45,14 +44,6 @@ export const irRelation = (entry: ResourceEntry, c: RelationColumn): string => (
 export function storedAsUuidBytes(model: ModelBaseClass, column: string): boolean {
   const converter = extractModelDescriptor(model)?.Converters.get(column)?.Class;
   return converter !== undefined && (converter === UuidConverter || converter.prototype instanceof UuidConverter);
-}
-
-/** A key value as text: what history names a row by, and what authz-orm's `idText` reads. */
-export function idText(value: unknown): string | undefined {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return Number.isSafeInteger(value) ? String(value) : undefined;
-  if (typeof value === 'bigint') return value.toString();
-  return undefined;
 }
 
 // null: no target; undefined: a value that is no id. An image holds what @Uuid() stores as { $bytes }.
