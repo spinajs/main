@@ -206,7 +206,8 @@ export const AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA = {
   description: 'DefaultAdminGuard rules of authz-rbac (authz.admin.guard.keepHolders)',
   type: 'object',
   properties: {
-    keepHolders: { type: 'array', items: closed({ role: roleName, scopeType: name }, ['role', 'scopeType']), default: [] },
+    // No default: it would create an unset authz.admin.guard, which the authz schema then refuses without privilegedPermission.
+    keepHolders: { type: 'array', items: closed({ role: roleName, scopeType: name }, ['role', 'scopeType']) },
   },
 };
 

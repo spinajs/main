@@ -28,10 +28,13 @@ describe('authz-rbac shipped config', function () {
     expect(shipped.authz.rbac).to.not.have.property('stores');
   });
 
-  it('holds the keepHolders default of the guard schema', async () => {
-    const { child, configuration } = await bootConfiguration({ authz: { admin: { guard: { privilegedPermission: 'users:update' } } } }, [AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA]);
+  it('the guard schema creates no authz.admin.guard, which the authz schema would refuse without privilegedPermission', async () => {
+    expect(shippedAdmin.authz.admin.guard.keepHolders).to.deep.equal([]);
+    const { child, configuration } = await bootConfiguration({}, [AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA]);
     try {
-      expect(shippedAdmin.authz.admin.guard.keepHolders).to.deep.equal(configuration.get(['authz', 'admin', 'guard', 'keepHolders']));
+      expect(configuration.get(['authz', 'admin', 'guard'])).to.equal(undefined);
+      configuration.set(['authz', 'admin', 'maxBatch'], 5);
+      expect(configuration.get(['authz', 'admin', 'maxBatch'])).to.equal(5);
     } finally {
       await child.dispose();
     }
