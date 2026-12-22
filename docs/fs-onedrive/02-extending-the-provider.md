@@ -8,7 +8,7 @@ Use this when the inherited behaviour does not fit. Every `doX` hook is implemen
 
 1. You declare `class MyDrive extends fsOneDrive` and decorate it with `@Injectable('fs')` and `@PerInstanceCheck()`. `@Injectable('fs')` adds the class to the `fs` list when its module is imported; without it the subclass is not registered.
 2. You set `service: 'MyDrive'` on the provider entry in `fs.providers`. `fsService` matches it against the class `name` of every type registered under `fs`.
-3. `fsService` resolves `MyDrive` with the entry as constructor argument. The inherited constructor stores it in `Options`.
+3. The entry is checked against the options schema of `fsOneDrive` and, when it has one, of `MyDrive`. `fsService` resolves `MyDrive` with the checked copy as constructor argument. The inherited constructor stores it in `Options`.
 4. `MyDrive.resolve()` runs. When you do not override it, `fsOneDrive.resolve()` builds `OneDriveCredentials` and `Client`; `TempFs` is looked up lazily on first use. When you override it, call `super.resolve()` first.
 5. Your overridden `doX` hooks use `this.Client` (an authenticated Graph client) and `this.Options` (the entry, including your own keys).
 6. `fsService` publishes the instance under `name`. Callers reach it through `getFs()` or `@FileSystem()` without knowing the subclass; the registered [middlewares](../fs/07-middlewares.md) run around its public methods.
@@ -22,8 +22,8 @@ The subclass reads the same keys as `fsOneDrive` ([OneDrive provider: Configurat
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `fs.providers[].service` | `string` | none | class name of your subclass | Selects the subclass for this entry |
-| `fs.providers[].drive` | `string` | none | Graph drive id | `driveRoot()` and `itemPath()` build `/drives/{drive}/...` paths from it |
-| `fs.providers[].<your key>` | any | none | any | Extra keys land in `Options`; extend `IOnedriveConfig` to type them |
+| `fs.providers[].drive` | `string` | none | Graph drive id; optional when the subclass overrides `driveRoot()` | `driveRoot()` and `itemPath()` build `/drives/{drive}/...` paths from it |
+| `fs.providers[].<your key>` | any | none | any | Extra keys land in `Options`; extend `IOnedriveConfig` to type them and declare them with `@OptionsSchema()`, or each one is logged as unknown |
 
 ## Services and extension points
 
@@ -56,9 +56,10 @@ Helpers the hooks are built from, for your own hooks:
 
 Override the hook of the operation; the public methods are final, and the base constructor throws `InvalidOperation` for a subclass that overrides one. Import the module of the subclass before `fsService` resolves, so `@Injectable('fs')` has run.
 
-`driveRoot()` decides which drive every operation addresses. This subclass uses the OneDrive of one user:
+`driveRoot()` decides which drive every operation addresses. This subclass uses the OneDrive of one user. `@OptionsSchema()` declares its own key only: the checks and defaults of `fsOneDrive` are inherited, and an entry without `user` fails the boot.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsOneDrive, IOnedriveConfig } from '@spinajs/fs-onedrive';
 
@@ -69,6 +70,11 @@ export interface IUserDriveConfig extends IOnedriveConfig {
 
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  required: ['user'],
+  properties: { user: { type: 'string', minLength: 1 } },
+})
 export class fsUserDrive extends fsOneDrive {
   constructor(public Options: IUserDriveConfig) {
     super(Options);
@@ -131,6 +137,7 @@ The `fs.onedrive` section applies to every OneDrive provider of the app. For dif
 `super.resolve()` still constructs a `ClientSecretCredential`, so `tenantId`, `clientId` and `clientSecret` must stay set. For a credential without a client secret (managed identity, certificate), extend `fs` from `@spinajs/fs` directly.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsOneDrive, IOnedriveConfig } from '@spinajs/fs-onedrive';
 import { AzureAuthorityHosts, ClientSecretCredential } from '@azure/identity';
@@ -142,6 +149,11 @@ export interface IGovOnedriveConfig extends IOnedriveConfig {
 
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  required: ['graphUrl'],
+  properties: { graphUrl: { type: 'string', format: 'uri' } },
+})
 export class fsOneDriveGov extends fsOneDrive {
   constructor(public Options: IGovOnedriveConfig) {
     super(Options);

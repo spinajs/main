@@ -11,10 +11,10 @@ import { Client, ClientOptions, GraphError, ResponseType } from '@microsoft/micr
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
-import { Config } from '@spinajs/configuration';
+import { Config, OptionsSchema } from '@spinajs/configuration';
 import { InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { IDriveItem, IDriveItemPage, isDriveItem, isGraphStatus, STAT_FIELDS } from './graph.js';
-import { bufferSource, checkUploadSizes, DEFAULT_FRAGMENT_SIZE, DEFAULT_SIMPLE_UPLOAD_LIMIT, fileSource, IUploadSource } from './upload-session.js';
+import { bufferSource, DEFAULT_FRAGMENT_SIZE, DEFAULT_SIMPLE_UPLOAD_LIMIT, fileSource, FRAGMENT_UNIT, IUploadSource, MAX_FRAGMENT_SIZE, MAX_SIMPLE_UPLOAD_LIMIT } from './upload-session.js';
 
 export * from './graph.js';
 
@@ -23,6 +23,7 @@ const RETRY_STATUSES = [429, 500, 502, 503, 504];
 const MAX_RETRIES = 3;
 const MAX_RETRY_AFTER = 180;
 
+/** The options of a provider after `checkOptions()` filled in the defaults. */
 export interface IOnedriveConfig {
   tenantId: string;
   clientId: string;
@@ -32,9 +33,9 @@ export interface IOnedriveConfig {
   drive: string;
   debug: boolean;
   /** Largest file stored with one PUT; larger files go through an upload session. Default 4 MiB, at most 250 MB. */
-  simpleUploadLimit?: number;
+  simpleUploadLimit: number;
   /** Bytes per upload session request: a multiple of 320 KiB below 60 MiB. Default 10 MiB. */
-  uploadFragmentSize?: number;
+  uploadFragmentSize: number;
 }
 
 export interface IOnedriveEndpoints {
@@ -50,6 +51,21 @@ export interface IOnedriveEndpoints {
  */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  // Not `drive`: a subclass that overrides driveRoot() needs none.
+  required: ['tenantId', 'clientId', 'clientSecret'],
+  properties: {
+    provider: { type: 'string', description: 'Provider that fsService creates before this one.' },
+    tenantId: { type: 'string', minLength: 1 },
+    clientId: { type: 'string', minLength: 1 },
+    clientSecret: { type: 'string', minLength: 1 },
+    drive: { type: 'string' },
+    debug: { type: 'boolean', default: false },
+    simpleUploadLimit: { type: 'integer', minimum: 0, maximum: MAX_SIMPLE_UPLOAD_LIMIT, default: DEFAULT_SIMPLE_UPLOAD_LIMIT },
+    uploadFragmentSize: { type: 'integer', minimum: FRAGMENT_UNIT, maximum: MAX_FRAGMENT_SIZE, multipleOf: FRAGMENT_UNIT, default: DEFAULT_FRAGMENT_SIZE },
+  },
+})
 export class fsOneDrive extends fs {
   @Logger('fs-onedrive')
   protected Logger: Log;
@@ -92,11 +108,11 @@ export class fsOneDrive extends fs {
   }
 
   protected get FragmentSize(): number {
-    return this.Options.uploadFragmentSize ?? DEFAULT_FRAGMENT_SIZE;
+    return this.Options.uploadFragmentSize;
   }
 
   protected get SimpleUploadLimit(): number {
-    return this.Options.simpleUploadLimit ?? DEFAULT_SIMPLE_UPLOAD_LIMIT;
+    return this.Options.simpleUploadLimit;
   }
 
   constructor(public Options: IOnedriveConfig) {
@@ -105,8 +121,6 @@ export class fsOneDrive extends fs {
 
   public async resolve() {
     await super.resolve();
-
-    checkUploadSizes(this.Name, this.FragmentSize, this.SimpleUploadLimit);
 
     this.OneDriveCredentials = new ClientSecretCredential(this.Options.tenantId, this.Options.clientId, this.Options.clientSecret, {
       authorityHost: this.Config?.aad_endpoint,

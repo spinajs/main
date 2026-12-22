@@ -26,10 +26,10 @@ ONEDRIVE_CLIENT_SECRET=<client-secret-value>
 SHAREPOINT_DRIVE_ID=<drive-id>
 ```
 
-2. Subclass `fsOneDrive`. The base class builds the credential and the Graph client but requests no token at boot, so a wrong secret shows up only on the first Graph call. The subclass makes that call in `resolve()`: it fetches the drive itself. It also adds a `user` key, so one class serves a library (`drive`) and a user's OneDrive (`user`).
+2. Subclass `fsOneDrive`. The base class builds the credential and the Graph client but requests no token at boot, so a wrong secret shows up only on the first Graph call. The subclass makes that call in `resolve()`: it fetches the drive itself. It also adds a `user` key, declared with `@OptionsSchema()`, so one class serves a library (`drive`) and a user's OneDrive (`user`).
 
 ```ts sample
-import { InvalidConfiguration } from '@spinajs/configuration';
+import { InvalidConfiguration, OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsOneDrive, IOnedriveConfig } from '@spinajs/fs-onedrive';
 
@@ -40,6 +40,7 @@ export interface IDriveConfig extends IOnedriveConfig {
 
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({ type: 'object', properties: { user: { type: 'string' } } })
 export class fsGraphDrive extends fsOneDrive {
   constructor(public Options: IDriveConfig) {
     super(Options);
@@ -113,8 +114,8 @@ export async function listContracts(): Promise<string[]> {
 ## How it works
 
 1. `fsService.resolve()` reads `fs.providers` and finds the class whose name equals `service` (`'fsGraphDrive'`) among the types registered under `fs`.
-2. `DI.resolve(fsGraphDrive, [entry])` creates one instance per `name` (`@PerInstanceCheck()`) and stores the entry in `Options`.
-3. `fsOneDrive.resolve()` creates a `ClientSecretCredential` from `tenantId`, `clientId` and `clientSecret` (an empty one throws here) and a Graph `Client` whose auth provider asks the credential for a token on every request.
+2. The entry is checked against the options schemas of `fsOneDrive` and `fsGraphDrive`: an empty `tenantId`, `clientId` or `clientSecret` throws `InvalidConfiguration` here. `DI.resolve(fsGraphDrive, [options])` then creates one instance per `name` (`@PerInstanceCheck()`) and stores the checked copy in `Options`.
+3. `fsOneDrive.resolve()` creates a `ClientSecretCredential` from `tenantId`, `clientId` and `clientSecret` and a Graph `Client` whose auth provider asks the credential for a token on every request.
 4. The subclass then calls `GET /drives/{drive}` or `GET /users/{user}/drive`. That first request fetches the token, so a wrong tenant, client id or secret fails here, and so do a missing permission and an unknown drive or user.
 5. `fsService.resolve()` awaits each provider in turn, so the error stops the boot.
 

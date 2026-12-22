@@ -9,11 +9,10 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DI } from '@spinajs/di';
 import { fs, getFs } from '@spinajs/fs';
-import { InvalidArgument, IOFail, ResourceDuplicated } from '@spinajs/exceptions';
+import { IOFail, ResourceDuplicated } from '@spinajs/exceptions';
 import { fileSource } from '../src/upload-session.js';
-import { PROBE_ENTRY, SANDBOX, useFakeGraph } from './support/boot.js';
+import { SANDBOX, useFakeGraph } from './support/boot.js';
 import { RecordedRequest, UPLOAD_HOST } from './support/fake-graph.js';
-import { fsOneDriveProbe } from './support/probe.js';
 
 chai.use(chaiAsPromised);
 
@@ -228,13 +227,6 @@ describe('fsOneDrive write operations', function () {
       await expect(fileSource(handle, 20).read(0, 20)).to.be.rejectedWith(IOFail);
     } finally {
       await handle.close();
-    }
-  });
-
-  it('refuses upload sizes Graph does not accept when the provider is created', async () => {
-    for (const sizes of [{ uploadFragmentSize: 1000 }, { uploadFragmentSize: 60 * 1024 * 1024 }, { simpleUploadLimit: 250_000_001 }]) {
-      const entry = { ...PROBE_ENTRY, ...sizes, name: `probe-${JSON.stringify(sizes)}` };
-      await expect(DI.resolve(fsOneDriveProbe, [entry])).to.be.rejectedWith(InvalidArgument);
     }
   });
 
