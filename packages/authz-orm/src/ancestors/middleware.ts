@@ -8,13 +8,13 @@ import { idText } from '../ids.js';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
-import { entryOf, hasChildTypes, isResourceModel, nameOf, withTableParents } from '../registry.js';
+import { entryOf, hasChildTypes, isPartialType, isResourceModel, nameOf, withTableParents } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
 import { movedRows, publishMoved, visibilityChangedRows, visibilityColumns } from './moved.js';
 import { AncestorRecord } from './record.js';
-import { lockChain, lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
+import { displaceNodes, lockChain, lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
 import type { HeldLocks } from './rebuild.js';
 import { readChildrenNaming } from './store.js';
 
@@ -103,11 +103,27 @@ async function adopted(driver: OrmDriver, work: Work, written: readonly RowChang
  * The capture only counts rows whose key has no text (a REAL, a date, an unsafe integer), so a deleted one cannot be
  * named to forget its scopes. Delete and replace work is transactional, so throwing rolls the statement back.
  */
-function refuseKeylessDelete(write: CapturedWrite, model: ModelClass): void {
+function refuseKeylessDelete(write: CapturedWrite, { model, entry: { type } }: Work): void {
   if (write.keylessRows === 0) return;
   const phrase = write.kind === 'delete' ? 'a delete' : write.kind === 'insert' && write.query.Replace ? 'an orReplace()' : undefined;
   if (phrase === undefined) return;
-  throw new AuthzConfigError(`authz-orm: ${phrase} of ${nameOf(model)} reaches rows whose key the write capture cannot read, so the grants of the rows it deletes could not be forgotten; give the rows of an access resource string, integer or @Uuid() keys`);
+  throw new AuthzConfigError(`authz-orm: ${phrase} of ${nameOf(model)} reaches rows whose key the write capture cannot read, so ${isPartialType(type) ? 'the resources it takes out of their parents could not be named' : 'the grants of the rows it deletes could not be forgotten'}; give the rows of an access resource string, integer or @Uuid() keys`);
+}
+
+/** Whether an insert whose rows the capture could not read may have given a resource that existed before it other parents. */
+function mayPlaceNamed(query: InsertQueryBuilder, entry: ResourceEntry): boolean {
+  return entry.parents.length > 0 && (query.Update || query.Replace || isPartialType(entry.type));
+}
+
+async function forget(driver: OrmDriver, gone: readonly ResourceRef[]): Promise<void> {
+  await removeNodes(driver, gone);
+  await cleanupDeleted(driver, gone);
+}
+
+/** A deleted row of a partial type: the resource stays, and only its place is gone, for itself and everything below it. */
+async function displace(driver: OrmDriver, gone: readonly ResourceRef[], held: HeldLocks): Promise<void> {
+  await displaceNodes(driver, gone, held);
+  await publishMoved(driver, gone);
 }
 
 /**
@@ -139,6 +155,7 @@ export class AncestorObserver extends WriteObserver {
   async observe(write: CapturedWrite): Promise<void> {
     const work = this.workOf(write);
     if (!work) return;
+    const partial = isPartialType(work.entry.type);
     const refsOf = (ids: readonly string[]): ResourceRef[] => ids.map((id) => ({ type: work.entry.type, id }));
     if (write.unknownKeys) {
       refuseUnreadReplace(write, work.model);
@@ -155,11 +172,11 @@ export class AncestorObserver extends WriteObserver {
         // Which named rows the statement created is not known here: every child it linked may have been adopted.
         const children = await this.inserted(write.driver, work, named);
         if (upsertWritesVisibility(write.query, work.entry)) await publishMoved(write.driver, '*');
-        else await publishMoved(write.driver, [...(work.entry.parents.length > 0 && (write.query.Update || write.query.Replace) ? named : []), ...children]);
+        else await publishMoved(write.driver, [...(mayPlaceNamed(write.query, work.entry) ? named : []), ...children]);
       }
       return;
     }
-    refuseKeylessDelete(write, work.model);
+    refuseKeylessDelete(write, work);
     if (work.kind === 'visibility') {
       // A row the capture cannot name may have been hidden or shown.
       await publishMoved(write.driver, write.keylessRows > 0 ? '*' : refsOf(visibilityChangedRows(work.entry, write.rows)));
@@ -173,12 +190,12 @@ export class AncestorObserver extends WriteObserver {
     if (work.kind === 'insert') {
       const written = write.rows.filter((r) => r.after !== undefined);
       const children = await this.inserted(write.driver, work, refsOf(written.map((r) => r.id)), !work.upsert);
-      await publishMoved(write.driver, [...refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]), ...(await adopted(write.driver, work, written, children))]);
+      // A resource of a partial type existed before its first row, so a decision about it may be cached.
+      await publishMoved(write.driver, [...(partial ? refsOf(written.map((r) => r.id)) : []), ...refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]), ...(await adopted(write.driver, work, written, children))]);
     }
     // A delete, or the rows a replace deleted through a unique column.
     const gone = refsOf(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
-    await removeNodes(write.driver, gone);
-    await cleanupDeleted(write.driver, gone);
+    await (partial ? displace(write.driver, gone, work.held) : forget(write.driver, gone));
   }
 
   /**
@@ -187,7 +204,8 @@ export class AncestorObserver extends WriteObserver {
    */
   private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[], fresh = false): Promise<ResourceRef[]> {
     // Locked before the children are read: a child that a transaction still open inserted holds the lock row of the id it names.
-    const written = fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set<string>();
+    // The first row of a partial type may find links below its resource, those of a child type this process did not load included.
+    const written = fresh && !isPartialType(work.entry.type) ? new Set(rows.map((r) => resourceKey(r))) : new Set<string>();
     const known = await lockNodes(driver, rows, work.held, written);
     const children = await readChildrenNaming(driver, rows);
     await rebuildFrom(driver, [...(work.entry.parents.length > 0 ? rows : []), ...children], written, work.held, known);

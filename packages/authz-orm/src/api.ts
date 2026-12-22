@@ -21,6 +21,11 @@ export interface AccessResourceDecoratorOptions {
   readonly changelog?: boolean;
   /** Postgres row level security from the list plans (`authz:rls`): `true` refuses what the database cannot evaluate (AUTHZ020), `'partial'` widens it (AUTHZ021). */
   readonly rls?: boolean | 'partial';
+  /**
+   * The table places some resources of the type and is not their register: a ref without a row exists and has no
+   * parent, and deleting a row takes the resource out of its parent and forgets no grant. Default false.
+   */
+  readonly partial?: boolean;
 }
 
 export interface AccessResourceOptions extends AccessResourceDecoratorOptions {

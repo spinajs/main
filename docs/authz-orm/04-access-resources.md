@@ -33,10 +33,46 @@ The column name is the property name. A symbol property throws `AuthzConfigError
 | `parents` | `readonly { column: string; type: ResourceType }[]` | The `@Parent` columns. |
 | `owner` | `string \| { column: string; typeColumn?: string }` | The `owner` column, alone or with a principal type column. `typeColumn` must differ from `column`. |
 | `self` | `string` | The `self` column. |
+| `partial` | `boolean` | The table holds only some resources of the type ([below](#a-table-that-holds-only-some-resources-of-a-type)). |
 
 Any other option key throws `AuthzConfigError` (`unknown option '<key>'`).
 
 When a class has both decorators and a registration, they merge. A column declared both ways must name the same parent type, and an owner or self declared both ways must name the same columns; a conflict throws `AuthzConfigError`.
+
+## A table that holds only some resources of a type
+
+By default the tables of a type are its register: an id without a row is an unknown resource, and deleting a row deletes the resource with every grant at it. Set `partial: true` when the table only places some resources of the type under a parent, and the resources themselves live elsewhere. Both `@AccessResource` and `registerAccessResource()` take the option.
+
+```ts sample
+import { AccessResource, Parent } from '@spinajs/authz-orm';
+import { Model, ModelBase, Primary } from '@spinajs/orm';
+
+// Tenants come from another registry; only those that belong to a region have a row here.
+@AccessResource('tenant', { partial: true })
+@Model('tenant_regions')
+export class TenantRegion extends ModelBase<TenantRegion> {
+  @Primary()
+  public tenant_id!: string;
+
+  @Parent('region')
+  public region_id!: string;
+}
+```
+
+| | Default | `partial: true` |
+| --- | --- | --- |
+| A check at an id without a row | denied with `unknown_resource` | decided by the grants at the resource and at `$global`; the resource has no parent |
+| A child whose `@Parent` column names an id without a row | the link is left out, by a write and by `authz:ancestors-rebuild` | the child keeps the link |
+| Inserting a row | links the children that name it | also puts the resource, and everything below it, under the row's parents, and drops the decisions cached at the resource |
+| Deleting a row | drops the links to it and forgets every grant at it | takes the resource, and everything below it, out of the row's parents; the links to the resource and its grants stay |
+
+- **Almost any id exists.** authz cannot tell a mistyped id of a partial type from a real one, as for a type no class registers. An id is still unknown (`unknown_resource`) when no key column of the type can hold it (`07` for an integer key), and when the database matches it to a row stored under another spelling (`ACME` for `acme` under a case-insensitive collation, a uuid in the other case).
+- **A row the check cannot see is not a missing row.** When the resource has links in the ancestor table and the read returns no row, because a tenant scope or row level security hides it, the resource is unknown, as for any other type. The same holds after a row was deleted by raw SQL, until `authz:ancestors-rebuild` runs. A hidden row is recognised under its exact id only.
+- **Rebuild after switching the option on.** While the type was full, links to resources without a row were left out. Run `authz:ancestors-rebuild` once when you add `partial: true` to a type that has children.
+- **Deleting the resource itself is the application's job.** Send `scope.forget` for it ([AuthzAdmin](../authz/10-authz-admin.md)); authz-orm sees only the row go.
+- **One full class makes the type full.** When several classes share the type, it is partial only while every one of them sets the option. With a full class in the type, deleting a row of the placement table forgets the grants at the resource, even though the full class still has its row.
+- **What needs a row still needs one.** `.accessible()` on the model lists the rows of the table, never the resources without one. Without a row, `@Owner`, `@Self` and `@Relation` hold for nobody, and a permission granted under a condition is denied where the condition is checked against the loaded row (`checkAll()`, `@Access`).
+- **No soft delete, no archive.** The row is only the resource's place, and a hidden row would keep everything below the resource there. A model with `partial: true` and `@SoftDelete()` or `@Archived()` throws `AuthzConfigError` at the domain boot and at its first use.
 
 ## Registry lookups
 
@@ -57,6 +93,7 @@ When a class has both decorators and a registration, they merge. A column declar
 | `owner` | `{ property, column, typeColumn? }` or absent | The `owner` relation columns. |
 | `self` | `{ column }` or absent | The `self` relation column. |
 | `idColumn` | `string` | The primary key column. A model without one throws `AuthzConfigError` here. |
+| `partial` | `true` or absent | The class sets `partial: true`. |
 
 ## Configuration
 

@@ -1,5 +1,6 @@
 import * as chai from 'chai';
 import 'mocha';
+import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 
 import { AuthzConfigError, ChangeBus, DecisionAudit, SYSTEM, ScopeForgetter } from '@spinajs/authz';
@@ -12,14 +13,16 @@ import { DI } from '@spinajs/di';
 import { AncestorObserver } from '../../src/ancestors/middleware.js';
 import { ColumnChangeObserver } from '../../src/changelog/column-hook.js';
 import { ormLog } from '../../src/host.js';
-import { expectedRows, storedRows } from '../../src/ancestors/full.js';
+import { diffRows, expectedRows, storedRows } from '../../src/ancestors/full.js';
 import type { AncestorRow } from '../../src/ancestors/table.js';
 import { AccessResource, Parent, registerParentSource } from '../../src/index.js';
+import { unregisterResource } from '../../src/registry.js';
 import type { ParentSource } from '../../src/index.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
 import { ancestorLinks, createAncestorTable, dropAncestorTable, insertLinks } from '../support/ancestors.js';
 
+chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 function statementOf(query: QueryBuilder): WriteStatement {
@@ -312,6 +315,117 @@ describe('AncestorObserver', function () {
         expect(forgetter.calls).to.deep.equal([{ scope: { type: 'item', id: 'i1' }, reason: 'resource-deleted', ormTx: false }]);
       });
 
+      describe('of a partial type', () => {
+        let Placement: M;
+        let Contract: M;
+        let Clause: M;
+
+        const links = async () => (await ancestorLinks(driver)).filter((l) => !l.startsWith('project:'));
+        const unplaced = ['clause:l1>contract:c1@1', 'clause:l1>tenant:acme@2', 'contract:c1>tenant:acme@1'];
+        const placed = (region: string) => [`clause:l1>contract:c1@1`, `clause:l1>region:${region}@3`, 'clause:l1>tenant:acme@2', `contract:c1>region:${region}@2`, 'contract:c1>tenant:acme@1', `tenant:acme>region:${region}@1`];
+        const define = (name: string, partial: boolean, columns: Record<string, string> = {}) =>
+          db.define({ name, columns: { region_id: 'TEXT', ...columns }, decorate: (c, p) => { AccessResource('tenant', { partial })(c); Parent('region')(p, 'region_id'); } }, dialect) as Promise<M>;
+        const agreesWithRebuild = async () => {
+          for (const type of ['tenant', 'contract', 'clause']) expect(diffRows(await expectedRows(driver, type), await storedRows(driver, type)), type).to.deep.equal({ missing: [], extra: [], depth: [] });
+        };
+
+        beforeEach(async () => {
+          Placement = await define('Placement', true, { code: 'TEXT UNIQUE' });
+          Contract = (await db.define({ name: 'Contract', columns: { tenant_id: 'TEXT' }, decorate: (c, p) => { AccessResource('contract')(c); Parent('tenant')(p, 'tenant_id'); } }, dialect)) as M;
+          Clause = (await db.define({ name: 'Clause', columns: { contract_id: 'TEXT' }, decorate: (c, p) => { AccessResource('clause')(c); Parent('contract')(p, 'contract_id'); } }, dialect)) as M;
+          await Contract.insert({ id: 'c1', tenant_id: 'acme' });
+          await Clause.insert({ id: 'l1', contract_id: 'c1' });
+        });
+
+        it('a child keeps a parent without a row', async () => {
+          expect(await links()).to.deep.equal(unplaced);
+          await agreesWithRebuild();
+        });
+
+        it('the first row puts the grandparent above everything below the resource and publishes the resource', async () => {
+          await Placement.insert({ id: 'acme', region_id: 'eu' });
+          expect(await links()).to.deep.equal(placed('eu'));
+          await agreesWithRebuild();
+          await ticks();
+          expect(published).to.have.length(1);
+          expect(published[0].change.tags).to.deep.equal(['scope:tenant:acme', 'scope:contract:c1']);
+        });
+
+        it('a deleted row takes the resource out of its parent and forgets no grant', async () => {
+          await Placement.insert({ id: 'acme', region_id: 'eu' });
+          await ticks();
+          published.length = 0;
+          await Placement.destroy('acme');
+          await ticks();
+          expect(await links()).to.deep.equal(unplaced);
+          await agreesWithRebuild();
+          expect(forgetter.calls).to.deep.equal([]);
+          expect(audit.of('system')).to.deep.equal([]);
+          expect(published.map((p) => p.change.tags)).to.deep.equal([['scope:tenant:acme']]);
+        });
+
+        it('the first row through an upsert places the resource too', async () => {
+          await Placement.insert({ id: 'acme', region_id: 'eu', code: 'k' }, InsertBehaviour.InsertOrUpdate);
+          expect(await links()).to.deep.equal(placed('eu'));
+          await ticks();
+          expect(published.flatMap((p) => p.change.tags)).to.include('scope:tenant:acme');
+        });
+
+        it('the first row refuses, as an update does, to leave links of a type this process did not load', async () => {
+          unregisterResource(Clause);
+          unregisterResource(Contract);
+          await expect(Placement.insert({ id: 'acme', region_id: 'eu' })).to.be.rejectedWith(AuthzConfigError, /no model of contract is loaded in this process/);
+          expect(await db.rows(Placement)).to.deep.equal([]);
+          expect(await links()).to.deep.equal(unplaced);
+        });
+
+        it('a deleted row leaves the place a second table of the type gives', async () => {
+          const Second = await define('Second', true);
+          await Placement.insert({ id: 'acme', region_id: 'eu' });
+          await Second.insert({ id: 'acme', region_id: 'eu' });
+          await Placement.destroy('acme');
+          expect(await links()).to.deep.equal(placed('eu'));
+          await agreesWithRebuild();
+        });
+
+        it('a rolled-back delete keeps the place', async () => {
+          await Placement.insert({ id: 'acme', region_id: 'eu' });
+          await expect(driver.transaction(async () => {
+            await Placement.destroy('acme');
+            throw new Error('roll back');
+          })).to.be.rejectedWith('roll back');
+          expect(await links()).to.deep.equal(placed('eu'));
+        });
+
+        it('a replace that deletes a row through a unique column takes that resource out of its parent only', async function () {
+          if (dialect !== 'sqlite') this.skip();
+          await Placement.insert({ id: 'acme', region_id: 'eu', code: 'k' });
+          await Placement.insert({ id: 'initech', region_id: 'us', code: 'k' }, InsertBehaviour.InsertOrReplace);
+          await ticks();
+          expect(await links()).to.deep.equal([...unplaced, 'tenant:initech>region:us@1']);
+          expect(forgetter.calls).to.deep.equal([]);
+        });
+
+        it('publishes the rows an ignoring insert names when the capture cannot tell which it wrote', async () => {
+          await db.raw(`CREATE UNIQUE INDEX "ux_${db.table(Placement)}" ON "${db.table(Placement)}" ("code", "region_id")`, [], dialect);
+          await Placement.insert({ id: 'acme', region_id: 'eu', code: 'k' }, InsertBehaviour.InsertOrIgnore);
+          expect(await links()).to.deep.equal(placed('eu'));
+          await ticks();
+          expect(published.flatMap((p) => p.change.tags)).to.include('scope:tenant:acme');
+        });
+
+        it('a type with one class that is not partial forgets a deleted row and drops parents without a row', async () => {
+          await define('Tenant', false);
+          await Contract.insert({ id: 'c2', tenant_id: 'plain' });
+          expect((await links()).filter((l) => l.startsWith('contract:c2'))).to.deep.equal([]);
+          await Placement.insert({ id: 'acme', region_id: 'eu' });
+          await Placement.destroy('acme');
+          await ticks();
+          expect(await links()).to.deep.equal(['clause:l1>contract:c1@1']);
+          expect(forgetter.calls.map((c) => c.scope)).to.deep.equal([{ type: 'tenant', id: 'acme' }]);
+        });
+      });
+
       it('warns once per model about inserts without ids, naming the commands that find and repair the rows', async () => {
         const warn = sinon.stub(ormLog(), 'warn');
         try {
@@ -421,7 +535,7 @@ describe('AncestorObserver', function () {
         const q = Task.update({ project_id: 'p2' }) as unknown as QueryBuilder;
         let err: unknown;
         try {
-          new AncestorObserver().prepare(statementOf(q));
+          void new AncestorObserver().prepare(statementOf(q));
         } catch (e) {
           err = e;
         }

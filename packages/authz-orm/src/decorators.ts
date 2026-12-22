@@ -22,7 +22,7 @@ export function AccessResource(type: ResourceType, opts?: AccessResourceDecorato
   checkType(type, '@AccessResource');
   if (opts !== undefined && (opts === null || typeof opts !== 'object')) throw new AuthzConfigError(`@AccessResource('${type}'): options must be an object`);
   return (target) => {
-    register(target, type, opts === undefined ? undefined : { changelog: opts.changelog, rls: opts.rls });
+    register(target, type, opts === undefined ? undefined : { changelog: opts.changelog, rls: opts.rls, partial: opts.partial });
   };
 }
 

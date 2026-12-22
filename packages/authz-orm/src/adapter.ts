@@ -5,9 +5,9 @@ import { ModelBase } from '@spinajs/orm';
 
 import { readAncestors } from './ancestors/read.js';
 import { idText } from './ids.js';
-import { classesOf, entryOf, registeredTypes, requireSingleKey } from './registry.js';
+import { classesOf, entryOf, isPartialType, registeredTypes, requireSingleKey } from './registry.js';
 import { ormRelations } from './relations.js';
-import { findRows } from './rows.js';
+import { canHaveRow, findRows, otherSpellings } from './rows.js';
 
 const MEMO = 'authz-orm:';
 const KINDS = ['read', 'create', 'update', 'delete'] as const;
@@ -81,12 +81,17 @@ export class OrmResourceAdapter extends ResourceAdapter<ModelBase> {
       if (r.id === undefined || r.id === null) out.set(resourceKey(r), typeLevel(r));
       else nodes.push({ type: r.type, id: String(r.id) });
     }
-    const found = await findRows(nodes);
-    const rows = await readAncestors(nodes.filter((n) => found.has(resourceKey(n))));
+    const matched = new Map<ResourceType, Set<string>>();
+    const found = await findRows(nodes, matched);
+    const rowless = nodes.filter((n) => !found.has(resourceKey(n)) && isPartialType(n.type));
+    const rows = await readAncestors([...nodes.filter((n) => found.has(resourceKey(n))), ...rowless]);
+    const aliases = new Set((await otherSpellings(rowless.filter((n) => matched.has(n.type)))).map((r) => resourceKey(r)));
+    // Links without a row: the resource is placed and the read does not show its row (a tenant scope, row level security).
+    const unplaced = new Set(rowless.filter((n) => canHaveRow(n) && !rows.has(resourceKey(n)) && !aliases.has(resourceKey(n))).map((n) => resourceKey(n)));
     for (const n of nodes) {
       const key = resourceKey(n);
       if (!found.has(key)) {
-        out.set(key, null);
+        out.set(key, unplaced.has(key) ? Object.freeze([Object.freeze({ type: n.type, id: n.id }), GLOBAL]) : null);
         continue;
       }
       const chain = [{ type: n.type, id: n.id }, ...(rows.get(key) ?? []).map((a) => ({ type: a.ancestor_type, id: a.ancestor_id })), GLOBAL];

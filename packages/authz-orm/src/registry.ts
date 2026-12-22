@@ -34,6 +34,8 @@ export interface ResourceEntry {
   readonly rls?: true | 'partial';
   /** False when `@AccessResource(type, { changelog: false })` keeps the relation columns out of the changelog. */
   readonly changelog: boolean;
+  /** `@AccessResource(type, { partial })`: the table holds only some resources of the type. The type is partial while every class of it is. */
+  readonly partial?: true;
 }
 
 /** One relation column of a resource: `@Parent` (relation `parent`), `@Owner` or `@Relation`. */
@@ -65,6 +67,7 @@ export interface RegistrationOptions {
   readonly relations?: Readonly<Record<string, string | OwnerColumns>>;
   readonly rls?: boolean | 'partial';
   readonly changelog?: boolean;
+  readonly partial?: boolean;
 }
 
 interface Registration {
@@ -75,6 +78,7 @@ interface Registration {
   readonly relations?: Readonly<Record<string, OwnerColumns>>;
   readonly rls?: true | 'partial';
   readonly changelog: boolean;
+  readonly partial: boolean;
   /** Canonical form, to tell an idempotent re-registration from a conflicting one. */
   readonly key: string;
 }
@@ -172,7 +176,7 @@ function normalize(model: ModelClass, type: unknown, opts: unknown): Registratio
   const t = checkType(type, where);
   if (opts !== undefined && (opts === null || typeof opts !== 'object')) throw new AuthzConfigError(`${where}('${t}'): options must be an object`);
   const o = (opts ?? {}) as RegistrationOptions;
-  for (const k of Object.keys(o)) if (!['parents', 'owner', 'self', 'relations', 'rls', 'changelog'].includes(k)) throw new AuthzConfigError(`${where}('${t}'): unknown option '${k}'`);
+  for (const k of Object.keys(o)) if (!['parents', 'owner', 'self', 'relations', 'rls', 'changelog', 'partial'].includes(k)) throw new AuthzConfigError(`${where}('${t}'): unknown option '${k}'`);
   if (o.parents !== undefined && !Array.isArray(o.parents)) throw new AuthzConfigError(`${where}('${t}'): parents must be a list of { column, type }`);
   const parents = (o.parents ?? []).map((p) => {
     const column = checkColumn(p?.column, `${where}('${t}') parents`);
@@ -185,8 +189,10 @@ function normalize(model: ModelClass, type: unknown, opts: unknown): Registratio
   const rls = o.rls === true || o.rls === 'partial' ? o.rls : undefined;
   if (o.changelog !== undefined && typeof o.changelog !== 'boolean') throw new AuthzConfigError(`${where}('${t}'): changelog must be a boolean`);
   const changelog = o.changelog !== false;
-  const key = JSON.stringify([t, parents.map((p) => [p.column, p.type]), owner ? [owner.column, owner.typeColumn ?? null] : null, self ?? null, relationsKey(relations), rls ?? null, changelog]);
-  return { type: t, parents, changelog, ...(owner !== undefined ? { owner } : {}), ...(self !== undefined ? { self } : {}), ...(relations !== undefined ? { relations } : {}), ...(rls !== undefined ? { rls } : {}), key };
+  if (o.partial !== undefined && typeof o.partial !== 'boolean') throw new AuthzConfigError(`${where}('${t}'): partial must be a boolean`);
+  const partial = o.partial === true;
+  const key = JSON.stringify([t, parents.map((p) => [p.column, p.type]), owner ? [owner.column, owner.typeColumn ?? null] : null, self ?? null, relationsKey(relations), rls ?? null, changelog, partial]);
+  return { type: t, parents, changelog, partial, ...(owner !== undefined ? { owner } : {}), ...(self !== undefined ? { self } : {}), ...(relations !== undefined ? { relations } : {}), ...(rls !== undefined ? { rls } : {}), key };
 }
 
 export function register(model: ModelClass, type: unknown, opts?: unknown): void {
@@ -410,6 +416,14 @@ function checkInheritedKey(model: ModelClass, registered: ModelClass, type: Reso
   throw new AuthzConfigError(`authz-orm: model ${nameOf(model)} extends @AccessResource model ${nameOf(registered)} (resource '${type}') and adds ${added} to its primary key (${idColumns.join(', ')}); a resource is identified by one key column, so rows that differ only in ${added} would be one resource: do not add a key column, or make ${nameOf(model)} a model of its own that does not extend ${nameOf(registered)}, with an @AccessResource type of its own and a single-column key`);
 }
 
+/** The row of a partial type is only the resource's place: hidden instead of deleted, it would keep everything below in the parent. */
+function checkPartialRows(model: ModelClass, type: ResourceType): void {
+  const descriptor = extractModelDescriptor(model);
+  const hides = descriptor?.SoftDelete?.DeletedAt ? '@SoftDelete()' : descriptor?.Archived?.ArchivedAt ? '@Archived()' : undefined;
+  if (hides === undefined) return;
+  throw new AuthzConfigError(`${nameOf(model)} (resource '${type}'): partial cannot be combined with ${hides}: a row of a partial type is only the place of the resource under its parents, and a row that is hidden instead of deleted would keep everything below the resource there; remove ${hides} so that a delete removes the row, or drop partial if the table is the register of the type`);
+}
+
 function buildEntry(model: ModelClass): ResourceEntry | undefined {
   const classes = chain(model);
   const registered = classes.find((c) => registrations.has(c));
@@ -417,6 +431,7 @@ function buildEntry(model: ModelClass): ResourceEntry | undefined {
   const r = registrations.get(registered)!;
   const where = `${nameOf(model)} (resource '${r.type}')`;
   const idColumns = Object.freeze(pkOf(model));
+  if (r.partial) checkPartialRows(model, r.type);
   if (registered !== model) checkInheritedKey(model, registered, r.type, idColumns);
 
   let owner: OwnerColumns | undefined;
@@ -464,6 +479,7 @@ function buildEntry(model: ModelClass): ResourceEntry | undefined {
     idColumns,
     ...(r.rls !== undefined ? { rls: r.rls } : {}),
     changelog: r.changelog,
+    ...(r.partial ? { partial: true as const } : {}),
   });
 }
 
@@ -481,6 +497,12 @@ export function classesOf(type: ResourceType): ModelClass[] {
   return [...registrations].filter(([, r]) => r.type === type).map(([c]) => c);
 }
 
+/** Whether a ref of `type` without a row exists: every registered class of the type only places resources (`partial`). */
+export function isPartialType(type: ResourceType): boolean {
+  const classes = classesOf(type);
+  return classes.length > 0 && classes.every((c) => registrations.get(c)?.partial === true);
+}
+
 /** Every registered type, in first-registration order. */
 export function registeredTypes(): ResourceType[] {
   return [...new Set([...registrations.values()].map((r) => r.type))];
@@ -492,13 +514,15 @@ export function registeredClasses(): ModelClass[] {
 
 /**
  * The parent types of `type`'s classes, transitively, nearest first; `type` itself only when it is its own ancestor type.
- * With `required`, only NOT NULL parents are followed: the types a row of `type` cannot exist without.
+ * With `required`, only NOT NULL parents are followed: the types a resource of `type` cannot exist without, so none
+ * above a partial type, whose resources exist without a row.
  */
 export function typesAbove(type: ResourceType, options: { readonly required?: boolean } = {}): ResourceType[] {
   const out: ResourceType[] = [];
   const queue: ResourceType[] = [type];
   while (queue.length > 0) {
     const t = queue.shift()!;
+    if (options.required === true && isPartialType(t)) continue;
     for (const c of classesOf(t)) {
       for (const p of entryOf(c)?.parents ?? []) {
         if (options.required === true && p.nullable) continue;

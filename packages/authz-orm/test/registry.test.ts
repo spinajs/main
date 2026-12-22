@@ -5,7 +5,7 @@ import { AuthzConfigError } from '@spinajs/authz';
 import { ModelBase, Primary } from '@spinajs/orm';
 
 import { AccessResource, Owner, Parent, Self, registerAccessResource } from '../src/index.js';
-import { classesOf, entryOf, registeredTypes, resetRegistry, typesAbove, unregisterResource } from '../src/registry.js';
+import { classesOf, entryOf, isPartialType, registeredTypes, resetRegistry, typesAbove, unregisterResource } from '../src/registry.js';
 
 const expect = chai.expect;
 
@@ -120,6 +120,44 @@ describe('authz-orm registry', () => {
     expect(classesOf('task')).to.deep.equal([A]);
   });
 
+
+  it('marks a partial registration, refuses a non-boolean and a second registration that differs in it', () => {
+    const Placement = model('Placement');
+    const Legacy = model('Legacy');
+    const Full = model('Full');
+    AccessResource('tenant', { partial: true })(Placement);
+    registerAccessResource(Legacy, 'tenant', { partial: true });
+    registerAccessResource(Legacy, 'tenant', { partial: true });
+    AccessResource('project', { partial: false })(Full);
+
+    expect(entryOf(Placement)!.partial).to.equal(true);
+    expect(entryOf(Legacy)!.partial).to.equal(true);
+    expect(entryOf(Full)!).to.not.have.property('partial');
+    expect(() => registerAccessResource(Legacy, 'tenant')).to.throw(AuthzConfigError, /other options/);
+    expect(() => registerAccessResource(model('Bad'), 'bad', JSON.parse('{ "partial": "yes" }'))).to.throw(AuthzConfigError, /partial must be a boolean/);
+  });
+
+  it('a type is partial only when every class of it is', () => {
+    const Placement = model('Placement');
+    AccessResource('tenant', { partial: true })(Placement);
+    expect(isPartialType('tenant')).to.equal(true);
+    expect(isPartialType('unregistered')).to.equal(false);
+    AccessResource('tenant')(model('Tenant'));
+    expect(isPartialType('tenant')).to.equal(false);
+  });
+
+  it('a resource of a partial type may lie under no parent, so no type above it is required', () => {
+    const Contract = model('Contract');
+    Parent('tenant')(Contract.prototype, 'tenant_id');
+    AccessResource('contract')(Contract);
+    const Placement = model('Placement');
+    Parent('region')(Placement.prototype, 'region_id');
+    AccessResource('tenant', { partial: true })(Placement);
+
+    expect(typesAbove('contract')).to.deep.equal(['tenant', 'region']);
+    expect(typesAbove('contract', { required: true })).to.deep.equal(['tenant']);
+    expect(typesAbove('tenant', { required: true })).to.deep.equal([]);
+  });
 
   it('keeps changelog on unless a registration turns it off, and refuses a non-boolean', () => {
     const On = model('On');

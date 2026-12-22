@@ -97,6 +97,17 @@ describe('authz:ancestors-verify / authz:ancestors-rebuild', function () {
     expect(io.code()).to.equal(1);
   });
 
+  it('rebuild keeps a parent of a partial type that has no row, and verify agrees', async () => {
+    await db.define({ name: 'Placement', columns: { region_id: 'TEXT' }, rows: [{ id: 'acme', region_id: 'eu' }], decorate: (c, p) => { AccessResource('tenant', { partial: true })(c); Parent('region')(p, 'region_id'); } });
+    await db.define({ name: 'Contract', columns: { tenant_id: 'TEXT' }, rows: [{ id: 'c1', tenant_id: 'acme' }, { id: 'c2', tenant_id: 'plain' }], decorate: (c, p) => { AccessResource('contract')(c); Parent('tenant')(p, 'tenant_id'); } });
+    await rebuild('contract');
+    expect(await ancestorLinks(db.driver())).to.deep.equal(['contract:c1>region:eu@2', 'contract:c1>tenant:acme@1', 'contract:c2>tenant:plain@1']);
+    io.out.length = 0;
+    await verify('contract');
+    expect(io.out).to.deep.equal(['contract: ok']);
+    expect(io.code()).to.equal(undefined);
+  });
+
   it('rebuild rewrites every registered type; verify then passes with exit code 0', async () => {
     await insertLinks(db.driver(), ['task:t2>project:p9@1']);
     await rebuild();
