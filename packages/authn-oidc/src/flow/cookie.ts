@@ -2,7 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { _is_string, _max_length, _non_empty, _reg_match, _try_check_arg } from '@spinajs/util';
 import { encodeB64url, sha256 } from '@spinajs/util/crypto';
 
-import { checkedUrl, isPlainObject, isRelaxedEnv } from '../support.js';
+import { checkedUrl, isPlainObject } from '../support.js';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { OIDC_APP_PATH_PATTERN, OIDC_PROVIDER_NAME_PATTERN } from '../options/schema.js';
 
 /**
@@ -53,10 +54,8 @@ const PROVIDER_NAME = new RegExp(OIDC_PROVIDER_NAME_PATTERN);
 
 const b64urlSha256 = (s: string): string => sha256(s, 'base64url');
 
-export const sha256hex = (s: string): string => sha256(s);
-
 /** What a link flow stores of the session that started it: never the session store's own key (the plain SHA-256). */
-export const sessionBindingOf = (rawSessionId: string): string => sha256hex(`spinajs-oidc:session\0${rawSessionId}`);
+export const sessionBindingOf = (rawSessionId: string): string => sha256(`spinajs-oidc:session\0${rawSessionId}`);
 
 /** RFC 7636 §4.2, S256. */
 export const codeChallengeOf = (verifier: string): string => createHash('sha256').update(verifier, 'ascii').digest('base64url');
@@ -133,7 +132,7 @@ export function flowIsLive(f: OidcFlow, now: Date): boolean {
 
 /** The single-use key of a state in NonceStore (≤ 160 chars) and when it may be forgotten. */
 export function stateClaim(f: OidcFlow, state: string): { key: string; expiresAt: Date } {
-  return { key: `oidc-state:${sha256hex(state)}`, expiresAt: new Date((f.t + OIDC_FLOW_TTL_SECONDS) * 1000) };
+  return { key: `oidc-state:${sha256(state)}`, expiresAt: new Date((f.t + OIDC_FLOW_TTL_SECONDS) * 1000) };
 }
 
 export interface FlowCookie {
@@ -145,13 +144,13 @@ export interface FlowCookie {
 
 /** `__Host-` and Secure unless the env is development or test, as the session cookie. */
 export function flowCookieName(env: string | undefined): string {
-  return isRelaxedEnv(env) ? OIDC_FLOW_COOKIE_BASE_NAME : `__Host-${OIDC_FLOW_COOKIE_BASE_NAME}`;
+  return isDevOrTestEnv(env) ? OIDC_FLOW_COOKIE_BASE_NAME : `__Host-${OIDC_FLOW_COOKIE_BASE_NAME}`;
 }
 
 function options(env: string | undefined, maxAgeMs: number): Record<string, unknown> {
   // Lax, not Strict: the callback is a cross-site top-level GET from the provider, which Strict would send without it.
   // domain undefined overrides a domain from http.cookie.options, which a __Host- cookie must not carry.
-  return { httpOnly: true, secure: !isRelaxedEnv(env), sameSite: 'lax', path: '/', domain: undefined, maxAge: maxAgeMs, signed: false };
+  return { httpOnly: true, secure: !isDevOrTestEnv(env), sameSite: 'lax', path: '/', domain: undefined, maxAge: maxAgeMs, signed: false };
 }
 
 export function flowCookie(f: OidcFlow, env: string | undefined): FlowCookie {

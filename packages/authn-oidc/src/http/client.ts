@@ -4,7 +4,7 @@ import { appEnvOf } from '@spinajs/authn-session';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { readCappedText } from '@spinajs/util';
 
-import { isRelaxedEnv } from '../support.js';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
 
 export type OidcHttpHeaders = Readonly<Record<string, string>>;
 
@@ -42,7 +42,7 @@ export class FetchOidcHttpClient extends OidcHttpClient {
   }
 
   protected allowsHttp(): boolean {
-    return this.relaxed ?? (this.Configuration ? isRelaxedEnv(appEnvOf(this.Configuration)) : false);
+    return this.relaxed ?? (this.Configuration ? isDevOrTestEnv(appEnvOf(this.Configuration)) : false);
   }
 
   public async getJson(url: string, headers: OidcHttpHeaders = {}): Promise<OidcHttpResponse> {

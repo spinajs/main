@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { encodeFlow, flowSecrets, sessionBindingOf, sha256hex } from '../src/flow/cookie.js';
+import { encodeFlow, flowSecrets, sessionBindingOf } from '../src/flow/cookie.js';
 import type { OidcFlow } from '../src/flow/cookie.js';
 import { OidcHttpClient } from '../src/http/client.js';
 import type { OidcHttpHeaders, OidcHttpResponse } from '../src/http/client.js';
@@ -21,8 +21,7 @@ class RecordingHttp extends OidcHttpClient {
 }
 
 describe('authn-oidc hash vectors', () => {
-  it('sha256hex and sessionBindingOf keep their fixed outputs', () => {
-    expect(sha256hex('abc')).to.eq('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  it('sessionBindingOf keeps its fixed output', () => {
     expect(sessionBindingOf('raw-session')).to.eq('5324142225a608e80372b028cf938c6b1d01aaad4c5978a8958c70b288d6fcf6');
   });
 
