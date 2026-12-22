@@ -1,5 +1,5 @@
 ---
-"@spinajs/scheduler-http": patch
+"@spinajs/scheduler-http": major
 ---
 
-Uses the shared `omitUndefined` and `packageLibDir` helpers instead of local copies; `compact` stays exported as an alias; no behaviour change.
+`compact` is no longer exported: import `omitUndefined` from `@spinajs/util`. The package uses the shared `omitUndefined` and `packageLibDir` helpers instead of local copies; no other behaviour change.

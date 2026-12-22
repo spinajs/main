@@ -5,8 +5,6 @@ import { SCHEDULER_SSE_HEARTBEAT_MS, SchedulerService, TriggeredBy } from '@spin
 import { RUN_WAIT_TIMEOUT_MS } from './defaults.js';
 import { triggeredByFrom } from './principal.js';
 
-export { omitUndefined as compact } from '@spinajs/util';
-
 /**
  * Shared base of the scheduler controllers. Kept outside `controllers/` so the
  * directory scan does not try to mount it.
