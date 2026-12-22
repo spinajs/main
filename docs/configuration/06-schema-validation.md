@@ -293,6 +293,7 @@ const store = new FtpStore(checkOptions(FtpStore, { service: 'FtpStore', name: '
 
 - Every schema in the class chain applies, base class first; a class without one in the middle changes nothing. Where two declare a default for the same key, the subclass default is used. A subclass cannot relax a rule of its base.
 - A class with no schema in its chain gets the entry as it is, the same object.
+- The schemas are those of the class DI builds. After `DI.register(PartnerStore).as(FtpStore)`, an entry that names `FtpStore` is checked as a `PartnerStore`. A factory registered over `FtpStore` gets the options checked against `FtpStore`. Code that resolves such a class itself finds the class to check with `implementationClassOf(container, type)`.
 - A refused entry throws `InvalidConfiguration` with the path, the entry's `name`, the class and each bad key. Values are left out, because entries hold passwords. Two things a message can repeat: a map key, and the value a `$data` rule reads (`minimum: { $data: '1/min' }`), so point `$data` at no secret.
 - A key no schema in the chain declares under its top-level `properties` is logged as a warning, with the nearest declared key as a hint, and passed on. `service` and `name` are always declared. One warning per class, path, entry name and key.
 - Leave `additionalProperties: false` out of the top level: it refuses `service`, `name` and every key a subclass adds. In a nested object it refuses an unknown key; nothing is removed.

@@ -311,6 +311,48 @@ describe('options schemas', () => {
       expect(error.message).to.not.include(SECRET);
     });
 
+    describe('checks against the class DI builds', () => {
+      @NewInstance()
+      @OptionsSchema({ type: 'object', required: ['region'], properties: { region: { type: 'string' }, port: { type: 'integer', default: 990 } } })
+      class Replacement extends Checked {}
+
+      const entry = { service: 'Checked', name: 'main', host: 'a.example' };
+      const checkedByBoth = { ...entry, region: 'eu', port: 990, secure: true, tls: { minVersion: 1.2 } };
+
+      it('a class registered over the named one', async () => {
+        const { container } = await boot({ target: { ...entry, region: 'eu' } });
+        container.register(Replacement).as(Checked);
+        const { Target: target } = container.resolve(One);
+        expect(target).to.be.instanceOf(Replacement);
+        expect(target.Options).to.deep.equal(checkedByBoth);
+
+        const refused = await boot({ target: entry });
+        refused.container.register(Replacement).as(Checked);
+        const error = refusal(() => refused.container.resolve(One));
+        expect(pathsOf(error)).to.deep.equal(['app.target.region']);
+        expect(error.message).to.include('class Replacement');
+      });
+
+      it('a class only a child container registers over it', async () => {
+        const { container } = await boot({ target: { ...entry, region: 'eu' } });
+        const child = container.child();
+        child.register(Replacement).as(Checked);
+        expect(child.resolve(One).Target.Options).to.deep.equal(checkedByBoth);
+
+        const { Target: own } = container.resolve(One);
+        expect(own).to.not.be.instanceOf(Replacement);
+        expect(own.Options!.port).to.equal(21);
+      });
+
+      it('the named class when a factory is registered over it', async () => {
+        const { container } = await boot({ target: { ...entry, port: '22' } });
+        container.register((_: IContainer, options: StoreOptions) => new Unchecked(options)).as(Checked);
+        const { Target: target } = container.resolve(One);
+        expect(target).to.be.instanceOf(Unchecked);
+        expect(target.Options).to.deep.equal({ ...entry, port: 22, secure: true, tls: { minVersion: 1.2 } });
+      });
+    });
+
     it('leaves an unknown service to the DI error', async () => {
       const { container } = await boot({ target: { service: 'Missing' } });
       expect(() => container.resolve(One)).to.throw(ServiceNotFound, 'Service Missing is not registered in DI container');
