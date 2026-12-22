@@ -1,9 +1,8 @@
-import { quote } from '@spinajs/util';
+import { quote, isObjectLike } from '@spinajs/util';
 import { AuthzConfigError, UnknownPermission } from '../../contracts/errors.js';
 import type { Permission, PermissionDef } from '../../contracts/permission.js';
 import type { ResourceRef, ResourceType } from '../../contracts/principal.js';
 import type { ResourceAdapter } from '../../contracts/adapter.js';
-import { isObject } from '../internal/util.js';
 import { copyRef } from '../vote.js';
 import { GLOBAL_TYPE } from '../types.js';
 import type { Engine } from '../types.js';
@@ -28,8 +27,8 @@ export function requirePermission(engine: Engine, name: Permission): PermissionD
       let types: unknown;
       try {
         const listed: unknown = typeof adapter.permissions === 'function' ? adapter.permissions() : undefined;
-        const def: unknown = Array.isArray(listed) ? listed.find((d: unknown) => isObject(d) && d.name === name) : undefined;
-        types = isObject(def) ? def.types : undefined;
+        const def: unknown = Array.isArray(listed) ? listed.find((d: unknown) => isObjectLike(d) && d.name === name) : undefined;
+        types = isObjectLike(def) ? def.types : undefined;
       } catch {
         continue;
       }
