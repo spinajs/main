@@ -13,10 +13,7 @@ import { DateTime } from 'luxon';
 import { refKey, sessionDataFromColumn } from './session-row.js';
 
 export * from './models/DbSession.js';
-export * from './migrations/UserSessionDBSqlMigration_2022_06_28_01_20_00.js';
-export * from './migrations/UserSessionExpirationIndex_2026_10_21_00_00_00.js';
-export * from './migrations/UserSessionExternalKey_2026_10_21_00_01_00.js';
-export * from './migrations/UserSessionTenant_2026_12_04_00_00_00.js';
+export * from './migrations/index.js';
 
 /** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored Data; decodeSessionData's InvalidArgument names only a type. */
 function withoutStoredText(err: unknown, message: string): unknown {
