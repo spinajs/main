@@ -1,4 +1,4 @@
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 import { join } from 'path';
 
 function lib(...path: string[]) {
@@ -8,8 +8,8 @@ function lib(...path: string[]) {
 const email = {
   system: {
     dirs: {
-      cli: packageLibDirs('@spinajs/email', 'cli'),
-      jobs: packageLibDirs('@spinajs/email', 'jobs'),
+      cli: packageLibDirs('email', 'cli'),
+      jobs: packageLibDirs('email', 'jobs'),
     },
   },
   email: {
