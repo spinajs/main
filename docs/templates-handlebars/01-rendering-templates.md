@@ -62,7 +62,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.handlebars` | Handlebars `CompileOptions` | unset | `data`, `compat`, `knownHelpers`, `knownHelpersOnly`, `noEscape`, `strict`, `assumeObjects`, `preventIndent`, `ignoreStandalone`, `explicitPartialContext` | Passed as the second argument of `Handlebars.compile()` for every template this renderer compiles |
+| `templates.handlebars` | Handlebars `CompileOptions` | `{}` | `data`, `compat`, `knownHelpers`, `knownHelpersOnly`, `noEscape`, `strict`, `assumeObjects`, `preventIndent`, `ignoreStandalone`, `explicitPartialContext` | Passed as the second argument of `Handlebars.compile()` for every template this renderer compiles. `HANDLEBARS_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of these keys at boot (`knownHelpers` maps names to booleans, the others are booleans); a wrong one fails the boot with `InvalidConfiguration` |
 | `templates.cache.mode` | `'cache' \| 'revalidate' \| 'always'` | unset: `always` when `configuration.isDevelopment` is `true`, else `cache` | `cache`, `revalidate`, `always` | How compiled delegates are reused; see [Caching](#caching) |
 | `configuration.isDevelopment` | `boolean` | `false` | `true`, `false` | Picks the cache mode when `templates.cache.mode` is unset |
 | `intl.defaultLocale` | `string` | set by `@spinajs/intl` | any loaded locale | Render language when neither the argument nor the request store gives one |
