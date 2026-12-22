@@ -1061,14 +1061,6 @@
       "count": 2
     }
   },
-  "packages/authz-fs/src/access-config/index.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authz-fs/src/acl/orm-store.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -1115,11 +1107,6 @@
       "count": 1
     }
   },
-  "packages/authz-fs/test/acl-config.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authz-fs/test/acl-orm-store.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 3
@@ -1130,7 +1117,7 @@
   },
   "packages/authz-fs/test/helpers.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authz-fs/test/proposed/B28-residual.ts": {
