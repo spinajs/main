@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { AUDIT_WIDTHS, AuditConfigError, DEFAULT_TRAIL, auditHash, hasHashSecret, trailConfig } from '@spinajs/audit';
 import type { AuditInput, AuditKind, AuditOutcome, AuditSubject, TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
@@ -6,8 +5,8 @@ import { DI } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import { normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsAccess, FsActionContext, FsTarget } from '@spinajs/fs';
-
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+import { isPlainObject } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 
 export interface FsAuditRule {
   readonly trail: string;
@@ -22,10 +21,10 @@ const accessOf = (value: unknown): ReadonlySet<FsAccess> => new Set(Array.isArra
 /** `audit.fs.providers` by provider name, each with its trail (its own, else `audit.fs.trail`, else 'default'). */
 export function fsAuditRules(section: unknown): ReadonlyMap<string, FsAuditRule> {
   const rules = new Map<string, FsAuditRule>();
-  if (!isRecord(section) || !isRecord(section.providers)) return rules;
+  if (!isPlainObject(section) || !isPlainObject(section.providers)) return rules;
   const shared = typeof section.trail === 'string' ? section.trail : DEFAULT_TRAIL;
   for (const [name, entry] of Object.entries(section.providers)) {
-    const own = isRecord(entry) ? entry : {};
+    const own = isPlainObject(entry) ? entry : {};
     rules.set(name, { trail: typeof own.trail === 'string' ? own.trail : shared, access: accessOf(own.access) });
   }
   return rules;
@@ -56,7 +55,7 @@ const errorName = (error: unknown): string => (error instanceof Error ? error.co
 
 function subjectOf(provider: string, path: string, hashed: boolean): AuditSubject {
   const key = `${provider}:${hashed ? auditHash(path) : path}`;
-  return { type: 'fs', id: key.length > AUDIT_WIDTHS.subject_id ? createHash('sha256').update(key).digest('hex') : key };
+  return { type: 'fs', id: key.length > AUDIT_WIDTHS.subject_id ? sha256(key) : key };
 }
 
 /** The subject the file events of `path` on `provider` are stored under, for `audit().trail(name).of()` and `forget()`. */

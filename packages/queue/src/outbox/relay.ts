@@ -7,7 +7,7 @@ import { Clock, computeBackoff, DbClock, FaultInjector, type NormalizedRetry, ty
 import { parseDuration } from '@spinajs/util';
 import { Log, Logger } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
-import { isCrash } from '../crash.js';
+import { isCrash } from '@spinajs/exceptions';
 import { runBeforeRelay } from '../hook-runner.js';
 import { QueueService } from '../interfaces.js';
 import { withRelayPublishSpan } from '../tracing.js';

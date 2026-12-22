@@ -4,7 +4,7 @@ import { compareDenyReasons } from '../contracts/decision.js';
 import type { DenyReason, Vote } from '../contracts/decision.js';
 import type { Truth } from './evaluate.js';
 import { MAX_DATA_VALUES, validDate } from './vote.js';
-import { isObject } from './internal/util.js';
+import { defineOwn, isObjectLike, isStrictPlainObject } from '@spinajs/util';
 
 /** Aligned with `vote.denies`. */
 export interface VoteTruths {
@@ -28,13 +28,8 @@ export interface ReasonInput {
 const MAX_DEPTH = 32;
 const MODEL_ERROR = 'model_error';
 
-const isPlain = (v: object): boolean => {
-  const proto = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-};
-
 function truthOf(f: unknown): Truth {
-  if (!isObject(f)) return undefined;
+  if (!isObjectLike(f)) return undefined;
   try {
     const op = simplify(f as unknown as ResourceFilter).op;
     return op === 'true' ? true : op === 'false' ? false : undefined;
@@ -52,7 +47,7 @@ function truthsOf(permitWhen: unknown, denies: unknown): VoteTruths {
       let truth: Truth;
       try {
         const entry: unknown = denies[i];
-        truth = isObject(entry) ? truthOf(entry.when) : undefined;
+        truth = isObjectLike(entry) ? truthOf(entry.when) : undefined;
       } catch {
         truth = undefined;
       }
@@ -65,7 +60,7 @@ function truthsOf(permitWhen: unknown, denies: unknown): VoteTruths {
 /** Truths known without a subject: TRUE ⇒ true, FALSE ⇒ false, anything else ⇒ undefined (after simplify). */
 export function staticTruths(vote: Vote): VoteTruths {
   try {
-    if (!isObject(vote)) return frozenTruths(undefined, []);
+    if (!isObjectLike(vote)) return frozenTruths(undefined, []);
     const v = vote as unknown as Record<string, unknown>;
     if (v.error !== undefined) return frozenTruths(false, []);
     const denies = v.denies;
@@ -78,7 +73,7 @@ export function staticTruths(vote: Vote): VoteTruths {
 /** A caller-supplied truths entry, or undefined when it is not one. */
 function suppliedTruths(raw: unknown): VoteTruths | undefined {
   try {
-    if (!isObject(raw)) return undefined;
+    if (!isObjectLike(raw)) return undefined;
     const permit = raw.permit;
     const denies = raw.denies;
     if ((permit !== true && permit !== false && permit !== undefined) || !Array.isArray(denies)) return undefined;
@@ -105,7 +100,7 @@ function copyValue(v: unknown, depth: number, path: Set<object>, values: { left:
   if (--values.left < 0) throw new Overflow();
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
   if (typeof v === 'number') return Object.is(v, -0) ? 0 : v;
-  if (!isObject(v) || depth > MAX_DEPTH || path.has(v)) return undefined;
+  if (!isObjectLike(v) || depth > MAX_DEPTH || path.has(v)) return undefined;
   if (v instanceof Date) return validDate(v);
   path.add(v);
   try {
@@ -114,21 +109,16 @@ function copyValue(v: unknown, depth: number, path: Set<object>, values: { left:
       for (let i = 0; i < v.length; i++) out.push(copyValue(v[i], depth + 1, path, values) ?? null);
       return Object.freeze(out);
     }
-    if (!isPlain(v)) return undefined;
+    if (!isStrictPlainObject(v)) return undefined;
     const out: Record<string, unknown> = {};
     for (const k of Object.keys(v)) {
       const item = copyValue(v[k], depth + 1, path, values);
-      if (item !== undefined) define(out, k, item);
+      if (item !== undefined) defineOwn(out, k, item);
     }
     return Object.freeze(out);
   } finally {
     path.delete(v);
   }
-}
-
-// defineProperty: a '__proto__' key from parsed JSON stays an own data key instead of hitting the setter.
-function define(o: Record<string, unknown>, k: string, value: unknown): void {
-  Object.defineProperty(o, k, { value, enumerable: true, writable: true, configurable: true });
 }
 
 /**
@@ -138,17 +128,17 @@ function define(o: Record<string, unknown>, k: string, value: unknown): void {
  */
 function copyReason(raw: unknown, stamp?: { readonly model: string | undefined }): DenyReason | undefined {
   try {
-    if (!isObject(raw) || Array.isArray(raw) || !isPlain(raw)) return undefined;
+    if (!isObjectLike(raw) || Array.isArray(raw) || !isStrictPlainObject(raw)) return undefined;
     const out: Record<string, unknown> = {};
     const path = new Set<object>([raw]);
     const values = { left: MAX_DATA_VALUES };
     for (const k of Object.keys(raw)) {
       if (stamp && k === 'model') continue;
       const item = copyValue(raw[k], 1, path, values);
-      if (item !== undefined) define(out, k, item);
+      if (item !== undefined) defineOwn(out, k, item);
     }
     if (typeof out.code !== 'string' || out.code === '') return undefined;
-    if (stamp?.model !== undefined) define(out, 'model', stamp.model);
+    if (stamp?.model !== undefined) defineOwn(out, 'model', stamp.model);
     return Object.freeze(out) as DenyReason;
   } catch {
     return undefined;
@@ -238,7 +228,7 @@ export function selectDenyReason(input: ReasonInput): DenyReason {
 
 function reasonOf(entry: unknown): unknown {
   try {
-    return isObject(entry) ? entry.reason : undefined;
+    return isObjectLike(entry) ? entry.reason : undefined;
   } catch {
     return undefined;
   }
@@ -246,7 +236,7 @@ function reasonOf(entry: unknown): unknown {
 
 /** Adds the candidates of one vote; false when the vote cannot be read. */
 function countVote(vote: unknown, suppliedRaw: unknown, subjectEvaluated: boolean, out: DenyReason[]): boolean {
-  if (!isObject(vote)) return false;
+  if (!isObjectLike(vote)) return false;
   try {
     const name = typeof vote.model === 'string' && vote.model !== '' ? vote.model : undefined;
     const error = vote.error;

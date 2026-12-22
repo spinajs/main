@@ -1,6 +1,7 @@
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
+import { isPlainObject } from '@spinajs/util';
 
 /** The service principal `telemetry.auth.token` authenticates: `service:telemetry`. */
 export const TELEMETRY_SERVICE = 'telemetry';
@@ -9,8 +10,6 @@ const SERVICES = ['authz', 'http', 'services'];
 
 // The entries this module added, so a second run tells them from an app's own `telemetry` entry.
 const bridged = new WeakSet<object>();
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * Hands a non-empty `telemetry.auth.token` to authz-http's ServicePrincipalSource: appends to
@@ -27,7 +26,7 @@ export function bridgeTelemetryToken(cfg: Pick<Configuration, 'get' | 'set'>, lo
   // authz-http's schema refuses a list that is not an array; this skips one that never went through it.
   if (!Array.isArray(services)) return;
 
-  const own = services.filter((s) => isRecord(s) && s.name === TELEMETRY_SERVICE);
+  const own = services.filter((s) => isPlainObject(s) && s.name === TELEMETRY_SERVICE);
   if (own.length > 0) {
     if (!own.every((s) => bridged.has(s))) log?.info(`telemetry.auth.token is ignored: authz.http.services already names the ${TELEMETRY_SERVICE} service`);
     return;

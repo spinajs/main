@@ -6,6 +6,7 @@ import { isModel } from './model-registry.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { Injectable, isConstructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
 import { OneToManyRelationList, SingleRelation } from './relation-objects.js';
 
 export abstract class ModelHydrator {
@@ -115,10 +116,6 @@ function shapeOf(value: unknown): string {
   return typeof value === 'object' ? 'an object' : `a ${typeof value}`;
 }
 
-function isObject(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 // A belongs-to row with data but without the target's key is a new target, which only save() inserts: update() of a
 // loaded model would write the foreign key as NULL.
 function refuseNewTargetOfLoadedModel(descriptor: IModelDescriptor, relation: IRelationDescriptor, value: object): void {
@@ -153,7 +150,7 @@ function refuseMisshapenRelation(target: ModelBase, descriptor: IModelDescriptor
       throw new InvalidArgument(`relation ${key} of ${descriptor.Name} takes an array of objects, not ${shapeOf(value)}`, key);
     }
 
-    const at = value.findIndex((m) => !isObject(m));
+    const at = value.findIndex((m) => !isPlainObject(m));
     if (at !== -1) {
       throw new InvalidArgument(`relation ${key} of ${descriptor.Name} takes an array of objects, not an array holding ${value[at] === null ? 'null' : shapeOf(value[at])}`, key);
     }

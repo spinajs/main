@@ -23,7 +23,8 @@ Subclass `EmailSender` to deliver mail through an HTTP mail API, a file outbox o
 import { readFile } from 'node:fs/promises';
 import { Injectable, NewInstance, ResolveException } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
-import { attachmentFile, EmailConnectionOptions, EmailSender, IEmail, redactError } from '@spinajs/email';
+import { attachmentFile, EmailConnectionOptions, EmailSender, IEmail } from '@spinajs/email';
+import { redactError } from '@spinajs/util';
 
 interface MailApiOptions {
   endpoint: string;

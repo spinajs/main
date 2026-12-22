@@ -8,12 +8,13 @@ import { Logger } from '@spinajs/log';
 import type { Log } from '@spinajs/log';
 import { CacheScope, CacheService, cache, cacheSettings } from '@spinajs/cache';
 import type { Cache, CacheLookup, CacheOptions } from '@spinajs/cache';
-import { BaseController, CacheControl, DataTransformer, IdempotencyScopePart, ParameterType, RouteClientGone, RouteMiddleware, RouteType, sendReply } from '@spinajs/http';
+import { BaseController, CacheControl, DataTransformer, IdempotencyScopePart, ParameterType, RouteMiddleware, RouteType, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome, IRouteParameter } from '@spinajs/http';
 import { ResponseCacheKeyPart, principalIn, responseCacheKey, responseCacheNamespace } from './key.js';
 import { resolveResponseCacheOptions } from './options.js';
 import type { ResolvedResponseCacheOptions } from './options.js';
 import { CachedResponse, replayableReply, replyToStore } from './response.js';
+import { repliesPerPrincipal, runRoute } from './route-support.js';
 import { RESPONSE_CACHE_DEFAULT_TIMEOUT_MS, RESPONSE_CACHE_DEFAULT_WAIT_TIMEOUT_MS } from './schema.js';
 import { ResponseCacheWaits } from './waits.js';
 
@@ -62,9 +63,6 @@ function headersOf({ Type, Options }: IRouteParameter): readonly string[] | unde
 
 const nameOf = ({ Name, Index }: IRouteParameter): string => (Name === '' ? `#${Index + 1}` : Name);
 
-/** `static PerPrincipalReply = true`: the convention of a middleware whose reply depends on who asks (AuthzFieldsMiddleware). */
-const repliesPerPrincipal = (type: object): boolean => 'PerPrincipalReply' in type && type.PerPrincipalReply === true;
-
 /** Why responseCacheKey gave a per-principal request no key; each reason asks for another fix. */
 function withoutPrincipal(storage: IActionLocalStoregeContext): string {
   if (!('Principal' in storage) || storage.Principal == null) {
@@ -74,16 +72,6 @@ function withoutPrincipal(storage: IActionLocalStoregeContext): string {
     return 'a request whose req.storage.Principal is not a principal the key can read (an id that is not a string, an authenticated that is not a boolean, a malformed ceiling or sign-in) runs uncached';
   }
   return "a request with an unauthenticated principal (the anonymous principal every caller without credentials gets) runs uncached; a page for visitors is cached with scope: 'shared'";
-}
-
-/** A route the client left, or one a deadline answered in its place, leaves no reply to store. */
-async function runRoute(proceed: () => Promise<IRouteOutcome>): Promise<IRouteOutcome | undefined> {
-  try {
-    return await proceed();
-  } catch (err) {
-    if (err instanceof RouteClientGone) return undefined;
-    throw err;
-  }
 }
 
 /**
