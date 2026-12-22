@@ -69,7 +69,7 @@ Created by `AuthnInitial_2026_10_02_00_00_00`. None of the tables has a foreign 
 | `id` | `varchar(36)`, primary key; `string` | Random UUID. |
 | `identity` | `varchar(100)`; `string` | `<type>:<id>` of the owner. |
 | `purpose` | `varchar(32)`; `string` | Purpose name. |
-| `secret_hash` | `varchar(64)`, unique (`authn_secret_hash`); `string` | Hex SHA-256 of the raw secret. |
+| `secret_hash` | `varchar(64)`, unique (`authn_secret_hash`); `string` | Hex SHA-256 of a random secret, or of identity, purpose and value for a chosen one: see [What is hashed](02-secret-store.md#what-is-hashed). |
 | `expires_at` | `datetime`; `DateTime` | End of validity. |
 | `used_at` | `datetime`, nullable; `DateTime` (optional) | Time of the redeem. |
 | `created_at` | `datetime`; `DateTime` | Time of the issue. |

@@ -3,11 +3,12 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
+import { DateTime } from 'luxon';
 import 'mocha';
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-import { DbSecretStore, readInstant, parseIdentityKey } from '../src/index.js';
+import { AuthnSecret, DbSecretStore, readInstant, parseIdentityKey } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 
 const T0 = new Date('2026-06-01T10:00:00.000Z');
@@ -37,6 +38,11 @@ interface SecretRowText {
   expires_text: string;
   used_text: string | null;
   created_text: string;
+}
+
+/** The row the store wrote before a chosen value was hashed with its identity and purpose. */
+async function insertPlainHashRow(identity: IdentityRef, purpose: string, raw: string, expiresAt: Date): Promise<void> {
+  await AuthnSecret.insert({ id: randomUUID(), identity: `${identity.type}:${identity.id}`, purpose, secret_hash: sha256hex(raw), expires_at: DateTime.fromJSDate(expiresAt, { zone: 'utc' }), created_at: DateTime.utc() });
 }
 
 async function secretRows(db: TestDb): Promise<SecretRowText[]> {
@@ -125,13 +131,14 @@ for (const kind of DB_KINDS) {
       expect(await store.redeem(KEY, CHALLENGE, raw)).to.eq(false);
     });
 
-    it('issues the value it is given, keeps only its SHA-256, and redeems it once for its identity and purpose', async () => {
+    it('issues the value it is given, keeps only a hash of it, and redeems it once for its identity and purpose', async () => {
       const store = new DbSecretStore();
 
       expect(await store.issue(ALICE, 'email-code', 600, '123456')).to.eq('123456');
 
       const [row] = await secretRows(db);
-      expect(row.secret_hash).to.eq(sha256hex('123456'));
+      expect(row.secret_hash).to.match(/^[0-9a-f]{64}$/);
+      expect(row.secret_hash).to.not.eq(sha256hex('123456'));
       expect(JSON.stringify(row)).to.not.contain('123456');
       expect(await store.redeem(ALICE, 'email-code', '654321')).to.eq(false);
       expect(await store.redeem(BOB, 'email-code', '123456')).to.eq(false);
@@ -148,6 +155,80 @@ for (const kind of DB_KINDS) {
       expect(await secretRows(db)).to.have.length(1);
       expect(await store.redeem(ALICE, 'email-code', '111111')).to.eq(false);
       expect(await store.redeem(ALICE, 'email-code', '222222')).to.eq(true);
+    });
+
+    it('keeps one value live for two purposes and two identities at once, each redeemed once and only as its own', async () => {
+      const store = new DbSecretStore();
+      const live: [IdentityRef, string][] = [
+        [ALICE, 'try-1'],
+        [ALICE, 'try-2'],
+        [BOB, 'try-1'],
+      ];
+      for (const [identity, purpose] of live) {
+        expect(await store.issue(identity, purpose, 600, 'try')).to.eq('try');
+      }
+      expect(await secretRows(db)).to.have.length(3);
+
+      expect(await store.redeem(BOB, 'try-2', 'try')).to.eq(false);
+      for (const [identity, purpose] of live) {
+        expect(await store.redeem(identity, purpose, 'try')).to.eq(true);
+        expect(await store.redeem(identity, purpose, 'try')).to.eq(false);
+      }
+    });
+
+    it('keeps identity, purpose and value apart when their texts run into each other', async () => {
+      const store = new DbSecretStore();
+      const a: IdentityRef = { type: 'user', id: 'a' };
+      const ab: IdentityRef = { type: 'user', id: 'ab' };
+      await store.issue(a, 'bc', 600, 'd');
+      await store.issue(ab, 'c', 600, 'd');
+      await store.issue(a, 'b', 600, 'cd');
+      expect(await secretRows(db)).to.have.length(3);
+    });
+
+    it('issuing the same value again replaces the row and renews its lifetime and its use', async () => {
+      const store = new DbSecretStore();
+      await store.issue(ALICE, 'email-code', 60, '123456');
+      clock.tick(50_000);
+      await store.issue(ALICE, 'email-code', 60, '123456');
+      clock.tick(50_000);
+      expect(await secretRows(db)).to.have.length(1);
+      expect(await store.redeem(ALICE, 'email-code', '123456')).to.eq(true);
+
+      await store.issue(ALICE, 'email-code', 60, '123456');
+      expect(await store.redeem(ALICE, 'email-code', '123456')).to.eq(true);
+      expect(await store.redeem(ALICE, 'email-code', '123456')).to.eq(false);
+    });
+
+    it('answers every one of 20 parallel issues of one value and leaves it redeemable once', async () => {
+      const store = new DbSecretStore();
+
+      const issued = await Promise.all(Array.from({ length: 20 }, () => store.issue(ALICE, 'try-1', 600, 'try')));
+
+      expect(issued).to.deep.eq(Array.from({ length: 20 }, () => 'try'));
+      expect(await secretRows(db)).to.have.length(1);
+      expect(await store.redeem(ALICE, 'try-1', 'try')).to.eq(true);
+      expect(await store.redeem(ALICE, 'try-1', 'try')).to.eq(false);
+    });
+
+    it('redeems a row that holds the plain hash of a chosen value, once and for its identity and purpose', async () => {
+      const store = new DbSecretStore();
+      await insertPlainHashRow(ALICE, 'email-code', '123456', new Date(T0.getTime() + 60_000));
+
+      expect(await store.redeem(BOB, 'email-code', '123456')).to.eq(false);
+      expect(await store.redeem(ALICE, 'reset', '123456')).to.eq(false);
+      expect(await store.redeem(ALICE, 'email-code', '123456')).to.eq(true);
+      expect(await store.redeem(ALICE, 'email-code', '123456')).to.eq(false);
+    });
+
+    it('issuing a value replaces a row that holds its plain hash', async () => {
+      const store = new DbSecretStore();
+      await insertPlainHashRow(ALICE, 'email-code', '123456', new Date(T0.getTime() + 60_000));
+      await store.issue(ALICE, 'email-code', 600, '123456');
+
+      expect(await secretRows(db)).to.have.length(1);
+      expect(await store.redeem(ALICE, 'email-code', '123456')).to.eq(true);
+      expect(await store.redeem(ALICE, 'email-code', '123456')).to.eq(false);
     });
 
     it('refuses an empty value and one past the redeem bound', async () => {
@@ -213,7 +294,7 @@ for (const kind of DB_KINDS) {
       expect(row.used_text).to.eq(null);
     });
 
-    it('SR-09 a secret store row holds only the SHA-256 of the secret', async () => {
+    it('SR-09 the row of a random secret holds only its SHA-256', async () => {
       const store = new DbSecretStore();
       const raw = await store.issue(ALICE, 'invite', 60);
 

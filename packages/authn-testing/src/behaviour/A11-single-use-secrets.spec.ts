@@ -112,6 +112,29 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
     },
   }),
   defineCase({
+    name: 'A11 one chosen value is live for several identities and purposes at once',
+    facet: 'A11/store',
+    needs: ['secrets', 'seed'],
+    async run(h) {
+      const a = await seedUser(h, ALICE);
+      const b = await seedUser(h, BOB);
+      // A store that cannot keep a chosen value returns a random one, so each redeem takes what its issue returned.
+      const live: { readonly identity: IdentityRef; readonly purpose: string; readonly raw: string }[] = [];
+      for (const [identity, purpose] of [
+        [a, 'kit-code-1'],
+        [a, 'kit-code-2'],
+        [b, 'kit-code-1'],
+      ] as const) {
+        live.push({ identity, purpose, raw: await h.secrets.issue(identity, purpose, 60, '123456') });
+      }
+      assert.strictEqual(await h.secrets.redeem(b, 'kit-code-2', '123456'), false, 'a pair nothing was issued for');
+      for (const { identity, purpose, raw } of live) {
+        assert.strictEqual(await h.secrets.redeem(identity, purpose, raw), true, purpose);
+        assert.strictEqual(await h.secrets.redeem(identity, purpose, raw), false, `${purpose}, a second redeem`);
+      }
+    },
+  }),
+  defineCase({
     name: 'A11 a secret expires',
     facet: 'A11/store',
     needs: ['secrets', 'seed', 'fakeDate'],
