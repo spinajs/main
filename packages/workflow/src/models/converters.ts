@@ -1,4 +1,5 @@
 import { Injectable } from '@spinajs/di';
+import { numberOrNull } from '@spinajs/util';
 import { extractDecoratorPropertyDescriptor, IModelDescriptor, ValueConverter } from '@spinajs/orm';
 
 /**
@@ -9,10 +10,10 @@ import { extractDecoratorPropertyDescriptor, IModelDescriptor, ValueConverter } 
 @Injectable()
 export class WorkflowInt8Converter extends ValueConverter {
   public toDB(value: unknown): number | null {
-    return value === null || value === undefined ? null : Number(value);
+    return numberOrNull(value);
   }
   public fromDB(value: unknown): number | null {
-    return value === null || value === undefined ? null : Number(value);
+    return numberOrNull(value);
   }
 }
 

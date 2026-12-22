@@ -1,14 +1,12 @@
 import { Config } from '@spinajs/configuration';
-import { DI, Injectable } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import {
   CLOSED_CONFIGURATION_ROOTS,
   OVERRIDABLE_PATH_PATTERN,
   TenantMismatch,
-  TenantUnavailable,
   checkTenantSettings,
   currentTenant,
-  isTenantId,
   loadTenantSettings,
   overridablePaths,
 } from '@spinajs/tenancy';
@@ -18,7 +16,7 @@ import { DateTime } from 'luxon';
 
 import { announce } from './lifecycle/announce.js';
 import { TenantStateConflict } from './lifecycle/contracts.js';
-import { TENANT_MODEL } from './models/TenantModel.js';
+import { requireRow } from './lifecycle/record.js';
 import type { TenantModel } from './models/TenantModel.js';
 
 type Settings = Readonly<Record<string, unknown>>;
@@ -118,10 +116,7 @@ export class TenantSettingsService {
     return (await this.current(id)).toRecord();
   }
 
-  protected async current(id: string): Promise<TenantModel> {
-    // MySQL and MSSQL would find `t1` for `t1 `, and the cache would then be invalidated for the wrong key.
-    const row = isTenantId(id) ? await DI.resolve(TENANT_MODEL).where('id', id).first() : undefined;
-    if (!row) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${id}"`);
-    return row;
+  protected current(id: string): Promise<TenantModel> {
+    return requireRow(id);
   }
 }

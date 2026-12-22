@@ -1,7 +1,5 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import type { IdempotencyScope } from './interfaces.js';
-
-const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
 /**
  * sha256 of a JSON array, not of a concatenation: 'ab' + 'c' and 'a' + 'bc' must stay two keys. The parts come after the

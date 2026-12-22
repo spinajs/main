@@ -49,7 +49,6 @@ export interface CheckResult {
   tree: ExplainNode;
 }
 
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const FORBIDDEN_DELEGATES: ReadonlySet<string> = new Set(['system', 'unattended']);
 
 /**
@@ -74,7 +73,7 @@ export class IREvaluator {
   /** `allowed(p, perm, r) = perm(p, r) ∧ ceiling(p, perm, r) ∧ delegation(p, perm, r)` (G6). */
   async check(input: EvalInput): Promise<CheckResult> {
     if (this.ir.principal.companions === 'refuse' && carriesCompanions(input.principal)) return { truth: 'deny', tree: explainNode(`${input.principal.type}:${input.principal.id} carries companions`, 'deny', 'principal.companions') };
-    const binding = own(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
+    const binding = Object.hasOwn(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
     const resource = rootRef(input.resource);
     if (binding === undefined) return { truth: 'deny', tree: explainNode(`${input.permission} is bound to no relation`, 'deny', 'permissions') };
     const relation = relationOn(binding, resource.type);
@@ -89,7 +88,7 @@ export class IREvaluator {
 
   /** Objects of `type` the check allows, sorted; see `objectCandidates` for what is enumerable. @throws IRLimitExceeded */
   async *listObjects(input: Omit<EvalInput, 'resource'> & { type: TypeName }): AsyncIterable<ObjectRef> {
-    const binding = own(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
+    const binding = Object.hasOwn(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
     if (binding === undefined || relationOn(binding, input.type) === undefined) return;
     for (const resource of await objectCandidates(this.ir, this.tuples, input.principal, input.type, this.maxCalls)) {
       if ((await this.check({ ...input, resource })).truth === 'allow') yield resource;
@@ -173,7 +172,7 @@ export class IREvaluator {
     for (let depth = 0; depth < this.maxDepth && frontier.length > 0; depth++) {
       const next: ObjectRef[] = [];
       for (const o of frontier) {
-        const rel = own(this.ir.types, o.type) ? this.ir.types[o.type].relations[this.ir.principal.ancestry] : undefined;
+        const rel = Object.hasOwn(this.ir.types, o.type) ? this.ir.types[o.type].relations[this.ir.principal.ancestry] : undefined;
         if (rel === undefined) continue;
         const read = await readSubjects(this.tuples, o, this.ir.principal.ancestry, rel);
         if (read.gap) gaps.push(explainNode(read.gap.message, 'unknown', 'gap'));

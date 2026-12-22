@@ -1,6 +1,7 @@
 import { DataSubjectResolver } from '@spinajs/audit';
 import type { AuditInput } from '@spinajs/audit';
 import { DI, Injectable } from '@spinajs/di';
+import { isPlainObject } from '@spinajs/util';
 
 import { graphFromOrm } from '../graph.js';
 import { PersonalDataRegistry, dataSubjectKey } from '../registry.js';
@@ -18,8 +19,6 @@ interface SubjectIndex {
   readonly keys: ReadonlyMap<string, readonly SubjectKey[]>;
 }
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function indexOf(registry: PersonalDataRegistry): SubjectIndex {
   const subjects = registry.subjects();
   // A key declared on either side is an edge: from the personal model's relations or from the subject's.
@@ -36,7 +35,7 @@ function indexOf(registry: PersonalDataRegistry): SubjectIndex {
 }
 
 function keyIn(data: unknown, column: string): string | number | undefined {
-  const value: unknown = isRecord(data) ? Reflect.get(data, column) : undefined;
+  const value: unknown = isPlainObject(data) ? Reflect.get(data, column) : undefined;
   return typeof value === 'string' || typeof value === 'number' ? value : undefined;
 }
 

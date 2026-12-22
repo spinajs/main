@@ -4,10 +4,9 @@ import { Config } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { TenantResolver } from '@spinajs/tenancy';
 import type { TenantProposal } from '@spinajs/tenancy';
+import { asNonEmptyString } from '@spinajs/util';
 import { isTenantRequestSource } from './source.js';
 import type { TenantRequestSource } from './source.js';
-
-const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
 /** Where `host` stands to the application's own domains: one of them, one label below one of them, or neither. */
 export function hostPlace(host: string, baseDomains: readonly string[]): 'base' | 'other' | { readonly label: string } {
@@ -65,7 +64,7 @@ export class PathTenantResolver extends RequestTenantResolver {
   protected Param: string;
 
   protected propose({ params }: TenantRequestSource): TenantProposal | undefined {
-    const slug = textOf(params[this.Param]);
+    const slug = asNonEmptyString(params[this.Param]);
     return slug === undefined ? undefined : { slug };
   }
 }
@@ -80,7 +79,7 @@ export class HeaderTenantResolver extends RequestTenantResolver {
 
   protected propose({ headers }: TenantRequestSource): TenantProposal | undefined {
     const value = headers[this.Header.toLowerCase()];
-    return textOf(Array.isArray(value) ? (value as unknown[])[0] : value);
+    return asNonEmptyString(Array.isArray(value) ? (value as unknown[])[0] : value);
   }
 }
 
@@ -91,7 +90,7 @@ export class PrincipalTenantResolver extends RequestTenantResolver {
   protected Attribute: string;
 
   protected propose({ principal }: TenantRequestSource): TenantProposal | undefined {
-    return principal?.authenticated === true ? textOf(principal.attributes[this.Attribute]) : undefined;
+    return principal?.authenticated === true ? asNonEmptyString(principal.attributes[this.Attribute]) : undefined;
   }
 }
 
@@ -102,7 +101,7 @@ export class SessionTenantResolver extends RequestTenantResolver {
   protected Key: string;
 
   protected propose({ session }: TenantRequestSource): TenantProposal | undefined {
-    return textOf(session?.get(this.Key));
+    return asNonEmptyString(session?.get(this.Key));
   }
 }
 

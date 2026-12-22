@@ -1,19 +1,19 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
-import { computeBackoff, isRetryable, parseDuration, type Clock, type DbClock, type FaultInjector, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { computeBackoff, isRetryable, type Clock, type DbClock, type FaultInjector, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
+import { parseDuration, tryStringify } from '@spinajs/util';
+import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log-common';
 import { QueueService, type QueueEvent, type QueueJob } from '@spinajs/queue';
 import { markSpanErrorType, SpinaAttr, withSpan } from '@spinajs/tracing';
 import { v5 as uuidv5 } from 'uuid';
 import type { CompensationContext, SerializedError, StepKind, StepMeta, StepStatus, WaitForEventOptions, WorkflowAllOptions, WorkflowContext, WorkflowEvent, WorkflowStepOptions } from './contract.js';
-import { isCrash, LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
+import { LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
 import { nextMacrotask, ReplayGate } from './gate.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
 import { COMPENSATION_SEQ_BASE, type Journal, type StepRow } from './journal.js';
 import { instanceSnapshot, tellWorkflowListeners, type WorkflowLifecycleEvent } from './lifecycle.js';
 import { Lineage } from './lineage.js';
-import { safeStringify } from './json.js';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { normalizeRetry, unitHash } from './policy.js';
 import type { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
@@ -111,7 +111,7 @@ export const WORKFLOW_NAMESPACE = '6f1c2a7e-3b9d-4e84-9a0c-2d4e8b7f1a63';
 /** The resource is kept in its JSON form: the first run hands the authorizer what every replay reads back. */
 function waitMeta(name: string, opts: WaitForEventOptions, startedAt: number): StepMeta {
   if (opts.permission !== undefined && (typeof opts.permission !== 'string' || opts.permission.length === 0)) throw new InvalidArgument(`waitForEvent('${name}') permission must be a non-empty string`);
-  const resource = opts.resource === undefined ? undefined : safeStringify(opts.resource);
+  const resource = opts.resource === undefined ? undefined : tryStringify(opts.resource);
   if (opts.resource !== undefined && resource === undefined) throw new InvalidArgument(`waitForEvent('${name}') resource must be representable as JSON`);
   return {
     timeoutAt: opts.timeout === undefined ? null : startedAt + parseDuration(opts.timeout, `waitForEvent('${name}') timeout`),
@@ -612,7 +612,7 @@ export class ActivationContext implements WorkflowContext {
   protected checkResult(op: Op, value: unknown): unknown {
     if (value === undefined) return undefined;
     const limit = this.init.config.maxStepResultBytes;
-    const json = safeStringify(value);
+    const json = tryStringify(value);
     if (json === undefined) throw new WorkflowStepResultTooLarge(op.name, null, limit);
     const bytes = Buffer.byteLength(json);
     if (bytes > limit) throw new WorkflowStepResultTooLarge(op.name, bytes, limit);

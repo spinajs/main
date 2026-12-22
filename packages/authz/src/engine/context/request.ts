@@ -2,7 +2,7 @@ import { AuthzConfigError } from '../../contracts/errors.js';
 import type { DecisionRequest, TraceStep } from '../../contracts/decision.js';
 import type { PermissionDef } from '../../contracts/permission.js';
 import type { ResourceRef } from '../../contracts/principal.js';
-import { isObject } from '../internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import type { Engine, Parties, Run } from '../types.js';
 import { CORE } from '../types.js';
 import { ModelContext } from '../context.js';
@@ -25,7 +25,7 @@ export function requestOf(engine: Engine, parties: Parties, def: PermissionDef, 
 
 /** A fresh frozen env per use; `now` from the clock always wins. */
 export function envOf(engine: Engine, env: unknown, instant: Date): Readonly<Record<string, unknown>> {
-  if (env !== undefined && (!isObject(env) || Array.isArray(env))) throw new AuthzConfigError(`${engine.where}: env must be an object`);
+  if (env !== undefined && (!isObjectLike(env) || Array.isArray(env))) throw new AuthzConfigError(`${engine.where}: env must be an object`);
   return Object.freeze({ ...env, now: new Date(instant.getTime()) });
 }
 

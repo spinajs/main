@@ -1,10 +1,11 @@
 import { AuthzAdminFailure } from '@spinajs/authz';
+import { encodeB64url } from '@spinajs/util/crypto';
 
 const SEPARATOR = '|';
 
 /** An opaque keyset cursor: base64url of the sort key parts joined by `|`. */
 export function encodeCursor(...parts: readonly string[]): string {
-  return Buffer.from(parts.join(SEPARATOR), 'utf8').toString('base64url');
+  return encodeB64url(parts.join(SEPARATOR));
 }
 
 export function invalidCursor(where: string): AuthzAdminFailure {

@@ -5,7 +5,7 @@ import type { AccessPlan, ModelListPlan, PlanTerm } from '../contracts/plan.js';
 import type { ResourceRef } from '../contracts/principal.js';
 import { VoteFault, budget, copyData, deepFreeze, validDate } from './vote.js';
 import type { Budget } from './vote.js';
-import { isObject } from './internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 
 /** Values copied from one model's plan: an RBAC term carries every subject key of the principal, its sets included. */
 const MAX_PLAN_VALUES = 100_000;
@@ -64,7 +64,7 @@ export function combinePlans(answers: readonly PlanAnswer[], bounds: { readonly 
 
 /** A frozen copy of what a model's listPlan returned; throws VoteFault when it is not a ModelListPlan of plain data. */
 export function readModelPlan(raw: unknown): ModelListPlan {
-  if (!isObject(raw)) throw new VoteFault(`a list plan must be an object, got ${raw === null ? 'null' : typeof raw}`);
+  if (!isObjectLike(raw)) throw new VoteFault(`a list plan must be an object, got ${raw === null ? 'null' : typeof raw}`);
   const kind = raw.kind;
   const values = budget(MAX_PLAN_VALUES);
   switch (kind) {
@@ -76,7 +76,7 @@ export function readModelPlan(raw: unknown): ModelListPlan {
     }
     case 'deny-all': {
       const reason = raw.reason;
-      if (!isObject(reason) || typeof reason.code !== 'string' || reason.code === '') throw new VoteFault('a deny-all plan needs a reason with a non-empty code');
+      if (!isObjectLike(reason) || typeof reason.code !== 'string' || reason.code === '') throw new VoteFault('a deny-all plan needs a reason with a non-empty code');
       const plan: ModelListPlan = { kind: 'deny-all', reason: copyData(reason, true, values) as DenyReason };
       return Object.freeze(plan);
     }
@@ -107,7 +107,7 @@ function readTerms(v: unknown, what: string, values: Budget): readonly PlanTerm[
   if (!Array.isArray(v)) throw new VoteFault(`${what} must be an array of terms`);
   return Object.freeze(
     v.map((term: unknown) => {
-      if (!isObject(term) || typeof term.op !== 'string' || term.op === '') throw new VoteFault(`${what} holds a term without an op`);
+      if (!isObjectLike(term) || typeof term.op !== 'string' || term.op === '') throw new VoteFault(`${what} holds a term without an op`);
       return Object.freeze({ op: term.op, args: copyData(term.args, true, values) });
     }),
   );

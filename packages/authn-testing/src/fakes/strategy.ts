@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, ExternalSubject, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import type { FakeIdentityStore } from './identity.js';
@@ -78,7 +78,7 @@ export class FakeStrategy extends AuthenticationStrategy {
       name: o.name ?? 'token',
       kinds: ['bearer'],
       interactive: false,
-      keys: (c, ctx) => (c.kind === 'bearer' ? pair('tok:' + createHash('sha256').update(String(c.token)).digest('hex').slice(0, 16), ctx.ip) : []),
+      keys: (c, ctx) => (c.kind === 'bearer' ? pair('tok:' + sha256(String(c.token)).slice(0, 16), ctx.ip) : []),
       verify: async (c) => {
         if (c.kind !== 'bearer') {
           return UNSUPPORTED;

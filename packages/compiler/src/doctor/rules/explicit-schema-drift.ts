@@ -1,10 +1,10 @@
 import type { Diagnostic } from '@spinajs/manifest';
 import type { DoctorRule } from '../rule.js';
 import type { JsonSchema } from '../../schema/derive.js';
-import { compareCodeUnits } from '../../sort.js';
+import { compareStrings } from '@spinajs/util';
 
 const propertiesOf = (schema: JsonSchema): Record<string, JsonSchema> => (schema.properties as Record<string, JsonSchema> | undefined) ?? {};
-const requiredOf = (schema: JsonSchema): string[] => [...((schema.required as string[] | undefined) ?? [])].sort(compareCodeUnits);
+const requiredOf = (schema: JsonSchema): string[] => [...((schema.required as string[] | undefined) ?? [])].sort(compareStrings);
 
 function shapeOf(property: JsonSchema | undefined): string | undefined {
   if (!property) return undefined;

@@ -4,17 +4,18 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
-import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { AUTHN_JWT_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome } from '@spinajs/authn/contracts';
-import { FakeClock, b64url, compactJws, generateKeyPair, signCompactJws, startJwksServer } from '@spinajs/authn-testing';
+import { FakeClock, compactJws, generateKeyPair, signCompactJws, startJwksServer } from '@spinajs/authn-testing';
+import { encodeB64url } from '@spinajs/util/crypto';
 import type { JwksServer, KitKeyPair } from '@spinajs/authn-testing';
 
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { bootV3Db, shutdownV3Db } from './db.js';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const ISSUER = 'https://idp.unit.test';
 const AUDIENCE = 'unit-api';
@@ -94,7 +95,7 @@ describe('JwtBearerStrategy', function () {
   /** Boots the issuers through the schema, as an app does, then the strategy. */
   async function make(issuers: unknown): Promise<JwtBearerStrategy> {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA], config: { authn: { jwt: { issuers } } } });
-    const s = readingFrom(new JwtBearerStrategy(), child);
+    const s = bindConfigurationContainer(new JwtBearerStrategy(), child);
     await s.resolve();
     return s;
   }
@@ -208,7 +209,7 @@ describe('JwtBearerStrategy', function () {
         ['empty keys', () => [without(remote({ keys: [] }), 'jwksUri')]],
         ['keys that are not an array', () => [without(remote({ keys: jwkOf(kp1) }), 'jwksUri')]],
         ['a key that is not an object', () => [without(remote({ keys: ['key'] }), 'jwksUri')]],
-        ['an oct key', () => [without(remote({ keys: [{ kty: 'oct', k: b64url('shared-secret-shared-secret-1234') }] }), 'jwksUri')]],
+        ['an oct key', () => [without(remote({ keys: [{ kty: 'oct', k: encodeB64url('shared-secret-shared-secret-1234') }] }), 'jwksUri')]],
         ['an EC private key', () => [without(remote({ keys: [ecPrivate()] }), 'jwksUri')]],
         ['an RSA private key', () => [without(remote({ keys: [rsaPrivate()], algorithms: ['RS256'] }), 'jwksUri')]],
         ['an unknown key type', () => [without(remote({ keys: [{ kty: 'XYZ' }] }), 'jwksUri')]],
@@ -503,8 +504,8 @@ describe('JwtBearerStrategy', function () {
       it('an undecodable token', async () => {
         const s = await make([remote()]);
         await refused(s, 'abc.def.ghi');
-        await refused(s, compactJws([b64url('{"alg":"EdDSA"}'), b64url('not json'), 'sig']));
-        await refused(s, compactJws([b64url('not json'), b64url(JSON.stringify(claims())), 'sig']));
+        await refused(s, compactJws([encodeB64url('{"alg":"EdDSA"}'), encodeB64url('not json'), 'sig']));
+        await refused(s, compactJws([encodeB64url('not json'), encodeB64url(JSON.stringify(claims())), 'sig']));
       });
 
       it('a wrong audience', async () => {
@@ -516,7 +517,7 @@ describe('JwtBearerStrategy', function () {
       it('alg none, without a fetch', async () => {
         const s = await make([remote()]);
         const before = jwks.hits();
-        await refused(s, compactJws([b64url(JSON.stringify({ alg: 'none', kid: kp1.kid, typ: 'JWT' })), b64url(JSON.stringify(claims())), '']));
+        await refused(s, compactJws([encodeB64url(JSON.stringify({ alg: 'none', kid: kp1.kid, typ: 'JWT' })), encodeB64url(JSON.stringify(claims())), '']));
         expect(jwks.hits() - before).to.equal(0);
       });
 
