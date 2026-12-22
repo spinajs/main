@@ -1,23 +1,15 @@
-import { join, normalize, resolve } from 'path';
+import { packageLibDirs } from '@spinajs/configuration';
+import { join } from 'path';
 
 function lib(...path: string[]) {
   return join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'email', 'lib', ...path);
 }
 
-function dir(path: string) {
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'email', 'lib', path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(),'../','node_modules', '@spinajs', 'email', 'lib', path))),
-  ];
-}
-
 const email = {
   system: {
     dirs: {
-      cli: [...dir('cli')],
-      jobs: [...dir('jobs')],
+      cli: packageLibDirs('@spinajs/email', 'cli'),
+      jobs: packageLibDirs('@spinajs/email', 'jobs'),
     },
   },
   email: {
