@@ -110,10 +110,13 @@ Register `BrandedPdfRenderer` in place of `PdfRenderer` as shown in [Extend a sh
 ## Important behaviour
 
 - The server binds to `127.0.0.1` only; the served directory is never exposed to the network.
-- `cors()` allows every origin, and `express.static` serves every file under the base path except dot-files. Any script in the rendered page can read them while the render runs. Do not point `assetBasePath` at a directory with secrets.
+- `cors()` allows every origin, and `express.static` serves every file under the base path except dot-files. Any script in the rendered page can read them while the render runs. Do not point `assetBasePath` at a directory with secrets; see [Untrusted content](06-untrusted-content.md).
 - One server per render: concurrent renders each get their own port.
 - `__http_template_address__` is `http://127.0.0.1:<port>`, the address the server binds, so it does not depend on how `localhost` resolves.
 - With a configured range, a random pick can collide with a port your app or another render uses; each collision costs a retry. An OS-assigned port never collides.
+- Chromium refuses to open some ports, eg. `3659`, `4045` or `6000`. When the pick lands on one, the render succeeds without its assets. The OS does not assign these ports.
+- A range has two elements: write one fixed port as `[8080, 8080]`. With `[8080]` the server picks any port from `0` to `8080`.
+- A `file://` image or stylesheet stays empty; an `<iframe>` with a `file://` address fails the render.
 
 ## Best practices
 
