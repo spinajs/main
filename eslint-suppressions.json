@@ -3787,11 +3787,6 @@
       "count": 1
     }
   },
-  "packages/http-socket/src/registry.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/http-socket/src/server.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
