@@ -88,7 +88,7 @@ See [One switch](../04-runtime-modes.md#one-switch) and [`off`, `prefer` or `req
 - **A misspelled mode.** A mode other than `off`, `prefer` or `require` fails the boot with a message naming the three.
 - **Treating `prefer` as a guarantee.** It does not enforce what it could not verify, and it falls back to scans when the file is gone. Use `require` wherever validation or socket contracts are a security boundary.
 - **Building with the mode on.** `spinajs build` boots in the mode of the app and reads the old manifest first. In `require` it stops when the file is missing or edited, although the message tells you to run `spinajs build`. In `prefer` and `require` it stops with `<file> does not export class <Class>` after you rename or remove a CLI command class, because the CLI lists its commands from the old manifest. `SPINAJS_MANIFEST_MODE=off` on the `spinajs build` line avoids all of these, also in a Dockerfile or a CI job.
-- **A manifest older than the code.** Neither `prefer` nor `require` compares it with your source: a new controller in a scanned folder is not loaded, and a changed DTO is checked against its old schema. Only a listed class that is gone stops the boot. Rebuild after code changes.
+- **A manifest older than the code.** Neither `prefer` nor `require` compares it with your source: a new controller in a scanned folder is not loaded, and a changed DTO is checked against its old schema. The boot stops when a listed class is gone and, in `require`, when you register a controller yourself that the manifest does not list. Rebuild after code changes.
 
 ## See also
 
