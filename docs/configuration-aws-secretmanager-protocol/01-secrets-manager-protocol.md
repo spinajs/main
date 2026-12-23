@@ -53,8 +53,8 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `aws.secretsManager` | object | `{}` | `SecretsManagerClientConfig` keys | Passed to `new SecretsManagerClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
-| `aws.secretsManager.cacheTtl` | number (ms) | `300000` (`DEFAULT_CACHE_TTL`) | any number; `<= 0` disables caching | How long a fetched secret is reused. Removed before the client is built. See [Caching](04-caching.md). |
+| `aws.secretsManager` | object | `{ cacheTtl: 300000 }` | `SecretsManagerClientConfig` keys | Passed to `new SecretsManagerClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
+| `aws.secretsManager.cacheTtl` | number (ms) | `300000` | any number; `<= 0` disables caching | How long a fetched secret is reused. Checked by `AWS_SECRETS_MANAGER_CONFIGURATION_SCHEMA`. Removed before the client is built. See [Caching](04-caching.md). |
 | `aws.secretsManager.logger` | - | - | - | Ignored: the client always logs through `createSdkLogger('AwsSecretsManagerVarProtocol')` into `InternalLogger`. |
 
 ```ts
@@ -91,6 +91,7 @@ aws: {
 ## Best practices
 
 - Store one JSON secret per resource (`prod/db/credentials` with `username`, `password`, `host`) and read keys with `#`. One fetch serves all of them.
+- Use `#json.path` only on a secret that always holds JSON; read a plain-text secret without it.
 - Pin `?versionStage=AWSPREVIOUS` only for a controlled rollback; the default `AWSCURRENT` follows rotation.
 - Grant the runtime role `secretsmanager:GetSecretValue` on the secrets it reads, and `kms:Decrypt` when the secret uses a customer managed key.
 - Keep `aws.secretsManager` plain: literal region and options, no protocol strings.

@@ -4,7 +4,7 @@
 
 ## What it finds
 
-The contract named in `@SocketController(prefix, { contract })` that the build cannot resolve: it is not a `defineContract()` variable of this package, and no dependency with a manifest fragment exports it. The controller is left unbound in the manifest.
+The contract named in `@SocketController(prefix, { contract })` that the build cannot resolve: it is not a `const` of this package that `defineContract()` returns, and no dependency with a manifest fragment exports it. The controller is left unbound in the manifest.
 
 ## Why it matters
 
@@ -41,7 +41,7 @@ export class DraftsSocket extends BaseSocketController {
 
 ## Fix
 
-Initialise the exported variable with a direct `defineContract()` call (an explicit id, `defineContract('<id>')`, keeps it stable across renames), or export it from a package that ships a manifest fragment:
+Declare the contract with `const` and a direct `defineContract()` call (an explicit id, `defineContract('<id>')`, keeps it stable across renames), or export it from a package that ships a manifest fragment:
 
 ```ts sample
 // src/sockets/drafts.ts
@@ -69,7 +69,7 @@ export class DraftsSocket extends BaseSocketController {
 ## Output
 
 ```text
-warning SOCK004 src/sockets/drafts.ts:14 cannot resolve the contract bound to this socket controller: draftsContract is neither a defineContract() variable in this package nor exported by a dependency with a manifest fragment; give it an explicit id with defineContract('<id>') or export it from a package with a manifest fragment
+warning SOCK004 src/sockets/drafts.ts:14 cannot resolve the contract bound to this socket controller: draftsContract is neither a defineContract() const in this package (a let or var may be reassigned, so it is not read) nor exported by a dependency with a manifest fragment; give it an explicit id with defineContract('<id>') or export it from a package with a manifest fragment
 ```
 
 ## Related

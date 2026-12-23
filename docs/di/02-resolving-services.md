@@ -6,7 +6,7 @@ Resolving turns a key into an instance: the container picks the registration, bu
 
 `Container.resolve(type, options?, check?)` for a single class or string key:
 
-1. **Argument check.** A falsy `type` throws `InvalidArgument('argument \`type\` cannot be null or undefined')`.
+1. **Argument check.** A falsy `type` throws `InvalidArgument`.
 2. **Strict check.** When `options === true` or `check === true`, `hasRegistered(type)` must be true in this container or an ancestor, or it throws `Error('Type <Name> is not registered at container')`.
 3. **Lists.** `Array.chainOf(T)` and `Array.ofType(T)` branch off here; see [Multiple implementations](06-multiple-implementations.md).
 4. **Pick the registration** (`getCurrentType`): the last entry under the key. No entry: the class itself; for a string key, the result is `null`.
@@ -105,11 +105,11 @@ They are used only when an instance is created. A cached singleton is returned a
 
 | Error | When |
 | --- | --- |
-| `InvalidArgument` (`@spinajs/exceptions`) | `type` is `null` or `undefined`; `get()` or `isResolved()` is given an `Array.chainOf(T)` |
+| `InvalidArgument` (`@spinajs/exceptions`) | `type` is falsy; `get()` or `isResolved()` is given an `Array.chainOf(T)`; one of them or `uncache()` a list made with `.for(context)` |
 | `Error('Type <Name> is not registered at container')` | Strict check, nothing registered |
 | `Error('Circular dependency detected for <Name>')` | A singleton is requested again, synchronously, while it is being created |
 | `ServiceNotFound` | A `serviceFunc` names a service that is not registered; `resolveNamed` finds no such name |
-| `ResolveException` | A `@PerInstanceCheck()` class has no `__checkInstance__` |
+| `ResolveException` | A `@PerInstanceCheck()` class has no `__checkInstance__`; nothing records the type of an injected property ([Injection decorators](03-injection-decorators.md#important-behaviour)); the container was restored while the instance was being created |
 | Anything a constructor or `resolve()` throws | Passed through; an async failure rejects the returned promise, and the resolve of every service that injects it, with the original error |
 
 ## Important behaviour
@@ -117,6 +117,7 @@ They are used only when an instance is created. A cached singleton is returned a
 - Resolving an abstract base class with no registration creates an instance of the abstract class itself; JavaScript allows it. Use the strict check, `@Autoinject(Base, { check: true })` or `resolveOptional()` where that would be a mistake. Such a resolve registers nothing: `DI.check(Base)` stays `false`, and the bare instance is cached under `Base` but left out of `Array.ofType(Base)` and `Array.chainOf(Base)`.
 - Concurrent async resolves of one singleton share one creation: the second caller gets the same promise, and `AsyncService.resolve()` runs once.
 - A dependency that throws synchronously (its constructor, a strict check) fails the whole `resolve()` synchronously, even when an earlier dependency of the same class is still resolving async. That pending dependency's rejection is handled, so it never surfaces as an unhandled rejection.
+- Only a synchronous cycle is detected. Two `AsyncService` classes whose `resolve()` methods each await the other after an earlier `await` wait forever, and two `@NewInstance()` classes that inject each other overflow the stack (`RangeError`). Break an injection cycle with `@LazyInject` on one side.
 - `get()` returns the **last** cached instance under a key; `get(Array.ofType(key))` returns all of them.
 - `DI.get()` and `DI.has()` look in ancestors by default (`parent = true`).
 

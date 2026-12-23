@@ -1,6 +1,5 @@
 import { credentialChangeTags, credentialTag, identityTag } from '@spinajs/authn/bus';
 import type { CredentialChange, CredentialChangeBus, TokenRecord, TokenValidation } from '@spinajs/authn/contracts';
-import { InvalidOption } from '@spinajs/exceptions';
 import { LruTtlCache } from '@spinajs/util';
 
 /** `authn.token.cache`. */
@@ -9,8 +8,6 @@ export interface TokenCacheConfig {
   readonly ttlSeconds: number;
   readonly maxEntries: number;
 }
-
-export const DEFAULT_TOKEN_CACHE: TokenCacheConfig = Object.freeze({ ttlSeconds: 10, maxEntries: 10_000 });
 
 export type ValidatedToken = Extract<TokenValidation, { ok: true }>;
 
@@ -21,8 +18,6 @@ interface Entry {
   /** When the rows behind it were read; a stamp keeps it, so it never outlives the ttl. */
   readonly readAt: number;
 }
-
-const isCount = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min;
 
 /**
  * Successful validations by token hash (never the plaintext), for `ttlSeconds`. Revocations and identity changes
@@ -38,10 +33,6 @@ export class TokenValidationCache {
   private readonly unsubscribe: (() => void) | undefined;
 
   constructor(config: TokenCacheConfig, bus?: CredentialChangeBus) {
-    // The schema is the gate; this floor holds for values set at run time without it.
-    if (!isCount(config?.ttlSeconds, 0) || !isCount(config?.maxEntries, 1)) {
-      throw new InvalidOption('authn.token.cache needs an integer ttlSeconds >= 0 and an integer maxEntries >= 1');
-    }
     this.ttlMs = config.ttlSeconds * 1000;
     this.entries =
       this.ttlMs > 0

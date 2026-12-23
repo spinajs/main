@@ -77,8 +77,9 @@ describe('bridgeTelemetryToken', () => {
     expect(services(config)).to.have.length(2);
   });
 
-  it('adds nothing for an empty, missing or non-string token', () => {
-    for (const token of ['', undefined, 42, ['secret']]) {
+  // A token that is not a string fails the boot in the schema (auth-config.test.ts).
+  it('adds nothing for an empty or missing token', () => {
+    for (const token of ['', undefined]) {
       const config = memoryConfig({ telemetry: { auth: { token } }, authz: { http: { services: [] } } });
       bridgeTelemetryToken(config);
       expect(services(config), JSON.stringify(token)).to.deep.eq([]);

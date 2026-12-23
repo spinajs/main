@@ -28,13 +28,14 @@ const DROPPED_METRIC = 'spinajs.perf.dropped';
 // One export, and the shutdown that waits for the last one: an unreachable collector holds the process this long at most.
 const EXPORT_TIMEOUT_MS = 5_000;
 
-const METRICS_CONFIGURATION_SCHEMA = {
+export const METRICS_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/otel-metrics.configuration.schema.json',
   $configurationModule: 'otel.metrics',
   description: 'OtelPerfSink: Perf metrics over OTLP/HTTP (otel.metrics.*)',
   type: 'object',
   properties: {
     enabled: { type: 'boolean', default: false, description: 'Export every Perf measurement as an OpenTelemetry metric' },
+    // The exporter sends every scheme but http: as HTTPS to the URL's host and port.
     endpoint: { type: 'string', pattern: '^https?://', default: DEFAULT_ENDPOINT, description: 'Full OTLP/HTTP metrics URL (http: or https:), path included' },
     exportIntervalMs: { type: 'integer', minimum: 1000, default: DEFAULT_EXPORT_INTERVAL_MS, description: 'Milliseconds between two exports' },
   },
@@ -58,13 +59,13 @@ export class OtelPerfSink extends PerfSink {
   @Logger('otel')
   protected log!: Log;
 
-  @Config('otel.metrics.enabled', { defaultValue: false })
+  @Config('otel.metrics.enabled')
   protected enabled!: boolean;
 
-  @Config('otel.metrics.endpoint', { defaultValue: DEFAULT_ENDPOINT })
+  @Config('otel.metrics.endpoint')
   protected endpoint!: string;
 
-  @Config('otel.metrics.exportIntervalMs', { defaultValue: DEFAULT_EXPORT_INTERVAL_MS })
+  @Config('otel.metrics.exportIntervalMs')
   protected exportIntervalMs!: number;
 
   // The container, not the Configuration: Perf resolves its sinks synchronously, and Configuration is an AsyncService.
@@ -160,8 +161,6 @@ export class OtelPerfSink extends PerfSink {
 
   private otlpReader(): MetricReader | undefined {
     try {
-      // The exporter sends every scheme but http: as HTTPS to the URL's host and port.
-      if (!/^https?:$/.test(new URL(this.endpoint).protocol)) throw new TypeError('not an http: or https: URL');
       const exportIntervalMillis = this.exportIntervalMs;
       return new PeriodicExportingMetricReader({
         exporter: new FailureLoggingExporter(new OTLPMetricExporter({ url: this.endpoint, timeoutMillis: EXPORT_TIMEOUT_MS }), (error) =>

@@ -266,7 +266,7 @@ export class Users extends BaseController {
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
 
-  @Config('authn.login.requireVerifiedAddress', { defaultValue: false })
+  @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
 
   @Logger('users-http')

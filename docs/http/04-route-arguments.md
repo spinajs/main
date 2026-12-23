@@ -7,7 +7,7 @@ File and form arguments (`@File`, `@Files`, `@CsvFile`, `@JsonFile`, `@Form`, `@
 ## How it works
 
 1. **At import**, each decorator calls `Route(Parameter(type, schema, options))`. `Parameter()` records an `IRouteParameter` on the route: index, `Type` (a `ParameterType` string), the runtime type from `design:paramtypes`, the schema, the options, and a default schema for `number`, `string` and `boolean` parameters.
-2. **At startup**, `Controllers.register()` fills each parameter's `Name` from the [controller cache](21-controller-cache-and-cli.md).
+2. **At startup**, `Controllers.register()` fills each parameter's `Name` from the manifest or the [controller cache](21-controller-cache-and-cli.md).
 3. **Per request**, `extractRouteArgs()` resolves one handler per parameter type with `DI.resolve(param.Type)` (once per type per request) and sorts the parameters by the handler's `Priority`, highest first. File arguments (`Priority` 9999) run first so the multipart body is parsed once.
 4. Each handler's `extract()` reads the raw value and, for most decorators, calls `RouteArgs.tryHydrateParam()`, which converts and validates it (below).
 5. A handler can pass data to the handlers after it through `IRouteCall.Payload`; the multipart parser shares the parsed form this way.
@@ -38,7 +38,15 @@ File and form arguments (`@File`, `@Files`, `@CsvFile`, `@JsonFile`, `@Form`, `@
    - a class: `new Type(value)`, the value parsed from JSON first when it is a string, then the instance is validated;
    - `object` or `Array`: a JSON string is parsed; the result is validated.
    - Invalid JSON throws `InvalidArgument` (400): `Argument '<name>' is invalid JSON`.
-6. `null` and `undefined` results are never validated: an absent optional argument stays `undefined`.
+6. `null` and `undefined` results are never validated. What an absent value becomes depends on the type:
+
+   | Type | Absent value |
+   | --- | --- |
+   | `string`, `number`, `bigint` | `undefined` or `null` |
+   | `boolean` | `false` |
+   | `@Type(Array.ofType(X))` | `[]` |
+   | a class | `new Type(undefined)`, or `new Type(null)` for a missing body field. The instance is validated like any other, so a schema with `required` fields refuses it. |
+   | a type with a hydrator | what the hydrator returns for no value |
 
 Validation runs after the policies and the route middlewares' `onBefore`, right before the action. A failure throws `ValidationFailed`, which answers 400 unless an [`@OnError`](11-error-handling.md#route-error-handlers) handler with the `'arguments'` stage answers it differently, for example with the uniform 401 of a login route.
 
@@ -87,13 +95,13 @@ export default {
 
 - A rule matches the path the client requests, on a segment boundary and case-insensitively: `/auth` covers `/auth` and `/auth/login`, not `/authority`. Include `http.controllers.route.prefix` in the path when the app sets one. A controller with `@BasePath({ config, default })` is matched at its configured path, the one it is served at.
 - Rules are checked in order and the first match wins, so list the more specific paths first. Other paths keep the limits of `http.bodyParsers`.
-- The rules are the `BodyLimits` server middleware (Order 3.4), mounted just before the body parsers (3.5). On a matching path it parses the body itself with the `http.bodyParsers` options (types, `verify`, `req.rawBody` for JSON) and the rule's limit in place of the parser's, and the parsers then skip the body. A chunked body is bounded too. A 413 carries the `x-request-id` and CORS headers and is access-logged.
+- The rules are the `BodyLimits` server middleware (Order 3.4), mounted just before the body parsers (3.5). On a matching path it parses the body itself with the `http.bodyParsers` options (types, `verify`, `req.rawBody` for JSON) and the rule's limit in place of the parser's, and the parsers then skip the body. A chunked JSON, urlencoded or XML body is bounded too. A chunked body of another type, such as multipart, is not: set `maxFileSize` or `maxBytes` on the argument. A 413 carries the `x-request-id` and CORS headers and is access-logged.
 - When `http.middlewares` holds a handler the package did not ship, the rules run before that list instead, and their 413 has no request id or CORS headers. A body something read before the rules answers 413 on a matching path; see [Body and cookie parsers](01-http-server.md#body-and-cookie-parsers).
 - A declared `Content-Length` over the limit answers 413 for any content type, before the body is read. A body that turns out larger while it is read answers 413 too (`EntityTooLargeException`).
 - The gate runs before routing, so a 413 never reaches `@OnError`.
 - A `limit` that is not a size throws `InvalidOption` when `HttpServer` resolves.
 
-`HttpServer` builds the gate with the exported `createBodyLimitMiddleware(rules)`, which returns an Express handler, or `null` for an empty list. `IBodyLimitRule` is the rule type (`{ path: string; limit: string }`). `parseBodyLimit(limit)` turns `512b`, `16kb`, `1.5mb` or `1gb` (any case, `b` when there is no unit, 1kb = 1024 bytes) into bytes and throws `InvalidOption` for anything else.
+`HttpServer` builds the gate with the exported `createBodyLimitMiddleware(rules, options?)`, which returns an Express handler, or `null` for an empty list. `IBodyLimitOptions` holds `parsers` (the `http.bodyParsers` options) and `onReadEarly(req)`, called for the first body something read before the gate. `IBodyLimitRule` is the rule type (`{ path: string; limit: string }`). `parseBodyLimit(limit)` turns `512b`, `16kb`, `1.5mb` or `1gb` (any case, `b` when there is no unit, 1kb = 1024 bytes) into bytes and throws `InvalidOption` for anything else.
 
 ## Decorators
 
@@ -102,7 +110,7 @@ export default {
 | `@Query(schema?, options?)` | parameter | JSON schema; `{ required?: boolean }` | `req.query[name]`; a name starting with `_` falls back to the name without it. Converted and validated. |
 | `@Param(schema?, options?)` | parameter | JSON schema; `{ required?: boolean }` | `req.params[name]`, same `_` fallback. Converted and validated. |
 | `@Body(options?)` | parameter | `{ required?: boolean; sensitive?: string[] }` | `req.body[name]` when the body has that field; the whole body when the route has exactly one `@Body` and its type is not read as one value (a `string`, `number`, `boolean` or `bigint`, `DateTime`, a hydrator with `ReadsValue`); else `null`. Converted and validated. |
-| `@BodyField()` | parameter | none | The whole `req.body`, through the input filters, without validation or hydration. |
+| `@BodyField()` | parameter | none | The whole `req.body`, through the input filters, without hydration. Checked only against the schema of the manifest. |
 | `@Header(key?, schema?, options?)` | parameter | header name in any case (default: the parameter name); JSON schema; `IHeaderArgOptions`: `{ required?, once?, maxLength?, pattern? }` | `req.headers[key]`, looked up in lower case. Converted and validated. With `once`, `maxLength` or `pattern`, a header the client sent that fails them answers 400; see [Strict headers](#strict-headers). |
 | `@Cookie(secure = false)` | parameter | `secure`: verify the signature | `req.cookies[name]`; see [Cookies](20-cookies.md). |
 | `@FromXml(options?)` | parameter | `fast-xml-parser` `X2jOptions` | Parses an XML body (`application/xml`, `text/xml`, `*+xml`). `ignoreAttributes` is `false` unless you set it. Invalid XML throws `BadRequest` (400). |
@@ -118,7 +126,7 @@ export default {
 | `@Req()` | parameter | none | The Express request. |
 | `@Res()` | parameter | none | The Express response. |
 | `@PKey(type = ParameterType.FromParams)` | parameter | the parameter source | Number with schema `{ type: 'number', minimum: 0 }`. |
-| `@Uuid(type = ParameterType.FromParams, version = UuidVersion.v4)` | parameter | the parameter source; version (recorded, not checked) | 36-character UUID string, hex pattern. |
+| `@Uuid(type = ParameterType.FromParams, version = UuidVersion.v4)` | parameter | the parameter source; version (recorded, not checked) | 36-character UUID string with lower-case hex digits. |
 | `@Type(type)` | parameter | a class or `Array.ofType(X)` | Overrides the runtime type, which TypeScript erases for arrays. Combine with another parameter decorator. |
 | `@HeadersField()` | parameter | none | All headers, `req.headers`. |
 | `@QueryField()` | parameter | none | The whole `req.query`. |
@@ -200,6 +208,7 @@ export class TenantController extends BaseController {
 - Parameter names come from the compiled `.d.ts` (or the function source). Minifying controller code breaks name-based binding.
 - A `string` parameter without your own schema is limited to 512 characters by the default schema.
 - `@Body()` with one body parameter receives the whole body unless the body has a field with the parameter's name: `create(@Body() user: UserDto)` gets `req.body.user` when the client sends `{ "user": {...} }`, and `req.body` otherwise. A primitive (`string`, `number`, `boolean`, `bigint`) and a type whose hydrator reads one value, not an object (`DateTime`, or a hydrator class with `static ReadsValue = true`, see [argument hydrators](06-argument-hydrators.md)), are never the whole body: `@Body() at?: DateTime` reads `req.body.at` and `@Body() name: string` reads `req.body.name`; each gets an absent value when the body has no such key (an absent `boolean` reads `false`, as in every request part); `@Body({ required: true })` refuses such a body with 400. Send a `bigint` as a JSON string: a JSON number loses the digits beyond 2^53. To receive the whole body as it arrived, for example an XML text, use `@BodyField()` or `@FromXml()`.
+- A request with no body, or with a content type no parser reads, gives `@Body()` the value `null` and skips validation. Use `@Body({ required: true })` when the action needs a body.
 - A DTO class is built with `new Dto(value)`: its constructor receives the plain object and must copy what it needs.
 - `@Body({ sensitive: ['reauthPassword'] })`: once the argument holds its value (or failed validation), the named fields are deleted from `req.body` and `req.rawBody` is dropped, so no later reader of the request, a log or another argument, gets them. An untyped body argument, which is `req.body` itself, receives a copy that keeps them.
 - `@FromDI()` resolves from the **root** container on every request; the service's own lifetime decides whether it is shared.

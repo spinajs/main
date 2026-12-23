@@ -39,7 +39,7 @@ await mailer.send('a@example.com', 'Hello');
 | `Token<T>` | `{ readonly key: string; readonly description?: string; readonly __type?: T }`. `__type` exists for inference only and is never set |
 | `isToken(value)` | `true` only for values made by `token()`, also by another installed copy of `@spinajs/di` (the marker is a registry symbol). An object that merely has a `key` string is not a token |
 | `keyOf(value)` | The string key of a token, any other argument unchanged |
-| `IBind.asToken(token, options?)` | Registers the bound class, factory or value under `token.key`; `options` are the `as()` options |
+| `IBind.asToken(token, options?)` | Registers the bound class or factory under `token.key`; `options` are the `as()` options. Bind a plain value with `asValue(token.key)`: under `asToken` nothing can resolve it |
 | `getTypeName(token)` | `token.key` |
 
 Inference of the result type, from the type tests of the package:
@@ -53,11 +53,12 @@ Inference of the result type, from the type tests of the package:
 
 ## Behaviour
 
-- **A token and a string are the same key.** `DI.register(Greeter).asToken(GREETER)` is found by `DI.resolve('app.greeter')`, and `DI.register(Greeter).as('app.greeter')` by `DI.resolve(GREETER)`. A plain value stored with `asValue(GREETER.key)` is read with `DI.get<T>(GREETER.key)`.
+- **A token and a string are the same key.** `DI.register(Greeter).asToken(GREETER)` is found by `DI.resolve('app.greeter')`, and `DI.register(Greeter).as('app.greeter')` by `DI.resolve(GREETER)`. A plain value stored with `asValue(GREETER.key)` is read with `DI.get(GREETER)`; `DI.resolve(GREETER)` returns `null` for it.
+- **Other container methods take the string.** For `unregister`, `uncache`, `getRegisteredTypes`, `hasImplementation` and `Array.ofType`, pass `token.key`.
 - **Child containers** resolve a token through the parent chain as they do a string.
 - **The type is a promise you make.** Nothing checks at runtime that what is registered under the key is a `T`; the parameter exists for the caller.
 - **Keep the key unique.** Two tokens with one key are one registration, whatever their types.
-- The framework uses tokens itself: `PROPERTY_TYPE_RESOLVER` (`__property_type_resolver__`) is `token<IPropertyTypeResolver>(...)`.
+- The framework uses tokens itself, eg. `PROPERTY_TYPE_RESOLVER` (`__property_type_resolver__`) and `DI.MODULE_LOADER` (`__module_loader__`).
 
 ## What the compiler and doctor do with tokens
 
@@ -66,7 +67,7 @@ The analyzer follows a token constant to its string key, so a manifest does not 
 | Where the token appears | Recorded |
 | --- | --- |
 | `DI.register(X).asToken(T)` | `registeredAs` of the service holds the key of `T` |
-| `DI.register(value).asToken(T)`, `asValue(T.key)` | A `ValueEntry` with `token` set to the key |
+| `DI.register(value).asValue(T.key)` | A `ValueEntry` with `token` set to the key |
 | `@Inject(T)` on a class | The key, among the service's constructor injections |
 | `DI.resolve(T)` in a service | An imperative resolve of the key (with whether it was awaited) |
 | An ordinary identifier, such as a class name | Its own name, as before |

@@ -5,6 +5,7 @@ import chai from 'chai';
 import { Controllers, defaultMiddlewares, HttpServer } from '@spinajs/http';
 import { join, normalize, resolve } from 'path';
 import _ from 'lodash';
+import shipped from '../src/config/intl-http.js';
 import chaiHttp from 'chai-http';
 import chaiAsPromised from 'chai-as-promised';
 
@@ -38,8 +39,8 @@ export function dir(path: string) {
 export class TestConfiguration extends FrameworkConfiguration {
   // Replaces rather than merges: every @spinajs package in node_modules ships a config, and
   // merging would scan all their controllers too.
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
 
     this.Config = {
       system: {
@@ -70,6 +71,7 @@ export class TestConfiguration extends FrameworkConfiguration {
         ],
       },
       intl: {
+        ...shipped.intl,
         // supported locales
         locales: ['en', 'pl'],
 

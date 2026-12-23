@@ -111,7 +111,7 @@ Parameters and request bodies follow `ParamEntry.wire`:
 | --- | --- |
 | `value` in query/path/header/cookie | parameter with the derived `schema` |
 | `json` in query/path/header/cookie | parameter with `content: { 'application/json': { schema } }` |
-| `whole` query (`@QueryField`) | one `form` parameter per DTO property |
+| `whole` query, path or headers (`@QueryField`, `@ParamField`, `@HeadersField`) | one parameter per DTO property, `form` style in the query |
 | `whole` body (`@Body`, `@BodyField`, `@FromXml`) | request body is the DTO schema (`application/xml` for `@FromXml`) |
 | `whole` body read as bytes (`@RawBody`, `@RequestStream`) | `application/octet-stream`, `type: string`, `format: binary` |
 | `field` body | one object request body keyed by the field names |
@@ -194,8 +194,22 @@ The CLI passes no security schemes: call the function to add them.
 
 `info.x-spinajs-manifest-hash` holds the hash of the manifest the document came from, so two documents from one manifest are equal and a CI step can diff a committed file ([A CI recipe](../manifest/diff-and-ci.md#a-ci-recipe)).
 
+The options are an `OpenApiOptions`. There is no hook in the generator: to say more, use the JSDoc tags above, and for what they cannot say change the returned object, which is plain data, before you write it. References are checked before the function returns, so a `$ref` that you add is yours to check:
+
+```ts sample
+import type { Manifest } from '@spinajs/manifest';
+import { manifestToOpenApi } from '@spinajs/openapi';
+import type { OpenApiOptions } from '@spinajs/openapi';
+
+export function describeApi(manifest: Manifest, options: OpenApiOptions) {
+  const doc = manifestToOpenApi(manifest, options);
+  return { ...doc, externalDocs: { url: 'https://docs.example.com' } };
+}
+```
+
 ## Known limits
 
+- Only HTTP routes are described. Socket commands and queue messages belong to the [AsyncAPI document](../asyncapi/README.md); policies are left out.
 - The document is as precise as the derived types. [JSDoc constraint tags](../validation/09-dto-constraints-jsdoc.md) on DTO properties carry `format`, `minLength` and the like into the schemas.
 - The document has no middleware answers other than the caching headers above: the manifest holds route middlewares by name and literal arguments only, so there is no `429` of `@RateLimit`, no `X-RateLimit-*` header and no `x-rate-limit`. Document such an answer with `@response` when a generated client needs it ([middleware answers](../http-swagger/07-openapi-builder.md#important-behaviour)).
 
@@ -205,3 +219,4 @@ The CLI passes no security schemes: call the function to add them.
 - [Command reference](../cli/08-command-reference.md#generateopenapi)
 - [`@spinajs/client`](../client/README.md): a typed client from the same manifest.
 - [`@spinajs/asyncapi`](../asyncapi/README.md): the socket and queue counterpart.
+- [Manifest format](../manifest/01-manifest-format.md#controllers-and-routes), [Reading a manifest](../manifest/02-reading-a-manifest.md) and [Tools over a manifest](../manifest/03-tools-over-a-manifest.md): the input of the generator.

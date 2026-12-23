@@ -14,13 +14,13 @@ npm install @spinajs/orm @spinajs/orm-mssql
 
 | Feature | What it does |
 | --- | --- |
-| [Connection and configuration](01-configuration.md) | Registers the `orm-driver-mssql` driver; connection keys, the `mssql` pool, TLS options, `ping()`, `schema().tableInfo()` |
-| [Executing statements](02-executing-statements.md) | `executeOnDb()`: backtick stripping, `?` to `@p0` rewriting with `toNamedParameters()`, raw `Date` parameters, result shapes per `QueryContext`, error mapping with `mapMsSqlError()` |
-| [Transactions](03-transactions.md) | Four isolation levels, `SAVE TRANSACTION` savepoints, `IMsSqlTransactionContext` |
+| [Connection and configuration](01-configuration.md) | Registers the `orm-driver-mssql` driver; connection keys, the `mssql` pool, TLS options, `ping()`, `openDedicatedPool()`, the migration lock, `schema().tableInfo()` |
+| [Executing statements](02-executing-statements.md) | `executeOnDb()`: backtick stripping, `?` to `@p0` rewriting with `toNamedParameters()`, raw `Date` parameters, result shapes per `QueryContext`, `executeStreamOnDb()`, error mapping with `mapMsSqlError()`, retries |
+| [Transactions](03-transactions.md) | Four isolation levels, `SAVE TRANSACTION` savepoints, row and table locks, deadlocks, `IMsSqlTransactionContext` |
 | [Inserts and upserts](04-inserts-and-upserts.md) | `OUTPUT inserted.<key>` keys, `MsSqlServerResponseMapper`, `MERGE` upserts, no `INSERT IGNORE` or `INSERT OR REPLACE`, batches split by `MaxBindings` / `MaxInsertRows` |
 | [Query dialect](05-query-dialect.md) | Bracket quoting, three-part table names, `OFFSET ... FETCH`, multi-column `ORDER BY`, `DELETE TOP (n)`, `OPENJSON` for long `whereIn()` lists, `CHARINDEX` set membership, `NVARCHAR(4000)` text casts, `SYSDATETIMEOFFSET()` for `now()`, `N'...'` literals |
 | [Schema dialect](06-schema-dialect.md) | `CREATE TABLE`, `IDENTITY(1,1)`, `DATETIMEOFFSET(3)` instants, column type spelling, `exact()` columns, UTC column defaults, `ALTER TABLE` / `ALTER COLUMN` / `sp_rename`, databases, views, table existence, unsupported schema features |
-| [Value conversion](07-value-conversion.md) | `IsoDatetimeValueConverter`: `Date`, luxon `DateTime` and datetime strings as ISO 8601 in UTC |
+| [Value conversion](07-value-conversion.md) | `IsoDatetimeValueConverter`: `Date`, luxon `DateTime` and datetime strings as ISO 8601 in UTC; how `BIGINT`, `DECIMAL` and JSON columns read |
 | [Extending the driver](08-extending-the-driver.md) | Every DI token the driver registers, how to subclass `MsSqlOrmDriver`, replace one token, or replace the driver everywhere |
 
 ## Recipes
@@ -82,7 +82,10 @@ export class AppConfiguration extends FrameworkConfiguration {
 | Long `whereIn()` | More than 200 strings or numbers bind as one JSON parameter read with `OPENJSON(?)` |
 | `driver.clock().now()` | `SYSDATETIMEOFFSET()` |
 | Datetime columns | `dateTime()` / `timestamp()` create `DATETIMEOFFSET(3)`; values are written as ISO 8601 in UTC |
-| Constraint errors | `UniqueViolation` (2627, 2601), `ConstraintViolation` (515, 547), else `OrmException` |
+| `BIGINT` columns | Read as a string; `@Int64()` picks the type |
+| Database errors | `UniqueViolation` (2627, 2601), `ConstraintViolation` (515, 547), `DataException` (a value the column cannot take), else `OrmException` |
+| Retries | None: a dropped connection fails the statement |
+| Statements inside one transaction | One at a time: never `Promise.all` |
 | `INSERT IGNORE`, `INSERT OR REPLACE` | Throw `OrmException` |
 | Upsert | `MERGE ... WITH (HOLDLOCK)` on the unique columns (the primary key when none is unique), one row per statement: several rows throw `NotSupported` |
 | Paging | `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`; `ORDER BY (SELECT NULL)` when the query has no sort |
@@ -96,7 +99,15 @@ export class AppConfiguration extends FrameworkConfiguration {
 
 ## Testing
 
-Unit and live tests share one folder. The live ones connect to `localhost:1433` as `sa`, database `test`:
+Unit and live tests share one folder. Run one unit file, which needs no server, from `packages/orm-mssql`:
+
+```sh
+npx mocha --config ../orm-sqlite/.mocharc.json test/errors.test.ts
+```
+
+The package's own `.mocharc.json` holds a `spec` glob, so `npx mocha test/errors.test.ts` runs every file.
+
+The live tests connect to `localhost:1433` as `sa`, database `test`. Most of them skip themselves when no server answers; `test/mssql.test.ts` fails:
 
 ```sh
 docker compose --profile test up -d mssql mssql-init

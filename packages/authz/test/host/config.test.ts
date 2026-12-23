@@ -8,7 +8,7 @@ import { AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_DEFAULTS, readDomainConfig, configAt,
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { childWith, configurationOf, violationPaths, violationsOf } from './support.js';
 
@@ -56,6 +56,7 @@ describe('authz config schema', () => {
   it('accepts a valid config unchanged', () => {
     const cfg = validConfig();
     const copy = { ...JSON.parse(JSON.stringify(cfg)), impersonation: { permission: 'user:impersonate', protectedRoles: ['admin'] }, hooks: { check: false }, decisionLog: { mode: 'deny', allowSampleRate: 0.01, batch: { size: 100, flushMs: 1000 } } };
+    copy.principals.companions = 'allow';
     expect(validate(cfg).ok).to.equal(true);
     expect(cfg).to.deep.equal(copy);
   });
@@ -71,8 +72,8 @@ describe('authz config schema', () => {
       audit: AUTHZ_DEFAULTS.audit,
       hooks: AUTHZ_DEFAULTS.hooks,
       decisionLog: AUTHZ_DEFAULTS.decisionLog,
+      principals: { anonymous: { enabled: true }, companions: 'allow' },
     });
-    expect(cfg.principals ?? {}).to.not.have.nested.property('anonymous.enabled');
     expect(cfg.domains).to.deep.equal({ fs: { engine: {} } });
   });
 
@@ -283,7 +284,7 @@ describe('authz configuration through a child Configuration', function () {
   it('fills the root-level defaults of an unconfigured authz, equal to AUTHZ_DEFAULTS', async () => {
     const authz = (await booted({})).get<Record<string, unknown>>(['authz']);
     expect(authz).to.deep.include({ combine: AUTHZ_DEFAULTS.combine, engine: AUTHZ_DEFAULTS.engine, fields: AUTHZ_DEFAULTS.fields, cache: AUTHZ_DEFAULTS.cache, audit: AUTHZ_DEFAULTS.audit });
-    expect(authz.principals ?? {}).to.not.have.nested.property('anonymous.enabled');
+    expect(authz.principals).to.deep.equal({ anonymous: { enabled: true }, companions: 'allow' });
   });
 
   it('fills only the keys a root section leaves out', async () => {
@@ -357,9 +358,13 @@ describe('authz.admin through a child Configuration', function () {
     expect(await admin({ authz: { admin: { guard: { service: 'X', preventSelfLockout: false, preventLastPrivilegedRemoval: false } } } })).to.have.nested.property('guard.service', 'X');
   });
 
-  it('keeps a null guard switch null, never false, so a reader treating null as on keeps the guard on', async () => {
+  it('refuses a null guard switch, which coerceTypes would turn into false', async () => {
     const guard = { privilegedPermission: 'users:update', protectSystemRole: null, preventEscalation: null, preventSelfLockout: null, preventLastPrivilegedRemoval: null };
-    expect(await admin({ authz: { admin: { guard } } })).to.have.property('guard').that.deep.include(guard);
+    expect(await violationsOf({ authz: { admin: { guard } } })).to.include.members(['protectSystemRole', 'preventEscalation', 'preventSelfLockout', 'preventLastPrivilegedRemoval'].map((k) => `authz.admin.guard.${k}`));
+  });
+
+  it('leaves a guard switch the app turns off false', async () => {
+    expect(await admin({ authz: { admin: { guard: { privilegedPermission: 'users:update', preventEscalation: false, protectSystemRole: 'false' } } } })).to.have.property('guard').that.deep.include({ preventEscalation: false, protectSystemRole: false, preventSelfLockout: true });
   });
 
   it('refuses a bad value, naming its full path', async () => {
@@ -402,7 +407,7 @@ describe('AuthzConfigBootstrapper', () => {
 
 describe('authz package layout', () => {
   // Configuration loads every module under node_modules/@spinajs/*/lib/config as a config file.
-  it('ships no code modules in lib/config', () => {
-    expect(existsSync(join(process.cwd(), 'lib', 'config')), 'lib/config').to.eq(false);
+  it('ships only its config file in lib/config', () => {
+    expect(readdirSync(join(process.cwd(), 'lib', 'config')).filter((f) => f.endsWith('.js'))).to.deep.eq(['authz.js']);
   });
 });

@@ -32,7 +32,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `db.Connections[].Driver` | `string` | required | `orm-driver-postgres` or any string a subclass is registered under | Selects the driver class for that connection. |
-| `db.Connections[].Options.*` | `any` | | | Free-form; `PostgresOrmDriver` reads only `Schema`. A subclass can read its own keys from `this.Options.Options`. |
+| `db.Connections[].Options.*` | `any` | | | Free-form; `PostgresOrmDriver` reads only `Schema` and `CancelAbandonedStatements`. A subclass can read its own keys from `this.Options.Options`. |
 
 ```ts
 export default {
@@ -64,15 +64,20 @@ Overridable members:
 | `disconnect()` | public | ends the pool | release extra resources |
 | `executeOnDb(stmt, params, context)` | public | `this.Lifecycle.withReconnect()` around `_executeOnDbOnce()` | add tracing, routing or statement rewriting |
 | `_executeOnDbOnce(stmt, params, context)` | protected | one attempt on the transaction client or a pooled client | change how one attempt runs |
+| `executeStreamOnDb(stmt, params, { batchSize })` | public | a `pg-cursor` on a pooled client of its own | read a stream another way; see [Streaming rows](01-connection-and-pooling.md#streaming-rows) |
+| `cancelAbandoned(client)` | protected | sends a CancelRequest for a statement that got no answer | reach the server through a proxy or over TLS |
+| `explain(sql, bindings)` | public | `EXPLAIN (FORMAT JSON)`, normalized by `normalizePostgresPlan()` | add planner options |
+| `openDedicatedClient(applicationName?)` | public | a `pg.Client` outside the pool | change how the migration lock connects |
+| `schemas()`, `optionsForSchemas(schemas, options?)` | public | the configured search path; the options of a connection on other schemas | place schemas differently |
 | `isRetryableError(err)` | public | `false` in a transaction; transport codes; PostgreSQL connection SQLSTATEs | retry more codes |
 | `ping()` | public | `SELECT 1` without retry | probe something else (a replica lag check) |
-| `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, sessionSettings: true, tableIndexes: true, tableForeignKeys: true }` | declare `events: true` after registering event compilers |
+| `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, upsertGuard: true, sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | declare `events: true` after registering event compilers |
 | `PostgresTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `LOCK TABLE <table> IN SHARE MODE` inside the transaction | take another lock mode: extend `PostgresTransactions` and register it `.as(Transactions)` after `super.resolve()` |
 | `MaxBindings` | public readonly field | `65535` parameters per statement | lower it for a proxy with a smaller limit |
 | `poolMetrics()` | public | `pg.Pool` counters | report a different pool |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | protected | see [Transactions](02-transactions.md) | add per-transaction settings |
 | `SupportedIsolationLevels` | public readonly field | all four levels | restrict levels |
-| `ResponseSchemaTypes` | public readonly field | `decimal`, `numeric`, `bigint` → `string` | declare more string-typed columns |
+| `ResponseSchemaTypes` | public readonly field | `decimal`, `numeric`, `bigint` → `string`; `timestamptz` → `string` in `date-time` format | declare more string-typed columns |
 
 ### What the driver registers
 
@@ -84,6 +89,13 @@ Overridable members:
 | `LiteralQuoter` | `PostgresLiteralQuoter` | this package | [Quoting and parameters](05-quoting-and-parameters.md) |
 | `ServerResponseMapper` | `PostgresServerResponseMapper` (no lifetime decorator: singleton) | this package | [Queries and inserts](03-queries-and-inserts.md#postgresserverresponsemapper-custom-implementation) |
 | `TableExistsCompiler` | `PostgresTableExistsCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md) |
+| `SchemaExistsCompiler`, `TablesInCompiler` | `PostgresSchemaExistsCompiler`, `PostgresTablesInCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#reflection-schematableinfoname-schema) |
+| `SchemaOperations`, `TableKeyOperations` | `PostgresSchemaOperations`, `PostgresTableKeyOperations` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#services-and-extension-points) |
+| `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler` | `PostgresCreatePolicyCompiler`, `PostgresDropPolicyCompiler`, `PostgresRowSecurityCompiler` | this package | [Row security](08-row-security-session-settings-and-locks.md#policies) |
+| `SessionSettingsQueryCompiler` | `PostgresSessionSettingsCompiler` | this package | [Session settings](08-row-security-session-settings-and-locks.md#session-settings) |
+| `SessionSettingStatement`, `RoleMembershipStatement`, `PolicyExistsStatement` | `PostgresSessionSettingStatement`, `PostgresRoleMembershipStatement`, `PostgresPolicyExistsStatement` | this package | [Conditions](08-row-security-session-settings-and-locks.md#conditions) |
+| `Transactions` | `PostgresTransactions` (`lockTableShared()`) | this package | [Locks](08-row-security-session-settings-and-locks.md#locks) |
+| `MigrationLock` | `PostgresMigrationLock`; PGlite removes it and keeps the lock table | this package | [Migration lock](01-connection-and-pooling.md#migration-lock) |
 | `CatalogReader` | `PostgresCatalogReader`: `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#reflection-schematableinfoname-schema) |
 | `LimitQueryCompiler` | `PostgresLimitQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md) |
 | `InsertQueryCompiler` | `PostgresInsertQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md) |
@@ -164,7 +176,7 @@ export class CommentingPostgresCatalog extends PostgresCatalogReader {
     }
 
     const comments = (await this.driver.executeOnDb(
-      'SELECT a.attname AS name, col_description(a.attrelid, a.attnum) AS comment FROM pg_attribute a WHERE a.attrelid = to_regclass(?) AND a.attnum > 0',
+      'SELECT a.attname AS name, col_description(a.attrelid, a.attnum) AS comment FROM pg_attribute a WHERE a.attrelid = to_regclass(quote_ident(?)) AND a.attnum > 0',
       [name],
       QueryContext.Select,
     )) as Array<{ name: string; comment: string | null }>;
@@ -195,7 +207,7 @@ export class CommentingPostgresDriver extends PostgresOrmDriver {
 - A replacement compiler is resolved with the same constructor arguments as the class it replaces. Keep its constructor signature, and its `@Inject(Container)` decorator when the original has one.
 - `PostgresAlterColumnQueryCompiler._modify()` resolves `ColumnQueryCompiler` and calls `typeExpression()` and `defaultExpression()` on it. A `ColumnQueryCompiler` replacement must extend `PostgresColumnQueryCompiler`, or `modify()` fails.
 - `connect()` is called again by every reconnect (`Lifecycle.withReconnect()` and failed health probes). The base `connect()` ends the previous `Pool` first; an override that builds its own pool must do the same.
-- Other packages detect the PostgreSQL dialect on their own. `@spinajs/authz-orm` matches the exact driver string `orm-driver-postgres`, so a subclass under a new string is rejected there; `@spinajs/authn-orm` walks the class chain for `PostgresOrmDriver`, so a subclass is recognised. Register the subclass under `orm-driver-postgres` when those packages use the connection.
+- `@spinajs/authz-orm` chooses the locks of an ancestor rebuild by the driver string `orm-driver-postgres`. For a subclass under a new string it takes a weaker lock without a timeout, and two rebuilds at once can deadlock. Register the subclass under `orm-driver-postgres` when that package uses the connection.
 
 ## Best practices
 

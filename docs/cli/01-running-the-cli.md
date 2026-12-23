@@ -4,14 +4,14 @@ The `spinajs` bin boots the framework, builds the command tree from every discov
 
 ## How it works
 
-1. **Entry.** `spinajs` runs `lib/cli.js` (`src/cli.ts`). It turns on Node's compile cache, then imports `run-cli.js`, whose import of `args.js` registers the default [argv provider](06-argv-provider.md) under `'__cli_argv_provider__'`. The cache keeps the compiled framework modules for the next run in a per-user dir (`~/.cache/spinajs/compile-cache`, `%LOCALAPPDATA%\spinajs\compile-cache` on Windows; see [`@spinajs/util/compile-cache`](../util/15-compile-cache.md)), never in the shared temp dir. `NODE_COMPILE_CACHE` picks another dir and `NODE_DISABLE_COMPILE_CACHE=1` turns it off. A cache dir that cannot be created, or that another user could write to, leaves the cache off without a message.
+1. **Entry.** `spinajs` runs `lib/cli.js` (`src/cli.ts`). It turns on Node's compile cache, then imports `run-cli.js`, whose import of `args.js` registers the default [argv provider](06-argv-provider.md) under `CLI_ARGV_PROVIDER`. The cache keeps the compiled framework modules for the next run in a per-user dir (`~/.cache/spinajs/compile-cache`, `%LOCALAPPDATA%\spinajs\compile-cache` on Windows; see [`@spinajs/util/compile-cache`](../util/15-compile-cache.md)), never in the shared temp dir. `NODE_COMPILE_CACHE` picks another dir and `NODE_DISABLE_COMPILE_CACHE=1` turns it off. A cache dir that cannot be created, or that another user could write to, leaves the cache off without a message.
 2. **Module loading.** `@spinajs/di` loads every scanned file with `import()`.
 3. **Bootstrappers.** `DI.resolve(Array.ofType(Bootstrapper))` returns every `Bootstrapper` registered by the modules loaded so far; the bin awaits `bootstrap()` on each.
-4. **Configuration.** `await DI.resolve(Configuration)` loads every config file, including each `@spinajs/*` package's `system.dirs.cli` entry, and reads `--app`, `--env` and `--apppath` from `process.argv`.
-5. **App modules.** The bin imports each module `system.cli.imports` lists, one after another, in list order (see [Configuration](#configuration)). This is how a command sees what the application registers at import: an ORM driver, its models, migrations a package exports. A module that fails to import stops the run. Then the bin resolves the list again and runs the bootstrappers that have not run yet: those registered by these modules and by the modules the config files imported, and those they register in turn; each bootstrapper runs once. See [Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers). Their configuration schemas apply; they run after the configuration loaded, so one that must act before it (eg. one adding a config source) has no effect under the bin.
+4. **Configuration.** `await DI.resolve(Configuration)` loads every config file, including each `@spinajs/*` package's `system.dirs.cli` entry, and reads `--app`, `--env`, `--apppath` and `--config-path` from `process.argv`.
+5. **App modules.** The bin imports each module `system.cli.imports` lists, one after another, in list order (see [Configuration](#configuration)). This is how a command sees what the application registers at import: an ORM driver, its models, migrations a package exports. It is also the place for a replacement the stock bin should use, such as a [`Cli` subclass](07-cli-service.md#cli-custom-implementation) or a [replaced command](02-commands.md#clicommand-replace-a-shipped-commands-behaviour). A module that fails to import stops the run. Then the bin resolves the list again and runs the bootstrappers that have not run yet: those registered by these modules and by the modules the config files imported, and those they register in turn; each bootstrapper runs once. See [Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers). Their configuration schemas apply; they run after the configuration loaded, so one that must act before it (eg. one adding a config source) has no effect under the bin.
 6. **Logger.** `resolveCliLog()` returns the framework `Log` named `CLI` when an implementation is registered, else `InternalLoggerProxy`. It logs `Welcome to spinajs cli...` at `success` level.
 7. **Run.** `await DI.resolve(Cli)` runs [`Cli.resolve()`](07-cli-service.md): it lists the command files, builds the commander tree and parses argv. The chosen command's `execute()` runs inside this call.
-8. **Exit.** On success the bin calls `process.exit(process.exitCode ?? 0)`. On an error in any of steps 3 to 7 it logs the message (unless it is a `CommanderError`, which commander already logged) and calls `process.exit(-1)`. Before step 6 there is no logger yet, so the error goes to `console.error`.
+8. **Exit.** On success the bin calls `process.exit(process.exitCode ?? 0)`. On an error in any of steps 3 to 7 it writes the message to stderr, unless it is a `CommanderError`, which is already reported. When a `Log` implementation is registered, the message also goes to the `CLI` logger and the log targets get up to 2 seconds to flush. Then it calls `process.exit(-1)`.
 
 ```mermaid
 sequenceDiagram
@@ -22,13 +22,13 @@ sequenceDiagram
   participant Cmd as CliCommand
   Bin->>DI: resolve(Array.ofType(Bootstrapper)), bootstrap() each
   Bin->>DI: resolve(Configuration)
-  DI->>Conf: load config files, read --app/--env/--apppath
+  DI->>Conf: load config files, read --app/--env/--apppath/--config-path
   Bin->>Bin: import each system.cli.imports entry, in order
   Bin->>DI: resolve(Array.ofType(Bootstrapper)), bootstrap() those not run yet
   Bin->>DI: resolve(Cli)
   DI->>Cli: resolve()
   Cli->>Cli: list files in system.dirs.cli, build commander tree
-  Cli->>DI: resolve('__cli_argv_provider__')
+  Cli->>DI: resolve(CLI_ARGV_PROVIDER)
   Cli->>DI: resolve(command class) (invoked command only)
   Cli->>Cmd: onCreation, onPreAction, execute, onPostAction
   Bin->>Bin: process.exit(process.exitCode ?? 0)
@@ -64,12 +64,20 @@ These options belong to `@spinajs/configuration`. The default argv provider remo
 | Command finished, `process.exitCode` unset | `0` | Command output |
 | Command finished and set `process.exitCode` | That value | Command output |
 | Help, version, or no arguments | `0` | Help or version on stdout |
-| Unknown command or option, missing required argument or option, value outside `choices`, conflicting options | `-1` (255 on POSIX) | Commander's message through `Log.error`, with a "did you mean" suggestion where one fits |
-| `execute()` or a hook throws | `-1` | The error message through the `CLI` logger |
-| The invoked command cannot be resolved from DI | `-1` | `Cannot resolve command ...` plus the error message |
-| A bootstrapper or the configuration throws | `-1` | The error through `console.error`; no logger exists yet |
-| `system.cli.imports` is not a list of paths | `-1` | `Invalid configuration: system.cli.imports must be array ...` through `console.error` |
-| A `system.cli.imports` module cannot be imported, or throws while it loads | `-1` | `Cannot import <entry> ( system.cli.imports ): <message>` through `console.error` |
+| Unknown command or option, missing required argument or option, value outside `choices`, conflicting options | `-1` | Commander's message, with a "did you mean" suggestion where one fits, and the usage help |
+| A command name where no command was found at all | `-1` | `error: no application found in <dir>: '<name>' is not a command here. Run spinajs from the application directory.` |
+| `execute()` or a hook throws | `-1` | The error message |
+| The invoked command cannot be resolved from DI | `-1` | `Cannot resolve command ...` in the log, and the error message |
+| A bootstrapper or the configuration throws | `-1` | The error message |
+| `system.cli.imports` is not a list of paths | `-1` | `Invalid configuration: system.cli.imports must be array ...` |
+| A `system.cli.imports` module cannot be imported, or throws while it loads | `-1` | `Cannot import <entry> ( system.cli.imports ): <message>` |
+
+The shell sees `-1` as `255` on POSIX. Where the message goes:
+
+| Message | `Log` registered (`@spinajs/log` is loaded) | No `Log` registered |
+| --- | --- | --- |
+| Commander's own (wrong command line, no application) | The `CLI` logger at `error` level | stderr |
+| Any other error | stderr and the `CLI` logger | stderr |
 
 ## Configuration
 

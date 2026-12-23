@@ -53,6 +53,7 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
         sources: {
           type: 'array',
           default: [DEFAULT_LIST_SOURCE],
+          uniqueItemProperties: ['name'],
           items: {
             type: 'object',
             required: ['name', 'url', 'kind'],
@@ -99,6 +100,7 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
         providers: {
           type: 'array',
           default: [],
+          uniqueItemProperties: ['name'],
           items: {
             type: 'object',
             required: ['name', 'url', 'resultPath'],
@@ -130,7 +132,12 @@ export const EMAIL_VERIFICATION_CONFIGURATION_SCHEMA = {
         cleanupIntervalMs: integer(1000, 600000),
       },
     },
-    redis: { type: 'object', default: {} },
+    redis: {
+      description: 'ioredis options, passed to the client as they are.',
+      type: 'object',
+      default: {},
+      properties: { keyPrefix: { type: 'string', default: 'ev:' } },
+    },
     dynamodb: {
       type: 'object',
       default: {},

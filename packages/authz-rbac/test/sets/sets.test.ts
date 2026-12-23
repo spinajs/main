@@ -5,12 +5,9 @@ import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, groupPr
 import * as chai from 'chai';
 import 'mocha';
 import '@spinajs/log';
-import { renderTemplate } from '@spinajs/log-common';
 
 import { DEFAULT_GROUP_PRINCIPAL, LadderExtension, MemoryAssignmentStore, MemoryRoleStore, RbacModel, RbacSubjectResolver, SetsExtension, compileRoles, createRbacExtensions, groupPrincipalConfig, subjectKey } from '../../src/index.js';
 import type { GrantDef, LadderDef, RoleDef, SubjectResolver } from '../../src/index.js';
-
-const logLine = (fields: unknown, template?: unknown): string => (typeof fields === 'string' ? fields : renderTemplate(template as string, fields as Record<string, unknown>));
 
 const expect = chai.expect;
 
@@ -86,21 +83,6 @@ describe('authz-rbac subject sets (B33)', () => {
       expect(config(null)).to.equal(null);
       expect(config({ role: 'team', scopeType: 'team' })).to.deep.equal({ role: 'team', scopeType: 'team' });
       expect(config({ role: 'team' })).to.deep.equal({ role: 'team', scopeType: 'group' });
-    });
-
-    it('groupPrincipalConfig turns the mapping off for a non-object an unvalidated configuration holds, never on with the defaults', () => {
-      for (const groupPrincipal of ['group.member', '', false, 0, ['group.member']]) {
-        expect(groupPrincipalConfig(fakeModelInitContext({ model: 'rbac', config: { groupPrincipal } })), JSON.stringify(groupPrincipal)).to.equal(null);
-      }
-    });
-
-    it('groupPrincipalConfig warns when a malformed value turns the mapping off, not for null', () => {
-      const warned: string[] = [];
-      const log = { warn: (fields: unknown, template?: unknown) => void warned.push(logLine(fields, template)) };
-      groupPrincipalConfig(fakeModelInitContext({ model: 'rbac', config: { groupPrincipal: 'group.member' } }), log);
-      groupPrincipalConfig(fakeModelInitContext({ model: 'rbac', config: { groupPrincipal: null } }), log);
-      expect(warned).to.have.length(1);
-      expect(warned[0]).to.contain('authz.rbac.groupPrincipal is group.member,');
     });
 
     describe('memberships', () => {

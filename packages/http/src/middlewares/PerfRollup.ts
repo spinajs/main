@@ -20,7 +20,7 @@ const STARTED = Symbol('perfRollupStarted');
  */
 @Injectable(ServerMiddleware)
 export class PerfRollup extends ServerMiddleware {
-  @Config('http.perf.enabled', { defaultValue: true })
+  @Config('http.perf.enabled')
   protected Enabled!: boolean;
 
   constructor() {

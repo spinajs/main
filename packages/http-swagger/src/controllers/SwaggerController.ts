@@ -33,12 +33,12 @@ export class SwaggerController extends BaseController {
 
   /** The package config leaves `/docs/ui` unmounted, without http's generic warning, when swagger-ui-dist is missing. */
   private warnMissingUiDist(): void {
-    if (!this.Swagger.IsEnabled || this._cfg.get<unknown>('http.swagger.enabled', true) === false) return;
+    if (!this.Swagger.IsEnabled || !this._cfg.get<boolean>('http.swagger.enabled')) return;
 
     // Config arrays concatenate: an app's own /docs/ui entry comes after the package's, which stays in the list.
     const entries = this._cfg.get<IHttpStaticFileConfiguration[]>('http.Static', []).filter((s) => s.Route === '/docs/ui');
-    const { cssUrl, bundleUrl, presetUrl } = this.UiConfig ?? {};
-    const loadsFromUi = [cssUrl, bundleUrl, presetUrl].some((url) => typeof url === 'string' && url.startsWith('/docs/ui/'));
+    const { cssUrl, bundleUrl, presetUrl } = this.UiConfig;
+    const loadsFromUi = [cssUrl, bundleUrl, presetUrl].some((url) => url.startsWith('/docs/ui/'));
     if (entries.length === 0 || !loadsFromUi || entries.some((s) => s.Enabled !== false && existsSync(s.Path))) return;
 
     // The package's entry: the walk from <root> upwards found nothing, so it holds <root>/node_modules/swagger-ui-dist.
@@ -74,7 +74,7 @@ export class SwaggerController extends BaseController {
       return new NotFound({ error: 'Swagger documentation is disabled' });
     }
 
-    const cfg: Partial<ISwaggerUiConfig> = this.UiConfig || {};
+    const cfg = this.UiConfig;
 
     return new TemplateResponse(
       { template: 'swagger.pug', provider: '__fs_swagger_views__' },

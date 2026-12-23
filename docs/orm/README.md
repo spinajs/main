@@ -2,7 +2,7 @@
 
 The core ORM: models declared with decorators, a fluent query builder, relations, a unit of work with dirty tracking, transactions, a schema builder and migrations.
 
-It contains **no SQL** and talks to no database on its own. Statements and compilers are abstract; a dialect driver (`@spinajs/orm-sqlite`, `@spinajs/orm-mysql`, `@spinajs/orm-mssql`, built on `@spinajs/orm-sql`) supplies them.
+It contains **no SQL** and talks to no database on its own. Statements and compilers are abstract; a dialect driver (`@spinajs/orm-sqlite`, `@spinajs/orm-mysql`, `@spinajs/orm-postgres`, `@spinajs/orm-pglite` or `@spinajs/orm-mssql`, built on `@spinajs/orm-sql`) supplies them.
 
 ## Install
 
@@ -17,9 +17,9 @@ Pick the driver package for your database.
 | Feature | What it does |
 | --- | --- |
 | [Connections](01-connections.md) | Boots `Orm`, opens the configured connections, checks for pending migrations, binds models to the connections and reads their table info |
-| [Models](02-models.md) | Declares a model class over a table: primary keys, timestamps, soft delete, archiving and hidden columns |
-| [Model API](03-model-api.md) | Static and instance methods on `ModelBase`: get, find, where, insert, update, destroy, scopes |
-| [Converters and hydration](04-converters-and-hydration.md) | Converts column values between the database and JS, and maps rows to models and back |
+| [Models](02-models.md) | Declares a model class over a table: primary keys, timestamps, soft delete, archiving, hidden and guarded columns, column SQL specs and indexes |
+| [Model API](03-model-api.md) | Static and instance methods on `ModelBase`: get, find, where, insert, upsert, update, destroy, clone, scopes, and the errors they throw |
+| [Converters and hydration](04-converters-and-hydration.md) | Converts column values between the database and JS, maps rows to models and back, and takes request data with `fill()` |
 | [Query builder](05-query-builder.md) | Builds select, insert, update and delete queries, and hooks query and model middleware |
 | [Streams](20-streams.md) | `query.stream()`: reads a large result in batches, hydrated and populated per batch, from a server-side cursor or by keyset |
 | [Keyset pagination](21-keyset-pagination.md) | `query.paginate()`: stable pages with opaque `next`/`previous` cursors, in any mix of directions |
@@ -31,16 +31,17 @@ Pick the driver package for your database.
 | [Typed queries](18-typed-queries.md) | Checks column names, values and result shapes at compile time; strict mode is opt-in per package |
 | [Scopes and builder extensions](16-scopes-and-builder-extensions.md) | Adds your own methods to query builders: per-model scopes, prototype extensions, builder subclasses |
 | [SQL helpers](17-sql-helpers.md) | Dialect expressions (`SqlExpressions`), affected rows, duplicate keys, SQL fragments, typed raw SQL (`sql<Row>` and `executeSql`, checked by `spinajs doctor` and the `typed-sql` ESLint rule), composite-key `IN`, chunked writes and purges for stores that use a connection directly |
-| [Relations](06-relations.md) | Declares belongs-to, one-to-many and many-to-many relations, populates them and queries by them |
+| [Relations](06-relations.md) | Declares belongs-to, one-to-many, many-to-many, recursive and custom relations, populates them, queries by them and changes their members |
 | [Unit of work](07-unit-of-work.md) | Saves a model graph in dependency order with dirty tracking, an identity map and orphan policies |
 | [Transactions](08-transactions.md) | Runs queries and saves atomically, with isolation levels and shared table locks |
 | [Schema builder](09-schema-builder.md) | Creates and alters tables, columns, indexes, foreign keys, views, events and databases |
 | [Migrations](10-migrations.md) | `OrmMigrator`: orders, locks and runs migrations and their seeds from `npx spinajs migrate-up`, re-reads the touched models; the boot check (`OrmMigrationGuard`, `db.MigrationCheck`); `resolveMigrationTool()`; `migrateTestDatabase()` |
-| [JSON schema](11-json-schema.md) | Builds a JSON schema from a model for validation |
+| [JSON schema](11-json-schema.md) | Builds a request and a response JSON schema of every model from its table |
 | [Architecture](12-architecture.md) | How a query becomes SQL, and the extension points a dialect driver implements |
 | [Observability and resilience](13-observability-and-resilience.md) | Pool metrics, connection state and retry with backoff |
 | [Discrimination maps](14-discrimination-maps.md) | Hydrates rows of one table into different model subclasses by a discriminator column |
-| [Metadata models](15-metadata-models.md) | Key-value metadata attached to a model through a relation |
+| [Metadata models](15-metadata-models.md) | Free-form key/value data of a model in a table of its own, read and written by key |
+| [Session settings](34-session-settings.md) | Sets values on the database session (a tenant, a principal) for the statements of a transaction |
 | [Schema diff](19-schema-diff.md) | Compares the schema the models declare with a live database: partial models, unmanaged columns, what is compared, `MIG0xx` codes |
 | [Model columns from the manifest](23-manifest-model-source.md) | `db.Models.Source = 'manifest'`: no `tableInfo()` merge at boot, drift checks for declared columns, converters by family |
 
@@ -85,5 +86,10 @@ Step-by-step solutions for common tasks, from a first model to migrations: see [
   - [Statements](../orm-sql/03-statements.md): the SQL fragments builders collect, and custom statements.
 - [`@spinajs/orm-sqlite`](../orm-sqlite/README.md): SQLite driver.
 - [`@spinajs/orm-mysql`](../orm-mysql/README.md): MySQL driver.
+- [`@spinajs/orm-postgres`](../orm-postgres/README.md): PostgreSQL driver.
+- [`@spinajs/orm-pglite`](../orm-pglite/README.md): PostgreSQL in the process (PGlite), for tests and local use.
 - [`@spinajs/orm-mssql`](../orm-mssql/README.md): Microsoft SQL Server driver.
+- [`@spinajs/orm-history`](../orm-history/README.md): row history of a model.
+- [`@spinajs/intl-orm`](../intl-orm/README.md): translated columns.
+- [`@spinajs/testing-orm`](../testing-orm/README.md): a database for tests.
 - [`@spinajs/orm-http`](../orm-http/README.md): loads models from request arguments, declarative filtering and DTO fields resolved to entities.

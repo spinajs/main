@@ -17,6 +17,10 @@ const authnHttp = {
         // authn.request runs on every request: off unless an app needs it.
         request: false,
       },
+      admin: {
+        basePath: 'authn/admin/users',
+      },
+      // No logout.clearSiteData here: config arrays concatenate, so an app could never shorten the list.
     },
   },
   http: {

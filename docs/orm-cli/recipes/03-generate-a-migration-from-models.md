@@ -74,7 +74,7 @@ npx spinajs migrate-diff --check --env ci
 
 `migrate-diff` boots the `Orm` like the other migration commands, through `resolveCliMigrator()` without the boot check, so it works while tables are still missing. It builds the target schema from the models in the manifest that map to the connection (by its name, an alias, or no connection for `default`), reads the live tables with the driver's introspection, and diffs the two. Models may be partial: a live column no model declares is reported and never dropped.
 
-stdout carries only the result (the file path, the DDL or the change list), so a script can read it. Diagnostics (`MIG001` to `MIG007`) go to stderr; an error diagnostic stops the command with exit code `1` and writes nothing.
+stdout carries only the result (the file path, the DDL or the change list), so a script can read it. Diagnostics (`MIG001` to `MIG008`) go to stderr; an error diagnostic stops the command with exit code `1` and writes nothing.
 
 Details: [Generating migrations](../09-generating-migrations.md), [Schema diff](../../orm/19-schema-diff.md).
 

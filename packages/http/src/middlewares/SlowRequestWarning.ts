@@ -18,10 +18,10 @@ const STARTED = Symbol('slowRequestStarted');
  */
 @Injectable(ServerMiddleware)
 export class SlowRequestWarning extends ServerMiddleware {
-  @Config('http.slowRequest.enabled', { defaultValue: true })
+  @Config('http.slowRequest.enabled')
   protected Enabled!: boolean;
 
-  @Config('http.slowRequest.thresholdMs', { defaultValue: 1000 })
+  @Config('http.slowRequest.thresholdMs')
   protected ThresholdMs!: number;
 
   @Logger('http')

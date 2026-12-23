@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. **Declaration.** Each decorator pushes an `IArgument` or `IOption` onto the class metadata (`cli:argument` / `cli:options`). Stacked decorators run bottom-up, so they `unshift` and the list keeps the top-to-bottom order you wrote.
+1. **Declaration.** Each decorator pushes an `IArgument` or `IOption` onto the class metadata, under the exported keys `META_ARGUMENT` (`'cli:argument'`) and `META_OPTION` (`'cli:options'`); a tool that lists the options of a command reads them with `Reflect.getMetadata()`. Stacked decorators run bottom-up, so they `unshift` and the list keeps the top-to-bottom order you wrote.
 2. **Option build.** For each `IOption`, `Cli.resolve()` creates `new Option(flags, translate(description))` and applies, in this order: `choices`, `parser`, `env`, `conflicts`, `implies`, `preset`. With both `choices` and `parser`, the raw value is checked against `choices` first and then passed to `parser`.
 3. **Option default.** `Cli` takes `defaultValue`; when it is `undefined` and `configKey` is set, it takes `Configuration.get(configKey)`. A required option gets `makeOptionMandatory(true)` and no default (a default is dropped with the warning `Option ... is required; ignoring its default value`). Otherwise a defined default is set with `opt.default()`.
 4. **Argument build.** For each `IArgument`, a name without brackets becomes `<name>` when `required`, `[name]` otherwise, with `...` appended when `variadic`. A name that already starts with `<` or `[` and ends with `>` or `]` is used as written. Then `choices`, `parser` and `defaultValue` are applied, `choices` and `parser` combined as for options.
@@ -123,6 +123,7 @@ export class ResendInvoicesCommand extends CliCommand {
 - A required option ignores `defaultValue` and `configKey`; `env` still satisfies it.
 - Option keys in the options object are camel case of the long flag: `--older-than` is `olderThan`, `--no-color` is `color`.
 - `conflicts` and `implies` take those camel-case keys: `conflicts: 'dryRun'`.
+- Do not name an option after one of the program: `--version`, or an option a [`CliCommandHook`](04-lifecycle-hooks.md#clicommandhook-wrap-the-action-of-every-command) adds, such as `--tenant` of `@spinajs/tenancy`. The program takes it before the command sees it.
 - The object form types `defaultValue` as `string | boolean | string[]`; for another type use the positional form.
 - The object form types `parser` as `(value: string, previous: any) => unknown`, so any converter such as `(v) => parseInt(v, 10)` fits.
 

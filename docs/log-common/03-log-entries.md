@@ -24,10 +24,10 @@
 
 | Call | Becomes |
 | --- | --- |
-| `log.info('User %s signed in', id)` | `createLogMessageObject('User %s signed in', null, level, name, vars, id)` |
-| `log.error(err, 'Payment %s failed', id)` | `createLogMessageObject(err, 'Payment %s failed', level, name, vars, id)` |
+| `log.info('Order %d placed', id)` | `createLogMessageObject('Order %d placed', null, level, name, vars, id)` |
+| `log.error(err, 'Payment %d failed', id)` | `createLogMessageObject(err, 'Payment %d failed', level, name, vars, id)` |
 | `log.error(err)` | `message` is `err.message` |
-| `log.warn('Read of %s failed', file, err)` | `createLogMessageObject('Read of %s failed', null, level, name, vars, file, err)`; `err` is past the one specifier, so it becomes `error` |
+| `log.warn('Attempt %d failed', attempt, err)` | `createLogMessageObject('Attempt %d failed', null, level, name, vars, attempt, err)`; `err` is past the one specifier, so it becomes `error` |
 | `log.info({ userId }, 'User ${userId} signed in')` | `renderTemplate()` on the message with the call's fields, then `createLogMessageObject(null, text, level, name, { ...vars, ...fields }, ...args)` |
 
 ## API
@@ -39,7 +39,7 @@
 | `renderValue` | `(v: unknown) => string` | Renders one field value for a log line. |
 | `ILogEntry` | `{ Level: LogLevel; Variables: LogVariables }` | What a target receives. |
 | `LogVariables` | `ILogStaticVariables & ILogVariable` | `error`, `level`, `logger`, `message` plus any `[key: string]: unknown`. |
-| `ILogStaticVariables` | `{ error: Error \| undefined; level: string; logger: string; message: string }` | The core fields. |
+| `ILogStaticVariables` | `{ error: ISerializedError \| Error \| undefined; level: string; logger: string; message: string }` | The core fields. |
 | `ILogVariable` | `{ [key: string]: unknown \| (() => unknown) }` | Extra fields. |
 
 ### `renderTemplate()` rules
@@ -63,7 +63,7 @@
 | String of letters, digits and `_ . , : ; / \ + @ # ~ * ! ? & \| ( ) [ ] < > ' -` | As it is |
 | Any other string | JSON-quoted and escaped |
 
-Escaping turns `$`, U+007F to U+009F, Unicode line and paragraph separators, bidi marks and the BOM into `\uXXXX`. A value therefore cannot add a line, flip text direction or inject a `${...}` placeholder into the layout.
+Escaping turns `$`, U+007F to U+009F, Unicode line and paragraph separators, bidi marks and the BOM into `\uXXXX`. A value therefore stays plain text on one line.
 
 ## Layout variables
 
@@ -87,14 +87,15 @@ ${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} ($
 ## Important behaviour
 
 - `Variables.error` holds the serialized record (`ISerializedError`), not the `Error`; `ILogStaticVariables` types it as `ISerializedError | Error | undefined`. Read `error.message` and `error.stack` from the record; `instanceof Error` is `false`.
-- Per-call fields and logger variables override the core fields. A field named `message`, `level` or `logger` replaces the computed one.
+- Per-call fields and logger variables override the core fields. A variable named `message`, `level` or `logger` replaces the computed one; `FrameworkLogger` removes these three from the fields of a call first.
 - When `logger` is `null` or `undefined`, `Variables.logger` is the `message` argument.
-- `format()` from `@spinajs/configuration-common` also expands `${...}` inside `message`. Text passed through `%s` is not escaped; a value containing `${level}` is expanded by the layout. Values passed as fields go through `renderValue()` and are escaped.
+- Only values passed as fields go through `renderValue()` and are escaped. The message string and printf arguments are not, so they are for constant text, numbers and ids your code creates.
 - `createLogMessageObject()` does not check `level`. For a number missing from `LogLevelStrings`, `Variables.level` is that number as a string.
 
 ## Best practices
 
-- Pass untrusted values (user names, URLs, headers) as fields with a `${field}` template, not as `%s` args.
+- Pass untrusted values (user names, URLs, headers) as fields with a `${field}` template, never in the message string or as `%s` args.
+- Give an error call its own message: `log.error(err, 'import failed')`. Without one the entry's message is `err.message`, which can hold text from outside.
 - Keep the template constant and the data in fields: targets such as `JsonTarget` keep the fields as separate keys.
 - Use `${?field}...${/field}` for optional parts instead of building the message with string concatenation.
 

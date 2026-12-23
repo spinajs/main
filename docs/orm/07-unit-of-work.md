@@ -5,20 +5,21 @@
 ## How it works
 
 1. `ModelBase.save(options?)` calls `UnitOfWork.save(root, options)`.
-2. `UnitOfWork.save` reads the root's descriptor and resolves its connection as `OrmConnection`. A model without `@Model` or with an unknown connection throws `OrmException`.
+2. `UnitOfWork.save` reads the root's descriptor and resolves its connection. A model without `@Model` or with an unknown connection throws `OrmException`.
 3. It opens `OrmDriver.transaction()`. Inside a caller's transaction this becomes a savepoint; see [Transactions](08-transactions.md).
 4. `UnitOfWork.identityMapFor()` picks the identity map: the one stored on the current transaction context (`ITransactionContext.IdentityMap`), created on first use, or a fresh `IdentityMap` when no transaction is in scope.
 5. `SubjectBuilder.collect(root)` walks the graph breadth-first and canonicalizes every model through `IIdentityMap.add()`, so a row reached by two paths yields one instance. It follows:
    - a `@BelongsTo` whose `SingleRelation.Value` is set, populated or not;
-   - a `@HasMany` or `@HasManyToMany` **only when its `Populated` flag is `true`**;
+   - a `@HasMany` or `@HasManyToMany` of a loaded model **only when its `Populated` flag is `true`**; every one of a new model, which has no rows to lose. `save()` marks those populated;
+   - of a `@HasManyToMany`, the new members only. A member that is already in the database is a reference: `save()` links it and does not write its changes;
    - never a `Query` or `Virtual` relation.
-6. `UnitOfWork.assertSingleConnection()` throws `OrmException` when a collected model declares another `@Connection` name than the root.
+6. `UnitOfWork.assertSingleConnection()` throws `OrmException` when a collected model, or the junction model of a followed many-to-many, is on a connection the root's transaction does not reach.
 7. With `{ reload: true }`, `UnitOfWork.reloadSnapshots()` re-reads every persisted model (one `SELECT` per model class) and rebases its baseline. See [Important behaviour](#important-behaviour).
 8. `SubjectBuilder.buildFrom(models)` creates one `Subject` per model and fills a `SubjectSet`:
    - `SubjectOperation.Insert` when `model.IsNew`, `Update` when `model.IsDirty`, otherwise `None`. An update subject records `ChangedColumns` from `model.changeSet()`.
    - Every `@BelongsTo` with a value adds an `IPendingForeignKey` (column, target model, target join column). The value is read later, because the target may not have a key yet.
    - Every populated `@HasMany` produces an `IRelationDelta` (`Added`, `Kept`, `RemovedKeys`) against the owner's relation snapshot, and adds the owner's key as a pending foreign key on each member.
-   - Every populated `@HasManyToMany` produces an `IJunctionDelta`: junction rows to insert and to delete.
+   - Every populated `@HasManyToMany` produces an `IJunctionDelta`: junction rows to insert, to update (a kept link whose junction model has changes) and to delete.
    - `buildOrphans()` turns removed `@HasMany` keys into `IOrphanDelta`s. It calls `resolveOrphanPolicy()`, which can throw (see [Orphan policy](#orphan-policy)). A key still alive somewhere in the graph (re-parented) is not an orphan.
 9. `SubjectSorter.sort(set)` returns an `ISortedPlan`:
    - `Inserts`: topologically sorted, parents first. A cycle between rows of the **same table** is broken by moving the foreign key to `DeferredForeignKeys`; a cycle between different tables throws `OrmCycleException`.
@@ -59,7 +60,7 @@ sequenceDiagram
 | --- | --- | --- |
 | Inserts | `SubjectExecutor.runInserts()` | One `INSERT` per model, in sorted order. Pending foreign keys are read from their targets just before each statement. |
 | Updates | `SubjectExecutor.runUpdates()` | One `UPDATE ... WHERE <pk>` per model with a non-empty diff, primary key columns excluded. A changed column set to `undefined` is written NULL, on SQLite too, and so is a changed column of a kept link's junction row. A model whose only change is a relation-managed foreign key set to `undefined` while its relation holds no target gets no statement and does not count in `Updated`. Deferred self-references are written here. A column a hook stores itself ([`heldColumns()`](26-model-hooks.md#columns-a-hook-stores-itself)) stays out of the statement; a row that changed nothing else gets none. |
-| Junctions | `SubjectExecutor.runJunctions()` | Per many-to-many delta: junction `INSERT`s first, then junction `DELETE`s scoped to the owner. |
+| Junctions | `SubjectExecutor.runJunctions()` | Per many-to-many delta: junction `INSERT`s, then an `UPDATE` per kept link with changed columns, then junction `DELETE`s scoped to the owner. |
 | Orphans | `SubjectExecutor.runOrphans()` | `nullify` and `soft-delete` as `UPDATE`s first, then `delete` as `DELETE`s. |
 
 Before each insert, `generateClientSideKeys()` fills empty `uuid` keys and `assertAssignedKeys()` throws `OrmException` for an empty `assigned` key. When a key column is `auto`, the executor asks for `RETURNING` if the driver reports `insertReturning`, and takes the key the connection's `ServerResponseMapper.insertedKeys()` reports (see [Primary key strategies](02-models.md#primary-key-strategies)). A key the model already holds is never overwritten. When the key is still empty and `insertedKeys()` reports none, the save throws `OrmException` (`insert of <Model#key> returned no generated key ...`) and rolls back, before any subject that references the key is written. `ModelBase.insert()` and `Model.insert()` leave such a key empty instead.
@@ -77,6 +78,7 @@ Every inserted or updated model gets `takeSnapshot()` right after its statement,
 | `Deleted` | Rows hard-deleted by the `delete` orphan policy. |
 | `SoftDeleted` | Rows stamped by the `soft-delete` orphan policy, or by `delete` on a `@SoftDelete` model. |
 | `JunctionInserted` | Junction rows inserted. |
+| `JunctionUpdated` | Junction rows of kept links whose own columns changed. |
 | `JunctionDeleted` | Junction rows deleted. |
 
 ## Decorators
@@ -128,12 +130,22 @@ None of these are resolved through DI: `UnitOfWork.save()` constructs them with 
 | `SubjectBuilder` | Graph walk and diff into a `SubjectSet` | `new SubjectBuilder(identityMap)` | Subclass and call `build(root)` yourself. |
 | `SubjectSorter` | Orders a `SubjectSet` into an `ISortedPlan`; throws `OrmCycleException` | `new SubjectSorter()` | Subclass and call `sort(set)` yourself. |
 | `SubjectExecutor` | Runs an `ISortedPlan`; does **not** open a transaction | `new SubjectExecutor(options)` | Subclass; wrap `execute(plan)` in `driver.transaction()`. |
-| `IIdentityMap` | `(table, primary key) -> instance` for one save or one transaction | `IdentityMap` | Implement `get`, `has`, `add`, `Size`, `clear`; pass it to `SubjectBuilder`. |
+| `IIdentityMap` | `(table, primary key) -> instance` for one save or one transaction | `IdentityMap`, which keys rows by `identityKey(pk)` | Implement `get`, `has`, `add`, `Size`, `clear`; pass it to `SubjectBuilder`. |
 | Value converter snapshot hooks | Copy and compare a mutable column value for the diff | Built-in copy rules in `snapshotValue()` / `snapshotEquals()` | Implement `snapshotValue` and `snapshotEquals` on the column's converter. See [Converters and hydration](04-converters-and-hydration.md). |
+
+What a plan holds:
+
+| Type | Members |
+| --- | --- |
+| `SubjectSet` | `Subjects`, `Junctions`, `Orphans`; `find(model)`; `IsEmpty`, `true` when the save would send no statement. |
+| `Subject` | `Model`, `Descriptor`, `Operation`, `ChangedColumns`; `PendingForeignKeys`, the keys read from another model right before the statement; `DeferredForeignKeys`, the ones a follow-up `UPDATE` writes; `RelationDeltas`, the changed has-many memberships; `Identity`, a label such as `Order#5` for messages. |
+| `ISortedPlan` | `Inserts`, `Updates`, `Junctions`, `Orphans`, in the order they run. |
+
+`identityKey(pk)` turns a key into the text the map uses, a composite key included, and gives `null` when a part is missing. It keeps the type: `1` and `'1'` are different keys.
 
 ### Snapshot and dirty-tracking API
 
-Every `ModelBase` instance carries a diff baseline (`IModelSnapshot`): a value copy of each non-virtual column, plus the member primary keys of each populated relation.
+Every `ModelBase` instance carries a diff baseline (`IModelSnapshot`): a value copy of each stored column (not a `Virtual` or `@Ignore()` one), plus the member primary keys of each populated relation.
 
 | Member | Meaning |
 | --- | --- |
@@ -147,22 +159,24 @@ Every `ModelBase` instance carries a diff baseline (`IModelSnapshot`): a value c
 
 The ORM takes a snapshot when a `SELECT` hydrates a model, after `insert()`, `update()`, `archive()` and `refresh()`, after a static `insert()` of model instances, and after each `save()` statement. A relation snapshot is taken when the relation is populated.
 
-`snapshotValue()` copies `Buffer`, `Date`, plain arrays and plain objects, and keeps primitives and luxon `DateTime` as they are. Any other object becomes the `UNCOPYABLE` marker, which never compares equal: that column is written on every save rather than silently never. `snapshotEquals()` treats `null` and `undefined` as different, compares `DateTime` and `Date` by instant, `Buffer` by content, and objects deeply.
+`snapshotValue()` copies `Buffer`, `Date`, plain arrays and plain objects, and keeps primitives and luxon `DateTime` as they are. Any other object becomes the `UNCOPYABLE` marker, which never compares equal: that column is written on every save rather than silently never. `snapshotEquals()` treats `null` and `undefined` as different, compares `DateTime` and `Date` by instant, `Buffer` by content, and objects deeply. `changeSet()` reports the old value of an `UNCOPYABLE` column as `undefined` (`baselineValue()`).
+
+For a baseline outside a model, `createSnapshot()` returns an empty one and `snapshotFromRow(descriptor, row)` returns the `Columns` map of a raw database row, converted as `hydrate()` converts it.
 
 ## Important behaviour
 
-- **An unpopulated relation is invisible.** `save()` reads a `@HasMany` or `@HasManyToMany` only when `Populated` is `true`. An empty array on a new or freshly loaded model deletes nothing, and pushing onto an unpopulated relation inserts nothing.
-- **Every relation of a new model starts unpopulated.** Set `order.Lines.Populated = true` before pushing children onto a model you constructed, or load with `.populate('Lines')`.
+- **An unpopulated relation of a loaded model is invisible.** `save()` reads its `@HasMany` or `@HasManyToMany` only when `Populated` is `true`: an empty list deletes nothing, and pushing onto it inserts nothing. Load it with `.populate('Lines')` first.
+- **A new model needs no such step.** Everything in the lists of a model that was never in the database is saved with it: `order.Lines.push(line)`, then `order.save()`.
 - **Emptying a populated relation applies the orphan policy to every former member.** `order.Lines.empty()` after `populate()` removes or nullifies every line on the next save.
 - **Re-parenting is not orphaning.** A child removed from one owner and pushed onto another owner in the same graph gets its foreign key rewritten by an `UPDATE`. Both relations must be populated and both owners reachable from the root.
-- **Many-to-many never touches targets.** Removing a tag from an order deletes the junction row only. A new tag is inserted before its junction row.
+- **Many-to-many never touches existing targets.** Removing a tag from an order deletes the junction row only, and an edit of a tag that is already in the database is not written: call `tag.save()`. A new tag is inserted before its junction row.
 - **One transaction per call.** A failure in any phase rolls back every statement of the save. An unchanged graph still opens and commits a transaction, with no other statements.
-- **Snapshots move inside the transaction.** Models are re-snapshotted as their statements succeed. A rollback, of `save()` or of an enclosing transaction, does not restore them: the in-memory models read clean, and new ones carry a snapshot and a key that are not in the database.
+- **Only a failed `save()` restores the models.** When your own transaction rolls back after a `save()` in it succeeded, the models are not put back: they read clean, and new ones carry a snapshot and a key that are not in the database. Load them again, or call `clearSnapshot()` before a retry inserts them.
 - **The identity map is shared per transaction.** Several `save()` calls inside one caller transaction share one `IdentityMap`. The first instance saved for a row is canonical: a later save of a different instance of the same row walks the first instance, so edits made only on the second instance are not written.
 - **The identity map keys on table name.** A `@DiscriminationMap` subclass instance and its base-class instance of the same row are one entry. See [Discrimination maps](14-discrimination-maps.md).
-- **One connection per graph.** A related model on another connection throws `OrmException` before anything is written. Save each connection's graph separately. Names that resolve to one driver are one connection: the connection's `Name`, `default` when `db.DefaultConnection` names it, and every `db.Aliases` entry that points at it. So are two connections that declare the same `SharedServer` and the same `Driver`: their rows go through the root's transaction. `driver.sharesServerWith(other)` answers that test for two drivers.
+- **One connection per graph.** A related model on another connection throws `OrmException` before anything is written. Save each connection's graph separately. Names that resolve to one driver are one connection: the connection's `Name`, `default` when `db.DefaultConnection` names it, and every `db.Aliases` entry that points at it. So are two connections that declare the same `SharedServer` and the same `Driver`: their rows go through the root's transaction. `driver.sharesServerWith(other)` answers that test for two drivers, `UnitOfWork.sharesTransaction(driver, connection, Model)` for a driver and the connection of a model. A many-to-many target that is already in the database may live on any connection; its junction table may not.
 - **Self-referencing trees insert in one call.** A category and its new parent category insert parent first; when two new rows of one table point at each other, one foreign key is written by a follow-up `UPDATE`. A cycle across two tables throws `OrmCycleException`.
-- **`reload` is last-write-wins, not conflict detection.** A column you edited keeps your value; a column you did not touch adopts the current database value and is not written. Two callers editing the same column still race. A row deleted meanwhile is re-inserted (its snapshot is cleared).
+- **`reload` is last-write-wins, not conflict detection.** A column you edited keeps your value; a column you did not touch adopts the current database value and is not written. Two callers editing the same column still race. A row deleted meanwhile is re-inserted (its snapshot is cleared). A `@Version()` model is the exception: it keeps the version it was read at, so a changed or deleted row throws `OptimisticLockError`.
 - **Model inserts are one statement per row.** `chunk` does not batch them, because each generated key is needed by the next statement.
 - **`save()` does not throw on affected-row counts.** An `UPDATE` that matches no row (deleted by another process, outside the caller's tenant) is not counted in `Updated`, and the model keeps its changes; `NoRowsAffected` is never thrown. A connection without a count (MSSQL with `SET NOCOUNT ON`) counts the row. `NoRowsAffected` comes from the `insertModel()` and `deleteModel()` helpers; see [Model API](03-model-api.md).
 - **The `UPDATE` payload excludes primary key columns.** Changing a key value on a loaded model is not written by `save()`.
@@ -179,14 +193,13 @@ The ORM takes a snapshot when a `SELECT` hydrates a model, after `insert()`, `up
 ## Patterns and antipatterns
 
 ```ts
-// Don't: Lines was never populated, so save() inserts the order and ignores the line.
-const order = new Order({ Status: 'new' });
+// Don't: Lines of a loaded order was never populated, so save() ignores the line
+const order = await Order.getOrFail(orderId);
 order.Lines.push(new OrderLine({ Sku: 'SKU-1', Quantity: 2 }));
 await order.save();
 
 // Do
-const order = new Order({ Status: 'new' });
-order.Lines.Populated = true;
+const order = await Order.where('Id', orderId).populate('Lines').firstOrFail();
 order.Lines.push(new OrderLine({ Sku: 'SKU-1', Quantity: 2 }));
 await order.save();
 ```
@@ -283,7 +296,6 @@ export async function placeOrder(customerId: number, skus: string[]): Promise<IS
 
   const order = new Order({ Status: 'new' });
   order.Customer.attach(customer);
-  order.Lines.Populated = true;
 
   for (const sku of skus) {
     order.Lines.push(new OrderLine({ Sku: sku, Quantity: 1 }));
@@ -334,4 +346,6 @@ export function describeSave(root: ModelBase): string[] {
 - [Converters and hydration](04-converters-and-hydration.md): `snapshotValue` / `snapshotEquals` converter hooks; hydration that takes the first snapshot.
 - [Relations](06-relations.md): relation objects, `populate()`, and `sync()` / `update()`, which write one relation without `save()`.
 - [Discrimination maps](14-discrimination-maps.md): why the identity map keys on table name.
+- [Optimistic locking](22-optimistic-locking.md): refuse a save of a row that changed meanwhile.
+- [Model hooks](26-model-hooks.md): code that runs around each row `save()` writes.
 - [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md): drivers that decide `insertReturning` and transaction behaviour.

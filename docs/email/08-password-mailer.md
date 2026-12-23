@@ -1,6 +1,6 @@
 # Password mails
 
-`EmailPasswordMailer` sends the password reset and account invite mails of `@spinajs/authn-local` through `EmailService.send()`. Every mail is an MJML template: the mailer builds the `IEmail` (template, model, subject, redaction list) and the transport renders it through `@spinajs/templates`, where the `.mjml` extension selects `MjmlRenderer` from `@spinajs/templates-mjml` (handlebars, then `mjml2html`). It sends at once, never queues, and marks the secret and the reset link for [redaction](07-secret-redaction.md), so neither reaches a queue, the `EmailSent` event, a log or an error.
+`EmailPasswordMailer` sends the mails of `@spinajs/authn-local` through `EmailService.send()`: password reset, account invite, address verification, sign-in code, "you already have an account" and address change. Every mail is an MJML template: the mailer builds the `IEmail` (template, model, subject, redaction list) and the transport renders it through `@spinajs/templates`, where the `.mjml` extension selects `MjmlRenderer` from `@spinajs/templates-mjml` (handlebars, then `mjml2html`). It sends at once, never queues, and marks the secret and the reset link for [redaction](07-secret-redaction.md), so neither reaches a queue, the `EmailSent` event, a log or an error.
 
 The queue is used one step earlier: with `authn.local.mail.delivery: 'queue'` an `AuthnMailJob` that holds no secret waits in the queue, and the consumer calls this mailer when it runs ([Mail delivery](../authn-local/13-mail-delivery.md)).
 
@@ -29,7 +29,7 @@ The fields of authn-local's `PasswordMail`, declared here so this package never 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `identity` | `{ type: string; id: string }` | Who the mail is for. |
-| `purpose` | `'reset' \| 'invite' \| 'verify' \| 'code' \| 'account-exists' \| 'email-change'` | Which mail. `email-change` goes to the address an account asked to move to; the page of `verify` redeems it. |
+| `purpose` | `'reset' \| 'invite' \| 'verify' \| 'code' \| 'account-exists' \| 'email-change'` | Which mail; the type is `PasswordMailPurpose`. `email-change` goes to the address an account asked to move to; the page of `verify` redeems it. |
 | `to` | `{ email?: string; name?: string }` | Recipient address and display name. |
 | `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself. |
 | `code` | `string`, optional | The 6-digit code of purpose `code`. |
@@ -70,7 +70,7 @@ Write values with `{{Name}}` and blocks with `{{#if ActionUrl}}...{{else}}...{{/
 
 ### Override one template
 
-Copy the built-in file into your app's template filesystem, edit it, and point the purpose at it. The other purpose keeps its built-in file.
+Copy the built-in file into your app's template filesystem, edit it, and point the purpose at it. The other purposes keep their built-in files.
 
 ```ts
 // config/email.ts in your app
@@ -91,9 +91,11 @@ A `template` must be a non-empty `.mjml` path, or `{ file, fs }` with an `.mjml`
 
 ## Configuration
 
+The type of `email.password` is `PasswordMailConfiguration`; each purpose under it is a `PasswordMailPurposeConfiguration` (`subject`, `template`).
+
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `email.password.connection` | `string` | `email.defaultConnection` | a connection name | Connection for both mails. |
+| `email.password.connection` | `string` | `email.defaultConnection` | a connection name | Connection for every password mail. |
 | `email.password.from` | `string` | connection's `defaults.mailFrom` (SMTP) | address | Sender. |
 | `email.password.lang` | `string` | not set | locale | Template language. |
 | `email.password.appName` | `string` | `app.name` | | `AppName` in the templates. |
@@ -140,7 +142,7 @@ export default {
 | `new EmailPasswordMailer()` (as DI builds it) | `@Config('email.password')`, `@Config('email.defaultConnection')` | `DI.resolve(EmailService)` |
 | `new EmailPasswordMailer({ email, options, defaultConnection })` | `options`, `defaultConnection` | `email` |
 
-The `Deps` form needs no container; use it in unit tests and in code that holds its own `EmailService`.
+The `Deps` form (`EmailPasswordMailerDeps`) needs no container; use it in unit tests and in code that holds its own `EmailService`.
 
 ### Register without `@spinajs/users`
 
@@ -207,7 +209,7 @@ export async function sendReset(emails: EmailService, address: string, secret: s
 - **HTML only.** There is no plain-text body: every mail is the rendered MJML template. The built-in texts are English; override the templates for any other language.
 - **The transport renders.** `EmailSenderSmtp` loads the file from its filesystem and calls `Templates.render()`; importing `@spinajs/email` registers `MjmlRenderer`. A transport that renders nothing (`BlackHoleEmailSender`) sends no body.
 - **Errors never carry the secret**, and have no `cause`.
-- **Template filesystems should have no `authz.fs` entry.** Inline reset and invite mails run without a user, so a guarded template read is refused; `AuthnMailJob` runs as the system principal.
+- **Template filesystems should have no `authz.fs` entry.** Mails sent inline run without a user, so a guarded template read is refused; `AuthnMailJob` runs as the system principal.
 
 ## Best practices
 

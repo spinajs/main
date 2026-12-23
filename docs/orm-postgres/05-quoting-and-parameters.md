@@ -13,7 +13,7 @@ How identifiers and literals are written on a PostgreSQL connection, and how the
    - arrays (the one binding of a `whereIn()` over 1000 values) → one untyped array literal, `'{"a","b"}'`: every element in double quotes with `"` and `\` escaped by a backslash, `null` as `NULL`, numbers, booleans and dates written as above, and the whole text quoted as a string. PostgreSQL takes the element type from the column, as for a bound array; `ARRAY['a', 'b']` would be `text[]` and fail against a `uuid` or enum column. A nested array or an object element throws `InvalidArgument`.
 3. **Placeholders.** Compiled DML keeps `?` placeholders and a bindings array. `PostgresOrmDriver._executeOnDbOnce()` calls `toDriverStatement(stmt, params)` before sending:
    - with no bindings, the statement is sent unchanged, so a `?` inside an inlined literal survives;
-   - with `n` bindings, the first `n` `?` characters become `$1..$n`, left to right, and any later `?` stays as text.
+   - with `n` bindings, the first `n` placeholders become `$1..$n`, left to right, and any later `?` stays as text. A `?` inside `'...'` or `"..."`, and the operators `?|` and `?&`, are not placeholders.
 4. **Internal SQL.** The driver's own statements (`SET search_path`, `SAVEPOINT`) quote names with `pgEscapeIdentifier()`; they never bind identifiers.
 
 ## Services and extension points
@@ -62,7 +62,6 @@ export class UtcLiteralsPostgresDriver extends PostgresOrmDriver {
 - `toPositionalParameters()` rewrites every `?`, including those inside string literals.
 - `PostgresLiteralQuoter.quote()` throws `InvalidArgument` for objects, nested arrays and invalid dates; bind them instead.
 - An inlined array literal carries no element type. Where PostgreSQL cannot infer one from the other operand (`SELECT '{"a"}'` alone), cast it in your SQL: `'{"a"}'::text[]`.
-- The JSON operators `?`, `?|` and `?&` collide with placeholders. In a statement with bindings, the first ones are rewritten as parameters. Use the function forms `jsonb_exists()`, `jsonb_exists_any()` and `jsonb_exists_all()`.
 
 ## Best practices
 

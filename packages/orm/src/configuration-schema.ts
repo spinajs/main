@@ -1,6 +1,5 @@
 import { DI } from '@spinajs/di';
 import { CONFIGURATION_SCHEMA } from '@spinajs/configuration-common';
-import { DEFAULT_EXPLAIN_OPTIONS } from './explain/options.js';
 
 export const ORM_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/orm.configuration.schema.json',
@@ -8,23 +7,30 @@ export const ORM_CONFIGURATION_SCHEMA = {
   description: 'ORM configuration (db.*)',
   type: 'object',
   properties: {
+    // Entries and alias targets stay untyped: validation reads every ConfigVar under a key the schema names, before
+    // the var can answer (authz-fs ships an alias as a ConfigVar).
+    Connections: { type: 'array', items: { type: 'object' }, default: [] },
+    DefaultConnection: { type: 'string' },
+    Aliases: { type: 'object', default: {} },
     // enum, not type: 'boolean': coerceTypes would read null and 0 as false and switch the check off
     StrictTableCheck: { enum: [true, false], default: true },
     MigrationCheck: { enum: ['fail', 'warn', 'off'], default: 'fail' },
     Explain: {
       type: 'object',
       properties: {
-        Enabled: { enum: [true, false], default: DEFAULT_EXPLAIN_OPTIONS.Enabled },
-        SlowQueryMs: { type: 'number', minimum: 0, default: DEFAULT_EXPLAIN_OPTIONS.SlowQueryMs },
-        MaxPerMinute: { type: 'integer', minimum: 0, default: DEFAULT_EXPLAIN_OPTIONS.MaxPerMinute },
-        CaptureBindings: { enum: [true, false], default: DEFAULT_EXPLAIN_OPTIONS.CaptureBindings },
+        Enabled: { enum: [true, false], default: false },
+        SlowQueryMs: { type: 'number', minimum: 0, default: 200 },
+        MaxPerMinute: { type: 'integer', minimum: 0, default: 10 },
+        CaptureBindings: { enum: [true, false], default: false },
       },
+      default: {},
     },
     Models: {
       type: 'object',
       properties: {
         Source: { enum: ['database', 'manifest'], default: 'database' },
       },
+      default: {},
     },
     WriteCapture: {
       type: 'object',
@@ -37,6 +43,7 @@ export const ORM_CONFIGURATION_SCHEMA = {
         // table names; empty: no table needs an observer
         Required: { type: 'array', items: { type: 'string', minLength: 1 }, default: [] },
       },
+      default: {},
     },
     Transaction: {
       type: 'object',
@@ -45,6 +52,7 @@ export const ORM_CONFIGURATION_SCHEMA = {
         // 0: no warning; the maximum is the largest delay setTimeout keeps (a larger one fires after 1 ms)
         TurnWarnMs: { type: 'integer', minimum: 0, maximum: 2147483647, default: 30000 },
       },
+      default: {},
     },
   },
 };

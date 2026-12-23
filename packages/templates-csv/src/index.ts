@@ -6,6 +6,8 @@ import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 
+export * from './schemas/csv.configuration.js';
+
 export interface ICsvField {
   label?: string;
   value: string | ((row: any) => unknown);
@@ -20,7 +22,7 @@ export interface IJsonToCsvOptions {
 @Injectable(TemplateRenderer)
 export class Csv extends TemplateRenderer {
   @Config('templates.csv')
-  protected Options: any;
+  protected Options: Record<string, unknown>;
 
   @Logger('csv-templates')
   protected Log: Log;

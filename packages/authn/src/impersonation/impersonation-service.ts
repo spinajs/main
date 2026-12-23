@@ -3,7 +3,7 @@ import type { IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Hooks } from '@spinajs/hooks';
 import { Log, Logger } from '@spinajs/log-common';
-import { TimeSpan, isFiniteNumber, isNonEmptyString, isPlainObject, isValidDate } from '@spinajs/util';
+import { TimeSpan, isNonEmptyString, isPlainObject, isValidDate } from '@spinajs/util';
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
@@ -53,10 +53,6 @@ const refOf = (r: PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
 
 // Structural, not instanceof: an issuer outside TypeScript may hand back a plain SessionInit, as AuthnMiddleware allows.
 const isRestored = (s: unknown): s is Session | SessionInit => s instanceof Session || (isPlainObject(s) && 'identity' in s && 'facts' in s && 'handle' in s);
-
-// The schema is the gate; the checks below hold for values set at runtime that never went through it: a switch is off
-// only when false, and a limit that is not a finite positive number ends the session instead of never ending it.
-const positive = (v: unknown): v is number => isFiniteNumber(v) && v > 0;
 
 /** The facts of the impersonator's own session, rebuilt from those of an impersonation session. */
 function ownFacts(f: AuthnFacts): AuthnFacts {
@@ -236,10 +232,10 @@ export class AuthnImpersonationService extends AsyncService {
     if (sameRef(stored.identity, target)) return { reason: 'self' };
     // Sessions are for users only (D12).
     if (target.type !== 'user') return { reason: 'non_user_target' };
-    if (this.Settings.requireMfa !== false && stored.facts.assurance !== 'aal2') return { reason: 'mfa_required' };
+    if (this.Settings.requireMfa && stored.facts.assurance !== 'aal2') return { reason: 'mfa_required' };
     const actorRefused = await statusRefusal(this.Identities, stored.identity);
     if (actorRefused) return { reason: actorRefused };
-    if (this.Settings.requirePassword !== false && !(await this.Fresh.check(stored.handle, { ...ctx, session: stored.handle, purpose: 'reauth' }, reauth))) {
+    if (this.Settings.requirePassword && !(await this.Fresh.check(stored.handle, { ...ctx, session: stored.handle, purpose: 'reauth' }, reauth))) {
       return { reason: 'not_fresh' };
     }
     const targetRefused = await statusRefusal(this.Identities, target);
@@ -258,8 +254,7 @@ export class AuthnImpersonationService extends AsyncService {
   private live(stored: Session, ctx: AuthnContext): Live {
     const block = this.block(stored, ctx);
     if (block === null) return { ending: { type: 'impersonation.end', reason: 'invalid_block' } };
-    const max = this.Settings.maxMinutes;
-    if (!positive(max) || ctx.now.getTime() - block.startedAt.getTime() >= TimeSpan.fromMinutes(max).totalMilliseconds) return { ending: { type: 'impersonation.expire', reason: 'max_minutes' } };
+    if (ctx.now.getTime() - block.startedAt.getTime() >= TimeSpan.fromMinutes(this.Settings.maxMinutes).totalMilliseconds) return { ending: { type: 'impersonation.expire', reason: 'max_minutes' } };
     if (this.beyondLifetime(stored.facts, ctx)) return { ending: { type: 'impersonation.end', reason: 'session_lifetime' } };
     return { block };
   }
@@ -267,8 +262,7 @@ export class AuthnImpersonationService extends AsyncService {
   /**
    * The block; without one (a session issued with an impersonator but no block) the authentication time as the start, which never comes after it,
    * and no actor ceiling. A block whose start or actor ceiling cannot be read, or whose start lies ahead or before the
-   * authentication by more than the clock skew allowed between instances, is null: nothing honest writes one. A clock
-   * skew set past the schema that is not a finite number >= 0 gives null too.
+   * authentication by more than the clock skew allowed between instances, is null: nothing honest writes one.
    */
   private block(stored: Session, ctx: AuthnContext): Block | null {
     const authenticated = stored.facts.authenticatedAt;
@@ -277,9 +271,7 @@ export class AuthnImpersonationService extends AsyncService {
     if (block === undefined) return { startedAt: authenticated };
     if (block === null) return null;
     const t = block.startedAt.getTime();
-    const skew: unknown = this.Settings.clockSkewSeconds;
-    if (!Number.isFinite(skew) || (skew as number) < 0) return null;
-    const skewMs = (skew as number) * 1000;
+    const skewMs = this.Settings.clockSkewSeconds * 1000;
     if (t > ctx.now.getTime() + skewMs || t < authenticated.getTime() - skewMs) return null;
     return { startedAt: block.startedAt, ...(block.actorRoles ? { actorCeiling: { roles: [...block.actorRoles] } } : {}) };
   }
@@ -287,8 +279,7 @@ export class AuthnImpersonationService extends AsyncService {
   /** Start and stop issue new sessions, so the store's absolute lifetime would start again without this bound (I1). */
   private beyondLifetime(facts: AuthnFacts, ctx: AuthnContext): boolean {
     const at = facts.authenticatedAt;
-    const max = this.MaxLifetimeMinutes;
-    return !isValidDate(at) || !positive(max) || ctx.now.getTime() - at.getTime() >= TimeSpan.fromMinutes(max).totalMilliseconds;
+    return !isValidDate(at) || ctx.now.getTime() - at.getTime() >= TimeSpan.fromMinutes(this.MaxLifetimeMinutes).totalMilliseconds;
   }
 
   /** Why the guard, or its absence, refuses `actor`, narrowed by its role switch, impersonating `target` now; null when it consents. */

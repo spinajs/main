@@ -18,8 +18,9 @@ This is the flow in `FrameworkConfiguration` (`@spinajs/configuration`).
 1. `FrameworkConfiguration.resolve()` throws `InvalidOperation('No configuration sources configured...')` when nothing is registered under `ConfigurationSource`.
 2. `loadSources()` calls `container.resolve(Array.ofType(ConfigurationSource), [RunApp, CustomConfigPaths, AppBaseDir, Env])`. Each source class is created once, with those four values as constructor arguments.
 3. The sources are sorted by `Order`, ascending. Equal orders keep registration order.
-4. `load()` calls `await source.Load(this)` on each source in turn and merges the result into the config with `_.mergeWith(..., mergeArrays)`. A source can read what earlier sources loaded through `configuration.get()`.
-5. `mergeSource(SourceClass)` resolves one more source after boot and appends it to the list; its values are merged by the next `load()`.
+4. `load()` calls `await source.Load(this)` on each source in turn and deep-merges the result into the config. An array replaces the one already there, see [Important behaviour](#important-behaviour). A source can read what earlier sources loaded through `configuration.get()`.
+5. A source with a `LoadLayers()` method, as the file sources have, is asked for it instead: it returns package defaults and app values apart, so that no package value covers one of the app. See [Config files](../configuration/03-config-files.md#how-it-works).
+6. `mergeSource(SourceClass)` resolves one more source after boot, merges its result at once and keeps it for later `load()` calls.
 
 `BrowserFrameworkConfiguration` follows the same steps without constructor arguments and without the "no sources" check.
 
@@ -27,6 +28,7 @@ This is the flow in `FrameworkConfiguration` (`@spinajs/configuration`).
 
 | Source | Package | `Order` | Loads |
 | --- | --- | --- | --- |
+| `ManifestConfigurationSource` | `@spinajs/configuration` | `0` | the decided `system.manifest`, see [Manifest settings](../configuration/12-manifest-settings.md) |
 | `JobGrantSource` | `@spinajs/authz-queue/jobs` | `0` | a fixed `authz.rbac` grant (`job:read` on owned jobs) |
 | `StaticConfigurationSource(cfg)` | this package | `0` by default | the object or the factory's result |
 | `JsFileSource` | `@spinajs/configuration` | `1` | `*.js` / `*.cjs` config files, then `*.<env>.js` overrides |
@@ -45,8 +47,8 @@ This is the flow in `FrameworkConfiguration` (`@spinajs/configuration`).
 ### When to register
 
 - Register before the first `DI.resolve(Configuration)`. Sources are collected once, in `resolve()`.
-- After boot, use `configuration.mergeSource(MySource)` and then `configuration.load()`.
-- The registry deduplicates by class name, so two source classes with the same `name` collapse into one. `StaticConfigurationSource()` names each product `StaticConfigurationSource0`, `StaticConfigurationSource1`, ... for that reason.
+- After boot, use `configuration.mergeSource(MySource)`.
+- DI refuses two different classes of one name under one token with `BindException`. `StaticConfigurationSource()` names each product `StaticConfigurationSource0`, `StaticConfigurationSource1`, ... for that reason.
 
 ### Constructor arguments
 
@@ -152,8 +154,9 @@ export async function port() {
 
 - **Arrays replace.** `FrameworkConfiguration` merges a source's result with `mergeConfig(tree, result, 'replace')`: an array from a later source replaces the earlier one, except the composed arrays such as `system.dirs.*`, which concatenate. `StaticConfigurationSource(cfg)` defaults to `Order` `0`, below the file sources, so a package default replaces its value array: pass an `Order` above `1` to override one. To add to a list, `merge()` it in code. See [Arrays](../configuration/01-configuration-service.md#arrays).
 - **A source can read earlier sources.** `Load(configuration)` runs after every lower `Order` source has merged, which is how the database source finds its connection settings.
-- **A source that throws fails the boot.** `load()` does not catch `Load()` errors; the file sources catch per-file errors themselves and return `{}`.
-- **`mergeSource()` does not merge in `FrameworkConfiguration`.** It appends the source; the values arrive with the next `load()`.
+- **A source sees raw values.** Protocols, schema defaults and coercion run after every source, so `configuration.get()` in `Load()` returns `vault://...` strings as they are written. Give each read a default.
+- **A source that throws fails the boot.** `load()` does not catch `Load()` errors. A config file that cannot be loaded fails it too, with an `InvalidConfiguration` that names the file.
+- **`mergeSource()` leaves protocol strings.** Its other values are live at once; a `vault://...` string resolves on the next `load()`.
 - **Sources are not re-sorted after `mergeSource()`.** An appended source always loads last on later `load()` calls, whatever its `Order`.
 - **The eager `StaticConfigurationSource` returns the same object on every `load()`.** Changes you make to that object later show up on the next `load()`. Use the function form when each load needs a fresh value.
 
@@ -173,7 +176,6 @@ DI.register(StaticConfigurationSource({ feature: { beta: true } })).as(Configura
 // Do: register first, or merge it explicitly after boot
 const cfg = await DI.resolve(Configuration);
 await cfg.mergeSource(StaticConfigurationSource({ feature: { beta: true } }));
-await cfg.load();
 ```
 
 ## Examples

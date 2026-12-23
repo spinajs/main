@@ -11,8 +11,8 @@ import { SchedulerConflict } from '../src/errors.js';
 import '../src/dto/responses.js';
 
 class EmptyConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config = { logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] } };
   }
 }
@@ -46,6 +46,15 @@ describe('scheduler-http dto', () => {
     expect(withWait(2147483647)).to.eq(true);
     expect(withWait(2147483648)).to.eq(false);
     expect(withWait(-1)).to.eq(false);
+  });
+
+  it('ships the scheduler schema defaults of scheduler.http', () => {
+    const http = SCHEDULER_CONFIGURATION_SCHEMA.properties.http;
+
+    expect(shippedConfig.scheduler.http).to.deep.eq({
+      sse: { heartbeat: http.properties.sse.properties.heartbeat.default },
+      runWaitTimeout: http.properties.runWaitTimeout.default,
+    });
   });
 
   it('accepts an empty run-now body and the documented fields', () => {

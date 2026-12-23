@@ -1,12 +1,20 @@
 import type { AuditInput, AuditOutcome } from '@spinajs/audit';
 import { WORKFLOW_ENGINE_REASONS } from '@spinajs/workflow';
 import type { SerializedError, WorkflowLifecycleEvent } from '@spinajs/workflow';
-import { isPlainObject, matchesNamePattern, stringItems } from '@spinajs/util';
+import { matchesNamePattern } from '@spinajs/util';
 
-import { WORKFLOW_AUDIT_EVENTS } from './schema.js';
 
 /** Told in the caller's async context: the caller is their actor. The others come from the activation. */
 export const CALLER_EVENTS: ReadonlySet<WorkflowLifecycleEvent['type']> = new Set(['instance.started', 'instance.signalled', 'instance.cancel-requested', 'instance.retry-requested']);
+
+/** `audit.workflow`, with the schema defaults filled in. */
+export interface AuditWorkflowConfig {
+  readonly trail: string;
+  readonly events: readonly string[];
+  readonly kinds: readonly string[];
+  readonly workflows: readonly string[];
+  readonly exclude: readonly string[];
+}
 
 export interface WorkflowAuditRules {
   readonly trail: string;
@@ -14,14 +22,9 @@ export interface WorkflowAuditRules {
 }
 
 /** `undefined` without an `audit.workflow` section naming its trail: nothing is recorded. */
-export function workflowAuditRules(section: unknown): WorkflowAuditRules | undefined {
-  if (!isPlainObject(section) || typeof section.trail !== 'string' || section.trail === '') return undefined;
-  const trail = section.trail;
-  const events = stringItems(section.events, WORKFLOW_AUDIT_EVENTS);
-  // ctx.now(), uuid() and random() are journaled as markers: one trail row per call unless asked for (GV-Q7 A).
-  const kinds = stringItems(section.kinds, ['step', 'emit']);
-  const workflows = stringItems(section.workflows, ['*']);
-  const exclude = stringItems(section.exclude, []);
+export function workflowAuditRules(section: AuditWorkflowConfig | undefined): WorkflowAuditRules | undefined {
+  if (section === undefined) return undefined;
+  const { trail, events, kinds, workflows, exclude } = section;
   return {
     trail,
     records: (event) => events.includes(event.type) && (event.type !== 'step.finished' || kinds.includes(event.kind)) && matchesNamePattern(workflows, event.instance.workflow) && !matchesNamePattern(exclude, event.instance.workflow),

@@ -9,7 +9,7 @@ Every frame travels as a socket.io event whose name comes from `WIRE_EVENTS`.
 ### Command
 
 1. The client emits `cmd` (`WIRE_EVENTS.command`) with a `CommandRequest` and a socket.io ack callback.
-2. The server checks the frame with `isCommandRequest()`. A malformed frame is answered with a `CommandErrorReply` carrying `invalid_argument`; a frame without an ack callback is ignored.
+2. The server checks the frame with `isCommandRequest()`. A malformed frame is answered with a `CommandErrorReply` carrying `invalid_argument`; a frame without an ack callback is ignored. Every command frame, a malformed one too, takes one token of the connection's rate limit first.
 3. The server runs the handler and calls the ack once with a `CommandReply`:
    - `CommandResultReply`: `{ id, ok: true, result }`, `result` is `null` when the handler returned nothing.
    - `CommandStreamReply`: `{ id, ok: true, stream: true }`, the result follows as stream frames.
@@ -19,9 +19,9 @@ Every frame travels as a socket.io event whose name comes from `WIRE_EVENTS`.
 
 1. The client emits `cmd` with `credits` set: the number of chunks the server may send before the client grants more. A stream command called without `credits` is refused, so a plain command never opens a stream.
 2. The server acks with a `CommandStreamReply`.
-3. The server emits `chunk` frames (`Chunk`: `id`, `seq`, `data`). `seq` starts at `0`. An `undefined` item travels without its `data` field.
+3. The server emits `chunk` frames (`Chunk`: `id`, `seq`, `data`). `seq` starts at `0`. The server sends `null` for an `undefined` item.
 4. The client emits `credit` (`StreamCredit`: `id`, `credits`) to grant more chunks.
-5. The server closes the stream with `end` (`StreamEnd`: `id`, `seq` = the number of chunks sent) or `fail` (`StreamFail`: `id`, `error`).
+5. The server closes the stream with `end` (`StreamEnd`: `id`, `seq` = the number of chunks sent) or `fail` (`StreamFail`: `id`, `error`). The request id stays in flight until then.
 
 ### Cancel
 
@@ -37,7 +37,7 @@ The server sends two `evt` frames with names from `SYSTEM_EVENTS`:
 
 | Name | Payload | Meaning |
 | --- | --- | --- |
-| `sys.shutdown` | `ShutdownNotice` (`retryAfterMs`) | The server is shutting down; the client waits `retryAfterMs` before it reconnects. |
+| `sys.shutdown` | `ShutdownNotice` (`retryAfterMs`) | The server is shutting down; the client waits at least `retryAfterMs` before it reconnects, at most five minutes. |
 | `sys.disconnect` | `DisconnectNotice` (`reason`) | The server is about to disconnect this client. `reason` is an error code; the client does not reconnect when it is a non-retryable code other than `internal`. |
 
 ```mermaid
@@ -82,6 +82,20 @@ sequenceDiagram
 | `traceparent` | `string?` | any string | Trace context propagated to the server. |
 | `credits` | `number?` | integer above `0` | Stream commands only: chunks the server may send before the client grants more. |
 
+## Limits
+
+The guards enforce the [lengths and patterns](03-frame-guards.md#naming-rules) of ids, names and keys. The server adds the limits below, per connection, from `http.socket` ([Socket configuration](../http-socket/15-configuration.md)):
+
+| Limit | Default | A command over it | An event over it |
+| --- | --- | --- | --- |
+| `maxPayloadBytes` | 1 MiB | `resource_exhausted`, `retryable: false`, `details: { size, limit }`. A frame above twice the limit closes the connection | Dropped |
+| `rate` | 50 a second, burst 100; commands and events share it | `resource_exhausted` with `retryAfterMs` | Dropped |
+| `maxInFlightPerConnection` | 32 | `resource_exhausted` with `retryAfterMs: 100` | None |
+| `maxInFlightEventsPerConnection` | 128 | None | Dropped |
+| `streams.maxPerConnection` | 8 | `resource_exhausted` with `retryAfterMs: 100` | None |
+| `streams.maxCredits` | 64, granted and not used yet | `invalid_argument` with `details: { limit }`; a running stream gets it in `fail` | None |
+| `streams.stallTimeoutMs` | 60 s without credit or with a client that does not read | `deadline_exceeded` in `fail` | None |
+
 ## Services and extension points
 
 The protocol has no DI services. Its extension points are the [handshake app fields](02-handshake.md#app-fields-custom-handshake-data) and [custom peers](03-frame-guards.md#custom-peers-and-relays) built on the guards.
@@ -89,7 +103,7 @@ The protocol has no DI services. Its extension points are the [handshake app fie
 ## Important behaviour
 
 - One request id identifies a command, its stream frames and its cancel. Reuse an id only after its reply or `end`/`fail` arrived.
-- `deadline` is relative. The server applies the earlier of its own deadline and the client's, and answers `deadline_exceeded` when it passes.
+- `deadline` is relative. The server applies the earlier of its own deadline and the client's, and answers `deadline_exceeded` when it passes. For a stream command it covers the wait for the ack, not the frames that follow.
 - A `deadline` of `0` or below is already expired: `isCommandRequest()` accepts it and the server answers `deadline_exceeded` without running the handler.
 - A huge integer `credits` passes the guard. The server bounds it with its `maxCredits` limit and refuses more with `invalid_argument`.
 - `PROTOCOL_VERSION` changes only with a breaking wire change. Client and server packages must come from the same protocol version.

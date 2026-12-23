@@ -72,7 +72,7 @@ Asks each configured provider in order; the first `refuse` wins.
 4. A value equal to a `refuseWhen` item: `refuse` with the provider's `reason` and source `http:<name>`. Otherwise this provider is clean.
 5. All providers clean: `unknown` with reason `clean`. If any provider failed and none refused: `unknown`, not cached.
 
-Provider names must be unique; the verifier throws at boot on a duplicate. A refusal is cached for the refusing provider's `ttlSeconds`; a clean answer for the lowest `ttlSeconds` of all providers. With no providers it answers `unknown`. Answers are capped at 64 KiB. The log shows the provider name and the error, never a header value and never the response body.
+Provider names must be unique; the schema fails the boot on a duplicate. A refusal is cached for the refusing provider's `ttlSeconds`; a clean answer for the lowest `ttlSeconds` of all providers. With no providers it answers `unknown`. Answers are capped at 64 KiB. The log shows the provider name and the error, never a header value and never the response body.
 
 ## Best practices
 

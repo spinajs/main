@@ -49,7 +49,7 @@ Protected members available to a subclass:
 - Call `super.resolve()` first in an overridden `resolve()`; it creates `FtpClient` and connects.
 - Read new config keys from `this.Options` and type them with an interface that extends `IFtpConfig`.
 - Keep every call to `FtpClient` sequential: one `basic-ftp` client runs one command at a time.
-- Use an [`FsMiddleware`](04-middlewares-on-the-ftp-provider.md) instead of a subclass for cross-cutting checks (guards, auditing) that apply to every provider type. A middleware has `before` and `after` only: it cannot hold the IO, so serialising calls needs a subclass.
+- Use an [`FsMiddleware`](04-middlewares-on-the-ftp-provider.md) instead of a subclass for cross-cutting checks (guards, auditing) that apply to every provider type. A middleware runs before and after the IO and cannot hold it, so serialising calls needs a subclass.
 
 ## Patterns and antipatterns
 
@@ -142,68 +142,76 @@ process.once('SIGTERM', () => {
 
 ### Add streaming uploads
 
-`fsFTP.doWriteStream()` throws. This subclass returns a `PassThrough` that `basic-ftp` uploads from, plus an `uploaded` promise that settles when the server confirms the transfer. FTP's `STOR` overwrites and has no create-if-absent, so the subclass refuses `exclusive: true` with `MethodNotImplemented` instead of ignoring it.
+`fsFTP.doWriteStream()` throws. This subclass returns a `PassThrough` that `basic-ftp` uploads from. It keeps the [write stream contract](../fs/02-file-operations.md#write-stream-options):
+
+- `'close'` comes when the server confirmed the file, not when the stream has taken the last byte. The `after` hooks of middlewares wait for it, so the stream emits `'close'` itself (`emitClose: false`).
+- A failed upload emits `'error'`, and so does a source that breaks off: `pipe()` alone would leave the transfer open forever.
+- FTP's `STOR` overwrites and has no create-if-absent, so `exclusive: true` is refused with `MethodNotImplemented` instead of being ignored.
+
+A stream that fails half way closes the FTP connection, like every broken transfer: combine this with [the reconnect](#reconnect-after-the-server-drops-an-idle-connection).
 
 ```ts sample
 import { basename } from 'path';
-import { PassThrough } from 'stream';
+import { finished, PassThrough } from 'stream';
 import { createReadStream } from 'fs';
-import { pipeline } from 'stream/promises';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
-import { MethodNotImplemented } from '@spinajs/exceptions';
+import { IOFail, MethodNotImplemented } from '@spinajs/exceptions';
 import { getFs } from '@spinajs/fs';
 import type { IWriteStreamOptions } from '@spinajs/fs';
 import { fsFTP } from '@spinajs/fs-ftp';
 
-export type FtpUploadStream = PassThrough & { uploaded: Promise<void> };
-
 @Injectable('fs')
 @PerInstanceCheck()
 export class fsFTPStreaming extends fsFTP {
-  protected async doWriteStream(path: string, source: NodeJS.ReadableStream | undefined, options: IWriteStreamOptions): Promise<FtpUploadStream> {
-    // STOR overwrites and FTP has no create-if-absent, so an exclusive write is refused rather than ignored
+  protected async doWriteStream(path: string, source: NodeJS.ReadableStream | undefined, options: IWriteStreamOptions): Promise<PassThrough> {
     if (options.exclusive) {
       throw new MethodNotImplemented('fsFTPStreaming cannot write exclusively');
     }
 
-    const pass = new PassThrough();
-
     await this._restoreRootDir();
     await this._ensureDir(path);
 
-    const upload = this.FtpClient.uploadFrom(pass, basename(path));
-    upload.catch((err: Error) => pass.destroy(err));
+    const pass = new PassThrough({ emitClose: false, autoDestroy: false, defaultEncoding: options.encoding });
+
+    this.FtpClient.uploadFrom(pass, basename(path)).then(
+      () => pass.emit('close'),
+      (err: unknown) => pass.destroy(new IOFail(`Cannot write stream to ${path}`, err)),
+    );
 
     if (source) {
+      finished(source, { writable: false }, (err) => {
+        if (err) pass.destroy(err);
+      });
       source.pipe(pass);
     }
 
-    return Object.assign(pass, { uploaded: upload.then(() => undefined) });
+    return pass;
   }
 }
 
 // fs.providers entry: { service: 'fsFTPStreaming', name: 'ftp-backup', host: 'backup.example.com', user: 'backup', password: '...' }
 
 export async function backupDatabaseDump(localDump: string, day: string) {
-  const ftp = getFs('ftp-backup');
-  const out = (await ftp.writeStream(`dumps/${day}.sql.gz`)) as FtpUploadStream;
+  const out = await getFs('ftp-backup').writeStream(`dumps/${day}.sql.gz`, createReadStream(localDump));
 
-  await pipeline(createReadStream(localDump), out);
-
-  // the provider is free for the next call only after the server confirms
-  await out.uploaded;
+  // the provider is free for the next call only after 'close'
+  await new Promise<void>((resolve, reject) => {
+    out.once('close', () => resolve());
+    out.once('error', reject);
+  });
 }
 ```
 
 ### Serialize concurrent calls
 
-`basic-ftp` runs one command at a time and `fsFTP` does not queue. This subclass chains the hooks that talk to the server on one promise queue. A middleware cannot do this: it has `before` and `after` only and cannot hold the IO.
+`basic-ftp` runs one command at a time and `fsFTP` does not queue. This subclass chains the hooks that talk to the server on one promise queue. A middleware cannot do this: it runs before and after the IO and cannot hold it.
 
-Hooks call each other: `doRm` calls `stat()`, and `doUpload` with `{ exclusive: true }` calls `exists()`, which calls `stat()` (`doExists` itself is not queued). The queue runs a nested call directly when the `AsyncLocalStorage` holds this instance. Without it the inner call would wait for the outer one and never finish. For `doReadStream` the queue waits until the returned stream finishes; that hold has no timeout, so a stream nobody consumes blocks the queue.
+Hooks call each other: `doRm` calls `stat()`, and `doUpload` with `{ exclusive: true }` calls `exists()`, which calls `stat()` (`doExists` itself is not queued). The queue runs a nested call directly when the `AsyncLocalStorage` holds this instance. Without it the inner call would wait for the outer one and never finish. `doReadStream` starts the transfer itself, so the queue can wait until the server confirms it, which is after the stream ended. Consume every stream you open: the next call waits for it.
 
 ```ts sample
 import { AsyncLocalStorage } from 'async_hooks';
-import { finished } from 'stream/promises';
+import { basename } from 'path';
+import { PassThrough } from 'stream';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { getFs, IFsUploadOptions, IStat } from '@spinajs/fs';
 import { fsFTP } from '@spinajs/fs-ftp';
@@ -214,14 +222,14 @@ export class fsFTPQueued extends fsFTP {
   protected Tail: Promise<unknown> = Promise.resolve();
   protected readonly InsideQueue = new AsyncLocalStorage<fsFTPQueued>();
 
-  protected serialized<T>(task: () => Promise<T>, hold?: (result: T) => Promise<unknown>): Promise<T> {
+  protected serialized<T>(task: () => Promise<T>, hold?: () => Promise<unknown>): Promise<T> {
     if (this.InsideQueue.getStore() === this) {
       return task();
     }
 
     const run = this.Tail.then(() => this.InsideQueue.run(this, task));
     this.Tail = run.then(
-      (result) => (hold ? hold(result).catch(() => undefined) : undefined),
+      () => (hold ? hold().catch(() => undefined) : undefined),
       () => undefined,
     );
 
@@ -233,9 +241,19 @@ export class fsFTPQueued extends fsFTP {
   }
 
   protected doReadStream(path: string, encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
+    let transfer: Promise<unknown> = Promise.resolve();
+
     return this.serialized(
-      () => super.doReadStream(path, encoding),
-      (stream) => finished(stream as NodeJS.ReadableStream & NodeJS.WritableStream),
+      async () => {
+        await this._restoreRootDir();
+        await this._setWorkingDir(path);
+
+        const pass = new PassThrough({ encoding });
+        transfer = this.FtpClient.downloadTo(pass, basename(path));
+        transfer.catch((err: Error) => pass.destroy(err));
+        return pass;
+      },
+      () => transfer,
     );
   }
 

@@ -83,7 +83,7 @@ export async function seedKnownTotp(store: MfaSecretStore, keys: MfaKeyRing, acc
 }
 ```
 
-- **Other settings.** Pass the options your app uses: with `period: 60` and `window: 0`, only the code of the current minute passes. The step refuses options outside `digits` 6 to 10, `period` 1 to 300, `window` 0 to 10 and `recoveryCodes` 0 to 100 with `InvalidOption`.
+- **Other settings.** Pass the options your app uses: with `period: 60` and `window: 0`, only the code of the current minute passes. Keep them within the schema ranges (`digits` 6 to 10, `period` 1 to 300, `window` 0 to 10, `recoveryCodes` 0 to 100): constructor options are not checked.
 - **Your own secret store.** Run `runMfaStoreConformance` of `@spinajs/authn-testing` against it. It checks the atomic `put`, `confirm`, `acceptStep` and `redeemRecoveryCode` that replay protection and single-use codes rely on; see [Conformance suites](../../authn-testing/03-conformance-suites.md#direct-store-and-service-runners).
 
 ```ts

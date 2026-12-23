@@ -78,6 +78,7 @@ The DDL the schema builder compiles to on PostgreSQL, the DDL this driver refuse
 | `dropDatabase('app').ifExists()` | `DROP DATABASE IF EXISTS "app"` | shared `SqlDropDatabaseQueryCompiler` |
 | `tableExists('users')` | `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = current_schema() LIMIT 1` | `PostgresTableExistsCompiler` |
 | `tableExists('users', 'sales')` | same, with `table_schema = ?` bound to `'sales'` | `PostgresTableExistsCompiler` |
+| `createPolicy()`, `dropPolicy()`, `rowSecurity()` | `CREATE POLICY`, `DROP POLICY`, `ALTER TABLE ... ROW LEVEL SECURITY`; see [Row security, session settings and locks](08-row-security-session-settings-and-locks.md) | `PostgresCreatePolicyCompiler`, `PostgresDropPolicyCompiler`, `PostgresRowSecurityCompiler` |
 | `driver.truncate('users')` | `TRUNCATE TABLE "users"` | shared `SqlTruncateTableQueryCompiler` |
 | `driver.Transactions.lockTableShared('users')` inside a transaction | `LOCK TABLE "users" IN SHARE MODE` | `PostgresTransactions.lockTableShared()` |
 | `createView('v', (v) => v.orReplace().temporary().columns(['id']).security('INVOKER').checkOption('LOCAL').as(raw))` | `CREATE OR REPLACE TEMPORARY VIEW "v" ("id") WITH (security_invoker = true) AS ... WITH LOCAL CHECK OPTION` | `PostgresCreateViewCompiler` |
@@ -115,7 +116,7 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 | `Unsigned`, `Uuid`, `IsForeignKey`, `Virtual`, `Aggregate`, `Ignore` | `false` |
 | `ForeignKeyDescription`, `Converter` | `null` |
 
-`tableIndexes()` reads `pg_index` and `tableForeignKeys()` reads `pg_constraint`, both in the schema `tableInfo()` uses (`Options.Schema`, else `public`; the connection's own database name means that default). Expression parts of an index are left out and mark it `inexact`. `tableInfo()` now reports `MaxLength` from `character_maximum_length` for `varchar(n)` and `char(n)` columns (`-1` for every other type, as before). Model JSON schemas built from such a column carry `maxLength`, so orm-http validation and OpenAPI output reject over-long strings on postgres as they already did on mssql.
+`tableIndexes()` reads `pg_index` and `tableForeignKeys()` reads `pg_constraint`, both in the schema `tableInfo()` uses (`Options.Schema`, else `public`; the connection's own database name means that default). Expression parts of an index are left out and mark it `inexact`. Model JSON schemas built from a `varchar(n)` or `char(n)` column carry its `MaxLength` as `maxLength`, so `orm-http` validation and the OpenAPI output reject a longer string.
 
 `driver.schema().schemaExists(schema)` looks the schema up in `pg_namespace` (`PostgresSchemaExistsCompiler`). `tablesIn(schema?)` reads the tables, partitioned tables, views, materialized views and foreign tables of the schema from `pg_class` (no indexes or sequences, `PostgresTablesInCompiler`); without a schema it reads `current_schema()`, the first schema of the session's search path that exists. PGlite inherits both compilers.
 
@@ -147,7 +148,7 @@ SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not take
 | View compiler | `CreateViewCompiler`, `@NewInstance()`, `@Inject(Container)` | `PostgresCreateViewCompiler` | | Subclass; override the [view hooks](../orm-sql/06-view-compiler-hooks.md). |
 | Event compilers | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (throw) | | Register a working compiler, e.g. on `pg_cron`. See the [example](07-customizing-dialect-compilers.md#schedule-jobs-with-pg_cron). |
 | Clone compiler | `TableCloneQueryCompiler` | `PostgresTableCloneQueryCompiler` (throws `MethodNotImplemented`) | `SqlTableCloneQueryCompiler` emits MySQL syntax | Register a PostgreSQL implementation (`CREATE TABLE t (LIKE src INCLUDING ALL)`) in a driver subclass. |
-| Schema operations | `SchemaOperations`, `@NewInstance()`, resolved with `[driver]` by `schemaComment()` / `createSchema()` / `schemaCommentStatement()` / `schemaNameRefusal()` / `dropSchema()` | `PostgresSchemaOperations` (exported; PGlite inherits it) | | Subclass; override `nameRefusal()`, `writeTombstone()`, `dependentsOutside()`, `commentOn()` or `relationsOf()`; register it `.as(SchemaOperations)` in a driver subclass's `resolve()`. |
+| Schema operations | `SchemaOperations`, `@NewInstance()`, resolved with `[driver]` by `schemaComment()` / `createSchema()` / `schemaCommentStatement()` / `schemaNameRefusal()` / `dropSchema()` | `PostgresSchemaOperations` (exported; PGlite inherits it) | | Subclass; override `nameRefusal()`, `commentStatement(schema, comment)` (the `COMMENT ON SCHEMA` text with the comment inlined), `writeTombstone()`, `dependentsOutside()`, `commentOn()` or `relationsOf()`; register it `.as(SchemaOperations)` in a driver subclass's `resolve()`. |
 | Unique keys | `TableKeyOperations`, `@NewInstance()`, resolved with `[driver]` by `alterTable()` with a `dropUnique()` | `PostgresTableKeyOperations` (exported; PGlite inherits it): drops a unique constraint with `ALTER TABLE ... DROP CONSTRAINT` and any other unique index with `DROP INDEX`, leaves partial indexes | | Subclass; register it `.as(TableKeyOperations)` in a driver subclass's `resolve()`. See [Drop a unique key the database named](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named). |
 | Reflection | `CatalogReader`, `@NewInstance()`, resolved with `[driver]` by `schema().tableInfo()`, `tableIndexes()` and `tableForeignKeys()` | `PostgresCatalogReader` (exported; PGlite inherits it) | | Subclass it and register it `.as(CatalogReader)` in a [driver subclass](06-extending-the-driver.md#catalog-reader-custom-implementation)'s `resolve()`, e.g. to fill `Comment`. |
 
@@ -157,8 +158,8 @@ SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not take
 - `BY DEFAULT`, not `ALWAYS`: the identity column accepts explicit keys, which the batch insert path supplies for rows that have one. An explicit key does not advance the identity sequence; a later generated key can collide with it.
 - `modify()` changes the type, `NOT NULL` and the default only. It does not add or remove `UNIQUE`, an enum's `CHECK`, an identity or a collation, `exact()` included.
 - `ALTER COLUMN ... TYPE` casts with `USING "c"::<type>`, so changes with an explicit cast work (`text` to `jsonb`, `varchar` to `integer`). The cast fails on a row whose value does not convert; a type with no cast from the old one needs `schema().raw(...)`.
-- The statements of one `alterTable()` call are sent in parallel. Outside a transaction they run on different pooled clients, in no guaranteed order.
-- `tableInfo()` does not reflect foreign keys (`IsForeignKey` is always `false`), comments or `VARCHAR` lengths (`MaxLength` is `-1`).
+- The statements of one `alterTable()` call run one after another, in compile order. Outside a transaction a failure leaves the changes before it in place; run several changes in one `transaction()`.
+- `tableInfo()` does not reflect foreign keys (`IsForeignKey` is always `false`; use `tableForeignKeys()`) or comments.
 - `tableExists()` without a schema checks `current_schema()`, the head of `search_path`. Set `Options.Schema` so it checks the schema your tables are created in.
 - `CREATE DATABASE` cannot run inside a transaction. A migration that creates a database fails under `Migration.Transaction.Mode` `PerMigration` or `PerRun`.
 - `ENCODING` accepts only names matching `[A-Za-z0-9_]+`; anything else throws `InvalidArgument`.
@@ -168,6 +169,7 @@ SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not take
 - Use `int`/`bigint` with `autoIncrement()` for surrogate keys; `GENERATED BY DEFAULT AS IDENTITY` is the PostgreSQL 10+ spelling and `tableInfo()` reports it as `AutoIncrement`.
 - Restate every attribute you want to keep in a `modify()` call.
 - Check for a database before creating it: `SELECT 1 FROM pg_database WHERE datname = ?` through `schema().raw()`.
+
 ## Patterns and antipatterns
 
 ```ts

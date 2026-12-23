@@ -198,7 +198,7 @@ export class TolerantSmtpSender extends EmailSenderSmtp {
 // config/email.staging.ts
 export const config = {
   email: {
-    connections: [{ service: 'TolerantSmtpSender', name: 'smtp-main', host: 'mail.staging.internal', port: 25, options: { auth: {} } }],
+    connections: [{ service: 'TolerantSmtpSender', name: 'smtp-main', host: 'mail.staging.internal', port: 25 }],
   },
 };
 ```

@@ -4,7 +4,7 @@ import { existsSync, readdirSync } from 'node:fs';
 
 import { ConfigVar } from '@spinajs/configuration';
 
-import fsAclConnection from '../src/config/db.js';
+import shipped from '../src/config/db.js';
 import { FS_ACL_CONNECTION } from '../src/index.js';
 
 const expect = chai.expect;
@@ -18,9 +18,10 @@ describe('authz-fs package layout', () => {
   });
 
   it('maps the fs_acl alias, and only it, to a lazy value: the connection authz.fsAcl.connection names when the ORM boots', () => {
-    expect(Object.keys(fsAclConnection)).to.deep.equal(['db']);
-    expect(Object.keys(fsAclConnection.db)).to.deep.equal(['Aliases']);
-    expect(Object.keys(fsAclConnection.db.Aliases)).to.deep.equal([FS_ACL_CONNECTION]);
-    expect(fsAclConnection.db.Aliases['authz-fs-acl']).to.be.instanceOf(ConfigVar);
+    expect(Object.keys(shipped)).to.deep.equal(['db', 'authz']);
+    expect(Object.keys(shipped.authz)).to.deep.equal(['fsAcl']);
+    expect(Object.keys(shipped.db)).to.deep.equal(['Aliases']);
+    expect(Object.keys(shipped.db.Aliases)).to.deep.equal([FS_ACL_CONNECTION]);
+    expect(shipped.db.Aliases['authz-fs-acl']).to.be.instanceOf(ConfigVar);
   });
 });

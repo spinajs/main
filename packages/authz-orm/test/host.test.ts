@@ -6,6 +6,7 @@ import { RecordingAudit, RecordingChangeBus, testHost } from '@spinajs/authz-tes
 import { DI } from '@spinajs/di';
 
 import { auditUnscoped, changeBusOf, domainConfig, domainContainer, ormDomain, storageUnscoped } from '../src/host.js';
+import '../src/schema.js';
 
 const expect = chai.expect;
 const tick = () => new Promise((r) => setImmediate(r));

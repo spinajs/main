@@ -43,7 +43,7 @@ This page documents the keys. The spans themselves are listed in [Where each spa
 | `SpinaAttr.Trigger` | `spina.scheduler.trigger` | `@spinajs/scheduler`: on the `run <schedule>` span, `'schedule'`, `'manual'`, `'retry'` or `'catch-up'` |
 | `SpinaAttr.Replayed` | `spina.scheduler.replayed` | `@spinajs/scheduler`: on a `step <name>` span, `true` when a resumed run took the step's result from the run it resumes instead of running it |
 | `SpinaAttr.SocketCommand` | `spina.socket.command` | `@spinajs/http-socket`: on the `socket <command>` span, the command name the client sent, also when the span is `socket _OTHER` |
-| `SpinaAttr.Tenant` | `spina.tenant.id` | set by `@spinajs/tenancy-tracing`: on every span, the tenant id of the scope the span starts in, `'*'` across all tenants. `@spinajs/scheduler` sets it on the `run <schedule>` span of a run that has a tenant, because that span starts before the run enters the tenant scope |
+| `SpinaAttr.Tenant` | `spina.tenant.id` | set by `@spinajs/tenancy-tracing`: on every span, the tenant id of the scope the span starts in, `'*'` across all tenants; an HTTP server span gets it when the request enters its scope. `@spinajs/scheduler` and `@spinajs/workflow` set it themselves on the `run <schedule>` and `workflow <name>` span of a run or instance that has a tenant, because those spans start before the tenant scope is entered |
 | `SpinaAttr.Workflow` | `spina.workflow.name` | `@spinajs/workflow`: on the `workflow <name>` span, the workflow name |
 | `SpinaAttr.WorkflowInstance` | `spina.workflow.instance_id` | `@spinajs/workflow`: on the `workflow <name>` span, the instance id |
 | `SpinaAttr.WorkflowVersion` | `spina.workflow.version` | `@spinajs/workflow`: on the `workflow <name>` span, the workflow version the instance runs |
@@ -55,6 +55,8 @@ This page documents the keys. The spans themselves are listed in [Where each spa
 
 - `SpinaAttr` names keys only; setting a key does not make any package read it.
 - `spina.tenant.id` carries the tenant id, or `'*'` for code that runs across all tenants (`runAcrossTenants()` of `@spinajs/tenancy`). Import [`@spinajs/tenancy-tracing`](../tenancy-tracing/README.md) instead of setting it by hand: it tags every span, child spans included.
+- `spina.socket.command` is text the client sent, also for a command that does not exist. Do not group or alert on it without the span name.
+- `spina.cache.tags` exports your cache tags. Do not build a tag from an e-mail address or a token.
 
 ## Best practices
 

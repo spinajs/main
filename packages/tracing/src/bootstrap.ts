@@ -13,7 +13,7 @@ import { Configuration, registerConfigurationSchema } from '@spinajs/configurati
 
 import { TRACER_NAME } from './api.js';
 import { HubSampler, SpanProcessorHub } from './hub.js';
-import { DEFAULT_TRACING_OPTIONS, FALLBACK_SERVICE_NAME } from './options.js';
+import { FALLBACK_SERVICE_NAME } from './options.js';
 import type { TracingOptions } from './options.js';
 import { W3C_PROPAGATOR } from './propagator.js';
 import { TRACING_CONFIGURATION_SCHEMA } from './schemas/tracing.configuration.js';
@@ -57,7 +57,7 @@ function hasExternalProvider(): boolean {
 }
 
 function delegateSampler(sampler: TracingOptions['sampler']): Sampler {
-  const ratio = sampler.ratio ?? 1;
+  const { ratio } = sampler;
   switch (sampler.type) {
     case 'always':
       return new AlwaysOnSampler();
@@ -130,10 +130,10 @@ function appPackageName(): string | undefined {
 
 export function readTracingOptions(cfg: Configuration): TracingOptions {
   return {
-    enabled: cfg.get<boolean>('tracing.enabled', DEFAULT_TRACING_OPTIONS.enabled),
-    serviceName: cfg.get<string | undefined>('tracing.serviceName', undefined) ?? appPackageName() ?? FALLBACK_SERVICE_NAME,
-    resourceAttributes: cfg.get<Record<string, string>>('tracing.resourceAttributes', {}),
-    sampler: cfg.get<TracingOptions['sampler']>('tracing.sampler', DEFAULT_TRACING_OPTIONS.sampler),
+    enabled: cfg.get<boolean>('tracing.enabled'),
+    serviceName: cfg.get<string | undefined>('tracing.serviceName') ?? appPackageName() ?? FALLBACK_SERVICE_NAME,
+    resourceAttributes: cfg.get<Record<string, string>>('tracing.resourceAttributes'),
+    sampler: cfg.get<TracingOptions['sampler']>('tracing.sampler'),
   };
 }
 
