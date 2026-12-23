@@ -3451,19 +3451,11 @@
       "count": 2
     }
   },
-  "packages/fs-s3/test/fs-s3.metadata.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "packages/fs-s3/test/fs-s3.test.ts": {
     "@typescript-eslint/no-floating-promises": {
       "count": 1
     },
     "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     },
     "promise/always-return": {

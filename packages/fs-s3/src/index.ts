@@ -1,4 +1,4 @@
-import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Autoinject, DI, Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
 import {
@@ -18,7 +18,7 @@ import {
 } from '@aws-sdk/client-s3';
 
 import { Upload } from '@aws-sdk/lib-storage';
-import { Config } from '@spinajs/configuration';
+import { checkOptions, Config, OptionsSchema } from '@spinajs/configuration';
 import path, { extname } from 'path';
 import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { createReadStream, existsSync } from 'fs';
@@ -27,7 +27,7 @@ import { DateTime } from 'luxon';
 import { finished, PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import iconv from 'iconv-lite';
-import { S3UrlSigner, IS3Config } from './interfaces.js';
+import { S3UrlSigner, IS3Config, IS3UrlSigner } from './interfaces.js';
 
 export * from './interfaces.js';
 export * from './s3BucketSigner.js';
@@ -80,6 +80,21 @@ const FILE_INFO_FIELDS: [string, (v: string) => unknown][] = [
  */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  required: ['bucket'],
+  properties: {
+    bucket: { type: 'string', minLength: 1 },
+    createBucketIfNotExists: { type: 'boolean', default: true },
+    conditionalDelete: { type: 'boolean', default: true },
+    provider: { type: 'string', minLength: 1, description: 'Read by fsService: a provider that is created before this one.' },
+    signer: {
+      type: 'object',
+      required: ['service'],
+      properties: { service: { type: 'string', minLength: 1, description: 'DI name of the signer; the other keys are the options of its class.' } },
+    },
+  },
+})
 export class fsS3 extends fs {
   @Logger('fs')
   protected Logger: Log;
@@ -124,7 +139,7 @@ export class fsS3 extends fs {
     } catch (err) {
       const error = err as { name?: string; $metadata?: { httpStatusCode?: number } };
       if (error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) {
-        if (this.Options.createBucketIfNotExists === false) {
+        if (!this.Options.createBucketIfNotExists) {
           this.Logger.error({ bucket: this.Options.bucket }, 'Bucket ${bucket} does not exist and createBucketIfNotExists is disabled');
           throw new IOFail(`Bucket '${this.Options.bucket}' does not exist`);
         }
@@ -193,11 +208,21 @@ export class fsS3 extends fs {
 
     if (this.Options.signer) {
       this.Logger.info({ service: this.Options.signer.service }, 'Initializing URL signer for service ${service}');
-      this.Signer = await DI.resolve(this.Options.signer.service, [{...this.Options.signer, bucket: this.Options.bucket, s3Client: this.S3 }]);
+      this.Signer = await DI.resolve(this.Options.signer.service, [this.signerOptions(this.Options.signer)]);
+      // DI answers null for a name nothing is registered under
+      if (!this.Signer) {
+        throw new ResolveException(`Signer ${this.Options.signer.service} of fs provider ${this.Options.name} is not registered, make sure it is imported`);
+      }
       this.Logger.trace(`URL signer initialized successfully`);
     }
 
     this.Logger.info({ provider: this.Options.name }, 'S3 file provider ${provider} initialized successfully');
+  }
+
+  private signerOptions(signer: NonNullable<IS3Config['signer']>): IS3UrlSigner {
+    const options = { ...signer, bucket: this.Options.bucket, s3Client: this.S3 };
+    const type = DI.RootContainer.getImplementation(signer.service);
+    return type ? checkOptions(type, options, `fs.providers.${this.Options.name}.signer`) : options;
   }
 
   /**
@@ -632,7 +657,7 @@ export class fsS3 extends fs {
    */
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
     // The ETag is read before the copy, so a version written during the transfer fails the delete instead of being lost
-    const version = this.Options.conditionalDelete === false ? undefined : await this.currentVersion(oldPath);
+    const version = this.Options.conditionalDelete ? await this.currentVersion(oldPath) : undefined;
     await this.copy(oldPath, newPath, dstFs);
     try {
       // copy took one key; rm would also remove the keys under oldPath/, which were not copied

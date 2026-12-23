@@ -14,14 +14,15 @@ export interface ICloudfrontUrlSignerOptions {
 }
 
 
+/** The options of `fsS3` after `checkOptions(fsS3, entry)`, which fills the defaults. */
 export interface IS3Config {
     bucket: string;
     name: string;
 
-    createBucketIfNotExists?: boolean;
+    createBucketIfNotExists: boolean;
 
     /** `false` for a store that refuses `If-Match` on DeleteObject: move() then deletes its source unconditionally. */
-    conditionalDelete?: boolean;
+    conditionalDelete: boolean;
 
     signer?: {
         service: string;

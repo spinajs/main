@@ -7,6 +7,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { fs, IZipResult } from '@spinajs/fs';
 import './common.js';
 import { fsS3 } from './../src/index.js';
+import { newProvider } from './backends.js';
 
 // fsS3 logs through @Logger; these tests have no log module.
 const quiet = new Proxy({}, { get: (_t, key) => (key === 'then' ? undefined : () => undefined) });
@@ -38,7 +39,7 @@ interface Command {
 }
 
 function provider() {
-  const p = new fsS3({ name: 's3-unit', bucket: 'unit-bucket' });
+  const p = newProvider({ name: 's3-unit', bucket: 'unit-bucket' });
   const internals = p as unknown as S3Internals;
   const send = sinon.stub().callsFake(async (cmd: unknown) => {
     if (cmd instanceof ListObjectsV2Command) return (cmd as unknown as Command).input.Prefix === 'dir/' ? { Contents: [{ Key: 'dir/a.txt' }] } : {};
@@ -52,7 +53,7 @@ function provider() {
 
 // lib-storage's Upload reads the client's config, so a real client with a stubbed send stands in for S3.
 function streamingProvider() {
-  const p = new fsS3({ name: 's3-unit', bucket: 'unit-bucket' });
+  const p = newProvider({ name: 's3-unit', bucket: 'unit-bucket' });
   const client = new S3Client({ region: 'us-east-1', credentials: { accessKeyId: 'unit', secretAccessKey: 'unit' } });
   const send = sinon.stub().resolves({});
   (client as unknown as { send: sinon.SinonStub }).send = send;

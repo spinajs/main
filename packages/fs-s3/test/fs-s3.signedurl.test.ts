@@ -4,12 +4,12 @@ import { expect } from 'chai';
 import { DateTime } from 'luxon';
 import { IOFail, InvalidOperation } from '@spinajs/exceptions';
 import './common.js';
-import { fsS3 } from './../src/index.js';
+import { newProvider } from './backends.js';
 import { S3UrlSigner } from './../src/interfaces.js';
 
 // Runs without S3: the signer and exists() are faked on an instance that is never resolved.
 function provider(signer?: Pick<S3UrlSigner, 'sign'>, exists = true) {
-  const p = new fsS3({ name: 'unit', bucket: 'unit-bucket' });
+  const p = newProvider({ name: 'unit', bucket: 'unit-bucket' });
   (p as unknown as { Signer?: Pick<S3UrlSigner, 'sign'> }).Signer = signer;
   sinon.stub(p, 'exists').resolves(exists);
   return p;

@@ -11,7 +11,7 @@ import { fsNative } from '@spinajs/fs';
 
 import './common.js';
 import { fsS3 } from './../src/index.js';
-import { quiet } from './backends.js';
+import { newProvider, quiet } from './backends.js';
 
 const RESET = new Error('connection reset');
 
@@ -41,7 +41,7 @@ describe('fs s3 stream errors (no server)', function () {
     Object.defineProperty(client, 'send', { value: async (command: unknown) => reply(command) });
     const temp = new fsNative({ name: 'temp', basePath: tempDir });
     Object.defineProperty(temp, 'Logger', { value: quiet });
-    const s3 = new fsS3({ name: 's3-streams', bucket: 'b' });
+    const s3 = newProvider({ name: 's3-streams', bucket: 'b' });
     Object.defineProperty(s3, 'S3', { value: client });
     Object.defineProperty(s3, 'Logger', { value: quiet });
     Object.defineProperty(s3, 'TempFs', { value: temp });

@@ -28,7 +28,7 @@ Members a subclass can use or shadow:
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `fs.providers[].service` | `string` | none | the subclass's class name | Selects your subclass. |
-| `fs.providers[].<any>` | any | none | anything your subclass reads | The whole entry is the constructor argument, available as `this.Options`. |
+| `fs.providers[].<any>` | any | none | anything your subclass reads; declare it with `@OptionsSchema`, an undeclared key is logged as a warning | The whole entry is the constructor argument, available as `this.Options`. |
 
 ## Services and extension points
 
@@ -38,11 +38,11 @@ Members a subclass can use or shadow:
 
 ### S3 provider: credentials per provider
 
-`fs.s3.config` is shared by every `fsS3`. This subclass reads AWS settings from an `aws` key of its own provider entry, so each bucket can live in another account or region. `AwsConfig` is a getter on the `fsS3` prototype; an own property defined on the instance shadows it.
+`fs.s3.config` is shared by every `fsS3`. This subclass reads AWS settings from an `aws` key of its own provider entry, so each bucket can live in another account or region. `AwsConfig` is a getter on the `fsS3` prototype; an own property defined on the instance shadows it. `@OptionsSchema` declares the new key; the rest of the entry keeps the schema of `fsS3`.
 
 ```ts sample
 import { S3ClientConfig } from '@aws-sdk/client-s3';
-import { FrameworkConfiguration } from '@spinajs/configuration';
+import { FrameworkConfiguration, OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsS3 } from '@spinajs/fs-s3';
 
@@ -50,6 +50,7 @@ type S3ProviderOptions = ConstructorParameters<typeof fsS3>[0];
 
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({ type: 'object', required: ['aws'], properties: { aws: { type: 'object' } } })
 export class fsS3Account extends fsS3 {
   constructor(options: S3ProviderOptions & { aws: S3ClientConfig }) {
     super(options);

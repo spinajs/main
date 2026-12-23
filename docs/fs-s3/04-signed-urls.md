@@ -6,9 +6,9 @@
 
 At boot, in `fsS3.resolve()`:
 
-1. When the provider entry has a `signer`, `fsS3` calls `DI.resolve(signer.service, [{ ...signer, bucket, s3Client }])`.
+1. When the provider entry has a `signer`, `fsS3` checks its options against the [options schema](../configuration/06-schema-validation.md#options-schemas) of the signer class, if it has one, and calls `DI.resolve(signer.service, [{ ...signer, bucket, s3Client }])`.
 2. DI looks up `signer.service` as a registration name and creates the last class registered under it, passing the object as the only constructor argument.
-3. The instance is kept in `fsS3.Signer`. An unknown name rejects `resolve()`, so the application does not start.
+3. The instance is kept in `fsS3.Signer`. A name nothing is registered under rejects `resolve()` with a `ResolveException`, so the application does not start.
 
 On each call to `signedUrl(path, { until?, disposition? })`:
 
@@ -35,10 +35,10 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `fs.providers[].signer.service` | `string` | none | `'S3UrlSigner'`, `'S3BucketSigner'`, `'CloudFrontUrlSigner'`, `'CloudFrontSigner'`, or the name of your registered signer | DI name of the signer to create. |
-| `fs.providers[].signer.domain` | `string` | none | `https://<distribution>.cloudfront.net`, no trailing slash | CloudFront only: URL prefix; the URL is `${domain}/${path}`. |
-| `fs.providers[].signer.publicKeyId` | `string` | none | CloudFront public key ID | CloudFront only: sent as `Key-Pair-Id`. |
-| `fs.providers[].signer.privateKey` | `string` | none | PEM RSA private key | CloudFront only: signs the policy. |
+| `fs.providers[].signer.service` | `string` | none, required | `'S3UrlSigner'`, `'S3BucketSigner'`, `'CloudFrontUrlSigner'`, `'CloudFrontSigner'`, or the name of your registered signer | DI name of the signer to create. |
+| `fs.providers[].signer.domain` | `string` | none, required by `CloudFrontSigner` | `https://<distribution>.cloudfront.net`, no trailing slash | CloudFront only: URL prefix; the URL is `${domain}/${path}`. |
+| `fs.providers[].signer.publicKeyId` | `string` | none, required by `CloudFrontSigner` | CloudFront public key ID | CloudFront only: sent as `Key-Pair-Id`. |
+| `fs.providers[].signer.privateKey` | `string` or `Buffer` | none, required by `CloudFrontSigner` | PEM RSA private key | CloudFront only: signs the policy. |
 | `fs.providers[].signer.<any>` | any | none | anything your signer reads | Every key of `signer` reaches the signer's constructor. |
 
 `fsS3` adds `bucket` (the provider's bucket) and `s3Client` (its `S3Client`) to the signer options.
@@ -184,6 +184,7 @@ DI.register(ShortLivedS3Signer).as('S3UrlSigner');
 - **S3 presigned URLs last at most 7 days.** The presigner rejects a longer `until`.
 - **An `until` in the past** gives a 1-second S3 URL, and a CloudFront URL that is already expired. Neither signer throws.
 - **The CloudFront URL is not encoded.** `path` is appended to `domain` as is; keys with spaces or `?` produce broken URLs.
+- **A CloudFront signer without `domain`, `publicKeyId` or `privateKey` stops the boot** with `InvalidConfiguration`, also when an environment variable that should hold one is not set.
 - **The CloudFront signer does not check the distribution.** The URL works only when the distribution serves this bucket and trusts `publicKeyId`.
 
 ## Best practices
@@ -191,6 +192,7 @@ DI.register(ShortLivedS3Signer).as('S3UrlSigner');
 - Use `S3UrlSigner` for short-lived links to private files, `CloudFrontUrlSigner` for media served at volume through a CDN.
 - Pass an explicit `until` that matches the use: minutes for a download button, hours for a video session.
 - Keep `privateKey` out of committed config: read it from the environment or a secret store in your configuration class.
+- Declare the options of your own signer with `@OptionsSchema`: `fsS3` checks them at boot. A subclass of `CloudFrontSigner` inherits its schema.
 - Keep `@NewInstance()` on your own signers, so two buckets that sign do not share options.
 
 ## Patterns and antipatterns
