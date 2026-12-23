@@ -233,7 +233,7 @@ See [Log targets](../06-log-targets.md#the-logtarget-contract) for the full cont
 - **Retrying every failure.** A `400` for a malformed record comes back on every retry and blocks the queue until `maxQueue` pushes it out. Requeue only what can succeed later.
 - **A timestamp taken at delivery.** `new Date()` in `toRecord()` gives every entry of a batch the send time. Stamp in `write()`.
 - **Throwing from `write()`.** A synchronous throw propagates out of the caller's `log.info()`. Keep `write()` free of work that can throw, or make it `async`.
-- **Using the package before it is imported.** A `type` that is not registered resolves to `null`, and the first entry routed to it throws `Target <name> for rule <rule> not exists`. Import the package in the app's entry file, before any logger resolves.
+- **Using the package before it is imported.** A `type` that is not registered fails the resolve of the first logger routed to it with `InvalidOption`. Import the package in the app's entry file, before any logger resolves.
 
 ## See also
 

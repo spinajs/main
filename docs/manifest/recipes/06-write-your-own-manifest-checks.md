@@ -90,7 +90,7 @@ void main();
 - A controller entry merges the routes and guards of its base classes (`bases`), so a route a subclass inherits is checked under the subclass's path.
 - `diffManifest` applies `publishedManifest` to both sides itself and sorts the changes by section, id and kind, so two runs over the same pair give the same result.
 
-See [Runtime](../README.md#runtime), [Diffing two manifests](../README.md#diffing-two-manifests) and the field reference in `packages/manifest/src/types.ts`.
+See [Runtime](../README.md#runtime), [Diffing two manifests](../README.md#diffing-two-manifests) and [Manifest format](../01-manifest-format.md) for every field.
 
 ## Variations
 
@@ -115,6 +115,7 @@ console.log(`manifest ${manifest?.hash ?? 'none'} is intact`);
 
 ## See also
 
+- [Tools over a manifest](../03-tools-over-a-manifest.md)
 - [Manifest diff and CI](../diff-and-ci.md)
 - [spinajs doctor](../../compiler/doctor.md)
 - [Gate a CI pipeline on spinajs commands](../../cli/recipes/08-gate-ci.md)

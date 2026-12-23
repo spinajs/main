@@ -80,7 +80,8 @@ describe('authz.orm.requireHistory in a worker process that boots no authz domai
   after(() => rmSync(dir, { recursive: true, force: true }));
 
   function worker(history: boolean): unknown {
-    const config = { ...fileConfig(file), authz: { orm: { requireHistory: true } } };
+    // Unconfigured, the ORM scans lib/migrations of the cwd, this package: the worker would load orm-history.
+    const config = { ...fileConfig(file), system: { dirs: { migrations: [dir] } }, authz: { orm: { requireHistory: true } } };
     const env: NodeJS.ProcessEnv = { ...process.env, RH_WORKER_CONFIG: JSON.stringify(config), RH_HISTORY: history ? '1' : '0' };
     delete env.NODE_OPTIONS;
     // spawnSync blocks the event loop, so mocha's timeout cannot stop a worker that hangs: its own timeout does.

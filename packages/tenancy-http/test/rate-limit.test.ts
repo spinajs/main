@@ -8,6 +8,7 @@ import { DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { BaseController, BasePath, Controllers, Get, HttpServer, IdempotencyScopePart, MemoryThrottleStore, Ok, RateLimit, ServerMiddleware, ThrottleStore, idempotencyScopeParts } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
+import { TENANCY_CONFIGURATION_SCHEMA } from '@spinajs/tenancy';
 import type { MemoryTenantRegistry } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -123,6 +124,8 @@ const configuration = class RateLimitTenancyConfiguration extends FrameworkConfi
       http: { port: 0, middlewares: [], AcceptHeaders: 1 | 2, trustProxy: 'loopback', routes: { middlewares: ['TenantMiddleware'] } },
       tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1'] } },
     };
+    // The tree is replaced after the boot check: fill the tenancy defaults as that check does.
+    this.validateModule(TENANCY_CONFIGURATION_SCHEMA);
   }
 };
 

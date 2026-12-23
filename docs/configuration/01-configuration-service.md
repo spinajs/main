@@ -14,16 +14,20 @@
    1. resets the tree to `{}`;
    2. sets `process.env` to `process.env`, merged with the `process.env` DI value of its container, plus `APP_ENV` (see [Environments](02-environments.md));
    3. merges this package's defaults: `app.*`, and the `configuration.*` flags derived from that `APP_ENV`;
-   4. calls `Load(this)` on each source in order and deep-merges the result (see [Arrays](#arrays)); every `__configuration__` DI value joins the package layer, at the root;
+   4. calls `Load(this)` on each source in order, `LoadLayers(this)` on a file source, and deep-merges the result (see [Arrays](#arrays)); every `__configuration__` DI value joins the package layer, at the root;
    5. merges what `onLoad()` returns (`null` in `FrameworkConfiguration`; subclasses override it);
-   6. with an app (`RunApp`), appends `<AppBaseDir>/<RunApp>/<name>` to every `system.dirs.<name>` list (`applyAppDirs()`);
-   7. resolves protocol strings with `loadProtocolVars()` (see [Config var protocols](05-config-var-protocols.md));
-   8. wraps each object that holds a `ConfigVar` in a proxy, so reading the key returns the var's value.
+   6. sets `system.manifest` to the values [decided at the start of the load](12-manifest-settings.md#how-it-works);
+   7. with an app (`RunApp`), appends `<AppBaseDir>/<RunApp>/<name>` to every `system.dirs.<name>` list (`applyAppDirs()`);
+   8. resolves protocol strings with `loadProtocolVars()` (see [Config var protocols](05-config-var-protocols.md));
+   9. takes the root key `$branches` out of the tree (see [Configuration branches](11-configuration-branches.md));
+   10. wraps each object that holds a `ConfigVar` in a proxy, so reading the key returns the var's value.
 6. **Validate.** `validate()` checks every registered schema in the container lineage, applies defaults and coercion, and throws one `InvalidConfiguration` listing every violation.
 7. **Configure.** `configure()` calls `configure()` on every top-level section that defines one, with `this` bound to the configuration.
-8. DI caches the instance. Every later `DI.resolve(Configuration)` in that container returns it.
+8. **Attach branches.** Validates the [branch values](11-configuration-branches.md) and attaches the branch resolvers and providers.
+9. **Check property types.** With a manifest, imports the property types it records and checks the decorated properties (see [Manifest settings](12-manifest-settings.md#property-type-checks)).
+10. DI caches the instance. Every later `DI.resolve(Configuration)` in that container returns it.
 
-A failure in steps 1 to 7 rejects the resolve, and DI does not cache the instance.
+A failure in steps 1 to 9 rejects the resolve, and DI does not cache the instance.
 
 ```mermaid
 sequenceDiagram
@@ -44,6 +48,7 @@ sequenceDiagram
   FC->>P: getVar(path, tree) for each proto:// string
   FC->>FC: validate() against __configurationSchema__
   FC->>FC: configure() on each section
+  FC->>FC: attach branches, check property types
   FC-->>App: Configuration
 ```
 
@@ -51,18 +56,20 @@ sequenceDiagram
 
 | Method | Effect |
 | --- | --- |
-| `get<T>(path, defaultValue?)` | Returns the value at `path` (`'a.b.c'` or `['a', 'b', 'c']`), with lodash `_.get` semantics. `defaultValue` is returned only when the value is `undefined`. Throws `InvalidConfiguration` when `path` is inside a module a late schema refused. Inside a [configuration branch](11-configuration-branches.md) `get` answers the branch's values laid over the shared tree. |
-| `set(path, value)` | Replaces the value at `path`, creating missing objects. After boot, the modules a schema covers at, under or above `path` are validated first; a violation throws `InvalidConfiguration` and nothing changes (see [Runtime changes](06-schema-validation.md#runtime-changes)). |
-| `merge(path, value)` | Deep-merges `value` into the object at `path`; arrays are concatenated, also an array stored at `path` itself (`merge('http.middlewares', [mw])` appends `mw`). A no-op when nothing is stored at `path`. Validated like `set()`. |
+| `get<T>(path, defaultValue?)` | Returns the value at `path` (`'a.b.c'` or `['a', 'b', 'c']`), with lodash `_.get` semantics. `defaultValue` is returned only when the value is `undefined`, or a lazy [`ConfigVar`](05-config-var-protocols.md) that is not ready yet. Throws `InvalidConfiguration` when `path` is inside a module a late schema refused. Inside a [configuration branch](11-configuration-branches.md) `get` answers the branch's values laid over the shared tree. |
+| `set(path, value)` | Replaces the value at `path`, creating missing objects. After boot, the modules a schema covers at, under or above `path` are validated first; a violation throws `InvalidConfiguration` and nothing changes (see [Runtime changes](06-schema-validation.md#runtime-changes)). A path with a `__proto__`, `constructor` or `prototype` segment throws `InvalidArgument`, in `merge()` too. |
+| `merge(path, value)` | Deep-merges `value` into the object at `path`; arrays are concatenated, also an array stored at `path` itself (`merge('http.middlewares', [mw])` appends `mw`). A no-op when `path` holds nothing or a scalar. Validated like `set()`. |
 | `load()` | Rebuilds the tree from the sources, as in step 5. Values set with `set()` are lost. After boot, the new tree is validated and gets its schema defaults; a violation throws `InvalidConfiguration` and keeps the previous tree. |
-| `mergeSource(sourceClass)` | Resolves a source and adds it to the source list for later `load()` calls. See [Important behaviour](#important-behaviour). |
+| `mergeSource(sourceClass)` | Resolves a source, loads it and merges the result into the tree at once; its arrays replace. Validated like `set()`: a refused source is not added. Later `load()` calls run it after all other sources, whatever its `Order`. Its protocol strings resolve on the next `load()`. |
 | `RootConfig` | The whole tree. |
 | `RunApp`, `AppBaseDir`, `Env` | The app name, the apps directory and the environment from the options or the command line. |
+| `NamedEnv` | The environment name something named, or `undefined` when the configuration runs on its default. See [Environments](02-environments.md). |
 | `validateModule(schema)` | Checks one schema against the loaded tree; used by [`registerConfigurationSchema`](06-schema-validation.md). |
 | `violationsAdded(path, value, over?)` | The violations that merging `value` at `path` would add to the modules a schema covers there, on the tree as it is now with `over` merged in. Changes nothing, and also works on the partial tree while a source loads; a source uses it to drop a value before it can fail the boot. An absent module is checked as `{}`. |
 | `FrameworkConfiguration.checkedIn(container)` | The configuration of `container` that passed validation but is not cached by DI yet. |
 | `check(path, value)` | The value as the schemas at `path` accept it, without writing it. See [Configuration branches](11-configuration-branches.md#checking-values-without-writing-them). |
 | `checkBranchValues(values)` | `check` for a map of values by dotted path, checked together. See [Configuration branches](11-configuration-branches.md#checking-values-without-writing-them). |
+| `setBranch(branch, path, value)` | Sets the value a branch lays over the shared one at `path`, checked like `set()`. See [Configuration branches](11-configuration-branches.md). |
 | `isBranched(path)` | Whether any branch sets something under the root of `path`. See [Configuration branches](11-configuration-branches.md#reads-that-copy-a-value-once). |
 | `activeBranches()` | The branches the current unit of work reads, the weakest first. See [Configuration branches](11-configuration-branches.md#which-branch-a-read-uses). |
 
@@ -73,13 +80,12 @@ sequenceDiagram
 | Option | Command line | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `app` | `--app <name>` | `string` | `''` | App name. Adds the app's config directories (see [Config files](03-config-files.md)). |
-| `cfgCustomPaths` | `--config-path <dir>` (one folder) | `string[]` | `[]` | Extra config folders, merged after the package configs |
+| `cfgCustomPaths` | `--config-path <dir>` (one directory, relative to the working directory) | `string[]` | `[]` | Extra config directories, searched after all others, so they win. |
 | `appBaseDir` | `--apppath <dir>` | `string` | `<cwd>/../apps/` | Directory that holds the apps; `<appBaseDir>/<app>/config` is searched. |
-| `cfgCustomPaths` | none | `string[]` | `[]` | Extra config directories, searched after all others. |
 | `watchFileChanges` | none | `boolean` | none | Declared in the contract; not read by any shipped implementation. |
 | none | `--env <name>` | `string` | `APP_ENV` | Environment name (see [Environments](02-environments.md)). |
 
-The options win over the command line. Command-line values must be separate tokens: `--env prod`, not `--env=prod`.
+The options win over the command line. A command-line value is its own token or follows an equals sign: `--env prod` or `--env=prod`.
 
 `load()` sets this package's defaults before the sources merge, so a source can override them:
 
@@ -91,6 +97,17 @@ The options win over the command line. Command-line values must be separate toke
 | `app.name` | `string` | `'spinajs'` | Application name. |
 | `app.version` | `string` | `'1.0.0'` | Application version. |
 | `process.env` | `object` | the process environment | Filled by `load()`, not by a file. |
+
+The package also registers the schema of the `system` section, `SYSTEM_CONFIGURATION_SCHEMA`:
+
+| Key | Type | Default | Allowed values | Meaning |
+| --- | --- | --- | --- | --- |
+| `system.dirs` | `object` | `{}` | lists of directories, by name | Directories scanned for controllers, migrations, CLI commands and so on. The package that scans a list documents its name. |
+| `system.manifest.mode` | `string` | `'off'` | `off`, `prefer`, `require` | See [Manifest settings](12-manifest-settings.md#configuration). |
+| `system.manifest.path` | `string` | `'app.manifest.json'` | a path, relative to the working directory | See [Manifest settings](12-manifest-settings.md#configuration). |
+| `system.usage.enabled` | `boolean` | `true` | | See [Anonymous usage data](#anonymous-usage-data). |
+
+Other keys under `system` are allowed, so a package can add its own.
 
 ## Configure hooks
 
@@ -113,7 +130,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Configuration | `Configuration`, singleton per container (`@Injectable(Configuration)`) | `FrameworkConfiguration` | `BrowserFrameworkConfiguration` ([browser entry](10-browser-configuration.md)), `ElectronRendererConfiguration` (`@spinajs/electron`) | Subclass and `DI.register(MyConfiguration).as(Configuration)` before the first resolve. See [Replacing the configuration service](09-replacing-the-configuration-service.md). |
-| Configuration sources | `ConfigurationSource`, resolved as `Array.ofType` | `JsFileSource`, `JsonFileSource` | `ConfiguratioDbSource` (`@spinajs/configuration-db-source`), `StaticConfigurationSource(...)` | See [Custom configuration sources](04-custom-configuration-sources.md). |
+| Configuration sources | `ConfigurationSource`, resolved as `Array.ofType` | `ManifestConfigurationSource`, `JsFileSource`, `JsonFileSource` | `ConfiguratioDbSource` (`@spinajs/configuration-db-source`), `StaticConfigurationSource(...)` | See [Custom configuration sources](04-custom-configuration-sources.md). |
 | Protocols | `ConfigVarProtocol`, resolved as `Array.ofType` in the configuration's container | none | `fs-path://`, `aws-secrets://`, `aws-parameters://` | See [Config var protocols](05-config-var-protocols.md). |
 | Schemas | `__configurationSchema__` values in the container lineage | none | none | See [Schema validation](06-schema-validation.md). |
 | Code-only config | `__configuration__` values (`DI.register(obj).asValue('__configuration__')`) | none | none | See [Custom configuration sources](04-custom-configuration-sources.md#the-__configuration__-value). |
@@ -165,7 +182,7 @@ The config files merge in two layers, and packages sit strictly below the app:
 
 1. **Packages.** Every package config file (`node_modules/@spinajs/*/lib/config`, or the manifest's `configFiles`), in every format, common files then environment files. Arrays concatenate, so a package JSON file adds to what a package JS file set.
    Every `__configuration__` DI value comes first in this layer, so an app value beats it, for scalars too. Without a file source these values merge first, below every source.
-2. **App.** Every other search directory (see [Config files](03-config-files.md#search-directories)), `src/config` included, common files then environment files. Arrays replace, so an environment file of the app replaces an array its common file set, and no package file can override the app, in any format or pass.
+2. **App.** Every other search directory (see [Config files](03-config-files.md#search-directories)), `src/config` included, common files then environment files of one format, then the same for the next format: JS first, JSON second. Arrays replace, so an environment file of the app replaces an array its common file set, and no package file can override the app, in any format or pass.
 
 | Merge | Arrays |
 | --- | --- |
@@ -186,7 +203,7 @@ Some arrays collect entries from several packages and the app, so they concatena
 | `queue.connections` | queue connections, by name |
 | `http.Static` | static file routes |
 | `logger.filters` | log filters |
-| `authz.rbac.roles.*.grants`, `.extends`, `.revoke` | the grants of a role, and the roles it extends |
+| `authz.rbac.roles.*.grants`, `.extends`, `.revoke` | the grants of a role, the roles it extends, the grants it takes away |
 | `authz.rbac.serviceRoles.*` | the roles of a service principal |
 | `authz.abac.policies` | ABAC policies |
 | `authz.admin.guard.keepHolders` | role holders the admin guard keeps |
@@ -205,16 +222,16 @@ export default {
 
 To add to a package's value array instead of replacing it, call `merge()`, for example in a [`configure()` hook](#configure-hooks): `this.merge('http.middlewares', [requestId])`. `load()` rebuilds the tree without running the hooks again.
 
-`mergeConfig(target, source, 'concat' | 'replace')` is the merge itself and `isComposedConfigArray(path)` tells whether a path is composed, both exported for custom sources and tools.
+`mergeConfig(target, source, 'concat' | 'replace')` is the merge itself (`ArrayMerge` is the type of its last argument) and `isComposedConfigArray(path)` tells whether a path is composed, both exported for custom sources and tools.
 
 ## Important behaviour
 
 - Merge rules for every source, `onLoad()` and `merge()`: objects merge deeply, scalars from the later source win. Arrays follow the rules under [Arrays](#arrays).
-- `JsFileSource` and `JsonFileSource` both have `Order` `1`. Within one [layer](#arrays), the JSON value of a scalar key wins over the JS value. An app JS file wins over a package JSON file.
+- `JsFileSource` and `JsonFileSource` both have `Order` `1`. Within one [layer](#arrays), the JSON value of a key wins over the JS value, even when the JS file is an environment file: `config/http.json` beats `config/http.prod.js`. An app JS file wins over a package JSON file.
 - A module loaded from a file holds only the keys of the file. Its origin is logged at trace level (`Trying to load file ...`), not stored in the tree.
 - After boot, `set()`, `merge()`, `mergeSource()` and `load()` validate the modules they change. A refused change throws `InvalidConfiguration` and is not applied.
 - `merge(path, value)` writes nothing when `path` holds no object yet. Use `set()` for a new key.
-- The `system` section is not wrapped in a proxy: a `ConfigVar` stored directly under `system` is returned as the `ConfigVar` object.
+- The `system` section is not wrapped in a proxy: a `ConfigVar` anywhere under `system` is returned as the `ConfigVar` object, and so is one stored as an element of an array.
 - Reading `configuration.get()` before `resolve()` finishes returns the partial tree; read config in your service's `resolve()` or later.
 
 ## Best practices
@@ -275,5 +292,6 @@ or for a process with `SPINAJS_USAGE_DISABLED=1` or `DO_NOT_TRACK=1`. It is alre
 
 - [Config files](03-config-files.md): where the file sources look and in which order.
 - [Schema validation](06-schema-validation.md): what `validate()` checks.
+- [Manifest settings](12-manifest-settings.md): `system.manifest` and the code that reads the decision.
 - [Replacing the configuration service](09-replacing-the-configuration-service.md): subclasses and custom implementations.
 - [`@spinajs/di`](../di/README.md): `AsyncService`, lifetimes and child containers.

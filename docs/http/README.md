@@ -28,7 +28,7 @@ The decorators read TypeScript metadata. Set `experimentalDecorators`, `emitDeco
 | [File uploads](08-file-uploads.md) | `@File`, `@Files`, `@CsvFile`, `@JsonFile`, `@Form`, `@FormField`; the upload flow and its options |
 | [Upload middlewares and uploaders](09-upload-middlewares-and-uploaders.md) | `FileUploadMiddleware` (info, validation, zip, unzip) and `FormFileUploader`: transform, validate and store uploaded files |
 | [Responses](10-responses.md) | `Ok`, `NotFound`, `Json`, `Xml`, `FileResponse` (download or inline, byte ranges, conditional requests), `TemplateResponse`, `Redirect` and the rest; content negotiation; writing your own response; `Page<T>` and `CursorPage<T>` paginated replies |
-| [Error handling](11-error-handling.md) | How a thrown exception becomes a response; `@HandleException` and the error map; `CodedHttpException` and its `{ code, message, details? }` answer; `@OnError` route error handlers and `http.errors.handlers`; 404 for unmatched routes |
+| [Error handling](11-error-handling.md) | How a thrown exception becomes a response; `@HandleException` and the error map; `CodedHttpException` with a stable `code`; `@OnError` route error handlers and `http.errors.handlers`; 404 for unmatched routes |
 | [Data transformers](12-data-transformers.md) | `DataTransformer`: reshape a JSON answer on request with `x-data-transform` and `x-error-transform` |
 | [Policies](13-policies.md) | `BasePolicy`, `@Policy`: AND groups, OR alternatives, controller and route scopes, policies named in configuration |
 | [Route middlewares](14-route-middlewares.md) | `RouteMiddleware`, `@Middleware`, `@Accepts`: code around one route or controller |
@@ -44,11 +44,15 @@ The decorators read TypeScript metadata. Set `experimentalDecorators`, `emitDeco
 | [CSRF guard](23-csrf-guard.md) | `CsrfGuard`, `@CsrfExempt()`, `http.csrf.*`: default-deny CSRF protection by `Origin` and `Sec-Fetch-Site` |
 | [Bot checks](23-bot-check.md) | `@BotCheck`, `BotVerifier`, `BotCheckService`, `http.bot`: captcha or score checks on chosen routes; adapters in [`@spinajs/http-bot`](../http-bot/README.md) |
 | [Raw request bodies and digests](24-raw-body-and-digests.md) | `@RequestStream()`, `@ContentDigest()`, `parseContentDigest()`: the raw body as a capped stream, RFC 9530 digests, the 413 and 415 answers |
-| [Untrusted request headers](25-untrusted-headers.md) | Every request header the framework reads, its risk and how it is parsed; what Node's parser refuses first; open questions |
+| [Untrusted request headers](25-untrusted-headers.md) | The request headers the framework reads and how it treats each one; what Node's parser refuses first; what stays your job |
 | [Idempotency-Key](26-idempotency.md) | `@Idempotent()`: a retried request replays the stored JSON reply; 409 while in flight, 422 for a reused key, the ORM store's app-entry import |
 | [Maintenance mode](27-maintenance-mode.md) | `MaintenanceMode`, `http.maintenance`: 503 with `Retry-After` during maintenance (runtime `enable()`/`disable()`), 503 with `Connection: close` while the server shuts down |
 | [Concurrency limit](28-concurrency-limit.md) | `ConcurrencyLimit`, `http.concurrency`: load shedding, 503 with `Retry-After` over a cap of requests in flight |
 | [Request deadlines](29-request-deadlines.md) | `RequestDeadline`, `@Deadline(ms)`, `http.deadline`: `req.storage.signal` aborted at the deadline, 504 when nothing was sent by then |
+| [Server-sent events](30-server-sent-events.md) | `SseResponse`, `SseStream`: push events to the browser over one open connection, with heartbeats and a clean stop |
+| [Response contracts](31-response-contracts.md) | `http.contractTesting`, `CONTRACT_VALIDATOR`: check every JSON body against a schema in tests |
+| [Route chain building blocks](32-route-chain-building-blocks.md) | `buildRouteHandlers()`, `RouteIndex`, `RoutePathMatcher`, `resolveConfiguredTypes()`: for a controller base class or a server middleware of your own |
+| [Redacting values for logs](35-redacting-values-for-logs.md) | `redactUrl()`, `redactFields()`: copies of URLs and bodies that are safe to log |
 
 ## Recipes
 

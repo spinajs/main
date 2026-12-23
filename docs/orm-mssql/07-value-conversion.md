@@ -29,6 +29,18 @@
 2. `fromDB(value)` returns `null` for an empty value, otherwise the instant as a `DateTime` in UTC. A number from a numeric column, or numeric text such as a `bigint` value, is read in the column's unit: seconds, or milliseconds under `@DateTime({ unit: 'milliseconds' })`.
 3. The driver connects with `useUTC: true`, so `DATETIME`/`DATETIME2` values are read as UTC and `DATETIMEOFFSET` values exactly.
 
+### Other column types
+
+`tedious` decides what a column without a converter reads as. `MSSQL_SQL_DIALECT`, the profile the driver declares for the [raw SQL checks](../orm-sql/07-adding-a-sql-dialect.md), states the same types.
+
+| Column | Read as | Write it exactly |
+| --- | --- | --- |
+| `BIGINT` | `string`; a plain `number` property holds text | `@Int64()` on the property ([Converters](../orm/04-converters-and-hydration.md)) |
+| `DECIMAL`, `NUMERIC` | `number`, rounded past 2^53 | store amounts in the smallest unit in a `BIGINT`, or select the column with `SqlExpressions.castText()` |
+| `json()` columns (`NVARCHAR(MAX)`) | `string` | `@Json()` on the property |
+| `BIT` | `boolean` | |
+| `BINARY`, `VARBINARY` | `Buffer` | |
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |

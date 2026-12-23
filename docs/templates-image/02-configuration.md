@@ -64,10 +64,9 @@ export default {
 ## Important behaviour
 
 - **Your `static.portRange` replaces the shipped range** (see [Arrays](../configuration/01-configuration-service.md#arrays)). It must hold `[min, max]` or be empty.
-- **The default is a fixed range, not an OS port.** Two processes rendering at once pick from the same 1001 ports and retry on collisions. Set the range to `[]` to let the OS choose.
-- **`0` does not disable a timeout.** It falls back to `30000`. Only `debug.close: false` disables timeouts.
+- **The default is a fixed range, not an OS port.** Two processes rendering at once pick from the same 1001 ports and retry on collisions, and Chromium refuses to open a few of them. Set the range to `[]` to let the OS choose ([Local asset server](../templates-puppeteer/05-local-asset-server.md)).
+- **`renderTimeout: 0` lets a hung page hang the render.** No watchdog closes it. Raise the timeout instead.
 - **`debug.close: false` leaks pages.** Pages are never closed and renders never time out. Use it only on a developer machine.
-- **No schema validates this section.** A typo in a key is ignored silently.
 
 ## Best practices
 
@@ -78,20 +77,11 @@ export default {
 ## Patterns and antipatterns
 
 ```js
-// Don't: one port is not a range; the server reads the last two elements of the array
+// Don't: one port is not a range; the server then picks any port from 0 to 8080
 export default { templates: { image: { static: { portRange: [8080] } } } };
 
-// Do: set the range, or an empty array for an OS-assigned port
+// Do: a range, or an empty array for an OS-assigned port
 export default { templates: { image: { static: { portRange: [] } } } };
-
-// Do: change it after the merge when it depends on the running configuration
-export default {
-  templates: {
-    configure() {
-      this.set('templates.image.static.portRange', []);
-    },
-  },
-};
 ```
 
 ## Examples

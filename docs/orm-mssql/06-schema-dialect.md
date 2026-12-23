@@ -43,7 +43,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | `charset()` | throws `NotSupported('mssql has no CHARACTER SET for a column, use collation() instead')` | |
 | `collation(name)` | `COLLATE name`, unquoted; a name outside `[A-Za-z0-9_]` throws `InvalidArgument` | yes |
 | `exact()` | `COLLATE Latin1_General_100_BIN2`, unless `collation()` names one; a `string()` column becomes `NVARCHAR(n)`, since a binary collation on `VARCHAR` limits it to code page 1252 | yes; compares byte for byte. `=` still ignores trailing spaces: compare with `SqlExpressions.equalsExactly()` where they matter |
-| `default().value(v)` | `DEFAULT 'v'` for a string, `DEFAULT v` for a number | yes |
+| `default().value(v)` | `DEFAULT 'v'` for a string, `DEFAULT v` for a number. For a `boolean` or `bit` column pass `0` or `1`; `value()` takes no boolean | yes |
 | `default().date()`, `default().dateTime()` | `DEFAULT CAST(SYSUTCDATETIME() AS DATE)` (the UTC date), `DEFAULT SYSDATETIMEOFFSET()` | yes |
 | `default().raw(query)` | `DEFAULT <query>` | as written |
 
@@ -88,7 +88,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 
 ## Services and extension points
 
-All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. The MSSQL classes are not exported; extend the shared class from `@spinajs/orm-sql` or implement the abstract token from `@spinajs/orm`.
+All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. Of the MSSQL classes only `MsSqlTableKeyOperations` and `MsSqlCatalogReader` are exported; for the others extend the shared class from `@spinajs/orm-sql` or implement the abstract token from `@spinajs/orm`.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
@@ -107,12 +107,12 @@ All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. T
 
 ### Column definition: custom implementation
 
-Write Unicode strings, `BIT` booleans and `NVARCHAR(MAX)` for text and JSON. The MSSQL compiler is not exported, so this one extends the shared compiler and restates the T-SQL mappings it needs:
+Write every string column as `NVARCHAR`. The MSSQL compiler is not exported, so this one extends the shared compiler and restates every T-SQL mapping; one left out falls back to the MySQL spelling:
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { ColumnQueryBuilder, ColumnQueryCompiler } from '@spinajs/orm';
-import { SqlColumnQueryCompiler } from '@spinajs/orm-sql';
+import { assertCharsetName, SqlColumnQueryCompiler } from '@spinajs/orm-sql';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 
 @NewInstance()
@@ -122,12 +122,16 @@ export class TsqlColumnQueryCompiler extends SqlColumnQueryCompiler {
 
     this._statementsMappings.autoincrement = () => 'IDENTITY(1,1)';
     this._statementsMappings.string = (column: ColumnQueryBuilder) => `NVARCHAR(${column.Args[0] ?? 255})`;
-    // extends the shared compiler, so the MSSQL text, json, boolean and collation spellings are restated
-    this._statementsMappings.text = () => 'NVARCHAR(MAX)';
-    this._statementsMappings.longtext = () => 'NVARCHAR(MAX)';
-    this._statementsMappings.json = () => 'NVARCHAR(MAX)';
+    for (const type of ['text', 'tinytext', 'mediumtext', 'longtext', 'json'] as const) {
+      this._statementsMappings[type] = () => 'NVARCHAR(MAX)';
+    }
+    this._statementsMappings.enum = () => 'NVARCHAR(255)';
+    this._statementsMappings.set = () => 'NVARCHAR(255)';
     this._statementsMappings.boolean = () => 'BIT';
-    this._statementsMappings.collation = (name: string) => `COLLATE ${name}`;
+    // TIMESTAMP is a row version in T-SQL, not a point in time
+    this._statementsMappings.dateTime = () => 'DATETIMEOFFSET(3)';
+    this._statementsMappings.timestamp = () => 'DATETIMEOFFSET(3)';
+    this._statementsMappings.collation = (name: string) => `COLLATE ${assertCharsetName(name, 'collation')}`;
     // T-SQL has no column comments; an empty entry is dropped from the definition
     this._statementsMappings.comment = () => '';
     this._statementsMappings.unsigned = () => '';

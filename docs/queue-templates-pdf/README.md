@@ -18,11 +18,11 @@ It needs a configured queue (a transport and the `queue_jobs` table, see [`@spin
 
 | Feature | What it does |
 | --- | --- |
-| [Scheduling render jobs](01-scheduling-render-jobs.md) | `scheduleRenderPdf()` and `RenderPdfJob.emit()`: render now, later, on a cron or periodically; the payload fields; consuming the job |
+| [Scheduling render jobs](01-scheduling-render-jobs.md) | `scheduleRenderPdf()` and `RenderPdfJob.emit()`: render now, later or on a schedule; the payload fields; retries and repeated deliveries |
 | [Job supervision](02-job-supervision.md) | `RenderPdfJob.execute()`: forks the worker, relays progress, enforces the timeout, maps worker failures to job failures |
 | [Render worker](03-render-worker.md) | The child process and `renderPdfToProvider()`: config bootstrap, template or raw HTML render, upload to the output provider |
 | [Progress reporting](04-progress-reporting.md) | Phases and percent bands, the IPC progress messages, the job row and the in-page task protocol |
-| [Extending `RenderPdfJob`](05-extending-render-pdf-job.md) | Subclass the job and register it in DI: request defaults, failure alerts, a per-delivery instance |
+| [Extending `RenderPdfJob`](05-extending-render-pdf-job.md) | Subclass the job and register it in DI: request defaults, failure alerts, injected services |
 | [Custom worker entry](06-custom-worker-entry.md) | Fork your own worker script: load extra fs providers and template engines, forward CLI flags, speak the `WorkerMessage` protocol |
 | [Worker services](07-worker-services.md) | The DI services the worker resolves (`PdfRenderer`, `Templates`, fs providers, `Configuration`) and how to replace each |
 

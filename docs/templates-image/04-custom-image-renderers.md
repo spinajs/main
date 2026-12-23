@@ -17,7 +17,7 @@
 | Engine in the `Templates` list | `TemplateRenderer` list, each element `@PerInstanceCheck()`; resolved once, when `Templates` is first resolved | `ImageRenderer` (`.png`, `image`) | `PdfRenderer` (`@spinajs/templates-pdf`); your subclasses | Add: `@Injectable(TemplateRenderer)` on a subclass with a new `Extension`. Replace: `DI.unregister(ImageRenderer)` before the first `DI.resolve(Templates)`, plus the subclass |
 | Renderer resolved by class | `ImageRenderer` key, `@PerInstanceCheck()`; resolved on each `DI.resolve(ImageRenderer, [options])` | `ImageRenderer` | none | `DI.register(MySubclass).as(ImageRenderer)` before the first resolve; in a CLI, in your own entry point before `DI.resolve(Cli)` |
 | Screenshot step | `performRender(page, filePath)`, protected | `page.screenshot({ path: filePath, ...screenshotOptions })` | `PdfRenderer` calls `page.pdf()` | Override; call `super.performRender()` to keep the default capture |
-| Instance identity | `instanceOptions` getter and `__checkInstance__(creationOptions)` | `instanceOptions` returns `screenshotOptions`; `__checkInstance__` compares its JSON with the JSON of the whole options array | none | Override `__checkInstance__` to compare with `creationOptions?.[0]` ([example](#reuse-one-renderer-per-option-set)) |
+| Instance identity | `instanceOptions` getter and `__checkInstance__(creationOptions)` | `instanceOptions` returns `screenshotOptions`; `__checkInstance__` compares its JSON with the JSON of the first resolve option | none | Override `instanceOptions` when your constructor changes the options it gets ([rule](#important-behaviour)) |
 | Options section | `Options`, a `@Config('templates.image')` getter typed `IPuppeteerRendererOptions` | `templates.image` | `templates.pdf` in `PdfRenderer` | Redeclare `Options` with another `@Config` path ([example](#give-a-renderer-its-own-config-section)) |
 | Page hooks | Protected methods inherited from `PuppeteerRenderer` | See the table below | none | Override, and call `super` to keep the default behaviour |
 | Abstract base | `PuppeteerRenderer` from `@spinajs/templates-puppeteer`, not registered itself | `ImageRenderer`, `PdfRenderer` | none | Extend it for a non-image output; see [`@spinajs/templates-puppeteer`](../templates-puppeteer/README.md) |
@@ -67,8 +67,13 @@ export class OgCardRenderer extends ImageRenderer {
     return '.webp';
   }
 
-  constructor(screenshotOptions?: ScreenshotOptions) {
-    super({ type: 'webp', quality: 85, ...screenshotOptions });
+  constructor(protected resolvedWith: ScreenshotOptions) {
+    super({ type: 'webp', quality: 85, ...resolvedWith });
+  }
+
+  // DI compares this with the resolve options; the defaults added above must not take part
+  protected get instanceOptions(): ScreenshotOptions {
+    return this.resolvedWith;
   }
 
   protected async performRender(page: Page, filePath: string): Promise<void> {
@@ -177,47 +182,13 @@ async function renderInvoiceImage(invoiceNo: string): Promise<void> {
 void renderInvoiceImage('FV-2026-0042');
 ```
 
-### Reuse one renderer per option set
-
-`DI.resolve(ImageRenderer, [options])` builds a new renderer, and a new Chromium, on every call, because the shipped `__checkInstance__` compares the stored options with the whole options array. Compare with its first element to get one renderer per distinct option set.
-
-```ts sample
-import { DI, PerInstanceCheck } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { ImageRenderer } from '@spinajs/templates-image';
-
-@PerInstanceCheck()
-export class PooledImageRenderer extends ImageRenderer {
-  public __checkInstance__(creationOptions: unknown[] | undefined): boolean {
-    return JSON.stringify(this.instanceOptions) === JSON.stringify(creationOptions?.[0]);
-  }
-}
-
-DI.register(PooledImageRenderer).as(ImageRenderer);
-
-async function renderThumbnails(pages: { html: string; file: string }[]): Promise<void> {
-  await DI.resolve(Configuration);
-
-  for (const page of pages) {
-    // Same options on every call: one renderer, one Chromium for the whole batch.
-    const renderer = await DI.resolve(ImageRenderer, [{ type: 'jpeg', quality: 70 }]);
-    await renderer.renderHtmlToFile(page.html, page.file, { viewport: { width: 320, height: 240 } });
-  }
-
-  await DI.dispose();
-}
-
-void renderThumbnails([{ html: '<h1>Pricing</h1>', file: 'thumbs/pricing.jpeg' }]);
-```
-
-`PooledImageRenderer` is not decorated `@Injectable(TemplateRenderer)`, so `Templates` keeps the shipped `ImageRenderer` for `.png` templates.
-
 ## Important behaviour
 
 - **Register before `Templates` is resolved.** `Templates` builds its renderer list once. A subclass imported, or an `unregister()` run, after the first `DI.resolve(Templates)` is not seen by that instance.
 - **Two renderers with the same `Extension`**: `Templates` uses the first registered, which is `ImageRenderer` when your package loads after it. Unregister the default to replace it.
 - **`DI.unregister()` matches by class name.** A subclass also named `ImageRenderer` is removed with the default.
-- **Put `@PerInstanceCheck()` on each subclass.** A subclass with no DI decorators of its own inherits the lifetime. One that declares an injected property (`@Config`, `@Autoinject`) gets its own descriptor with the singleton lifetime, and then ignores the options of later resolves.
+- **A subclass inherits `@PerInstanceCheck()`**, also when it declares its own `@Config` or `@Autoinject` properties.
+- **A constructor that changes the options must keep the identity.** DI compares the options passed to `resolve()` with `instanceOptions`. When they differ, no resolve ever matches, and each one builds a renderer with its own Chromium. Keep the options you were given in a field and return it from `instanceOptions`, as `OgCardRenderer` does.
 - **The `Templates` instance gets no constructor options.** Set fixed screenshot options in the subclass constructor, as `OgCardRenderer` does; options passed to `DI.resolve()` reach only the instances you resolve yourself.
 - **`renderToFile()` reads `<name>.pug` built from `Extension`.** Keep `Extension` a single segment that matches the template file name you pass.
 - **Every override runs inside the render timeout.** Long waits in `performRender()` count toward `renderTimeout`; the watchdog closes the page when it passes.

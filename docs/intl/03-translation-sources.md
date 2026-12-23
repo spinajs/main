@@ -49,9 +49,9 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `system.dirs.locales` | `string[]` | `[]` in code; `@spinajs/http` and `@spinajs/users-http` add their own `lib/locales` directories | Absolute directory paths | Directories the file sources scan recursively |
+| `system.dirs.locales` | `string[]` | `[]` in code; a package config file can add its own directory | Directory paths; a relative one starts at the working directory | Directories the file sources scan recursively |
 
-`system.dirs.*` arrays concatenate, so your directory is added to the package directories, not substituted for them (see [Config files](../configuration/03-config-files.md)).
+`system.dirs.*` arrays concatenate, so your directory is added after the package directories, not substituted for them (see [Arrays](../configuration/01-configuration-service.md#arrays)). The first file that defines a phrase wins, so a phrase in your directory does not replace the same phrase of a package file of the same format; see [Override a phrase of another directory](#override-a-phrase-of-another-directory).
 
 ```ts
 import { join } from 'path';
@@ -126,11 +126,11 @@ export class RemoteTranslationSource extends TranslationSource {
         tables[p.locale][p.key] = p.text;
       }
 
-      this.Log.info(`Loaded ${phrases.length} remote phrases`);
+      this.Log.info({ count: phrases.length }, 'Loaded ${count} remote phrases');
       return tables;
     } catch (err) {
       // Keep the app booting on file translations when the service is down.
-      this.Log.warn(`Cannot load remote translations from ${url}: ${(err as Error).message}`);
+      this.Log.warn({ error: err, url }, 'Cannot load remote translations from ${url}');
       return {};
     }
   }
@@ -176,6 +176,34 @@ DI.register(SupportedLocalesJsonSource).as(TranslationSource);
 DI.resolve(Intl).then((intl) => console.log(Object.keys(intl.Locales)));
 ```
 
+### Override a phrase of another directory
+
+Files merge in the order of `system.dirs.locales`, and every JSON file merges before every JS file. To change a phrase that an earlier directory defines, put your overrides in a source of its own that runs first:
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { Intl, JsonTranslationSource, JsTranslationSource, TranslationSource } from '@spinajs/intl';
+
+class PhraseOverrides extends TranslationSource {
+  public async load(): Promise<{}> {
+    return { pl: { 'Not found': 'Nie ma takiej strony' } };
+  }
+}
+
+DI.unregister(JsonTranslationSource);
+DI.unregister(JsTranslationSource);
+DI.register(PhraseOverrides).as(TranslationSource);
+DI.register(JsonTranslationSource).as(TranslationSource);
+DI.register(JsTranslationSource).as(TranslationSource);
+
+async function main() {
+  const intl = await DI.resolve(Intl);
+  console.log(intl.__({ phrase: 'Not found', locale: 'pl' })); // "Nie ma takiej strony"
+}
+
+main();
+```
+
 ## Important behaviour
 
 - **First wins.** Between sources and between files of one source, the first value of a phrase stays. A source registered after the file sources can only add phrases, not change them.
@@ -187,7 +215,7 @@ DI.resolve(Intl).then((intl) => console.log(Object.keys(intl.Locales)));
 
 ## Best practices
 
-- Keep one directory per module and add it to `system.dirs.locales` from that module's config file, as `@spinajs/http` does.
+- Keep one directory per module and add it to `system.dirs.locales` from that module's config file.
 - Return `{}` from a custom `load()` when its backend is unavailable; a thrown error fails `Intl.resolve()` and every service that depends on it.
 - Read the source's settings through `this.Configuration` instead of `process.env`, so tests can supply them with a `FrameworkConfiguration`.
 
@@ -245,4 +273,4 @@ main();
 - [Multiple implementations](../di/06-multiple-implementations.md): `Array.ofType` and list order.
 - [Registering services](../di/01-registering-services.md): `DI.unregister()` and its cache caveat.
 - [Config files](../configuration/03-config-files.md): where `system.dirs.locales` comes from and how arrays merge.
-- `@spinajs/intl-orm` (no docs folder yet): `DbTranslationSource`, a database-backed source.
+- [Database translation source](../intl-orm/05-database-translation-source.md): `DbTranslationSource` of `@spinajs/intl-orm`.

@@ -5,7 +5,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { promises as fs } from 'fs';
-import '../src/index.js';
+import { PDF_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -57,6 +57,7 @@ describe('PDF Templates Memory Management Tests', () => {
   beforeEach(async () => {
     DI.clearCache();
     DI.register(MemoryTestConfiguration).as(Configuration);
+    DI.register(PDF_TEMPLATES_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
     await DI.resolve(Configuration);
 
     templates = await DI.resolve<Templates>(Templates);

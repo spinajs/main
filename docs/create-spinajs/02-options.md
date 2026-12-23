@@ -5,13 +5,12 @@ The values a new SpinaJS application is created from: template, database, packag
 ## How it works
 
 1. [`parseCliArgs()`](01-command-line-flags.md) gives the values the flags set; the rest is `undefined`.
-2. You fill `template` with `DEFAULT_TEMPLATE`, then `db` with `defaultDatabase(template)`.
-3. `checkCombination(template, db)` throws a `UsageError` when the pair does not fit.
-4. `detectPackageManager(userAgent)` names the package manager when `--pm` is absent.
-5. `appName(directory)` turns the directory into an npm package name.
-6. The result is a complete `CreateOptions` object, the input of [`scaffold()`](03-scaffolding.md).
+2. `resolveOptions(args, asker, env)` completes them. For each missing value it asks through `asker`, or takes the default when `asker` is `undefined`.
+3. It fills `template` first, then `db` with `defaultDatabase(template)`, and `pm` with `detectPackageManager(env.npm_config_user_agent)`.
+4. `checkCombination(template, db)` throws a `UsageError` when the pair does not fit. A pair given by flags is checked before the first question.
+5. The result is a complete `CreateOptions` object, the input of [`scaffold()`](03-scaffolding.md).
 
-The package does **not** run these steps for you: it exports each one.
+When only `db` is given, it decides the template: a real database gives `api-orm`, `none` gives `api`. `defaultDatabase()`, `checkCombination()` and the other helpers are exported for code that does not use `resolveOptions()`.
 
 ## Allowed values
 
@@ -145,7 +144,9 @@ const name = appName(options.directory);
 
 ## Examples
 
-### Resolve complete options from the command line
+### Resolve complete options without `resolveOptions()`
+
+`resolveOptions(parseCliArgs(argv), undefined, process.env)` does the same, and lets `--db` choose the template.
 
 ```ts sample
 import {
@@ -204,4 +205,5 @@ console.log(readChoice('api-orm', 'postgres')); // { template: 'api-orm', db: 'p
 
 - [Command-line flags](01-command-line-flags.md): `parseCliArgs()` produces the partial values these rules complete.
 - [Scaffolding](03-scaffolding.md): `scaffold()` writes the application from a complete `CreateOptions`.
+- [The create command](06-the-create-command.md): `run()`, `resolveOptions()` and the questions.
 - [Generated `package.json`](04-generated-package-json.md): `appPackageJson()` picks the packages from `template` and `db`.

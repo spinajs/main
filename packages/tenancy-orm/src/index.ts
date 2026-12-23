@@ -3,7 +3,7 @@ export { TENANT_MODEL_DECLARED, TenantModels } from './tenant-models.js';
 export type { TenantDeclaration } from './tenant-models.js';
 export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './tenant-models.js';
 // Registers the schema of tenancy.orm.
-export { TENANCY_ORM_CONFIGURATION_SCHEMA, TENANCY_ORM_DEFAULTS } from './schema.js';
+export { TENANCY_ORM_CONFIGURATION_SCHEMA, TenancyOrmConfigBootstrapper } from './schema.js';
 // Registers TenantScopeMiddleware as a QueryMiddleware.
 export { TenantScopeMiddleware } from './middleware.js';
 // Registers TenantConnectionRouter as the ConnectionRouter of the Orm and TenantPlacementMiddleware as a QueryMiddleware.
@@ -27,9 +27,7 @@ export { TenantSessionSettings, sendsTenantSettings } from './session.js';
 export { stopTransactionScopeGuard } from './scope-guard.js';
 export { TENANCY_CONNECTION, TENANTS_TABLE } from './connection.js';
 export { TENANT_MODEL, TenantModel } from './models/TenantModel.js';
-export { Tenants_2026_11_16_00_00_00 } from './migrations/Tenants_2026_11_16_00_00_00.js';
-export { Tenants_2026_12_01_00_00_00 } from './migrations/Tenants_2026_12_01_00_00_00.js';
-export { TenancyBridges_2026_12_03_00_00_00 } from './migrations/TenancyBridges_2026_12_03_00_00_00.js';
+export * from './migrations/index.js';
 export type { LifecycleExport, LifecycleFailure, LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './lifecycle/state.js';
 export { LIFECYCLE_LEASE_MS } from './lifecycle/lease.js';
 export { TenantLifecycle, TenantSeeder, TenantStateConflict } from './lifecycle/contracts.js';
@@ -48,14 +46,14 @@ export { TENANCY_BRIDGES_TABLE } from './connection.js';
 // Registers the listeners that record this process's bridges when an Orm resolves and when a bridge registers.
 export { knownBridges, recordProcessBridges } from './lifecycle/known-bridges.js';
 // Registers the schema of tenancy.lifecycle and the bootstrapper that warns of a drain of 0 in production.
-export { TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA, TENANCY_LIFECYCLE_DEFAULTS, TenancyLifecycleBootstrapper, TenantDeletionStopped, lifecycleDrainMs } from './lifecycle/delete.js';
+export { TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA, TenancyLifecycleBootstrapper, TenantDeletionStopped, lifecycleDrainMs } from './lifecycle/delete.js';
 export type { TenantDataModel, TenantDataPlan } from './lifecycle/walker.js';
 export type { LifecycleSteps, ProvisionPlan } from './lifecycle/lifecycle.js';
 export { TenantDomainService } from './lifecycle/domains.js';
 export { tenantSchemaOf } from './lifecycle/placement.js';
 // Registers TenantPlacementMigrations as the ORM's PlacementMigrations, and the schema of tenancy.migrations.
 export { TenantPlacementMigrations } from './lifecycle/tenant-migrations.js';
-export { TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA, TENANCY_MIGRATIONS_DEFAULTS, migrationSettings } from './lifecycle/pending.js';
+export { TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA, TenancyMigrationsConfigBootstrapper, migrationSettings } from './lifecycle/pending.js';
 export type { TenancyMigrationSettings } from './lifecycle/pending.js';
 // Registers the listener that drops stale tenant connections when an Orm resolves.
 export { followTenantChanges } from './lifecycle/follow.js';

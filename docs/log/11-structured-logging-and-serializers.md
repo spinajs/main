@@ -84,7 +84,7 @@ export function logRejectedRequest(req: IIncomingRequest, err: Error): void {
 - Serializers run on every entry of every logger, before filters and targets. Keep them cheap.
 - Serializers are global to the process. Registering a name twice keeps the last one.
 - A field is serialized only when present and not `null`/`undefined`; `0`, `false` and `''` are serialized.
-- Text targets render an object field through the layout: `${req}` inserts the object, `${req:url}` one property.
+- In a text layout `${req:url}` prints one property of an object field. `${req}` alone prints `[object Object]`.
 - Ambient context fields never carry objects (scalars only), so serializers do not apply to them.
 - `JsonTarget` and `JsonFileTarget` spread variables after `time` and `severityNumber`; a field with one of those names replaces them.
 

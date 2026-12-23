@@ -19,7 +19,7 @@ The environment decides which environment-specific config files load (`db.dev.js
 
 ### Before the configuration resolves
 
-`chooseEnvironment(argv?, env?)` applies the same order (`--env`, `APP_ENV`, `NODE_ENV`, `'development'`) to `process.argv` and `process.env`, or to the arguments you pass. It returns the name as given and where it came from (`'--env'`, `'APP_ENV'`, `'NODE_ENV'` or `'default'`). Use it in a start-up check that runs before `Configuration`, so the check and the loaded files agree. It does not see a `process.env` DI value or an `Env` set in code.
+`chooseEnvironment(argv?, env?)` applies the same order (`--env`, `APP_ENV`, `NODE_ENV`, `'development'`) to `process.argv` and `process.env`, or to the arguments you pass. It returns a `ChosenEnvironment`: `name` as given, and `from`, where it came from (`'--env'`, `'APP_ENV'`, `'NODE_ENV'` or `'default'`). Use it in a start-up check that runs before `Configuration`, so the check and the loaded files agree. It does not see a `process.env` DI value or an `Env` set in code.
 
 ```ts sample
 import { chooseEnvironment, normalizeEnvironment } from '@spinajs/configuration';

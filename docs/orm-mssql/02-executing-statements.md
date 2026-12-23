@@ -23,6 +23,10 @@
 
 `RowsAffected` is the count of the statement itself, on tables with triggers too. `result.rowsAffected` holds one count per statement that reports one, a trigger's statements included and before the statement's own: on a table with an `AFTER` trigger, its first entry is the count of the trigger's first statement. So an update or a delete reads the last entry, and an insert batch reports its own `@@ROWCOUNT` as `INSERTED`, read from the batch's last result set (a trigger can return result sets before it). Only a raw statement run with `QueryContext.Insert` and no `INSERTED` column falls back to `result.rowsAffected[0]`. A connection with `SET NOCOUNT ON` sends no counts at all, so an update or a delete then reports `RowsAffected: undefined`.
 
+### Streaming rows
+
+`executeStreamOnDb(stmt, params, { batchSize })` is the cursor behind [`stream()`](../orm/20-streams.md) outside a transaction. It takes a request from the pool, sets `request.stream = true` and yields the rows as they arrive; the request is paused while `batchSize` rows wait. Leaving the loop early cancels the request. It always reads on a pooled connection of its own, never on the ambient transaction, and it is not retried. An error rejects the loop with what `mapMsSqlError()` builds.
+
 ### Errors
 
 `mapMsSqlError(err, driver, query, bindings)` reads the SQL Server error number from `err.number`, or from `err.originalError.info.number` when the wrapper has none:
@@ -32,9 +36,10 @@
 | `2627` (primary key or unique constraint), `2601` (unique index) | `UniqueViolation` | `table` (eg. `dbo.users`), `constraint` (the constraint or index name) |
 | `515` (NULL into a `NOT NULL` column) | `ConstraintViolation`, `kind: 'not_null'` | `table`, `columns: [<column>]` |
 | `547` (constraint conflict) | `ConstraintViolation`, `kind: 'check'`, `'foreign_key'` or `'other'` | `table`, `constraint` |
+| `220`, `232`, `241`, `242`, `244`, `245`, `248`, `2628`, `8114`, `8115`, `8152` (a value the column type cannot take: overflow, failed conversion, truncated text) | `DataException` | |
 | any other | `OrmException('Error executing orm command ', ...)` | `driver`, `query`, `bindings` |
 
-The `mssql` error is `inner` on every mapped error. `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, so an HTTP layer that maps that class answers it as a conflict. `UniqueViolation`, `ConstraintViolation` and `OrmException` are exported by `@spinajs/orm` ([exceptions](../orm/03-model-api.md#exceptions)); every SQL driver throws the same classes, so catch code works on any dialect.
+The `mssql` error is `inner` on every mapped error. `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, so an HTTP layer that maps that class answers it as a conflict. `UniqueViolation`, `ConstraintViolation`, `DataException` and `OrmException` are exported by `@spinajs/orm` ([exceptions](../orm/03-model-api.md#exceptions)); every SQL driver throws the same classes, so catch code works on any dialect.
 
 ## Services and extension points
 
@@ -92,7 +97,7 @@ export class SlowQueryLoggingMsSqlDriver extends MsSqlOrmDriver {
 
 - **Backticks are removed from the whole statement**, including inside string literals in a `RawQuery`. Bound values are not affected, because they travel as parameters. `MsSqlLiteralQuoter` refuses to inline a value containing a backtick for the same reason; see [Query dialect](05-query-dialect.md#literal-quoting-custom-implementation).
 - **`toNamedParameters()` skips a `?` inside a `'...'` or `"..."` literal or a `[...]` identifier**, with doubled quotes and `]]` read as escapes. A `?` in a comment is still counted. A `?` after the last placeholder, or in a statement with no bindings, is left alone.
-- **Parameter types are inferred** by `mssql` from the JavaScript value: a `string` binds as `NVARCHAR`, a `number` as `INT` or `FLOAT`. A `Date` or `DateTime` is converted to ISO 8601 UTC text first, so it binds as `NVARCHAR` and SQL Server converts it to the column type.
+- **Parameter types are inferred** by `mssql` from the JavaScript value: a `string` binds as `NVARCHAR`, a `number` as `INT`, `BIGINT` or `FLOAT`, a `boolean` as `BIT`, a `Buffer` as `VARBINARY`. A JavaScript `bigint` is not accepted: `mssql` throws a `TypeError`, so bind `value.toString()`. A `Date` or `DateTime` is converted to ISO 8601 UTC text first, so it binds as `NVARCHAR` and SQL Server converts it to the column type.
 - **No retries.** A transport error fails the statement at once. See [the retry example](#retry-statements-after-a-dropped-connection).
 - **`ping()` goes through `executeOnDb()`.** A driver whose pool is closed or `null` reports `false` instead of throwing.
 - **Failed statements are wrapped.** See [Errors](#errors). The `mssql` `RequestError` is `inner`: read `err.inner.number`, not `err.number`.
@@ -163,46 +168,41 @@ export async function revenueByMonth(year: number): Promise<Array<{ Month: numbe
 
 ### Retry statements after a dropped connection
 
-`this.Lifecycle.withReconnect()` (the driver's `ConnectionLifecycle`) retries an operation when `isRetryableError()` returns `true`, calling `connect()` between attempts. The `mssql` package reports a dropped socket as `ESOCKET` or `ECONNCLOSED`, codes the default list does not contain. Never retry inside a transaction: the retried statement would run outside it.
+`this.Lifecycle.withReconnect()` (the driver's `ConnectionLifecycle`) retries an operation when `isRetryableError()` returns `true`, calling `connect()` between attempts. The `mssql` package reports a dropped connection as `ESOCKET`, `ECONNCLOSED` or `ENOTOPEN`, codes the default list does not contain; `executeOnDb()` rejects with an `OrmException`, so the code is on `err.inner`.
 
-The stock `connect()` opens a new pool without closing the previous one, so this subclass closes it first.
+Retry reads only. The answer of a write can be lost after the server ran it, and a second run writes twice. Never retry inside a transaction: the retried statement would run outside it.
+
+The stock `connect()` opens a new pool without closing the previous one, so this subclass closes it once the new pool is open.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { OrmDriver, QueryContext } from '@spinajs/orm';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
-import mssql from 'mssql';
 
-const MSSQL_TRANSPORT_ERRORS = new Set(['ESOCKET', 'ECONNCLOSED']);
+const LOST_CONNECTION = new Set(['ESOCKET', 'ECONNCLOSED', 'ENOTOPEN']);
 
 @Injectable('orm-driver-mssql-resilient')
 @NewInstance()
 export class ResilientMsSqlDriver extends MsSqlOrmDriver {
   public async connect(): Promise<OrmDriver> {
-    await this._connectionPool?.close().catch(() => undefined);
-
-    this._connectionPool = await new mssql.ConnectionPool({
-      server: this.Options.Host!,
-      user: this.Options.User,
-      password: this.Options.Password,
-      database: this.Options.Database,
-      options: { trustServerCertificate: this.Options.Options?.TrustServerCertificate ?? false },
-    }).connect();
+    const previous = this._connectionPool;
+    await super.connect();
+    // not awaited: it waits for the statements still running on the old pool
+    void previous?.close().catch(() => undefined);
 
     return this;
   }
 
   public async executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    return this.Lifecycle.withReconnect(() => super.executeOnDb(stmt, params, context));
+    const run = () => super.executeOnDb(stmt, params, context);
+
+    return context === QueryContext.Select && !this.Transactions.Ambient ? this.Lifecycle.withReconnect(run) : run();
   }
 
   public isRetryableError(err: unknown): boolean {
-    if (this.Transactions.Ambient) {
-      return false;
-    }
+    const code = (err as { inner?: { code?: string } })?.inner?.code;
 
-    const code = (err as { code?: string })?.code;
-    return (code !== undefined && MSSQL_TRANSPORT_ERRORS.has(code)) || super.isRetryableError(err);
+    return (code !== undefined && LOST_CONNECTION.has(code)) || super.isRetryableError(err);
   }
 }
 ```

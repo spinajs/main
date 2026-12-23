@@ -28,12 +28,45 @@ The public methods of `fs` ([File operations](02-file-operations.md#instance-api
 | `doStat()` fills `CreationTime` or `ModifiedTime` | Age-based cleanup; entries without either are never deleted |
 | `doUpload(localPath, dest, options?)` accepts a local path and honours `options.exclusive` | `copy()` and `move()` into your provider reach it through `dstFs.upload` |
 | `doWriteStream(path, readStream, options)` honours `options.exclusive`, or throws `MethodNotImplemented` for it | `zip()` into your provider; callers that must never overwrite, such as `@spinajs/upload` |
-| `resolvePath(path)` returns a local path | the default `doHash()` and `doMetadata()`; override both when you have no local paths |
+| `resolvePath(path)` returns a local path | the default `doHash()` and `doMetadata()`; override both when you have no local paths. `unzip()` **into** your provider writes its files at the path this returns, past your hooks; throw `MethodNotImplemented` when there is none |
 | `tmppath(ext)` returns a writable local path | `fsTemp.tmppath()` when you are its backend; remote providers download into it |
 
-`doSignedUrl()` is optional; without it `signedUrl()` throws `MethodNotImplemented`. `doHash()`, `doMetadata()`, `doHasEntries()` and `tmpname()` have default implementations.
+`doSignedUrl()` is optional; without it `signedUrl()` throws `MethodNotImplemented`. `doHash()`, `doMetadata()`, `doHasEntries()` and `tmpname()` have default implementations. The default `doHasEntries()` lists the directory; override it on a key store whose `list()` stops at the first `/`, so keys nested deeper count too.
 
 `ReadOnly` and `ScopedPaths` tell guards and stores what a provider is; both are `false` unless a subclass overrides them.
+
+### Provider extras: `runAction()`
+
+A method that is not part of the `fs` API but touches files must go through the protected `runAction(action, targets, args, impl, opts?)`, or it skips path normalisation and every middleware.
+
+| Argument | Meaning |
+| --- | --- |
+| `action` | Name the middlewares see as `ctx.action`. |
+| `targets` | One `FsTargetSpec` per path: `path`, `kind` (`FsPathKind`: `'file'` or `'dir'`) and `access` (a list of `FsAccess`), plus optional `fs` (default: this provider) and `role` (default `'source'`). |
+| `args` | Every other argument. A middleware may replace entries, so read them back in `impl`. |
+| `impl(targets, args)` | Does the work with the normalised `targets[i].path` and the possibly replaced `args`. |
+| `opts.stream` | `true` when the result is a write stream: the `after` hooks then wait for its `'close'`. |
+
+```ts sample
+import { utimes } from 'node:fs/promises';
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { fsNative, IFsLocalOptions } from '@spinajs/fs';
+import { DateTime } from 'luxon';
+
+// config: { service: 'TouchableFs', name: 'documents', basePath: './data/documents' }
+@Injectable('fs')
+@PerInstanceCheck()
+export class TouchableFs extends fsNative<IFsLocalOptions> {
+  public touch(path: string, at: DateTime = DateTime.now()): Promise<void> {
+    return this.runAction('touch', [{ path, kind: 'file', access: ['write'] }], [at], async ([target], [when]) => {
+      const time = (when as DateTime).toJSDate();
+      await utimes(this.resolvePath(target.path), time, time);
+    });
+  }
+}
+```
+
+Code that gets a provider by name narrows it with `instanceof TouchableFs` before it calls `touch()`.
 
 ### A provider on top of another provider
 

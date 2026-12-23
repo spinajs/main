@@ -6,7 +6,7 @@ How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set mem
 
 1. A select builder compiles with the shared `SqlSelectQueryCompiler`. For each clause it resolves a token from the driver container.
 2. **`ORDER BY`**: `OrderByQueryCompiler` is `SqliteOrderByCompiler`. It reads `getSorts()` and renders every sort entry, in call order, as `` [`alias`.]`column` ASC|DESC ``, joined with `, `. Names are quoted with the `IdentifierQuoter`.
-3. **Joins**: `JoinStatement` is `SqlLiteJoinStatement`, which builds exactly like `SqlJoinStatement`. `RIGHT JOIN` works: the bundled SQLite is 3.44 and has it since 3.39.
+3. **Joins**: `JoinStatement` is `SqlLiteJoinStatement`, which builds like `SqlJoinStatement` with one difference, in `nestUnder()`: a join inside a nested `populate()` gets the alias `` `$Order_UowClient$` `` instead of `` `$Order.UowClient$` ``, because SQLite does not resolve a dotted alias of a parenthesised join. Sorts of that relation use the same alias; raw SQL that names it must too. `RIGHT JOIN` works: the bundled SQLite is 3.44 and has it since 3.39.
 4. **Set membership**: `whereInSet(col, values)` / `whereNotInSet(...)` resolve `InSetStatement`: `SqliteInSetStatement`. Each value becomes `(instr(',' || IFNULL(col, '') || ',', ?) > 0)` with the binding `,value,`; several values are joined with `OR`; `whereNotInSet` negates each and joins with `AND`. An empty value list gives `(1 = 0)`, or `(1 = 1)` when negated. A value containing `,` throws `InvalidArgument`.
 5. **Prefix**: `whereStartsWith(col, prefix)` resolves `StartsWithStatement`: `SqliteStartsWithStatement`, `` `col` GLOB ? `` bound with each `*`, `?` and `[` of the prefix wrapped in brackets and `*` appended. `GLOB` is used because SQLite's `LIKE` ignores ASCII case whatever the column's collation; `GLOB` never does.
 6. **Value lists**: `whereIn(col, values)` / `whereNotIn(...)` resolve `InStatement`: `SqliteInStatement`. Up to 1000 values render `` `col` IN (?,?,...) ``. More than 1000 values, all strings or finite numbers after conversion, render `` `col` IN (SELECT value FROM json_each(?)) `` with the list bound as one JSON array. An empty list gives `1 = 0`, or `1 = 1` for `whereNotIn`.
@@ -22,6 +22,32 @@ How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set mem
 // WHERE ((instr(',' || IFNULL(`Roles`, '') || ',', ?) > 0) OR (instr(',' || IFNULL(`Roles`, '') || ',', ?) > 0))
 // bindings: [',admin,', ',editor,']
 ```
+
+### Query plans
+
+`driver.explain(sql, bindings)` runs `EXPLAIN QUERY PLAN`, which plans the statement without executing it, and returns a `QueryPlan`. `normalizeSqlitePlan(rows)` builds the tree from the rows; call it from a subclass that fetches the plan itself.
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+
+export async function usesAnIndex(email: string): Promise<boolean> {
+  const driver = DI.resolve<SqliteOrmDriver>('OrmConnection', ['main'])!;
+  const plan = await driver.explain('SELECT * FROM customers WHERE Email = ?', [email]);
+
+  // { label: 'SEARCH customers', detail: 'USING INDEX customers_email (Email=?)' }, or { label: 'SCAN customers' }
+  return plan.root.children[0].label.startsWith('SEARCH');
+}
+```
+
+It accepts one `SELECT` or `WITH` statement and throws `InvalidArgument` for anything else. It runs outside the transaction in scope, on a read handle when there is one. With no read handles (`:memory:`, `Pool.Max: 1`) it waits for the open transaction to end, so never await it inside one. Slow-query capture calls it for you; see [Plans: sqlite](../orm/13-observability-and-resilience.md#plans-sqlite).
+
+### SQL fragments
+
+`driver.Container.resolve(SqlExpressions)` is `SqliteSqlExpressions`. Its methods return SQL text for expressions that differ per engine: `castText()`, `datetimeText()`, `contains()`, `equalsExactly()`, `readableDatetime()`, `concat()` and `rowLock()`. The table with each engine's spelling is in [Dialect expressions](../orm/17-sql-helpers.md#dialect-expressions). Two of them are special on SQLite:
+
+- `datetimeText(x)` returns `x` unchanged, because datetimes are stored as text.
+- `rowLock()` returns an empty string: SQLite has no row locks, so `forUpdate()` and `forShare()` add nothing. Lock the database with [`lockTableShared()`](03-transactions.md#important-behaviour) or `BEGIN IMMEDIATE`.
 
 ## Configuration
 
@@ -44,6 +70,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | Text cast | `TextWrapper` | `SqlTextWrapper` (shared) | | Subclass `SqlTextWrapper`; override `textType()`. |
 | Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()`. |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` | | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register it `.as(SelectQueryCompiler)`. |
+| SQL fragments | `SqlExpressions` | `SqliteSqlExpressions` (exported) | | Subclass it, override one method, and register it `.as(SqlExpressions)`. |
 | Identifiers | `IdentifierQuoter` | `BacktickIdentifierQuoter` from `@spinajs/orm-sql` | | Subclass `IdentifierQuoter` from `@spinajs/orm`, implement `quote()`; see [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md). Hard-coded backticks in `SqliteInsertQueryCompiler` and `SqliteColumnCompiler` stay. |
 | Literals | `LiteralQuoter` | `SqlLiteralQuoter` | | Subclass; override `quoteString()`, `quoteBoolean()`, `quoteDate()`. |
 
@@ -122,7 +149,7 @@ export class NoCaseSetsSqliteDriver extends SqliteOrmDriver {
 ## Important behaviour
 
 - Every sort entry is rendered, in call order; `RawQuery` sorts are not handled.
-- All join methods build as in `SqlJoinStatement`; the core's `populate()` uses `LEFT JOIN`.
+- All join methods build as in `SqlJoinStatement`, apart from the alias of a nested `populate()`; the core's `populate()` uses `LEFT JOIN`.
 - Set membership never matches a `NULL` column, so `whereNotInSet` returns rows whose column is `NULL`.
 - `skip()` without `take()` renders `LIMIT -1 OFFSET ?`.
 - `like` comparisons follow SQLite: case-insensitive for ASCII letters only.

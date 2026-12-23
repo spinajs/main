@@ -87,7 +87,7 @@ export abstract class QueueService extends AsyncService {
 
   protected getConnectionsForMessage(event: IQueueMessage | Constructor<QueueMessage>): string[] {
     const eventName = ((event as IQueueMessage).Name ?? (event as Constructor<QueueMessage>).name);
-    const option: string | IMessageRoutingOption | string[] | IMessageRoutingOption[] = ((this.Configuration.routing ?? {}) as any)[eventName] ?? this.Configuration.default;
+    const option: string | IMessageRoutingOption | string[] | IMessageRoutingOption[] = (this.Configuration.routing as any)[eventName] ?? this.Configuration.default;
 
     if (_.isString(option)) {
       return [this.Configuration.default];
@@ -296,8 +296,6 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
   @Config('queue.default')
   protected DefaultConnection: string;
 
-  protected readonly WarnedInvalidMaxRetries = new Set<string>();
-
   public get Name(): string {
     return this.Options.name;
   }
@@ -375,31 +373,14 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     return this.Options.defaultQueueDeadLetterChannel;
   }
 
-  /**
-   * Routing-level default retry count for a job, or undefined when none is configured.
-   * Invalid values are ignored with a warning: this runs inside the transports' failure handlers,
-   * where a throw would go unhandled.
-   */
+  /** Routing-level default retry count for a job, or undefined when none is configured. */
   public getMaxRetriesForMessage(event: IQueueMessage | Constructor<QueueMessage>): number | undefined {
     const eName = this.messageName(event);
     const rOption = this.Routing?.[eName];
     const entries: (string | IMessageRoutingOption | undefined)[] = _.isArray(rOption) ? this.ownRouteItems(rOption) : [rOption];
 
     const declared = entries.find((x) => x && !_.isString(x) && x.maxRetries !== undefined) as IMessageRoutingOption | undefined;
-    if (!declared) {
-      return undefined;
-    }
-
-    const value = declared.maxRetries;
-    if (!Number.isInteger(value) || (value as number) < 0) {
-      if (!this.WarnedInvalidMaxRetries.has(eName)) {
-        this.WarnedInvalidMaxRetries.add(eName);
-        this.Log.warn({ eventName: eName, maxRetries: JSON.stringify(value) }, 'Routing for ${eventName} has invalid maxRetries ${maxRetries}, ignoring ( expected a non-negative integer )');
-      }
-      return undefined;
-    }
-
-    return value;
+    return declared?.maxRetries;
   }
 
   /** The first own routing entry of the message that declares `key`. */
@@ -484,7 +465,7 @@ export interface IQueueConfiguration {
    *
    * Message can be router in multiple destinations
    */
-  routing?: IQueueMessageRoutingOptions;
+  routing: IQueueMessageRoutingOptions;
   connections: IQueueConnectionOptions[];
 
   /**
@@ -494,44 +475,44 @@ export interface IQueueConfiguration {
    *
    * Defaults to `true`.
    */
-  deduplicate?: boolean;
+  deduplicate: boolean;
 
   /**
    * Suppress duplicate deliveries of an event per named subscription ( `subscriptionId` ), keyed by MessageId, through
    * `@spinajs/idempotency`. Off by default in 4.x; `deduplicate: false` turns it off too. Handling stays at-least-once:
    * see docs/queue/12-event-deduplication.md.
    */
-  deduplicateEvents?: boolean;
+  deduplicateEvents: boolean;
 
   /** How long a handled event's MessageId is remembered. Default '7d'. */
-  deduplicateTtl?: string | number;
+  deduplicateTtl: string | number;
 
   /**
    * Automatic cleanup of old tracked jobs ( {@link JobModel} rows ) so the table doesn't
    * grow unbounded. Disabled by default - opt in to avoid silently deleting data.
    */
-  retention?: IQueueRetentionOptions;
+  retention: IQueueRetentionOptions;
 
   /** Transactional outbox; off by default in 4.x. See docs/queue/10-outbox.md. */
-  outbox?: Partial<IQueueOutboxConfig>;
+  outbox: IQueueOutboxConfig;
 
   /**
    * Throttling of job progress persistence, so a chatty job that reports progress
    * frequently doesn't hammer the DB with a write per callback.
    */
-  progress?: IQueueProgressOptions;
+  progress: IQueueProgressOptions;
 }
 
 export interface IQueueProgressOptions {
   /**
    * Minimum progress delta ( % ) between throttled DB writes. Default `5`.
    */
-  minDelta?: number;
+  minDelta: number;
 
   /**
    * Minimum time ( ms ) between throttled DB writes. Default `1000`.
    */
-  minInterval?: number;
+  minInterval: number;
 }
 
 export interface IQueueRetentionOptions {
@@ -544,7 +525,7 @@ export interface IQueueRetentionOptions {
   /**
    * Turn the periodic purge on. Default `false`.
    */
-  enabled?: boolean;
+  enabled: boolean;
 
   /**
    * Age in milliseconds after which a purged job is deleted ( based on CreatedAt ).
@@ -559,7 +540,7 @@ export interface IQueueRetentionOptions {
   /**
    * How often ( ms ) to run the purge. Default 1 hour.
    */
-  interval?: number;
+  interval: number;
 }
 
 /**

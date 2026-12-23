@@ -7,7 +7,7 @@
 Queueing, in `DefaultEmailService.sendDeferred(email)`:
 
 1. A mail with any non-empty `redact` value is refused with `InvalidOperation` (`An email with secret values (redact) cannot be sent deferred, use send()`). Nothing is emitted.
-2. A new `EmailSend` job is built and `hydrate(email)` copies every field of the mail onto it.
+2. A new `EmailSend` job is built and `hydrate(email)` copies every field of the mail onto it. The connection name and the attachments are not checked here: a wrong one fails in the worker.
 3. `RetryCount` is set to `email.retryCount`, else `email.retry.count`, else `3`.
 4. `email.schedule` is copied to `ScheduleCron`, `ScheduleDelay`, `SchedulePeriod` and `ScheduleRepeat`.
 5. `QueueService.emit(job)` sends it to the connection routed by `queue.routing.EmailSend`. The job is returned.
@@ -89,6 +89,9 @@ export default {
 
 Whether a schedule is honoured depends on the queue transport; see [`@spinajs/queue`](../queue/README.md).
 
+> [!WARNING]
+> Use `delay` only. Every repeat of `cron`, `period` or `repeat` is the same message with the same `JobId`, so with `queue.deduplicate` on (the default) only the first one sends a mail. For a recurring mail, queue a new one from a [scheduled task](#send-a-monthly-usage-report).
+
 ### The `EmailSendFailed` event
 
 Emitted once per deferred mail, after its last attempt fails. It carries only wire-safe fields: no model, no text, no stack.
@@ -154,6 +157,8 @@ export async function countDeliveries(counts: Map<string, number>): Promise<void
 
 - **Shipped routing drops deferred mail.** `EmailSend`, `EmailSent` and `EmailSendFailed` go to `BlackHoleQueueClient` until you route them elsewhere. `sendDeferred()` still resolves.
 - **The whole mail sits on the queue**, and with a persistent queue in a table. That is why mails with `redact` values are refused.
+- **`model` travels as JSON.** A `Date` reaches the template as a string and a class instance as a plain object. Attachments travel as their `path` and `provider`; the worker reads the file, so it must still be there.
+- **Do not count on a queued mail surviving a broker restart.** The job is queued without the `Persistent` flag, which the STOMP and AMQP transports pass to the broker. Keep the data a mail is built from, so that you can queue it again.
 - **Two retry layers.** The transport retries one send in-process (`resilience`); the queue retries the job (`RetryCount`) after the transport gives up.
 - **A refused attachment read is retried too**, although the answer stays the same.
 - **A mail queued without a principal**, or by a delegated or impersonating one, runs unattended: a guarded attachment is refused on delivery.
@@ -177,23 +182,39 @@ await emails.send({ connection: 'main', to: [user], subject: 'Reset your passwor
 
 ## Examples
 
-### Send a monthly usage report on a schedule
+### Send a monthly usage report
+
+[`@spinajs/scheduler`](../scheduler/README.md) keeps the time, on every transport, and each run queues new mails.
 
 ```ts sample
-import { EmailSend, emailDeferred } from '@spinajs/email';
+import { emailDeferred } from '@spinajs/email';
+import { RunContext, Schedule, ScheduledTask } from '@spinajs/scheduler';
 
-export async function scheduleMonthlyUsageReport(accountManager: string): Promise<EmailSend> {
-  return emailDeferred({
-    connection: 'main',
-    to: [accountManager],
-    subject: 'Monthly usage report',
-    template: 'usage-report.pug',
-    model: { Period: 'previous-month' },
-    tag: 'reports',
-    emailId: `usage-report-${accountManager}`,
-    retryCount: 5,
-    schedule: { cron: '0 7 1 * *' },
-  });
+async function accountManagers(): Promise<string[]> {
+  return ['anna@example.com', 'jan@example.com'];
+}
+
+@Schedule('monthly-usage-report', { cron: '0 7 1 * *', overlap: 'skip' })
+export class MonthlyUsageReport extends ScheduledTask {
+  public async execute(ctx: RunContext) {
+    const month = new Date().toISOString().slice(0, 7);
+    const recipients = await ctx.step('load recipients', () => accountManagers());
+
+    for (const recipient of recipients) {
+      await emailDeferred({
+        connection: 'main',
+        to: [recipient],
+        subject: 'Monthly usage report',
+        template: 'usage-report.pug',
+        model: { month },
+        tag: 'reports',
+        emailId: `usage-report-${recipient}-${month}`,
+        retryCount: 5,
+      });
+    }
+
+    return { queued: recipients.length };
+  }
 }
 ```
 

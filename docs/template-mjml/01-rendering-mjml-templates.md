@@ -6,7 +6,7 @@
 
 1. You call `Templates.render(template, model, language?, options?)` or `Templates.renderToFile(...)`. `template` is a local path (absolute, or relative to `process.cwd()`) or an `fs://<provider>/<path>` URI.
 2. `Templates` takes `extname(template)`, finds the first registered `TemplateRenderer` whose `Extension` is `.mjml`, and wraps the call in a `template.render` perf span. No match throws `InvalidOperation: No renderer for file ...`.
-3. `MjmlRenderer.render()` asks `Templates.compile(template, 'handlebars', model, language)` for the Handlebars pass. That runs `HandlebarsRenderer.render()` on the `.mjml` file inside a nested `template.compile` span:
+3. `MjmlRenderer.render()` asks `Templates.compile(template, 'handlebars', model, language, options)` for the Handlebars pass. That runs `HandlebarsRenderer.render()` on the `.mjml` file inside a nested `template.compile` span:
    - the source is read with `resolveContent()` (local disk, or `@spinajs/fs` for `fs://`);
    - the compiled Handlebars delegate is cached per path by `templates.cache.mode`;
    - the delegate gets the model merged with `lang` (the resolved language). No `'handlebars'` renderer throws `InvalidOperation: No renderer for handlebars`.
@@ -78,10 +78,10 @@ export default {
 
 ## Important behaviour
 
-- **Handlebars runs first, MJML second.** `{{...}}` expressions are resolved before MJML sees the markup, so a value can produce MJML tags only through triple braces (`{{{block}}}`).
+- **Handlebars runs first, MJML second.** `{{...}}` expressions are resolved before MJML sees the markup, so a value can produce MJML tags only through triple braces (`{{{block}}}`). Print text from outside with `{{ }}`, which escapes it; keep `{{{ }}}` for markup your code built. Escaping does not check URLs: validate a user's link before it reaches `href="{{url}}"`.
 - **Included files skip Handlebars.** MJML reads `mj-include` files after the Handlebars pass, so `{{name}}` inside an included file reaches the output literally. Put data-bound parts in the main template.
 - **`mj-include` base.** Relative include paths resolve against `templates.mjml.filePath` when set (the same base for every template), otherwise against the folder of a local template. An `fs://` template has no local folder, so its includes resolve against the current directory.
-- **Soft validation never fails a render.** With the default `'soft'` level, broken markup is logged as `warn` and the HTML is returned. Use `'strict'` in CI to catch it.
+- **Soft validation does not stop a render.** With the default `'soft'` level, an unknown tag or attribute or a missing include is logged as `warn` and the HTML is returned. Text without an `<mjml>` root still rejects with `Parsing failed. Check your mjml.`. Use `'strict'` in CI to catch it.
 - **Errors bubble through `Templates`.** A missing file, an empty file (`IOFail: Template file ... is empty`) or a strict validation failure rejects `render()`. When you pass `options.redact`, `Templates` replaces each secret in the error message with `[redacted]`.
 - **`options.onProgress` is never called.** `MjmlRenderer` forwards `IRenderOptions` to the Handlebars pass, but neither engine reports progress phases.
 - **`lang` is in the model.** The Handlebars pass adds `lang` (the explicit language, else the ambient one, else the default locale) to a copy of the model; the caller's object is not changed.

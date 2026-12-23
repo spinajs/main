@@ -100,7 +100,7 @@ A failed stat in `revalidate` mode logs a warning and serves the cached delegate
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Handlebars engine | `TemplateRenderer` (list element) and `HandlebarsRenderer`; singleton | `HandlebarsRenderer` | `PugRenderer` (`@spinajs/templates-pug`), `MjmlRenderer` (`@spinajs/template-mjml`) and other engines for other extensions | Subclass and swap it, see [Customizing the renderer](04-customizing-the-renderer.md) |
+| Handlebars engine | `TemplateRenderer` (list element) and `HandlebarsRenderer`; singleton | `HandlebarsRenderer` | `PugRenderer` (`@spinajs/templates-pug`), `MjmlRenderer` (`@spinajs/templates-mjml`) and other engines for other extensions | Subclass and swap it, see [Customizing the renderer](04-customizing-the-renderer.md) |
 | Helpers and partials | The default `handlebars` module environment | 95 helpers, no partials | Your helpers and partials | `Handlebars.registerHelper()` / `registerPartial()`, see [Custom helpers and partials](03-custom-helpers-and-partials.md) |
 | Template source | `@spinajs/fs` provider named in the `fs://` URI | Local disk for bare paths | Any `fs` provider (`fs-s3`, `fs-ftp`, ...) | Configure a provider in `fs.providers`; see [Providers and configuration](../fs/01-providers-and-configuration.md) |
 | Render language | `AsyncLocalStorage` store read by `guessLanguage()` | `intl.defaultLocale` | Your language source | Run the render inside `store.run({ language }, ...)`; see [Request language](../intl/04-request-language.md) |
