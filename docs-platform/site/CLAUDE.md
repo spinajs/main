@@ -38,7 +38,7 @@ part is missing, add it to the file that owns it:
 
 | Part in `src/components/ui/` | Use it for | Not for |
 | --- | --- | --- |
-| `Hero` | The top of a landing page. It holds the H1, so hide Starlight's page title there | Package and guide pages |
+| `Hero` | The top of a landing page. It holds the H1, which a `splash` page does not have | Package and guide pages |
 | `Section` | A band of a landing page, with an H2 | A heading inside an article |
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
@@ -62,10 +62,11 @@ stays in the Markdown of the page. A template places it and adds computed facts.
 1. Add the name and its path to `templateOf`. The type check then asks for the next two.
 2. `TEMPLATE_RULES` in `src/content/check-docs.ts`: a check of the Markdown it needs, or `undefined`. A block that is missing is an error
    only when the page makes no sense without it. The rules of a package README are in `../model/src/package-readme.ts`.
-3. `STARLIGHT_TEMPLATES` in `src/content/loader.ts`: `splash` for a landing page, else `doc`. A `splash` page has no page title, no side
-   columns and no padding, so its component must print the H1 with `Hero`. The menu on phones stays.
-4. Choose the component in `src/components/overrides/MarkdownContent.astro`. Its default slot is the rendered Markdown;
-   `Astro.slots.render('default')` gives it as a string. To place the sections one by one, cut it before each
+3. `STARLIGHT_TEMPLATES` in `src/content/loader.ts`: `splash` for a landing page, else `doc`. A `splash` page has no page title, breadcrumb,
+   side columns, page actions, previous and next links or padding, so its component must print the H1 with `Hero`.
+4. Choose the component in `src/components/overrides/MarkdownContent.astro`. A landing page goes into the `isLanding` branch. The
+   branch of the other pages shows the first paragraph as the lead, then the package chip and the contents box. The default slot is
+   the rendered Markdown; `Astro.slots.render('default')` gives it as a string. To place the sections one by one, cut it before each
    `<div class="sl-heading-wrapper level-h2">`, never at `<h2`, which stands inside that box. The first landing page adds one function
    for this; the others use it.
 5. Add a page to `test/fixtures/design/docs/`. Raise `ENTRY_FORMAT` only when a plugin in `src/markdown/` changes too.

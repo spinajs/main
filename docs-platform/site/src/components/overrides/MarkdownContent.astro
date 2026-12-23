@@ -62,19 +62,4 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
   .dp-landing > * {
     margin-block: 0;
   }
-
-  .content-panel + .content-panel .sl-markdown-content:has(> .dp-landing) ~ * {
-    margin-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
-  }
-
-  /* The middleware keeps the sidebar of a landing page for the menu on phones. */
-  @media (min-width: 50rem) {
-    .page:has(.dp-landing) > .sidebar {
-      display: none;
-    }
-
-    .main-frame:has(.dp-landing) {
-      padding-inline-start: 0;
-    }
-  }
 </style>
