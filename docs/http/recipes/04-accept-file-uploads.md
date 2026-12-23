@@ -42,7 +42,7 @@ import { BaseController, BasePath, FileResponse, Files, FileTypeEnum, FileValida
 
 @BasePath('tickets')
 export class TicketAttachmentsController extends BaseController {
-  /** POST /tickets/7/attachments  multipart: "description" = text, "attachments" = up to 10 MB each, PDF or image */
+  /** POST /tickets/7/attachments  multipart: "description" = text, "attachments" = PDF or image files, 10 MB together */
   @Post(':id/attachments')
   public attach(
     @Param() id: number,
@@ -83,10 +83,10 @@ curl -F description='x' -F attachments=@setup.exe localhost:3000/tickets/7/attac
 
 ## How it works
 
-1. The file argument runs before every other argument, so the multipart body is parsed once. formidable writes each file to the `__file_upload_default_provider__` directory; a file over `maxFileSize` answers 413.
+1. The file argument runs before every other argument, so the multipart body is parsed once. formidable writes each file to the `__file_upload_default_provider__` directory; files that take more than `maxFileSize` together answer 413.
 2. The upload middlewares run on each file in order: first those in `http.upload.middlewares`, then the route's own. `FileInfoMiddleware` fills `Info` (MIME type detected from the content, image size, ...) because the route sets `fileInfo: true`; `FileValidationMiddleware` throws `ValidationFailed` (400) for a file that breaks a rule.
 3. With `fs` naming another provider, each file is copied there under its `BaseName` and the temporary copy is deleted. `file.Provider` is then that provider.
-4. Any failure deletes the temporary files of the request. The action receives `IUploadedFile` objects, an array for `@Files()` or an array-typed `@File()`.
+4. A failure in steps 2 and 3 deletes the temporary files of this argument. The action receives `IUploadedFile` objects, an array for `@Files()` or an array-typed `@File()`.
 
 Details and every option: [File uploads](../08-file-uploads.md) and [Upload middlewares and uploaders](../09-upload-middlewares-and-uploaders.md).
 
@@ -103,8 +103,8 @@ Details and every option: [File uploads](../08-file-uploads.md) and [Upload midd
 ## Pitfalls
 
 - `Name` and `Type` come from the client. Never build a path from `Name` and never trust `Type`; check the content with `FileValidationMiddleware` and read `Info.MimeType`.
-- Set `maxFileSize` on every upload route: the formidable default is 200 MB.
-- Without `fs` or an uploader, the files stay in the temporary directory after a successful request. Move what you keep, or clean the directory.
+- Set `maxFileSize` on every upload route: the formidable default is 200 MB. It limits all files of the request together, not each file.
+- Without `fs` or an uploader, the files stay in the temporary directory after a successful request. So do files in form fields the route does not declare. Move what you keep, and clean the directory regularly.
 - `__file_upload_default_provider__` must be an `fsNative` provider with a `basePath`: formidable writes to local disk before anything else runs.
 - `@FormField()` answers 400 when the field is missing. Read optional fields with `@Form()`.
 - A `FileUploadMiddleware` that takes options must be `@NewInstance()`, or every route gets the options of the first one resolved.
