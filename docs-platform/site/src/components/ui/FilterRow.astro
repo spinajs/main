@@ -132,8 +132,9 @@ const { param, unit, options, count, placeholder } = Astro.props;
 </style>
 
 <style is:global>
+  /* The page may give its items a display with a scoped rule, which is as specific as these. */
   [data-filter][hidden],
   [data-filter-group]:not(:has([data-filter]:not([hidden]))) {
-    display: none;
+    display: none !important;
   }
 </style>

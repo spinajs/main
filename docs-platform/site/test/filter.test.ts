@@ -36,9 +36,10 @@ describe('matchesFilter', () => {
   });
 });
 
-it('says how many are left, and names the text that found nothing', () => {
-  expect(resultText(147, 147, 'packages', '')).toBe('147 packages');
-  expect(resultText(1, 147, 'packages', 'pglite')).toBe('1 of 147 packages');
-  expect(resultText(0, 147, 'packages', ' xyz ')).toBe('No packages match “xyz”.');
-  expect(resultText(0, 12, 'examples', '')).toBe('No examples match.');
+it('says how many are left, and names the filter that found nothing', () => {
+  expect(resultText(147, 147, 'packages', { value: '', text: '' })).toBe('147 packages');
+  expect(resultText(1, 147, 'packages', { value: '', text: 'pglite' })).toBe('1 of 147 packages');
+  expect(resultText(0, 147, 'packages', { value: '', text: ' xyz ' })).toBe('No packages match “xyz”.');
+  expect(resultText(0, 12, 'examples', { value: 'HTTP', text: 'bcrypt' })).toBe('No examples in HTTP match “bcrypt”.');
+  expect(resultText(0, 12, 'examples', { value: 'HTTP', text: '' })).toBe('No examples in HTTP.');
 });

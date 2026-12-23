@@ -29,9 +29,19 @@ export function matchesFilter(filter: Filter, item: Filter): boolean {
   return filter.text.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }
 
-export function resultText(shown: number, total: number, unit: string, text: string): string {
-  if (shown === 0) return text.trim() === '' ? `No ${unit} match.` : `No ${unit} match “${text.trim()}”.`;
-  return shown === total ? `${total} ${unit}` : `${shown} of ${total} ${unit}`;
+export function resultText(shown: number, total: number, unit: string, filter: Filter): string {
+  if (shown > 0) return shown === total ? `${total} ${unit}` : `${shown} of ${total} ${unit}`;
+  const text = filter.text.trim();
+  return `No ${unit}${filter.value === '' ? '' : ` in ${filter.value}`}${text === '' ? '' : ` match “${text}”`}.`;
+}
+
+/** Without words that only decorate, such as "Open example" on every card. */
+function searchText(element: HTMLElement): string {
+  const content = new Range();
+  content.selectNodeContents(element);
+  const copy = content.cloneContents();
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return copy.textContent;
 }
 
 export function initFilter(row: HTMLElement): void {
@@ -43,7 +53,7 @@ export function initFilter(row: HTMLElement): void {
   const items = [...document.querySelectorAll<HTMLElement>('[data-filter]')].map((element) => ({
     element,
     value: element.dataset.filter ?? '',
-    text: element.textContent,
+    text: searchText(element),
   }));
 
   const show = (filter: Filter): void => {
@@ -53,7 +63,7 @@ export function initFilter(row: HTMLElement): void {
       item.element.hidden = !matchesFilter(filter, item);
       if (!item.element.hidden) shown += 1;
     }
-    if (status !== null) status.textContent = resultText(shown, items.length, unit, filter.text);
+    if (status !== null) status.textContent = resultText(shown, items.length, unit, filter);
     if (clear !== null) clear.hidden = shown > 0;
   };
   let current: Filter = { value: '', text: '' };
@@ -63,10 +73,15 @@ export function initFilter(row: HTMLElement): void {
     history.replaceState(history.state, '', `${location.pathname}${writeFilter(location.search, param, current)}${location.hash}`);
   };
 
-  const fromAddress = readFilter(location.search, param, buttons.map((button) => button.dataset.value ?? ''));
-  current = input === null ? { ...fromAddress, text: '' } : fromAddress;
-  if (input !== null) input.value = current.text;
-  show(current);
+  const showAddress = (): void => {
+    const fromAddress = readFilter(location.search, param, buttons.map((button) => button.dataset.value ?? ''));
+    current = input === null ? { ...fromAddress, text: '' } : fromAddress;
+    if (input !== null) input.value = current.text;
+    show(current);
+  };
+  showAddress();
+  // Links to a heading of the page add history entries, each with the filter of its time.
+  window.addEventListener('popstate', showAddress);
 
   for (const button of buttons) {
     button.addEventListener('click', () => {

@@ -1,5 +1,5 @@
 ---
-/** Looks like a search field and opens the search dialog of the header. */
+/** Looks like a search field and opens the search dialog of the header. It stays disabled on a page without that dialog. */
 import Icon from './Icon.astro';
 
 interface Props {
@@ -9,7 +9,7 @@ interface Props {
 const { text } = Astro.props;
 ---
 
-<button type="button" class="search not-content" disabled>
+<button type="button" class="search not-content" data-opens-search disabled>
   <Icon name="search" />
   <span class="text">{text}</span>
   <kbd class="dp-chip">Ctrl K</kbd>
@@ -19,7 +19,7 @@ const { text } = Astro.props;
   const opener = document.querySelector<HTMLButtonElement>('site-search button[data-open-modal]');
   if (opener !== null) {
     const isApple = opener.getAttribute('aria-keyshortcuts') === 'Meta+K';
-    for (const button of document.querySelectorAll<HTMLButtonElement>('button.search')) {
+    for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-opens-search]')) {
       const keys = button.querySelector('kbd');
       if (isApple && keys !== null) keys.textContent = '⌘ K';
       button.disabled = false;
@@ -49,6 +49,12 @@ const { text } = Astro.props;
     font: var(--docs-type-small);
     text-align: start;
     cursor: pointer;
+  }
+
+  @media (scripting: none) {
+    .search {
+      display: none;
+    }
   }
 
   .search:hover {
