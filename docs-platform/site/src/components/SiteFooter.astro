@@ -2,11 +2,12 @@
 /** The footer of the whole site. Starlight's `Footer` belongs to the article and stands inside `main`. */
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import Coderush from '../assets/logo-coderush.svg';
-import { repoUrl, siteTabs } from '../navigation/shell.ts';
+import { npmOrgUrl, repoUrl, siteTabs } from '../navigation/shell.ts';
 
 const links = [
   ...siteTabs,
   { label: 'GitHub', url: repoUrl },
+  ...(npmOrgUrl === undefined ? [] : [{ label: 'npm', url: npmOrgUrl }]),
   { label: 'llms.txt', url: '/llms.txt' },
   { label: 'llms-full.txt', url: '/llms-full.txt' },
 ];

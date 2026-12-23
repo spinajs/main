@@ -4,6 +4,7 @@ import AnchorHeading from '@astrojs/starlight/components/AnchorHeading.astro';
 import type { PackageFacts } from '@docs-platform/model/package-facts';
 import { getCollection } from 'astro:content';
 import { refSections, splitAtFacts } from '../content/package-page.ts';
+import { npmUrl, release } from '../navigation/shell.ts';
 import ContentsBox from './ContentsBox.astro';
 import Chip from './ui/Chip.astro';
 import Icon from './ui/Icon.astro';
@@ -15,9 +16,11 @@ interface Props {
 
 const { html, facts } = Astro.props;
 const { before, after } = splitAtFacts(html);
+const npm = facts && npmUrl(facts);
 const cells: [label: string, value: string | undefined][] = facts
   ? [
-      ['Version', facts.version],
+      // The page describes the next version, package.json still has the last one.
+      ['Version', release?.state === 'next' ? release.label : facts.version],
       ['License', facts.license],
       ['Node.js', facts.node],
       ['Dependencies', `${facts.dependsOn.length} @spinajs`],
@@ -51,6 +54,11 @@ const sections = (facts ? refSections(facts) : []).map(({ id, label, refs, visib
 {
   facts && (
     <ul class="links not-content" role="list" data-pagefind-ignore>
+      {npm && (
+        <li>
+          <a href={npm}>npm <Icon name="external" /></a>
+        </li>
+      )}
       <li>
         <a href={facts.sourceUrl}>Source<span class="sr-only"> on GitHub</span> <Icon name="external" /></a>
       </li>
@@ -138,7 +146,7 @@ const sections = (facts ? refSections(facts) : []).map(({ id, label, refs, visib
   @media (min-width: 72rem) {
     .facts {
       grid-template-columns: none;
-      grid-auto-columns: 1fr;
+      grid-auto-columns: minmax(max-content, 1fr);
       grid-auto-flow: column;
     }
   }

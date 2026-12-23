@@ -1,10 +1,12 @@
 ---
 /** Rendered twice: under the contents list, and under the article where a window has no room for that list. */
 import { readDocMeta } from '../content/doc-meta.ts';
+import { npmUrl } from '../navigation/shell.ts';
 import Icon from './ui/Icon.astro';
 
 const { entry, editUrl } = Astro.locals.starlightRoute;
 const meta = readDocMeta(entry.data);
+const npm = meta?.facts && npmUrl(meta.facts);
 ---
 
 {
@@ -20,10 +22,10 @@ const meta = readDocMeta(entry.data);
         <Icon name="arrow-right" />
         <button type="button" class="markdown-copy" data-raw-url={meta.rawUrl}>Copy page as Markdown</button>
       </li>
-      {/* Under the article the footer of the site follows, which has this link. */}
+      {/* Not under the article: PackagePage.astro has the npm link, and the footer of the site has llms.txt. */}
       <li class="sl-hidden lg:sl-block">
         <Icon name="arrow-right" />
-        <a href="/llms.txt">Open llms.txt</a>
+        {npm ? <a href={npm}>View on npm</a> : <a href="/llms.txt">Open llms.txt</a>}
       </li>
     </ul>
   )

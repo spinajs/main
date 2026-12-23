@@ -136,12 +136,12 @@ describe('site build over a fixture repository', () => {
     };
     const gamma = await readDist(fixture, 'gamma/index.html');
     order(gamma, 'dp-lead', 'More about gamma.', 'id="install"', '>npm</span>', 'Then set', '<dl', '<details', '/tree/main/packages/gamma"', 'id="quick-start"', 'id="not-in-this-package"', 'id="package-used-by"');
-    expect(cells(gamma)).toEqual(['Version 1.2.3', 'License MIT', 'Node.js >=22', 'Dependencies 0 @spinajs', 'Used by 14 packages']);
+    expect(cells(gamma)).toEqual(['Version v4 (next)', 'License MIT', 'Node.js >=22', 'Dependencies 0 @spinajs', 'Used by 14 packages']);
     expect(gamma).not.toContain('Depends on');
     const alpha = await readDist(fixture, 'alpha/index.html');
     order(alpha, '<dl', 'id="features"', 'id="package-depends-on"');
     // Its package.json has no licence and no engine.
-    expect(cells(alpha)).toEqual(['Version 1.2.3', 'Dependencies 2 @spinajs', 'Used by 0 packages']);
+    expect(cells(alpha)).toEqual(['Version v4 (next)', 'Dependencies 2 @spinajs', 'Used by 0 packages']);
     expect(await readDist(fixture, 'beta/index.html')).not.toContain('<dl');
   });
 
@@ -253,6 +253,10 @@ describe('site build over a fixture repository', () => {
     }
   });
 
+  it('links npm on no page before the release', async () => {
+    for (const file of (await listDist(fixture)).filter((path) => path.endsWith('.html'))) expect(await readDist(fixture, file), file).not.toContain('npmjs.com');
+  });
+
   it('has the icon that every page names', async () => {
     expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<link rel="shortcut icon" href="\/favicon\.svg"/);
     expect(await listDist(fixture)).toContain('favicon.svg');
@@ -290,6 +294,28 @@ describe('site build over a fixture repository', () => {
     expect(html).toMatch(/<img[^>]*src="\/_astro\/logo-dark\.[^"]*\.svg"/);
     expect(html).toMatch(/<img[^>]*src="\/_astro\/logo-light\.[^"]*\.svg"/);
     expect(html).toContain('href="/llms.txt"');
+  });
+});
+
+describe('site build after the release of 4.0.0', () => {
+  it('shows the released version and links npm, but not for a private package', async () => {
+    const tracked = Object.entries(FIXTURE_TRACKED).map(([path, content]) => [path, path.endsWith('package.json') ? content.replaceAll('1.2.3', '4.0.0') : content] as const);
+    const released = await createFixture({ ...Object.fromEntries(tracked), 'packages/beta/package.json': '{ "name": "@spinajs/beta", "version": "0.0.1", "private": true }\n' });
+    try {
+      const { code, output } = await buildSite(released);
+      expect(code, output).toBe(0);
+      const gamma = await readDist(released, 'gamma/index.html');
+      expect(gamma.match(/<a class="version"[^>]*><span[^>]*>Version <\/span>v4\.0<\/a>/g)).toHaveLength(2);
+      expect(cells(gamma)[0]).toBe('Version 4.0.0');
+      expect(gamma).toMatch(/<ul class="links[^>]*>\s*<li[^>]*>\s*<a href="https:\/\/www\.npmjs\.com\/package\/@spinajs\/gamma"/);
+      expect(gamma).toContain('View on npm');
+      const beta = await readDist(released, 'beta/index.html');
+      expect(cells(beta)[0]).toBe('Version 0.0.1');
+      expect(beta).not.toContain('npmjs.com/package/');
+      expect(beta).toContain('href="https://www.npmjs.com/org/spinajs"');
+    } finally {
+      await removeFixture(released);
+    }
   });
 });
 
