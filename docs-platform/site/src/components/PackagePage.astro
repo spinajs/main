@@ -209,6 +209,8 @@ const sections = (facts ? refSections(facts) : []).map(({ id, label, refs, visib
     position: absolute;
     width: 1px;
     height: 1px;
+    /* With the margin of a heading, a jump to #install ends with the box under the header. */
+    margin: 0;
     overflow: hidden;
     clip-path: inset(50%);
 

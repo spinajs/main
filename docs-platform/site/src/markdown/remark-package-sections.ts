@@ -4,9 +4,10 @@ import { callout } from './remark-alerts.ts';
 
 const NOT_HERE = 'Not in this package';
 
-/** The command under `## Install` gets the title bar "npm"; `## Not in this package` with its text becomes a green box. */
+/** On a README only: the command under `## Install` gets the title bar "npm"; `## Not in this package` with its text becomes a green box. */
 export function remarkPackageSections() {
-  return ({ children }: Root): void => {
+  return ({ children }: Root, file: { readonly path?: string }): void => {
+    if (!file.path?.endsWith('README.md')) return;
     const headingAt = (name: string): number => children.findIndex((node) => node.type === 'heading' && node.depth === 2 && toString(node).trim() === name);
 
     const command = children[headingAt('Install') + 1];
