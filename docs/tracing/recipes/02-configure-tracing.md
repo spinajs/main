@@ -85,7 +85,7 @@ export async function tracingStatus(): Promise<string> {
 
 ## Variations
 
-- **Turn tracing off.** `tracing: { enabled: false }`. `withSpan` still runs your code; its spans are no-ops with an all-zero trace id.
+- **Turn tracing off.** `tracing: { enabled: false }`. `withSpan` still runs your code; its spans are no-ops with an all-zero trace id, and outgoing calls carry no `traceparent`. See [Who owns tracing](../02-provider-sampling-and-processors.md#who-owns-tracing).
 - **Bring your own OpenTelemetry SDK.** Register your provider (for example the Node SDK) before the app boots. SpinaJS detects it, reports owner `'external'` and starts nothing of its own; every SpinaJS span goes to your SDK through the global API. There is no hub then, so `@spinajs/telemetry-otel` stays inactive: add your exporters, and `TenantSpanProcessor` of [`@spinajs/tenancy-tracing`](../../tenancy-tracing/README.md), to your SDK.
 - **Set values per environment.** Put the sampler in an environment file such as `config/tracing.prod.js`; see [Environments](../../configuration/02-environments.md).
 - **Start tracing without the bootstrapper.** A script that does not run bootstrappers can call `ensureTracing(readTracingOptions(configuration))` itself. It is idempotent: the first call wins.
@@ -93,6 +93,7 @@ export async function tracingStatus(): Promise<string> {
 ## Pitfalls
 
 - **A sampler but no processor.** `sampler: { type: 'always' }` records nothing until a processor is attached. Check `tracingState().hub?.recording`.
+- **Services behind an id-only one record nothing.** A span that is not recorded sends trace flags `00`, and a parent-based sampler in the next service follows it; see [Sampling](../02-provider-sampling-and-processors.md#sampling).
 - **Config changed after start.** The provider is created once per process. A `tracing.*` value set after the configuration resolved has no effect until the process restarts.
 - **A client decides sampling under `'parent-ratio'`.** An inbound `traceparent` with the sampled flag makes the request record, and any client can send one. On a public API where that matters, use `'ratio'`, which ignores the flag.
 - **`otel.serviceName` and `otel.resourceAttributes` are not read.** Set `tracing.serviceName` and `tracing.resourceAttributes`.
@@ -100,6 +101,7 @@ export async function tracingStatus(): Promise<string> {
 
 ## See also
 
+- [Tracer provider, sampling and span processors](../02-provider-sampling-and-processors.md)
 - [Send spans to a backend or the console](03-export-spans.md)
 - [Trace a unit of work with `withSpan`](01-trace-your-own-code.md)
 - [`@spinajs/telemetry-otel` tracing service](../../telemetry-otel/01-tracing-service.md)

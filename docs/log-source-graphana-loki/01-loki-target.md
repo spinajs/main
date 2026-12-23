@@ -36,6 +36,8 @@ sequenceDiagram
 
 Target definitions live in `logger.targets`. The keys below can sit flat on the definition or nested in `options`; a nested key wins. Keep `name`, `type` and `enabled` at the top level, because the logger reads them there.
 
+`@spinajs/log-source-graphana-loki` registers a schema that checks these keys, flat or under `options`, in every `logger.targets` entry of type `GraphanaLogTarget` at boot: a wrong type or a value out of range fails the boot with `InvalidConfiguration`. Definitions inside a wrapper target's `options` are not checked. The defaults below are applied by the constructor.
+
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `logger.targets[].name` | `string` | none | unique per target | Rules route to this name. Also the instance identity: one target instance per `name`. |
@@ -47,10 +49,10 @@ Target definitions live in `logger.targets`. The keys below can sit flat on the 
 | `logger.targets[].options.auth.password` | `string` | none | any | Password for Basic auth. |
 | `logger.targets[].options.labels.app` | `string` | none | any | Stream label `app`, also part of the stream key. `labels` is optional. |
 | `logger.targets[].options.labels.<label>` | `string` | none | Loki label values | Extra static labels added to every stream. |
-| `logger.targets[].options.interval` | `number` (ms) | `3000` | `> 0` | Periodic flush tick. |
+| `logger.targets[].options.interval` | `number` (ms) | `3000` | `>= 1` | Periodic flush tick. |
 | `logger.targets[].options.bufferSize` | `number` | `10` | `>= 1` | Flush as soon as this many entries are buffered. |
-| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= bufferSize` | Hard cap on buffered and retained entries; the oldest are dropped beyond it. |
-| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `> 0` | Timeout of each HTTP attempt. |
+| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= 1`, at least `bufferSize` | Hard cap on buffered and retained entries; the oldest are dropped beyond it. |
+| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `>= 0`; `0` waits without a limit | Timeout of each HTTP attempt. |
 
 ```ts sample
 // config/logger.js
@@ -121,7 +123,7 @@ One flush sends one request. Its body for two `INFO` entries and one `WARN` entr
 - `write()` stamps `n_timestamp` on a copy of the entry, so other targets sharing the original entry do not see it.
 - The Loki timestamp is the time `write()` ran, not the time the entry was created.
 - Each distinct label set is its own Loki stream. Keep `labels` static and low-cardinality; put request ids and user ids in the message, not in `labels`.
-- The DI cache keeps the instance of the **first** Loki target name only. A second Loki target with another `name` is rebuilt for every logger that routes to it, each with its own buffer and timer. See [DI lifetimes](../di/04-lifetimes.md#important-behaviour).
+- All loggers that route to one target `name` share one instance, with one buffer and one timer. Only `name` is compared: a second definition with the same `name` and another `host` gets the first instance and its `host`, so give every Loki target its own `name`. See [DI lifetimes](../di/04-lifetimes.md#important-behaviour).
 - The target logs its own failures through the logger named `LogLokiTarget`. A `*` rule that routes to Loki sends those messages back into the Loki buffer.
 
 ## Best practices

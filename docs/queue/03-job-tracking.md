@@ -37,6 +37,37 @@ stateDiagram-v2
   dead --> [*]
 ```
 
+## What happens when something fails
+
+Delivery is at least once. A job can run more than once, and a repeated run starts from the beginning.
+
+| Situation | Job row | Message |
+| --- | --- | --- |
+| `execute()` throws | `Attempt` goes up; `retrying`, or `dead` when the attempts are used up | Retried after the route's backoff, then dead-lettered ([Delivery contract](11-delivery-contract.md)) |
+| The process dies during `execute()` | Stays `executing`; `Attempt` does not change | The broker gives it out again, with no limit from the queue: a job that always kills its process comes back until the broker's own delivery limit stops it |
+| `execute()` never returns | Stays `executing` | The queue has no handler timeout. SQS gives the message to another consumer after the visibility timeout, while the first run may still go on |
+| A worker is stopped (deploy) | A run that is cut off stays `executing` | Its delivery was not acknowledged, so it comes back. SQS waits for the running handler; STOMP and AMQP close the connection at once |
+| A duplicate of a finished job arrives | Not touched | Acknowledged without running (`queue.deduplicate`) |
+| A duplicate arrives while the first copy still runs | Both write it, the last write wins | Both run |
+| The job succeeded, but its row could not be written | Stays `executing` | Counts as a failure for the transport, so the job runs again |
+| Retention deleted the row before a duplicate arrives | A new row is inserted | Runs again. Keep `queue.retention.maxAge` above the longest time a copy can wait |
+| A dead-lettered job is put back on its queue | Still `dead` | Acknowledged without running. Emit the job again with a new `JobId`, or delete the row first |
+
+An event has no row. A failed event is dropped unless its route says `onEventFailure: 'retry'`, and a duplicate is handled twice unless [event deduplication](12-event-deduplication.md) is on.
+
+Messages have no guaranteed order. Several workers, a retry with a delay and the outbox relay all change it. Only an SQS FIFO queue keeps the order, inside one group (`groupBy` on the route).
+
+### Errors a handler can throw
+
+| Error | Import from | Effect |
+| --- | --- | --- |
+| `NonRetryableError`, or your subclass | `@spinajs/durable` | The job is `dead` and dead-lettered on this failure |
+| `PermanentJobFailure(reason, message)` | `@spinajs/queue` | The same. The error message is `reason: message`, so `LastError` and the dead letter start with a code a tool can read |
+| `RedeliverLater(delayMs, cause?)` | `@spinajs/queue` | A counted retry after `delayMs` instead of the route's backoff. It needs retries on the route or the job |
+| anything else | | A counted retry with the route's backoff |
+
+`isNonRetryableFailure(error)` answers `true` for the first two, also when they come from another copy of the package. `isPermanentJobFailure(error)` tests only for the second. Use them in a [custom queue service](09-queue-service.md) or in code that wraps a handler.
+
 ## API
 
 | Export | Kind | Meaning |
@@ -45,6 +76,7 @@ stateDiagram-v2
 | `JobStatus` | type | `'created' \| 'executing' \| 'retrying' \| 'success' \| 'error' \| 'dead'`. `error` is a legacy terminal status the queue no longer writes |
 | `JOB_TERMINAL_STATUSES` | constant | `['success', 'error', 'dead']` |
 | `JOB_ACTIVE_STATUSES` | constant | `['created', 'executing', 'retrying']` |
+| `IQueueProgressOptions` | interface | The `queue.progress` block: `minDelta?`, `minInterval?` |
 | `JobQueryScopes` | query scopes on every `JobModel` builder: `query()`, `destroy()` | `byJobId(id)`, `withStatus(status \| status[])`, `terminal()`, `active()`, `olderThan(date)` (by `CreatedAt`), `finishedBefore(date)`. Each takes any where builder and returns it with its type, so they chain on a delete too: `JobModel.destroy().terminal().olderThan(date)` |
 
 ## Configuration
@@ -136,6 +168,8 @@ The column changes are `modify()` calls on every driver. On SQLite each modifyin
 ## Best practices
 
 - Map the `queue` connection with `db.Aliases` (`{ queue: 'main' }`) instead of a separate database, unless job volume justifies one.
+- Make `execute()` safe to run twice: write with a unique key, or pass `JobId` as the idempotency key of the API you call.
+- Set a time limit on slow calls inside `execute()`, for example with `AbortSignal.timeout()`. Nothing else stops a run that hangs.
 - Return small results from `execute()`; store files and large data elsewhere and return a reference.
 - Query with the scopes (`JobModel.query().active()`, `.terminal()`) so status lists stay in sync with `JOB_ACTIVE_STATUSES` and `JOB_TERMINAL_STATUSES`.
 - Turn on [retention](08-job-retention.md) in production; nothing else deletes rows.
@@ -148,6 +182,18 @@ const unfinished = await JobModel.where({ Status: 'executing' });
 
 // Do
 const unfinished = await JobModel.query().active();
+```
+
+```ts
+// Don't: a crash after the charge and before the ack charges the customer again
+public async execute() {
+  await this.Gateway.charge(this.Cents);
+}
+
+// Do: the provider ignores a second charge with the same key
+public async execute() {
+  await this.Gateway.charge(this.Cents, { idempotencyKey: this.JobId });
+}
 ```
 
 ## Examples

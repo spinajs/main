@@ -104,7 +104,7 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 - `list()` returns entry names from `readdir`, not full paths.
 - `read()` without `encoding` returns a `Buffer`.
 - `readStream()` throws `IOFail` for a missing file before it opens the stream. Later read errors arrive as stream `error` events.
-- `rm()` deletes recursively, ignores a missing path, and retries 3 times, 1 second apart. Other failures are wrapped in `IOFail`.
+- `rm()` deletes recursively and ignores a missing path. A busy file is retried 3 times, after 1, 2 and 3 seconds. Other failures are wrapped in `IOFail`.
 - `download()` returns the resolved local path and copies nothing.
 - `upload(..., { exclusive: true })` copies with `COPYFILE_EXCL`, so the existence check and the copy are one atomic call.
 - `writeStream(path, { exclusive: true })` creates missing parent directories, then opens the file with `wx`: an existing file rejects the call with `ResourceDuplicated`, a parent that cannot be created (for example, it is a file) with `IOFail`. If the write stream cannot be created after the open, the call closes the handle, removes the new file and rejects with `IOFail`. A plain `writeStream()` truncates an existing file and needs its directory to exist. `contentType` and `metadata` are ignored.
@@ -115,7 +115,7 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 
 ## Best practices
 
-- Always set `basePath`. Without it the root is the process `cwd`, which is rarely the directory you mean.
+- Always set `basePath`. Without it the root is the process `cwd`, which is rarely the directory you mean, and `list()` of the root itself (`/`, `.`) rejects with `IOFail`.
 - Pass user input as relative paths. An absolute path inside `basePath` is accepted, and a drive or UNC path outside it throws `InvalidArgument`.
 - Give each concern its own provider (`uploads`, `exports`) with its own `basePath`, so a bug in one cannot touch the other's files.
 

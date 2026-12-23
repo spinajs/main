@@ -4,7 +4,7 @@ export interface TracingOptions {
   enabled: boolean;
   serviceName: string;
   resourceAttributes: Record<string, string>;
-  sampler: { type: SamplerType; ratio?: number };
+  sampler: { type: SamplerType; ratio: number };
 }
 
 export const DEFAULT_TRACING_OPTIONS: Readonly<Omit<TracingOptions, 'serviceName'>> = Object.freeze({

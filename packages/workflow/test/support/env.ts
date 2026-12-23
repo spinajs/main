@@ -1,4 +1,4 @@
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { Configuration, FrameworkConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Clock, DbTimeSource } from '@spinajs/durable';
 import { FakeClock } from '@spinajs/durable/testing';
@@ -8,7 +8,7 @@ import '@spinajs/orm-sqlite';
 import '@spinajs/log';
 // Registers JobModel and the queue_jobs migrations on the `queue` connection.
 import '@spinajs/queue';
-import '../../src/index.js';
+import { WORKFLOW_CONFIGURATION_SCHEMA } from '../../src/index.js';
 
 export interface TestEnvOptions {
   now?: string;
@@ -67,6 +67,8 @@ export async function bootTestEnv(options: TestEnvOptions = {}): Promise<{ clock
   DI.register(() => clock.dbSource).as(DbTimeSource);
   options.register?.();
   if (options.bootstrap) for (const b of await DI.resolve(Array.ofType(Bootstrapper))) await b.bootstrap();
+  // the engine reads the section as the schema defaults it, so every boot registers the schema an app boot would
+  registerConfigurationSchema(WORKFLOW_CONFIGURATION_SCHEMA);
   DI.register(WorkflowTestConf).as(Configuration);
   await DI.resolve(Configuration);
   if (options.beforeMigrate) {

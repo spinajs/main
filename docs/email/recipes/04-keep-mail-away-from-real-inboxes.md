@@ -124,7 +124,7 @@ export const preview = redirectRecipients(invoice, ['qa-inbox@acme.com']);
 - **Keep `redirectTo` out of config shared with production.** The production guard is a safety net, not the switch.
 - **Check `configuration.isProduction` on staging.** A staging config that sets it to `true` turns the redirect off, and real people get the mail.
 - **An environment file replaces the whole `email.connections` list.** Arrays in app config files replace each other, so repeat every connection the environment needs, not only the changed one.
-- **`email.templateFs` must name a registered filesystem** in every environment, the black hole and test transports included: each `EmailSender` checks it when `EmailService` is first resolved.
+- **A name in `email.templateFs` must be a registered filesystem** in every environment, the black hole and test transports included: each `EmailSender` checks it when `EmailService` is first resolved. A test configuration without templates sets it to `''`, which skips the check.
 - **A test transport registered after `EmailService` was resolved is not used.** Import it before the first resolve, or clear the cache with `DI.uncache(EmailService)`.
 - **`service` is a class name.** A bundler that renames classes breaks the lookup.
 

@@ -1,15 +1,11 @@
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { cfg } from '@spinajs/configuration';
 import type { IQueryMiddleware, ModelBase } from '@spinajs/orm';
 import type { Permission } from '@spinajs/authz';
-
-export const ACCESS_FIELD = '$access';
 
 export const accessColumn = (i: number): string => `__authz_access_${i}`;
 
 export function accessField(): string {
-  const v = DI.get(Configuration)?.get<unknown>(['authz', 'orm', 'accessField']);
-  return typeof v === 'string' && v !== '' ? v : ACCESS_FIELD;
+  return cfg<string>('authz.orm.accessField');
 }
 
 // dehydrate() emits descriptor columns only, so the answers ride on per-instance overrides.

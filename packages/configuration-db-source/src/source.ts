@@ -14,6 +14,7 @@ import _ from 'lodash';
 import { DbConfigValueConverter } from './converter.js';
 import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 import { DbConfig } from './models/DbConfig.js';
+import CONFIGURATION_SCHEMA from './schemas/configuration.db.source.schema.js';
 
 @Singleton()
 @Injectable(ConfigurationSource)
@@ -40,8 +41,8 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     this.Configuration = configuration;
     // schema defaults are applied only after all sources ran, so a partial object must be completed here
     this.Options = {
-      connection: 'default',
-      table: 'configuration',
+      connection: CONFIGURATION_SCHEMA.properties.connection.default,
+      table: CONFIGURATION_SCHEMA.properties.table.default,
       ..._.omitBy(this.Configuration.get<Partial<IConfiguratioDbSourceConfig>>('configuration_db_source', {}), _.isUndefined),
     };
 

@@ -8,7 +8,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
-import { PuppeteerRenderer, IPuppeteerRendererOptions } from '../src/index.js';
+import { PuppeteerRenderer, IPuppeteerRendererOptions, puppeteerRendererSchema } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -117,6 +117,7 @@ describe('PuppeteerRenderer engine', function () {
   beforeEach(async () => {
     DI.clearCache();
     DI.register(ConnectionConf).as(Configuration);
+    DI.register(puppeteerRendererSchema('templates.puppeteerTest')).asValue('__configurationSchema__');
     await DI.resolve(Configuration);
   });
 

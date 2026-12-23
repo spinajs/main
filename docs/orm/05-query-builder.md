@@ -65,7 +65,7 @@ sequenceDiagram
 
 After `Model.where()` or `Model.select()`, any `select(column | RawQuery)`, `selectCondition()`, `min()` / `max()` / `sum()` / `avg()` or a join callback's `select()` yields only those columns, and the awaited models lack every other column. To add a column to the full row, select `*` first: `AccessToken.where(byHash(hash)).select('*').select(ownerUuid)`. On SQLite, a narrowed query with a join and an `order()` on a column both tables have (`select('Id').order('Id').leftJoin('Client')`) can fail with `ambiguous column name: Id`; `select('*')` first avoids it. `Model.all()` starts with `*`, so `Model.all().select('Id')` compiles to ``SELECT *,`Id` ``.
 
-Insert, update, delete and truncate builders resolve with whatever the dialect driver returns for that `QueryContext`; the declared type is `IUpdateResult` (`RowsAffected`, `LastInsertId`). <!-- TODO(docs-hook): verify the runtime shape each dialect driver resolves for UPDATE and DELETE statements -->
+Update and delete builders resolve with `{ RowsAffected }`. An insert builder adds `LastInsertId`, and `Returning` where the dialect echoes the inserted rows. The declared type of all three is `IUpdateResult`, so do not read `LastInsertId` from an update or a delete: it is `undefined`.
 
 `Model.insert()`, `get()`, `find()`, `first()` and the other model statics are covered in [Model API](03-model-api.md). `driver.truncate()`, `schema()` and `index()` are covered in [Schema builder](09-schema-builder.md).
 
@@ -85,11 +85,11 @@ Insert, update, delete and truncate builders resolve with whatever the dialect d
 | `where(RawQuery.create(sql, bindings))` | `sql` verbatim | Columns are not quoted or qualified. A `sql` that is empty or whitespace only throws `InvalidArgument` when `where()` is called, in every query (also inside a where group, a sub-select or a `whereExist()` callback, or through `orWhere()`): it would compile to no condition. Write `where(true)` to reach every row. |
 | `where(column, operator?, RawQuery.create(sql, bindings))` | `column <OP> sql` | The raw SQL stands in for the value: no `?`, no converter; its bindings follow. |
 | `where('ExpiresAt', '>', driver.clock().now())` | `ExpiresAt > <dialect now>` | `ClockQueryBuilder.now()` is the database's current instant: `CURRENT_TIMESTAMP` (PostgreSQL), `UTC_TIMESTAMP(3)`, or `NOW(3)` with `TimeZone: 'SYSTEM'` or an offset (MySQL), `SYSDATETIMEOFFSET()` (MSSQL), `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')` (SQLite). On PostgreSQL that is the start of the current transaction, the same for every statement in it; the other dialects give the time of the statement. PostgreSQL rounds a value it stamps itself to the column's precision (`TIMESTAMPTZ(3)`: milliseconds), so it can lie up to half a millisecond after the clock. In raw SQL use `driver.clock().now().Query`. `now()` and `ago()` return a `ClockExpression`, a `RawQuery`: it goes wherever a `RawQuery` goes and marks the statement as holding raw SQL like any `RawQuery`. |
-| `where('CreatedAt', '<', driver.clock().ago(7, 'day'))` | `CreatedAt < <dialect now> - 7 days` | `ClockQueryBuilder.ago(amount, unit)` is `now()` less `amount` units (`'second'`, `'minute'`, `'hour'`, `'day'`), computed by the database like `now()` (on PostgreSQL that is the start of the transaction), so an event body gets a fresh cutoff on every run. Each form is wrapped in parentheses so it splices into larger expressions: `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days'))` (SQLite), `(UTC_TIMESTAMP(3) - INTERVAL 7 DAY)`, or `(NOW(3) - INTERVAL 7 DAY)` with `TimeZone: 'SYSTEM'` or an offset (MySQL), `(CURRENT_TIMESTAMP - make_interval(days => 7))` (PostgreSQL), `(DATEADD(day, -7, SYSDATETIMEOFFSET()))` (MSSQL). `amount` must be a non-negative safe integer, else `InvalidArgument`. |
+| `where('CreatedAt', '<', driver.clock().ago(7, 'day'))` | `CreatedAt < <dialect now> - 7 days` | `ClockQueryBuilder.ago(amount, unit)` is `now()` less `amount` units (`'second'`, `'minute'`, `'hour'`, `'day'`: the type `IntervalUnit`, listed at runtime in `INTERVAL_UNITS`), computed by the database like `now()` (on PostgreSQL that is the start of the transaction), so an event body gets a fresh cutoff on every run. Each form is wrapped in parentheses so it splices into larger expressions: `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days'))` (SQLite), `(UTC_TIMESTAMP(3) - INTERVAL 7 DAY)`, or `(NOW(3) - INTERVAL 7 DAY)` with `TimeZone: 'SYSTEM'` or an offset (MySQL), `(CURRENT_TIMESTAMP - make_interval(days => 7))` (PostgreSQL), `(DATEADD(day, -7, SYSDATETIMEOFFSET()))` (MSSQL). `amount` must be a non-negative safe integer, else `InvalidArgument`. |
 | `where(new Lazy(fn))` | statements `fn` adds | `Lazy` from `@spinajs/util`. `fn` runs at compile time against a clone of the query, with columns, joins, group-by and where cleared. Several statements are bracketed with their own connectors. In a list with only `AND` connectors the deferred statements are emitted last; with an `OR` they stay where they were written. A callback that adds an aggregate column condition throws `InvalidArgument`. In an update or a delete it runs at compile time against a new where group of the statement, as `where(function)` does, and its conditions compile in their own brackets, so an OR inside the callback stays inside them. There a callback that adds no condition, or adds an aggregate column condition, throws `InvalidArgument`. |
 | `where(Wrapper.Date(column), operator?, value)` | dialect date wrap, eg. `DATE(column) >= ?` | `Wrapper.Date` / `Wrapper.DateTime` build a `Wrap`. Pass a value: a `Wrap` alone throws `InvalidArgument`. |
 | `where(Wrapper.Text(column), operator, value)`, `whereIn(Wrapper.Text(column), values)` | `CAST(column AS TEXT)`; `CHAR` on MySQL, `NVARCHAR(4000)` on MSSQL | Compares a column of any type with text. A wrapped `where()` binds its value unconverted; a wrapped `whereIn()` / `whereNotIn()` (and BETWEEN) converts each value by its class only, so a `Date` becomes datetime text and a boolean `1` / `0`. `whereIn()` / `whereNotIn()` with a wrapped column and a sub-query throw `InvalidArgument`. |
-| `where('Customer.Country', 'PL')` | populate, or `EXISTS` | At the top of a select, `where()` / `andWhere()` / `whereNot()` with a dotted column populate the relation and filter inside it, which ANDs the condition onto the whole query (a to-one relation's condition stays outside a top-level `OR` of the query, #1307). Everywhere else (`orWhere`, `orWhereNot`, a group or branch, an update or delete, a `whereExist()` callback) it is a correlated `EXISTS` over the relation, one per path segment, and nothing is populated. See [Relations](06-relations.md#relation-columns-in-conditions). |
+| `where('Customer.Country', 'PL')` | populate, or `EXISTS` | At the top of a select, `where()` / `andWhere()` / `whereNot()` with a dotted column populate the relation and filter inside it, which ANDs the condition onto the whole query (a to-one relation's condition stays outside a top-level `OR` of the query). Everywhere else (`orWhere`, `orWhereNot`, a group or branch, an update or delete, a `whereExist()` callback) it is a correlated `EXISTS` over the relation, one per path segment, and nothing is populated. See [Relations](06-relations.md#relation-columns-in-conditions). |
 | `where('Customer', 7)` | `<ForeignKey> = ?` | A relation name resolves to the relation's foreign key. |
 | `where(null)` / `where(undefined)` (single argument) | nothing | No-op. |
 | `orWhere(...)` / `andWhere(...)` | `OR` / `AND` before this statement | Same argument forms as `where()`. The connector belongs to the statement the call adds; a call that adds nothing (`orWhere(null)`) leaves nothing behind. `orWhere({ a: 1, b: 2 })` is one group, `OR ( a = ? AND b = ? )`. |
@@ -133,7 +133,7 @@ All four except `orderByPk` throw `OrmException` for a model without a primary k
 
 #### Conditions on session settings
 
-Four conditions read a setting that `ConnectionSessionSettings` set for the transaction. They are meant for SQL the database stores and runs later for every session, such as a row level security policy. Postgres and PGlite only; other drivers throw `NotSupported` when the query compiles.
+Four conditions read a setting that a [`ConnectionSessionSettings`](34-session-settings.md) provider set for the transaction. They are meant for SQL the database stores and runs later for every session, such as a row level security policy. Postgres and PGlite only; other drivers throw `NotSupported` when the query compiles.
 
 | Method | Setting holds | Emits on PostgreSQL |
 | --- | --- | --- |
@@ -231,11 +231,25 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | `clone()` | Independent copy with its own execution. Query middlewares do not run again. The copy keeps `CorrelationSource`, the query a sub-query is correlated with. A populate not compiled yet is copied too and compiles into the copy alone. A populate that already compiled is shared; narrow it before the original runs. The copy gets its own `Context` with the same members, and keeps the builder's query middlewares. |
 | `CorrelationSource` / `correlateWith(builder)` | The outer query this sub-query is correlated with, or `undefined`; set by `whereIn()`, `whereNotIn()`, `whereExist()` and `whereNotExists()`. |
 | `mergeBuilder(builder, includeStatements = true)` | Takes over `builder`'s columns, sorts and, with `includeStatements`, its conditions and joins; `builder`'s own table is dropped. Conditions and joins of a `builder` with an alias keep reading that alias (a populate's relation query). Those of a `builder` without an alias that brings a join become this query's own: they read this query's alias, also after a later `setAlias()`. `builder` itself is left as it was. Not handled and not refused, failing at the server: a `builder` with an alias this query does not declare, and two merged joins of one table under the same alias. |
-| `middleware(m)` | Deprecated alias of `attachMiddleware(m)`. |
+| `forUpdate()` / `forShare()` | Locks the rows the query reads until the transaction ends; call it inside a transaction. PostgreSQL emits `FOR UPDATE` / `FOR SHARE`, MySQL `FOR UPDATE` / `LOCK IN SHARE MODE`, SQL Server the table hints `UPDLOCK, ROWLOCK` / `REPEATABLEREAD, ROWLOCK`. SQLite has no row locks and emits nothing. A locking read runs on the primary and skips the result cache. A recursive query refuses it. `RowLock` holds the mode (`RowLockMode`, `'update'` or `'share'`). |
+| `onPrimary()` | Runs the select on the primary, not on a [read replica](24-read-replicas.md#which-select-reads-the-primary), and past the [result cache](27-query-result-cache.md). |
+| `stream({ batchSize? })` | Iterates the rows in batches (`IStreamOptions`). See [Streams](20-streams.md). |
+| `paginate(options)` | Returns one page and the cursors next to it (`IKeysetPageOptions`). See [Keyset pagination](21-keyset-pagination.md). |
+| `mergeStatements(builder, filter?)` | Takes over the joins of `builder` and the conditions `filter` keeps, flat: an OR among them can widen this query. |
+| `mergeStatementsAsGroup(builder, filter)` | The same as one AND group, so an OR among them cannot widen this query. Aggregate conditions (`HAVING`) stay beside the group. |
+| `mergeRelations(builder)` | Takes over the populated relations of `builder`. |
+| `isMerged(statement)` | `true` for a condition that came from another builder through one of the merge methods. |
+| `clearJoins()` | Removes the joins. |
+| `validateSorts()` | Checks the sort columns as described under [Sorting, grouping and limits](#sorting-grouping-and-limits). `toDB()` calls it. |
+| `state()` | A read-only snapshot for query extensions: model, relations, container, owner relation, connection and `execution`. See [Query extensions](16-scopes-and-builder-extensions.md#query-extensions). |
 | `Middlewares` | The middlewares attached to this builder, in attach order. It also lists the ones the ORM attaches itself: the discrimination middleware `createQuery()` attaches to every model query, and the relation middlewares once the query compiled. |
 | `toDB()` | Compiles without executing. Returns `ICompilerOutput` (`expression`, `bindings`). |
 | `execute()` / `then()` / `catch()` / `finally()` | Run the query once; see step 5. |
-| `Statements`, `Relations`, `IsDistinct`, `Table`, `TableAlias`, `Database`, `Model`, `Driver`, `Container`, `QueryContext` | Read-only state, used by middlewares. |
+| `Statements`, `JoinStatements`, `GroupStatements`, `CteRecursive`, `Relations`, `IsDistinct`, `Table`, `TableAlias`, `Database`, `Model`, `Driver`, `Container`, `QueryContext` | Read-only state, used by middlewares and compilers. `getColumns()`, `getSorts()`, `getLimits()` and `getOrderable()` (the names declared with `orderable()`) return the rest. |
+| `Owner` | The relation this query loads, or `undefined`. `populatedFrom(query)` returns the select whose `populate()` created it. |
+| `QueryScopes` | The model's [scope](16-scopes-and-builder-extensions.md#query-scopes) object, or `undefined`. |
+| `QueryTarget` | An `IQueryTarget` (`model`, `table`, `method`): what the query middlewares of this builder are matched against. See [Registering for some queries](#registering-for-some-queries). |
+| `Context` | What packages keep on the builder. See [Builder context](#builder-context). |
 
 ### Joins
 
@@ -331,8 +345,25 @@ Joined columns are not selected unless a `queryCallback` or a `select(RawQuery)`
 | `JoinMethod` | `INNER`, `LEFT`, `LEFT_OUTER`, `RIGHT`, `RIGHT_OUTER`, `FULL_OUTER`, `CROSS`, `RECURSIVE` |
 | `SortOrder` | `ASC`, `DESC`, `NONE` (`''`) |
 | `ColumnMethods` | `MIN`, `MAX`, `SUM`, `AVG`, `COUNT` |
-| `QueryMethod` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WHERE`, `SCHEMA` |
+| `QueryMethod` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WHERE`, `SCHEMA`, `TRUNCATE` |
 | `QueryContext` | `Select`, `Insert`, `InsertReturning`, `Upsert`, `Update`, `Delete`, `Schema`, `Transaction` |
+
+### Builder types
+
+Each group of methods is a class with an interface of its own. Type a helper with the narrowest interface it needs, so it accepts every builder that has those methods.
+
+| Interface | Class | Methods |
+| --- | --- | --- |
+| `IBuilder<T>` | `Builder<T>` | Execution, middlewares, `Context`, `toDB()` |
+| `IQueryBuilder` | `QueryBuilder<T>` | `from()`, `setAlias()`, `database()` |
+| `IWhereBuilder<T>` | `WhereBuilder<T>` | Conditions. `WhereBranch` is the type of one branch of `whereAny()`, `whereAll()` and `whereNone()`. |
+| `IColumnsBuilder` | `ColumnsBuilder` | The column list |
+| `ILimitBuilder<T>` | `LimitBuilder<T>` | `take()`, `skip()`, `first()` and its variants |
+| `IOrderByBuilder` | `OrderByBuilder` | Sorting |
+| `IGroupByBuilder` | `GroupByBuilder` | `groupBy()`, `clearGroupBy()` |
+| `IJoinBuilder` | `JoinBuilder` | Joins |
+| `IWithRecursiveBuilder` | `WithRecursiveBuilder` | `withRecursive()`, `clearRecursive()` |
+| `ISelectQueryBuilder<T>` | `SelectQueryBuilder<T>` | All of the above. `ITypedColumnsBuilder<T>` adds the row type to the column, sort and group methods; see [Typed queries](18-typed-queries.md). |
 
 ## Configuration
 
@@ -481,6 +512,8 @@ the target of a many-to-many relation.
 | `query` | The select whose SQL is being built: the query you hold, or a sub-select, a junction select or a has-many child query the ORM built. |
 | `executing` | `true` when the SQL is built for a statement the driver is about to run, `false` when `toDB()` was called to print it or by `stream()` on its source. |
 | `on(condition)` | ANDs `condition` with the rest of the `ON`, in brackets of its own. `this` is a where builder on the joined table and its model (`model`, else `relation.TargetModel`): a column name is qualified with the join's alias. |
+
+`IJoinDescription` is the type of the join without `query`, `executing` and `on()`. A dialect's join statement passes one to `joinConditions(join, lists)` of the select builder, which asks the middlewares and returns the conditions to write into the `ON`. Pass the `lists` argument of `build(into, lists)` on unchanged: this `JoinMiddlewareLists` map keeps the middlewares of each joined model and table for one build.
 
 With a `QueryResultCache` registered ([Query result cache seams](27-query-result-cache.md)) the select builder compiles the statement itself, once, before the cache is asked, and the driver runs that compilation. That compile is the compile of an execution too: `executing` is `true` in it.
 
@@ -848,6 +881,7 @@ export async function invoiceByNumber(invoiceNumber: string): Promise<Invoice> {
 - [Relations](06-relations.md): `populate()`, relation middlewares, exists handlers, relation sorting.
 - [Converters and hydration](04-converters-and-hydration.md): how rows become models after step 9.
 - [Transactions](08-transactions.md): `driver.transaction()` used by transactional middlewares.
+- [Session settings](34-session-settings.md): the provider behind the conditions on session settings.
 - [Schema builder](09-schema-builder.md): DDL builders, `truncate()`, `index()`.
 - [Architecture](12-architecture.md): how `toDB()` turns a builder into SQL.
 - [Discrimination maps](14-discrimination-maps.md): the middleware `createQuery()` adds to every model query.

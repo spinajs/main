@@ -24,7 +24,7 @@ import { workflowDriver } from './sql.js';
 import { InstanceStore } from './store.js';
 import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { withActivationSpan } from './tracing.js';
-import { resolveWorkflowConfig, type WorkflowConfig } from './workflow-config.js';
+import { resolveWorkflowConfig, type WorkflowConfig, type WorkflowSection } from './workflow-config.js';
 
 export interface WorkflowEngineOptions {
   replicaId?: string;
@@ -114,11 +114,11 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   @Autoinject(FaultInjector)
   protected Faults: FaultInjector;
 
-  @Config('workflow', { defaultValue: {} })
-  protected RawConfig: Partial<WorkflowConfig>;
+  @Config('workflow')
+  protected Section: WorkflowSection;
 
   @Config('queue.outbox')
-  protected RawOutbox: Partial<IQueueOutboxConfig> | undefined;
+  protected RawOutbox: IQueueOutboxConfig;
 
   protected outboxReady = false;
 
@@ -147,7 +147,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   public async resolve(): Promise<void> {
     const driver = await workflowDriver();
-    this.config = this.clampConcurrency(resolveWorkflowConfig(this.RawConfig), driver);
+    this.config = this.clampConcurrency(resolveWorkflowConfig(this.Section), driver);
     this.store = new InstanceStore(new RowLease(driver), this.replicaId);
     this.outboxReady = await this.outboxCovers(driver);
     if (!this.outboxReady && this.config.outbox === 'required') throw new WorkflowOutboxNotConfigured();
@@ -156,8 +156,8 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   }
 
   /**
-   * Read through the outbox's own functions: the default of `queue.outbox.connections` lives only there, and a
-   * connection is matched by its driver, because `workflow` is an alias of a connection the outbox names differently.
+   * Read through the outbox's own functions, and a connection is matched by its driver, because `workflow` is an alias
+   * of a connection the outbox names differently.
    */
   protected async outboxCovers(driver: OrmDriver): Promise<boolean> {
     const outbox = outboxConfig(this.RawOutbox);

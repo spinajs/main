@@ -15,7 +15,7 @@ import { resolveResponseCacheOptions } from './options.js';
 import type { ResolvedResponseCacheOptions } from './options.js';
 import { CachedResponse, replayableReply, replyToStore } from './response.js';
 import { repliesPerPrincipal, runRoute } from './route-support.js';
-import { RESPONSE_CACHE_DEFAULT_TIMEOUT_MS, RESPONSE_CACHE_DEFAULT_WAIT_TIMEOUT_MS } from './schema.js';
+import './schema.js';
 import { ResponseCacheWaits } from './waits.js';
 
 type HttpRequest = IRouteInvocation['req'];
@@ -97,11 +97,11 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   @Logger('cache')
   protected Log!: Log;
 
-  @Config('cache.http.timeout', { defaultValue: RESPONSE_CACHE_DEFAULT_TIMEOUT_MS })
+  @Config('cache.http.timeout')
   protected Timeout!: number;
 
   // apart from Timeout: a store answers in milliseconds, a route in seconds
-  @Config('cache.http.waitTimeout', { defaultValue: RESPONSE_CACHE_DEFAULT_WAIT_TIMEOUT_MS })
+  @Config('cache.http.waitTimeout')
   protected WaitTimeout!: number;
 
   @Autoinject(ResponseCacheWaits)

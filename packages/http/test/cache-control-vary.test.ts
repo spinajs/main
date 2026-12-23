@@ -65,8 +65,8 @@ class CacheVaryController extends BaseController {
 }
 
 class CorsConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const http = (this.Config as { http: Record<string, unknown> }).http;
     http.cors = { origins: [PARTNER] };
     // compression adds Accept-Encoding to the Vary of every JSON reply; off, Vary holds what CORS and the route put there

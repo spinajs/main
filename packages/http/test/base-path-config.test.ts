@@ -5,6 +5,7 @@ import { DI } from '@spinajs/di';
 
 import { BaseController, BasePath, Get, Ok, RouteRegistrationException, CONTROLLED_DESCRIPTOR_SYMBOL } from '../src/index.js';
 import type { IControllerDescriptor } from '../src/index.js';
+import { CONTROLLER_CONFIG } from './support/route-index.js';
 
 const noopLog = { trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, fatal: () => {}, security: () => {}, success: () => {} };
 
@@ -33,7 +34,8 @@ class UndecoratedController extends BaseController {
 
 function build<T extends BaseController>(type: new () => T, values: Record<string, unknown> = {}): T {
   const controller = new type();
-  const cfg = { get: (path: string, fallback?: unknown) => (path in values ? values[path] : fallback) };
+  const tree: Record<string, unknown> = { ...CONTROLLER_CONFIG, ...values };
+  const cfg = { get: (path: string, fallback?: unknown) => (path in tree ? tree[path] : fallback) };
   for (const [name, value] of Object.entries({ _cfg: cfg, _log: noopLog, _container: DI, _actionLocalStorage: new AsyncLocalStorage() })) {
     Object.defineProperty(controller, name, { value });
   }

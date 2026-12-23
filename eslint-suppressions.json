@@ -284,11 +284,6 @@
       "count": 1
     }
   },
-  "packages/authn-local/src/expiration.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authn-local/src/limiter.ts": {
     "promise/param-names": {
       "count": 1
@@ -520,11 +515,6 @@
       "count": 1
     }
   },
-  "packages/authn-orm/test/throttle-config.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-session/src/issuer.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
@@ -700,7 +690,7 @@
   },
   "packages/authn-totp/test/v3/totp-step.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 3
     },
     "promise/param-names": {
       "count": 2
@@ -712,13 +702,7 @@
     }
   },
   "packages/authn/src/service/boot/check-config.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "complexity": {
       "count": 1
     }
   },
@@ -870,7 +854,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 9
+      "count": 8
     },
     "prefer-const": {
       "count": 3
@@ -1061,14 +1045,6 @@
       "count": 2
     }
   },
-  "packages/authz-fs/src/access-config/index.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authz-fs/src/acl/orm-store.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -1115,11 +1091,6 @@
       "count": 1
     }
   },
-  "packages/authz-fs/test/acl-config.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authz-fs/test/acl-orm-store.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 3
@@ -1130,7 +1101,7 @@
   },
   "packages/authz-fs/test/helpers.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authz-fs/test/proposed/B28-residual.ts": {
@@ -1721,9 +1692,6 @@
     }
   },
   "packages/authz-rbac/src/model/model.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "@typescript-eslint/unbound-method": {
       "count": 1
     }
@@ -4534,7 +4502,7 @@
   },
   "packages/http/test/throttle.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
@@ -4900,11 +4868,6 @@
       "count": 1
     }
   },
-  "packages/log/test/archive/common.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/log/test/callsite.test.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 4
@@ -5011,7 +4974,7 @@
   },
   "packages/log/test/perf-sink.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
@@ -8096,11 +8059,6 @@
       "count": 2
     },
     "complexity": {
-      "count": 1
-    }
-  },
-  "packages/users/src/authn/rbac-role-source.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },

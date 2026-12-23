@@ -3,10 +3,13 @@ import { expect } from 'chai';
 import chai from 'chai';
 import chaiHttp from 'chai-http';
 import express from 'express';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 // The built config: ts-node's type check rejects the default helmet import that the build accepts.
 import shipped from '../lib/config/http.js';
 import { closeLoopbackServers, loopbackOrigin } from './support/loopback.js';
+import { HTTP_PUBLIC_COOKIE_SECRET } from '../src/cookie.js';
+import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 
 chai.use(chaiHttp);
 
@@ -27,5 +30,32 @@ describe('shipped http config', () => {
     expect(res.header['x-content-type-options']).to.eq('nosniff');
     expect(res.header['content-security-policy']).to.be.a('string');
     expect(res.header['strict-transport-security']).to.be.a('string');
+  });
+});
+
+describe('shipped http config and the http schema', () => {
+  afterEach(disposeTestApps);
+
+  const schemaDefaults = async (): Promise<Record<string, unknown>> => {
+    const { config } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: {} });
+    return config.get<Record<string, unknown>>('http');
+  };
+
+  it('ships the schema defaults, besides the cookie secret, the port, the helmet handlers and its static folder', async () => {
+    const { cookie, middlewares, Static, port, ...rest } = shipped.http;
+    const { secret, ...cookieRest } = cookie;
+    const { middlewares: noHandlers, Static: noFolders, ...defaults } = await schemaDefaults();
+
+    expect({ ...rest, cookie: cookieRest }).to.deep.eq(defaults);
+    expect(secret).to.eq(HTTP_PUBLIC_COOKIE_SECRET);
+    expect(port).to.eq(1337);
+    expect(middlewares).to.not.be.empty;
+    expect(Static).to.have.length(1);
+    expect(noHandlers).to.deep.eq([]);
+    expect(noFolders).to.deep.eq([]);
+  });
+
+  it('passes the schema', async () => {
+    expect(await configurationViolations({ schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: shipped.http } })).to.deep.eq([]);
   });
 });

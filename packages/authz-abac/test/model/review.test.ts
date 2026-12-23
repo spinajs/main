@@ -575,19 +575,13 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
   });
 
   describe('stores from config (I6)', () => {
-    it('builds the stores authz.<name>.stores names, and refuses unknown names', async () => {
+    it('builds the stores authz.<name>.stores names', async () => {
       const config = fakeModelInitContext({ config: { stores: ['ConfigPolicyStore', 'DbPolicyStore'], policies: [policy('read')] } });
-      expect(storesFromConfig('abac', config).map((s) => s.constructor.name)).to.deep.equal(['ConfigPolicyStore', 'DbPolicyStore']);
-      expect(storesFromConfig('abac', fakeModelInitContext({})).map((s) => s.constructor.name)).to.deep.equal(['ConfigPolicyStore']);
+      expect(storesFromConfig(config).map((s) => s.constructor.name)).to.deep.equal(['ConfigPolicyStore', 'DbPolicyStore']);
+      expect(storesFromConfig(fakeModelInitContext({})).map((s) => s.constructor.name)).to.deep.equal(['ConfigPolicyStore']);
       const m = new AbacModel();
       await m.init(fakeModelInitContext({ permissions: registry(), config: { stores: ['ConfigPolicyStore'], policies: [policy('read')] } }));
       expect(((await m.evaluate(req(), ctx())) as Vote).permitWhen).to.equal(TRUE);
-      let error: unknown;
-      await new AbacModel().init(fakeModelInitContext({ permissions: registry(), config: { stores: ['Nope'] } })).catch((e: unknown) => {
-        error = e;
-      });
-      expect(error).to.be.instanceOf(AuthzConfigError);
-      expect((error as Error).message).to.match(/authz\.abac\.stores names "Nope"/);
     });
 
     it('refuses authz.<name>.connection at init, naming db.Aliases.authz', async () => {

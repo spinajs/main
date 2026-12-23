@@ -93,7 +93,7 @@ const formats = await holder.formats;
 ```
 
 - **Check what was skipped.** Put a folder that does not exist into the key: the scan logs a `warn` and returns `[]`, it does not fail.
-- **A broken plugin.** A fixture whose constructor throws is logged at `error` and left out of the list; assert that the other plugins are still there.
+- **A broken plugin.** A fixture whose constructor throws is logged at `error` and left out of the list; assert that the other plugins are still there. A fixture that throws while it is imported rejects the whole property instead.
 - **A `FrameworkConfiguration` subclass.** When the app's tests already use one, pass it as `configuration` and return the fixture dirs from its `onLoad()`. See [Configuration: custom implementation](../03-scan-services.md#configuration-custom-implementation).
 
 ## Pitfalls

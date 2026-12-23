@@ -68,13 +68,13 @@ export class Argon2PasswordHasher extends PasswordHasher {
   protected MaxConcurrent?: number;
 
   @Config('authn.local.hasher.maxQueue')
-  protected MaxQueue?: number;
+  protected MaxQueue: number;
 
   @Config('authn.local.pepper')
   protected Pepper: PepperConfig;
 
   @Config('authn.local.legacyHashes')
-  protected LegacyHashes?: readonly LegacyHashKind[];
+  protected LegacyHashes: readonly LegacyHashKind[];
 
   private _settings?: HasherSettings;
   private _limiter?: ConcurrencyLimiter;
@@ -156,7 +156,7 @@ export class Argon2PasswordHasher extends PasswordHasher {
     return (this._settings ??= this.buildSettings(
       this.Options
         ? { ...this.Options, maxConcurrent: this.Options.maxConcurrent ?? defaultMaxConcurrent(), maxQueue: this.Options.maxQueue ?? AUTHN_LOCAL_DEFAULTS.hasher.maxQueue }
-        : { maxConcurrent: this.MaxConcurrent ?? defaultMaxConcurrent(), maxQueue: this.MaxQueue ?? AUTHN_LOCAL_DEFAULTS.hasher.maxQueue, pepper: this.Pepper, legacyHashes: this.LegacyHashes },
+        : { maxConcurrent: this.MaxConcurrent ?? defaultMaxConcurrent(), maxQueue: this.MaxQueue, pepper: this.Pepper, legacyHashes: this.LegacyHashes },
     ));
   }
 

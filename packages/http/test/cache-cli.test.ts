@@ -32,8 +32,8 @@ describe('http:controllers:cache run by the CLI', function () {
   it('writes the cache when nothing resolved fsService before the CLI', async () => {
     const cache = cacheDir;
     class CliConfiguration extends TestConfiguration {
-      public async resolve(): Promise<void> {
-        await super.resolve();
+      public async load(): Promise<void> {
+        await super.load();
         this.set(['system', 'dirs', 'cli'], [dir('./../src/cli')]);
         this.set(['system', 'dirs', 'controllers'], [dir('./controllers2')]);
         this.set(

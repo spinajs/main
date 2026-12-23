@@ -144,6 +144,9 @@ const permissionName = { type: 'string', pattern: PERMISSION_PATTERN.source };
 
 const className = { type: 'string', minLength: 1 };
 
+const guardSwitch = { type: 'boolean', default: true };
+const notNull = { not: { const: null } };
+
 const admin = {
   type: 'object',
   default: {},
@@ -161,12 +164,13 @@ const admin = {
       properties: {
         service: className,
         privilegedPermission: permissionName,
-        protectSystemRole: { type: ['boolean', 'null'], default: true },
-        preventEscalation: { type: ['boolean', 'null'], default: true },
-        preventSelfLockout: { type: ['boolean', 'null'], default: true },
-        preventLastPrivilegedRemoval: { type: ['boolean', 'null'], default: true },
+        protectSystemRole: guardSwitch,
+        preventEscalation: guardSwitch,
+        preventSelfLockout: guardSwitch,
+        preventLastPrivilegedRemoval: guardSwitch,
       },
-      // A switch may be null: coerceTypes would turn null into false, which switches the guard off, while readers treat null as on.
+      // coerceTypes would turn a null switch into false and so switch its guard off; allOf runs before properties coerces.
+      allOf: [{ type: 'object', properties: { protectSystemRole: notNull, preventEscalation: notNull, preventSelfLockout: notNull, preventLastPrivilegedRemoval: notNull } }],
       // The self-lockout and last-holder checks need privilegedPermission unless both are off; an unset switch is on.
       if: { not: { properties: { preventSelfLockout: { const: false }, preventLastPrivilegedRemoval: { const: false } }, required: ['preventSelfLockout', 'preventLastPrivilegedRemoval'] } },
       then: { required: ['privilegedPermission'] },
@@ -207,11 +211,11 @@ export const AUTHZ_CONFIGURATION_SCHEMA = {
     },
     principals: {
       type: 'object',
+      default: {},
       properties: {
-        // No default: readers take unset and null as true.
-        anonymous: { type: 'object', properties: { enabled: { type: 'boolean' } } },
-        // No default: readers take unset as 'allow', and a domain's unset key inherits its parent's.
-        companions,
+        anonymous: { type: 'object', default: {}, properties: { enabled: { type: 'boolean', default: D.principals.anonymous.enabled } } },
+        // Only the root has a default: a domain's unset companions inherits its parent's.
+        companions: { ...companions, default: D.principals.companions },
         roleSwitch: {
           type: 'object',
           properties: {

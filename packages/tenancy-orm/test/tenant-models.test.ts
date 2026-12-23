@@ -7,7 +7,7 @@ import { Connection, Model, ModelBase, Orm, OrmMigrationGuard } from '@spinajs/o
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { TENANCY_ORM_DEFAULTS, TENANT_MODEL_DECLARED, Tenant, TenantModels, registerTenantModel } from '../src/index.js';
+import { TENANT_MODEL_DECLARED, Tenant, TenantModels, registerTenantModel } from '../src/index.js';
 import type { TenantModelEntry, TenantModelOptions } from '../src/index.js';
 import { DECLARED_TENANT_MODELS } from '../src/tenant-models.js';
 import { bootApp } from './support/app.js';
@@ -395,12 +395,6 @@ describe('TenantModels, tables and isolation of the application models', functio
       models.forget(Overridden);
       models.forget(OwnOptions);
     }
-  });
-
-  it('has defaults for the placement settings', () => {
-    expect(TENANCY_ORM_DEFAULTS.maxOpenPlacements).to.equal(200);
-    expect(TENANCY_ORM_DEFAULTS.idleCloseMs).to.equal(300000);
-    expect(TENANCY_ORM_DEFAULTS.pool).to.deep.equal({ Min: 0, Max: 2, IdleTimeout: 10000 });
   });
 });
 

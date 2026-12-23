@@ -10,7 +10,7 @@ import { DI, Injectable } from '@spinajs/di';
 import { ICommonTargetOptions, ILogEntry, Log, LogTarget } from '@spinajs/log';
 import { Page } from 'puppeteer';
 
-import { PuppeteerRenderer, IPuppeteerRendererOptions } from '../src/index.js';
+import { PuppeteerRenderer, IPuppeteerRendererOptions, puppeteerRendererSchema } from '../src/index.js';
 
 const SIGNED_PATH_SEGMENT = '0f8c2a4be1d94c3e9a7b5d6e8f901234';
 const RESPONSE_TOKEN = 'planted-response-signature';
@@ -104,6 +104,7 @@ describe('PuppeteerRenderer page logs', function () {
 
     DI.clearCache();
     DI.register(LogTestConf).as(Configuration);
+    DI.register(puppeteerRendererSchema('templates.puppeteerLogTest')).asValue('__configurationSchema__');
     await DI.resolve(Configuration);
 
     const html = [

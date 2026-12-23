@@ -47,6 +47,8 @@ Read the state from `server.State` and the Node server from `server.Server`.
 
 ## Configuration
 
+`IHttpServerConfiguration` is the type of the `http` key, `IHttpStaticFileConfiguration` of one `http.Static` entry.
+
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `http.port` | `number \| string` | `1337` | integer `0` to `65535`; digits as text (`'8080'`) are converted; a named pipe or Unix socket path holding `/` or `\` | Port `start()` listens on. `0` and `null` pick a free port. Any value holding `/` or `\` is a path: a path (eg. `\\.\pipe\<name>` from iisnode, or `/run/app.sock`) listens on that pipe or socket. An empty or blank string, other text and `true`/`false` fail the configuration check. An unset environment variable (`port: process.env.PORT` without `PORT`) keeps the default `1337`, because an `undefined` value does not replace the package default. |
@@ -55,7 +57,7 @@ Read the state from `server.State` and the Node server from `server.Server`.
 | `http.ssl.key` | `string` | `''` | file path | Private key file, read with `fs.readFileSync` when `https` is `true`. |
 | `http.ssl.cert` | `string` | `''` | file path | Certificate file, read when `https` is `true`. |
 | `http.middlewares` | `express.RequestHandler[]` | `defaultMiddlewares()`: `helmet(...)` | any Express handlers | Raw handlers added first, before every server middleware. Your list replaces the defaults; spread `defaultMiddlewares()` to keep them. |
-| `http.bodyParsers.{json,urlencoded,text,cookies}` | object | see [Body and cookie parsers](#body-and-cookie-parsers) | `enabled` plus the options of the express or cookie-parser function | The built-in parser server middlewares. |
+| `http.bodyParsers.{json,urlencoded,text,cookies}` | object | see [Body and cookie parsers](#body-and-cookie-parsers) | `enabled` plus the options of the express or cookie-parser function | The built-in parser server middlewares. Typed `IBodyParsersConfiguration`; the keys are `BodyParserKind`. |
 | `http.bodyLimits` | `{ path: string; limit: string }[]` | `[]` | `limit` as `16kb`, `1mb` | Per-path body limits, applied by `BodyLimits` (Order 3.4) just before the body parsers; see [Body size limits](04-route-arguments.md#body-size-limits). |
 | `http.Static` | `{ Route?: string; Path: string; Options?: IHttpStaticFileOptions; Enabled?: boolean }[]` | `[{ Route: '/_static', Path: <package>/lib/static }]` | `Route` starts with `/` | Static directories, each served at its own `Route` (default `/static`). Packages and the app add entries: the lists concatenate. `Options` are the `express.static` options listed in [Static files](#static-files). `Enabled: false` leaves the entry unmounted; `true`, `false` or absent only, read once, when `StaticFiles` resolves; see [Static entries switched by configuration](#static-entries-switched-by-configuration). |
 | `http.static.enabled` | `boolean` | `true` | | `false`: `StaticFiles` serves nothing. |
@@ -68,6 +70,14 @@ Read the state from `server.State` and the Node server from `server.Server`.
 | `system.dirs.controllers` | `string[]` | not set | directories | Where controllers are scanned; see [Controller discovery](03-controller-discovery.md). |
 | `http.errors.handlers` | `{ service: string }[]` | `[]` | names of registered `ErrorHandlerService` classes | App-wide route error handlers; see [Error handling](11-error-handling.md#app-wide-handlers). |
 | `http.routes.middlewares` | `GlobalRouteMiddlewareEntry[]` | `[]` | `RouteMiddleware` names or classes, `{ service, options }` | Route middlewares on every route, before the controller and route ones; see [Route middlewares](14-route-middlewares.md#global-route-middlewares). |
+| `http.errors.{includeStack,includeFields}` | `boolean`, `string[]` | `false`, `[]` | | What an error body carries; see [Error handling](11-error-handling.md#configuration). |
+| `http.cookie.*` | object | a public `secret`, `options: { maxAge: 900000, httpOnly: true }` | | Cookie signing key and defaults. Set your own `secret`; see [Cookies](20-cookies.md). |
+| `http.trustProxy` | `number \| string \| string[] \| boolean \| null` | `null` | | Proxies whose `X-Forwarded-For` counts; see [Client IP](17-client-ip-and-trust-proxy.md). |
+| `http.cors.*` | object | not set | | Allowed origins and headers; see [CORS](16-cors.md). |
+| `http.compression.*` | object | `enabled: true`, `threshold: 1024`, `level: -1` | | Reply compression; see [Server middlewares](15-server-middlewares.md#configuration). |
+| `http.accessLog.*`, `http.slowRequest.*`, `http.serverTiming.*`, `http.perf.*` | object | `enabled: true` each | | Request logs and timings; see [Request storage and tracing](19-request-storage-and-tracing.md#configuration). |
+| `http.upload.middlewares` | array | `['FileInfoMiddleware']` | | Middlewares run for every uploaded file; see [Upload middlewares](09-upload-middlewares-and-uploaders.md). |
+| `http.contractTesting.*` | object | `enabled: false`, `mode: 'throw'` | | Checks reply bodies in tests; see [Response contracts](31-response-contracts.md). |
 | `http.csrf.*` | object | `enabled: true`, empty lists | | The default-deny `CsrfGuard`; see [CSRF guard](23-csrf-guard.md#configuration). |
 | `http.bot.*` | object | `enabled: false` | | `@BotCheck` verifiers and checks; see [Bot checks](23-bot-check.md#configuration). |
 | `http.throttle.*` | object | `enabled: false`, `ipv6Prefix: 64`, `rules: []` | | Per-IP, per-path rate limits; see [Throttling](18-throttling.md). |
@@ -137,7 +147,7 @@ The `StaticFiles` server middleware serves every `http.Static` entry. Its `Order
 
 The access log line, the slow request warning, the perf rollup `route` label and the server span's `url.path` name a static file by its mount, `<Route>/*` (`/public/*` for `Route: '/public'`), never by its file name: a file name can be a capability URL (an upload served under an unguessable name). Each entry is its own label, and query values stay redacted (`/public/*?v=[redacted]`). A path that falls through to routing is labelled as routing answers it (`<unmatched>` for the 404); the bare 404 or 403 of `Options.fallthrough: false` is the mount's answer and keeps the mount label.
 
-Each entry's `Options` are the JSON-configurable `express.static` options, checked by the schema: `maxAge` (ms or an ms string such as `'1d'`), `immutable`, `dotfiles` (`'ignore'`, `'allow'`, `'deny'`), `etag`, `lastModified`, `index` (a file name, a list, or `false`), `extensions`, `fallthrough`, `redirect`, `acceptRanges`, `cacheControl`. `StaticFiles` is registered as `ServerMiddleware` like the others: register a subclass over it to change how a directory is served. The defaults are exported as `DEFAULT_STATIC_ORDER` (4.5) and `DEFAULT_STATIC_ROUTE` (`'/static'`).
+Each entry's `Options` are the JSON-configurable `express.static` options, checked by the schema: `maxAge` (ms or an ms string such as `'1d'`), `immutable`, `dotfiles` (`'ignore'`, `'allow'`, `'deny'`), `etag`, `lastModified`, `index` (a file name, a list, or `false`), `extensions`, `fallthrough`, `redirect`, `acceptRanges`, `cacheControl`. `StaticFiles` is registered as `ServerMiddleware` like the others: register a subclass over it to change how a directory is served. The schema defaults `http.static.order` to 4.5 and an entry's `Route` to `'/static'`.
 
 Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. `Infinity` places the static handler after every server middleware.
 
@@ -182,7 +192,7 @@ export default {
 
 ### Configuration schema and file providers
 
-The package registers the `http.configuration` JSON schema twice: at import (`registerConfigurationSchemaAtImport`) and from `HttpConfigBootstrapper`. The configuration validates the merged tree against it and fills its defaults. It checks `http.port`, `http.host`, `http.cookie.secret`, `http.trustProxy`, `http.cors`, `http.bodyLimits`, `http.bodyParsers` (`enabled` and `limit`), `http.static` (`enabled`, `order`), the `http.Static` entries, `http.errors`, `http.csrf`, `http.throttle` and `http.bot`.
+The package registers the `http.configuration` JSON schema twice: at import (`registerConfigurationSchemaAtImport`) and from `HttpConfigBootstrapper`. `HttpsConfigBootstrapper` does the same for the schema of the top-level `https` key. The configuration validates the merged tree against it and fills its defaults. It checks `http.port`, `http.host`, `http.cookie.secret`, `http.trustProxy`, `http.cors`, `http.bodyLimits`, `http.bodyParsers` (`enabled` and `limit`), `http.static` (`enabled`, `order`), the `http.Static` entries, `http.etag`, `http.contractTesting`, `http.errors`, `http.routes`, `http.csrf`, `http.throttle`, `http.maintenance`, `http.concurrency`, `http.deadline` and `http.bot`.
 
 The package configuration also adds three `fs.providers` entries and two `system.dirs` entries:
 
@@ -215,10 +225,11 @@ A listener that throws is logged at `warn` and does not break `start()` or `stop
 | `HttpServer` | Class `HttpServer`, `@Injectable()`, singleton; resolved by `Controllers` (`@Autoinject`) and by the app entry | `HttpServer` | none shipped | Subclass and `DI.register(MyServer).as(HttpServer)` before anything resolves `HttpServer`. Override `resolve()` (call `super.resolve()` first) to add Express settings; call `use()` to add a handler. |
 | `HttpBootstrapper` | `Bootstrapper` list, singleton | Attaches the last registered `DateTimeHydrator` to luxon `DateTime` | | See [Argument hydrators](06-argument-hydrators.md#datetimehydrator). |
 | `HttpConfigBootstrapper` | `Bootstrapper` list, singleton | Registers `HTTP_CONFIGURATION_SCHEMA` | | Register your own schema for your own keys; do not unregister this one. |
+| `HttpsConfigBootstrapper` | `Bootstrapper` list, singleton | Registers `HTTPS_CONFIGURATION_SCHEMA` | | Do not unregister it: without the schema a wrong `https` value is not refused. |
 
 ### `HttpServer`: custom implementation
 
-Subclass the server when you need Express settings that a middleware cannot set, such as `trust proxy`, `etag` or `x-powered-by`, or a socket timeout on the Node server. `this.Express` exists after `super.resolve()`; `this.Server` returns the HTTP or HTTPS server.
+Subclass the server when you need Express settings that a middleware cannot set, such as `x-powered-by` or `query parser`, or a socket timeout on the Node server. `this.Express` exists after `super.resolve()`; `this.Server` returns the HTTP or HTTPS server.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -228,7 +239,6 @@ export class TunedHttpServer extends HttpServer {
   public async resolve(): Promise<void> {
     await super.resolve();
 
-    this.Express.set('etag', 'strong');
     this.Express.disable('x-powered-by');
 
     // Long-polling endpoints answer within 2 minutes; drop sockets idle longer than that.

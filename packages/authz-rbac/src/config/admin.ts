@@ -5,6 +5,7 @@ export default {
       guard: {
         service: 'DefaultAdminGuard',
         privilegedPermission: 'users:update',
+        keepHolders: [],
       },
     },
   },

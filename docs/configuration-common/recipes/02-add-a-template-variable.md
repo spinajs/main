@@ -47,7 +47,7 @@ export class ReleaseVariable extends ConfigVariable {
   }
 }
 
-// The registry keys classes by class name: a class named `HostnameVariable` would be dropped as a duplicate.
+// Not named `HostnameVariable`: DI refuses a second class of that name.
 @Injectable(ConfigVariable)
 export class PodHostnameVariable extends ConfigVariable {
   public get Name(): string {
@@ -108,7 +108,7 @@ export class IsoDateTimeVariable extends DateTimeLogVariable {
 ## Pitfalls
 
 - **`@Injectable()` without `ConfigVariable`** registers the class only as itself. `format()` never sees it and the placeholder prints `''`.
-- **A class with the same class name as a built-in is dropped.** Name an override `PodHostnameVariable`, not `HostnameVariable`.
+- **A class with the same class name as a built-in is refused.** Its import throws `BindException`. Name an override `PodHostnameVariable`, not `HostnameVariable`.
 - **Registered too late.** Lines formatted before the module is imported print `''` for the placeholder. Import variable modules before anything logs.
 - **Child containers are not searched.** `format()` resolves from the root container; a variable registered in `DI.child()` is invisible.
 - **`option` is `null` when absent, not `undefined`.** Test with `if (option)` or `switch`, not `option === undefined`.

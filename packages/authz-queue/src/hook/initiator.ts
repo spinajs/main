@@ -78,8 +78,7 @@ export class StampedInitiatorPrincipalFactory extends InitiatorPrincipalFactory 
 
   async principalOf(initiator: Initiator): Promise<Principal> {
     if (!this.warned) {
-      // The schema default keeps the warning; so does a value the schema never saw.
-      const warn = this.warn ?? this.WarningSwitch !== false;
+      const warn = this.warn ?? this.WarningSwitch;
       this.warned = true;
       if (warn) this.Log.warn('authz-queue: jobs run as their initiator from the stamp alone; register an InitiatorPrincipalFactory that reloads the user so deactivated users stop acting');
     }

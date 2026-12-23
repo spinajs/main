@@ -51,11 +51,12 @@ sequenceDiagram
 | `fs.providers[].*` | | | | Every other key is checked by the options schema of the class and goes to its constructor. See [Local provider](03-local-provider.md#configuration) and [Temp file system](04-temp-file-system.md#configuration). |
 | `fs.hasher.defaultAlgorithm` | `string` | `sha256` | any `crypto.getHashes()` name | See [File hashing](09-file-hashing.md#configuration). |
 | `fs.fileInfo.*` | | | | See [File metadata](10-file-metadata.md#configuration). |
+| `fs.middlewareTimeoutMs` | `number` | `30000` | greater than `0` | See [Middlewares](07-middlewares.md#configuration). |
 | `system.dirs.cli` | `string[]` | the package's `lib/cli` under `node_modules/@spinajs/fs`, from `WORKSPACE_ROOT_PATH` or `cwd`, and one level up | directory paths | Shipped by the package config, so `@spinajs/cli` finds the [CLI commands](11-cli-commands.md). |
 
 The package config contains **no** providers. Configure at least the default provider, and `fs-temp` when you zip with a local source (see [File operations](02-file-operations.md#zip-and-unzip)).
 
-The `fs` section is checked at boot against `FS_CONFIGURATION_SCHEMA`: a provider entry without `name` or `service`, a non-array `providers` or a mistyped `fileInfo.timeout` fails with `InvalidConfiguration`. The schema leaves the section and the provider entries open, so provider options and sections of other packages (`fs.onedrive`) pass.
+The `fs` section is checked at boot against `FS_CONFIGURATION_SCHEMA`: a provider entry without `name` or `service`, a non-array `providers` or a mistyped `fileInfo.timeout` fails with `InvalidConfiguration`. The schema also fills the defaults of `middlewareTimeoutMs`, `hasher.defaultAlgorithm`, `fileInfo.timeout` and `fileInfo.args`; the code has no fallback of its own. The schema leaves the section and the provider entries open, so provider options and sections of other packages (`fs.onedrive`) pass.
 
 ```ts sample
 const config = {
@@ -107,7 +108,7 @@ The options of an entry belong to the class it names in `service`. `fsNative`, `
 | `@FileSystem(name)` | the provider, read lazily on every property access | throws on property access |
 | `new URI('fs://name/path')` | `URI` with `Fs` (the provider) and `Path` (`path`, `''` for `fs://name`) | throws `ResolveException`; a malformed URI throws `InvalidArgument` |
 | `_fs(name)` | a function returning `getFs(name)` | throws when called |
-| `DI.resolve<fs>('__file_provider__', [name])` | the provider | throws `ResolveException` |
+| `DI.resolve(FILE_PROVIDER, [name])` | the provider; `FILE_PROVIDER` is the typed token of `'__file_provider__'` | throws `ResolveException` |
 
 All of them return the provider itself, the instance `fsService` created. [Middlewares](07-middlewares.md) run inside its methods.
 

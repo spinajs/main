@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Configuration } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
@@ -7,13 +6,12 @@ import { ConnectionRouter, InsertQueryBuilder, Orm, QueryMiddleware, UpdateQuery
 import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TenantMismatch, TenantRequired, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
-import { isPlainObject } from '@spinajs/util';
 
 import { assertTenantSchemaOpen } from './lifecycle/open-check.js';
 import { requireRow } from './lifecycle/record.js';
 import { assertPlacementCurrent } from './lifecycle/pending.js';
 import { askSchemaDriver, readPlacedColumns, requirePlacedTablesOf, isolationSchemasOf } from './placed-read.js';
-import { TENANCY_ORM_DEFAULTS } from './schema.js';
+import { tenancySetting } from './schema.js';
 import { TenantModels } from './tenant-models.js';
 
 /** The ORM connection of tenant `tenant` on the base connection whose configured `Name` is `base`. A tenant id holds no `@`. */
@@ -34,28 +32,26 @@ interface PlacementOpening {
   readonly own: OrmDriver;
 }
 
-/** `tenancy.orm.maxOpenPlacements`, `.idleCloseMs` and `.pool`, read when a tenant connection is registered. */
-function placementSettings(): { maxOpenPlacements: number; idleCloseMs: number; pool: unknown } {
-  const raw: unknown = DI.get(Configuration)?.get<unknown>(['tenancy', 'orm']);
-  const section = isPlainObject(raw) ? raw : {};
-  const max = section.maxOpenPlacements;
-  const idle = section.idleCloseMs;
-  return {
-    maxOpenPlacements: typeof max === 'number' && Number.isInteger(max) && max >= 1 ? max : TENANCY_ORM_DEFAULTS.maxOpenPlacements,
-    idleCloseMs: typeof idle === 'number' && Number.isInteger(idle) && idle >= 0 ? idle : TENANCY_ORM_DEFAULTS.idleCloseMs,
-    pool: section.pool,
-  };
+/** `tenancy.orm.pool`: the schema fills every key but `AcquireTimeout`. */
+export interface TenantPoolSettings {
+  readonly Min: number;
+  readonly Max: number;
+  readonly IdleTimeout: number;
+  readonly AcquireTimeout?: number;
+}
+
+interface PlacementSettings {
+  readonly maxOpenPlacements: number;
+  readonly idleCloseMs: number;
+  readonly pool: TenantPoolSettings;
 }
 
 /**
- * SM-10: the pool of a tenant connection. A key of `tenancy.orm.pool` wins, then the tenancy default; only
- * `AcquireTimeout` comes from the base's `Pool`, whose size would multiply by the number of open tenants.
+ * SM-10: the pool of a tenant connection is `tenancy.orm.pool`; only an unset `AcquireTimeout` comes from the base's
+ * `Pool`, whose size would multiply by the number of open tenants.
  */
-export function tenantPool(base: IPoolOptions | undefined, configured: unknown): IPoolOptions {
-  const own = isPlainObject(configured) ? configured : {};
-  const count = (value: unknown, fallback: number | undefined): number | undefined => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : fallback);
-  const { Min, Max, IdleTimeout } = TENANCY_ORM_DEFAULTS.pool;
-  return { Min: count(own.Min, Min), Max: count(own.Max, Max), IdleTimeout: count(own.IdleTimeout, IdleTimeout), AcquireTimeout: count(own.AcquireTimeout, base?.AcquireTimeout) };
+export function tenantPool(base: IPoolOptions | undefined, configured: TenantPoolSettings): IPoolOptions {
+  return { Min: configured.Min, Max: configured.Max, IdleTimeout: configured.IdleTimeout, AcquireTimeout: configured.AcquireTimeout ?? base?.AcquireTimeout };
 }
 
 /**
@@ -171,7 +167,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
   private register(orm: Orm, own: OrmDriver, name: string, tenant: string): void {
     const shared = isolationSchemasOf(own);
     const base = own.Options.Name;
-    const { maxOpenPlacements, idleCloseMs, pool } = placementSettings();
+    const { maxOpenPlacements, idleCloseMs, pool } = tenancySetting<PlacementSettings>(['tenancy', 'orm']);
     // Registered on the shared schemas alone: the driver then knows, before the connection opens, that its tables are
     // found through a list; the tenant's schema goes in front when the connection opens.
     const options = askSchemaDriver(own, () =>

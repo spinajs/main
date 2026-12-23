@@ -68,6 +68,21 @@ describe('emailVerification schema', () => {
     );
   });
 
+  it('refuses two list sources with one name', async () => {
+    const source = { name: 'a', url: 'https://example.com/a.txt', kind: 'block' };
+    await expect(config({ lists: { sources: [source, { ...source, url: 'https://example.com/b.txt' }] } })).to.be.rejectedWith(/emailVerification\.lists\.sources/);
+  });
+
+  it('refuses two http providers with one name', async () => {
+    const provider = { name: 'p1', url: 'https://api.example/{domain}', resultPath: 'x' };
+    await expect(config({ http: { providers: [provider, { ...provider }] } })).to.be.rejectedWith(/emailVerification\.http\.providers/);
+  });
+
+  it('defaults the redis key prefix and keeps the other ioredis options', async () => {
+    const cfg = await config({ redis: { host: 'cache', port: 6380 } });
+    expect(cfg.get('emailVerification.redis')).to.deep.eq({ host: 'cache', port: 6380, keyPrefix: 'ev:' });
+  });
+
   it('keeps the type of each refuseWhen value', async () => {
     const cfg = await config({ http: { providers: [{ name: 'p', url: 'https://api.example/{domain}', resultPath: 'x', refuseWhen: ['true', 1, false] }] } });
     expect(cfg.get('emailVerification.http.providers.0.refuseWhen')).to.deep.eq(['true', 1, false]);

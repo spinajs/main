@@ -65,7 +65,7 @@ Metrics go into the `Metrics` singleton from `@spinajs/telemetry-common`. `@spin
 | `orm_connection_state` | `ORM_METRIC_CONNECTION_STATE` | gauge | each probe tick | `1` when `State` is `Connected`, `0` otherwise. |
 | `orm_pool_acquire_seconds` | `ORM_METRIC_ACQUIRE_SECONDS` | histogram | each pool acquire | Seconds spent acquiring a pooled connection. Buckets: `ORM_ACQUIRE_BUCKETS_SECONDS` (0.5 ms to 10 s). |
 
-`ORM_METRIC_PREFIX` (`orm`) and the `ORM_METRIC_KEY_*` constants hold the prefix and the unprefixed names. `ormMetrics()` returns the ORM's `MetricMap`, defined once per `Metrics` instance, or `null` when `Metrics` cannot be resolved. `ormGauge(map, key)` and `ormHistogram(map, key)` narrow an entry of that map.
+`ORM_METRIC_PREFIX` (`orm`) holds the prefix, and `ORM_METRIC_KEY_POOL_SIZE`, `ORM_METRIC_KEY_POOL_IN_USE`, `ORM_METRIC_KEY_POOL_WAITING`, `ORM_METRIC_KEY_ACQUIRE_SECONDS` and `ORM_METRIC_KEY_CONNECTION_STATE` the names without it, which are the keys of the map below. `ormMetrics()` returns the ORM's `MetricMap`, defined once per `Metrics` instance, or `null` when `Metrics` cannot be resolved. `ormGauge(map, key)` and `ormHistogram(map, key)` narrow an entry of that map.
 
 ### Driver support
 
@@ -73,6 +73,7 @@ Metrics go into the `Metrics` singleton from `@spinajs/telemetry-common`. `@spin
 | --- | --- | --- | --- | --- |
 | `MySqlOrmDriver` | yes | yes | yes | yes |
 | `PostgresOrmDriver` | yes | yes | yes | yes |
+| `PgliteOrmDriver` | no: a reconnect would replace an in-memory database with an empty one | yes; `Size` is always `1` | yes | yes |
 | `SqliteOrmDriver` | own: `SQLITE_BUSY` only, same handle, no reconnect | `Size` only; `InUse` and `Waiting` are always `0` | no | yes |
 | `MsSqlOrmDriver` | no | no (base: all `0`) | no | no |
 
@@ -265,11 +266,27 @@ class ShopMySqlDriver extends MySqlOrmDriver {
 DI.register(ShopMySqlDriver).as('orm-driver-mysql');
 ```
 
+### Slow-query capture in a driver of your own
+
+A driver built on `SqlDriver` supports the capture without further code; it needs an `explain()` of its own for the plans. A driver that implements `OrmDriver.execute()` itself uses these exports of `@spinajs/orm`:
+
+| Export | Does |
+| --- | --- |
+| `statementRecording()` | Whether the driver has to keep its statements. `setStatementRecording(on)` switches it; `SlowQueryMiddleware` calls it from `db.Explain.Enabled`. |
+| `trackRawSql(compile)` | Runs `compile` and returns `[output, rawSql]`: `rawSql` says whether caller-written SQL went into the statement. A statement class that emits such text calls `noteRawSql()`. |
+| `recordStatement(builder, statement)` | Keeps one `ExecutedStatement` (`sql`, `bindings`, `durationMs`, `driver`, `rawSql`, `traceId?`, `spanId?`) for the builder. Does nothing while recording is off. |
+| `executedStatements(builder)` | The statements kept for a builder. |
+| `adoptStatements(owner, copy)` | Moves the statements of a copy to the builder the caller holds. The split of a large insert uses it. |
+| `isExplainable(sql)` | Whether the text is one `SELECT`, or a `WITH` that changes no data, without a comment, a backslash or a dollar quote. Refuse to explain caller-written SQL when it answers `false`. |
+| `planNode(label, children?, { detail?, estimatedRows?, estimatedCost? })` | One `PlanNode` of the `QueryPlan` that `explain()` returns; it leaves out fields without a value. |
+| `redactPlan(plan, ansiQuotedIdentifiers)` | The plan with every literal replaced by `?` and `raw` set to `null`. |
+| `explainOptions()` | `db.Explain` over `DEFAULT_EXPLAIN_OPTIONS`, as an `ExplainOptions`. |
+
 ## Important behaviour
 
 - Only errors matched by `isRetryableError()` are retried: codes in `RETRYABLE_ERROR_CODES`, plus driver additions (MySQL: any error flagged `fatal`; Postgres: its own code set). Any other error is thrown on the first attempt.
 - MySQL and Postgres never retry inside `transaction()`: replaying one statement on a fresh connection would apply it outside the transaction.
-- The retry loop re-runs writes too. It retries only on transport-level errors, where the driver treats the statement as not having reached the server.
+- **A retried write can be applied twice.** The retry loop re-runs writes too. When the connection drops after the statement was sent, the server may have executed it before the answer was lost. Put a write that must not repeat into `transaction()`, which is never retried, or give the table a unique key that refuses the second row.
 - A lock wait timeout (MySQL `ER_LOCK_WAIT_TIMEOUT`, 1205) and a deadlock (`ER_LOCK_DEADLOCK`, 1213) are not retried: the server answered the statement. The caller gets the error on the first attempt; the state, the pool and its session settings stay as they were. Retry lock contention in your own code if you need to, and retry the whole transaction after a deadlock.
 - `SQLITE_BUSY` is in `RETRYABLE_ERROR_CODES`. `SqliteOrmDriver` retries it outside a transaction on the same handle, without reopening the database, up to `Resilience.MaxRetries` times with the same back-off; it never calls `connect()` and does not change the connection state. Each attempt first waits `sqlite3`'s own busy timeout (1000 ms), so with the defaults a statement whose lock is never released fails with `SQLITE_BUSY` after about 12 s (6 waits of 1 s plus 0.2 + 0.4 + 0.8 + 1.6 + 3.2 s of back-off). Inside a transaction it fails after one busy timeout. The driver's own `BEGIN`, `COMMIT` and `ROLLBACK` run outside the transaction's context and are retried the same way; a `COMMIT` that fails with `SQLITE_BUSY` leaves the transaction open, so running it again is safe. See [SQLite connection](../orm-sqlite/01-connection.md#errors).
 - Pool gauges are published only on the probe tick. With `HealthCheckInterval: 0` they are never set unless code calls `Lifecycle.publishPoolMetrics()`.
@@ -376,4 +393,5 @@ export async function poolWaitingLines(): Promise<string[]> {
 - [Transactions](08-transactions.md): why statements inside a transaction are not retried.
 - [`@spinajs/orm-mysql`](../orm-mysql/README.md): retryable `fatal` errors and pool bookkeeping.
 - [`@spinajs/orm-sqlite`](../orm-sqlite/README.md): the read-handle pool behind `orm_pool_size`.
+- [`@spinajs/orm-postgres`](../orm-postgres/01-connection-and-pooling.md): the `pg` pool.
 - [`@spinajs/orm-sql`](../orm-sql/07-adding-a-sql-dialect.md): implementing `poolMetrics()` in a new driver.

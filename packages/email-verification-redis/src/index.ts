@@ -213,7 +213,7 @@ export class RedisEmailVerificationStore extends EmailVerificationStore {
   }
 
   protected clientOptions(): RedisOptions {
-    return { keyPrefix: 'ev:', ...this.RedisConfig };
+    return { ...this.RedisConfig };
   }
 
   protected createClient(): Redis {

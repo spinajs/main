@@ -37,7 +37,7 @@ export default config;
 ## Steps
 
 1. Take a unique folder name with `tmpname()` and write the export's files into it.
-2. Zip them with `zip()`. A plain path is added under its base name, a `[sourcePath, entryName]` tuple under the name you give, a directory recursively.
+2. Zip them with `zip()`. A plain file path is added under its base name, a `[sourcePath, entryName]` tuple under the name you give. A plain directory path adds the directory's content at the root of the archive.
 3. Use the `IZipResult`: `asStream()`, `asBase64()` or `asFilePath()`.
 4. Remove the scratch folder and, once the archive is sent, call `unlink()` on the result. Whatever you forget, the cleanup strategy deletes after `maxFileAge` seconds.
 

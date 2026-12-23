@@ -4,13 +4,6 @@ function dir(path: string) {
   return resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'telemetry', 'lib', path)));
 }
 
-/**
- * Duration histogram bucket boundaries ( ms ) for http request timing. Kept in
- * sync with DURATION_BUCKETS_MS in middleware.ts, which is the compile-time
- * default when no configuration is present.
- */
-const DURATION_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
-
 const config = {
   system: {
     dirs: {
@@ -102,7 +95,7 @@ const config = {
     prefix: 'http',
 
     /** Duration histogram buckets in ms. */
-    buckets: DURATION_BUCKETS_MS,
+    buckets: [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000],
 
     /** Apdex satisfied threshold in ms; tolerated is 4x this. */
     apdexThresholdMs: 25,
@@ -131,8 +124,6 @@ const config = {
       timeoutMs: 2000,
       /** When true a degraded overall status returns 503 rather than 200. */
       failOnDegraded: false,
-      /** Reported by /telemetry/health to a caller that sees the probe detail. Omitted when unset. */
-      version: undefined as string | undefined,
     },
   },
 

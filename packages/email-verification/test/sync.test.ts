@@ -254,11 +254,6 @@ describe('DomainListSync', () => {
     expect(dnsCalls.calls).to.deep.eq([]);
   });
 
-  it('rejects duplicate source names', async () => {
-    const s = await boot(DomainListSync, { lists: { sources: [SOURCES[0], { ...SOURCES[0], url: URL_B }] } }, [SafeFetch, EmailVerificationStore, MemoryEmailVerificationStore]);
-    await expect(s.run()).to.be.rejectedWith('duplicate list source name');
-  });
-
   it('throws for an unknown source name', async () => {
     await expect((await sync()).run('nope')).to.be.rejectedWith('no list source named nope');
   });

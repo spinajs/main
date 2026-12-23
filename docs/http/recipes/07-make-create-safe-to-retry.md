@@ -157,7 +157,7 @@ Every case and option: [Idempotency-Key](../26-idempotency.md).
 - **Compare the URL only.** `fingerprint: 'none'` replays a repeat whatever its body.
 - **Large replies.** A reply above `maxReplyBytes` (1 MiB) is not stored and its key is released; raise it for a route that answers more.
 - **Clients with their own random keys.** `sharedScope: 'any'` accepts any key from anonymous callers, for clients that already draw their keys at random in another format.
-- **With a rate limit.** Put `@RateLimit` below `@Idempotent()` to count every attempt; above it, replays and 409s are not counted ([Rate-limit expensive routes](06-rate-limit-routes.md)).
+- **With a rate limit.** Put `@RateLimit` below `@Idempotent()` to count retries; above it, replays and 409s are not counted ([Rate-limit expensive routes](06-rate-limit-routes.md)).
 
 ## Pitfalls
 
