@@ -12,7 +12,7 @@ Importing the package registers everything it ships: `DataValidator`, `FileSyste
 
 ## Features
 
-### Guide
+### Basics
 
 | Feature | What it does |
 | --- | --- |
