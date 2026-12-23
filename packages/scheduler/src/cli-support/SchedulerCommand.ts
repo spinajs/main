@@ -10,9 +10,10 @@ import {
   SchedulerService,
   TriggeredBy,
 } from '../contract.js';
-import { resolveSchedulerConfig, SchedulerConfig } from '../interfaces.js';
+import type { SchedulerConfig } from '../interfaces.js';
 // The CLI imports command files one by one, never the package index, so the runtime
 // registrations the service needs are pulled in here.
+import '../bootstrap.js';
 import '../service/DefaultSchedulerService.js';
 import '@spinajs/durable';
 
@@ -22,15 +23,15 @@ import '@spinajs/durable';
  * only from the contract helpers; `@spinajs/cli` exits with `process.exitCode`.
  */
 export abstract class SchedulerCommand extends CliCommand {
-  @Config('scheduler', { defaultValue: {} })
-  protected RawConfig: Partial<SchedulerConfig>;
+  @Config('scheduler')
+  protected Config: SchedulerConfig;
 
   protected async service(): Promise<SchedulerService> {
     return DI.resolve(SchedulerService);
   }
 
   protected config(): SchedulerConfig {
-    return resolveSchedulerConfig(this.RawConfig);
+    return this.Config;
   }
 
   protected print(line = ''): void {

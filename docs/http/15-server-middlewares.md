@@ -43,11 +43,11 @@ Only a middleware the chain entered gets `onAfter` and `onFinish`: its `onBefore
 
 | Class | `Order` | Exported | Hooks | Configuration | Effect |
 | --- | --- | --- | --- | --- | --- |
- `TracingMiddleware` | -3 | yes | onAround, onFinish | `tracing.*` (`@spinajs/tracing`) | OpenTelemetry SERVER span, active for every later middleware, the route and the reply; named `<METHOD> <route path>` when the request finishes, if a route matched. See [Request storage and tracing](19-request-storage-and-tracing.md). |
+| `TracingMiddleware` | -3 | yes | onAround, onFinish | `tracing.*` (`@spinajs/tracing`) | OpenTelemetry SERVER span, active for every later middleware, the route and the reply; named `<METHOD> <route path>` when the request finishes, if a route matched. See [Request storage and tracing](19-request-storage-and-tracing.md). |
 | `CorsMiddleware` | -1 | yes | onBefore, onAfter | `http.cors`, `@Cors` | CORS headers; answers an allowed preflight 204; `onAfter` applies a `@Cors` route policy to framework replies. See [CORS](16-cors.md). |
 | `RequestDeadline` | -0.3 | yes | onBefore, onFinish | `http.deadline.*` | `req.storage.signal` and `deadline`; 504 when nothing was sent by the deadline; see [Request deadlines](29-request-deadlines.md). |
 | `Compression` | 0 | yes | handler | `http.compression.*` | gzip/brotli via `compression`; `@NoCompression()` keeps it off a route ([route middlewares](14-route-middlewares.md#nocompression)). |
- `RequestId` | 1 | as `RequestIdMiddleware` | onBefore | | `req.storage.requestId`, `x-request-id` and `traceparent` headers. |
+| `RequestId` | 1 | as `RequestIdMiddleware` | onBefore | | `req.storage.requestId`, `x-request-id` and `traceparent` headers. |
 | `MalformedPathMiddleware` | 1 | no | onBefore | | Answers a path with malformed percent-encoding (`/files/%ZZ`) with `BadRequest` (400). Mounted after `RequestId`, so the refusal carries `x-request-id`. It runs before `RealIp` and every `Order` 2 middleware (`ResponseTime`, `AccessLog`, `ServerTiming`, `SlowRequestWarning`, `PerfRollup`), so the refusal gets no real IP, no `x-response-time` or `Server-Timing` header, no access-log line and no slow-request or perf-rollup entry. |
 | `RealIp` | 1 | yes | onBefore | `http.trustProxy` | `req.storage.realIp`; see [Client IP](17-client-ip-and-trust-proxy.md). `@spinajs/authn-http` replaces it with `AuthnRealIp`. |
 | `ResponseTime` | 2 | yes | onBefore, onAfter | | `x-response-time` header, `req.storage.responseTime`. |
@@ -72,7 +72,7 @@ Middlewares from other packages, for orientation: `ClientIp`, `CsrfOriginGuard`,
 
 They are not server middlewares: `HttpServer` mounts them last, after routing, and both replies go through the reply pipeline, so the entered server middlewares' `onAfter` see them.
 
-- `NotFoundMiddleware.reply(req)` answers a request nothing else answered. By default it returns `ResourceNotFound`, which the global error answer turns into a 404. A returned `Response` is sent as it is.
+- `NotFoundMiddleware.reply(req)` answers a request nothing else answered. A path that routes serve only with other methods gets a 405 `NotAllowed` with an `Allow` header. For any other path it returns `ResourceNotFound`, which the global error answer turns into a 404. A returned `Response` is sent as it is.
 - `ErrorHandlerMiddleware.reply(error, req)` makes the reply for an error no route answered: a 404, a throwing server middleware, a malformed body or one over its limit. By default it is the error map's reply, and it logs the error.
 
 Replace either with `DI.register(Mine).as(NotFoundMiddleware)` before `HttpServer` resolves; see [Error handling](11-error-handling.md).
@@ -94,6 +94,7 @@ The other keys are on the pages of each middleware.
 | --- | --- | --- | --- | --- |
 | `ServerMiddleware` (abstract, an `AsyncService`) | `ServerMiddleware` list, autoinjected into `HttpServer`; each a singleton | the table above | the classes from other packages listed above | Add one with `@Injectable(ServerMiddleware)`, imported before `HttpServer` resolves. Replace one with `DI.register(Mine).as(Theirs)` (eg. `.as(AccessLog)`). Remove one with `DI.unregister(Theirs)` before `HttpServer` resolves, or switch it off in configuration. |
 | `NotFoundMiddleware`, `ErrorHandlerMiddleware` | resolved by class when `HttpServer` resolves, singletons | themselves | | `DI.register(Mine).as(NotFoundMiddleware)`; override `reply()`. |
+| `parsersHeldBy(list)`, `limitsBeforeMiddlewares(list)` | exported functions | | | What the package asks of `http.middlewares`: the body and cookie parsers the list mounts itself, by kind (the built-in one of that kind then stays off), and whether the list holds a handler the package did not ship (`http.bodyLimits` then runs before the list). |
 | `RouteIndex` | resolved by class, singleton; autoinjected into `HttpServer`, `Controllers`, `BaseController`, `CorsMiddleware` and `CsrfGuard` | itself | | Read it with `match(method, path)` or `matchAll(method, path)`; `BaseController.resolve()` adds the routes it mounts, `Controllers` the router it mounts them on. |
 
 Members of `ServerMiddleware`:
@@ -182,13 +183,19 @@ It is a best-effort match; the real route is the router's. A static file or an `
 `RouteIndex.match(method, path)` gives the route for any method, for example the method a CORS preflight asks about; `matchAll(method, path)` gives every mounted route that could serve it, for a decision that must not depend on which one the router picks:
 
 ```ts sample
-import { Autoinject } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { ServerMiddleware, RouteIndex } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
 
+@Injectable(ServerMiddleware)
 export class PreflightLog extends ServerMiddleware {
   @Autoinject(RouteIndex)
   protected Routes!: RouteIndex;
+
+  constructor() {
+    super();
+    this.Order = -2; // before CorsMiddleware (-1), which answers an allowed preflight itself
+  }
 
   public onBefore({ req }: IMiddlewareContext) {
     const asked = req.headers['access-control-request-method'];

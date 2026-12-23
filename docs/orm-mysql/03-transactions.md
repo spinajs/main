@@ -75,29 +75,32 @@ export class CheckoutMySqlDriver extends MySqlOrmDriver {
 - A table lock (`LockTableQueryBuilder`) inside the callback runs `SELECT COUNT(*) FROM <table> FOR UPDATE`, not `LOCK TABLES`, which would commit the open transaction. See [Schema, views and events](06-schema-views-and-events.md).
 - A transaction holds one pooled connection from begin to release. Open `Pool.Max` transactions at once and every other statement queues.
 - Savepoint names are written through `escapeIdentifier()` from `@spinajs/orm-sql`, because MySQL does not accept them as bound parameters.
-- A transaction's connection runs with `autocommit = 0` from begin to release, and it goes back to the pool at `autocommit = 1`. A connection that cannot be restored is destroyed, never pooled: left at 0, it would silently never commit a write of its next user. This costs two round trips per transaction (five statements where there were three), also for the transaction a statement with session settings runs in. A `SET autocommit = 1` inside the callback commits what the transaction wrote so far, and every later statement then commits on its own; a rollback no longer undoes them (before this change the statement did nothing inside a transaction). Do not change `autocommit` inside the callback.
-- MySQL commits implicitly before DDL. A `CREATE TABLE` inside the callback commits everything before it and cannot be rolled back. The statements after it run in a new implicit transaction, because autocommit is off. The transaction's `COMMIT` commits them, and a rollback discards them. Before autocommit was switched off, each of them committed on its own. The same holds for every statement with an implicit commit: `TRUNCATE`, `LOCK TABLES` / `UNLOCK TABLES`, a `COMMIT` or `ROLLBACK` sent as a raw statement, and a procedure that commits. Rows kept after `INSERT 'before'`, the statement, `INSERT 'after'` (live MySQL 8.4):
+- A transaction's connection runs with `autocommit = 0` from begin to release, and it goes back to the pool at `autocommit = 1`. A connection that cannot be restored is destroyed, never pooled: left at 0, it would silently never commit a write of its next user. This costs two extra round trips per transaction. A `SET autocommit = 1` inside the callback commits what the transaction wrote so far, and every later statement then commits on its own; a rollback does not undo them. Do not change `autocommit` inside the callback.
+- MySQL commits implicitly before DDL. A `CREATE TABLE` inside the callback commits everything before it and cannot be rolled back. The statements after it run in a new implicit transaction, because autocommit is off. The transaction's `COMMIT` commits them, and a rollback discards them. The same holds for every statement with an implicit commit: `TRUNCATE`, `LOCK TABLES` / `UNLOCK TABLES`, a `COMMIT` or `ROLLBACK` sent as a raw statement, and a procedure that commits. Rows kept after `INSERT 'before'`, the statement, `INSERT 'after'` (measured on MySQL 8.4):
 
-  | Statement inside the callback | Callback resolves | Callback throws, before | Callback throws, now |
-  | --- | --- | --- | --- |
-  | `CREATE TABLE`, `TRUNCATE`, `LOCK TABLES` (with or without `UNLOCK TABLES`), raw `COMMIT` | before, after | before, after | before |
-  | raw `ROLLBACK` | after | after | none |
-  | `CALL` of a procedure that commits (`in-proc` is its own row) | before, after, in-proc | before, after, in-proc | before, in-proc |
-  | raw `START TRANSACTION` or `BEGIN` | before, after | before | before |
-  | raw `SET autocommit = 1` | before, after | none | before, after |
-  | raw `SET autocommit = 0` | before, after | none | none |
-
-  After a raw `SET autocommit = 0`, the connection used to go back to the pool at autocommit 0, whichever way the callback ended, and the next plain write on it was never committed. Now it is restored.
+  | Statement inside the callback | Callback resolves | Callback throws |
+  | --- | --- | --- |
+  | `CREATE TABLE`, `TRUNCATE`, `LOCK TABLES` (with or without `UNLOCK TABLES`), raw `COMMIT` | before, after | before |
+  | raw `ROLLBACK` | after | none |
+  | `CALL` of a procedure that commits (`in-proc` is its own row) | before, after, in-proc | before, in-proc |
+  | raw `START TRANSACTION` or `BEGIN` | before, after | before |
+  | raw `SET autocommit = 1` | before, after | before, after |
+  | raw `SET autocommit = 0` | before, after | none |
 
 - Migrations run inside such a transaction under `Migration.Transaction.Mode = PerRun`. On MySQL use `PerMigration`; see [DDL is not transactional](06-schema-views-and-events.md#ddl-is-not-transactional).
-- **A deadlock ends the whole transaction.** InnoDB rolls the whole transaction back when a statement fails with a deadlock (errno 1213) or a full lock table (1206), and on a lock wait timeout (1205) when the server runs with `innodb_rollback_on_timeout`; any other error undoes the failed statement only. The driver remembers it: if the callback catches that error and goes on, every later statement of the transaction, a nested `transaction()` included, is refused before it is sent with `TransactionAborted` (an `OrmException`; "… was rolled back by MySQL …", the server's error as `inner`), the commit is refused, and `transaction()` rejects with it. Nothing of the transaction is written by statements issued after the error, and no `afterCommit()` callback runs. A nested `transaction()` around the failing statement rethrows the server's error, not the "SAVEPOINT … does not exist" of its rollback. The callback may have issued a statement without awaiting it (in parallel), and that statement may already wait on the connection. After a 1205 under `innodb_rollback_on_timeout`, the same holds for a statement issued while the driver reads that setting. Such a statement is still sent, and its own promise fulfils. Because the session runs with autocommit off, it lands in a new implicit transaction, and the driver's final `ROLLBACK` discards it, unless one of those statements is DDL or another statement with an implicit commit, which commits the ones queued before it. An application that catches the deadlock and retries the statement inside the same transaction now gets the refusal on every retry, still with errno 1213 in `inner`: a retry loop must retry the whole `transaction()`, not the statement, and must be bounded (`err instanceof TransactionAborted` tells the refusal from a fresh deadlock). On every 1205 the driver reads `@@innodb_rollback_on_timeout` on that connection, one round trip before the error reaches the callback; a metadata-lock timeout is a 1205 as well and leaves the transaction intact even under that setting, and the driver then refuses the rest of the transaction anyway (fail closed). A killed statement (1317) and `max_execution_time` (3024) undo the statement only; a lost connection fails every later statement and the commit, and the server rolls the transaction back.
+- **A deadlock ends the whole transaction.** InnoDB rolls the whole transaction back when a statement fails with a deadlock (errno 1213) or a full lock table (1206), and on a lock wait timeout (1205) when the server runs with `innodb_rollback_on_timeout`; any other error undoes the failed statement only. The driver remembers it: if the callback catches that error and goes on, every later statement of the transaction, a nested `transaction()` included, is refused before it is sent with `TransactionAborted` (an `OrmException`; "… was rolled back by MySQL …", the server's error as `inner`), the commit is refused, and `transaction()` rejects with it. No `afterCommit()` callback runs. A nested `transaction()` around the failing statement rethrows the server's error.
+  - A statement the callback issued in parallel may already wait on the connection when the error arrives. It is still sent and its promise fulfils, but the driver's final `ROLLBACK` discards it. DDL or another statement with an implicit commit among them commits the ones queued before it.
+  - A retry loop must retry the whole `transaction()`, not the statement, and must be bounded. The refusal carries errno 1213 in `inner`; `err instanceof TransactionAborted` tells it from a fresh deadlock.
+  - On every 1205 the driver reads `@@innodb_rollback_on_timeout` on that connection before the error reaches the callback. Under that setting a metadata-lock timeout, also a 1205, ends the transaction too.
+  - A killed statement (1317) and `max_execution_time` (3024) undo the statement only. A lost connection fails every later statement and the commit, and the server rolls the transaction back.
+- A transaction needs a live pool: `transaction()` is not retried when the server is down, it rejects with the `mysql2` error of the connect. A connection lost while `COMMIT` runs also rejects, although the server may have committed: check for the result before you run the work again.
 - The context follows the async path. Work started with `setTimeout` or an event emitter outside the callback's chain runs outside the transaction.
 
 ## Best practices
 
 - Pass `{ isolation }` only when the default `REPEATABLE READ` is wrong for the task, eg. `SERIALIZABLE` for a check-then-insert.
 - Keep remote calls out of the callback; queue them with `driver.Transactions.afterCommit()`.
-- Read a row you will change in the same transaction at `SERIALIZABLE`, so InnoDB locks it until commit (see the stock example below).
+- Read a row you will change in the same transaction with `forUpdate()` (`SELECT ... FOR UPDATE`): a second transaction waits at the read. `forShare()` writes `LOCK IN SHARE MODE`, which MySQL 5.7 and MariaDB accept too. Two transactions that both hold the shared lock and then write end in a deadlock.
 - Retry a transaction that failed with a deadlock (errno 1213) or a lock wait timeout (1205) as a whole, a bounded number of times. A statement retried inside the same transaction after a deadlock is refused with `TransactionAborted` on every try.
 
 ```ts
@@ -122,8 +125,8 @@ for (let attempt = 1; ; attempt++) {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: Promise.all on one transaction's connection; mysql2 runs them one after another anyway,
-// and a failure in one leaves the others running while the transaction rolls back
+// Don't: Promise.all on one transaction's connection; mysql2 runs the statements one after another anyway,
+// and work the callback did not wait for goes on after the first failure
 await driver.transaction(async () => {
   await Promise.all(orders.map((o) => o.update()));
 });
@@ -138,7 +141,7 @@ await driver.transaction(async () => {
 
 ## Examples
 
-### Move stock between two warehouses at `SERIALIZABLE`
+### Move stock between two warehouses
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -149,22 +152,19 @@ type StockRow = { WarehouseId: number; Quantity: number };
 export async function moveStock(productId: number, from: number, to: number, quantity: number) {
   const shop = DI.resolve<OrmDriver>('OrmConnection', ['shop'])!;
 
-  await shop.transaction(
-    async () => {
-      // under SERIALIZABLE InnoDB turns these reads into shared locks until commit
-      const rows = (await shop.select().from('stock').where('ProductId', productId).whereIn('WarehouseId', [from, to])) as StockRow[];
-      const source = rows.find((r) => r.WarehouseId === from);
-      const target = rows.find((r) => r.WarehouseId === to);
+  await shop.transaction(async () => {
+    // FOR UPDATE: a second move of the same product waits here until this one commits
+    const rows = (await shop.select().from('stock').where('ProductId', productId).whereIn('WarehouseId', [from, to]).forUpdate()) as StockRow[];
+    const source = rows.find((r) => r.WarehouseId === from);
+    const target = rows.find((r) => r.WarehouseId === to);
 
-      if (!source || !target || source.Quantity < quantity) {
-        throw new Error(`cannot move ${quantity} of product ${productId}`);
-      }
+    if (!source || !target || source.Quantity < quantity) {
+      throw new Error(`cannot move ${quantity} of product ${productId}`);
+    }
 
-      await shop.update().in('stock').update({ Quantity: source.Quantity - quantity }).where({ ProductId: productId, WarehouseId: from });
-      await shop.update().in('stock').update({ Quantity: target.Quantity + quantity }).where({ ProductId: productId, WarehouseId: to });
-    },
-    { isolation: 'SERIALIZABLE' },
-  );
+    await shop.update().in('stock').update({ Quantity: source.Quantity - quantity }).where({ ProductId: productId, WarehouseId: from });
+    await shop.update().in('stock').update({ Quantity: target.Quantity + quantity }).where({ ProductId: productId, WarehouseId: to });
+  });
 }
 ```
 

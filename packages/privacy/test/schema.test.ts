@@ -1,7 +1,8 @@
 import { expect } from 'chai';
 import 'mocha';
-import { configurationViolations } from '@spinajs/testing';
+import { configurationViolations, createTestApp } from '@spinajs/testing';
 
+import shipped from '../src/config/privacy-cli.js';
 import { PRIVACY_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 const SCHEMAS = [PRIVACY_CONFIGURATION_SCHEMA];
@@ -9,6 +10,14 @@ const violations = (privacy: unknown) => configurationViolations({ schemas: SCHE
 
 describe('privacy configuration', function () {
   this.timeout(20000);
+
+  it('ships the schema defaults as the package config', async () => {
+    const app = await createTestApp({ schemas: SCHEMAS, config: {}, scope: 'child', bootstrap: false });
+    const defaults = app.config.get('privacy');
+    await app.dispose();
+    expect(defaults).to.deep.eq(shipped.privacy);
+    expect(shipped.privacy).to.deep.eq({ audit: { keep: [], reads: false }, retention: { batch: 500 }, erase: { chunk: 500 } });
+  });
 
   it('takes every documented key', async () => {
     expect(await violations({ audit: { keep: ['security'], reads: true }, retention: { batch: 200 }, erase: { chunk: 100 } })).to.deep.eq([]);

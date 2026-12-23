@@ -109,7 +109,7 @@ fetchTitles(['https://example.com']).then(console.log, console.error);
 - `_map`, `_filter`, `_reduce`, `_sequence`, `_concurrent` and `_batch` throw a plain `Error` synchronously when the input is not an array. Inside `_chain` that becomes a rejection; called directly it is a throw.
 - `_concurrent` and `_batch` throw at creation when `n` or `size` is not a positive integer.
 - `_concurrent` rejects on the first failure, but the other workers keep taking elements until the input runs out.
-- `_use` drops a non-object accumulator: after a step that returned a number, `_use` starts a fresh object.
+- `_use` expects an object accumulator (or none). After a step that returned a number or a boolean it starts a fresh object; a string or an array is copied into it by index, so do not put `_use` after such a step.
 - `_catchFilter`, `_catchValue`, `_catchException` and `_fallback` pass only the error to the handler; `_catch` and `_tapError` also pass the original arguments.
 
 ## Best practices

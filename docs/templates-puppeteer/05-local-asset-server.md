@@ -4,7 +4,7 @@ Headless Chromium refuses `file://` resources for a page loaded with `setContent
 
 ## How it works
 
-1. `PuppeteerRenderer.assetServer` builds `new LocalAssetServer(this.Log, () => this.Options?.static?.portRange)` on first access.
+1. `PuppeteerRenderer.assetServer` builds `new LocalAssetServer(this.Log, () => this.Options.static.portRange)` on first access.
 2. `renderContentToFile()` calls `assetServer.serve(basePath)` at the start of each render. `basePath` is the template's directory for `renderToFile()`, and `assetBasePath` or the output file's directory for `renderHtmlToFile()`. A custom caller of `renderContentToFile()` without `assetBasePath` serves `process.cwd()`.
 3. `serve()` reads the port range:
    - No range, or `[]`: one attempt on port `0`, which the OS assigns.
@@ -19,7 +19,7 @@ After 10 failed attempts `serve()` logs an error and throws the last `EADDRINUSE
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[3000, 4000]` for `templates.pdf` and `templates.image` | `[min, max]`, both inclusive; unset or `[]` for an OS port | Port range for the server; only the last two elements are read |
+| `<key>.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, both inclusive, integers `0`..`65535`; `[]` for an OS port | Port range for the server; only the last two elements are read |
 
 `<key>` is the renderer's config path. A `portRange` in your config files replaces the shipped one; package configs concatenate among themselves, so the server reads the last two elements. You can also set it at runtime:
 
@@ -110,10 +110,13 @@ Register `BrandedPdfRenderer` in place of `PdfRenderer` as shown in [Extend a sh
 ## Important behaviour
 
 - The server binds to `127.0.0.1` only; the served directory is never exposed to the network.
-- `cors()` allows every origin, and `express.static` serves every file under the base path except dot-files. Any script in the rendered page can read them while the render runs. Do not point `assetBasePath` at a directory with secrets.
+- `cors()` allows every origin, and `express.static` serves every file under the base path except dot-files. Any script in the rendered page can read them while the render runs. Do not point `assetBasePath` at a directory with secrets; see [Untrusted content](06-untrusted-content.md).
 - One server per render: concurrent renders each get their own port.
 - `__http_template_address__` is `http://127.0.0.1:<port>`, the address the server binds, so it does not depend on how `localhost` resolves.
 - With a configured range, a random pick can collide with a port your app or another render uses; each collision costs a retry. An OS-assigned port never collides.
+- Chromium refuses to open some ports, eg. `3659`, `4045` or `6000`. When the pick lands on one, the render succeeds without its assets. The OS does not assign these ports.
+- A range has two elements: write one fixed port as `[8080, 8080]`. With `[8080]` the server picks any port from `0` to `8080`.
+- A `file://` image or stylesheet stays empty; an `<iframe>` with a `file://` address fails the render.
 
 ## Best practices
 

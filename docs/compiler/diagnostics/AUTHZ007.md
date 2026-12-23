@@ -4,7 +4,7 @@
 
 ## What it finds
 
-An entry point whose resource extractor yields a type its permissions are not checked on, or whose `fromModel` names a model that is no access resource. A permission is checked on its own type (`document:read` on `document`) unless `authz.permissions.<name>.types` lists others.
+An entry point whose resource extractor yields a type its permissions are not checked on, or whose `fromModel` names a model that is no access resource. A permission is checked on its own type (`document:read` on `document`) unless `authz.permissions.<name>.types` lists others. Doctor sees that list only with `--config`; without it, an extractor of a listed type is reported although it is right.
 
 ## Why it matters
 

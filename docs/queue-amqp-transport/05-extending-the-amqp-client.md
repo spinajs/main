@@ -198,7 +198,7 @@ DI.register(SlowReconnectAmqpQueueClient).as(AmqpQueueClient);
 
 - A subclass without `@Injectable(QueueClient)` is not found by `service`: `@Injectable()` registers only the class it decorates.
 - `service` is matched against `class.name`. A minifier that renames classes breaks the lookup; keep class names in production builds.
-- Give subclasses `@NewInstance()`. With the inherited `@PerInstanceCheck()`, two `queue.connections` entries naming the same subclass resolve to a single instance: only the first entry connects, and the second name is missing from `QueueService`.
+- The `@PerInstanceCheck()` lifetime is inherited: two `queue.connections` entries naming the same subclass get one instance each, matched by `name`.
 - A subclass resolved by DI skips the [client factory](06-client-factory.md), so `ClientId` is `clientId` from config, else `name`, not `<app>-<env>-<name>`.
 - The class holds no defaults of its own. A subclass built outside `queue.connections`, with `new` or `DI.resolve(MySubclass, [entry])`, needs `checkOptions(MySubclass, entry)` from `@spinajs/configuration` around the entry; `DI.resolve(AmqpQueueClient, [entry])` does that in the client factory.
 - A subclass schema adds keys and may change a default. It cannot relax a rule of `AmqpQueueClient`.

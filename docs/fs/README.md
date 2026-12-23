@@ -2,7 +2,7 @@
 
 A file system abstraction: named file providers from configuration, one API for reading, writing, copying, zipping and hashing files, and a temp file system with automatic cleanup.
 
-It ships a local disk provider (`fsNative`) and a temp wrapper (`fsTemp`) only. Remote storage comes from separate packages: `@spinajs/fs-s3`, `@spinajs/fs-ftp` and `@spinajs/fs-onedrive`. It does **not** serve files over HTTP.
+It ships a local disk provider (`fsNative`) and two wrappers over any other provider: `fsTemp` for temp files and `fsReadOnly` for a read-only view. Remote storage comes from separate packages: `@spinajs/fs-s3`, `@spinajs/fs-ftp` and `@spinajs/fs-onedrive`. It does **not** serve files over HTTP.
 
 ## Install
 
@@ -40,7 +40,7 @@ Task-first guides: [Recipes](recipes/README.md).
 | File hasher | `FileHasher`, `PerInstanceCheck` per algorithm | `DefaultFileHasher` | [File hashing](09-file-hashing.md) |
 | File metadata | `FileInfoService`, singleton | `DefaultFileInfo` | [File metadata](10-file-metadata.md) |
 | Boot service | `fsService`, singleton | `fsService` | [Boot service and provider lookup](08-boot-service-and-provider-lookup.md) |
-| Provider lookup | `'__file_provider__'` factory, registered by `FsBootstrapper` | name lookup in `'__file_provider_instance__'` | [Boot service and provider lookup](08-boot-service-and-provider-lookup.md#provider-lookup-factory) |
+| Provider lookup | `FILE_PROVIDER` (`'__file_provider__'`) factory, registered by `FsBootstrapper` | name lookup in `'__file_provider_instance__'` | [Boot service and provider lookup](08-boot-service-and-provider-lookup.md#provider-lookup-factory) |
 
 ## Quick start
 

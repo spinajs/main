@@ -1,0 +1,41 @@
+---
+name: using-testing
+description: Use when writing or fixing a test in a SpinaJS package or app - booting a container or server, test configuration, a fake service, clock, queue or database, an HTTP request, a manifest, or a suite that fails only with others.
+---
+
+# Using @spinajs/testing in a test
+
+For editing `packages/testing` itself, read `packages/testing/CLAUDE.md` instead. First look in the `test/` folder of
+the package for a helper it has already (`test/common.ts`, `test/support/`), then run `graphify query "<what it fakes>"`.
+
+Take the smallest boot that reaches the code:
+
+| Need | Mechanism | Page in `docs/` |
+| --- | --- | --- |
+| A class with fakes, no configuration | Child container with the fakes, no app | `di/recipes/07-replace-dependencies-in-tests.md` |
+| Services, configuration, a clean container per test | `useTestApp({ config, register, resolve })` of `@spinajs/testing` | `testing/01-create-test-app.md` |
+| Two apps at once | `createTestApp({ scope: 'child' })` | `testing/recipes/03-apps-side-by-side.md` |
+| Defaults or schema of a configuration | `configurationOf`, `configurationViolations` | `testing/recipes/02-test-configuration-schema.md` |
+| A fresh database and rows | `createTestDatabase`, `defineFactory` of `@spinajs/testing-orm` | `testing-orm/01-test-databases.md` |
+| The schema of a database you configured yourself | `migrateTestDatabase()` of `@spinajs/orm/testing` | `orm/10-migrations.md` |
+| A request without a network | `http.port` `0`, start `HttpServer`, `fetch` its address on `127.0.0.1` | `recipes/10-test-the-app.md` |
+| Replies checked against their types | `contractTesting: true` | `testing/02-contract-tests.md` |
+| A boot from a manifest | `testManifest()`, `withManifest()` | `testing/03-manifests.md` |
+| A signed-in user, a permission | `@spinajs/authn-testing`, `testHost` of `@spinajs/authz-testing` | `authn-testing/README.md`, `authz-testing/README.md` |
+| Jobs without a broker | `MemoryQueueClient` of `@spinajs/queue/testing` | `queue/recipes/08-test-without-a-broker.md` |
+| Time in schedules and leases | `FakeClock` of the package's own `testing` export | `scheduler/recipes/08-test-with-a-fake-clock.md`, `durable/recipes/05-test-with-a-fake-clock.md` |
+| Assert on log lines | Recording target | `log/recipes/07-capture-logs-in-tests.md` |
+| Code that calls the client | A `fetch` double | `client/recipes/05-test-without-a-server.md` |
+
+## Rules
+
+- Always `await app.dispose()` in `afterEach`; `useTestApp` does it. One root app at a time.
+- Never call `DI.clearCache()` between tests: it removes what packages register on import, and nothing registers it
+  again.
+- Import a package that registers itself at the top of the file. An import inside `register` is undone by `dispose()`.
+- `config` replaces configuration files and goes through JSON. For functions, classes or dates pass `configuration`.
+- `dispose()` does not undo `process.env`, timers, patched prototypes, files or listeners on `process`. Restore them,
+  timers before `dispose()`.
+- Create the database before the app; dispose the app first. Fakes go in `register`, before the first resolve.
+- Tests load the compiled `lib/` of other packages: rebuild a changed dependency first.
+- Run one file. Where `.mocharc.json` has a `spec` glob, a file argument runs the whole suite: see the package's guide.

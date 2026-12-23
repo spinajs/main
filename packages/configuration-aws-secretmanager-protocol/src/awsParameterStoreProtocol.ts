@@ -2,7 +2,8 @@ import { ConfigVarProtocol } from '@spinajs/configuration-common';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { SSMClient, GetParameterCommand, GetParametersByPathCommand } from '@aws-sdk/client-ssm';
 import { Injectable, Singleton } from '@spinajs/di';
-import { assignNested, createSdkLogger, DEFAULT_CACHE_TTL, extractWithFallback, parseAwsPath, parseBoolParam, resolveFallback, TtlCache, warnUnknownParams } from './utils.js';
+import { assignNested, createSdkLogger, extractWithFallback, parseAwsPath, parseBoolParam, resolveFallback, TtlCache, warnUnknownParams } from './utils.js';
+import { AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA } from './schemas/aws.configuration.js';
 
 @Singleton()
 @Injectable(ConfigVarProtocol)
@@ -56,7 +57,8 @@ export class AwsParameterStoreVarProtocol extends ConfigVarProtocol {
     // decrypt SecureString parameters by default, allow opting out via ?withDecryption=false
     const withDecryption = parseBoolParam(params, 'withDecryption', true, 'AwsParameterStoreVarProtocol');
 
-    const ttl = typeof psConfig.cacheTtl === 'number' ? psConfig.cacheTtl : DEFAULT_CACHE_TTL;
+    // Protocol vars resolve while the tree loads, before the schema check coerces and defaults cacheTtl.
+    const ttl = typeof psConfig.cacheTtl === 'number' ? psConfig.cacheTtl : AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA.properties.cacheTtl.default;
 
     // trailing /* -> expand the whole hierarchy into a nested object
     if (id.endsWith('/*')) {

@@ -9,7 +9,6 @@ import { Session } from '../../src/contracts/session-state.js';
 import { IMPERSONATION_BLOCK } from '../../src/impersonation/impersonation-service.js';
 import { buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
-import { setPastSchema } from '../support/set-past-schema.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -260,22 +259,6 @@ describe('AuthnImpersonationService', function () {
       const { p, svc, a, b } = await boot({ requirePassword: false });
       const admin = await issue(p, a);
       assert.ok((await svc.start(admin, b, ctx(at(3600 * SECOND)))).ok);
-    });
-
-    it('keeps requireMfa and requirePassword on for any value but false set past the schema', async () => {
-      let booted: Booted | undefined;
-      for (const value of [undefined, null, 0, '', 'false']) {
-        await booted?.p.dispose();
-        booted = await boot({ requirePassword: false });
-        setPastSchema(booted.p.configuration, 'authn.impersonation.requireMfa', value);
-        const aal1 = await issue(booted.p, booted.a, { assurance: 'aal1', mfa: [] });
-        assert.deepStrictEqual(await booted.svc.start(aal1, booted.b, ctx()), { ok: false }, `requireMfa ${String(value)}`);
-        booted.p.configuration.set('authn.impersonation.requireMfa', false);
-        setPastSchema(booted.p.configuration, 'authn.impersonation.requirePassword', value);
-        const stale = await issue(booted.p, booted.a);
-        assert.deepStrictEqual(await booted.svc.start(stale, booted.b, ctx(at(3600 * SECOND))), { ok: false }, `requirePassword ${String(value)}`);
-        assert.deepStrictEqual(reasons(booted.p, 'impersonation.start'), ['mfa_required', 'not_fresh'], String(value));
-      }
     });
 
     it('fails closed when the new session cannot be set up: the new one is revoked, the old one stays', async () => {
@@ -917,27 +900,6 @@ describe('AuthnImpersonationService', function () {
       }
     });
 
-    it('ends the impersonation on a maxMinutes or maxLifetime set past the schema that is not a finite positive number', async () => {
-      const cases: [string, unknown, string][] = [];
-      for (const bad of [null, Number.NaN, Infinity, 0, -1, '30']) {
-        cases.push(['authn.impersonation.maxMinutes', bad, 'max_minutes'], ['authn.session.expiration.maxLifetime', bad, 'session_lifetime']);
-      }
-      cases.push(['authn.impersonation.maxMinutes', undefined, 'max_minutes']);
-      cases.push(['authn.session.expiration.maxLifetime', undefined, 'session_lifetime']);
-      let booted: Booted | undefined;
-      for (const [path, bad, reason] of cases) {
-        await booted?.p.dispose();
-        booted = await boot();
-        const { imp } = await started(booted);
-        setPastSchema(booted.p.configuration, path, bad);
-        const label = `${path} ${String(bad)}`;
-        assert.strictEqual(await booted.svc.principalOf(imp, ctx(at(MINUTE))), null, label);
-        assert.strictEqual(await booted.p.sessions.restore(imp.id), null, label);
-        const ended = [...events(booted.p, 'impersonation.expire'), ...events(booted.p, 'impersonation.end')].map((e) => e.reason);
-        assert.deepStrictEqual(ended, [reason], label);
-      }
-    });
-
     it('refuses a future start when authn.impersonation is replaced without clockSkewSeconds', async () => {
       const booted = await boot();
       const { imp } = await started(booted);
@@ -945,19 +907,6 @@ describe('AuthnImpersonationService', function () {
       booted.p.configuration.set('authn.impersonation', { requirePassword: true, requireMfa: true, maxMinutes: 60 });
       assert.strictEqual(await booted.svc.principalOf(imp, ctx(at(MINUTE))), null);
       assert.deepStrictEqual(reasons(booted.p, 'impersonation.end'), ['invalid_block']);
-    });
-
-    it('ends the impersonation on a clockSkewSeconds set past the schema that is not a finite number >= 0', async () => {
-      let booted: Booted | undefined;
-      for (const bad of [undefined, null, Number.NaN, Infinity, -1, '30']) {
-        await booted?.p.dispose();
-        booted = await boot();
-        const { imp } = await started(booted);
-        setPastSchema(booted.p.configuration, 'authn.impersonation.clockSkewSeconds', bad);
-        const label = String(bad);
-        assert.strictEqual(await booted.svc.principalOf(imp, ctx(at(MINUTE))), null, label);
-        assert.deepStrictEqual(reasons(booted.p, 'impersonation.end'), ['invalid_block'], label);
-      }
     });
 
     it('reads maxMinutes when it uses it, not at boot', async () => {

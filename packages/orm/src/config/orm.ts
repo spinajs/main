@@ -1,20 +1,30 @@
-/**
- * `@spinajs/orm` ships no migrations of its own - this key exists only so an app knows
- * `system.dirs.migrations` is the config surface for `FilesystemMigrationSource`, and documents it.
- *
- * It is an empty array on purpose, not the cwd build-layout paths you might expect here.
- * `system.dirs.*` arrays concatenate across every config source (`COMPOSED_CONFIG_ARRAYS` in
- * `@spinajs/configuration`), so anything non-empty shipped here would sit in
- * every app's scan set forever, on top of whatever that app configures, with no way to switch it
- * off. Five cwd defaults ( `src/migrations`, `lib/migrations`, `dist/migrations`, `build/migrations`,
- * and bare `migrations` - one per build layout a project might have been compiled to ) live instead
- * as `DEFAULT_MIGRATION_DIRS` in `migration-sources.ts`. `FilesystemMigrationSource` falls back
- * to these only when this key is absent or empty - so a configured value REPLACES them rather than
- * adding to them.
- */
 const orm = {
+  db: {
+    Connections: [] as unknown[],
+    Aliases: {},
+    StrictTableCheck: true,
+    MigrationCheck: 'fail',
+    Explain: {
+      Enabled: false,
+      SlowQueryMs: 200,
+      MaxPerMinute: 10,
+      CaptureBindings: false,
+    },
+    Models: {
+      Source: 'database',
+    },
+    WriteCapture: {
+      MaxRows: 0,
+      Required: [] as string[],
+    },
+    Transaction: {
+      TurnWarnMs: 30000,
+    },
+  },
   system: {
     dirs: {
+      // Empty on purpose: system.dirs arrays concatenate across config sources, so a shipped path would stay in
+      // every app's scan set; FilesystemMigrationSource falls back to DEFAULT_MIGRATION_DIRS while this is empty.
       migrations: [] as string[],
     },
   },

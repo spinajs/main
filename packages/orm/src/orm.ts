@@ -29,7 +29,7 @@ import { QueryResultCache } from './result-cache.js';
 import { ConnectionRouter } from './connection-router.js';
 import { OrmMigrator } from './migrator.js';
 import { OrmMigrationGuard } from './migration-guard.js';
-import { requiredTables, unmatchedTables } from './capture/middleware.js';
+import { unmatchedTables } from './capture/middleware.js';
 
 /**
  * Used to exclude sensitive data to others. eg. removed password field from cfg
@@ -354,14 +354,14 @@ export class Orm extends AsyncService {
   // A warning, not a refusal: a process may lack the models of a table that another process of the application writes.
   protected warnUnmatchedRequiredTables(): void {
     const tables = this.Models.flatMap((m) => extractModelDescriptor(m.type)?.TableName ?? []);
-    for (const table of unmatchedTables(requiredTables(this.Configuration.get<unknown>('db.WriteCapture.Required')), tables)) {
+    for (const table of unmatchedTables(this.Configuration.get<string[]>('db.WriteCapture.Required', []), tables)) {
       this.Log.warn({ table }, 'db.WriteCapture.Required lists ${table}, and no model of this process has that table: here only its writes that go past a model are refused');
     }
   }
 
   /** `db.Models.Source = 'manifest'` holds in `require` mode only: any other mode may run without the manifest it reads. */
   protected manifestModelSource(): Manifest | undefined {
-    if (this.Configuration.get<ModelColumnSource>('db.Models.Source', 'database') !== 'manifest') return undefined;
+    if (this.Configuration.get<ModelColumnSource>('db.Models.Source') !== 'manifest') return undefined;
     const effective = effectiveManifestOf(this.Container);
     if (effective?.settings.mode === 'require') {
       this.registerManifestConverters();
@@ -678,7 +678,7 @@ export class Orm extends AsyncService {
     // wire connection aliases
     // for example if we have module that uses conn name of db-user-session
     // and we want to wire it to some existinc connection instead creating new one
-    const aliases = this.Configuration.get<Record<string, string>>('db.Aliases', {});
+    const aliases = this.Configuration.get<Record<string, string>>('db.Aliases');
     for (const a in aliases) {
       const conn = aliases[a];
       if (!this.Connections.has(conn)) {

@@ -43,8 +43,8 @@ A start that skipped the step fails at `Orm.resolve()` with `PendingMigrationsEx
 
 ## How it works
 
-1. `MigrateUpCommand.execute(options)` calls [`resolveCliMigrator()`](06-cli-orm.md). The migrator and its `Orm` resolve in tool mode: no boot check, nothing applied.
-   - With `--dry-run` it calls `MigrateUpCommand.printPlan(migrator, options)` and stops: see [Dry run](#dry-run).
+1. `MigrateUpCommand.execute(options)` calls `requestedPlacements()`: the `PlacementMigrations` service a package registered, when the unit of work asks for placements (tenant schemas; `--tenant` or `--all-tenants` of `@spinajs/tenancy/cli`), else `undefined`. With placements and `--name`, `--connection` or `--fake` it applies nothing, logs an error and sets `process.exitCode = 1`. Then it calls [`resolveCliMigrator()`](06-cli-orm.md). The migrator and its `Orm` resolve in tool mode: no boot check, nothing applied.
+   - With `--dry-run` it calls `MigrateUpCommand.printPlan(migrator, options)` and stops: see [Dry run](#dry-run). It plans the shared migrations only, and logs a warning when placements were asked for.
 2. It calls `migrator.migrate({ name, fake, connection, skipSeed })`.
 3. `OrmMigrator.Runner` plans, orders and applies the migrations; the migrator then re-reads the table info of the models they touched and runs their `data()` hooks (none with `--fake` or `--skip-seed`). See [Migrations: `OrmMigrator`](../orm/10-migrations.md#ormmigrator). Ordering, batches, locking and transactions are described in [Migrations: a run](../orm/10-migrations.md#a-run-migrationrunnerup). It throws, and the command fails, when:
    - `--name` matches no registered migration (`OrmException`, message contains `not registered`);
@@ -62,7 +62,8 @@ A start that skipped the step fails at `Orm.resolve()` with `PendingMigrationsEx
    - with [`db.StrictTableCheck`](../orm/01-connections.md#configuration) `false`, it returns at once: the `Orm` resolve already logged each missing table as a warning;
    - otherwise it calls `orm.reloadTableInfo({ strict: true })`. A registered model whose table is still missing makes it log `Migrations are applied, but the application will not boot: Missing tables (db.StrictTableCheck): ...` at error level (`Migrations are recorded as applied ( --fake ), but ...` with `--fake`), set `process.exitCode = 1` and resolve with the `OrmException`. The migrations stay applied;
    - any other error from `reloadTableInfo()` is rethrown, and the command fails.
-8. `execute()` resolves with `IMigrateUpResult`: `applied` (the migrations of the shared run, empty for `--dry-run` and for a run refused because placements were asked for with `--name`, `--connection` or `--fake`), `tableCheckError` (the exception of step 7, when a model has no table) and `placements` (the `IPlacementMigrationReport` of the placements, when the unit of work asked for them: `--tenant` or `--all-tenants` of `@spinajs/tenancy/cli`, with a package that registers `PlacementMigrations`). A caller that runs the command in-process reads the result; the bin ignores it and exits with `process.exitCode`.
+8. With placements, `MigrateUpCommand.migratePlacements(placements)` runs their migrations and logs one line per placement (`describePlacements(report)` builds the lines). A failed placement, or an aborted run, sets `process.exitCode = 1`. It runs also when the table check of step 7 failed.
+9. `execute()` resolves with `IMigrateUpResult`: `applied` (the migrations of the shared run, empty for `--dry-run` and for a run refused because placements were asked for with `--name`, `--connection` or `--fake`), `tableCheckError` (the exception of step 7, when a model has no table) and `placements` (the `IPlacementMigrationReport` of the placements, when the unit of work asked for them). A caller that runs the command in-process reads the result; the bin ignores it and exits with `process.exitCode`.
 
 ```mermaid
 sequenceDiagram
@@ -84,6 +85,9 @@ sequenceDiagram
   end
   opt no --name and no --connection
     Cmd->>Cmd: checkModelTables() -> exitCode 1 when a model has no table (db.StrictTableCheck)
+  end
+  opt placements asked for
+    Cmd->>Cmd: migratePlacements() -> exitCode 1 when one failed
   end
 ```
 
@@ -131,13 +135,14 @@ Blocked by 1 FAILED migration(s), the run stops at the first one ( BATCH  CONNEC
 | `--name` given and the migration is already applied | `0` |
 | `--name` given and the migration did not run (connection not configured, excluded by `--connection`, failed or still pending) | `1` |
 | A full run (no `--name`, no `--connection`) leaves a registered model without its table, with `db.StrictTableCheck` on | `1` |
+| Placements asked for with `--name`, `--connection` or `--fake`, or a placement whose migrations failed | `1` |
 | Unknown `--name`, unknown `--connection`, a failed row on the connection, a migration or a `data()` hook that throws, a table check that fails for another reason than a missing table | `-1` (255 on POSIX), the error through the `CLI` logger |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateUpCommand` | Class token `MigrateUpCommand`, singleton (no lifetime decorator); `@Command` also registers it under `'__cli_command__'`. `Cli` resolves it lazily, only when `migrate-up` is invoked | `MigrateUpCommand` | none shipped | `DI.register(MySub).as(MigrateUpCommand)` before `Cli` dispatches; override `execute()`, `printPlan()`, `reportRun()`, `explainEmptyNamedRun()` or `checkModelTables()`. See [Customizing commands](08-customizing-commands.md) |
+| `MigrateUpCommand` | Class token `MigrateUpCommand`, singleton (no lifetime decorator); `@Command` also registers it under `'__cli_command__'`. `Cli` resolves it lazily, only when `migrate-up` is invoked | `MigrateUpCommand` | none shipped | `DI.register(MySub).as(MigrateUpCommand)` before `Cli` dispatches; override `execute()`, `requestedPlacements()`, `printPlan()`, `reportRun()`, `explainEmptyNamedRun()`, `checkModelTables()` or `migratePlacements()`. See [Customizing commands](08-customizing-commands.md) |
 | Migration service per connection | `db.Connections[].Migration.Service` (a DI token), resolved by the runner | `DefaultMigrationService` from `@spinajs/orm` | none shipped | Owned by `@spinajs/orm`; see [Migrations: services](../orm/10-migrations.md#services-and-extension-points). `migrate-up` uses whatever service the connection configures |
 
 ### `MigrateUpCommand`: refuse to migrate production without a confirmation

@@ -1,10 +1,9 @@
-import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Bootstrapper, Injectable } from '@spinajs/di';
 
 export const RESPONSE_CACHE_DEFAULT_TIMEOUT_MS = 250;
 
-export const RESPONSE_CACHE_DEFAULT_WAIT_TIMEOUT_MS = 5000;
-
-const CACHE_HTTP_CONFIGURATION_SCHEMA = {
+export const CACHE_HTTP_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/cache.http.configuration.schema.json',
   $configurationModule: 'cache.http',
   description: 'The response cache of @spinajs/cache-http (cache.http.*)',
@@ -20,10 +19,18 @@ const CACHE_HTTP_CONFIGURATION_SCHEMA = {
     waitTimeout: {
       type: 'integer',
       minimum: 1,
-      default: RESPONSE_CACHE_DEFAULT_WAIT_TIMEOUT_MS,
+      default: 5000,
       description: 'Milliseconds a request that missed waits for a run of the same key by another request of this process; past it the request runs the route itself and may store its reply. Default 5000.',
     },
   },
 };
 
 registerConfigurationSchemaAtImport(CACHE_HTTP_CONFIGURATION_SCHEMA);
+
+// Registered again at boot: uncaching '__configurationSchema__' drops the registration made at import.
+@Injectable(Bootstrapper)
+export class CacheHttpConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerConfigurationSchema(CACHE_HTTP_CONFIGURATION_SCHEMA);
+  }
+}

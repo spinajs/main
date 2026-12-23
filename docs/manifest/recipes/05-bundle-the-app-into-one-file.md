@@ -33,7 +33,10 @@ for (const pkg of manifest.packages) {
   mkdirSync(join(OUT, roots[pkg.name]), { recursive: true });
 }
 writeFileSync(join(OUT, 'package-roots.json'), JSON.stringify(roots, null, 2));
+writeFileSync(join(OUT, 'package.json'), JSON.stringify({ name: manifest.app.name, version: manifest.app.version, type: 'module' }));
 ```
+
+`type: 'module'` makes Node load the config files of the next step, which end in `.js`, as ES modules.
 
 3. Bundle each package's config files as their own small modules at `packages/<pkg>/<outDir>/config/`. `configFiles` in the manifest lists them relative to the package's `outDir`, and `manifestFileFor` turns an entry into the built file on disk. The configuration source imports them by path, so they cannot live inside `app.mjs`. `COMMON` is the esbuild option set of step 5.
 

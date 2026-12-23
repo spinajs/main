@@ -14,3 +14,8 @@ Typed queue events and jobs for SpinaJS: emit and consume through pluggable `Que
 - [Tracking hooks](../../docs/queue/07-tracking-hooks.md)
 - [Job retention](../../docs/queue/08-job-retention.md)
 - [Replacing or extending `QueueService`](../../docs/queue/09-queue-service.md)
+- [Transactional outbox](../../docs/queue/10-outbox.md)
+- [Delivery contract](../../docs/queue/11-delivery-contract.md)
+- [Event deduplication](../../docs/queue/12-event-deduplication.md)
+- [Message ids and headers](../../docs/queue/13-message-ids-and-headers.md)
+- [Outbox table and classes](../../docs/queue/14-outbox-table-and-classes.md)

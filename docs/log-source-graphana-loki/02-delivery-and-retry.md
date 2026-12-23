@@ -42,7 +42,7 @@ sequenceDiagram
 | --- | --- | --- |
 | No HTTP response: `ECONNREFUSED`, `ETIMEDOUT`, `ECONNRESET`, `EAI_AGAIN`, the axios `timeout` | yes | batch requeued |
 | HTTP `429`, `502`, `503`, `504` | yes | batch requeued |
-| HTTP `400`, `401`, `403`, `404`, `500` and every other status | no | batch dropped, sent to `OnDropped` |
+| HTTP `400`, `401`, `403`, `404`, `413`, `500` and every other status | no | batch dropped, sent to `OnDropped` |
 
 ### Retry schedule
 
@@ -119,6 +119,7 @@ export function attachPaymentsLoki() {
 ## Important behaviour
 
 - `send()` resolves on every push failure, so `forceFlush()`, `log.flush()` and `dispose()` do not reject because Loki is down.
+- There is no limit on the size of a request. A flush sends the whole buffer in one push: usually `bufferSize` entries, after an outage up to `maxBufferSize`. A proxy or a Loki that refuses the body with `413` or `400` makes the target drop the whole batch, so set `maxBufferSize` to what the receiver accepts in one request.
 - Retries run inside one flush. With the defaults a fully failing flush takes up to about 25 s (6 attempts of 1 s plus delays capped at 5 s). New entries buffer meanwhile, up to `maxBufferSize`.
 - A `Retry-After` delay is capped at `5 s`, so `Retry-After: 3600` waits 5 s per retry.
 - HTTP `500` is permanent: the batch is dropped, not retried.
@@ -127,7 +128,7 @@ export function attachPaymentsLoki() {
 - The overflow warning fires once per episode and re-arms after the next successful push.
 - `HasError` and `Error` describe the last flush only; one successful push clears them.
 - The flush timer is `unref()`'d. Entries still buffered when the process ends are lost unless something flushes: the `beforeExit` hook of `@spinajs/log` runs `Log.flushAll()` on a clean exit only.
-- `dispose()` stops the timer and flushes once; later `write()` calls are ignored by the stopped queue.
+- `dispose()` stops the timer, waits for a running flush and flushes once more, so with Loki down it can take two times the retry budget. Later `write()` calls are ignored by the stopped queue. Entries whose last push fails with a transient error are lost, and `OnDropped` is not called for them, so a fallback target does not get them either.
 
 ## Best practices
 

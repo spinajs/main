@@ -40,7 +40,7 @@ describe('teams.tenancy', () => {
   it('counts null, as a YAML key without a value gives it, as unset', async () => {
     const { child, configuration } = await bootConfiguration({ teams: { tenancy: null } }, [TEAMS_CONFIGURATION_SCHEMA]);
     try {
-      const setting = configuration.get<unknown>(['teams', 'tenancy']);
+      const setting = configuration.get<boolean | null>(['teams', 'tenancy']);
       expect(() => checkTeamsTenancy(setting, true, globalRoot)).to.throw(InvalidOption, UNSET);
     } finally {
       await child.dispose();
@@ -51,7 +51,6 @@ describe('teams.tenancy', () => {
   it('must agree with the root scope of the teams', () => {
     expect(() => checkTeamsTenancy(true, true, globalRoot)).to.throw(InvalidOption, 'is not imported');
     expect(() => checkTeamsTenancy(false, true, tenantRoot)).to.throw(InvalidOption, 'is imported');
-    expect(() => checkTeamsTenancy('yes', true, tenantRoot)).to.throw(InvalidOption, 'must be true or false');
     expect(() => checkTeamsTenancy(true, true, tenantRoot)).not.to.throw();
     expect(() => checkTeamsTenancy(false, true, globalRoot)).not.to.throw();
   });

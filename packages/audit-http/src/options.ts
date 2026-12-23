@@ -31,7 +31,13 @@ export interface IAuditRule {
   trail?: string;
 }
 
+/** `audit.http`, with the schema defaults filled in. */
 export interface IAuditHttpConfig extends IAuditOptions {
+  redact: string[];
+  includeBody: boolean;
+  maxBodyBytes: number;
+  trail: string;
+  abortWaitMs: number;
   /** The first rule that matches a route wins. */
-  rules?: IAuditRule[];
+  rules: IAuditRule[];
 }

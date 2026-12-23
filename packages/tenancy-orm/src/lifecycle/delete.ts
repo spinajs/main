@@ -1,4 +1,4 @@
-import { Configuration, isProduction, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Configuration, isProduction, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { DeleteQueryBuilder, createQuery, rowsAffected } from '@spinajs/orm';
@@ -7,6 +7,7 @@ import { currentTenant, isTenantId } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { tenantRouter } from '../placements.js';
+import { tenancySetting } from '../schema.js';
 import { TenantModels } from '../tenant-models.js';
 import { requireRow } from './record.js';
 import type { TenantDataModel } from './walker.js';
@@ -28,16 +29,13 @@ export class TenantDeletionStopped extends InvalidOperation {
   }
 }
 
-/** What the code uses where the configuration says nothing (`tenancy.lifecycle`). */
-export const TENANCY_LIFECYCLE_DEFAULTS = { drainMs: 15 * 60_000 } as const;
-
 export const TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/tenancy-lifecycle.configuration.schema.json',
   $configurationModule: 'tenancy.lifecycle',
   description: 'Tenant lifecycle (tenancy.lifecycle.*)',
   type: 'object',
   properties: {
-    drainMs: { type: 'integer', minimum: 0 },
+    drainMs: { type: 'integer', minimum: 0, default: 900000 },
   },
 };
 
@@ -45,8 +43,7 @@ registerConfigurationSchemaAtImport(TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA);
 
 /** `tenancy.lifecycle.drainMs`: how long the longest unit of work of the application runs; read when a deletion needs it. */
 export function lifecycleDrainMs(): number {
-  const raw: unknown = DI.get(Configuration)?.get<unknown>(['tenancy', 'lifecycle', 'drainMs']);
-  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : TENANCY_LIFECYCLE_DEFAULTS.drainMs;
+  return tenancySetting<number>(['tenancy', 'lifecycle', 'drainMs']);
 }
 
 /** What a production process logs at its start when the drain is off; undefined otherwise. */
@@ -58,6 +55,8 @@ export function drainOffWarning(drainMs: number, production: boolean): string | 
 @Injectable(Bootstrapper)
 export class TenancyLifecycleBootstrapper extends Bootstrapper {
   public bootstrap(): void {
+    // Again at boot: DI.clearCache() drops the registration made at import.
+    registerConfigurationSchema(TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA);
     // The configuration is loaded when the Orm resolves, and a process that never resolves it deletes no tenant.
     DI.once('di.resolved.Orm', () => {
       const warning = drainOffWarning(lifecycleDrainMs(), isProduction(DI.get(Configuration) ?? undefined));

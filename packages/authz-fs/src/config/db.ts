@@ -3,15 +3,21 @@ import { DI } from '@spinajs/di';
 
 // Package config merges before the app's, so an app's db.Aliases['authz-fs-acl'] wins. The alias follows the key the
 // migrations read. A ConfigVar keeps its first truthy value: before the Configuration is cached it answers nothing.
-const fsAclConnection = {
+const authzFsConfig = {
   db: {
     Aliases: {
       'authz-fs-acl': new ConfigVar(() => {
         const configuration = DI.get<Configuration>(Configuration);
-        return configuration ? (configuration.get<string>('authz.fsAcl.connection') ?? 'default') : undefined;
+        return configuration?.get<string>('authz.fsAcl.connection');
       }),
+    },
+  },
+  authz: {
+    fsAcl: {
+      connection: 'default',
+      relations: ['owner', 'editor', 'viewer'],
     },
   },
 };
 
-export default fsAclConnection;
+export default authzFsConfig;

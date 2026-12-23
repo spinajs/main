@@ -16,7 +16,7 @@ class FixesConf extends FrameworkConfiguration {
   }
 
   protected onLoad() {
-    return { email: { connections: [] } };
+    return { email: { templateFs: '', connections: [] } };
   }
 }
 

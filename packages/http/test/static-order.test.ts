@@ -57,8 +57,8 @@ class StaticOrderController extends BaseController {
 /** Boots the test app with `http` keys replaced: `static`, `Static`. */
 async function boot(http: Record<string, unknown> = {}): Promise<TestApp> {
   class StaticOrderConfiguration extends TestConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
+    public async load(): Promise<void> {
+      await super.load();
       Object.assign((this.Config as { http: Record<string, unknown> }).http, http);
     }
   }
@@ -119,11 +119,12 @@ describe('Static files at http.static.order', function () {
     });
   });
 
-  describe('Infinity', () => {
+  // The configuration refuses a non-finite number at boot, so Infinity cannot be configured.
+  describe('an order above every server middleware', () => {
     let app: TestApp;
 
     before(async () => {
-      app = await boot({ static: { order: Infinity } });
+      app = await boot({ static: { enabled: true, order: Number.MAX_SAFE_INTEGER } });
     });
 
     after(async () => {

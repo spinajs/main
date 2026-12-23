@@ -1,6 +1,6 @@
 # Responses
 
-An action returns a `Response` object; the framework turns it into the HTTP answer. Most response classes pick the format from the request's `Accept` header (JSON, HTML from a pug template, XML or text) and set their own status code. `Json` and `Xml` always answer in one format; `FileResponse` sends a file as a download or inline, with byte ranges; `ZipResponse` and `JsonFileResponse` send a download; `TemplateResponse` renders a page; `Redirect` redirects.
+An action returns a `Response` object; the framework turns it into the HTTP answer. Most response classes pick the format from the request's `Accept` header (JSON, HTML from a pug template, XML or text) and set their own status code. `Json` and `Xml` always answer in one format; `FileResponse` sends a file as a download or inline, with byte ranges; `ZipResponse` and `JsonFileResponse` send a download; `TemplateResponse` renders a page; `BufferResponse` sends bytes from memory; `Redirect` redirects. `SseResponse` keeps the connection open and sends events; see [Server-sent events](30-server-sent-events.md).
 
 ## How it works
 
@@ -22,6 +22,7 @@ An action returns a `Response` object; the framework turns it into the HTTP answ
    - status 400 or above: runs the error [data transformer](12-data-transformers.md) named in `x-error-transform` (default `default-http-error-transform`);
    - an `x-data-transform` header: runs that data transformer;
    - otherwise `res.json(data)`.
+   - a [problem document](11-error-handling.md#problem-bodies) gets `Content-Type: application/problem+json`, unless the reply has a `Content-Type` already.
 5. **XML**: serializes with `fast-xml-parser`'s `XMLBuilder`; arrays and scalars are wrapped in `<response>`.
 6. None of those, but the client accepts `text/plain`: sends `JSON.stringify(data)` labelled `application/json`, so the content type matches the body.
 7. Otherwise: 406 with `{ error: { message: 'Not Acceptable', code: 406 } }` in JSON.
@@ -42,30 +43,33 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | `NotFound` | 404 | `notFound.pug` | `ResourceNotFound` | |
 | `NotAllowed` | 405 | `not-allowed.pug` | | |
 | `NotAcceptable` | 406 | `not-acceptable.pug` | `ExpectedResponseUnacceptable` | |
-| `Conflict` | 409 | `conflict.pug` | `ResourceDuplicated` | |
+| `Conflict` | 409 | `conflict.pug` | `ResourceDuplicated`, `ConcurrencyConflict` | |
 | `EntityTooLarge` | 413 | `entityTooLarge.pug` | `EntityTooLargeException`, `LimitExceeded` (`@spinajs/exceptions`) | Every `LimitExceeded` an action lets through answers 413, on any route. |
 | `UnsupportedMediaType` | 415 | `unsupported-media-type.pug` | `UnsupportedMediaTypeException` | Thrown by `@RequestStream()` when a parser took the body, and for a body parser's 415 refusal, such as an unsupported charset. |
-| `TooManyRequests` | 429 | `too-many-requests.pug` | | Options also take `retryAfterSeconds`, sent as `Retry-After` (rounded up, see `retryAfterHeader` in [Header and cookie helpers](22-header-and-cookie-helpers.md)) when it is a finite number. |
+| `TooManyRequests` | 429 | `too-many-requests.pug` | | Options (`ITooManyRequestsOptions`) also take `retryAfterSeconds`, sent as `Retry-After` (rounded up, see `retryAfterHeader` in [Header and cookie helpers](22-header-and-cookie-helpers.md)) when it is a finite number. |
 | `ServerError` | 500 | `serverError.pug` | `MethodNotImplemented`, `IOFail`, `UnexpectedServerError`, and every unmapped error | |
-| `CodedHttpExceptionResponse` | the exception's `status` | none | `CodedHttpException` (defined in `@spinajs/exceptions`, re-exported by `@spinajs/http`) | Always JSON `{ code, message, details? }`, never a stack. See [Coded errors](11-error-handling.md#coded-errors). |
+| `CodedHttpExceptionResponse` | the exception's `status` | none | `CodedHttpException` (defined in `@spinajs/exceptions`, re-exported by `@spinajs/http`) | Always a JSON [problem document](11-error-handling.md#problem-bodies) with `code` and, when set, `details`. Never a stack. See [Coded errors](11-error-handling.md#coded-errors). |
 | `Json` | 200 or `options.StatusCode` | none | | Always JSON. |
+| `RawJsonResponse` | the given status | none | | `new RawJsonResponse(status, data, options?)`. The JSON body exactly as given: no negotiation, no data transformer, no cookies. The CSRF, same-origin and rate limit guards refuse with it. |
 | `Xml` | 200 or `options.StatusCode` | none | | Always XML. Third argument: `XMLBuilder` options. |
-| `TemplateResponse` | 200 or `options.StatusCode` | the given file | | Renders `file` from the `__fs_http_templates__` provider, or `{ template, provider }` from another provider. Throws `IOFail` when the provider is missing. |
+| `TemplateResponse` | 200 or `options.StatusCode` | the given file | | Renders `file` from the `__fs_http_templates__` provider, or `{ template, provider }` (`ITemplateResponseOptions`) from another provider. Throws `IOFail` when the provider is missing. A client whose `Accept` excludes HTML gets 400 `invalid request content type`. |
 | `FileResponse` | 200, 206, 304, 412 or 416 | none | | Sends a file from a provider (default `local`) as an attachment or inline. See [File responses](#file-responses). |
+| `BufferResponse` | 200 or `options.StatusCode` | none | | `new BufferResponse(bytes, mimeType, options?)`. Sends a `Buffer` or `Uint8Array`, such as a rendered PNG, always with the given `Content-Type`. The bytes are not copied, so do not change them afterwards. Anything else, or an empty mime type, throws `InvalidArgument`. |
+| `SseResponse` | 200 | none | | `new SseResponse(handler, options?)`. See [Server-sent events](30-server-sent-events.md). |
 | `ZipResponse` | 200 | none | | Zips a file from a provider and sends the archive; the archive is deleted afterwards. |
 | `JsonFileResponse` | 200 | none | | Writes `data` as JSON to the `fs-temp` provider and sends it as an attachment named `filename`. |
 | `Redirect` | 302 or the given status | none | | `new Redirect(url, status?, responseOptions?)`. |
 | `NotModified` | 304 | none | | No body; sends only its `Headers`. For a middleware that answers a conditional request itself; see [ETag and 304](#etag-and-304). |
 
-Every class except `Redirect`, `FileResponse`, `ZipResponse`, `JsonFileResponse`, `TemplateResponse` and `NotModified` takes `(data, options?: IResponseOptions)`; `NotModified` takes `({ Headers }?)`.
+The classes with a data argument take `(data, options?: IResponseOptions)`. The Notes column shows the ones that differ; `FileResponse` and `ZipResponse` take `(fileOptions, options?)`, `TemplateResponse` takes `(file, model, options?)`, and `NotModified` takes `({ Headers }?)`.
 
 `IResponseOptions`:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `StatusCode` | `HTTP_STATUS_CODE` | Overrides the class status. The enum has every standard 2xx, 3xx, 4xx and 5xx code except 418 (unused) and 510 (obsoleted), and the deprecated or unused 305 and 306, eg. `UNPROCESSABLE_CONTENT` 422 or `GONE` 410, so a number literal such as `422` also type-checks. |
-| `Headers` | `{ Name, Value }[]` | Response headers. |
-| `Coockies` | `{ Name, Value, Options }[]` | Cookies; note the spelling. `Options.signed: true` signs with `http.cookie.secret`. |
+| `Headers` | `IResponseHeader[]`: `{ Name, Value }` | Response headers. An array as `Value` sends one header line per item. |
+| `Coockies` | `{ Name, Value, Options }[]`, `Options` is the `CookieOptions` of Express | Cookies; note the spelling. `Options.signed: true` signs with `http.cookie.secret`. |
 
 `IFileResponseOptions` (`FileResponse`, `ZipResponse`):
 
@@ -87,7 +91,7 @@ Every class except `Redirect`, `FileResponse`, `ZipResponse`, `JsonFileResponse`
 2. `provider.exists(path)`: `false` throws `ResourceNotFound` (404).
 3. `provider.download(path)`: the local path of the file.
 4. A `Range: bytes=-N` with `N` at least the file size becomes `bytes=0-`, the whole file (RFC 9110 §14.1.2), and `Range: bytes=-` is dropped. `send` would answer both with 416. Only these exact spellings are rewritten, sent once and at most 64 characters long, with `N` of 1 to 15 digits (leading zeros count as digits). Any other `Range` (spaces or tabs inside, `BYTES=`, a list, more digits, a repeated header) reaches `send` as the client sent it, and range-parser alone judges it.
-5. `IResponseOptions.Headers` and `Coockies` are set. They stay on every answer, an error too.
+5. `IResponseOptions.Headers` and `Coockies` are set. They stay on every answer made from here on, a 416 or 500 too.
 6. `res.sendFile` finds the file, then sets the file headers: `X-Content-Type-Options: nosniff` (inline), then `headers`, then `Content-Type` from `mimeType`, then `Content-Disposition`. A later one wins over an earlier one with the same name, and over a value a middleware or step 5 set.
 7. `send` adds `Accept-Ranges: bytes`, a weak `ETag` (`W/"<size>-<mtime>"`), `Last-Modified`, `Cache-Control: public, max-age=0` when no `Cache-Control` is set, and `Content-Type` from the extension when none is set (text types with `charset=utf-8`; unknown extensions `application/octet-stream`).
 8. It answers the request as in the table below. A failure before the body starts puts the headers back as they were before step 6: it removes those steps 6 and 7 added, and gives back a value they replaced, such as a middleware's `Cache-Control`.
@@ -276,6 +280,7 @@ Members you use when extending `Response`:
 | `protected _template: string` | Template name in `__fs_http_response_templates__` for HTML clients. |
 | `protected responseData`, `protected options` | Constructor arguments. |
 | `data` | Public accessor of `responseData`: a route middleware's `onAfter` reads or replaces the data with it. |
+| `headers`, `cookies`, `setHeader(name, value)` | The headers and cookies the options carry, and a setter that replaces a header of the same name. For `onAfter` hooks. |
 | `prepareResponse()` | Awaits the data. |
 | `execute(req, res, next?)` | Returns a `(req, res) => void` or writes the answer itself and returns nothing. |
 
@@ -343,6 +348,22 @@ export class CustomersExportController extends BaseController {
 }
 ```
 
+### Functions behind the classes
+
+An `execute()` that needs only part of the built-in work returns one of these. Each returns a `ResponseFunction`, `(req, res) => void`, that sets the status, the cookies and the headers of `options` and sends the body.
+
+| Function | Sends |
+| --- | --- |
+| `httpResponse(model, template, options?)` | The negotiated answer described under [Content negotiation](#content-negotiation). |
+| `jsonResponse(model, options?)` | JSON. `null` and `undefined` send no data. |
+| `xmlResponse(model, options?, xmlOptions?)` | XML, with `XMLBuilder` options as the third argument. |
+| `textResponse(model, options?)` | `JSON.stringify(model)` labelled `application/json`. |
+| `htmlResponse(file, model, options?)` | The template at the local path `file`, rendered with `model`. |
+
+A class that writes the body itself applies the options with `_setHeaders(res, options)` and `_setCoockies(res, options)` before it writes. `_setCoockies` signs the cookies marked `signed` and adds the defaults of `http.cookie.options`.
+
+`mergeVary(...values)` joins `Vary` values into one without duplicates.
+
 ## Important behaviour
 
 - The status of a negotiated response is its `statusCode` getter: `options.StatusCode` when given, else the class's `_errorCode`, unless a subclass overrides the getter.
@@ -366,7 +387,7 @@ export class CustomersExportController extends BaseController {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: write to res and return nothing; the response handler then raises 404 on a sent response.
+// Don't: write to res and return nothing; the onAfter hooks of the route's middlewares never see this reply.
 @Get('ping')
 public ping(@Res() res: express.Response) {
   res.json({ pong: true });
@@ -380,7 +401,7 @@ public ping() {
 ```
 
 ```ts
-// Don't: IResponseOptions.Headers stay on every answer, so a missing file is a 404 cached for a year.
+// Don't: IResponseOptions.Headers stay on a 416 or 500 too, so a file that cannot be read is an error cached for a year.
 return new FileResponse({ provider: 'plan-tiles', path, disposition: 'inline' }, { Headers: [{ Name: 'Cache-Control', Value: 'public, max-age=31536000, immutable' }] });
 
 // Do: headers of the file answer go in `headers`; an error answer never carries them.

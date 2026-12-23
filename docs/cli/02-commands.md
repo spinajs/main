@@ -4,8 +4,8 @@ A command is a class that extends `CliCommand`, carries `@Command` and implement
 
 ## How it works
 
-1. **Declaration.** `@Command` stores an `ICommand` under the `cli:command` metadata key (`META_COMMAND`) on the class and calls `DI.register(target).as('__cli_command__')`.
-2. **Discovery.** `Cli.resolve()` lists the file through `system.dirs.cli` ([Command discovery](05-command-discovery.md)). A listed class without `@Command` metadata is skipped with the warning `Command ... is not marked as command`.
+1. **Declaration.** `@Command` stores an `ICommand` under the `cli:command` metadata key (`META_COMMAND`) on the class and calls `DI.register(target).asToken(CLI_COMMAND)`.
+2. **Discovery.** `Cli.resolve()` lists the file through `system.dirs.cli` ([Command discovery](05-command-discovery.md)). A listed `CliCommand` subclass without `@Command` is skipped with the warning `Command ... is not marked as command`; any other export without it is skipped silently.
 3. **Build.** `Cli.resolve()` creates a commander `Command` named after the first token of `nameAndArgs`, declares the rest of `nameAndArgs` as its arguments, applies the `ICommand` fields, adds the options and arguments ([Arguments and options](03-arguments-and-options.md)), and registers `preAction`, `postAction` and action handlers.
 4. **Tree.** Commands with `parent` are attached to the command whose name matches; the rest go to the top level. `opts` is passed to `addCommand`.
 5. **Dispatch.** When commander selects the command, its parent's `preSubcommand` hook resolves the command's `dependencies`, then calls `DI.resolve(<command class>)` once and calls `onCreation(command)`. The resolved instance is memoized for the run.
@@ -34,8 +34,9 @@ export class RenameUserCommand extends CliCommand {
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Command(nameAndArgs, description, opts?)` | class | `nameAndArgs`: command name with optional arguments; `description`; `opts`: commander `CommandOptions` | Marks the class as a command and registers it under `'__cli_command__'` |
+| `@Command(nameAndArgs, description, opts?)` | class | `nameAndArgs`: command name with optional arguments; `description`; `opts`: commander `CommandOptions` | Marks the class as a command and registers it under `CLI_COMMAND` |
 | `@Command(config: ICommand)` | class | every field of `ICommand`, below | Same, with the full option set |
+| `@SystemTask(reason)` | class | `reason`: why the command runs without a user | Records the reason; see [Commands that run as `SYSTEM`](#commands-that-run-as-system) |
 
 `@Command` is independent of the order of `@Argument` and `@Option` on the same class.
 
@@ -73,6 +74,18 @@ export class ReportTenants extends CliCommand {
 
 The services are resolved in the listed order, only when the command runs, before the command is created; a failure stops the run before the command.
 
+### Commands that run as `SYSTEM`
+
+No user is signed in when a command runs, so every authorization check in it denies access. A command whose work belongs to nobody wraps that work in `authz().runAs(SYSTEM, '<reason>', fn)` and carries `@SystemTask('<reason>')`, so a reviewer sees which commands run unchecked:
+
+```ts
+@SystemTask('removes expired sessions of every tenant')
+@Command('sessions:purge', 'Deletes expired sessions')
+export class PurgeSessionsCommand extends CliCommand { /* ... */ }
+```
+
+`@SystemTask` grants nothing: it only records the reason, which `spinajs build` writes into the manifest and `spinajs doctor` asks for ([AUTHZ009](../compiler/diagnostics/AUTHZ009.md)). `@spinajs/cli` re-exports it and `systemTaskOf(target)`, which reads the reason, from `@spinajs/util`. See [System tasks](../util/18-system-tasks.md) and [Run code without a user](../authz/recipes/03-run-code-without-a-user.md).
+
 ## Subcommands
 
 Give the child `parent: '<parent name>'`. Nesting is unlimited, and the file order does not matter: `Cli` builds every command first and assembles the tree afterwards.
@@ -98,8 +111,8 @@ export class CacheClearCommand extends CliCommand { /* spinajs cache clear */ }
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `CliCommand` | Abstract base; each subclass is resolved by its own class with `DI.resolve(type)`, lazily, at most once per run. Lifetime is the class's own: singleton unless the class has `@NewInstance()` or another lifetime decorator | none; every command is user code | Commands shipped by `@spinajs/fs`, `@spinajs/http`, `@spinajs/orm-cli` and others, plus this package's `configuration:dump` | Subclass `CliCommand` and add `@Command`; share code through an abstract undecorated base; swap a shipped command's instance with `DI.register(Sub).as(ShippedCommand)` |
-| `'__cli_command__'` | String token; every `@Command` class is registered under it at decoration time | every decorated command class | none | Read-only for you: `Cli` does not resolve it. `DI.getRegisteredTypes('__cli_command__')` lists the command classes imported so far without instantiating them |
+| `CliCommand` | Abstract base; each subclass is resolved by its own class with `DI.resolve(type)`, lazily, at most once per run. Lifetime is the class's own: singleton unless the class has `@NewInstance()` or another lifetime decorator | none; every command is user code | [This package's commands](08-command-reference.md) and [those of other packages](09-commands-of-other-packages.md) | Subclass `CliCommand` and add `@Command`; share code through an abstract undecorated base; swap a shipped command's instance with `DI.register(Sub).as(ShippedCommand)` |
+| `CLI_COMMAND` | `Token<CliCommand>` with the key `'__cli_command__'`; every `@Command` class is registered under it at decoration time | every decorated command class | none | Read-only for you: `Cli` does not resolve it. `DI.getRegisteredTypes(CLI_COMMAND.key)` lists the command classes imported so far without instantiating them |
 
 ### `CliCommand`: what you implement
 
@@ -168,7 +181,7 @@ Discovery finds every exported command of a file ([Command discovery](05-command
 
 `Cli` builds the commander command from the discovered class's metadata, but gets the instance with `DI.resolve(<discovered class>)`. A registration `.as(<discovered class>)` therefore swaps the code that runs while the name, arguments and options stay the same.
 
-Register the replacement before `Cli.resolve()` dispatches, in your own entry point ([`Cli` service](07-cli-service.md#run-the-cli-from-your-own-entry-point)). Keep the subclass out of every `system.dirs.cli` directory: it inherits the `@Command` metadata, so discovery would add it as a second command with the same name.
+Register the replacement before `Cli.resolve()` dispatches: in a module the `spinajs` bin imports first ([`system.cli.imports`](01-running-the-cli.md#configuration)), or in your own entry point ([`Cli` service](07-cli-service.md#run-the-cli-from-your-own-entry-point)). Keep the subclass out of every `system.dirs.cli` directory: it inherits the `@Command` metadata, so discovery would add it as a second command with the same name.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -184,7 +197,7 @@ export class AuditedMigrateUpCommand extends MigrateUpCommand {
   }
 }
 
-// In your entry point, before `DI.resolve(Cli)`:
+// Runs when the module is imported: list its built file in `system.cli.imports`.
 DI.register(AuditedMigrateUpCommand).as(MigrateUpCommand);
 ```
 
@@ -194,6 +207,7 @@ DI.register(AuditedMigrateUpCommand).as(MigrateUpCommand);
 - Commands are resolved lazily. Unrelated commands are never instantiated, so a command whose `resolve()` throws breaks only its own invocation.
 - The parents on the dispatch path are resolved too: `spinajs db migrate` resolves `db` (its `onCreation` and hooks run) before `migrate`.
 - A subclass of a decorated command inherits its options and arguments. `@Option` or `@Argument` on the subclass adds to a copy, so the parent command does not get them.
+- `META_COMMAND` (`'cli:command'`) is the metadata key of the `ICommand`; a tool that lists commands reads it with `Reflect.getMetadata(META_COMMAND, type)`.
 - Two commands with the same name are both added; commander dispatches to the first one registered.
 - Command descriptions, summaries and help texts go through the [translator](07-cli-service.md#translation) once, when the tree is built.
 
@@ -206,7 +220,7 @@ DI.register(AuditedMigrateUpCommand).as(MigrateUpCommand);
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the args in the name become part of the command name, and `spinajs report daily` is an unknown command
+// Don't: an argument in the name has no description in the help and no `choices`, so `spinajs report dayly` runs
 @Command('report <period>', 'Prints a report')
 export class ReportCommand extends CliCommand {}
 
@@ -217,7 +231,7 @@ export class ReportCommand extends CliCommand {}
 ```
 
 ```ts
-// Don't: extending a decorated command and adding @Option leaks `--format` into `report` as well
+// Don't: the subclass inherits every argument and option of `report`, so `report:csv` asks for them too
 @Command('report:csv', 'Prints a CSV report')
 @Option('--format <f>', false)
 export class CsvReportCommand extends ReportCommand {}
@@ -264,7 +278,7 @@ export class DbVacuumCommand extends CliCommand {
 
 ## Built-in commands
 
-- `doctor`: checks `app.manifest.json`; see [compiler/doctor](../compiler/doctor.md).
+See the [command reference](08-command-reference.md) for the commands of this package and [Commands of other packages](09-commands-of-other-packages.md) for the rest.
 
 ## Related
 

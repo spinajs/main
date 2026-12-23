@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI, type ContainerSnapshot } from '@spinajs/di';
-import { normalizeRetry, resolveWorkflowConfig, type WorkflowConfig } from '../src/index.js';
+import { normalizeRetry, resolveWorkflowConfig, type WorkflowSection } from '../src/index.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { rejects } from './support/rows.js';
 
@@ -22,9 +22,9 @@ describe('workflow configuration through the registered schema', function () {
   });
 
   /** Boots as an application does, so that `WorkflowBootstrapper` has registered the schema when the configuration loads. */
-  const configured = async (retry: Record<string, unknown>): Promise<Partial<WorkflowConfig>> => {
+  const configured = async (retry: Record<string, unknown>): Promise<WorkflowSection> => {
     await bootTestEnv({ bootstrap: true, workflow: { retry } });
-    return (await DI.resolve(Configuration)).get<Partial<WorkflowConfig>>('workflow');
+    return (await DI.resolve(Configuration)).get<WorkflowSection>('workflow');
   };
 
   it('keeps a numeric duration a number of milliseconds', async () => {

@@ -59,16 +59,17 @@ Use it with `Driver: 'orm-driver-sqlite-immediate'`.
 
 ## Important behaviour
 
-- One writer handle, no per-transaction connection. Outermost transactions therefore run one at a time: a second `transaction()` waits until the first has committed or rolled back. Nested calls are savepoints and never wait.
+- One writer handle, no per-transaction connection. Outermost transactions therefore run one at a time: a second `transaction()` waits until the first has committed or rolled back. Nested calls are savepoints and do not queue behind other transactions, but savepoints of one level take turns: under `Promise.all` the second starts when the first is released, and the other statements of that level wait too. See [Transactions](../orm/08-transactions.md).
 - While a transaction is open, a statement from another async path that needs the writer handle — every write, and every read when there is no read pool (`:memory:`, `Pool.Max` 1) — waits until the transaction ends. It never joins the transaction. A statement issued after its own transaction ended, from that transaction's async path, counts as one from another path and waits too. A read on a read handle does not wait and sees committed rows only.
 - Code inside a transaction must not wait for such a held statement, or for another outermost transaction of the same connection: both wait for this transaction to end, so the callback never resolves.
 - `SELECT`s inside a transaction always use the writer, so they see the transaction's own uncommitted writes.
 - `BEGIN` is `DEFERRED`. A transaction holds no lock until its first statement that needs one.
 - `driver.Transactions.lockTableShared(t)` sends `DELETE FROM <t> WHERE 0`: a write that deletes nothing but takes the database's `RESERVED` lock, which keeps every other writer, in this process or another, out until the transaction ends. The lock covers the whole file, not only `t`. Outside a transaction it throws `InvalidOperation`. See [Shared table lock](../orm/08-transactions.md#shared-table-lock).
 - `SupportedIsolationLevels` is `['SERIALIZABLE']`: `sqlite3` outside shared-cache mode serializes access to the file. Other levels are rejected, not ignored.
+- `PRAGMA foreign_keys` cannot change inside a transaction. `driver.Transactions.schemaChange(run)` turns enforcement off around a transaction and checks the keys before it commits; see [Change a referenced table](04-schema-and-ddl.md#change-a-referenced-table-with-foreign-keys-enforced).
 - DDL is transactional in SQLite: `CREATE TABLE` and `ALTER TABLE` inside a rolled-back transaction are undone.
 - A failed `Transaction` statement is mapped like any other: `OrmException` with the `sqlite3` error in `inner`, or `ConstraintViolation` for a constraint checked at `COMMIT` (see [Connection and driver](01-connection.md#errors)).
-- Statements inside a transaction are never retried; a `SQLITE_BUSY` there fails at once and the transaction rolls back.
+- Statements inside a transaction are never retried; a statement that is still locked out after `sqlite3`'s busy timeout (1000 ms) fails with `SQLITE_BUSY` and the transaction rolls back.
 
 ## Best practices
 

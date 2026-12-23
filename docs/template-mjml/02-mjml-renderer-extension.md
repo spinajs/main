@@ -24,10 +24,12 @@
 | --- | --- | --- | --- |
 | `Type` | getter | `'mjml'` | Give a variant its own name for `Templates.compile()`. |
 | `Extension` | getter | `'.mjml'` | Give a variant its own file extension for `Templates.render()`. Single segment: `extname()` of `invoice.print.mjml` is `.mjml`. |
-| `Options` | `@Config('templates.mjml')` property | not set | Read MJML options from another key: redeclare it with `@Config('<key>')`. |
+| `Options` | `@Config('templates.mjml')` property | `{}` | Read MJML options from another key: redeclare it with `@Config('<key>')`. |
 | `render(templateName, model, language?)` | method | Handlebars pass, then `mjml2html()` | Pre- or post-process; call `super.render()` to keep the pipeline. |
 | `renderToFile(template, model, filePath, language?)` | method | `render()`, then write the file | Change where or how the HTML is stored. It calls `this.render()`, so a `render()` override applies to files too. |
 | `Templates` | `@LazyInject(Templates)` property | `Templates` of the container that built the renderer | Rarely needed; use it to run another engine as the pre-pass. |
+
+Both methods take `options?: IRenderOptions` as the last argument. An override must accept it and pass it to `super`: the Handlebars pass runs in its own perf span, and without `options.redact` that span records an error with the secret in it.
 
 Inherited from `TemplateRenderer` and usable in a subclass: `Log` (`renderer` logger), `resolveContent()`, `resolveLocalPath()`, `isUri()`, `CacheMode`, `withCache()`. `MjmlRenderer` itself does not cache; `withCache()` caches by template path, so do not use it for the final HTML, which depends on the model.
 
@@ -37,13 +39,13 @@ Do it when every `.mjml` render must change, eg. a tracking pixel, a legal foote
 
 - Register the subclass and unregister `MjmlRenderer` **before** the first `DI.resolve(Templates)`. `Templates` keeps the list it got on first resolve.
 - Without `DI.unregister(MjmlRenderer)`, both have `Extension` `'.mjml'` and `Templates` keeps picking `MjmlRenderer`, which registered first.
-- `DI.register(TrackedMjmlRenderer).as(TemplateRenderer)` works the same as the decorator.
+- `DI.register(TrackedMjmlRenderer).as(TemplateRenderer)` works the same as the decorator. `DI.register(TrackedMjmlRenderer).as(MjmlRenderer)` puts the subclass in the place of `MjmlRenderer`, without the decorator and `DI.unregister()`.
 
 ```ts sample
 import '@spinajs/templates-handlebars';
 import { MjmlRenderer } from '@spinajs/templates-mjml';
 import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { IRenderOptions, TemplateRenderer, Templates } from '@spinajs/templates';
 
 interface TrackedModel {
   trackingId?: string;
@@ -51,8 +53,8 @@ interface TrackedModel {
 
 @Injectable(TemplateRenderer)
 class TrackedMjmlRenderer extends MjmlRenderer {
-  public async render(templateName: string, model: unknown, language?: string): Promise<string> {
-    const html = await super.render(templateName, model, language);
+  public async render(templateName: string, model: unknown, language?: string, options?: IRenderOptions): Promise<string> {
+    const html = await super.render(templateName, model, language, options);
     const trackingId = (model as TrackedModel | undefined)?.trackingId;
 
     if (!trackingId) {
@@ -120,11 +122,11 @@ console.log(PrintMjmlRenderer.name);
 
 ### The Handlebars pre-pass
 
-`MjmlRenderer` never imports `@spinajs/templates-handlebars`; it calls `Templates.compile(template, 'handlebars', model, language)`. So:
+`MjmlRenderer` holds no reference to `HandlebarsRenderer`; it calls `Templates.compile(template, 'handlebars', model, language, options)`. So:
 
 - importing this package registers the Handlebars renderer; a replacement must register a renderer with `Type` `'handlebars'`, or `.mjml` renders throw `InvalidOperation: No renderer for handlebars`;
 - Handlebars helpers, options (`templates.handlebars`) and its delegate cache (`templates.cache.mode`) apply to `.mjml` files too;
-- to use another engine as the pre-pass, override `render()` and call `this.Templates.compile(template, '<type>', ...)` with that engine's `Type`. The engine must read any file path, not only its own extension; `HandlebarsRenderer` does.
+- to use another engine as the pre-pass, override `render()` and call `this.Templates.compile(template, '<type>', model, language, options)` with that engine's `Type`. The engine must read any file path, not only its own extension; `HandlebarsRenderer` does.
 
 ### MJML compiler hooks through config
 

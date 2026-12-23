@@ -14,11 +14,6 @@ import { TelemetryStore } from './store.js';
 export const DEFAULT_PREFIX = 'http';
 
 /**
- * Histogram bucket boundaries ( ms ) for request duration.
- */
-export const DURATION_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
-
-/**
  * Route label of every request no route matched.
  */
 export const UNMATCHED_ROUTE = '<unmatched>';
@@ -67,10 +62,10 @@ export class TelemetryMiddleware extends ServerMiddleware {
    */
   protected Prefix = DEFAULT_PREFIX;
 
-  @Config('telemetry.prefix', { defaultValue: DEFAULT_PREFIX })
+  @Config('telemetry.prefix')
   protected ConfiguredPrefix!: string;
 
-  @Config('telemetry.buckets', { defaultValue: DURATION_BUCKETS_MS })
+  @Config('telemetry.buckets')
   protected Buckets!: number[];
 
   protected metrics!: Metrics;
@@ -96,7 +91,7 @@ export class TelemetryMiddleware extends ServerMiddleware {
     this.metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
 
     // A subclass that overrode Prefix keeps it; otherwise configuration wins.
-    const prefix = this.Prefix !== DEFAULT_PREFIX ? this.Prefix : this.ConfiguredPrefix ?? DEFAULT_PREFIX;
+    const prefix = this.Prefix !== DEFAULT_PREFIX ? this.Prefix : this.ConfiguredPrefix;
 
     const map: MetricMap = this.metrics.defineMetrics(prefix, [
       {
@@ -110,7 +105,7 @@ export class TelemetryMiddleware extends ServerMiddleware {
         help: 'HTTP request duration in milliseconds',
         type: 'histogram',
         labelNames: ['method', 'route', 'status'],
-        buckets: this.Buckets ?? DURATION_BUCKETS_MS,
+        buckets: this.Buckets,
       },
       {
         name: 'requests_in_flight',
@@ -143,7 +138,7 @@ export class TelemetryMiddleware extends ServerMiddleware {
    */
   public onBefore({ storage }: IMiddlewareContext): void {
     // Not a @Config field: its getter throws in a middleware built with `new`, outside DI.
-    if (DI.get(Configuration)?.get<boolean>('telemetry.http.enabled', true) === false) return;
+    if (DI.get(Configuration)?.get<boolean>('telemetry.http.enabled') === false) return;
 
     try {
       this.ensureMetrics();

@@ -16,7 +16,7 @@ Importing the package registers `OtlpLogTarget` in DI under the name `"OtlpLogTa
 
 | Feature | What it does |
 | --- | --- |
-| [OTLP log target](01-otlp-log-target.md) | `OtlpLogTarget`: configuration, write and flush flow, DI registration, one instance per target name |
+| [OTLP log target](01-otlp-log-target.md) | `OtlpLogTarget`: configuration, write and flush flow, DI registration, one instance per target name and endpoint |
 | [OTLP log record mapping](02-otlp-log-record-mapping.md) | How an `ILogEntry` becomes an OTLP `LogRecord`: severity, body, attributes, `exception.*`, trace context |
 | [Delivery, retry and buffering](03-delivery-retry-and-buffering.md) | The batch queue, the retry policy, `Retry-After`, requeue on transient errors, drop on permanent ones |
 | [Drop hook and fallback targets](04-drop-hook-and-fallback.md) | `OnDropped`: where undelivered entries go, and spilling them to a durable target with `FallbackGroupTarget` |

@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { MigrationTransactionMode } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/orm-sqlite';
-import { Clock, DbTimeSource, FakeClock, RunModel, ScheduleModel, Scheduler, ScheduledTask, defineSchedule } from '@spinajs/scheduler';
+import { Clock, DbTimeSource, FakeClock, RunModel, SCHEDULER_CONFIGURATION_SCHEMA, ScheduleModel, Scheduler, ScheduledTask, defineSchedule } from '@spinajs/scheduler';
 import '@spinajs/tenancy/scheduler';
 import { createTestApp } from '@spinajs/testing';
 
@@ -19,6 +19,8 @@ const clock = new FakeClock('2026-01-05T10:00:00Z');
 const sqlite = (Name: string) => ({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name, Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } });
 await createTestApp({
   bootstrap: false,
+  // what SchedulerBootstrapper registers in an app: the schema fills the scheduler defaults
+  schemas: [SCHEDULER_CONFIGURATION_SCHEMA],
   config: { db: { DefaultConnection: 'sqlite', Connections: [sqlite('sqlite'), sqlite('queue')] }, tenancy: { tenants: [{ id: 'acme' }] } },
   register: (container) => {
     container.register(() => clock).as(Clock);
