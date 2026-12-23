@@ -1,6 +1,6 @@
 # `render-image` command
 
-`spinajs render-image` turns an HTML file, or a template, into a PNG or JPEG screenshot. Use it in CI to produce images for visual comparison, or to preview a template without writing code.
+`spinajs render-image` turns an HTML file, or a template, into a PNG, JPEG or WebP screenshot. Use it in CI to produce images for visual comparison, or to preview a template without writing code.
 
 ```sh
 spinajs render-image <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--width <px>] [--height <px>] [--scale <n>] [--type png|jpeg|jpg|webp]
@@ -102,7 +102,7 @@ Add your `cli` directory to `system.dirs.cli` in your config so `Cli` finds it (
 
 - **An unknown type fails.** `--type gif` throws `InvalidArgument` before rendering.
 - **An explicit `--type` is not checked against `--output`.** `--type jpeg -o shot.png` writes JPEG bytes to `shot.png`. Keep the two in line.
-- **The viewport is all or nothing.** Give any of `--width`, `--height`, `--scale` and the missing ones default to `800`, `600` and `1`. Give none and Puppeteer's default viewport is used.
+- **The viewport is all or nothing.** Give any of `--width`, `--height`, `--scale` and the missing ones default to `800`, `600` and `1`. Give none and Puppeteer's default viewport is used. The values are not checked: a non-number fails the render with a Puppeteer protocol error.
 - **Template mode needs a text template.** `--template` passes `input` to `Templates.render()`, so `card.pug` works and `card.png` throws `NotSupported`.
 - **Template mode serves the template's directory.** Relative URLs resolve through the injected `<base href>`; the template model has no `__http_template_port__` key in this mode.
 - **Every run launches a new Chromium.** The command disposes the renderer at the end; there is no warm browser between runs.

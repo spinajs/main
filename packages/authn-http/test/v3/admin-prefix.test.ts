@@ -42,9 +42,9 @@ describe('authn.http.admin.basePath', function () {
     expect(await mountedPaths(values)).to.deep.eq(under('/api/internal/authn/users'));
   });
 
-  it('leaves the effective authn.http.admin unset when the app names nothing', async () => {
+  it('defaults authn.http.admin.basePath to authn/admin/users when the app names nothing', async () => {
     const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    expect(configuration.get('authn.http.admin')).to.eq(undefined);
+    expect(configuration.get('authn.http.admin')).to.deep.eq({ basePath: 'authn/admin/users' });
   });
 
   it('refuses an empty basePath at boot, naming its full path', async () => {

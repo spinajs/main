@@ -27,8 +27,9 @@ npm install @spinajs/email-smtp-transport
 | [Attachments](05-attachments.md) | Attachments read through `@spinajs/fs` as the sending principal before the transport runs. |
 | [Recipient redirect](06-recipient-redirect.md) | `redirectTo` sends every mail of a dev or staging connection to a test inbox; refused on production. |
 | [Secret redaction](07-secret-redaction.md) | `IEmail.redact` keeps reset tokens and links out of the queue, events, logs and errors. |
-| [Password mails](08-password-mailer.md) | `EmailPasswordMailer` sends `@spinajs/authn-local` reset and invite mails from built-in MJML templates a project can replace. |
+| [Password mails](08-password-mailer.md) | `EmailPasswordMailer` sends the password, sign-in code and address mails of `@spinajs/authn-local` from built-in MJML templates a project can replace. |
 | [CLI commands](09-cli-commands.md) | `email-send` and `email-server`. |
+| [Mail language](10-mail-language.md) | `IEmail.lang`: one template for every language, the default language, what a deferred mail keeps. |
 
 Task-first guides: [Recipes](recipes/README.md).
 
@@ -55,6 +56,8 @@ export default {
   },
 };
 ```
+
+The shipped `email.templateFs` is `'email-templates'`. Register an `fs` provider with that name and resolve `fsService` before `EmailService`, or set `email.templateFs: ''` when no mail uses a template file; see [Transports](02-transports.md#important-behaviour).
 
 Send a mail:
 

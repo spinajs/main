@@ -1,6 +1,6 @@
 # Controller discovery
 
-`ControllerSource` services tell the `Controllers` loader which controller classes exist. Two ship with the package: a directory scan and a DI registry reader. Add your own to mount controllers from a plugin manifest or a remote registry. `@MountWhen` mounts a controller on a condition, and `Controllers.add()` mounts one more controller after startup.
+`ControllerSource` services tell the `Controllers` loader which controller classes exist. Three ship with the package: a directory scan, a manifest reader and a DI registry reader. Add your own to mount controllers from a plugin manifest or a remote registry. `@MountWhen` mounts a controller on a condition, and `Controllers.add()` mounts one more controller after startup.
 
 ## How it works
 
@@ -15,7 +15,7 @@ Sources only **discover**. They never create controller instances; DI does that 
 
 ### `FilesystemControllerSource`
 
-1. `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.controllers')` lists every `.ts` and `.js` file (not `.d.ts`) under each directory in `system.dirs.controllers`.
+1. Without a manifest, or in `off` mode, `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.controllers')` lists every `.ts` and `.js` file (not `.d.ts`) under each directory in `system.dirs.controllers`.
 2. The scan returns one entry per exported class of each file. A default-exported class counts as one export.
 3. An export is a controller when its prototype extends `BaseController` or carries the route descriptor (`CONTROLLED_DESCRIPTOR_SYMBOL`). DTO classes and helpers in the same file are skipped; several controllers in one file are all found.
 
@@ -24,11 +24,11 @@ Sources only **discover**. They never create controller instances; DI does that 
 1. It reads the effective manifest mode and manifest from `effectiveManifestOf(container)`. In `off` mode, or `prefer` without a registered manifest, it returns nothing; `require` without a manifest throws `ManifestMissing`.
 2. Otherwise it returns the classes the manifest lists in `controllers`, re-sorted the way the directory scan orders files (`glob`'s locale-aware sort, not the compiler's code-unit order), so routes register in the same order in both modes. The manifest loads the controllers discovery finds: for the app, the ones a file under the `system.dirs.controllers` of its build exports, and for each package, the ones under the dirs that package's config declares. An app's other controllers stay listed with `mountedBy` and are skipped here, so they run only if a registration does (see [The app's own classes](../manifest/README.md#the-apps-own-classes)). An abstract base, or a package controller another source mounts (authz-http's explain route) is not listed. Each file goes through `manifestFileFor` (root containment and hash), and entries of a listed package that is not installed are skipped.
 3. The same filter as the directory scan applies: only `BaseController` subclasses and classes with the route descriptor are kept.
-4. In `require` mode `FilesystemControllerSource` returns nothing and never scans, so the manifest is the only file-backed source. In `prefer` mode both lists merge and the loader deduplicates by type.
+4. With a manifest in effect `FilesystemControllerSource` never scans. In `require` mode it returns nothing; in `prefer` mode it lists the same manifest entries, and the loader deduplicates by type.
 
 ### `DiRegistryControllerSource`
 
-1. It reads `DI.getRegisteredTypes(BaseController)`: every class registered with `DI.register(X).as(BaseController)` before `Controllers` resolves, typically by a package `Bootstrapper`.
+1. It reads `DI.getRegisteredTypes(BaseController)`: every class registered with `DI.register(X).as(BaseController)` before `Controllers` resolves. No configuration key is needed.
 2. The `file` of each entry is the `SourceFile` the route decorators captured at import, or `<di>` when no route decorator ran.
 
 ### Adding a controller at runtime
@@ -42,7 +42,7 @@ Sources only **discover**. They never create controller instances; DI does that 
 
 ### Mounting on a condition: `@MountWhen`
 
-`@MountWhen(condition)` mounts a controller only when `condition` returns `true`. The condition gets the container `Controllers` was resolved in (the root container of an application) and the `Configuration`, and may be async:
+`@MountWhen(condition)` mounts a controller only when `condition` (type `MountCondition`) returns `true`. The condition gets the container `Controllers` was resolved in (the root container of an application) and the `Configuration`, and may be async:
 
 ```ts
 import { BaseController, BasePath, Get, MountWhen, Ok } from '@spinajs/http';
@@ -68,7 +68,7 @@ export class ReportsController extends BaseController {
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `system.dirs.controllers` | `string[]` | not set | absolute directories | Directories `FilesystemControllerSource` scans, recursively. |
+| `system.dirs.controllers` | `string[]` | not set | absolute directories | Directories `FilesystemControllerSource` scans, recursively. The lists of all packages and of the app are joined; the app's list does not replace the others. |
 
 ```ts
 export default {
@@ -81,12 +81,34 @@ export default {
 };
 ```
 
+### Controllers of a package
+
+The `@spinajs` packages ship their controllers through this key. The configuration file of the package adds its compiled controllers directory:
+
+```ts
+// packages/billing-http/src/config/billing-http.ts
+import { packageLibDirs } from '@spinajs/util';
+
+export default {
+  system: { dirs: { controllers: packageLibDirs('billing-http', 'controllers') } },
+};
+```
+
+`packageLibDirs(name, path)` returns `lib/<path>` of `@spinajs/<name>` under two `node_modules` folders: the one of the workspace root (`WORKSPACE_ROOT_PATH`, else the working directory) and the one of its parent folder. A directory that does not exist is skipped. The app loads the package's configuration file by itself, so installing the package mounts its controllers.
+
+The app loads configuration files only of packages in the `@spinajs` scope (see [Configuration files](../configuration/03-config-files.md)). For a package in another scope, choose one of these:
+
+| Way | Where | Code |
+| --- | --- | --- |
+| The app lists the directory | configuration file of the app | `system: { dirs: { controllers: [resolve('node_modules/@acme/billing-http/lib/controllers')] } }`, with `resolve` from `node:path`. |
+| The package registers each class | top level of the package's entry file, which the app imports | `DI.register(InvoicesController).as(BaseController)` |
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ControllerSource` | Abstract class `ControllerSource` (an `AsyncService`); list `Array.ofType(ControllerSource)`, each a singleton; resolved by `Controllers.getSources()` and by the `http:controllers:cache` command | `FilesystemControllerSource`, `DiRegistryControllerSource` | `ExplainControllerSource` in `@spinajs/authz-http` (mounts a debug controller outside production only) | Add one with `@Injectable(ControllerSource)`. Remove one with `DI.unregister(FilesystemControllerSource)` before `Controllers` resolves, or override `Controllers.getSources()`. |
-| Registered controller | `BaseController` list | none | any class | `DI.register(MyController).as(BaseController)` in a `Bootstrapper`, before `Controllers` resolves. |
+| `ControllerSource` | Abstract class `ControllerSource` (an `AsyncService`); list `Array.ofType(ControllerSource)`, each a singleton; resolved by `Controllers.getSources()` and by the `http:controllers:cache` command | `FilesystemControllerSource`, `ManifestControllerSource`, `DiRegistryControllerSource` | `ExplainControllerSource` in `@spinajs/authz-http` (mounts a debug controller outside production only) | Add one with `@Injectable(ControllerSource)`. Remove one with `DI.unregister(FilesystemControllerSource)` before `Controllers` resolves, or override `Controllers.getSources()`. |
+| Registered controller | `BaseController` list | none | any class | `DI.register(MyController).as(BaseController)` at module top level or in a `Bootstrapper`, before `Controllers` resolves. |
 
 ### `ControllerSource`: custom implementation
 
@@ -152,7 +174,7 @@ Keep these controllers out of `system.dirs.controllers`, or the directory scan m
 
 ## Best practices
 
-- Register package controllers from a `Bootstrapper` with `DI.register(MyController).as(BaseController)`, so the app does not need to list the package's directory.
+- Ship the controllers of a package with [`system.dirs.controllers`](#controllers-of-a-package) in the package's configuration, so the app does not list the directory. Use `DI.register(MyController).as(BaseController)` for a single class that no directory holds.
 - Put a condition on the controller with `@MountWhen` when its mounting depends on configuration or a service. Reach for a custom source when the list of controllers itself is kept elsewhere: a table in one place, as in the sample above, or a debug route mounted outside production, as the explain route of `@spinajs/authz-http` does.
 - Ship the `.d.ts` files next to the compiled controllers; the cache parses them.
 
@@ -204,5 +226,6 @@ export async function enableWeatherPlugin() {
 
 - [Controllers and routing](02-controllers-and-routing.md): what happens to the listed controllers.
 - [Controller cache and CLI](21-controller-cache-and-cli.md): why `file` matters.
+- [Configuration files](../configuration/03-config-files.md): which files an app loads and how `system.dirs` lists are joined.
 - [`@spinajs/reflection`](../reflection/README.md): `@ListFromFiles`, used by the directory scan.
 - [`@spinajs/di`](../di/README.md): `Array.ofType`, `ClassInfo` and `Bootstrapper`.

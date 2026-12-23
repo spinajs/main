@@ -62,7 +62,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.handlebars` | Handlebars `CompileOptions` | unset | `data`, `compat`, `knownHelpers`, `knownHelpersOnly`, `noEscape`, `strict`, `assumeObjects`, `preventIndent`, `ignoreStandalone`, `explicitPartialContext` | Passed as the second argument of `Handlebars.compile()` for every template this renderer compiles |
+| `templates.handlebars` | Handlebars `CompileOptions` | `{}` | `data`, `compat`, `knownHelpers`, `knownHelpersOnly`, `noEscape`, `strict`, `assumeObjects`, `preventIndent`, `ignoreStandalone`, `explicitPartialContext` | Passed as the second argument of `Handlebars.compile()` for every template this renderer compiles. `HANDLEBARS_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of these keys at boot (`knownHelpers` maps names to booleans, the others are booleans); a wrong one fails the boot with `InvalidConfiguration` |
 | `templates.cache.mode` | `'cache' \| 'revalidate' \| 'always'` | unset: `always` when `configuration.isDevelopment` is `true`, else `cache` | `cache`, `revalidate`, `always` | How compiled delegates are reused; see [Caching](#caching) |
 | `configuration.isDevelopment` | `boolean` | `false` | `true`, `false` | Picks the cache mode when `templates.cache.mode` is unset |
 | `intl.defaultLocale` | `string` | set by `@spinajs/intl` | any loaded locale | Render language when neither the argument nor the request store gives one |
@@ -100,7 +100,7 @@ A failed stat in `revalidate` mode logs a warning and serves the cached delegate
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Handlebars engine | `TemplateRenderer` (list element) and `HandlebarsRenderer`; singleton | `HandlebarsRenderer` | `PugRenderer` (`@spinajs/templates-pug`), `MjmlRenderer` (`@spinajs/template-mjml`) and other engines for other extensions | Subclass and swap it, see [Customizing the renderer](04-customizing-the-renderer.md) |
+| Handlebars engine | `TemplateRenderer` (list element) and `HandlebarsRenderer`; singleton | `HandlebarsRenderer` | `PugRenderer` (`@spinajs/templates-pug`), `MjmlRenderer` (`@spinajs/templates-mjml`) and other engines for other extensions | Subclass and swap it, see [Customizing the renderer](04-customizing-the-renderer.md) |
 | Helpers and partials | The default `handlebars` module environment | 95 helpers, no partials | Your helpers and partials | `Handlebars.registerHelper()` / `registerPartial()`, see [Custom helpers and partials](03-custom-helpers-and-partials.md) |
 | Template source | `@spinajs/fs` provider named in the `fs://` URI | Local disk for bare paths | Any `fs` provider (`fs-s3`, `fs-ftp`, ...) | Configure a provider in `fs.providers`; see [Providers and configuration](../fs/01-providers-and-configuration.md) |
 | Render language | `AsyncLocalStorage` store read by `guessLanguage()` | `intl.defaultLocale` | Your language source | Run the render inside `store.run({ language }, ...)`; see [Request language](../intl/04-request-language.md) |

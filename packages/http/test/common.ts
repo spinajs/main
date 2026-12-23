@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
-import { FrameworkConfiguration } from '@spinajs/configuration';
+import { FrameworkConfiguration, ManifestConfigurationSource } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { fsService } from '@spinajs/fs';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
@@ -46,10 +47,15 @@ export function dir(path: string) {
 }
 
 export class TestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  // The manifest source decides system.manifest from the environment; the file sources would bring in the config of
+  // every installed package.
+  protected loadSources(): void {
+    super.loadSources();
+    this.Sources = this.Sources.filter((s) => s instanceof ManifestConfigurationSource);
+  }
 
-    this.Config = {
+  protected onLoad(): IConfigLike {
+    return {
       system: {
         dirs: {
           locales: [dir('./../src/locales'), dir('./locales')],
@@ -58,6 +64,9 @@ export class TestConfiguration extends FrameworkConfiguration {
       },
       fs: {
         defaultProvider: 'fs-temp',
+        // This in-memory configuration applies no schema defaults.
+        hasher: { defaultAlgorithm: 'sha256' },
+        fileInfo: { timeout: 30000, args: ['-n'] },
         providers: [
           {
             service: 'fsNative',

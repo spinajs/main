@@ -10,7 +10,7 @@ Read environment variables into one typed settings object, check every value onc
 
 ## What you need
 
-- Packages: `@spinajs/util`, `@spinajs/exceptions`, and `luxon` installed next to them (see [Install](../README.md#install)).
+- Packages: `@spinajs/util`, `@spinajs/exceptions`
 
 ## Steps
 

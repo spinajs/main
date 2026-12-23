@@ -40,8 +40,8 @@ aws-parameters://<path>/*[?withDecryption=true|false][&default=<value>|&optional
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `aws.parameterStore` | object | `{}` | `SSMClientConfig` keys | Passed to `new SSMClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
-| `aws.parameterStore.cacheTtl` | number (ms) | `300000` (`DEFAULT_CACHE_TTL`) | any number; `<= 0` disables caching | How long a fetched parameter or tree is reused. See [Caching](04-caching.md). |
+| `aws.parameterStore` | object | `{ cacheTtl: 300000 }` | `SSMClientConfig` keys | Passed to `new SSMClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
+| `aws.parameterStore.cacheTtl` | number (ms) | `300000` | any number; `<= 0` disables caching | How long a fetched parameter or tree is reused. Checked by `AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA`. See [Caching](04-caching.md). |
 | `aws.parameterStore.logger` | - | - | - | Ignored: the client logs through `createSdkLogger('AwsParameterStoreVarProtocol')`. |
 
 ```ts
@@ -77,7 +77,8 @@ aws: {
 - Group a service's settings under one path (`/prod/billing/...`) and load them with one `/*` instead of one string per key.
 - Grant `ssm:GetParameter` for single reads, `ssm:GetParametersByPath` for `/*`, and `kms:Decrypt` for `SecureString` parameters.
 - Convert types in your config class or service (`Number(config.get('billing.db.port'))`), or in a [subclass of the protocol](05-replacing-and-extending-the-aws-protocols.md#parameter-store-typed-hierarchy-values).
-- Keep secrets in Secrets Manager and read them with `aws-secrets://`; use Parameter Store for settings.
+- Keep secrets in Secrets Manager and read them with `aws-secrets://`; use Parameter Store for settings. Read a `SecureString` parameter by its own name, never through `/*`.
+- The SDK logs every request at `info` through the logger `AwsParameterStoreVarProtocol`. In production give that logger level `warn`, with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
 
 ## Patterns and antipatterns
 

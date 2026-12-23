@@ -19,7 +19,7 @@ The environment decides which environment-specific config files load (`db.dev.js
 
 ### Before the configuration resolves
 
-`chooseEnvironment(argv?, env?)` applies the same order (`--env`, `APP_ENV`, `NODE_ENV`, `'development'`) to `process.argv` and `process.env`, or to the arguments you pass. It returns the name as given and where it came from (`'--env'`, `'APP_ENV'`, `'NODE_ENV'` or `'default'`). Use it in a start-up check that runs before `Configuration`, so the check and the loaded files agree. It does not see a `process.env` DI value or an `Env` set in code.
+`chooseEnvironment(argv?, env?)` applies the same order (`--env`, `APP_ENV`, `NODE_ENV`, `'development'`) to `process.argv` and `process.env`, or to the arguments you pass. It returns a `ChosenEnvironment`: `name` as given, and `from`, where it came from (`'--env'`, `'APP_ENV'`, `'NODE_ENV'` or `'default'`). Use it in a start-up check that runs before `Configuration`, so the check and the loaded files agree. It does not see a `process.env` DI value or an `Env` set in code.
 
 ```ts sample
 import { chooseEnvironment, normalizeEnvironment } from '@spinajs/configuration';
@@ -40,7 +40,7 @@ if (!['dev', 'prod', 'test'].includes(normalizeEnvironment(name))) {
 | `configuration.isProduction` | `boolean` | `true` when the environment is `prod` | `true`, `false` | Production guard; `@spinajs/http` hides error detail and `@spinajs/email` refuses recipient redirection when it is `true`. |
 | `configuration.isLocal` | `boolean` | `true` when the environment is `local` | `true`, `false` | Local-machine guard. |
 
-The flags are ordinary config values. Override them in your own config file when a deployment needs it:
+The flags are ordinary config values, checked by `ENVIRONMENT_CONFIGURATION_SCHEMA` (module `configuration`): a value that is not a boolean (after coercion, so `'true'` passes) fails the boot. Override them in your own config file when a deployment needs it:
 
 ```js
 // config/configuration.staging.js

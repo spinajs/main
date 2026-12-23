@@ -1,17 +1,14 @@
 import { AUTHZ_AUDIT_SERVICE_KEY, AUTHZ_BUS_SERVICE_KEY, AuthzDomains, ChangeBus, DecisionAudit, DefaultAuthzDomains, authzStorage, configuredLineage, engineLog, pickNamed, readDomainConfig, thrownError } from '@spinajs/authz';
 import type { DomainConfig, AuthzLog, Principal, ResourceType } from '@spinajs/authz';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, cfg } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
-const ROOT = 'root';
-
 type AuditRecord = Parameters<DecisionAudit['record']>[0];
 
-/** `authz.orm.domain`: the domain whose service plans lists and whose stores a delete cleans; default root. */
+/** `authz.orm.domain`: the domain whose service plans lists and whose stores a delete cleans. */
 export function ormDomain(): string {
-  const v = DI.get(Configuration)?.get<unknown>(['authz', 'orm', 'domain']);
-  return typeof v === 'string' && v !== '' ? v : ROOT;
+  return cfg<string>('authz.orm.domain');
 }
 
 function hostDomains(): DefaultAuthzDomains | undefined {

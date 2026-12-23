@@ -46,3 +46,19 @@ contract.assertClean(); // after the app stopped; `finishContractTesting(teardow
 `contract.checkedRoutes` is the number of routes that have a response schema; assert it in a suite so a compiler regression that drops schemas cannot pass vacuously.
 
 `manifestOfFragments` merges built `lib/manifest.fragment.json` files, for packages that have no `app.manifest.json`.
+
+| Export | Meaning |
+| --- | --- |
+| `installContractTesting(options)` | Takes `true` or `ContractTestingOptions` and resolves with a `ContractTestingHandle`. A `manifest` path is read at once |
+| `ContractTestingHandle` | `register(container)`, `enable(configuration)`, `unregister()`, `assertClean()`, `checkedRoutes`, `violations` |
+| `finishContractTesting(teardown, handle)` | Runs `teardown`, then `unregister()` and `assertClean()`. When both fail, the error holds both messages |
+| `ContractViolationLog` | `list`, `count`, `record(violation)`, `describe()`. A `ContractViolation` has `controller`, `handler`, `kind` (`response` or `problem`), `status` and `errors` |
+| `manifestContractValidator(manifest)` | A `ContractValidator` for one manifest: `checkResponse(route, body, status?)` and `checkSchema(schema, body)`, each `null` for a match or the Ajv errors. Needs no app: `route` is `{ controller, handler }` |
+| `manifestOfFragments(files)` | One `Manifest` from fragment files. The first file is the app |
+| `stripExtensions(schema)` | A copy of a schema without its `x-*` keywords, for an Ajv instance of your own |
+| `CONTRACT_VALIDATOR_KEY`, `CONTRACT_VIOLATIONS_KEY` | The container keys `@spinajs/http` reads the validator and the log from |
+
+## Related
+
+- [Response contracts](../http/31-response-contracts.md): the `http.contractTesting` setting on the server side
+- [Check every JSON response against its declared type](recipes/04-check-response-contracts.md)

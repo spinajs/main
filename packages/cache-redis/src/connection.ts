@@ -6,12 +6,9 @@ import { Redis } from 'ioredis';
 import type { RedisOptions } from 'ioredis';
 import { warnCache } from './log.js';
 
-/** cache.redis: ioredis options, a URL, and the prefix this package puts on every key itself. */
-export type RedisCacheOptions = RedisOptions & { readonly url?: string; readonly keyPrefix?: string };
+/** cache.redis as the schema fills it: ioredis options, a URL, and the prefix this package puts on every key itself. */
+export type RedisCacheOptions = RedisOptions & { readonly url?: string; readonly keyPrefix: string };
 
-const DEFAULT_PREFIX = 'cache:';
-// A cache call waits at most this long for a Redis that is away, also while ioredis reconnects, then reads a miss.
-const CLIENT_DEFAULTS: RedisOptions = { commandTimeout: 500, maxRetriesPerRequest: 1 };
 const QUIT_TIMEOUT_MS = 1000;
 
 async function close(client: Redis): Promise<void> {
@@ -28,7 +25,7 @@ async function close(client: Redis): Promise<void> {
 @Injectable()
 export class RedisCacheConnection extends AsyncService {
   @Config('cache.redis')
-  protected Options: RedisCacheOptions | undefined;
+  protected Options: RedisCacheOptions;
 
   public client: Redis;
 
@@ -40,9 +37,9 @@ export class RedisCacheConnection extends AsyncService {
   private readonly subscribers: Redis[] = [];
 
   public async resolve(): Promise<void> {
-    const { url, keyPrefix, ...options }: RedisCacheOptions = this.Options ?? {};
-    this.keyPrefix = keyPrefix ?? DEFAULT_PREFIX;
-    this.client = this.watch(this.createClient(url, { ...CLIENT_DEFAULTS, ...options }));
+    const { url, keyPrefix, ...options } = this.Options;
+    this.keyPrefix = keyPrefix;
+    this.client = this.watch(this.createClient(url, options));
     await super.resolve();
   }
 

@@ -10,7 +10,7 @@ import type { Class, RegisterOptions } from '@spinajs/di';
 import { InsertBehaviour, InsertQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
 import type { CaptureInterest, IWhereBuilder, ModelBase, OrmDriver, WriteStatement } from '@spinajs/orm';
 
-import { ResourceHistoryGuard, UnrecordedResourceWrite, historyRequired } from '../src/history-guard.js';
+import { ResourceHistoryGuard, UnrecordedResourceWrite } from '../src/history-guard.js';
 import { AUTHZ_ORM_CONFIGURATION_SCHEMA, AccessResource, Owner, Parent, Relation, entryOf, registerAccessResource, reparent } from '../src/index.js';
 import { createAncestorTable, dropAncestorTable } from './support/ancestors.js';
 import { TestDb } from './support/db.js';
@@ -147,18 +147,9 @@ describe('ResourceHistoryGuard', function () {
   });
 
   it('declares authz.orm.requireHistory, off by default, in a section that keeps no undeclared key', () => {
-    // null stays in the type: the configuration would coerce it to false, and the guard must see it to refuse it.
-    expect(AUTHZ_ORM_CONFIGURATION_SCHEMA.properties.requireHistory).to.deep.equal({ type: ['boolean', 'null'], default: false });
+    // null stays in the type so that the configuration does not coerce it to false; the enum refuses it.
+    expect(AUTHZ_ORM_CONFIGURATION_SCHEMA.properties.requireHistory).to.deep.equal({ type: ['boolean', 'null'], enum: [true, false], default: false });
     expect(AUTHZ_ORM_CONFIGURATION_SCHEMA.additionalProperties).to.equal(false);
-  });
-
-  it('reads the key as off only while it is unset or false, and refuses a value that is not a boolean', () => {
-    expect(historyRequired(undefined)).to.equal(false);
-    expect(historyRequired(false)).to.equal(false);
-    expect(historyRequired(true)).to.equal(true);
-    for (const value of ['true', 1, null, {}]) {
-      expect(() => historyRequired(value)).to.throw(AuthzConfigError, 'authz-orm: authz.orm.requireHistory must be a boolean');
-    }
   });
 
   describe('sqlite', () => {
@@ -374,12 +365,6 @@ describe('ResourceHistoryGuard', function () {
       undo.push(observing(Reader));
       testHost.config().set(FLAG, true);
       expect(await rejection(Doc.insert(D1))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', refusal('insert', Doc, 'doc'));
-      expect(await db.rows(Doc)).to.deep.equal([]);
-    });
-
-    it('refuses every resource write while the key holds a value that is not a boolean', async () => {
-      testHost.config().set(FLAG, 'yes');
-      expect(await rejection(Doc.insert(D1))).to.be.instanceOf(AuthzConfigError).with.property('message', 'authz-orm: authz.orm.requireHistory must be a boolean');
       expect(await db.rows(Doc)).to.deep.equal([]);
     });
 

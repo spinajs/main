@@ -10,10 +10,10 @@ const auth = (value: Record<string, unknown>) => ({ telemetry: { auth: value } }
 describe('telemetry.auth configuration', () => {
   afterEach(disposeChildren);
 
-  it('gives an unconfigured app the code defaults', async () => {
+  it('gives an unconfigured app the auth block of the shipped config file', async () => {
     const { config } = await bootChild({}, TELEMETRY_CONFIGURATION_SCHEMA);
 
-    expect(config.get('telemetry.auth')).to.deep.equal({ skipInDevelopment: false, domain: 'root' });
+    expect(config.get('telemetry.auth')).to.deep.equal(fragment.telemetry.auth);
   });
 
   it('accepts the shipped telemetry configuration', async () => {

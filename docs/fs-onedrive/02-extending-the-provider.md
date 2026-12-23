@@ -48,7 +48,10 @@ Helpers the hooks are built from, for your own hooks:
 | Helper | What it does |
 | --- | --- |
 | `driveRoot()`, `itemPath(path)` | Graph path of the drive and of an item, with every segment encoded |
-| `getItem(path, select)` | The drive item, or `undefined` when Graph answers 404 |
+| `getItem(path, select)` | The drive item (`IDriveItem`), or `undefined` when Graph answers 404 |
+| `isGraphStatus(err, status)` | Whether an error of `this.Client` is a Graph answer with that HTTP status, for hooks that call the client directly |
+| `STAT_FIELDS` | The `select` list `doStat()` reads; pass it to `getItem()` when you need the same fields |
+| `isDriveItem(value)` | Narrows `stat().AdditionalData`, typed `unknown`, to an `IDriveItem`, for example to read its `id` or `eTag` |
 | `store(path, source, exclusive, ifMatch?)` | Stores content with one `PUT` or an upload session |
 | `waitForOperation(monitorUrl, failure)` | Waits for a Graph action that runs in the background, such as a copy |
 
@@ -91,7 +94,7 @@ import { fsOneDrive } from '@spinajs/fs-onedrive';
 export class fsLoggedDrive extends fsOneDrive {
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
     await super.doWrite(path, data, encoding);
-    this.Logger.info(`Stored ${path} in ${this.Name}`);
+    this.Logger.info({ path, provider: this.Name }, 'Stored ${path} in ${provider}');
   }
 }
 ```
@@ -164,7 +167,7 @@ export class fsOneDriveGov extends fsOneDrive {
       },
     });
 
-    this.Logger.info(`OneDrive provider ${this.Name} uses ${this.Options.graphUrl}`);
+    this.Logger.info({ provider: this.Name, url: this.Options.graphUrl }, 'OneDrive provider ${provider} uses ${url}');
   }
 }
 ```
@@ -175,7 +178,7 @@ The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsof
 
 - `fsService` matches `service` against `constructor.name`. A minifier that renames classes breaks the match; keep class names in production builds.
 - Each subclass needs its own `@Injectable('fs')`: it registers the class when the decorator runs, and is not inherited. Without it boot fails with `ResolveException: Type <service> not registered`.
-- Repeat `@PerInstanceCheck()` on the subclass. The container takes the lifetime from the nearest class with its own DI metadata, so a property decorator on the subclass (`@Logger()`, `@Autoinject()`, `@Config()`) resets it to singleton. Two entries with different `name`s then share one instance and one set of `Options`.
+- The subclass keeps the `@PerInstanceCheck()` lifetime of `fsOneDrive`, also with its own `@Logger()`, `@Autoinject()` or `@Config()` members. Do not add `@Singleton()`: two entries would then share one instance and one set of `Options`.
 - `TempFs` is looked up lazily from `fs-temp`. An override of `resolve()` that skips `super.resolve()` leaves `Client` and `OneDriveCredentials` unset.
 - Middlewares apply to the subclass unchanged: access guards and auditing middlewares from `@spinajs/fs` run around its public methods. Calls your hooks make to other public methods of the same provider run inside the action frame and skip them.
 

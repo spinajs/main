@@ -9,7 +9,7 @@ A value converter turns one column's database value into a JS value and back: a 
 1. A converter decorator (`@DateTime()`, `@Json()`, ...) records `{ Class, Options }` in the model descriptor's `Converters` map, keyed by property name.
 2. `Orm.resolve()` calls `reloadTableInfo()`, which reads every model's columns with `driver.schema().tableInfo()`.
 3. For each `Converters` entry whose column exists in the table, `Orm` checks `connection.Container.hasRegistered()` for the class and then for each of its base classes. When one is registered, it resolves the declared class and stores the instance in `column.Converter`. A subclass of a shipped converter therefore runs without its own registration.
-4. A column still without a converter gets one from the `__orm_db_value_converters__` map, looked up by its lowercased native type.
+4. A column still without a converter gets one from the `ORM_DB_VALUE_CONVERTERS` map (the token of `__orm_db_value_converters__`), looked up by its lowercased native type.
 5. The resolved instance stays on the column descriptor and is shared by every instance of the model.
 
 ### Reading a row
@@ -53,7 +53,7 @@ sequenceDiagram
 class Invoice extends ModelBase { @Primary() Id: number; Total: number; public IsAdmin: boolean; }
 
 const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
-// invoice.Total === 5; invoice.IsAdmin: before true, now undefined
+// invoice.Total === 5; invoice.IsAdmin is undefined: it names no column
 ```
 
 ### Writing a model
@@ -78,7 +78,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
    - writes `column.Converter.toDB(value, model, column, converterOptions, options)`, then applies `skipNull`, `skipUndefined` and `skipEmptyArray`.
 
    For a model whose table was missing when the Orm read it (`descriptor.TableMissing`), it then adds the model's other own properties as they are, without a converter: a row read after the table appeared hydrates every column it returns, while the descriptor knows only the declared ones. This includes any other key a query put on the model (a joined or aliased column) and any field the application set; declare such a property `@Hidden()` to keep it out. It skips declared columns (an `@Ignore()` property too), `@JunctionTable()` properties, names starting with `_`, relations, functions and names in `omit`, and applies `skipNull`, `skipUndefined` and `skipEmptyArray`. A value comes out as the database returned it: a JSON column without a declared column is its text (`'{"a":1}'`), a SQLite boolean is `0` or `1`.
-3. `StandardModelWithRelationsDehydrator` adds relations. A `@BelongsTo` holding a model (populated or attached) becomes that model, dehydrated recursively; one holding none is absent. A `@HasMany` or many-to-many relation becomes an array, `[]` when empty. Nested models start from an empty `omit` list and apply their own `@Hidden()`. The tree is walked with an explicit stack, so its depth is not limited by the call stack (a 5,000-level parent chain dehydrates). A nested model whose class overrides `dehydrateWithRelations()`, or whose container resolves another dehydrator, is still dehydrated through its own method. A registered subclass that overrides `dehydrate()` is called for every nested model, so its tree recurses. With the standard dehydrator, a relation that leads back to a model it is nested in (a populated back-reference, such as a child's `Parent` after `Children.populate()`) throws `OrmException` naming the relation; omit that relation. Under a subclass that overrides `dehydrate()`, or through models that each override `dehydrateWithRelations()`, the tree recurses and such a cycle ends in `RangeError`, as before. A model met twice without a cycle is dehydrated at both places.
+3. `StandardModelWithRelationsDehydrator` adds relations. A `@BelongsTo` holding a model (populated or attached) becomes that model, dehydrated recursively; one holding none is absent. A `@HasMany` or many-to-many relation becomes an array, `[]` when empty. Nested models start from an empty `omit` list and apply their own `@Hidden()`. The tree is walked with an explicit stack, so its depth is not limited by the call stack (a 5,000-level parent chain dehydrates). A nested model whose class overrides `dehydrateWithRelations()`, or whose container resolves another dehydrator, is still dehydrated through its own method. A registered subclass that overrides `dehydrate()` is called for every nested model, so its tree recurses. With the standard dehydrator, a relation that leads back to a model it is nested in (a populated back-reference, such as a child's `Parent` after `Children.populate()`) throws `OrmException` naming the relation; omit that relation. Under a subclass that overrides `dehydrate()`, or through models that each override `dehydrateWithRelations()`, the tree recurses and such a cycle ends in `RangeError`. A model met twice without a cycle is dehydrated at both places.
 4. `toJSON()` returns `dehydrate()`, so `JSON.stringify(model)` carries columns only, no relations.
 
 ### Four directions
@@ -90,10 +90,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 | application / JSON → model | `fill(data)` | `fromDB` |
 | model → application / JSON | `dehydrate()`, `dehydrateWithRelations()`, `toJSON()` | `toDB`, 5th argument = dehydrate options |
 
-`fill()` reads what `dehydrateWithRelations()` writes: a payload taken from a response and sent back fills the same columns and relation members, except:
-
-- `dateTimeFormat: 'unix'` output on a text datetime column;
-- a `@Uuid()` column, which dehydrates to a `Buffer` that JSON turns into `{ type: 'Buffer', data }`;
+`fill()` reads what `dehydrateWithRelations()` writes: a payload taken from a response and sent back fills the same columns and relation members. `dateTimeFormat: 'unix'` output is the exception: it reads back in the column's declared unit, which `@DateTime({ unit: 'milliseconds' })` changes.
 
 ### `IDehydrateOptions`
 
@@ -104,7 +101,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 | `skipUndefined` | `boolean` | `false` | | Leave out columns whose converted value is `undefined`. |
 | `skipEmptyArray` | `boolean` | `false` | | Leave out columns whose converted value is `[]`. |
 | `ignoreNullable` | `boolean` | `false` | | Do not throw for an empty non-nullable column. |
-| `dateTimeFormat` | `string` | unset | `'iso'`, `'sql'`, `'unix'` | Datetime rendering, read by the driver's datetime converter. |
+| `dateTimeFormat` | `string` | unset, which gives ISO 8601 | `'iso'`, `'sql'`, `'unix'` | Datetime rendering, read by the driver's datetime converter. |
 
 ### Built-in converters
 
@@ -125,10 +122,17 @@ Two exported helpers hold the instant rules the datetime converters share; use t
 
 | Function | Behaviour |
 | --- | --- |
-| `toInstant(value, column?, unit = 'seconds')` | Write side. A `DateTime`, a `Date`, a number of `unit` since the epoch, or ISO 8601 / SQL text (no offset = UTC) to a valid `DateTime` in UTC. `null`, `undefined` and `''` give `null`, and so does an invalid `DateTime` or `Date`. Text that is neither ISO 8601 nor SQL, or any other type, throws `InvalidArgument` naming `column`. |
+| `toInstant(value, column?, unit = 'seconds')` | Write side. A `DateTime`, a `Date`, a number of `unit` since the epoch, or ISO 8601 / SQL text (no offset = UTC) to a valid `DateTime` in UTC. `null`, `undefined` and `''` give `null`. An invalid `DateTime` or `Date`, a number that is no instant, text that is neither ISO 8601 nor SQL, or any other type throws `InvalidArgument` naming `column`. |
 | `instantFromDb(value, unit = 'seconds')` | Read side. The same inputs to a `DateTime` in UTC, and numeric text that is not ISO 8601 or SQL (pg `int8`, MSSQL `bigint` and mysql2 `DECIMAL` arrive as text) as a number of `unit`. Short numeric text stays ambiguous, because ISO 8601 and SQL parsing run first: `'2026'` reads as a year, `'123456'` as a time of day, `'20261019'` as a date; 10- and 13-digit epochs are not affected. Never throws: an empty value or one that does not parse gives `null`. |
 
-Three exported types describe the `options` argument these converters receive: `DateTimeUnit` (`'seconds' | 'milliseconds'`), `IDateTimeConverterOptions` (`{ unit?: DateTimeUnit }`) and `IBoolConverterOptions` (`{ nullable?: boolean }`).
+The `options` argument each converter receives has an exported type:
+
+| Type | Shape | Set by |
+| --- | --- | --- |
+| `IDateTimeConverterOptions` | `{ unit?: DateTimeUnit }`, `DateTimeUnit` is `'seconds' \| 'milliseconds'` | `@DateTime({ unit })` |
+| `IBoolConverterOptions` | `{ nullable?: boolean }` | `@Bool({ nullable })` |
+| `IInt64ConverterOptions` | `{ as: Int64Mode }`, `Int64Mode` is `'string' \| 'number' \| 'bigint'` | `@Int64(as)` |
+| `IUniversalConverterOptions` | `{ TypeColumn: string }` | `@UniversalConverter(typeColumn)` |
 
 Default `__orm_db_value_converters__` map, registered by `Orm.registerDefaultConverters()`:
 
@@ -192,14 +196,14 @@ Import `DateTime` and `Set` under an alias (`DateTime as DateTimeColumn`, `Set a
 | --- | --- | --- | --- |
 | `ValueConverter` | Base class of column converters | none | Subclass it, register it in DI, attach it with a property decorator. |
 | `DatetimeValueConverter`, `TimeValueConverter`, `BooleanValueConverter`, `SetValueConverter` | Dialect-specific converters | the driver's | Subclass the driver and register yours in `resolve()`, after `super.resolve()`. |
-| `__orm_db_value_converters__` | Native type or value class name to converter class | the map above | `DI.register(Converter).asMapValue('__orm_db_value_converters__', '<key>')` before `Orm` resolves. |
+| `ORM_DB_VALUE_CONVERTERS` | Native type or value class name to converter class | the map above | `DI.register(Converter).asMapValue(ORM_DB_VALUE_CONVERTERS.key, '<key>')` before `Orm` resolves. |
 | `ModelHydrator` | Fills a model from a database row ( `hydrate()` ); all registrations run | `DbPropertyHydrator`, `NonDbPropertyHydrator`, `OneToManyRelationHydrator`, `OneToOneRelationHydrator` | `@Injectable(ModelHydrator)` on a subclass adds one. |
 | `ModelInputHydrator` | Fills a model from application data ( `fill()` ); all registrations run | `ColumnInputHydrator`, `RelationValueInputHydrator`, `OneToManyRelationInputHydrator`, `OneToOneRelationInputHydrator` | `@Injectable(ModelInputHydrator)` on a subclass adds one. |
-| `StandardModelDehydrator` | `dehydrate()` and `toJSON()` | itself | `DI.register(Sub).as(StandardModelDehydrator)`. |
+| `StandardModelDehydrator` | `dehydrate()` and `toJSON()`. Both dehydrators extend the abstract `ModelDehydrator`, whose one method is `dehydrate(model, options?)`. | itself | `DI.register(Sub).as(StandardModelDehydrator)`. |
 | `StandardModelWithRelationsDehydrator` | `dehydrateWithRelations()` | itself | `DI.register(Sub).as(StandardModelWithRelationsDehydrator)`. |
 | `ModelToSqlConverter` | Model to statement payload (`toSql()`) | `StandardModelToSqlConverter`; `SqliteModelToSqlConverter` on SQLite | Register in the driver's container in its `resolve()`. |
 | `ObjectToSqlConverter` | Plain object to payload (static `insert()` and `update(data)`) | `StandardObjectToSqlConverter` | Register in the driver's container in its `resolve()`. |
-| `__orm_model_factory__` | Creates the model instance before hydration | `_modelProxyFactory`: `new model()` | `DI.register(factory).as('__orm_model_factory__')`. |
+| `ORM_MODEL_FACTORY` (`__orm_model_factory__`) | Creates the model instance before hydration | `_modelProxyFactory`: `new model()` | `DI.register((container, Model) => ...).asToken(ORM_MODEL_FACTORY)`. |
 
 Replace a dialect converter by subclassing the driver. The driver's own registration lives in its child container and shadows anything registered on `DI`:
 
@@ -222,10 +226,10 @@ Attach a converter to every column of one native type:
 
 ```ts
 import { DI } from '@spinajs/di';
-import { JsonValueConverter } from '@spinajs/orm';
+import { JsonValueConverter, ORM_DB_VALUE_CONVERTERS } from '@spinajs/orm';
 
 // keys are matched against the lowercased native type reported by schema().tableInfo()
-DI.register(JsonValueConverter).asMapValue('__orm_db_value_converters__', 'json');
+DI.register(JsonValueConverter).asMapValue(ORM_DB_VALUE_CONVERTERS.key, 'json');
 ```
 
 ## Important behaviour
@@ -242,7 +246,7 @@ DI.register(JsonValueConverter).asMapValue('__orm_db_value_converters__', 'json'
 - On SQLite a column declared with a numeric type in any case (`INTEGER`, `BIGINT`, `REAL`, `NUMERIC`, ...) receives Unix seconds from `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()`; they share `DatetimeValueConverter`.
 - A value that is no valid instant throws `InvalidArgument` naming the column (`column ExpiresAt: an Invalid Date is not a valid instant`): an invalid luxon `DateTime` (`DateTime.invalid()`, `DateTime.fromISO('garbage')`), a JS `Invalid Date`, `NaN`, `Infinity`, `-Infinity` and a number outside the range a `DateTime` holds. It throws on every path the converter writes: `insert()`, `update()`, `save()`, upserts, static `insert()` and `update(data)`, `where()`, `whereIn()` and BETWEEN values, `toJSON()` and `dehydrate()`, on every dialect. A raw `executeOnDb` parameter that is a `Date` or `DateTime` is refused too (`parameter: …`); a raw number is bound as given, since nothing says it is a datetime. Only `null`, `undefined` and `''` are written as NULL (on PostgreSQL `undefined` writes the column DEFAULT), so an invalid instant cannot turn an `ExpiresAt` into "never expires". Where NULL is meant for a value that may be invalid, decide it before the write, by the value's type: a luxon `DateTime`: `dt?.isValid ? dt : null`; a JS `Date`: `d && !Number.isNaN(d.getTime()) ? d : null`; a number: `Number.isFinite(n) ? n : null` (a finite number outside the `DateTime` range is refused too). A value read from the database that is no valid datetime still reads as `null`, and `new Model(data)` and `fill(data)` still read their input that way, so an invalid value given there is written as NULL.
 - `@DateTime({ unit: 'milliseconds' })` changes only numeric columns. A fraction of a millisecond is dropped (floored). `toJSON()` and `dehydrate()` still emit ISO 8601, and `dateTimeFormat: 'unix'` still emits seconds.
-- `SqlTimeValueConverter` writes the milliseconds of a span (`00:01:23.456`) and nothing when it has none (`00:01:23`); `toJSON()` and `dehydrate()` emit the same text. A column without fractional precision does not keep them. MySQL `TIME`, which `time()` creates, rounds to the second: `00:00:01.600` is stored as `00:00:02`, where the converter used to store `00:00:01`, and a `where()` with the same span still finds the row. PostgreSQL `time(0)` and MSSQL `time(0)` round as well, and a `where()` with the span no longer finds the rounded row. PostgreSQL `time` and MSSQL `time` (what `time()` creates there) and SQLite text keep the milliseconds. Use `TIME(3)` on MySQL to keep them. No engine rejects the statement for the fraction. PostgreSQL and MSSQL `time` reject a negative span and one of 24 hours or more, with or without milliseconds.
+- `SqlTimeValueConverter` writes the milliseconds of a span (`00:01:23.456`) and nothing when it has none (`00:01:23`); `toJSON()` and `dehydrate()` emit the same text. A column without fractional precision does not keep them. MySQL `TIME`, which `time()` creates, rounds to the second: `00:00:01.600` is stored as `00:00:02`, and a `where()` with the same span still finds the row. PostgreSQL `time(0)` and MSSQL `time(0)` round as well, and a `where()` with the span no longer finds the rounded row. PostgreSQL `time` and MSSQL `time` (what `time()` creates there) and SQLite text keep the milliseconds. Use `TIME(3)` on MySQL to keep them. No engine rejects the statement for the fraction. PostgreSQL and MSSQL `time` reject a negative span and one of 24 hours or more, with or without milliseconds.
 - `DateTimeHydrator` in `@spinajs/http` reads a numeric query or body value as Unix **seconds**, whatever the column's unit; send ISO 8601 or replace the hydrator. See [Argument hydrators](../http/06-argument-hydrators.md#datetimehydrator).
 - `@Bool()` reads the emitted design type too: `boolean | null` emits `Object` and throws unless the decorator is `@Bool({ nullable: true })`. `where(column, null)` compiles to `IS NULL` with or without the option. `whereIn(column, [null, true])` binds `NULL`, which matches no row in SQL, so it finds only the `true` rows; use `whereNull(column)` for the NULL rows, and for both `where(function () { this.whereIn(column, [true]).orWhere(column, null); })`.
 - Decorators run bottom-up. `@DateTime()`, `@Bool()` and `@Set()` throw when a converter is already attached; `@Json()`, `@UniversalConverter()`, `@Uuid()` and the timestamp decorators replace it.
@@ -268,7 +272,7 @@ DI.register(JsonValueConverter).asMapValue('__orm_db_value_converters__', 'json'
 ## Best practices
 
 - Put `@DateTime()` on every datetime column and `@Bool()` on every boolean stored as `tinyint`.
-- Pass `dateTimeFormat: 'iso'` to `dehydrate()` for API payloads, or register a dehydrator that sets it once.
+- Leave `dateTimeFormat` unset for API payloads: datetimes are ISO 8601 in UTC then. When every payload needs another format, register a dehydrator that sets it once.
 - Implement `snapshotValue()` and `snapshotEquals()` in a converter whose `fromDB()` returns a mutable class instance, such as a money or geometry object.
 - Write a small property decorator that calls `extractDecoratorPropertyDescriptor()` and sets `model.Converters`, rather than editing descriptors by hand.
 - Return `dehydrateWithRelations()` from endpoints that must include relations; `toJSON()` never does.
@@ -446,20 +450,20 @@ export class UserEmailHydrator extends ModelHydrator {
 }
 ```
 
-### Serialize datetimes as ISO 8601 in every response
+### Serialize datetimes as Unix seconds in every response
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { IDehydrateOptions, ModelBase, StandardModelDehydrator } from '@spinajs/orm';
 
-export class IsoDatesDehydrator extends StandardModelDehydrator {
+export class UnixDatesDehydrator extends StandardModelDehydrator {
   public dehydrate(model: ModelBase, options?: IDehydrateOptions) {
-    return super.dehydrate(model, { dateTimeFormat: 'iso', ...options });
+    return super.dehydrate(model, { dateTimeFormat: 'unix', ...options });
   }
 }
 
 // covers dehydrate() and toJSON(); dehydrateWithRelations() resolves StandardModelWithRelationsDehydrator
-DI.register(IsoDatesDehydrator).as(StandardModelDehydrator);
+DI.register(UnixDatesDehydrator).as(StandardModelDehydrator);
 ```
 
 ## Related

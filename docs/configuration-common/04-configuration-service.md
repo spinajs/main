@@ -11,12 +11,16 @@
 | `RootConfig` | abstract getter, `IConfigLike` | the whole merged configuration object |
 | `RunApp` | `string` | the running app name (`--app` CLI flag or `ConfigurationOptions.app`) |
 | `AppBaseDir` | `string` | where app configs are looked up (`--apppath` or `ConfigurationOptions.appBaseDir`) |
+| `NamedEnv` | `string`, optional | the environment name something named, see [Environment names](07-environment-names.md#app-env-helpers) |
 | `get<T>(path, defaultValue?)` | abstract | value at `path` (`'http.port'` or `['http', 'port']`); `defaultValue` when missing |
 | `set(path, value)` | abstract | overwrite the value at `path` |
 | `merge(path, value)` | abstract | deep-merge `value` into the existing value at `path` |
 | `mergeSource(sourceClass)` | abstract, async | load one `ConfigurationSource` after boot |
 | `load()` | abstract, async | reload from all sources |
 | `onLoad()` | protected abstract | returns extra config to merge after the sources; the hook for subclasses |
+| `isBranched(path)`, `activeBranches()`, `setBranch(branch, path, value)` | implemented for a configuration without branches: `false`, `[]`, `false` | see [Configuration branches](../configuration/11-configuration-branches.md) |
+
+`ConfigPaths` lists the paths whose type is known, and `ConfigPath` is the union of them. `get()` returns the declared type for such a path. Extend the interface by hand or generate it, see [Typed paths](../configuration/README.md#typed-paths).
 
 ### Related types
 
@@ -29,6 +33,19 @@
 | `IConfigurationSchema` | `{ $configurationModule: string }` | JSON schemas that validate one config section |
 | `IFrameworkVersion` | `{ major: number; minor: number }` | version struct; no consumer in this repo |
 
+### DI values
+
+Typed tokens for the values packages register with `asValue()`. Each has a string `key`.
+
+| Token | `key` | Value |
+| --- | --- | --- |
+| `CONFIGURATION_SOURCES` | `__configuration__` | a plain object of package defaults, see [The `__configuration__` value](../configuration/04-custom-configuration-sources.md#the-__configuration__-value) |
+| `CONFIGURATION_SCHEMA` | `__configurationSchema__` | the JSON schema of one section, see [Schema validation](../configuration/06-schema-validation.md) |
+| `CONFIGURATION_PROPERTY` | `__configuration_property__` | `{ path, options }` of one `@Config` property, registered by the decorator |
+| `CONFIG_WATCH_INTERVAL` | `__config_watch_interval__` | `{ value }`: milliseconds between two polls of [`@spinajs/configuration-db-source`](../configuration-db-source/README.md) |
+
+To read every value of a token, resolve `Array.ofType(TOKEN.key)`.
+
 ## How it works
 
 This is the flow of `FrameworkConfiguration`, the default implementation in `@spinajs/configuration`.
@@ -36,11 +53,12 @@ This is the flow of `FrameworkConfiguration`, the default implementation in `@sp
 1. `await DI.resolve(Configuration)` creates the last class registered under `Configuration` and awaits its `resolve()`.
 2. `resolve()` throws `InvalidOperation` when no `ConfigurationSource` is registered.
 3. `loadSources()` resolves every `ConfigurationSource` and sorts them by `Order`. See [Configuration sources](05-configuration-sources.md).
-4. `load()` sets `process.env`, merges every source's `Load()` result in order, with every value registered as `'__configuration__'` in DI in the package layer, then merges `onLoad()`.
+4. `load()` sets `process.env`, merges every source's result in order, with every value registered as `'__configuration__'` in DI in the package layer, then merges `onLoad()`.
 5. `load()` resolves protocol values (`fs-path://...`) through `ConfigVarProtocol`s. See [Config var protocols](06-config-var-protocols.md).
 6. `validate()` checks each section against its `IConfigurationSchema`; it throws `InvalidConfiguration` on violations.
 7. `configure()` calls `configure()` on every top-level section that has one, with `this` bound to the `Configuration`.
-8. The instance is cached as a singleton; `@Config('path')` properties and `DI.get(Configuration)` read it from then on.
+8. The [branch](08-configuration-branches.md) resolvers and providers are attached.
+9. The instance is cached as a singleton; `@Config('path')` properties and `DI.get(Configuration)` read it from then on.
 
 ```mermaid
 sequenceDiagram
@@ -66,7 +84,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `Configuration` | `Configuration`, singleton (no lifetime decorator); one per container that registers it | `FrameworkConfiguration` (`@spinajs/configuration`, Node) | `BrowserFrameworkConfiguration` (`@spinajs/configuration` browser entry), `ElectronRendererConfiguration` (`@spinajs/electron`) | **replace**: `DI.register(MyConfig).as(Configuration)` before the first resolve. **extend**: subclass `FrameworkConfiguration` and override `onLoad()`. **per container**: `child.register(MyConfig).as(Configuration)`. |
 | `IConfigurable.configure` | none: a function on a top-level config section | none | none | add `configure()` to a config file section |
-| `IConfigLike.onConfigLoad` | none: a function exported by a JS config file | none | none | export `onConfigLoad` from a `.js` / `.cjs` config file |
+| `IConfigLike.onConfigLoad` | none: a function on the object a JS config file exports | none | none | add `onConfigLoad` to the default export of a `.js` file, or to `module.exports` of a `.cjs` file |
 | `IConfigEntryOptions` | TypeScript declaration merging | `defaultValue`, `required` | `expose`, `exposeOptions` from `@spinajs/configuration-db-source` | `declare module '@spinajs/configuration-common'` |
 
 ### When to register a replacement
@@ -167,7 +185,7 @@ export async function startForTests() {
 
 | Hook | Where | When it runs | `this` and arguments | Return |
 | --- | --- | --- | --- | --- |
-| `onConfigLoad(config)` | exported by a `.js` / `.cjs` config file (`JsFileSource` only, not JSON) | right after the file is required, before it is merged | `config` is the file's exports | the object to merge instead of the exports |
+| `onConfigLoad(config)` | a function on the object a `.js` / `.cjs` config file exports (`JsFileSource` only, not JSON) | right after the file is imported, before it is merged | `config` is that object | the object to merge instead of the exports |
 | `configure()` | a function on any top-level section (`IConfigurable`) | once, in `resolve()`, after validation | `this` is the `Configuration` | ignored |
 
 ```ts sample
@@ -213,7 +231,7 @@ export function sensitivePaths(): string[] {
 
 - **`get()` returns `undefined`, not `null`, for a missing key** in `FrameworkConfiguration`, despite the contract comment.
 - **`configure()` runs once.** It is called from `resolve()`, not from a later `load()`.
-- **`mergeSource()` in `FrameworkConfiguration` does not merge.** It loads the source and appends it to the source list, but the loaded values reach the live config only on the next `load()`. `BrowserFrameworkConfiguration.mergeSource()` merges immediately.
+- **`mergeSource()` merges at once.** It loads the source, merges the result into the live config and keeps the source for later `load()` calls. `FrameworkConfiguration` validates the result first and refuses a bad source with `InvalidConfiguration`.
 - **The replacement is chosen by registration order.** Two packages that both register a `Configuration` leave the last one imported in charge.
 
 ## Best practices

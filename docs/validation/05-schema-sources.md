@@ -1,6 +1,6 @@
 # Schema sources
 
-A `SchemaSource` hands `DataValidator` the schemas to register at startup. `FileSystemSource` ships as the default and reads `.json`, `.js`, `.cjs` and `.mjs` files from `system.dirs.schemas`. Add your own source to load schemas from code, a database or a remote registry.
+A `SchemaSource` hands `DataValidator` the schemas to register at startup. Two ship with the package: `FileSystemSource` reads `.json`, `.js`, `.cjs` and `.mjs` files from `system.dirs.schemas`, and `ManifestSchemaSource` reads the application manifest. Add your own source to load schemas from code, a database or a remote registry.
 
 ## How it works
 
@@ -9,7 +9,7 @@ A `SchemaSource` hands `DataValidator` the schemas to register at startup. `File
 3. It calls `Load()` on every source in parallel and concatenates the results (`ISchema[]`).
 4. It drops, with an `error` log naming `ISchema.file`, each entry whose `schema` is missing, not an object or has no `$id`.
 5. It runs Ajv's `validateSchema(schema, true)` on the rest and drops, with an `error` log, each one that fails or throws.
-6. It calls `addSchema(schema, schema.$id)` for each survivor. A duplicate `$id` is skipped with a `warn` log: the first source in the list wins.
+6. It registers each survivor under its `$id`, without calling `DataValidator.addSchema()`. A duplicate `$id` is skipped with a `warn` log: the first source in the list wins.
 
 ```mermaid
 sequenceDiagram
@@ -69,8 +69,9 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `SchemaSource` | Abstract class `SchemaSource`; list resolved by `DataValidator` with `@Autoinject(SchemaSource)`; each element a singleton (default lifetime) | `FileSystemSource` | None shipped | Add: `@Injectable(SchemaSource)` on your class. Remove: `DI.unregister(Impl)`. Both before `DataValidator` resolves |
+| `SchemaSource` | Abstract class `SchemaSource`; list resolved by `DataValidator` with `@Autoinject(SchemaSource)`; each element a singleton (default lifetime) | `FileSystemSource` and `ManifestSchemaSource`, both loaded | None shipped | Add: `@Injectable(SchemaSource)` on your class. Remove: `DI.unregister(Impl)`. Both before `DataValidator` resolves |
 | `FileSystemSource` | Registered with `@Injectable(SchemaSource)` when `@spinajs/validation` is imported; singleton | — | Your subclass | Subclass and override `Load()`, `LoadJSSchema()` or `LoadJSONSchema()`; register the subclass under `SchemaSource` and `DI.unregister(FileSystemSource)` |
+| `ManifestSchemaSource` | The same | — | None shipped | `DI.unregister(ManifestSchemaSource)` when nothing validates by a [manifest key](#manifestschemasource-the-manifests-schemas) |
 
 Sources are read **once**, in `DataValidator.resolve()`. A source registered after the validator resolved is never asked; add those schemas with [`addSchema()`](04-runtime-schemas.md).
 
@@ -196,6 +197,8 @@ DI.unregister(FileSystemSource);
 DI.register(NamedSchemaFiles).as(SchemaSource);
 ```
 
+Files are listed with the `glob` package. A subclass that calls `LoadJSONSchema()` without `LoadJSSchema()` before it needs `glob` resolvable from `node_modules` at runtime, which a single-file bundle lacks: it throws `InvalidOperation` there.
+
 Removing every source makes `DataValidator` fail to resolve with `InvalidOperation`. A project with no schema files keeps `FileSystemSource`: without `system.dirs.schemas` it returns `[]`.
 
 ### `ManifestSchemaSource`: the manifest's schemas
@@ -206,7 +209,7 @@ With an effective manifest (`system.manifest.mode` `prefer` or `require`), `Mani
 validator.validate(manifestSchemaKey('spinajs/my-app/CreateItem'), body);
 ```
 
-Request validation in `@spinajs/http` and `@spinajs/http-socket` does not go through `DataValidator`: `manifestValidatorOf(manifest).validator(id, { coerce, openRoot })` compiles each schema once per option set on its own Ajv instances, coerces only when asked (query, path, header and cookie values, never a JSON body), and throws `ValidationFailed`. A manifest schema Ajv refuses (not a valid JSON Schema, or a `$schema` other than draft-07 such as 2020-12) is left out on its own: `validator()` throws `schema <id> is not a valid JSON Schema` for it and `schema <id> references <refused id>, which is not a valid JSON Schema` for a schema that references it, and every other schema validates as usual. Its instances know what `DataValidator`'s do: `$data`, the ajv-keywords keywords (`prohibited`, `range`, `regexp`, `transform`, `uniqueItemProperties`, ...) and `$merge` / `$patch`, installed when the first schema naming one is added, so the published body of an explicit `@Schema` class nested in a derived argument is enforced in full. They refuse non-finite numbers and compare values as `DataValidator` does (see [Validating data](01-validating-data.md#important-behaviour)), and still fill no defaults. A schema that names a property `__proto__` (in `properties`, `required`, `dependencies`, `anyRequired`, `oneRequired`, `prohibited` or a `deepRequired` pointer, at any depth) is refused, because Ajv skips that name and the rule would hold nowhere: `validator()` throws `schema <id> declares a property named __proto__, which cannot be validated`, and a schema that references it throws `schema <id> references <id>, which declares a property named __proto__ that cannot be validated`. `prepareManifestSchemas(manifest, unenforceable?)` leaves such a schema out and records the reason. A value Ajv recurses on without end (a recursive union such as `type T = number | T[]` on a coerced wire wraps a string into an array of itself) fails at the root with `maxDepth`, as in `DataValidator`. `closedRootProperties(id)` lists the root properties of a closed object root (or an intersection of closed objects), else `undefined`. See [Validation from the manifest](../http/04-route-arguments.md#validation-from-the-manifest).
+Request validation does not read these entries: `@spinajs/http` and `@spinajs/http-socket` compile the manifest's schemas on their own Ajv instances; see [Validation from the manifest](10-manifest-validation.md).
 
 ## Important behaviour
 

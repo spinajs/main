@@ -22,22 +22,22 @@ export class LogMetricSink extends PerfSink {
   @Logger("perf")
   protected Log!: Log;
 
-  @Config("logger.perf.enabled", { defaultValue: true })
+  @Config("logger.perf.enabled")
   protected Enabled!: boolean;
 
-  @Config("logger.perf.thresholds", { defaultValue: { "orm.query": 200, "http.request": 1000, default: 0 } })
-  protected Thresholds!: Record<string, number>;
+  @Config("logger.perf.thresholds")
+  protected Thresholds!: Record<string, number> & { default: number };
 
-  @Config("logger.perf.overThresholdLevel", { defaultValue: "warn" })
+  @Config("logger.perf.overThresholdLevel")
   protected OverLevel!: "warn" | "error" | "info" | "debug" | "trace";
 
-  @Config("logger.perf.underThresholdLevel", { defaultValue: "trace" })
+  @Config("logger.perf.underThresholdLevel")
   protected UnderLevel!: "warn" | "error" | "info" | "debug" | "trace";
 
-  @Config("logger.perf.logCounters", { defaultValue: false })
+  @Config("logger.perf.logCounters")
   protected LogCounters!: boolean;
 
-  @Config("logger.perf.sqlMaxLength", { defaultValue: 2000 })
+  @Config("logger.perf.sqlMaxLength")
   protected SqlMaxLength!: number;
 
   /**
@@ -54,17 +54,16 @@ export class LogMetricSink extends PerfSink {
    * and the measurements themselves are never affected - they still reach every
    * other sink and the per-request rollup. This only controls per-span log lines.
    */
-  @Config("logger.perf.logUnderThreshold", { defaultValue: false })
+  @Config("logger.perf.logUnderThreshold")
   protected LogUnderThreshold!: boolean | string[];
 
   private logsUnderThreshold(name: string): boolean {
-    const setting = this.LogUnderThreshold ?? false;
-    return Array.isArray(setting) ? setting.includes(name) : setting === true;
+    const setting = this.LogUnderThreshold;
+    return Array.isArray(setting) ? setting.includes(name) : setting;
   }
 
   private thresholdFor(name: string): number {
-    const t = this.Thresholds ?? {};
-    return t[name] ?? t.default ?? 0;
+    return this.Thresholds[name] ?? this.Thresholds.default;
   }
 
   /**
@@ -84,7 +83,7 @@ export class LogMetricSink extends PerfSink {
     }
 
     const flattened = sql.replace(/\s+/g, " ").trim();
-    const max = this.SqlMaxLength ?? 2000;
+    const max = this.SqlMaxLength;
     return flattened.length > max ? `${flattened.slice(0, max)}...` : flattened;
   }
 

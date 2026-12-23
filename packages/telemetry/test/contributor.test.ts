@@ -28,6 +28,9 @@ describe('TelemetryAccessContributor', function () {
     }
   });
 
+  // testHost's in-memory configuration applies no schema defaults; auth-config.test.ts pins the default domain.
+  beforeEach(() => set('telemetry.auth.domain', 'root'));
+
   afterEach(async () => {
     await disposeChildren();
     await testHost.resetRoot();
@@ -51,13 +54,6 @@ describe('TelemetryAccessContributor', function () {
       { permission: 'logs:read', type: 'logs', source: 'telemetry.auth.permissions.c' },
     ]);
     expect(contribute('root')).to.deep.eq([]);
-  });
-
-  it('checks in root when telemetry.auth.domain is unset', () => {
-    set('telemetry.auth.policies', { a: 'AccessPolicy' });
-    set('telemetry.auth.permissions', { a: 'telemetry:read' });
-
-    expect(contribute('root')).to.deep.eq([{ permission: 'telemetry:read', type: 'telemetry', source: 'telemetry.auth.permissions.a' }]);
   });
 
   it('reads the root configuration when a domain container resolves it, as TelemetryAccessPolicy does', async () => {

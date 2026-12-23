@@ -2,7 +2,7 @@
 
 `RequestDeadline` gives every request a deadline. When it passes, the request's `AbortSignal` aborts, and a request nothing was sent for yet is answered 504, so a client is not left waiting on a stuck database or upstream call. `@Deadline(ms)` gives a route a shorter one.
 
-It is off by default. When on, it runs at Order -0.3: after CORS (-1), before every other shipped server middleware, so the deadline covers them, routing and the action. Raw `http.middlewares` handlers (the body and cookie parsers, unless your version mounts them as server middlewares) run before every server middleware: reading the body is not covered.
+It is off by default. When on, it runs at Order -0.3: after `TracingMiddleware` (-3) and CORS (-1), before every other shipped server middleware, so the deadline covers them, reading the body, routing and the action. A handler of `http.middlewares` runs before every server middleware and is not covered.
 
 The action is never stopped by force: JavaScript cannot interrupt it. It stops early only when it passes `req.storage.signal` to its I/O (`fetch`, a database query, a timer), which then rejects once the signal aborts.
 
@@ -27,6 +27,8 @@ A reply that started before the deadline (the action's reply in its `onAfter` ho
 | --- | --- | --- | --- | --- |
 | `http.deadline.enabled` | `boolean` | `false` | | Turns the middleware on; read once at mount. |
 | `http.deadline.ms` | `integer` | `30000` | ≥ 1 | Milliseconds a request may take, from when the middleware runs. |
+
+The section's type is `IDeadlineConfiguration`.
 
 ```ts
 export default {

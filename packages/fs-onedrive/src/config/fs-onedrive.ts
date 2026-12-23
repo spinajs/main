@@ -1,3 +1,4 @@
+// Values equal the schema defaults (src/schemas/fs-onedrive.configuration.ts).
 const fs = {
     fs: {
         onedrive: {

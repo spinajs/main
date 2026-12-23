@@ -18,8 +18,8 @@ class IdemOrmController extends BaseController {
 }
 
 class IdemOrmConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config.db = {
       DefaultConnection: 'sqlite',
       Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } }],

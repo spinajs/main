@@ -10,7 +10,7 @@ import { FaultInjector } from '@spinajs/durable';
 import type * as Idempotency from '@spinajs/idempotency';
 import { DateTime } from 'luxon';
 import { runAroundHandle, runBeforeEmit, tracked } from './hook-runner.js';
-import { assertDeliveryRouting, forcedCountOf, isNonRetryableFailure } from './delivery.js';
+import { forcedCountOf, isNonRetryableFailure } from './delivery.js';
 import { OutboxRelay } from './outbox/relay.js';
 import { OutboxWriter } from './outbox/writer.js';
 import { CLAIM_FAILURE_REDELIVERY_MAX_MS, CLAIM_FAILURE_REDELIVERY_MS, queueRedelivery } from './redeliver.js';
@@ -37,10 +37,6 @@ export * from './services/JobRetentionService.js';
 export * from './migrations/index.js';
 export * from './helpers.js';
 export * from './fp.js';
-
-/** Fallback progress-throttle values used when `queue.progress` is not configured. */
-const DEFAULT_PROGRESS_MIN_DELTA = 5;
-const DEFAULT_PROGRESS_MIN_INTERVAL_MS = 1000;
 
 /** Lengths of the queue_jobs text columns, so a long value cannot fail the row write on a strict-mode DB. */
 const LAST_ERROR_MAX_LENGTH = 1024;
@@ -196,7 +192,6 @@ export class DefaultQueueService extends QueueService {
       throw new InvalidArgument('subscriptionId should be set when using durable events');
     }
 
-    this.assertDeliveryRoutingOf(event, connections);
     const dedupSubscription = await this.dedupSubscriptionOf(event, connections, subscriptionId);
 
     for (let c of connections) {
@@ -275,7 +270,7 @@ export class DefaultQueueService extends QueueService {
                     // at-least-once delivery means a job can be redelivered after it already finished
                     // ( consumer crash before ack, broker failover ). Skip re-running a job whose tracking
                     // row is already terminal so jobs stay idempotent. Acks without re-execution or rethrow.
-                    if ((this.Configuration?.deduplicate ?? true) && JOB_TERMINAL_STATUSES.includes(jModel.Status)) {
+                    if (this.Configuration.deduplicate && JOB_TERMINAL_STATUSES.includes(jModel.Status)) {
                       this.Log.info({ jobName: ev.Name, jobId: ev.JobId, status: jModel.Status }, 'Job ${jobName}:${jobId} already in terminal state ${status}, skipping duplicate delivery');
                       await this.beforeAck(ev, subscriptionId);
                       return;
@@ -288,8 +283,8 @@ export class DefaultQueueService extends QueueService {
                     // closer together than the min interval, so a chatty job doesn't hammer the DB.
                     let lastProgress = 0;
                     let lastProgressAt = 0;
-                    const minProgressDelta = this.Configuration.progress?.minDelta ?? DEFAULT_PROGRESS_MIN_DELTA;
-                    const minProgressInterval = this.Configuration.progress?.minInterval ?? DEFAULT_PROGRESS_MIN_INTERVAL_MS;
+                    const minProgressDelta = this.Configuration.progress.minDelta;
+                    const minProgressInterval = this.Configuration.progress.minInterval;
 
                     try {
                       // update executing state
@@ -391,19 +386,11 @@ export class DefaultQueueService extends QueueService {
     await this.Faults.point('queue.before-ack', { messageId: message.MessageId, subscriptionId });
   }
 
-  /** Every connection before the first subscribe: a route invalid on a later connection must not leave an earlier one subscribed. */
-  protected assertDeliveryRoutingOf(event: Constructor<QueueMessage>, connections: string[]): void {
-    for (const c of connections) {
-      const conn = this.Connections.get(c);
-      if (conn) assertDeliveryRouting(conn, event);
-    }
-  }
-
   /** The subscription a consumed event is deduplicated under, or undefined when deduplication does not apply to it. */
   protected async dedupSubscriptionOf(event: Constructor<QueueMessage>, connections: string[], subscriptionId: string | undefined): Promise<string | undefined> {
     const options: unknown = Reflect.getMetadata('queue:options', event);
     const isEvent = typeof options === 'object' && options !== null && 'type' in options && options.type === 'event';
-    if (!isEvent || !subscriptionId || this.Configuration.deduplicateEvents !== true || this.Configuration.deduplicate === false) {
+    if (!isEvent || !subscriptionId || !this.Configuration.deduplicateEvents || !this.Configuration.deduplicate) {
       return undefined;
     }
     for (const c of connections) {
@@ -464,7 +451,7 @@ export class DefaultQueueService extends QueueService {
     if (service.Store instanceof idempotency.OrmIdempotencyStore && idempotency.ormModelRegistered(DI.RootContainer) === false) {
       throw new InvalidOperation("queue.deduplicateEvents on OrmIdempotencyStore: the Orm resolved before @spinajs/idempotency was imported, so __idempotency has neither a model nor a migration. Add import '@spinajs/idempotency' to the app entry, before the boot");
     }
-    return { service, inFlight: idempotency.IdempotencyInFlight, ttlMs: service.ttlOf(this.Configuration.deduplicateTtl ?? '7d', 'queue.deduplicateTtl') };
+    return { service, inFlight: idempotency.IdempotencyInFlight, ttlMs: service.ttlOf(this.Configuration.deduplicateTtl, 'queue.deduplicateTtl') };
   }
 
   /**

@@ -1,6 +1,6 @@
 # Image renderer
 
-`ImageRenderer` renders a Pug template or a raw HTML string to an image file with a Chromium screenshot. Use it for social cards, receipts as images, chart snapshots and CI screenshots.
+`ImageRenderer` renders a template or a raw HTML string to an image file with a Chromium screenshot. Use it for social cards, receipts as images, chart snapshots and CI screenshots.
 
 Two ways in:
 
@@ -12,15 +12,15 @@ Two ways in:
 ### Rendering a template to a file
 
 1. `Templates.renderToFile(template, model, filePath, language?, options?)` takes `extname(template)` and picks the first registered `TemplateRenderer` whose `Extension` equals it. For the `ImageRenderer` that `Templates` holds, `Extension` is `.png`. No match throws `InvalidOperation('No renderer for file ... with extension ...')`.
-2. `Templates` wraps the call in `Perf.measure('template.render')` with the label `engine: 'image'`. When `options.redact` is set, a failure is rethrown with those values replaced by `[redacted]`.
-3. `ImageRenderer.renderToFile()` (inherited from `PuppeteerRenderer`) builds the Pug source path: the template's directory, plus its file name without `Extension`, plus `.pug`. `templates/card.png` becomes `templates/card.pug`.
+2. `Templates` wraps the call in `Perf.measure('template.render')` with the label `engine: 'image'`. When `options.redact` is set, the error the call rejects with has those values replaced by `[redacted]`.
+3. `ImageRenderer.renderToFile()` (inherited from `PuppeteerRenderer`) finds the source: `templates/card.png` becomes the Pug file next to it, `templates/card.pug`. A path with the extension of a registered text engine is the source itself.
 4. `PuppeteerRenderer.renderContentToFile()` runs the shared render:
    1. reports the `starting` phase to `options.onProgress`;
    2. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` for the template's directory, on a port from `templates.image.static.portRange`;
    3. `BrowserPool.acquire()` returns the renderer's Chromium, launching it on first use with `templates.image.args` and `executablePath`;
    4. `browser.newPage()` opens a fresh page; timeouts and the render watchdog are armed unless `debug.close` is `false`;
    5. page `console`, `pageerror`, `response` and `requestfailed` events are logged to the `puppeteer-templates` logger.
-5. In the `preparing` phase the page gets `setBypassCSP(true)`, then `Templates.render()` compiles the `.pug` file with `language` and the model plus two extra keys: `__http_template_port__` and `__http_template_address__` (`http://localhost:<port>`).
+5. In the `preparing` phase the page gets `setBypassCSP(true)`, then `Templates.render()` compiles the source with `language` and the model plus two extra keys: `__http_template_port__` and `__http_template_address__` (`http://127.0.0.1:<port>`).
 6. In the `loading` phase `page.setContent()` loads the HTML and its images, styles and fonts.
 7. In the `rendering` phase `ImageRenderer.performRender()` calls `page.screenshot({ path: filePath, ...screenshotOptions })`.
 8. The `done` phase is reported. In all cases the page and the asset server are closed; the browser stays in the pool. A render slower than `renderDurationWarning` logs a warning.
@@ -42,7 +42,7 @@ sequenceDiagram
   IR->>BP: acquire()
   BP-->>IR: Browser (launched once)
   IR->>Page: newPage(), setBypassCSP(true)
-  IR->>T: render('card.pug', model + __http_template_port__)
+  IR->>T: render('card.pug', model + __http_template_address__)
   T->>Pug: render(...)
   Pug-->>IR: HTML
   IR->>Page: setContent(HTML)
@@ -73,16 +73,16 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 | `ImageRenderer` by class | `ImageRenderer` (registered as self by `@Injectable`), `@PerInstanceCheck()`; `DI.resolve(ImageRenderer, [screenshotOptions])` returns a `Promise` | `ImageRenderer` | none shipped | `DI.register(MySubclass).as(ImageRenderer)`. The `render-image` command resolves this token |
 | Screenshot options | Constructor argument `screenshotOptions: ScreenshotOptions` (Puppeteer type), the first element of the `resolve()` options | `undefined` in the `Templates` instance | Any `ScreenshotOptions`: `type`, `quality`, `fullPage`, `clip`, `omitBackground` | Pass them to `DI.resolve()`, or fix them in a subclass constructor |
 | Browser and asset server | `BrowserPool` and `LocalAssetServer` from `@spinajs/templates-puppeteer`, created lazily per renderer instance; not in DI | One Chromium per renderer instance | none | Override the protected `browserPool` or `assetServer` getters in a subclass |
-| Template compilation | `Templates` (`@LazyInject()` on `TemplatingService`), which selects the `.pug` renderer | `PugRenderer` from `@spinajs/templates-pug` | none | Replace the `.pug` renderer in `@spinajs/templates-pug` |
+| Template compilation | `Templates` (`@LazyInject()` on `TemplatingService`), which selects the engine by the source's extension | `PugRenderer` from `@spinajs/templates-pug` | Any registered text engine | Pass a source path with that engine's extension to `ImageRenderer.renderToFile()` or `Templates.compileToFile(path, 'image', ...)` |
 
 ### `ImageRenderer` members
 
 | Member | Effect |
 | --- | --- |
 | `Type` | `'image'`. Used by `Templates.compileToFile(template, 'image', ...)`. |
-| `Extension` | `.<screenshotOptions.type>`, or `.png` when no type is set. Used to pick the renderer by file extension and to strip the extension before adding `.pug`. |
+| `Extension` | `.<screenshotOptions.type>`, or `.png` when no type is set. `Templates` picks the renderer by it. |
 | `ServiceName` | Same as `Extension` (from `TemplateRenderer`); the key when the renderers are injected as a map. |
-| `renderToFile(template, model, filePath, language?, options?)` | Compiles `<template without Extension>.pug` and screenshots it to `filePath`. `options.onProgress` receives progress. |
+| `renderToFile(template, model, filePath, language?, options?)` | Compiles the template's source and screenshots it to `filePath`. `options.onProgress` receives progress. |
 | `renderHtmlToFile(html, filePath, options?)` | Screenshots raw HTML. `options`: `assetBasePath`, `viewport`, `onProgress`. |
 | `render()` | Throws `NotSupported('cannot render puppeteer template to string')`. |
 | `dispose()` | Closes the pooled browser, then runs `AsyncService.dispose()`. `DI.dispose()` calls it. |
@@ -91,46 +91,35 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 
 - **Only `.png` goes through `Templates`.** The instance `Templates` holds is built without screenshot options, so its `Extension` is `.png`. `templates.renderToFile('card.jpeg', ...)` throws `InvalidOperation`. Resolve a JPEG renderer for JPEG.
 - **The image format follows the output path.** The `Templates` instance passes no `type` to `page.screenshot()`, so Puppeteer derives the format from the extension of `filePath`.
-- **The source is always `.pug`.** `card.png` reads `card.pug`; `card` (no extension) also reads `card.pug`. A path whose extension differs from the renderer's `Extension` keeps it: a JPEG renderer given `card.png` reads `card.png.pug`.
+- **An output path reads the `.pug` file next to it.** `card.png` and `card` (no extension) read `card.pug`, also in a JPEG renderer. `card.handlebars` is compiled as it is when that engine is registered. Any other extension gets `.pug` appended: `card.v2` reads `card.v2.pug`.
+- **Never pass `path` in the screenshot options.** It replaces the output file of every render of that instance.
+- **The output directory must exist.** `renderToFile()` and `renderHtmlToFile()` do not create it; the `render-image` command does.
 - **`render()` and `Templates.render()` throw** for `.png`: there is no string output.
-- **One Chromium per renderer instance.** It launches on the first render, relaunches when it crashes or disconnects, and closes only on `dispose()`. Concurrent renders share it; each gets its own page and its own asset server.
-- **Dispose in one-shot scripts.** Until `dispose()` or `DI.dispose()` runs, the browser keeps the Node process alive.
-- **Each `DI.resolve(ImageRenderer, [options])` builds a new instance**, with its own browser, even for equal options: `__checkInstance__` compares the stored options with the whole `resolve()` options array, so it never matches. Keep the resolved renderer and reuse it, or override `__checkInstance__` ([Custom image renderers](04-custom-image-renderers.md#reuse-one-renderer-per-option-set)).
+- **One Chromium per renderer instance.** It launches on the first render, relaunches when it crashes or disconnects, and closes only on `dispose()`. Concurrent renders share it, without a limit; each gets its own page and its own asset server ([Cap concurrent renders](../templates-puppeteer/recipes/02-cap-concurrent-renders.md)).
+- **Equal options share an instance.** `DI.resolve(ImageRenderer, [options])` returns one renderer, with one browser, per distinct option set. The comparison is on JSON, so key order counts.
+- **`DI.dispose()` closes every renderer.** Call it at the end of a script or at shutdown; until then the browser keeps the Node process alive. `dispose()` on one renderer fails the renders others still run with the same options.
 - **Everything in the served directory is reachable** from the page while it renders. The server listens on `127.0.0.1` only and closes after each render. Keep secrets out of template and asset directories.
-- **CSP is bypassed** on every page (`setBypassCSP(true)`), so inline scripts and styles in templates run.
-- **`__http_template_address__` uses `localhost`** while the server binds `127.0.0.1`. Where `localhost` resolves to `::1` first, those URLs fail. Build URLs from `__http_template_port__` instead.
+- **CSP is bypassed** on every page (`setBypassCSP(true)`), so inline scripts and styles in templates run. For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - **Timeouts close the page, not the browser.** When `renderTimeout` passes, the watchdog closes the page and the pending Puppeteer call rejects. Other renders on the same browser continue.
 - **Progress callbacks are fire-and-forget.** `onProgress` is never awaited and its errors are swallowed. Phases: `starting`, `preparing`, `loading`, `rendering`, `done` or `failed`. See [`@spinajs/templates-puppeteer`](../templates-puppeteer/README.md) for the counters and the `__spinajs_progress__:` console protocol.
 
 ## Best practices
 
-- Reference assets in templates with relative URLs plus `__http_template_port__`: `img(src=`http://127.0.0.1:${__http_template_port__}/logo.png`)`.
+- Reference assets in templates with `__http_template_address__`: ``img(src=`${__http_template_address__}/logo.png`)``. A relative URL does not resolve in a template.
 - Pass `viewport` to `renderHtmlToFile()` for captures you compare across runs; the default viewport is Puppeteer's.
-- Resolve one renderer per output format at startup and keep it; each instance owns a Chromium process.
+- Keep the screenshot options constant; each distinct set owns a Chromium process until `DI.dispose()`.
 - Wait for web fonts before the screenshot when a template uses `@font-face`: override `performRender()` ([Custom image renderers](04-custom-image-renderers.md)).
-- Set `options.redact` on `Templates.renderToFile()` when the model carries tokens or personal data that can appear in a compile error.
+- When the model carries a secret, compile first with `Templates.render(source, model, language, { redact })` and pass the HTML to `renderHtmlToFile()`. On `renderToFile()` the `redact` list does not reach the renderer's log lines and progress messages. See [Print a document that carries a secret](../templates-pdf/01-rendering-pdfs.md#print-a-document-that-carries-a-secret).
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: `new` skips DI, and `card.pug` with Extension `.png` reads `card.pug.pug`
-const renderer = new ImageRenderer({ type: 'png' });
-await renderer.renderToFile('templates/card.pug', model, 'out/card.png');
+// Don't: the clip depends on the request, so every new height keeps one more Chromium running
+const renderer = await DI.resolve(ImageRenderer, [{ type: 'png', clip: { x: 0, y: 0, width: 960, height: chart.height } }]);
 
-// Do: resolve through DI and name the template by the renderer's extension
+// Do: constant options; the viewport is a render argument
 const renderer = await DI.resolve(ImageRenderer, [{ type: 'png' }]);
-await renderer.renderToFile('templates/card.png', model, 'out/card.png');
-```
-
-```ts
-// Don't: a new renderer, and a new Chromium, for every request
-app.get('/cards/:id', async (req) => {
-  const renderer = await DI.resolve(ImageRenderer, [{ type: 'jpeg', quality: 80 }]);
-  await renderer.renderToFile('templates/card.jpeg', await loadCard(req.params.id), `out/${req.params.id}.jpeg`);
-});
-
-// Do: resolve once, reuse the pooled browser
-const jpegRenderer = await DI.resolve(ImageRenderer, [{ type: 'jpeg', quality: 80 }]);
+await renderer.renderHtmlToFile(html, file, { viewport: { width: 960, height: chart.height } });
 ```
 
 ## Examples
@@ -180,15 +169,11 @@ async function receiptToJpeg(receiptHtml: string, orderId: string): Promise<void
   await DI.resolve(Configuration);
   const renderer = await DI.resolve(ImageRenderer, [{ type: 'jpeg', quality: 85, fullPage: true }]);
 
-  try {
-    await renderer.renderHtmlToFile(receiptHtml, `receipts/${orderId}.jpeg`, {
-      // `<img src="logo.png">` in the HTML loads from this directory
-      assetBasePath: 'assets/receipts',
-      viewport: { width: 600, height: 800, deviceScaleFactor: 2 },
-    });
-  } finally {
-    await renderer.dispose();
-  }
+  await renderer.renderHtmlToFile(receiptHtml, `receipts/${orderId}.jpeg`, {
+    // `<img src="logo.png">` in the HTML loads from this directory
+    assetBasePath: 'assets/receipts',
+    viewport: { width: 600, height: 800, deviceScaleFactor: 2 },
+  });
 }
 
 void receiptToJpeg('<html><body><img src="logo.png"><h1>Order 1042</h1></body></html>', '1042');
@@ -200,13 +185,11 @@ void receiptToJpeg('<html><body><img src="logo.png"><h1>Order 1042</h1></body></
 import { DI } from '@spinajs/di';
 import { ImageRenderer } from '@spinajs/templates-image';
 
-/** Resolved once at startup; the clip applies to every render of this instance. */
-let chartRenderer: ImageRenderer | undefined;
-
 async function chartSnapshot(dashboardHtml: string, file: string): Promise<void> {
-  chartRenderer ??= await DI.resolve(ImageRenderer, [{ type: 'png', clip: { x: 0, y: 120, width: 960, height: 400 }, omitBackground: true }]);
+  // The clip applies to every render of this instance.
+  const renderer = await DI.resolve(ImageRenderer, [{ type: 'png', clip: { x: 0, y: 120, width: 960, height: 400 }, omitBackground: true }]);
 
-  await chartRenderer.renderHtmlToFile(dashboardHtml, file, { viewport: { width: 960, height: 720 } });
+  await renderer.renderHtmlToFile(dashboardHtml, file, { assetBasePath: 'assets/dashboard', viewport: { width: 960, height: 720 } });
 }
 
 void chartSnapshot('<html><body><div id="chart"></div></body></html>', 'reports/weekly-chart.png');

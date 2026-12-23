@@ -8,7 +8,8 @@ import { TupleStore } from '../contracts.js';
 import { caveatKey, isSubjectSet, objectKey } from '../keys.js';
 import { NamespaceSchema, admitsTuple } from '../namespace/compile.js';
 import type { CompiledRewrite } from '../namespace/compile.js';
-import { REBAC_DEFAULT_LIMITS, REBAC_DEFAULT_STORE, REBAC_STORE_NAMES } from '../namespace/schema.js';
+import { REBAC_DEFAULT_LIMITS, registerRebacConfigurationSchema } from '../namespace/schema.js';
+import type { REBAC_STORE_NAMES } from '../namespace/schema.js';
 import { DbTupleStore } from '../stores/db.js';
 import { MemoryTupleStore } from '../stores/memory.js';
 import { rebacListPlan, rebacListSupport } from './filter.js';
@@ -106,11 +107,13 @@ export class RebacModel extends AuthorizationModel {
   }
 
   async init(ctx: ModelInitContext): Promise<void> {
-    this.limits = readLimits({ ...REBAC_DEFAULT_LIMITS, ...ctx.config<RebacLimits>('limit', {}), ...this.opts.limit });
+    registerRebacConfigurationSchema(this.name, ctx.container);
+    // REBAC_DEFAULT_LIMITS only serves an init without a resolved Configuration (a unit test); otherwise the schema has filled the limits.
+    this.limits = { ...REBAC_DEFAULT_LIMITS, ...ctx.config<RebacLimits | undefined>('limit'), ...checkedLimit(this.opts.limit) };
     this.compiled = this.compileFrom(ctx);
     this.registry = ctx.permissions;
     this.permissionsChecked = false;
-    this.tuples = this.opts.store ?? (ctx.container.hasRegistered(TupleStore) ? await ctx.container.resolve(TupleStore) : storeFromConfig(this.name, ctx));
+    this.tuples = this.opts.store ?? (ctx.container.hasRegistered(TupleStore) ? await ctx.container.resolve(TupleStore) : storeFromConfig(ctx));
     // DbTupleStore is built with `new`, so it cannot inject the Orm that binds its records.
     if (this.tuples instanceof DbTupleStore) await ctx.container.resolve(Orm);
     // A store that drops `caveat` would turn conditional grants into unconditional ones.
@@ -200,7 +203,7 @@ export class RebacModel extends AuthorizationModel {
   }
 
   private compileFrom(ctx: Pick<ModelInitContext, 'config'>): NamespaceSchema {
-    return NamespaceSchema.compile(this.opts.namespaces ?? ctx.config<NamespaceConfig>('namespaces', {}), this.opts.permissions ?? ctx.config<PermissionMap>('permissions', {}), this.opts.caveats ?? ctx.config<CaveatConfig>('caveats', {}));
+    return NamespaceSchema.compile(this.opts.namespaces ?? ctx.config<NamespaceConfig>('namespaces'), this.opts.permissions ?? ctx.config<PermissionMap | undefined>('permissions'), this.opts.caveats ?? ctx.config<CaveatConfig | undefined>('caveats'));
   }
 
   /** The compiled namespaces. @throws AuthzConfigError before init */
@@ -448,12 +451,12 @@ export class RebacModel extends AuthorizationModel {
   }
 }
 
-function readLimits(l: RebacLimits): Required<RebacLimits> {
-  for (const key of ['maxDepth', 'maxCalls'] as const) {
-    const v = l[key];
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw new AuthzConfigError(`rebac: limit.${key} must be a positive integer, got ${JSON.stringify(v)}`);
+/** The `limit` option, which no schema checks. */
+function checkedLimit(limit: RebacLimits = {}): RebacLimits {
+  for (const [key, v] of Object.entries(limit)) {
+    if (!Number.isInteger(v) || v < 1) throw new AuthzConfigError(`rebac: limit.${key} must be a positive integer, got ${JSON.stringify(v)}`);
   }
-  return { maxDepth: l.maxDepth!, maxCalls: l.maxCalls! };
+  return limit;
 }
 
 /** The principal a check by reference stands for; its caveats read no attribute it would not have. */
@@ -471,11 +474,8 @@ function residualPrincipal(p: PrincipalRef, input: Readonly<Record<string, unkno
 }
 
 /** The store `authz.<model>.store` names. */
-function storeFromConfig(model: string, ctx: Pick<ModelInitContext, 'config'>): TupleStore {
-  const name = ctx.config<string>('store', REBAC_DEFAULT_STORE);
-  if (name === 'MemoryTupleStore') return new MemoryTupleStore();
-  if (name === 'DbTupleStore') return new DbTupleStore();
-  throw new AuthzConfigError(`authz.${model}.store names ${JSON.stringify(name)}, which is not a tuple store (${REBAC_STORE_NAMES.join(', ')})`);
+function storeFromConfig(ctx: Pick<ModelInitContext, 'config'>): TupleStore {
+  return ctx.config<(typeof REBAC_STORE_NAMES)[number]>('store') === 'MemoryTupleStore' ? new MemoryTupleStore() : new DbTupleStore();
 }
 
 /** Answers the type-level residual per row with the model's check; `unknown` and a call limit answer false. */

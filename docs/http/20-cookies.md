@@ -4,7 +4,7 @@ The package parses request cookies with `cookie-parser`, bound to `http.cookie.s
 
 ## How it works
 
-**Parsing.** The `CookieParserMiddleware` server middleware (Order 0.5) mounts `cookieParser(secret, options)` with `http.cookie.secret` and the options of `http.bodyParsers.cookies`, read when `HttpServer` resolves. It fills `req.cookies`, `req.signedCookies` and `req.secret` before `IntlHttpMiddleware` (Order 1), authentication and the CSRF guard. `http.bodyParsers.cookies.enabled: false` mounts nothing. `configuredCookieParser` (exported) reads the secret on the first request; an `http.middlewares` list holding it, or a `cookieParser(...)`, keeps working and the built-in is not mounted (one warning).
+**Parsing.** The `CookieParserMiddleware` server middleware (Order 0.5) mounts `cookieParser(secret, options)` with `http.cookie.secret` and the options of `http.bodyParsers.cookies`, read when `HttpServer` resolves. It fills `req.cookies`, `req.signedCookies` and `req.secret` before `IntlHttpMiddleware` (Order 1), authentication and the CSRF guard. `http.bodyParsers.cookies.enabled: false` mounts nothing. `configuredCookieParser` (exported) reads the secret on the first request; an `http.middlewares` list holding it, or a `cookieParser(...)`, keeps working and the built-in is not mounted (one warning). It keeps that secret for the life of the process; `resetCookieParser()` makes it read the secret again, for tests that change it.
 
 **Reading with `@Cookie(secure)`** (`FromCookie`):
 

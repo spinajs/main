@@ -19,7 +19,7 @@ The AsyncAPI document has no annotations of its own: every schema and extension 
 1. Name the types of payloads and results. A named interface, type alias or class becomes a schema under its own name. An inline type gets a generated name: `<Class>_<method>_Payload` for a payload, `<Class>_<method>_Result` for a result.
 2. Return `AsyncIterable<T>` (an `async *` method) for a stream command. The reply message describes one item `T`.
 3. Put delivery options on `@Command`. `idempotent`, `ordered` and `timeoutMs` become `x-idempotent`, `x-ordered` and `x-timeout-ms` on the command's `send` operation.
-4. Guard a command with its own `@SocketAccess`. Its permissions become `x-authz-permission` on the `send` operation.
+4. Guard a command with `@SocketAccess`, on the handler or on the class. The permissions become `x-authz-permission` on the `send` operation: the handler's own rule, else the class rule.
 5. Add `fields: 'filter'` (or `'filter-rows'`) to a `@SocketAccess` when the server drops fields the caller may not read. The reply then gets an inline copy of the result schema with every property optional and marked `x-spina-fields: '<permission>'`.
 
 ```ts sample
@@ -81,7 +81,7 @@ The document for this controller has:
 | --- | --- | --- | --- | --- |
 | `rename` | `RenameNote` | `NoteSummary` | `x-idempotent: true`, `x-ordered: client`, `x-timeout-ms: 3000`, `x-authz-permission: ['note:write']` | none |
 | `read` | `NotesSocket_read_Payload` | inline copy of `Note`, properties optional, each with `x-spina-fields: 'note:read'` | `x-authz-permission: ['note:read']` | none |
-| `list` | empty schema (no `@Payload`) | `NoteSummary` | none | `x-spinajs-stream: true`, `x-spinajs-stream-frames: ['chunk', 'end', 'fail']` |
+| `list` | empty schema (no `@Payload`) | `NoteSummary` | `x-authz-permission: ['note:read']`, from the class | `x-spinajs-stream: true`, `x-spinajs-stream-frames: ['chunk', 'end', 'fail']` |
 
 ## How it works
 
@@ -89,7 +89,7 @@ The document for this controller has:
 
 - `command.payload` and `command.result` give the `request` and `reply` messages;
 - `command.options` gives the `x-idempotent`, `x-ordered` and `x-timeout-ms` extensions;
-- `command.access`, the handler's own `@SocketAccess`, gives `x-authz-permission`;
+- the permissions of the handler's own `@SocketAccess`, or else the class's, give `x-authz-permission`;
 - `fields` of the command's own `@SocketAccess`, or else the class's, marks the reply as redactable. The marker holds the rule's first permission.
 
 The full table is in [How the manifest maps to the document](../README.md#how-the-manifest-maps-to-the-document).
@@ -103,7 +103,7 @@ The full table is in [How the manifest maps to the document](../README.md#how-th
 
 ## Pitfalls
 
-- **A class rule does not show per command.** `x-authz-permission` comes only from the command's own `@SocketAccess`. In the sample, `list` is guarded by the class rule `note:read`, but its operation carries no permission.
+- **Two rules, one shown.** When the class and the handler both have `@SocketAccess`, the server requires both, but `x-authz-permission` lists only the handler's. In the sample, a caller of `rename` needs `note:read` as well as `note:write`.
 - **`@Access` on a socket handler.** That is the HTTP decorator of `@spinajs/authz-http`. It guards nothing on a socket, the build warns with `AUTHZ013`, and the document shows no permission. Use `@SocketAccess`.
 - **An explicit payload schema is not in the document.** The request message is the schema derived from the TypeScript type. A schema given to `@Payload(schema)` or `@Command(name, { schema })` is what the server validates, but the document does not show it: keep the type and the schema in step.
 - **Options computed at run time.** The build records the `@Command` options it can evaluate: literals and constants. An option built by a function call is not recorded (the build reports `CMP001`), and its extension is missing.

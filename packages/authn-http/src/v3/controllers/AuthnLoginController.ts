@@ -13,7 +13,6 @@ import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 import { ClientContext } from '../../args/authn.js';
 import { AuthnLoginBody } from '../../dto/login.js';
 import { unauthenticated } from '../../policies/v3/errors.js';
-import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../schema.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
@@ -52,7 +51,7 @@ export class AuthnLoginController extends BaseController {
   @Config('authn.mfa.policy.service')
   protected MfaPolicyService: string;
 
-  @Config('authn.http.logout.clearSiteData', { defaultValue: DEFAULT_LOGOUT_CLEAR_SITE_DATA })
+  @Config('authn.http.logout.clearSiteData')
   protected ClearSiteData: readonly string[];
 
   /**

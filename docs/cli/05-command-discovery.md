@@ -10,7 +10,7 @@
    - globs every `.ts` and `.js` file below each directory, recursively, except `.d.ts`;
    - imports each file (`import()`; a registered `'__module_loader__'` takes precedence);
    - returns one `ClassInfo { file, name, type }` per exported class or plain function of each file, **without** instantiating it. Constants, arrow functions and async functions are not listed. A class a barrel re-exports is listed once per file that exports it.
-3. **Filter.** `Cli.Commands` keeps the listed classes with `@Command` metadata, each once, in the order they were listed: helpers, undecorated base classes and the second listing of a re-exported class are dropped. In manifest mode the list holds only commands already. `Cli.resolve()` warns once about each `CliCommand` subclass it dropped for lacking the decorator (`... is not marked as command`); the skip is silent for helpers. Of a class listed twice, the entry under the class's own name is kept. Every kept class becomes one commander command, and `Found command ...` is logged at `info`.
+3. **Filter.** `Cli.Commands` keeps the listed classes with `@Command` metadata, each once, in the order they were listed: helpers, undecorated base classes and the second listing of a re-exported class are dropped. When the app [boots from a manifest](../manifest/README.md#runtime-modes), the list comes from the manifest's `commands` section instead of the directories, so rebuild the manifest after adding a command. `Cli.resolve()` warns once about each `CliCommand` subclass it dropped for lacking the decorator (`... is not marked as command`); the skip is silent for helpers. Of a class listed twice, the entry under the class's own name is kept. Every kept class becomes one commander command, and `Found command ...` is logged at `info`.
 4. **No commands.** An empty list logs `No registered commands found !`; the program is still built, so `--help` and `--version` work.
 
 ## Configuration
@@ -38,7 +38,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Command directories | Config key `system.dirs.cli`, read once per `Cli` instance | This package's `cli` directory (holds `configuration:dump`) | Directories appended by `@spinajs/fs`, `@spinajs/http`, `@spinajs/http-swagger`, `@spinajs/email`, `@spinajs/orm-cli`, `@spinajs/templates`, `@spinajs/templates-pdf`, `@spinajs/templates-image`, `@spinajs/users` and others | Append a directory in a config file of your app or package |
+| Command directories | Config key `system.dirs.cli`, read once per `Cli` instance | This package's `cli` directory, which holds the [built-in commands](08-command-reference.md) | Directories appended by [every package that ships commands](09-commands-of-other-packages.md) | Append a directory in a config file of your app or package |
 | Module loader | String token `'__module_loader__'` in `@spinajs/di`, an object with `load(path)` | none (`import()` / `require()`) | none shipped | `DI.register(loader).asValue('__module_loader__')`; used for every file `@spinajs/di` loads, not only commands |
 
 ### Ship commands from your own package
@@ -46,23 +46,14 @@ export default {
 A package adds its commands with a config file compiled to `lib/config/`. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` automatically. A package outside the `@spinajs` scope must have its config directory listed by the application instead.
 
 ```ts sample
-import { join, normalize, resolve } from 'path';
+import { packageLibDirs } from '@spinajs/util';
 
 // src/config/billing.ts of a package published as @spinajs/billing.
 // Commands live in src/cli/ and compile to lib/cli/.
-function commandDirs(sub: string): string[] {
-  const root = process.env.WORKSPACE_ROOT_PATH ?? process.cwd();
-  return [
-    resolve(normalize(join(root, 'node_modules', '@spinajs', 'billing', 'lib', sub))),
-    // one level up, for a process started from an app or build folder
-    resolve(normalize(join(root, '..', 'node_modules', '@spinajs', 'billing', 'lib', sub))),
-  ];
-}
-
 const billing = {
   system: {
     dirs: {
-      cli: commandDirs('cli'),
+      cli: packageLibDirs('billing', 'cli'),
     },
   },
 };
@@ -70,7 +61,7 @@ const billing = {
 export default billing;
 ```
 
-This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of `@spinajs/orm-cli`.
+`packageLibDirs(pkg, path)` takes the package name without the `@spinajs/` scope. It returns `lib/<path>` of the package under `node_modules` of `WORKSPACE_ROOT_PATH` (else the working directory), and the same path one level up, for a process started from an app or build folder.
 
 ## Important behaviour
 
@@ -80,7 +71,7 @@ This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of 
 - **Every file is imported.** Module-level code in each file under the directories runs on every `spinajs` call, for every command. Keep imports and top-level code of command files cheap.
 - **Commands are not instantiated during discovery.** Only the invoked command and its parents are resolved; see [Commands](02-commands.md#how-it-works).
 - **Base classes in the directory.** An abstract, undecorated base class in a scanned directory is listed and skipped with the `not marked as command` warning. Keep it outside the directory to keep the log clean.
-- `@Command` also registers the class under `'__cli_command__'`, but discovery does not use that registration: importing a command module without listing its directory does not make the command available.
+- `@Command` also registers the class under `CLI_COMMAND`, but discovery does not use that registration: importing a command module without listing its directory does not make the command available.
 
 ## Best practices
 

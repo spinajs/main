@@ -51,6 +51,7 @@ console.log(ordered.map((p) => p.name));
 | `isAsyncService(value)` / `isSyncService(value)` | `value` is an instance of `AsyncService` / `SyncService` |
 | `isTypedArray(value)` | `value` is an `Array.ofType` or `Array.chainOf` marker, or a `Map` |
 | `isChainArray(value)` | `value` is an `Array.chainOf` marker |
+| `isContextual(value)` | `value` is a list marker made with [`.for(context)`](06-multiple-implementations.md#registrations-for-a-context) |
 | `isMap(value)` | `value` is a plain `Map` |
 | `isPromise(value)` | Re-exported from `@spinajs/util` |
 
@@ -63,9 +64,10 @@ console.log(ordered.map((p) => p.name));
 
 | Class | Thrown when |
 | --- | --- |
-| `ResolveException(message?, InnerError?)` | `sortByDependencies` fails; a `@PerInstanceCheck()` class lacks `__checkInstance__`. `InnerError` carries an optional cause |
-| `BindException` | `asSelf()` on a factory or value; `singleInstance()` on a factory |
+| `ResolveException(message?, InnerError?)` | `sortByDependencies` fails; a `@PerInstanceCheck()` class lacks `__checkInstance__`; nothing records the type of an injected property; an instance finished after its container was restored. `InnerError` carries an optional cause |
+| `BindException` | `asSelf()` or `singleInstance()` on a factory or a value; two different classes of one name under one key |
 | `ServiceNotFound` | `resolveNamed` finds no such name; a `serviceFunc` names an unregistered service |
+| `RestoreIncomplete` | `restore()` gave up waiting; `InFlight` and `DisposeErrors` say what is left, see [Snapshot and restore](05-child-containers.md#snapshot-and-restore) |
 
 The container also throws `InvalidArgument` and `InvalidOperation` from [`@spinajs/exceptions`](../exceptions/README.md), and a plain `Error` for the strict check and circular singletons; see [Resolving services](02-resolving-services.md#errors).
 
@@ -84,20 +86,27 @@ The container also throws `InvalidArgument` and `InvalidOperation` from [`@spina
 | `ResolvesAsync`, `IResolvesAsync` | Marker for a class whose resolve can give a promise without it being an `AsyncService`: `declare readonly [ResolvesAsync]: true;` |
 | `InferClass<T>`, `InferTypedArray<T>`, `InferClassOrFactory<T>` | The instance type behind a class, a list marker, or a class or factory |
 | `ResolvableObject` | `{ [key: string]: any }`: a value for `asValue` / `asMapValue` |
-| `TypedArray<R>` / `ChainArray<R>` | The classes behind `Array.ofType` / `Array.chainOf`; `Type` holds the element key |
+| `TypedArray<R>` / `ChainArray<R>` | The classes behind `Array.ofType` / `Array.chainOf`; `Type` holds the element key, `HasContext` and `Context` what `.for(context)` set. `ChainArray.Chain` only tells the two types apart |
+| `Token<T>` | A [typed token](16-typed-tokens.md) |
+| `RegisterOptions<C>`, `RegistrationCondition<C>` | The options of `as()`, `{ replace?, when? }`, and the type of `when` |
+| `ChildOptions`, `IDisposeOptions` | `{ isolateSingletons? }` of `child()`, `{ plainOwners? }` of `dispose()` |
+| `ContainerSnapshot` | What `snapshot()` returns: read-only maps `registry`, `values`, `cache` and `listeners` |
+| `IPropertyTypeResolver`, `IDeclaredPropertyType`, `IPendingProperty` | Property types in a build without decorator metadata; see [Custom injection decorators](11-custom-injection-decorators.md#using-the-propertys-declared-type) |
 | `ClassInfo<T>` | `{ file, name, type, instance? }`: a loaded class, used by `@spinajs/reflection` |
 | `IChainRegistration` | `{ type, container }`: one `Array.chainOf` entry and its registering container |
 | `IResolvedInjection` | `{ instance, autoinject, autoinjectKey }`: one resolved dependency passed to `getNewInstance` |
 
 ## Container internals
 
-These classes are public so tools and tests can inspect a container; the container creates them itself and you cannot swap them.
+These classes are public so tools and tests can inspect a container; the container creates them itself and you cannot swap them. For a ready-made view use [`describe()`](17-inspecting-a-container.md).
 
 | Class | Useful members |
 | --- | --- |
-| `Registry` | `getTypes(key, parent = true)`, `getTypesChain(key)`, `hasRegistered(key, parent)`, `hasRegisteredType(key, type, parent)`, `ownsRegistration(key)`, `unregister(key, implementation?)` |
+| `Registry` | `getTypes(key, parent = true)`, `getTypesChain(key)`, `hasRegistered(key, parent)`, `hasRegisteredType(key, type, parent)`, `ownsRegistration(key)`, `entries()` (this container's own `[key, implementations]` pairs), `valueEntries()` (`{ key, value }` of every value), `hasValue(key)`, `getValues(key)`, `conditionOf(key, implementation)` (its `when`) |
 | `ContainerCache` | Iterable as `{ key, value }`; `has(key, parent?)`, `get(key, parent?)`, `getResolutionStats()` (`{ cacheSize, activeResolutions, resolutionKeys }`) |
 | `Binder` | The `IBind` implementation returned by `register()` |
+
+Their other public methods, such as `registerValue`, `addIfNotExists`, `settle`, `snapshotState` and `restoreState`, are the container's own bookkeeping. Do not call them: they skip the events and checks of `register()`, `uncache()` and `restore()`.
 
 ## Related
 

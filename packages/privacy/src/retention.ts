@@ -370,7 +370,7 @@ export async function applyRetention(options: RetentionOptions): Promise<Retenti
   const registry = await DI.resolve(PersonalDataRegistry);
   const scope = DI.resolve(PersonalDataScope);
   const models = retainedModels(registry, scope, options.scope);
-  const batch = (await DI.resolve(Configuration)).get<number>('privacy.retention.batch', 500);
+  const batch = (await DI.resolve(Configuration)).get<number>('privacy.retention.batch');
   const rows = new ModelRows(await DI.resolve(Orm), batch);
   const run: Run = { rows, graph: graphFromOrm(rows.models()), registry, batch, now: (options.now ?? new Date()).getTime(),
     log: DI.resolve(Log, ['privacy']),

@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. **Decoration.** `AddDependency(callback)` (class decorators) and `AddDependencyForProperty(callback)` (property decorators) fetch the class's **own** injection descriptor from `reflect-metadata` under `DI_DESCRIPTION_SYMBOL`. When the class has none, they create `{ inject: [], resolver: ResolveType.Singleton }` and store it.
+1. **Decoration.** `AddDependency(callback)` (class decorators) and `AddDependencyForProperty(callback)` (property decorators) fetch the class's **own** injection descriptor from `reflect-metadata` under `DI_DESCRIPTION_SYMBOL`. When the class has none, they create one with an empty `inject` list and the lifetime of the nearest decorated base class (`Singleton` without one), and store it.
 2. **Callback.** Your callback receives `(descriptor, target, propertyKey, indexOrDescriptor)` and edits the descriptor: push an `IToInject` entry, or set `descriptor.resolver`.
    - For `AddDependency`, `target` is the class.
    - For `AddDependencyForProperty`, `target` is the prototype; the descriptor belongs to `target.constructor`.
@@ -28,6 +28,8 @@
 | `resolveFunc` | `(data, container) => unknown` | Builds the value itself; may return a promise |
 | `serviceFunc` | `(data, container) => IServiceFuncResult \| IServiceFuncResult[] \| undefined` | Names the registration(s) to inject |
 | `mapFunc` | `(x) => string \| undefined` | Turns an injected array into a `Map` |
+| `lazy`, `optional` | `true` | Set by `@LazyInject` and by `@Autoinject` with `optional`. The container does not read them; [`describe()`](17-inspecting-a-container.md) reports them |
+| `pendingType` | `{ property, explicit?, bind }` | Set by `@Autoinject` and `@LazyInject` when the build records no type; the container replaces the entry with what `bind(type, isList)` returns. In your own decorator use [`declaredPropertyType`](#using-the-propertys-declared-type) instead |
 
 `IInjectDescriptor` is `{ inject: IToInject[]; resolver: ResolveType }`. `container.extractDescriptor(type)` returns the merged descriptor a resolve would use; it is handy in tests and diagnostics.
 
@@ -139,6 +141,60 @@ class AlertService {
 console.log(DI.resolve(AlertService).alert('disk full'));
 // slack: disk full
 ```
+
+### Using the property's declared type
+
+A decorator that takes no class reads the property's type from `design:type`. A build without decorator metadata (esbuild, `tsx`, a manifest build) records none, so handle `undefined`:
+
+| Function | What it does |
+| --- | --- |
+| `notePendingProperty(owner, property, explicit?)` | Call it while decorating, when `design:type` is missing. Once `Configuration` has read the manifest, `@spinajs/configuration` checks every noted property against it: a missing one fails the boot in `require` mode and is logged in `prefer` mode |
+| `declaredPropertyType(owner, property, container = DI.RootContainer)` | The class the manifest records for the property. Call it on resolve, not while decorating: it throws `ResolveException` when no manifest is loaded or none records the type |
+| `pendingProperties()` | The noted properties, as `IPendingProperty[]`: `{ owner, property, explicit?, boundSingle? }`. The list is process-wide |
+| `forgetPendingProperties(owner?)` | For tests: drops the notes of `owner`, or all of them |
+
+```ts sample
+import { AddDependencyForProperty, Class, DI, IContainer, IInjectDescriptor, declaredPropertyType, notePendingProperty } from '@spinajs/di';
+import 'reflect-metadata';
+
+/** Injects the property's class when something is registered under it, `undefined` otherwise. */
+function InjectIfRegistered() {
+  return AddDependencyForProperty((descriptor: IInjectDescriptor<unknown>, target, propertyKey) => {
+    const owner = target.constructor as Class<unknown>;
+    const property = String(propertyKey);
+    const declared = Reflect.getMetadata('design:type', target, propertyKey) as Class<unknown> | undefined;
+    if (!declared) {
+      notePendingProperty(owner, property);
+    }
+
+    descriptor.inject.push({
+      autoinject: true,
+      autoinjectKey: propertyKey,
+      inject: declared ?? Object,
+      resolveFunc: (_data: unknown, container: IContainer) => container.resolveOptional(declared ?? declaredPropertyType(owner, property, container)),
+    });
+  });
+}
+
+abstract class MetricsSink {
+  public abstract count(name: string): void;
+}
+
+class SignupService {
+  @InjectIfRegistered()
+  protected Metrics?: MetricsSink;
+
+  public signup() {
+    this.Metrics?.count('signup');
+    return this.Metrics !== undefined;
+  }
+}
+
+console.log(DI.resolve(SignupService).signup());
+// false
+```
+
+The container gets the recorded types from the value registered under the token `PROPERTY_TYPE_RESOLVER`, an `IPropertyTypeResolver`: `typeOf(owner, property, container)` returns `{ type?, array }` (`IDeclaredPropertyType`; `array` is `true` for an array or a `Map`) or `undefined`. It is synchronous, so that a sync service stays sync. `@spinajs/configuration` registers the one that reads the manifest.
 
 ### Naming a lifetime: `AddDependency`
 

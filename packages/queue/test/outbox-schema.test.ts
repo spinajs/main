@@ -1,14 +1,19 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { Configuration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { MigrationSource } from '@spinajs/orm';
-import { OUTBOX_DEFAULTS, outboxConfig, outboxMigrationName, outboxRetry, QUEUE_OUTBOX_CONFIGURATION_SCHEMA, QueueOutboxMigrationSource, type IQueueOutboxConfig } from '../src/index.js';
+import shipped from '../src/config/queue.js';
+import { outboxConfig, outboxMigrationName, outboxRetry, QueueOutboxMigrationSource, type IQueueOutboxConfig } from '../src/index.js';
 import { bootOutbox, disposeOutbox, OrderPlaced, outboxRows } from './support/outbox-env.js';
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
+
+async function stored(): Promise<IQueueOutboxConfig> {
+  return (await DI.resolve(Configuration)).get<IQueueOutboxConfig>('queue.outbox');
+}
 
 async function outboxMigrationNames(): Promise<string[]> {
   const sources = await DI.resolve(Array.ofType(MigrationSource));
@@ -21,27 +26,37 @@ describe('queue outbox: config, schema and table', function () {
   this.timeout(30_000);
   afterEach(disposeOutbox);
 
-  it('fills defaults and keeps an explicit value', () => {
-    const c = outboxConfig({ enabled: true, batchSize: 7 });
-    expect(c).to.include({ enabled: true, relay: true, mode: 'when-in-transaction', batchSize: 7, claimTtl: 30_000, maxPublishMs: 10_000, maxAge: '24h', retention: '7d' });
-    expect(c.connections).to.deep.equal(['default']);
-    expect(outboxConfig(undefined)).to.deep.equal(OUTBOX_DEFAULTS);
+  it('fills the defaults from the schema and keeps an explicit value', async () => {
+    await bootOutbox({ outbox: { batchSize: 7 } });
+    const c = await stored();
+    expect(c).to.include({ enabled: true, relay: false, mode: 'when-in-transaction', batchSize: 7, tick: 1000, claimTtl: 30_000, maxPublishMs: 10_000, maxAge: '24h', retention: '7d' });
+    expect(c.backoff).to.deep.equal({ backoff: 'exponential', delay: '1s', maxDelay: '5m' });
   });
 
-  it('refuses maxPublishMs at or above claimTtl, an empty connection list, a bad retention and a bad or zero maxAge', () => {
-    expect(() => outboxConfig({ enabled: true, claimTtl: 10_000, maxPublishMs: 10_000 })).to.throw(/maxPublishMs/);
-    expect(() => outboxConfig({ enabled: true, connections: [] })).to.throw(/connections/);
-    expect(() => outboxConfig({ enabled: true, retention: 'soon' })).to.throw(/retention/);
-    expect(() => outboxConfig({ enabled: true, maxAge: 'later' })).to.throw(/maxAge/);
-    expect(() => outboxConfig({ enabled: true, maxAge: 0 })).to.throw(/maxAge/);
+  it('defaults the connections to the default ORM connection', async () => {
+    await bootOutbox({ rawOutbox: { connections: undefined } });
+    expect((await stored()).connections).to.deep.equal(['default']);
   });
 
-  it('does not judge the values of a disabled outbox', () => {
-    expect(outboxConfig({ enabled: false, connections: [], retention: 'soon' }).enabled).to.equal(false);
+  it('refuses maxPublishMs at or above claimTtl on an enabled outbox only', () => {
+    const outbox: IQueueOutboxConfig = { ...shipped.queue.outbox, mode: 'always', backoff: { backoff: 'fixed', delay: 0, maxDelay: 0 }, connections: ['default'], claimTtl: 10_000, maxPublishMs: 10_000 };
+    expect(() => outboxConfig({ ...outbox, enabled: true })).to.throw(/maxPublishMs/);
+    expect(outboxConfig(outbox).enabled).to.equal(false);
   });
 
-  it('maps backoff onto a NormalizedRetry without an attempt limit', () => {
-    expect(outboxRetry(outboxConfig({ backoff: { backoff: 'fixed', delay: '2s' } }))).to.deep.include({ attempts: Number.POSITIVE_INFINITY, backoff: 'fixed', delayMs: 2000 });
+  for (const [name, outbox] of [
+    ['an empty connection list', { connections: [] }],
+    ['a bad retention', { retention: 'soon' }],
+    ['a bad maxAge', { maxAge: 'later' }],
+  ] as const) {
+    it(`fails the boot on ${name}`, async () => {
+      await expect(bootOutbox({ rawOutbox: outbox })).to.be.rejectedWith(InvalidConfiguration);
+    });
+  }
+
+  it('maps backoff onto a NormalizedRetry without an attempt limit', async () => {
+    await bootOutbox({ outbox: { backoff: { backoff: 'fixed', delay: '2s' } } });
+    expect(outboxRetry(await stored())).to.deep.include({ attempts: Number.POSITIVE_INFINITY, backoff: 'fixed', delayMs: 2000, maxDelayMs: 300_000 });
   });
 
   it('names one migration per connection', () => {
@@ -72,35 +87,31 @@ describe('queue outbox: config, schema and table', function () {
 
   it('keeps numeric and string durations as they were written, through the schema the Bootstrappers register', async () => {
     await bootOutbox({ bootstrap: true, outbox: { maxAge: 3_600_000, retention: '2d', backoff: { backoff: 'fixed', delay: 1000, maxDelay: '5m' } } });
-    const stored = outboxConfig((await DI.resolve(Configuration)).get<Partial<IQueueOutboxConfig> | undefined>('queue.outbox'));
-    expect(stored).to.include({ maxAge: 3_600_000, retention: '2d' });
-    expect(stored.backoff).to.deep.equal({ backoff: 'fixed', delay: 1000, maxDelay: '5m' });
-    expect(outboxRetry(stored)).to.deep.include({ backoff: 'fixed', delayMs: 1000, maxDelayMs: 300_000 });
+    const c = await stored();
+    expect(c).to.include({ maxAge: 3_600_000, retention: '2d' });
+    expect(c.backoff).to.deep.equal({ backoff: 'fixed', delay: 1000, maxDelay: '5m' });
+    expect(outboxRetry(c)).to.deep.include({ backoff: 'fixed', delayMs: 1000, maxDelayMs: 300_000 });
   });
 
-  it('reads a numeric string as milliseconds once the schema is registered', async () => {
+  it('reads a numeric string as milliseconds', async () => {
     await bootOutbox({ bootstrap: true, outbox: { retention: '86400000' } });
-    const stored = outboxConfig((await DI.resolve(Configuration)).get<Partial<IQueueOutboxConfig> | undefined>('queue.outbox'));
-    expect(stored.retention).to.equal(86_400_000);
+    expect((await stored()).retention).to.equal(86_400_000);
   });
 
   it('validates queue.outbox against its schema', async () => {
     // 1 ms is a number, so the type accepts it; the schema wants at least 10
-    await bootOutbox({ outbox: { tick: 1 } });
-    expect(() => registerConfigurationSchema(QUEUE_OUTBOX_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration, /tick/);
+    await expect(bootOutbox({ outbox: { tick: 1 } })).to.be.rejectedWith(InvalidConfiguration, /tick/);
   });
 
   it('refuses a duration without a unit that is not a number', async () => {
-    await bootOutbox({ outbox: { enabled: false, backoff: { delay: 'soon' } } });
-    expect(() => registerConfigurationSchema(QUEUE_OUTBOX_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration, /delay/);
+    await expect(bootOutbox({ outbox: { enabled: false, backoff: { delay: 'soon' } } })).to.be.rejectedWith(InvalidConfiguration, /delay/);
   });
 
   it('refuses null, a boolean, an empty string, a negative number and a fraction of a millisecond as a duration', async function () {
     this.timeout(120_000);
     // null and false would be stored as 0 and true as 1 by a schema whose integer branch came first
     for (const retention of [null, true, false, '', -5, 1.5]) {
-      await bootOutbox({ rawOutbox: { enabled: false, retention } });
-      expect(() => registerConfigurationSchema(QUEUE_OUTBOX_CONFIGURATION_SCHEMA, DI.RootContainer), JSON.stringify(retention)).to.throw(InvalidConfiguration, /retention/);
+      await expect(bootOutbox({ rawOutbox: { enabled: false, retention } }), JSON.stringify(retention)).to.be.rejectedWith(InvalidConfiguration, /retention/);
       await disposeOutbox();
     }
   });
@@ -108,13 +119,11 @@ describe('queue outbox: config, schema and table', function () {
   it('keeps zero where zero has a meaning, and refuses it for maxAge', async function () {
     this.timeout(60_000);
     await bootOutbox({ bootstrap: true, outbox: { retention: 0, backoff: { backoff: 'fixed', delay: 0, maxDelay: '0s' } } });
-    const stored = outboxConfig((await DI.resolve(Configuration)).get<Partial<IQueueOutboxConfig> | undefined>('queue.outbox'));
-    expect(stored.retention).to.equal(0);
-    expect(stored.backoff).to.deep.equal({ backoff: 'fixed', delay: 0, maxDelay: '0s' });
+    expect((await stored()).retention).to.equal(0);
+    expect((await stored()).backoff).to.deep.equal({ backoff: 'fixed', delay: 0, maxDelay: '0s' });
     await disposeOutbox();
     for (const maxAge of [0, '0s']) {
-      await bootOutbox({ outbox: { enabled: false, maxAge } });
-      expect(() => registerConfigurationSchema(QUEUE_OUTBOX_CONFIGURATION_SCHEMA, DI.RootContainer), JSON.stringify(maxAge)).to.throw(InvalidConfiguration, /maxAge/);
+      await expect(bootOutbox({ outbox: { enabled: false, maxAge } }), JSON.stringify(maxAge)).to.be.rejectedWith(InvalidConfiguration, /maxAge/);
       await disposeOutbox();
     }
   });

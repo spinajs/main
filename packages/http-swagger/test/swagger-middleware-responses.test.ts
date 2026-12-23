@@ -34,8 +34,8 @@ interface ISpecDoc {
 }
 
 class RateLimitedConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.set('system.dirs.controllers', [dir('./support/rate-limited'), srcDir('./controllers')]);
   }
 }

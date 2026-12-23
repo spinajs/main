@@ -41,7 +41,7 @@ The lookup key is `IColumnDescriptor.Type`, the type string the driver reflects 
 | `decimal`, `numeric`, `float`, `real`, `double`, `bit` | `{ type: 'number' }` |
 | `boolean` | `{ type: 'boolean' }` |
 | `date` | `{ type: 'string', format: 'date' }` |
-| `dateTime`, `datetime`, `timestamp` | `{ type: 'string', format: 'date-time' }` |
+| `datetime`, `datetime2`, `datetimeoffset`, `timestamp`, `timestamptz` | `{ type: 'string', format: 'date-time' }` |
 | `json` | `{ type: 'object' }` |
 | `set` | `{ type: 'array', items: { type: 'string' } }` |
 | anything else | `{ type: 'string' }` |
@@ -50,10 +50,11 @@ Then, in this order:
 
 1. Response flavour only: an entry in the driver's `OrmDriver.ResponseSchemaTypes` for the same type, compared the same way, replaces the shape above.
 2. A `BooleanValueConverter` (declared with `@Bool()`, or resolved for the column) makes it `{ type: 'boolean' }`.
-3. A `DatetimeValueConverter` (declared with `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` or `@Archived()`) makes it `{ type: 'string', format: 'date-time' }`. A `date` column keeps `format: 'date'`.
-4. A string property without a datetime converter gets `maxLength` from the column's `MaxLength` when it is above `0`.
-5. A column comment becomes `description`.
-6. A nullable column gets `nullable: true`.
+3. An `Int64ValueConverter` (declared with `@Int64()`) makes it `{ type: 'integer' }` for `@Int64('number')` and `{ type: 'string' }` for `'string'` and `'bigint'`.
+4. A `DatetimeValueConverter` (declared with `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` or `@Archived()`) makes it `{ type: 'string', format: 'date-time' }`. A `date` column keeps `format: 'date'`.
+5. A string property without a datetime converter gets `maxLength` from the column's `MaxLength` when it is above `0`.
+6. A column comment becomes `description`.
+7. A nullable column gets `nullable: true`.
 
 Converters match by class name along the prototype chain, so a driver subclass such as orm-sql's `IsoDatetimeValueConverter` counts. A converter declared by a decorator wins over the instance resolved for the column.
 
@@ -74,7 +75,7 @@ Converters match by class name along the prototype chain, so a driver subclass s
 | Service | Role | Default implementation | How to override |
 | --- | --- | --- | --- |
 | `SchemaProvider` (from `@spinajs/validation`) | Resolves a type name to a JSON schema; `getResponseSchema()` for the read side | `ModelSchemaProvider`, registered with `@Injectable(SchemaProvider)` when `@spinajs/orm` loads | Register another provider with `@Injectable(SchemaProvider)`; consumers ask every provider and take the first answer |
-| `OrmDriver.ResponseSchemaTypes` | Per-type shapes the driver returns differently from what it accepts; response flavour only | `{}` in `OrmDriver`. `@spinajs/orm-mysql`: `decimal`, `newdecimal`, `numeric` → `string`. `@spinajs/orm-postgres`: `decimal`, `numeric`, `bigint` → `string`. | Redeclare the field in a driver subclass |
+| `OrmDriver.ResponseSchemaTypes` | Per-type shapes the driver returns differently from what it accepts; response flavour only | `{}` in `OrmDriver`. `@spinajs/orm-mysql`: `decimal`, `newdecimal`, `numeric` → `string`. `@spinajs/orm-postgres`: `decimal`, `numeric`, `bigint` → `string`, `timestamptz` → `date-time`. | Redeclare the field in a driver subclass |
 | `buildModelJsonSchema(descriptor, kind?)` | Builds one flavour from a descriptor; `kind: ModelSchemaKind` is `'request'` (default) or `'response'` | — | Call it directly for tooling; the stored results come from `Orm` |
 | `columnToSchema(col, overrides?, declaredConverter?, declaredOptions?)` | Builds the property of one `IColumnDescriptor` by the [column mapping](#column-mapping) and returns it as `IColumnJsonSchema`. `overrides` are per-type shapes that win over the table, keyed by type in any case; `declaredConverter` and `declaredOptions` are the `Class` and `Options` of the column's `descriptor.Converters` entry | — | Call it for one column; `@spinajs/orm-http` types filter values with it |
 | `normalizeSqlType(type)` | Returns a reflected column type in the spelling the mapping compares: lower case, without a `(...)` size, without `unsigned`, `signed` and `zerofill` | — | Call it before you compare `IColumnDescriptor.Type` with a type list of your own |
@@ -125,7 +126,7 @@ export class LedgerDriver extends SqlDriver {
 - Models registered after `ModelSchemaProvider.resolve()` ran are not in its map.
 - In this monorepo `@spinajs/http-swagger` is the consumer of `SchemaProvider`. Request validation reads `@Schema()` metadata and route argument schemas, not `ModelSchemaProvider`.
 - `@spinajs/http-swagger` publishes one component `<Name>` when both flavours agree. When they differ, the response keeps `<Name>` and the request becomes `<Name>Request`.
-- An `@Int64('number')` column is `{ type: 'integer' }` and an `@Int64('string')` or `@Int64('bigint')` column `{ type: 'string' }`, in both flavours and whatever the driver's `ResponseSchemaTypes` say about `bigint`.
+- An `@Int64()` column has the same type in both flavours, whatever the driver's `ResponseSchemaTypes` say about `bigint`.
 
 ## Best practices
 
@@ -147,7 +148,7 @@ const dtoSchema = Reflect.getMetadata(SCHEMA_SYMBOL, CreateInvoiceDto.prototype)
 ```
 
 ```ts
-// Don't: @Ignore() drops the column from the request schema too, and dehydrate() still returns it
+// Don't: @Ignore() drops the column from the request schema and from every write
 @Ignore()
 public PasswordHash: string;
 

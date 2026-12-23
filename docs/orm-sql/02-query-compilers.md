@@ -36,12 +36,12 @@ sequenceDiagram
 1. `Relations.forEach((r) => r.compile())`: populated relations add their joins and middlewares.
 2. A builder with a recursive CTE returns `recursive()` (`SqlWithRecursiveCompiler`) here. Before that it throws `NotSupported` for a row lock, or for paging (a limit or an offset from `take()`, `skip()`, `first()`, `selectCount()` or `paginate()`), or for a sort, or for an aggregate column, a `GROUP BY` or a `HAVING`, or for a join (a belongs-to populate included), so no dialect compiler sees any of them.
 3. **JOIN** is built first, then **WHERE**: both can change the table alias (an `EXISTS` sub-query, a join that assigns `$table$`), so they run before the column list.
-4. Columns, `FROM`, `LIMIT`, `ORDER BY`, `HAVING`, `GROUP BY` follow.
+4. Columns, `FROM`, `LIMIT`, `ORDER BY`, `HAVING`, `GROUP BY` and the row lock (`SqlExpressions.rowLock()`, for `forUpdate()` / `forShare()`) follow.
 
 Assembled text:
 
 ```
-SELECT [DISTINCT] <columns | *> FROM <table [as alias]> [joins] [WHERE ...] [GROUP BY ...] [HAVING ...] [ORDER BY ...] [LIMIT ? [OFFSET ?]]
+SELECT [DISTINCT] <columns | *> FROM <table [as alias]> [joins] [WHERE ...] [GROUP BY ...] [HAVING ...] [ORDER BY ...] [LIMIT ? [OFFSET ?]] [<row lock>]
 ```
 
 Bindings are concatenated in the order columns, join, where, group, having, sort, limit, which matches the `?` placeholders in the text.
@@ -53,7 +53,15 @@ Two kinds of sub-compiler take part, and they are replaced differently:
 | `LIMIT` / `OFFSET` | `container.resolve(LimitQueryCompiler, [builder])` | Register a class `.as(LimitQueryCompiler)` |
 | `ORDER BY` | `container.resolve(OrderByQueryCompiler, [builder])` | Register a class `.as(OrderByQueryCompiler)` |
 | `FROM` table reference | `container.resolve(TableAliasCompiler).compile(builder)` | Register a class `.as(TableAliasCompiler)` |
+| Row lock | `container.resolve(SqlExpressions).rowLock(mode)` | Override `rowLock()` in the dialect's `SqlExpressions`; MSSQL returns nothing there and writes table hints in `from()` |
 | `WHERE`, `HAVING`, columns, joins, `GROUP BY`, recursive CTE | Mixed in with `@use(SqlWhereCompiler, SqlHavingCompiler, SqlColumnsCompiler, SqlJoinCompiler, SqlWithRecursiveCompiler, SqlGroupByCompiler)` | Subclass `SqlSelectQueryCompiler` and override the method, or change the statements those methods build |
+
+### How conditions are joined
+
+- Each statement carries its own connector: `where(a).where(b).orWhere(c)` compiles to `a AND b OR c`, without added parentheses.
+- Conditions the ORM adds (soft-delete and archive filters, a keyset cursor, the correlation of an `EXISTS`) are marked `Scope`. When the caller's conditions hold a top-level `OR`, they are bracketed as one group and the scopes are joined to it with `AND`, so an `OR` cannot reach past them.
+- Deferred statements (`Lazy`) are built first and written last, unless the clause has an `OR`; then the written order stays.
+- Conditions on aggregate columns (`IsAggregate`) are left out of `WHERE` and written to `HAVING`. An update, a delete or a nested group has no `HAVING`, so such a condition throws `InvalidArgument` there.
 
 ## Compiler tokens
 
@@ -61,7 +69,7 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 
 | Token | Resolved by | `@spinajs/orm-sql` class | Bound by | Output |
 | --- | --- | --- | --- | --- |
-| `SelectQueryCompiler` | `SelectQueryBuilder.toDB()` | `SqlSelectQueryCompiler` | SqlDriver | one |
+| `SelectQueryCompiler` | `SelectQueryBuilder.toDB()` | `SqlSelectQueryCompiler` | SqlDriver; MySQL, MSSQL override | one |
 | `InsertQueryCompiler` | `InsertQueryBuilder.toDB()` | `SqlInsertQueryCompiler` | SqlDriver; every shipped driver overrides | one |
 | `UpdateQueryCompiler` | `UpdateQueryBuilder.toDB()` | `SqlUpdateQueryCompiler` | SqlDriver | one |
 | `DeleteQueryCompiler` | `DeleteQueryBuilder.toDB()` | `SqlDeleteQueryCompiler` | SqlDriver; MSSQL overrides | one |
@@ -72,11 +80,11 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 | `TableQueryCompiler` | `TableQueryBuilder.toDB()` (`createTable`) | `SqlTableQueryCompiler` | SqlDriver; SQLite, MSSQL override | array |
 | `ColumnQueryCompiler` | the table and alter-column compilers | `SqlColumnQueryCompiler` | driver | one |
 | `ForeignKeyQueryCompiler` | the table compiler | `SqlForeignKeyQueryCompiler` | SqlDriver | one |
-| `AlterTableQueryCompiler` | `AlterTableQueryBuilder.toDB()` | `SqlAlterTableQueryCompiler` | SQLite, MySQL, PostgreSQL | array |
+| `AlterTableQueryCompiler` | `AlterTableQueryBuilder.toDB()` | `SqlAlterTableQueryCompiler` | driver; SQLite, MySQL and PostgreSQL use the shared class | array |
 | `AlterColumnQueryCompiler` | the alter-table compiler | `SqlAlterColumnQueryCompiler` | driver | one |
-| `TableCloneQueryCompiler` | `CloneTableQueryBuilder.toDB()` | `SqlTableCloneQueryCompiler` | MySQL | array |
+| `TableCloneQueryCompiler` | `CloneTableQueryBuilder.toDB()` | `SqlTableCloneQueryCompiler` | driver; the class of every driver but MySQL throws `MethodNotImplemented` | array |
 | `TruncateTableQueryCompiler` | `TruncateTableQueryBuilder.toDB()` | `SqlTruncateTableQueryCompiler` | driver | one |
-| `IndexQueryCompiler` | `IndexQueryBuilder.toDB()` | `SqlIndexQueryCompiler` | SqlDriver | one |
+| `IndexQueryCompiler` | `IndexQueryBuilder.toDB()` | `SqlIndexQueryCompiler` | SqlDriver; SQLite, MSSQL, PostgreSQL override | one |
 | `DropTableCompiler` | `DropTableQueryBuilder.toDB()` | `SqlDropTableQueryCompiler` | SqlDriver | one |
 | `DropViewCompiler` | `DropViewQueryBuilder.toDB()` | `SqlDropViewQueryCompiler` | SqlDriver | one |
 | `CreateViewCompiler` | `CreateViewQueryBuilder.toDB()` | `SqlCreateViewQueryCompiler` (base only) | driver, always a subclass; see [View compiler hooks](06-view-compiler-hooks.md) | one |
@@ -85,7 +93,10 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 | `EventQueryCompiler` | `EventQueryBuilder.toDB()` | `SqlEventQueryCompiler`, `UnsupportedEventQueryCompiler` | driver | one |
 | `DropEventQueryCompiler` | `DropEventQueryBuilder.toDB()` | `SqlDropEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | driver | one |
 | `RawSchemaQueryCompiler` | `RawSchemaQueryBuilder.toDB()` (`schema().raw()`) | `SqlRawSchemaQueryCompiler` | SqlDriver | one |
-| `TableExistsCompiler` | `TableExistsQueryBuilder.toDB()` | none | driver, always its own class | one |
+| `TableExistsCompiler`, `SchemaExistsCompiler`, `TablesInCompiler` | `schema().tableExists()`, `schemaExists()`, `tablesIn()` | none | driver, always its own class | one |
+| `ClockQueryCompiler` | `driver.clock()`: `now()`, `ago()`, `epochMillis()` | none | driver, always its own class | one |
+| `SessionSettingsQueryCompiler` | `Transactions`, after `BEGIN`; see [Session settings](../orm/34-session-settings.md) | `UnsupportedSessionSettingsCompiler` | SqlDriver; PostgreSQL overrides | one |
+| `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler` | `schema().createPolicy()`, `dropPolicy()`, `rowSecurity()` | `UnsupportedCreatePolicyCompiler`, `UnsupportedDropPolicyCompiler`, `UnsupportedRowSecurityCompiler` | SqlDriver; PostgreSQL overrides | one |
 
 Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dialect.md#what-each-shipped-driver-registers).
 
@@ -95,10 +106,10 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 
 | Class | SQL | Notes |
 | --- | --- | --- |
-| `SqlSelectQueryCompiler` | see [above](#how-sqlselectquerycompiler-builds-a-select) | An empty column list compiles to `*`. |
+| `SqlSelectQueryCompiler` | see [above](#how-sqlselectquerycompiler-builds-a-select) | An empty column list compiles to `*`, or to `` `alias`.* `` for a model query with a join, so the joined table's columns do not replace the model's. A joined column selected under a name the model has throws `InvalidArgument` with the alias to use. |
 | `SqlInsertQueryCompiler` | `INSERT [IGNORE] INTO <table> (<cols>) VALUES (?,?),(?,?) [upsert]` | See [insert rules](#insert-rules). |
-| `SqlOnDuplicateQueryCompiler` | `ON DUPLICATE KEY UPDATE `c` = VALUES(`c`),...` | MySQL syntax. A `RawQuery` update column is emitted verbatim with its bindings. With `whenSame(g)` each column is `` `c` = IF(`g` = VALUES(`g`), VALUES(`c`), `c`) `` and `g` is not assigned. The protected `guardedColumns()` returns the guard and the update list without it, and throws `NotSupported` for a `RawQuery` beside a guard and `InvalidArgument` for a guard the insert does not write; the PostgreSQL, SQLite and SQL Server compilers use it too. A compiler that overrides `compile()` must honour `getGuard()` before its driver sets `supportedFeatures().upsertGuard`. |
-| `SqlUpdateQueryCompiler` | ``UPDATE <table alias> SET `a` = ?,`b` = ?,`n` = `n` + ? WHERE <where>`` | `increment(column, by)` adds `` `n` = `n` + ? `` after the `update()` values. Bindings: `SET` values, increments, then where bindings. An update with no condition throws `InvalidArgument('update of <t> has no where clause; add .where(true) to update every row')`; a column both set and incremented throws `InvalidArgument`. |
+| `SqlOnDuplicateQueryCompiler` | `ON DUPLICATE KEY UPDATE `c` = VALUES(`c`),...` | MySQL syntax. A `RawQuery` update column is emitted verbatim with its bindings. For a model with one `AUTO_INCREMENT` key the protected `reportKey()` puts `` `pk` = LAST_INSERT_ID(`pk`) `` first, so the statement reports the key of the row it updated. Without update columns the protected `doNothing()` sets the conflict column to itself. With `whenSame(g)` each column is `` `c` = IF(`g` = VALUES(`g`), VALUES(`c`), `c`) `` and `g` is not assigned. The protected `guardedColumns()` returns the guard and the update list without it, and throws `NotSupported` for a `RawQuery` beside a guard and `InvalidArgument` for a guard the insert does not write; the PostgreSQL, SQLite and SQL Server compilers use it too. A compiler that overrides `compile()` must honour `getGuard()` before its driver sets `supportedFeatures().upsertGuard`. |
+| `SqlUpdateQueryCompiler` | ``UPDATE <table alias> SET `a` = ?,`b` = ?,`n` = `n` + ? WHERE <where>`` | `increment(column, by)` adds `` `n` = `n` + ? `` after the `update()` values. Bindings: `SET` values, increments, then where bindings. An update with no condition throws `InvalidArgument('update of <t> has no where clause; add .where(true) to update every row')`; a column both set and incremented, or an update that sets no column, throws `InvalidArgument`. |
 | `SqlDeleteQueryCompiler` | `DELETE FROM <table alias> [WHERE ...] [LIMIT ...]` | No conditions means no `WHERE`: every row is deleted. |
 | `SqlLimitQueryCompiler` | ` LIMIT ?`, ` OFFSET ?` | An offset without a limit emits `LIMIT 18446744073709551615` (`2^64 - 1`), because MySQL has no bare `OFFSET`. Throws `InvalidOperation('builder cannot be null or undefined')`. |
 | `SqlOrderByQueryCompiler` | ` ORDER BY `alias`.`a` ASC, `b` DESC` | Every sort from `getSorts()`; empty when there are none. |
@@ -110,10 +121,10 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 
 - `keptColumnIndices()` decides once which columns take part. An auto-increment primary key column is dropped **only when no row supplies a value**. If one row does, the column stays and the other rows emit `autoIncrementPlaceholder()` (`NULL`; PostgreSQL overrides it to `DEFAULT`).
 - `columns()` and `values()` both derive their shape from that decision, so every tuple matches the column list.
-- Per value: `undefined` emits `DEFAULT`, `null` emits `NULL`, anything else is bound as `?` after `tryConvertValue()` (a converter registered for the value's constructor name in `__orm_db_value_converters__`).
-- A non-nullable, non-auto-increment column with `null` or `undefined` throws `InvalidArgument('value column <name> cannot be null')`.
+- Per value: `undefined` emits `DEFAULT`, `null` emits `NULL`, a `RawQuery` is written verbatim with its bindings, anything else is bound as `?` after `tryConvertValue()` (a converter registered for the value's constructor name in `__orm_db_value_converters__`).
+- A non-nullable, non-auto-increment column with `null` or `undefined` throws `InvalidArgument('value column <name> cannot be null')`. An `undefined` value of a column whose default is a `RawQuery` is the exception: it emits `DEFAULT`.
 - No rows throws `InvalidArgument('values count invalid')`; no columns throws `InvalidArgument('invalid column count')`, except for a model whose every column is an `auto` primary key the database fills (`isKeyOnlyRow()`). The column descriptor must be `AutoIncrement` or have a `DefaultValue`: every `@Primary()` defaults to `auto`, so a composite key or a plain key without a default stays refused. Its one row is all defaults: `keyOnlyColumns()` and `keyOnlyValues()` render it, `DEFAULT VALUES` here (SQLite, PostgreSQL, MSSQL) and `() VALUES ()` on MySQL. Two or more such rows throw `InvalidArgument('an insert of <n> rows of <table>, whose only column is a generated key, needs one statement per row: insert them one by one')`, and an upsert of one still throws `invalid column count`: SQLite takes no `ON CONFLICT` after `DEFAULT VALUES`.
-- `orIgnore()` adds `IGNORE`. `orReplace()` sets `Replace`, which this class does **not** render (MySQL and SQLite override `into()`); it only suppresses the upsert clause.
+- `orIgnore()` adds `IGNORE`. `orReplace()` sets `Replace`, which this class does **not** render (MySQL and SQLite override `into()`); it only suppresses the upsert clause. Together with `whenSame()` it throws `NotSupported`.
 - `onDuplicate()` sets `Update`; the upsert tail comes from `OnDuplicateQueryCompiler` unless `Replace` is also set.
 - A `RawQuery` column is emitted as is, not through the quoter.
 
@@ -124,17 +135,18 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 | `SqlTableQueryCompiler` | `CREATE [TEMPORARY] TABLE [IF NOT EXISTS] <t> (<cols> ,PRIMARY KEY (...) ,<fks>)` | Columns via `ColumnQueryCompiler`, keys via `ForeignKeyQueryCompiler`. Returns an array of one statement. |
 | `SqlColumnQueryCompiler` | `` `name` TYPE [UNSIGNED] [CHARACTER SET '...'] [COLLATE '...'] [NOT NULL \| <explicitNull()>] [DEFAULT ...] [AUTO_INCREMENT] [COMMENT '...'] [UNIQUE] `` | See the type table below. The character set and collation come from the protected `charsetName()` and `collationName()`: `charset()` / `collation()`, else for an `exact()` column `utf8mb4` and `<charset>_bin`. A column without `notNull()` gets the text of the protected `explicitNull()`: `''` here, which leaves nullability to the database; `MySqlColumnQueryCompiler` answers `NULL` for a `TIMESTAMP`. Dialects override the three hooks. String literals go through `escapeStringLiteral()`. |
 | `SqlForeignKeyQueryCompiler` | `FOREIGN KEY (`c`) REFERENCES `schema`.`t`(`pk`) ON DELETE <a> ON UPDATE <a>` | The referenced table goes through `quoteQualified()`, so `schema.table` works. Throws `Error('foreign key query builder cannot be null')`. |
-| `SqlIndexQueryCompiler` | `` CREATE [UNIQUE] INDEX `name` ON `t` (`a`,`b`); ``, or `` DROP INDEX `name` ON `t` `` after `drop()` | The create ends with `;`. The drop comes from the protected `_drop()`; SQLite and PostgreSQL override it to name no table. |
+| `SqlIndexQueryCompiler` | `` CREATE [UNIQUE] INDEX `name` ON `t` (`a`,`b`); ``, or `` DROP INDEX `name` ON `t` `` after `drop()` | The create ends with `;`. The drop comes from the protected `_drop()`; SQLite and PostgreSQL override it to name no table. `nullsNotDistinct()` goes to the protected `_nullsNotDistinct()`, which throws `NotSupported` here; PostgreSQL returns `NULLS NOT DISTINCT`. |
 | `SqlAlterTableQueryCompiler` | one `ALTER TABLE <t> ...` per change | `DROP COLUMN <c>` (quoted with `IdentifierQuoter`), the table rename from the protected `_renameTable()` (`RENAME TO <t>`), then each column via `AlterColumnQueryCompiler`. A column that compiles to an empty string is skipped; one whose compiler reports `IsStandaloneStatement` is emitted without the `ALTER TABLE` prefix. MSSQL overrides `compile()` instead, to write renames with `sp_rename`. |
 | `SqlAlterColumnQueryCompiler` | `ADD <def> [AFTER `c`]`, `MODIFY <def>`, `` RENAME COLUMN `old` TO `new` `` | Hooks `_add()`, `_modify()`, `_rename()` return `null` to emit nothing. `_columnDefinition()` resolves `ColumnQueryCompiler`, so the dialect's column syntax is used. |
 | `SqlTableCloneQueryCompiler` | `CREATE [TEMPORARY] TABLE <t> LIKE <src>`, then `INSERT INTO <t> <filter or SELECT * FROM src>` | A shallow clone emits only the first statement. |
 | `SqlTruncateTableQueryCompiler` | `TRUNCATE TABLE <t>` | |
-| `SqlDropTableQueryCompiler`, `SqlDropViewQueryCompiler` | `DROP TABLE|VIEW [IF EXISTS] <t>` | Name through `TableAliasCompiler`, so a schema prefix applies. |
+| `SqlDropTableQueryCompiler`, `SqlDropViewQueryCompiler` | `DROP TABLE\|VIEW [IF EXISTS] <t>` | Name through `TableAliasCompiler`, so a schema prefix applies. |
 | `SqlCreateDatabaseQueryCompiler` | `` CREATE DATABASE [IF NOT EXISTS] `db` [CHARACTER SET cs] [COLLATE col] `` | `assertCharsetName()` refuses any name outside `[A-Za-z0-9_]`. |
 | `SqlDropDatabaseQueryCompiler` | `` DROP DATABASE [IF EXISTS] `db` `` | |
-| `SqlEventQueryCompiler` | `CREATE EVENT [IF NOT EXISTS] <n>` / `ON SCHEDULE ...` / `ON COMPLETION [NOT] PRESERVE` / `ENABLE|DISABLE` / `[COMMENT '...']` / `DO <body>` | Body statements are compiled and their bindings inlined with `inlineBindings()`; several statements are wrapped in `BEGIN ... END`. Throws `InvalidOperation` for no schedule, no body, or `starts()`/`ends()` without `every()`. |
+| `SqlEventQueryCompiler` | `CREATE EVENT [IF NOT EXISTS] <n>` / `ON SCHEDULE ...` / `ON COMPLETION [NOT] PRESERVE` / `ENABLE\|DISABLE` / `[COMMENT '...']` / `DO <body>` | Body statements are compiled and their bindings inlined with `inlineBindings()`; several statements are wrapped in `BEGIN ... END`. Throws `InvalidOperation` for no schedule, no body, or `starts()`/`ends()` without `every()`. |
 | `SqlDropEventQueryCompiler` | `DROP EVENT [IF EXISTS] <n>` | |
 | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | none | `compile()` throws `MethodNotImplemented('<Driver> has no native scheduled events')`. |
+| `UnsupportedSessionSettingsCompiler`, `UnsupportedCreatePolicyCompiler`, `UnsupportedDropPolicyCompiler`, `UnsupportedRowSecurityCompiler` | none | `compile()` throws `NotSupported` with the driver name and the settings, policy or table asked for. |
 | `SqlRawSchemaQueryCompiler` | the raw query | Passes `Query` and `Bindings` through. |
 
 `SqlColumnQueryCompiler` type mapping (`_statementsMappings`):
@@ -162,7 +174,7 @@ The instant type each dialect writes for `dateTime()`: `DATETIME(3)` (MySQL, thi
 | `SqlColumnQueryCompiler._statementsMappings` | Type and modifier spelling | MySQL spelling | Reassign one entry in a subclass constructor (MSSQL: `autoincrement = () => 'IDENTITY(1,1)'`) |
 | `SqlColumnQueryCompiler.explicitNull()` | The attribute of a column without `notNull()` | `''`: no attribute | Override in a subclass to name `NULL` where the engine would otherwise make the column `NOT NULL` (MySQL: `TIMESTAMP`). `SqlAlterColumnQueryCompiler` resolves the same compiler, so `ADD` and `MODIFY` get it too. |
 | `SqlAlterColumnQueryCompiler` hooks `_add()`, `_modify()`, `_rename()`, `IsStandaloneStatement` | ALTER COLUMN spelling | MySQL spelling | Override in a subclass; throw `NotSupported` for what the engine lacks |
-| `SqlAlterTableQueryCompiler._rename()`, `SqlIndexQueryCompiler._drop()` | Table rename and index drop spelling | MySQL spelling | Override in a subclass |
+| `SqlAlterTableQueryCompiler._renameTable()`, `SqlIndexQueryCompiler._drop()`, `_nullsNotDistinct()` | Table rename, index drop and `NULLS NOT DISTINCT` spelling | MySQL spelling; `_nullsNotDistinct()` throws `NotSupported` | Override in a subclass |
 
 ```ts sample
 import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
@@ -254,45 +266,36 @@ public resolve() {
 
 ## Examples
 
-### Page with `LIMIT -1 OFFSET ?` on SQLite
+### Refuse a page of more than 1000 rows
 
-SQLite accepts `LIMIT -1` as "no limit", so the `2^64 - 1` stand-in is not needed.
+The select and delete compilers both resolve `LimitQueryCompiler`, so the check covers `take()` on either. It extends the dialect's own class, which keeps SQLite's `LIMIT -1` for an offset without a limit.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { ICompilerOutput, LimitQueryCompiler } from '@spinajs/orm';
-import { SqlLimitQueryCompiler } from '@spinajs/orm-sql';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { SqliteLimitQueryCompiler, SqliteOrmDriver } from '@spinajs/orm-sqlite';
+
+const MAX_PAGE = 1000;
 
 @NewInstance()
-export class SqliteOffsetLimitCompiler extends SqlLimitQueryCompiler {
+export class CappedLimitCompiler extends SqliteLimitQueryCompiler {
   public compile(): ICompilerOutput {
-    const { limit, offset } = this._builder.getLimits();
-    const bindings: unknown[] = [];
-    let expression = '';
-
-    if ((limit ?? 0) > 0) {
-      expression += ' LIMIT ?';
-      bindings.push(limit);
-    } else if ((offset ?? 0) > 0) {
-      expression += ' LIMIT -1';
+    const { limit } = this._builder.getLimits();
+    if ((limit ?? 0) > MAX_PAGE) {
+      throw new InvalidArgument(`a page of ${limit} rows is too large, the maximum is ${MAX_PAGE}`);
     }
 
-    if ((offset ?? 0) > 0) {
-      expression += ' OFFSET ?';
-      bindings.push(offset);
-    }
-
-    return { expression, bindings };
+    return super.compile();
   }
 }
 
-@Injectable('orm-driver-sqlite-offset')
+@Injectable('orm-driver-sqlite-capped')
 @NewInstance()
-export class OffsetSqliteDriver extends SqliteOrmDriver {
+export class CappedSqliteDriver extends SqliteOrmDriver {
   public resolve() {
     super.resolve();
-    this.Container.register(SqliteOffsetLimitCompiler).as(LimitQueryCompiler);
+    this.Container.register(CappedLimitCompiler).as(LimitQueryCompiler);
   }
 }
 ```

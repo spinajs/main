@@ -42,6 +42,39 @@ export class CustomersWidenName_2026_12_16_00_00_00 extends OrmMigration {
 }
 ```
 
+## Exit codes
+
+| Result | Exit code |
+| --- | --- |
+| File written, DDL printed, or no difference (`No schema changes on connection <name>.`, also with `--sql`) | `0` |
+| `--check` with no difference (prints nothing) | `0` |
+| `--check` with at least one difference | `1` |
+| An error diagnostic: `MIG001`, `MIG006` or `MIG008` | `1` |
+| An invalid name or connection name, an unknown connection or package, a manifest that cannot be read, a file name already used in the same second (`IOFail`), a connection error | `-1` (255 on POSIX) |
+
+`--check` prints one line per difference, `<kind> <table>: <reason>`, with `DESTRUCTIVE` in front of a step that can lose data. After a file is written, each destructive step is listed on stderr as `commented out: ...`, or as `written: ...` with `--allow-destructive`.
+
+## Running it from code
+
+`MigrateDiffCommand` is a DI class: `execute(name, options)` takes the name prefix and `IMigrateDiffCommandOptions`, whose fields are the options above in camel case (`allowDestructive`, `excludePackage`). It writes the file and returns nothing. For the changes themselves, use the functions of [Schema diff](../orm/19-schema-diff.md#api), or override the `diff()` and `write()` hooks; see [Customizing commands](08-customizing-commands.md#hooks-per-command).
+
+This subclass ignores one table a legacy application owns:
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { MigrateDiffCommand } from '@spinajs/orm-cli';
+
+class ScopedMigrateDiffCommand extends MigrateDiffCommand {
+  protected async diff(...args: Parameters<MigrateDiffCommand['diff']>): ReturnType<MigrateDiffCommand['diff']> {
+    const { driver, changes } = await super.diff(...args);
+    return { driver, changes: changes.filter((c) => c.table !== 'legacy_customers') };
+  }
+}
+
+// In your own CLI entry point, before `DI.resolve(Cli)`:
+DI.register(ScopedMigrateDiffCommand).as(MigrateDiffCommand);
+```
+
 ## Models of packages the app does not use
 
 The manifest lists the models of every package reachable through the app's dependencies, including packages the app never imports (a scheduler package a dependency ships, for example). Their tables then come out as `createTable` lines. The manifest records which package declares each model, but not which packages the app imports, so name them:

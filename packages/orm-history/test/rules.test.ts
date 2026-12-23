@@ -4,9 +4,11 @@ import 'mocha';
 import '@spinajs/log';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import { ModelBase } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
-import { ruleFor } from '../src/rules.js';
+import { AUDIT_DATA_CONFIGURATION_SCHEMA, AuditDataConfigBootstrapper, ruleFor } from '../src/rules.js';
 import type { DataRule } from '../src/rules.js';
+import shipped from '../src/config/orm-history.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -38,6 +40,21 @@ describe('audit.data.rules', function () {
       expect(() => app.config.set('audit.data.rules', [{ models: '*', trail: ' ' }])).to.throw(InvalidConfiguration);
       expect(() => app.config.set('audit.data.rules', [{ models: ['Invoice'], trial: 'billing' }])).to.throw(InvalidConfiguration);
       expect(app.config.get('audit.data.rules')).to.deep.eq([]);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it('registers the schema again from its Bootstrapper after DI.clearCache()', () => {
+    DI.clearCache();
+    new AuditDataConfigBootstrapper().bootstrap();
+    expect(DI.get(Array.ofType('__configurationSchema__'))).to.include(AUDIT_DATA_CONFIGURATION_SCHEMA);
+  });
+
+  it('defaults the section to the values the package config ships', async () => {
+    const app = await createTestApp({ config: { logger: SILENT } });
+    try {
+      expect(app.config.get('audit.data')).to.deep.eq(shipped.audit.data);
     } finally {
       await app.dispose();
     }

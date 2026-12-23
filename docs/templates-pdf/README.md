@@ -1,8 +1,8 @@
 # `@spinajs/templates-pdf`
 
-Renders Pug templates and raw HTML to PDF files through headless Chromium (Puppeteer). It adds `PdfRenderer`, a `TemplateRenderer` for the `.pdf` extension, the `templates.pdf` configuration and the `render-pdf` CLI command.
+Renders templates and raw HTML to PDF files through headless Chromium (Puppeteer). It adds `PdfRenderer`, a `TemplateRenderer` for the `.pdf` extension, the `templates.pdf` configuration and the `render-pdf` CLI command.
 
-It does **not** render to a string: `PdfRenderer.render()` throws `NotSupported`. It does **not** compile templates itself: the template is compiled by the Pug renderer of [`@spinajs/templates-pug`](../templates-pug/README.md). Background rendering in a worker process lives in [`@spinajs/queue-templates-pdf`](../queue-templates-pdf/README.md).
+It does **not** render to a string: `PdfRenderer.render()` throws `NotSupported`. It does **not** compile templates itself: a registered text engine does, by default the Pug renderer of [`@spinajs/templates-pug`](../templates-pug/README.md). Background rendering in a worker process lives in [`@spinajs/queue-templates-pdf`](../queue-templates-pdf/README.md).
 
 ## Install
 
@@ -20,7 +20,7 @@ Importing the package registers `PdfRenderer` in DI and, through `@spinajs/templ
 | --- | --- |
 | [Rendering PDFs](01-rendering-pdfs.md) | `Templates.renderToFile()` with a `.pdf` path, `PdfRenderer.renderToFile()` and `renderHtmlToFile()`: the render flow, asset loading, errors |
 | [Renderer configuration](02-renderer-configuration.md) | The `templates.pdf` keys: Chromium launch options, asset server ports, timeouts, slow-render warning, debug mode |
-| [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md) | Puppeteer `PDFOptions` per renderer, `@PerInstanceCheck` pooling, the pooled browser and `dispose()` |
+| [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md) | Puppeteer `PDFOptions` per renderer, one renderer and one browser per option set, `dispose()` |
 | [Render progress](04-render-progress.md) | `onProgress` snapshots, phases and percent bands, the in-page `__spinajs_progress__:` protocol |
 | [`render-pdf` command](05-render-pdf-command.md) | `spinajs render-pdf`: HTML or a template to PDF from the command line or CI |
 | [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md) | Subclass `PdfRenderer`, override its hooks and replace it under `TemplateRenderer` or `PdfRenderer` |

@@ -12,7 +12,7 @@ import { ICommonTargetOptions, ILogEntry, ISerializedError, Log, Logger, LogTarg
 import { IRenderProgress, RenderPhase } from '@spinajs/templates';
 import { Page } from 'puppeteer';
 
-import { PuppeteerRenderer, IPuppeteerRendererOptions } from '../src/index.js';
+import { PuppeteerRenderer, IPuppeteerRendererOptions, puppeteerRendererSchema } from '../src/index.js';
 
 const SIGNED_PATH_SEGMENT = '7d3e1f0a9b8c4d2e6f5a4b3c2d1e0f98';
 const REFUSED_TOKEN = 'planted-goto-refused';
@@ -202,6 +202,7 @@ describe('PuppeteerRenderer render errors', function () {
 
     DI.clearCache();
     DI.register(RenderErrorTestConf).as(Configuration);
+    DI.register(puppeteerRendererSchema('templates.puppeteerRenderErrorTest')).asValue('__configurationSchema__');
     await DI.resolve(Configuration);
     const renderer = await DI.resolve(NavigatingRenderer);
 

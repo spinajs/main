@@ -1,6 +1,6 @@
 # Middlewares on the FTP provider
 
-An `FsMiddleware` runs before and after every public file method of every provider, `fsFTP` included. Use it to add guards or auditing to an FTP server without subclassing `fsFTP`. `FsMiddleware` comes from `@spinajs/fs`: the full contract is in [Middlewares](../fs/07-middlewares.md). This page covers what matters when the target is FTP.
+An `FsMiddleware` runs around every public file method of every provider, `fsFTP` included. Use it to add guards or auditing to an FTP server without subclassing `fsFTP`. `FsMiddleware` comes from `@spinajs/fs`: the full contract is in [Middlewares](../fs/07-middlewares.md). This page covers what matters when the target is FTP.
 
 ## How it works
 
@@ -8,7 +8,7 @@ An `FsMiddleware` runs before and after every public file method of every provid
 2. You call a method on the FTP provider, eg. `getFs('ftp-archive').write('a.txt', 'x')`. `getFs()` returns the `fsFTP` instance itself.
 3. The base `fs` class normalises the path and resolves `Array.ofType(FsMiddleware)`, sorted by `order` ascending.
 4. Middlewares whose `isEnabled(fs)` answers `true` for the provider (or a destination provider) run `before(ctx)`. A throw aborts the action before any FTP command is sent.
-5. `fsFTP`'s protected `doX` hook runs inside the action frame, then the `after` hooks run.
+5. `fsFTP`'s protected `doX` hook runs inside the action frame, then the `after` hooks run. When a `before` hook, the FTP command or an `after` hook throws, the `failed` hooks run instead.
 
 ## Services and extension points
 

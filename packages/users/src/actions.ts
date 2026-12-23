@@ -166,7 +166,7 @@ interface IEmailTemplateCfg {
  */
 export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' | 'deactivated' | 'activated' | 'deleted' | 'restored' | 'unbanned' | 'banned' | 'passwordWillExpire' | 'passwordExpired' | 'emailChanged' | 'emailChangeRequested', model?: (u: User) => Promise<{ [key: string]: unknown }> | { [key: string]: unknown }, to: string = u.Email): Promise<User> {
   const extra = model ? await model(u) : undefined;
-  const connection = cfg<string>('users.email.connection', 'default');
+  const connection = cfg<string>('users.email.connection');
 
   let template: IEmailTemplateCfg;
   try {
@@ -174,9 +174,6 @@ export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' 
   } catch (err) {
     throw new EmailTemplateNotConfigured(`Email template ${cfgTemplate} not configured. Check users.email in config`, undefined, err);
   }
-
-  _check_arg(_is_string(_non_empty(), _max_length(128)))(template.template, 'email.template');
-  _check_arg(_is_string(_non_empty(), _max_length(128)))(template.subject, 'email.subject');
 
   if (template.enabled) {
     await emailDeferred({
@@ -714,9 +711,7 @@ const checkLogin = (value: unknown): string => _check_arg(_trim(), _non_empty(),
 /** The roles a create grants: those asked for, or `authz.rbac.defaultRoles` when none are. */
 function rolesToGrant(asked: string[]): string[] {
   if (asked.length > 0) return asked;
-  // Runtime Configuration.set is not schema-validated: a bare string must not be spread into one-letter roles.
-  const configured = cfg<unknown>(DEFAULT_ROLES_KEY, []);
-  return [...new Set(Array.isArray(configured) ? (configured as string[]) : [])];
+  return [...new Set(cfg<string[]>(DEFAULT_ROLES_KEY, []))];
 }
 
 /** What {@link create} inserts and grants once its checks passed. */

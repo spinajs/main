@@ -18,7 +18,7 @@ Bundlers that honor the `browser` export condition get `index.browser.js` instea
 | `BrowserConsoleTarget` (as `'ConsoleTarget'`), `JsonTarget`, `MemoryTarget`, `BlackHoleTarget` | `ColoredConsoleTarget` |
 | `SplitGroupTarget`, `AutoFlushTarget`, `RetryingTarget`, `FallbackGroupTarget` | `LogBotstrapper` and its process handlers |
 | `LevelFilter`, `MatchFilter`, `RateLimitFilter`, everything from `@spinajs/log-common` (incl. `WhenRepeatedFilter`, `Perf`, `PerfSink`) | `LogMetricSink`, `@Measure`, `wirePerfScope` |
-| `LogContext` (synchronous), `scalarContext`, `traceparent` helpers | `captureCallsite` export (capture still works inside the logger) |
+| `LogContext` (synchronous), `scalarContext` | `captureCallsite` export (capture still works inside the logger) |
 
 ## Configuration
 
@@ -40,6 +40,8 @@ Same `logger` keys as on Node ([Configuration and rules](02-configuration-and-ru
 ## Important behaviour
 
 - `LogContext` has no async isolation in the browser: `with(vars, fn)` holds the context only during the synchronous part of `fn`. Code after an `await` inside `fn` sees the outer context. Wrap callbacks with `bind()`.
+- `LogContext.set()` outside `with()` writes into one context for the whole page, so every later line carries the field. Use it for page-wide values such as a session or release id. On Node the same call does nothing.
+- Lines get no `traceId` or `spanId`: the browser provider reads only `LogContext`.
 - Browser devtools attribute every line to `BrowserConsoleTarget`, not your call site. Add `${callsite}` to the layout to see the origin.
 - A persisted level survives reloads and wins over `setDefaultLevel()`; clear it with `resetLevel()`.
 - `JsonTarget` falls back to `console.log` when `process.stdout` is missing.

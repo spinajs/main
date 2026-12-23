@@ -263,8 +263,8 @@ class ServerHooksController extends BaseController {
 }
 
 class ServerHooksConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const httpConfig = (this.Config as { http: Record<string, unknown> }).http;
     httpConfig.cors = { origins: [PARTNER] };
     httpConfig.bodyLimits = [{ path: '/srv/limited', limit: '8b' }];

@@ -1,39 +1,27 @@
 import { canonicalJson } from '@spinajs/audit';
-import { Configuration } from '@spinajs/configuration';
+import { cfg } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { PermanentJobFailure } from '@spinajs/queue';
-import { isPlainObject } from '@spinajs/util';
 import { hmacSha256, timingSafeEqualStr } from '@spinajs/util/crypto';
 
 import type { AuditBatchRecorded } from './event.js';
-
-export interface AuditQueueKey {
-  readonly id: string;
-  readonly secret: string;
-}
+import type { AuditQueueKey, AuditQueueSection } from './schema.js';
 
 interface VerifySettings {
   readonly required: boolean;
   readonly keys: ReadonlyMap<string, readonly AuditQueueKey[]>;
 }
 
-function keyOf(v: unknown, idField: 'id' | 'keyId'): AuditQueueKey | undefined {
-  if (!isPlainObject(v)) return undefined;
-  const id = idField === 'id' ? v.id : v.keyId;
-  return typeof id === 'string' && typeof v.secret === 'string' ? { id, secret: v.secret } : undefined;
+/** The key the sink signs with: `audit.queue.signing`, or none. */
+export function signingKey(): AuditQueueKey | undefined {
+  const signing = cfg<AuditQueueSection>('audit.queue').signing;
+  return signing === undefined ? undefined : { id: signing.keyId, secret: signing.secret };
 }
 
-const queueSection = (name: 'signing' | 'verify'): unknown => DI.get(Configuration)?.get<unknown>(['audit', 'queue', name]);
-
-/** The key the sink signs with: `audit.queue.signing`, or none. */
-export const signingKey = (): AuditQueueKey | undefined => keyOf(queueSection('signing'), 'keyId');
-
 function verifySettings(): VerifySettings | undefined {
-  const v = queueSection('verify');
-  if (!isPlainObject(v) || !isPlainObject(v.keys)) return undefined;
-  const keys = Object.entries(v.keys).map(([source, list]): [string, AuditQueueKey[]] => [source, Array.isArray(list) ? list.flatMap((k) => keyOf(k, 'id') ?? []) : []]);
-  return { required: v.required === true, keys: new Map(keys) };
+  const verify = cfg<AuditQueueSection>('audit.queue').verify;
+  return verify === undefined ? undefined : { required: verify.required, keys: new Map(Object.entries(verify.keys)) };
 }
 
 /** HMAC-SHA256, base64url, of the canonical JSON of `{ trail, source, events }`, the events as they travel. */
