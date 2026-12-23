@@ -28,6 +28,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/compiler`](compiler/README.md) | The analyzer that writes the manifest; [spinajs doctor](compiler/doctor.md) | Tooling |
 | [`@spinajs/manifest`](manifest/README.md) | Manifest types and runtime, modes, bundles; [manifest diff and CI](manifest/diff-and-ci.md); [deploying](manifest/deploying.md); [production checklist](manifest/production-checklist.md) | Tooling |
 | [`@spinajs/compiler-api`](compiler-api/README.md) | The contract of a compiler plugin: `defineCompilerPlugin`, the plugin and context types, the section table; the doctor and schema types the compiler uses | Contracts |
+| [`@spinajs/codemods`](codemods/README.md) | Rewrites a 3.x application to 4.x with `spinajs upgrade`; write your own transforms | Tooling |
 | [`@spinajs/client`](client/README.md) | Generated typed HTTP client | Tooling |
 | [`@spinajs/openapi`](openapi/README.md) | OpenAPI 3.1 from the manifest | Tooling |
 | [`@spinajs/asyncapi`](asyncapi/README.md) | AsyncAPI 3.0 from the manifest | Tooling |
@@ -85,7 +86,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | --- | --- | --- |
 | [`@spinajs/orm`](orm/README.md) | ORM core | Core |
 | [`orm-sql`](orm-sql/README.md) | SQL layer the drivers build on | Core |
-| [`orm-sqlite`](orm-sqlite/README.md), [`orm-mysql`](orm-mysql/README.md), [`orm-postgres`](orm-postgres/README.md), [`orm-mssql`](orm-mssql/README.md), [`orm-pglite`](orm-pglite/README.md) | SQL drivers; `orm-pglite` runs PostgreSQL in the test process | Driver |
+| [`orm-sqlite`](orm-sqlite/README.md), [`orm-mysql`](orm-mysql/README.md), [`orm-postgres`](orm-postgres/README.md), [`orm-mssql`](orm-mssql/README.md), [`orm-pglite`](orm-pglite/README.md) | SQL drivers; `orm-pglite` runs PostgreSQL inside the process, for tests and local development | Driver |
 | [`@spinajs/orm-cli`](orm-cli/README.md) | Migration commands | Tooling |
 | [`@spinajs/orm-http`](orm-http/README.md) | Route arguments that load models | Integration |
 | [`@spinajs/orm-threading`](orm-threading/README.md) | Database-backed mutex | Integration |
@@ -149,7 +150,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | Package | What it covers | Kind |
 | --- | --- | --- |
 | [`@spinajs/scheduler`](scheduler/README.md) | Recurring and manual jobs on the app database, one run per occurrence across replicas; tracked runs with steps, retries and [recipes](scheduler/recipes/README.md) | Core |
-| [`@spinajs/durable`](durable/README.md) | The durability kernel the scheduler builds on: clock seam, database time, retry backoff, lease heartbeat, step replay, fenced row lease, fault points | Core |
+| [`@spinajs/durable`](durable/README.md) | The durability kernel under the scheduler, workflows, the queue outbox and idempotency: clock seam, database time, retry backoff, lease heartbeat, step replay, fenced row lease, fault points | Core |
 | [`@spinajs/workflow`](workflow/README.md) | Durable workflows: journaled steps, timers, signals, sagas, `ctx.emit`; [guarantees](workflow/05-operations.md#guarantees) | Core |
 | [`@spinajs/workflow-http`](workflow-http/README.md) | HTTP API to list, inspect, start, signal, cancel and retry workflow instances | Integration |
 | [`@spinajs/authz-workflow`](authz-workflow/README.md) | Authorizes permissioned workflow signals with `@spinajs/authz` | Integration |
