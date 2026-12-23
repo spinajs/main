@@ -17,12 +17,12 @@
 | --- | --- | --- | --- | --- |
 | `templates.pdf.args` | `LaunchOptions` (Puppeteer) | `{ headless: true }` | Any Puppeteer launch options | Passed to `puppeteer.launch()` for the pooled browser |
 | `templates.pdf.executablePath` | `string` | not set | Absolute path to a Chrome / Chromium binary | Overrides `args.executablePath`; use it where Puppeteer cannot download Chromium |
-| `templates.pdf.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, or `[]` | Port range of the per-render asset server. A random port is tried up to 10 times on `EADDRINUSE`. An empty array uses an OS-assigned port |
-| `templates.pdf.navigationTimeout` | `number` (ms) | `30000` | `> 0` | `page.setDefaultNavigationTimeout()` |
-| `templates.pdf.renderTimeout` | `number` (ms) | `30000` | `> 0` | `page.setDefaultTimeout()` and the watchdog that closes the page of a render running longer |
-| `templates.pdf.renderDurationWarning` | `number` (ms) | not set | `> 0` | A render longer than this logs a `warn`. Not set means no warning |
-| `templates.pdf.debug.close` | `boolean` | `true` (not set) | `false` | `false` keeps each rendered page open and disables both timeouts, for inspection with `headless: false` |
-| `templates.pdf.options` | `object` | `{}` | none | Default `PDFOptions` for every render. Options the renderer is resolved with override these keys |
+| `templates.pdf.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. A random port is tried up to 10 times on `EADDRINUSE`. An empty array uses an OS-assigned port |
+| `templates.pdf.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
+| `templates.pdf.renderTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it and the watchdog | `page.setDefaultTimeout()` and the watchdog that closes the page of a render running longer |
+| `templates.pdf.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | A render longer than this logs a `warn` |
+| `templates.pdf.debug.close` | `boolean` | `true` | `true`, `false` | `false` keeps each rendered page open and disables both timeouts, for inspection with `headless: false` |
+| `templates.pdf.options` | `object` | `{}` | puppeteer `PDFOptions` | Default `PDFOptions` for every render. Options the renderer is resolved with override these keys |
 | `system.dirs.cli` | `string[]` | appends `node_modules/@spinajs/templates-pdf/lib/cli` under `WORKSPACE_ROOT_PATH ?? cwd`, and the same path one directory up | Directory paths | Makes the [`render-pdf` command](05-render-pdf-command.md) discoverable |
 
 ```ts
@@ -72,11 +72,7 @@ export class ReportPdfRenderer extends PdfRenderer {
 
 export async function printAnnualReport(html: string): Promise<void> {
   const renderer = await DI.resolve(ReportPdfRenderer, [{ format: 'A4', printBackground: true }]);
-  try {
-    await renderer.renderHtmlToFile(html, './storage/reports/annual-2026.pdf', { assetBasePath: './templates/reports' });
-  } finally {
-    await renderer.dispose();
-  }
+  await renderer.renderHtmlToFile(html, './storage/reports/annual-2026.pdf', { assetBasePath: './templates/reports' });
 }
 ```
 
@@ -88,14 +84,13 @@ export async function printAnnualReport(html: string): Promise<void> {
 - The watchdog closes only the page, not the browser. The render then fails with Puppeteer's error for a closed page, and progress reports phase `failed`.
 - With `debug.close: false` the page stays open after the render and no timeout fires: a hung render hangs forever. Never ship it.
 - A port range is a random pick, retried up to 10 times. Many parallel renders in a narrow range can still fail with `EADDRINUSE`; an empty range cannot collide.
-- `renderDurationWarning` has no shipped default, so slow renders are not reported until you set it.
 - `args.headless: false` opens a visible window; combine it with `debug.close: false` to inspect the page.
 
 ## Best practices
 
 - In containers set `executablePath` and pass `--no-sandbox` and `--disable-dev-shm-usage` in `args.args`; the default `/dev/shm` is too small for large documents.
 - Raise `renderTimeout` for documents with hundreds of images, and keep `navigationTimeout` short to fail fast on unreachable remote assets.
-- Use `static.portRange: []` unless a firewall forces a fixed range.
+- Use `static.portRange: []`: the OS picks a free port, and never one of the few in `3000`..`4000` that Chromium refuses to open (see [Local asset server](../templates-puppeteer/05-local-asset-server.md)).
 
 ## Related
 

@@ -215,15 +215,15 @@ async function renderPayslip(employeeId: string): Promise<void> {
 void renderPayslip('E-1093').finally(() => DI.dispose());
 ```
 
-Blocked requests count as `resourcesFailed` in [render progress](02-render-progress.md) and are logged as failed requests.
+Blocked requests count as `resourcesFailed` in [render progress](02-render-progress.md) and are logged as failed requests. Request interception does not see WebSocket connections; for HTML you do not control, also switch scripts off as in [Untrusted content](06-untrusted-content.md).
 
 ## Important behaviour
 
 - `Templates` takes the **first** registered renderer for an extension. A second `@Injectable(TemplateRenderer)` class with `.pdf` is never picked while `PdfRenderer` is registered.
 - `DI.unregister(PdfRenderer)` removes it from every key, including its own class key. Register your subclass `.as(PdfRenderer)` so code that resolves `PdfRenderer` directly, like the `render-pdf` CLI and `@spinajs/queue-templates-pdf`, gets it too.
 - The renderer in the `Templates` list is resolved without constructor options. `PdfRenderer` there prints with Puppeteer's default `PDFOptions`; `ImageRenderer` takes a PNG with default `ScreenshotOptions`.
-- The inherited `__checkInstance__()` compares `instanceOptions` with the first element of the options array the container passes (`[options]`). DI caches only the first instance, so a later `DI.resolve(PdfRenderer, [opts])` with the same options reuses it, while each resolve with another option set builds a new renderer, with its own Chromium, that `DI.dispose()` does not close. Keep those instances and `dispose()` them yourself.
-- Give constructor options a default. `Templates` resolves the renderer without options; when that happens first, its instance is the one cached for later `DI.resolve()` calls to match against.
+- The inherited `__checkInstance__()` compares `instanceOptions` with the first element of the options array the container passes (`[options]`). DI caches every instance: equal options return the same renderer, another option set builds one more, with its own Chromium, and `DI.dispose()` closes them all.
+- Give constructor options a default: `Templates` resolves the renderer without options. Such an instance matches only the options that equal the default, not a resolve without options, so pass the options whenever you resolve the class yourself.
 - `Extension` doubles as `ServiceName`. Two renderers with the same extension are indistinguishable for code that maps renderers by name.
 - An error from `page.goto()` quotes the URL it navigated to (`net::ERR_CONNECTION_REFUSED at <url>`), query and userinfo included. The renderer's own log lines and `failed` message redact it, but the error it rethrows is yours: redact it before you log it. In those log lines, userinfo is masked in any `scheme://user:password@host` the message quotes; a `user:password@host` without a scheme, or a password with an unencoded `/`, `?` or `#`, is not recognised as userinfo and is not masked.
 - `performRender()` runs after `page.setContent()` resolves, ie. after the `load` event. Wait for anything your page draws later (`page.waitForFunction()`, `page.waitForSelector()`).

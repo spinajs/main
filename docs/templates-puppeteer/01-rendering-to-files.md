@@ -113,6 +113,7 @@ export default {
 
 - `renderToFile()` maps an output path to its **`.pug`** source: `reports/invoice.pdf` compiles `reports/invoice.pug`. A path ending in a string engine's extension, eg. `invoice.pug`, is compiled as is, so `Templates.compileToFile('invoice.pug', 'pdf', ...)` works. A path with an extension no engine owns gets `.pug` appended: `invoice.v2` compiles `invoice.v2.pug`.
 - `render()` throws `NotSupported`: a Puppeteer renderer cannot render to a string. `Templates.render('invoice.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` fail; use `renderToFile()` or `compileToFile()`.
+- When the model carries a secret, compile first and render the HTML: `Templates.render(source, model, language, { redact })`, then `renderHtmlToFile(html, filePath, { assetBasePath })`. On `renderToFile()` and `compileToFile()` the `redact` list covers only the error the `Templates` call rejects with.
 - The asset server for `renderToFile()` serves the **template's directory**. For `renderHtmlToFile()` it serves `assetBasePath`, or the **output file's directory** when you omit it.
 - `renderToFile()` does **not** add a `<base>` tag. The page has no URL of its own, so a relative `img(src='logo.png')` in a template does not load. Use `__http_template_address__` or declare the `<base>` yourself.
 - `injectBaseHref()` (raw HTML only) leaves HTML that already has a `<base ...>` tag untouched. Without a `<head>` it adds one inside `<html>`; without `<html>` it prepends the tag.
@@ -133,20 +134,16 @@ export default {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: resolves a new renderer (and a new Chromium) per invoice and never closes it
+// Don't: options that differ per invoice give each invoice its own renderer and its own Chromium
 for (const invoice of invoices) {
-  const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4' }]);
+  const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4', footerTemplate: `<span>${invoice.no}</span>` }]);
   await renderer.renderHtmlToFile(invoice.html, `out/${invoice.no}.pdf`);
 }
 
-// Do: one renderer, one browser, disposed at the end
+// Do: constant options, one browser, closed by DI.dispose() at the end
 const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4' }]);
-try {
-  for (const invoice of invoices) {
-    await renderer.renderHtmlToFile(invoice.html, `out/${invoice.no}.pdf`);
-  }
-} finally {
-  await renderer.dispose();
+for (const invoice of invoices) {
+  await renderer.renderHtmlToFile(invoice.html, `out/${invoice.no}.pdf`);
 }
 ```
 
