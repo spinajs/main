@@ -23,8 +23,7 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 const UINT16_MAX = 65535;
 
-// a lazy config value (eg. fs-path://) may read as null
-const optionalText = { type: ['string', 'null'] };
+const optionalText = { type: 'string' };
 
 export const AMQP_CONNECTION_OPTIONS_SCHEMA = {
   type: 'object',
@@ -33,7 +32,7 @@ export const AMQP_CONNECTION_OPTIONS_SCHEMA = {
   properties: {
     name: { type: 'string', minLength: 1 },
     host: { type: 'string', minLength: 1, default: 'localhost', description: 'Host name, IP address, or amqp:// / amqps:// URL' },
-    port: { type: ['integer', 'null'], minimum: 1, maximum: UINT16_MAX, description: 'Used when the host has no port of its own. Unset: 5671 for an amqps URL, else 5672' },
+    port: { type: 'integer', minimum: 1, maximum: UINT16_MAX, description: 'Used when the host has no port of its own. Unset: 5671 for an amqps URL, else 5672' },
     login: optionalText,
     password: optionalText,
     clientId: optionalText,
@@ -72,10 +71,6 @@ export const AMQP_CONNECTION_OPTIONS_SCHEMA = {
         clientProperties: { type: 'object' },
         credentials: { type: 'object', description: 'amqplib credentials, eg. credentials.external()' },
 
-        // no type: text, a Buffer, or a list of them
-        ca: {},
-        cert: {},
-        key: {},
         passphrase: { type: 'string' },
         servername: { type: 'string' },
         rejectUnauthorized: { type: 'boolean' },
