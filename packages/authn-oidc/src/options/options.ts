@@ -5,7 +5,6 @@ import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMap
 import { DEFAULT_CLAIMS, OIDC_PRESETS, resolveEndpoints, resolveIssuer } from '../presets.js';
 import { checkedUrl, deepFreeze } from '../support.js';
 import { isDevOrTestEnv } from '@spinajs/configuration-common';
-import { OIDC_APP_PATH_PATTERN } from './schema.js';
 
 /** One configured provider after defaults and presets; deep frozen. */
 export interface OidcProviderOptions {
@@ -49,6 +48,7 @@ export type ConfiguredProvider = OidcProviderConfig & {
   readonly requiredClaims: Readonly<Record<string, string | number | boolean>>;
   readonly authorizationParams: Readonly<Record<string, string>>;
   readonly linking: { readonly jit: boolean; readonly byVerifiedEmail: boolean };
+  readonly logout: { readonly storeIdToken: boolean; readonly postLogoutRedirectUri?: string };
 };
 
 /** `authn.oidc` as the schema validates and defaults it. */
@@ -67,7 +67,6 @@ const ROOT = 'authn.oidc';
 const SOURCE_KEYS = ['preset', 'issuer', 'tenant', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host'] as const;
 /** nOAuth: claims a user or a tenant admin can change, so they never identify an account. */
 const MUTABLE_SUBJECT_CLAIMS = new Set(['email', 'upn', 'preferred_username', 'login', 'name']);
-const APP_PATH = new RegExp(OIDC_APP_PATH_PATTERN);
 
 /** The secret stays readable, but JSON and util.inspect show it redacted, so a dump of the options never leaks it. */
 function redacted(secret: string): OidcSecretRef {
@@ -114,10 +113,6 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
   const raw = provider as unknown as Record<string, unknown>;
   checkUrls(at, raw, isDevOrTestEnv(env));
 
-  // Floor (see buildOidcOptions): a missing, NaN, string or huge skew switches the exp, iat and nbf checks off.
-  const skew = provider.clockSkewSeconds;
-  if (!Number.isInteger(skew) || skew < 0 || skew > 300) fail(`${at}.clockSkewSeconds must be an integer from 0 to 300`);
-
   // The schema's typeof passes NaN and Infinity, which a JS config file can hold; no claim ever equals them.
   for (const [k, v] of Object.entries(provider.requiredClaims ?? {})) {
     if (typeof v === 'number' && !Number.isFinite(v)) fail(`${at}.requiredClaims.${k} must be a finite number`);
@@ -136,8 +131,7 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
   const configuredScopes = provider.scopes ?? preset?.scopes ?? ['openid', 'email', 'profile'];
   const scopes = idToken && !configuredScopes.includes('openid') ? ['openid', ...configuredScopes] : [...configuredScopes];
 
-  // Floor (see buildOidcOptions): the strategy reads these switches as truthy, so only true may turn one on.
-  const linking = { jit: provider.linking?.jit === true, byVerifiedEmail: provider.linking?.byVerifiedEmail === true };
+  const linking = { jit: provider.linking.jit, byVerifiedEmail: provider.linking.byVerifiedEmail };
   if (extra.log) {
     const global = extra.linking ?? { jit: false, byVerifiedEmail: false };
     for (const k of ['jit', 'byVerifiedEmail'] as const) {
@@ -163,13 +157,13 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
     scopes,
     claims,
     algorithms: [...provider.algorithms],
-    clockSkewSeconds: skew,
+    clockSkewSeconds: provider.clockSkewSeconds,
     // The subject of a plain OAuth2 provider comes from userinfo, so it is always on.
     userinfo: idToken ? (provider.userinfo ?? 'auto') : true,
     requiredClaims: defined(provider.requiredClaims) as Record<string, string | number | boolean>,
     authorizationParams: defined(provider.authorizationParams) as OidcAuthorizationParams,
     linking,
-    logout: { storeIdToken: provider.logout?.storeIdToken === true, postLogoutRedirectUri: provider.logout?.postLogoutRedirectUri ?? null },
+    logout: { storeIdToken: provider.logout.storeIdToken, postLogoutRedirectUri: provider.logout.postLogoutRedirectUri ?? null },
   });
 }
 
@@ -177,15 +171,8 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
  * The options of a validated `authn.oidc` (design §22.15): the preset merge, the https rule outside development and test,
  * the subject mapping and the linking warnings. The shape, the names, the redirects and the defaults are the schema's.
  * Throws InvalidOption naming the provider and the key; a message never carries a configured value.
- *
- * The floors below repeat a schema rule where a bad value would fail open, for a config the schema never saw: the
- * controller is found by a directory scan, so it can serve an app that never ran OidcBootstrapper.
  */
 export function buildOidcOptions(config: ConfiguredOidc, env: string | undefined, extra: BuildOidcOptionsExtra = {}): OidcOptions {
-  for (const k of ['success', 'failure'] as const) {
-    const path: unknown = config.redirects?.[k];
-    if (typeof path !== 'string' || !APP_PATH.test(path)) fail(`${ROOT}.redirects.${k} must be an app-relative path: one leading '/', never '//' or '/\\'`);
-  }
   const providers = new Map(Object.entries(config.providers).map(([name, provider]) => [name, buildProvider(name, provider, env, extra)] as const));
   return Object.freeze({ providers, redirects: Object.freeze({ ...config.redirects }) });
 }
