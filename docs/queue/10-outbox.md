@@ -4,7 +4,7 @@ With the outbox enabled, `emit()` inside a database transaction writes the messa
 
 ## Configuration
 
-The outbox is off by default. Every key under `queue.outbox`, with its default from `OUTBOX_DEFAULTS`:
+The outbox is off by default. Every key under `queue.outbox`, with its default from the `queue.outbox` configuration schema:
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -37,7 +37,7 @@ export default {
 };
 ```
 
-`connections` names ORM connections as `db.Connections`, `db.DefaultConnection` (as `default`) and `db.Aliases` know them. `default` and aliases are resolved first, so two names of one database (`default` and the connection it points at, or an alias and its target) give one table, created once. `connections` has its default only in code, never in a shipped configuration file, because configuration arrays from several sources are concatenated.
+`connections` names ORM connections as `db.Connections`, `db.DefaultConnection` (as `default`) and `db.Aliases` know them. `default` and aliases are resolved first, so two names of one database (`default` and the connection it points at, or an alias and its target) give one table, created once. A list in your configuration replaces the default instead of adding to it: name `default` too when the app emits inside transactions on it.
 
 Two separately named entries of `db.Connections` that reach the same database fail the boot with "table queue_outbox already exists": list one of the names in `connections`, or make the other an alias in `db.Aliases`.
 
@@ -180,7 +180,7 @@ SQLite, Postgres, MySQL and SQL Server. The relay's statements on SQL Server are
 
 ## Operating it
 
-Dead rows, and how to re-drive one: [Failures, dead rows and retention](#failures-dead-rows-and-retention).
+Dead rows, and how to re-drive one: [Failures, dead rows and retention](#failures-dead-rows-and-retention). Every column: [Outbox table and classes](14-outbox-table-and-classes.md).
 
 Stuck rows:
 

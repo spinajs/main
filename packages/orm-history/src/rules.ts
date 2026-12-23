@@ -1,4 +1,5 @@
-import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Bootstrapper, Injectable } from '@spinajs/di';
 import type { ModelBaseClass } from '@spinajs/orm';
 
 export const DEFAULT_HISTORY_TRAIL = 'history';
@@ -15,7 +16,7 @@ const RULE = {
 };
 
 const SECTION = {
-  rules: { type: 'array', items: { type: 'object', required: ['models'], propertyNames: { enum: Object.keys(RULE) }, properties: RULE } },
+  rules: { type: 'array', items: { type: 'object', required: ['models'], propertyNames: { enum: Object.keys(RULE) }, properties: RULE }, default: [] },
   // What a tracked insert does when the keys it wrote are not reported or have no text.
   onUnknownKeys: { type: 'string', enum: ['warn', 'throw'], default: 'warn' },
 };
@@ -31,6 +32,14 @@ export const AUDIT_DATA_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUDIT_DATA_CONFIGURATION_SCHEMA);
+
+// DI.clearCache() drops the import-time registration, and a module's top level runs once per process.
+@Injectable(Bootstrapper)
+export class AuditDataConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerConfigurationSchema(AUDIT_DATA_CONFIGURATION_SCHEMA);
+  }
+}
 
 /** One entry of `audit.data.rules`, in the shape the schema above accepts. */
 export interface DataRule {

@@ -66,12 +66,11 @@ describe('trailConfig', function () {
     }
   });
 
-  it('refuses a path that would break the event, and a delay it cannot read', async () => {
-    const app = await createTestApp({ config: { logger: SILENT, audit: { trails: { bad: { omit: ['actor'] }, worse: { mask: ['kind'] }, slow: { retry: { delay: 'soon' } } } } } });
+  it('refuses a path that would break the event', async () => {
+    const app = await createTestApp({ config: { logger: SILENT, audit: { trails: { bad: { omit: ['actor'] }, worse: { mask: ['kind'] } } } } });
     try {
       expect(() => trailConfig('bad')).to.throw(AuditConfigError, 'audit: trail "bad": omit path "actor" is not maskable; use data.<path>, or actor, onBehalfOf, origin or dataSubject (actor cannot be omitted)');
       expect(() => trailConfig('worse')).to.throw(AuditConfigError, 'audit: trail "worse": mask path "kind" is not maskable');
-      expect(() => trailConfig('slow')).to.throw(AuditConfigError, 'audit: trail "slow": retry.delay must be milliseconds or a duration like "100ms", "2s" or "1m"');
     } finally {
       await app.dispose();
     }
@@ -81,6 +80,9 @@ describe('trailConfig', function () {
     const bad = (trail: Record<string, unknown>): Promise<string[]> => configurationViolations({ config: { logger: SILENT, audit: { trails: { t: trail } } } });
     expect(await bad({ onFailur: 'reject' })).to.include('audit.trails.t.onFailur');
     expect(await bad({ retry: { atempts: 2 } })).to.include('audit.trails.t.retry.atempts');
+    expect(await bad({ retry: { delay: 'soon' } })).to.include('audit.trails.t.retry.delay');
+    expect(await bad({ retry: { delay: -1 } })).to.include('audit.trails.t.retry.delay');
+    expect(await bad({ retry: { delay: '2h' } })).to.include('audit.trails.t.retry.delay');
     const every = { store: 'MemoryAuditStore', table: 'audit_t', connection: 'default', onFailure: 'reject', retry: { attempts: 2, delay: '1s' }, integrity: 'sealed', omit: ['data.a'], mask: ['data.b'], hash: ['origin'], retentionDays: 30, sink: 'ArchiveAuditSink', reader: 'TableAuditReader', archiveConnection: 'audit' };
     expect(await bad(every)).to.deep.eq([]);
   });

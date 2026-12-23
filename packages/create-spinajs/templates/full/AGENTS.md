@@ -20,6 +20,38 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 - Configuration lives in `src/config/*.ts`: one default-exported object per file, merged into one tree.
 - Local imports end in `.js` (ESM with `nodenext`).
 
+## Before you write your own
+
+SpinaJS has a package for most infrastructure. Before you write a registry, cache, timer, retry loop or client wrapper, find the need below and read its page. The page lists the packages to install: use the exact version the other `@spinajs` packages have in `package.json`, and import each one in `src/app.ts`.
+
+| Need | Package and page |
+| --- | --- |
+| Replace a service, or swap it in tests | [`@spinajs/di`](https://github.com/spinajs/main/blob/master/docs/di/recipes/01-replace-a-service.md) |
+| A list of handlers, checks or formats that grows | [`@spinajs/di`](https://github.com/spinajs/main/blob/master/docs/di/recipes/02-plugin-point.md) |
+| Pick one implementation by name | [`@spinajs/di`](https://github.com/spinajs/main/blob/master/docs/di/recipes/06-choose-by-name.md) |
+| Open something at startup, close it at shutdown | [`@spinajs/di`](https://github.com/spinajs/main/blob/master/docs/di/recipes/04-initialize-and-shut-down.md) |
+| Change a route, service or model of a package | [`@spinajs/di`](https://github.com/spinajs/main/blob/master/docs/recipes/13-customize-a-package-without-forking.md) |
+| Settings per environment | [`@spinajs/configuration`](https://github.com/spinajs/main/blob/master/docs/configuration/recipes/02-values-per-environment.md) |
+| Passwords and API keys | [`@spinajs/configuration`](https://github.com/spinajs/main/blob/master/docs/configuration/recipes/03-keep-secrets-out-of-files.md) |
+| Slow work outside the request | [`@spinajs/queue`](https://github.com/spinajs/main/blob/master/docs/queue/recipes/01-run-a-background-job.md) |
+| Work at set times | [`@spinajs/scheduler`](https://github.com/spinajs/main/blob/master/docs/scheduler/recipes/01-run-a-recurring-job.md) |
+| A process with several steps, waits or approvals | [`@spinajs/workflow`](https://github.com/spinajs/main/blob/master/docs/workflow/recipes/01-run-a-process-that-survives-restarts.md) |
+| Cache a result, a query or a response | [`@spinajs/cache`](https://github.com/spinajs/main/blob/master/docs/recipes/09-cache-reads.md) |
+| Limit how often a route is called | [`@spinajs/http`](https://github.com/spinajs/main/blob/master/docs/http/recipes/06-rate-limit-routes.md) |
+| A create request that clients may repeat | [`@spinajs/idempotency`](https://github.com/spinajs/main/blob/master/docs/http/recipes/07-make-create-safe-to-retry.md) |
+| Receive webhooks | [`@spinajs/idempotency`](https://github.com/spinajs/main/blob/master/docs/idempotency/recipes/02-process-each-webhook-once.md) |
+| Store files on disk, S3 or FTP | [`@spinajs/fs`](https://github.com/spinajs/main/blob/master/docs/fs/recipes/01-named-providers.md) |
+| Send mail | [`@spinajs/email`](https://github.com/spinajs/main/blob/master/docs/email/recipes/01-send-a-templated-email.md) |
+| PDF, spreadsheet, CSV or HTML output | [`@spinajs/templates`](https://github.com/spinajs/main/blob/master/docs/templates/recipes/01-render-a-template.md) |
+| Push updates to open pages | [`@spinajs/http-socket`](https://github.com/spinajs/main/blob/master/docs/recipes/08-push-live-updates.md) |
+| Sign-in and permissions | [`@spinajs/authn-*` and `authz-*`](https://github.com/spinajs/main/blob/master/docs/recipes/02-sign-in-and-protect-routes.md) |
+| Several customers in one app | [`@spinajs/tenancy`](https://github.com/spinajs/main/blob/master/docs/recipes/03-build-a-multi-tenant-app.md) |
+| Who changed what, and when | [`@spinajs/audit`](https://github.com/spinajs/main/blob/master/docs/recipes/12-keep-an-audit-trail.md) |
+| Logs, metrics, traces, health checks | [`@spinajs/log` and `telemetry`](https://github.com/spinajs/main/blob/master/docs/recipes/07-make-the-app-observable.md) |
+| Stripe, Sentry and other outside tools | [Integrations](https://github.com/spinajs/main/blob/master/docs/integrations/README.md) |
+
+No row fits: look in the [documentation index](https://github.com/spinajs/main/blob/master/docs/README.md) before you write it.
+
 ## Where things are
 
 | Path | What |

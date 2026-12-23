@@ -14,13 +14,13 @@
    2. `Lifecycle.withReconnect()` wraps the attempt.
    3. Inside a transaction, the statement runs on the transaction's own connection. See [Transactions](03-transactions.md).
    4. Otherwise `acquire()` takes a connection with `Pool.getConnection()` and waits until its `SET time_zone` has answered, if one was sent. A connection whose `SET` failed is destroyed and the statement fails with `could not set the session time zone of connection <Name> to <zone>: ...`. The wait is recorded in the `orm_pool_acquire_seconds` histogram through `Lifecycle.observeAcquireSeconds()`.
-   5. `connection.query(stmt, params)` runs with `?` placeholders; the connection is released exactly once, also when `query()` throws synchronously.
+   5. `connection.query(stmt, params)` runs with `?` placeholders, which `mysql2` replaces with escaped literals before it sends the text; the connection is released exactly once, also when `query()` throws synchronously.
    6. The result is shaped by `QueryContext` (table below).
 7. **Errors.** `mapMySqlError()` turns every `mysql2` error into an ORM error (see [Errors](#errors)). `Lifecycle.withReconnect()` retries it only when `isRetryableError()` says the transport died. See [Retries](#retries).
 
 | `QueryContext` | `executeOnDb()` resolves with |
 | --- | --- |
-| `Update`, `Delete` | `{ RowsAffected }` from `OkPacket.affectedRows` |
+| `Update`, `Delete` | `{ RowsAffected }` from `OkPacket.affectedRows`. `mysql2` connects with the `FOUND_ROWS` flag, so an update counts the rows it matched, also those that already held the new values |
 | `Insert`, `Upsert` | `{ RowsAffected, LastInsertId, Returning: [], AutoIncrementStep }` from `OkPacket.affectedRows`, `OkPacket.insertId` and the connection's `auto_increment_increment` when known ([Inserts and generated keys](04-inserts-and-generated-keys.md#the-step-of-a-connection)) |
 | anything else (`Select`, `Schema`, `Transaction`, ...) | the raw `mysql2` result: the row array for a select |
 
@@ -42,7 +42,9 @@ sequenceDiagram
 
 ### Retries
 
-- `executeOnDb()` retries reads and writes. A retry happens only on a transport failure, where the statement never reached the server.
+- `executeOnDb()` retries reads and writes, and only on a transport failure.
+- A connection lost while a statement runs (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`) does not say whether the server applied it. A write is sent again, so it can be applied twice. Run a write that must not repeat, such as `Balance = Balance - 10` or an insert without a unique key, inside [`transaction()`](03-transactions.md): nothing is retried there, and the server rolls a lost transaction back.
+- A row stream (`builder.stream()`, `executeStreamOnDb()`) is not retried. It holds one pooled connection until it is read to the end; a stream left before that destroys its connection.
 - `isRetryableError()` returns `false` inside a transaction: replaying one statement on a new connection would apply it outside the transaction.
 - Outside a transaction it returns `true` for the shared codes of `isRetryableErrorCode()` from `@spinajs/orm`: `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `PROTOCOL_CONNECTION_LOST`, `PROTOCOL_SEQUENCE_TIMEOUT`, `PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR`, `PROTOCOL_ENQUEUE_AFTER_QUIT`, `ER_CON_COUNT_ERROR`.
 - It also returns `true` for any error whose `fatal` flag is `true`. `mysql2` marks connection-level failures fatal. The `inner` / `cause` chain is walked up to 5 levels.
@@ -59,13 +61,14 @@ sequenceDiagram
 | `1048`, `1364` | `ConstraintViolation`, `kind: 'not_null'` | `columns` from `Column '...'` / `Field '...'` |
 | `1451`, `1452` | `ConstraintViolation`, `kind: 'foreign_key'` | `constraint` from `` CONSTRAINT `...` `` |
 | `3819` | `ConstraintViolation`, `kind: 'check'` | `constraint` from `Check constraint '...'` |
+| SQLSTATE class `22` (out of range, too long, not a number), `1525` | `DataException`, an `OrmException` | |
 | anything else | `OrmException('Error executing orm command ', { Host, User, Name }, stmt, params, err)` | |
 
-The `mysql2` error is `inner` on every one of them. `UniqueViolation` and `ConstraintViolation` come from `@spinajs/orm`, so code that catches them runs unchanged on every driver. None of them is retried.
+The `mysql2` error is `inner` on every one of them. `UniqueViolation`, `ConstraintViolation` and `DataException` come from `@spinajs/orm`, so code that catches them runs unchanged on every driver. None of them is retried.
 
 ### Dates and time zone
 
-The connection's `TimeZone` option sets one zone for every layer that reads or writes a datetime. `mySqlSessionZone()` reads it into `driver.SessionZone`:
+The connection's `TimeZone` option sets one zone for every layer that reads or writes a datetime. `mySqlSessionZone(option, connectionName)` (exported) reads it into `driver.SessionZone`, an `IMySqlSessionZone`: `Session` is what `SET time_zone` sends (`null` for `SYSTEM`), `Driver` the `mysql2` `timezone`, `Wall` the luxon zone of the stored wall clock.
 
 | `TimeZone` | Session (`SET time_zone`) | `mysql2` `timezone` | `DATETIME` text written and read as | `driver.clock().now()` |
 | --- | --- | --- | --- | --- |
@@ -80,6 +83,23 @@ The connection's `TimeZone` option sets one zone for every layer that reads or w
 - `pinSessionZone()` runs the `SET time_zone` on every new pooled connection and `openDedicatedConnection()` on each dedicated one. `acquire()` hands out a pooled connection only after that `SET` succeeded.
 - `MySqlDatetimeValueConverter` extends `SqlDatetimeValueConverter` (from `@spinajs/orm-sql`): it writes an instant as the session wall clock with milliseconds, `yyyy-MM-dd HH:mm:ss.SSS`, which `DATETIME(3)` and `TIMESTAMP(3)` columns keep exactly, and reads text without an offset in the same zone. A `Date` from `mysql2` keeps its instant. For a numeric column (`int`, `bigint`, `decimal`, ...) it writes Unix seconds, or milliseconds under `@DateTime({ unit: 'milliseconds' })`. Text that is not a datetime, such as the `DECIMAL` value `mysql2` returns as a string, is read as a number in the same unit. See [Value converters and defaults](../orm-sql/05-value-converters-and-defaults.md).
 - `driver.clock().now()` returns the session clock, the clock datetimes are written in, so a `where('At', '<=', driver.clock().now())` compares like with like in every mode. `driver.clock().ago(amount, unit)` counts back from the same clock: `(UTC_TIMESTAMP(3) - INTERVAL …)` in UTC (the default), or `(NOW(3) - INTERVAL …)` with `SYSTEM` or an offset (`MySqlClockQueryCompiler` / `MySqlSessionClockQueryCompiler`). `driver.clock().epochMillis()` reads `UTC_TIMESTAMP` in every mode: an epoch is an instant, not a wall clock.
+
+### Value types
+
+What `mysql2` returns with the driver's settings:
+
+| Column | Value | Note |
+| --- | --- | --- |
+| `BIGINT` | `number` | Above 2^53 - 1 (`Number.MAX_SAFE_INTEGER`) the value is rounded without an error. |
+| `DECIMAL`, `NUMERIC` | `string` | `SUM()` and `AVG()` of exact columns are strings too. |
+| `DATETIME`, `TIMESTAMP` | `Date` | `MySqlDatetimeValueConverter.fromDB()` turns it into a UTC `DateTime` on a model with a datetime converter. |
+| `TIME` | `string` | |
+| `JSON` | parsed value | `Options.jsonStrings: true` returns the text. |
+| `BOOLEAN` | `0` or `1` | It is a `TINYINT(1)`; mark the property `@Bool()`. |
+
+For ids or counters above 2^53 - 1 set `Options: { supportBigNumbers: true }`: values `mysql2` cannot hold exactly come back as strings, the others as numbers. With `bigNumberStrings: true` added, every `BIGINT` is a string.
+
+`MYSQL_SQL_DIALECT` (exported) describes these types to the raw SQL checks of [`@SqlDialect`](../orm-sql/07-adding-a-sql-dialect.md); both drivers carry it. A connection that changes them through `Options` (`decimalNumbers`, `supportBigNumbers`, `dateStrings`) needs a driver subclass with its own profile: `@SqlDialect({ ...MYSQL_SQL_DIALECT, families: { ...MYSQL_SQL_DIALECT.families, bigint: 'string' } })`.
 
 ### Query plans
 
@@ -153,7 +173,7 @@ export class ShopConfiguration extends FrameworkConfiguration {
 | Session zone | `pinSessionZone(pool)`, `acquire(done, pool?)` (protected) | `SET time_zone` per new connection unless `TimeZone` is `SYSTEM`; `acquire()` waits for it and destroys a connection on which it failed | | `openPool()` calls both. A pool built without `pinSessionZone()` hands out connections in the server's zone, whatever `TimeZone` says. |
 | Auto-increment step | `trackAutoIncrementStep(pool)` (protected) | one `SET` per new connection that turns on the session tracker for `auto_increment_increment`; a failure leaves the step unknown and the connection usable | | `openPool()` calls it. A pool built without it reports no keys for multi-row inserts. See [The step of a connection](04-inserts-and-generated-keys.md#the-step-of-a-connection). |
 | Error mapping | `mapMySqlError(err, driver, query, bindings)` (exported function) | the table in [Errors](#errors) | | Not a DI service. Catch the ORM errors instead; override `executeOnDb()` only to map more `errno` values. |
-| Retry policy | `isRetryableError(err)` (public engine hook) | shared codes, `fatal` errors, never inside a transaction | | Override, call `super.isRetryableError(err)` first so the transaction guard stays. |
+| Retry policy | `isRetryableError(err)` (public engine hook) | shared codes, `fatal` errors, never inside a transaction | | Override, call `super.isRetryableError(err)` first so the transaction guard stays. Set `Resilience.MaxRetries: 0` to turn retries off. |
 | Pool gauges | `poolMetrics()` (public) | reads `mysql2`'s internal `_allConnections`, `_freeConnections`, `_connectionQueue`; zeros when they are absent | | Override when you swap the pool implementation. Must never throw. |
 | Health probe | `ping()` (public) | `SELECT 1` once, no retry | | Override to probe something stronger, eg. a replica's lag. Must return `false`, not throw. |
 | Response schema types | `ResponseSchemaTypes` (public, readonly) | `decimal`, `newdecimal`, `numeric` as `{ type: 'string' }` | | Redeclare in a subclass. See [Table reflection](05-table-reflection.md). |
@@ -241,12 +261,15 @@ Registered under `'orm-driver-mysql'`, it replaces the stock driver for every co
 - `ping()` bypasses `Lifecycle.withReconnect()`, so a dead server does not turn every probe into a reconnect loop.
 - `OrmException` from a failed statement carries the bindings (`params`). Log it with care when bindings hold personal data.
 - Size `Pool.Max` against the server's `max_connections`: each process and each connection entry opens its own pool.
+- The server's `sql_mode` must not contain `NO_BACKSLASH_ESCAPES`: `mysql2` escapes every bound value with backslashes. See [Literal quoting](07-set-membership-and-literals.md#configuration).
+- `openDedicatedConnection(programName?)` (public) opens a `mysql2/promise` connection outside the pool with the same settings, session zone and collation; `programName` becomes its `program_name` connection attribute. The caller ends it. Use it for a lock or a session that must outlive one statement.
 - `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, not `OrmException`: a `catch` that tests `instanceof OrmException` does not see duplicates. See [Errors](#errors).
 - The constraint names come from the server's message text. A server running with a non-English `lc_messages` reports the right class but leaves `constraint`, `table` and `columns` empty.
 
 ## Best practices
 
 - Put only `mysql2` pool options in `Options`; it reaches `mysql2` unfiltered.
+- Leave `Options.multipleStatements` off: with it, one injected fragment of raw SQL can carry a second statement.
 - When you subclass the driver, call `super.resolve()` first in `resolve()` and keep `@NewInstance()`: each connection needs its own driver and container.
 - Put credentials in environment variables and read them in the configuration class, as in the sample above.
 - Watch `orm_pool_waiting` and `orm_pool_acquire_seconds`: with an unbounded queue, a saturated pool shows up as latency, not as errors.

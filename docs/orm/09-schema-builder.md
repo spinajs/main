@@ -148,7 +148,7 @@ Every modifier returns the column builder, except `default()`.
 | --- | --- | --- |
 | `addColumn()` | `Add` | Adds the column. This is the default mode. |
 | `modify()` | `Modify` | Replaces the existing column's definition. See [Modifying a column](#modifying-a-column). |
-| `rename(newName)` | `Rename` | Renames the column; `OldName` keeps the name you passed to the column method. MSSQL throws `NotSupported`. |
+| `rename(newName)` | `Rename` | Renames the column; `OldName` keeps the name you passed to the column method. MSSQL sends `sp_rename`. |
 | `after(column)` | n/a | Places the column after `column`. MySQL only: SQLite ignores it, PostgreSQL logs a warning and appends, MSSQL throws `NotSupported`. |
 
 | `AlterTableQueryBuilder` method | Effect |
@@ -201,6 +201,7 @@ MySQL's `_bin` collations and MSSQL's `=` still ignore trailing blanks. To compa
 | `table(name)` | Table to index. |
 | `columns(names)` | Indexed columns, in order. |
 | `unique()` | `CREATE UNIQUE INDEX`. |
+| `nullsNotDistinct()` | With `unique()`: the index treats `NULL`s as equal (`NULLS NOT DISTINCT`). PostgreSQL 15 or later and PGlite; other drivers throw `NotSupported`. |
 | `drop()` | Drops the index named by `name()` instead of creating it. MySQL and MSSQL emit `DROP INDEX <name> ON <table>`; SQLite and PostgreSQL, where index names are schema-wide, `DROP INDEX <name>`. |
 
 ### Drop a unique key the database named
@@ -236,7 +237,7 @@ The builder hands each drop to the `TableKeyOperations` subclass the driver regi
 | --- | --- | --- |
 | `DropTableQueryBuilder` | `ifExists()` | `DROP TABLE [IF EXISTS]`. |
 | `TruncateTableQueryBuilder` | none | SQLite emits `DELETE FROM` and keeps its auto-increment counter. |
-| `CloneTableQueryBuilder` | `shallowClone(src, target)`, `deepClone(src, target, filter?)` | A shallow clone copies the structure. A deep clone also copies the rows, filtered by the `SelectQueryBuilder` callback when given. Both return the builder synchronously and run nothing: the clone runs when the builder (or the `cloneTable()` result) is awaited. |
+| `CloneTableQueryBuilder` | `shallowClone(src, target)`, `deepClone(src, target, filter?)` | A shallow clone copies the structure. A deep clone also copies the rows, filtered by the `SelectQueryBuilder` callback when given. Both return the builder synchronously and run nothing: the clone runs when the builder (or the `cloneTable()` result) is awaited. MySQL only: the other drivers throw `MethodNotImplemented`. |
 | `TableExistsQueryBuilder` | none | Used by `tableExists()`; each dialect registers its own `TableExistsCompiler`. |
 | `SchemaExistsQueryBuilder`, `TablesInQueryBuilder` | none | Used by `schema().schemaExists()` and `tablesIn()`; each dialect registers its own `SchemaExistsCompiler` (any row means the schema exists) and `TablesInCompiler` (one row per table or view, its name in column `name`). |
 
@@ -254,11 +255,13 @@ The schema questions and the schema DDL of a connection are methods of `driver.s
 | `tablesIn(name?)` | `Promise<ReadonlySet<string>>` | The names of the tables and views of the schema, read in one statement; the connection's default schema without a name, empty for a schema that does not exist. Runs a `TablesInQueryBuilder` with the driver's `TablesInCompiler`; throws `NotSupported` when it registers none. |
 | `schemaComment(name)` | `Promise<string \| null \| undefined>` | The comment of the schema; `null` when it has none, `undefined` when the schema does not exist. |
 | `createSchema(name, cb?)` | `CreateSchemaQueryBuilder` | Creates the schema when awaited; rejects when it exists. `cb` gets the builder: `s.comment(text)` writes the comment in the same transaction, so no session sees the schema without it. Without a comment only the schema is created. |
-| `dropSchema(name, drop)` | `DropSchemaQueryBuilder` | When awaited, in one transaction: locks the relations of the schema, waiting at most `drop.lockTimeoutMs`, checks the schema still carries `drop.comment` (`InvalidOperation` otherwise), answers `{ status: 'blocked', dependents }` when an object outside the schema depends on it, drops it, and leaves an empty schema of that name, commented `drop.tombstone`, in which every relation it held fails with `drop.refusal`. `{ status: 'busy', hint? }` when a lock is not granted in time; `hint`, when the driver gives one, says where the database shows the work that holds the schema. Nothing is dropped on `blocked` and `busy`. Run it outside a transaction. |
+| `dropSchema(name, drop)` | `DropSchemaQueryBuilder` | When awaited, in one transaction: locks the relations of the schema, waiting at most `drop.lockTimeoutMs`, checks the schema still carries `drop.comment` (`InvalidOperation` otherwise), answers `{ status: 'blocked', dependents }` when an object outside the schema depends on it, drops it, and leaves an empty schema of that name, commented `drop.tombstone`, in which every relation it held fails with `drop.refusal`. `{ status: 'busy', hint? }` when a lock is not granted in time; `hint`, when the driver gives one, says where the database shows the work that holds the schema. Nothing is dropped on `blocked` and `busy`; otherwise the answer is `{ status: 'dropped' }`. Run it outside a transaction. The types are `ISchemaDrop` for `drop` and `SchemaDropResult` for the answer. |
 | `schemaCommentStatement(name, comment)` | `string` | The statement that gives the schema `comment`, with both quoted, for an operator to run by hand. |
 | `schemaNameRefusal(name)` | `string \| undefined` | Why the name cannot be a schema of its own on this database (a system schema, or a name the database cannot take as written), `undefined` when it can. PostgreSQL accepts only `a-z`, `0-9` and `_`, not starting with a digit, of at most 63 bytes, and refuses `pg_*`, `public` and `information_schema`. A reserved word such as `user` passes: every statement quotes the schema name. |
 
-`schemaComment()`, `createSchema()`, `dropSchema()`, `schemaCommentStatement()` and `schemaNameRefusal()` run on the `SchemaOperations` the driver registers in its container (`@NewInstance()`, resolved with `[driver]`). PostgreSQL and PGlite register one; other drivers throw `NotSupported` naming the driver class (`driver MyOrmDriver cannot create, comment or drop schemas`). `createSchema()` and `dropSchema()` return builders: nothing runs until they are awaited or `execute()`d, and they pass the query middlewares like any other schema builder.
+`schemaComment()`, `createSchema()`, `dropSchema()`, `schemaCommentStatement()` and `schemaNameRefusal()` run on the `SchemaOperations` the driver registers in its container (`@NewInstance()`, resolved with `[driver]`). PostgreSQL and PGlite register one; other drivers throw `NotSupported` naming the driver class (`driver MyOrmDriver cannot create, comment or drop schemas`). `createSchema()` and `dropSchema()` return builders: nothing runs until they are awaited or `execute()`d, and they pass the query middlewares like any other schema builder. `schemaComment()` runs a `SchemaCommentQueryBuilder` at once.
+
+A class of your own implements five members: `comment(schema)`, `create(schema, comment)`, `commentStatement(schema, comment)`, `nameRefusal(schema)` and `drop(schema, drop)`, one for each method above.
 
 ```ts
 const schema = driver.schema();
@@ -419,20 +422,23 @@ await connection.schema().rowSecurity('documents').noForce().disable().whenNoPol
 
 ## Dialect support
 
-Which statements and clauses work depends on the connection's driver. A compiler throws for what its engine lacks rather than emitting another dialect's SQL. A driver declares two schema features in `ISupportedFeature`: `events`, and `nativeJson` (a JSON column type of its own; without it `json()` is stored as text). Check the rest against this table.
+Which statements and clauses work depends on the connection's driver. A compiler throws for what its engine lacks rather than emitting another dialect's SQL. A driver declares some schema features in `ISupportedFeature`: `events`, `nativeJson` (a JSON column type of its own; without it `json()` is stored as text), and the catalog reads `tableIndexes`, `tableForeignKeys` and `foreignKeyEnforcement` (see [Reading the catalog](#reading-the-catalog)). Check the rest against this table. PGlite follows the PostgreSQL column.
 
-| Feature | MySQL | SQLite | MSSQL |
-| --- | --- | --- | --- |
-| `createEvent` / `dropEvent` (`supportedFeatures().events`) | yes | throws `MethodNotImplemented` | throws `MethodNotImplemented` |
-| `createDatabase` / `dropDatabase` | yes | throws `NotSupported` | yes, `charset()` throws `NotSupported` |
-| View `orReplace()` | `OR REPLACE` | throws | `OR ALTER` |
-| View `ifNotExists()`, `temporary()` | throws | yes | throws |
-| View `algorithm()`, `security()` | yes | throws | throws |
-| View `checkOption()` | every form | throws | plain form only |
-| View with a database prefix | yes | yes | throws `MethodNotImplemented` |
-| `createPolicy` / `dropPolicy` / `rowSecurity` | throws `NotSupported` | throws `NotSupported` | throws `NotSupported` |
+| Feature | MySQL | SQLite | MSSQL | PostgreSQL |
+| --- | --- | --- | --- | --- |
+| `createEvent` / `dropEvent` (`supportedFeatures().events`) | yes | throws `MethodNotImplemented` | throws `MethodNotImplemented` | throws `MethodNotImplemented` |
+| `createDatabase` / `dropDatabase` | yes | throws `NotSupported` | yes, `charset()` throws `NotSupported` | yes, `ifNotExists()` throws `NotSupported` |
+| `cloneTable` | yes | throws `MethodNotImplemented` | throws `MethodNotImplemented` | throws `MethodNotImplemented` |
+| View `orReplace()` | `OR REPLACE` | throws | `OR ALTER` | `OR REPLACE` |
+| View `ifNotExists()` | throws | yes | throws | throws |
+| View `temporary()` | throws | yes | throws | yes |
+| View `algorithm()` | yes | throws | throws | throws |
+| View `security()` | yes | throws | throws | `WITH (security_invoker = ...)`, PostgreSQL 15 or later |
+| View `checkOption()` | every form | throws | plain form only | every form |
+| View with a database prefix | yes | yes | throws `MethodNotImplemented` | throws `NotSupported` for another database |
+| `createPolicy` / `dropPolicy` / `rowSecurity` | throws `NotSupported` | throws `NotSupported` | throws `NotSupported` | yes |
 
-See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-events.md), [SQLite](../orm-sqlite/04-schema-and-ddl.md), [MSSQL](../orm-mssql/06-schema-dialect.md), and the [generic SQL compilers](../orm-sql/02-query-compilers.md).
+See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-events.md), [SQLite](../orm-sqlite/04-schema-and-ddl.md), [MSSQL](../orm-mssql/06-schema-dialect.md), [PostgreSQL](../orm-postgres/04-schema-ddl-and-reflection.md), and the [generic SQL compilers](../orm-sql/02-query-compilers.md).
 
 ## Services and extension points
 
@@ -444,6 +450,27 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 | `CatalogReader` | The executor of the catalog reads `tableInfo()`, `tableIndexes()`, `tableForeignKeys()` and `foreignKeysEnforced()`, resolved from the driver's container with `[driver]`. The base class refuses each read with `NotSupported`. | `SqliteCatalogReader`, `PostgresCatalogReader` (PostgreSQL and PGlite), `MySqlCatalogReader`, `MsSqlCatalogReader` | Subclass the engine's reader and register it `.as(CatalogReader)` in the driver's `resolve()`, after `super.resolve()`. |
 | `SchemaOperations` | The executor `createSchema()`, `dropSchema()`, `schemaComment()`, `schemaCommentStatement()` and `schemaNameRefusal()` resolve from the driver's container with `[driver]`. | `PostgresSchemaOperations` (PostgreSQL and PGlite); none elsewhere | Subclass and register it `.as(SchemaOperations)` in the driver's `resolve()`. |
 | `ISupportedFeature` | `driver.supportedFeatures()`; `events` gates the event API, `nativeJson` tells whether `json()` is a JSON type or text. | Declared by each driver | Implement `supportedFeatures()` in a custom driver; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md#feature-flags). |
+
+### Builder state a compiler reads
+
+A builder stores what its methods were given in public members. You read them only when you write a schema compiler.
+
+| Builder | Members |
+| --- | --- |
+| `TableQueryBuilder` | `Table`, `Columns`, `ForeignKeys`, `CheckExists` (`ifExists()`), `Temporary` |
+| `AlterTableQueryBuilder` | `Columns`, `NewTableName`, `DroppedColumns`, `DroppedUniques` |
+| `ColumnQueryBuilder` | `Name`, `Type`, `Args` (length, precision, enum values), `NotNull`, `Unique`, `Unsigned`, `AutoIncrement`, `PrimaryKey`, `InlinePrimaryKey`, `Default`, `Comment`, `Charset`, `Collation`, `Exact` |
+| `AlterColumnQueryBuilder` | The same, `AlterType`, `OldName`, `AfterColumn` |
+| `ForeignKeyBuilder` | `ForeignKeyField`, `Table`, `PrimaryKey`, `OnDeleteAction`, `OnUpdateAction` |
+| `IndexQueryBuilder` | `Name`, `Table`, `Columns`, `Unique`, `NullsNotDistinct`, `Drop` |
+| `CloneTableQueryBuilder` | `CloneSource`, `Table` (the copy), `Shallow`, `Temporary`, `Filter` |
+| `CreateViewQueryBuilder` | `Replace`, `IfNotExists`, `Temporary`, `Columns`, `Algorithm`, `Security`, `CheckOption`, `Body` |
+| `CreatePolicyQueryBuilder` | `Name`, `Table`, `Command`, `Roles`, `Kind` (a `PolicyKind`), `Check`; its `Statements` are the `USING` clause |
+| `RowSecurityQueryBuilder` | `Table`, `Enabled`, `Forced`, `OnlyWithoutPolicies` |
+| `CreateDatabaseQueryBuilder` | `Name`, `Exists` (`ifNotExists()`), `Charset`, `Collation` |
+| `EventQueryBuilder` | `Name`, `Every`, `FromNow`, `At`, `Starts`, `Ends`, `Preserve`, `Enabled`, `IfNotExists`, `Comment`, `Actions` |
+| `CreateSchemaQueryBuilder`, `DropSchemaQueryBuilder` | `Schema`, and `Comment` or `Drop` |
+| `DropTableQueryBuilder`, `DropViewQueryBuilder`, `DropDatabaseQueryBuilder`, `DropEventQueryBuilder`, `DropPolicyQueryBuilder` | `Exists` (`ifExists()`) |
 
 ## Important behaviour
 
@@ -496,18 +523,19 @@ await connection.schema().alterTable('invoices', (table) => {
 ```
 
 ```ts
-// Don't: rename and modify the same column in one alterTable; the statements are sent concurrently
+// Don't: rename a table and change its columns in one alterTable. Except on MSSQL, the rename is sent first
+// and the column statement still names the old table.
 await connection.schema().alterTable('customers', (table) => {
-  table.string('Mail').rename('Email');
-  table.string('Email', 320).modify();
+  table.rename('clients');
+  table.string('Email', 320).addColumn();
 });
 
-// Do: one dependent step per alterTable call
+// Do: rename the table in an alterTable of its own
 await connection.schema().alterTable('customers', (table) => {
-  table.string('Mail').rename('Email');
+  table.string('Email', 320).addColumn();
 });
 await connection.schema().alterTable('customers', (table) => {
-  table.string('Email', 320).modify();
+  table.rename('clients');
 });
 ```
 
@@ -645,6 +673,8 @@ export class SchedulePasswordResetPurge_2026_10_04_09_00_00 extends OrmMigration
 
 ### Archive last year's orders into a copy table
 
+`cloneTable()` works on MySQL only.
+
 ```ts sample
 import { Migration, OrmMigration, OrmDriver } from '@spinajs/orm';
 
@@ -688,8 +718,8 @@ if (driver.supportedFeatures().foreignKeyEnforcement === true) {
 Each read takes an optional schema after the table name, as `tableInfo()` does: a schema on PostgreSQL, a database on
 MySQL and SQL Server, an attached database on SQLite.
 
-- `LiveIndex { name, columns, unique, primary, inexact? }`: every index of the table, sorted by name, columns in key order. `inexact: true` marks an index with an expression part (left out of `columns`) or a column prefix part (MySQL), whose `columns` do not say exactly what it compares.
-  The primary key is one of them, with `primary: true`.
+- `LiveIndex { name, columns, unique, primary, inexact?, nullsNotDistinct? }`: every index of the table, sorted by name, columns in key order. `inexact: true` marks an index with an expression part (left out of `columns`) or a column prefix part (MySQL), whose `columns` do not say exactly what it compares.
+  The primary key is one of them, with `primary: true`. `nullsNotDistinct: true` marks a unique index that treats `NULL`s as equal, on a driver that reads it.
 - `LiveForeignKey { name, column, table, references, onDelete?, onUpdate? }`: one entry per column of a foreign
   key, in key order; actions are spelled `NO ACTION`, `RESTRICT`, `CASCADE`, `SET NULL` or `SET DEFAULT`.
 
@@ -702,6 +732,24 @@ The reads run on the `CatalogReader` the driver registers in its container (`@Ne
 `SqliteCatalogReader`, `PostgresCatalogReader` (also PGlite), `MySqlCatalogReader`, `MsSqlCatalogReader`. They pass no
 query middleware, and their statements join the transaction in scope.
 
+Three helpers of `@spinajs/orm` turn catalog rows into these shapes when you write a `CatalogReader`:
+
+| Helper | Does |
+| --- | --- |
+| `groupIndexColumns(rows)` | Builds the sorted `LiveIndex[]` from one `IndexColumnRow` per index column, given in key order: `{ name, column, unique, primary, prefix?, nullsNotDistinct? }`. `column: null` is an expression part, `prefix: true` a column prefix; both mark the index `inexact`. |
+| `compareByName(a, b)` | The sort order of indexes and foreign keys. |
+| `referentialRule(value)` | Normalises a referential action: `NO_ACTION` and `no action` become `NO ACTION`; empty becomes `undefined`. |
+
+```ts
+@NewInstance()
+export class MyCatalogReader extends CatalogReader<MyOrmDriver> {
+  public async tableIndexes(name: string): Promise<LiveIndex[]> {
+    const rows = (await this.driver.executeOnDb(INDEX_COLUMNS_SQL, [name], QueryContext.Select)) as IndexColumnRow[];
+    return groupIndexColumns(rows);
+  }
+}
+```
+
 ## Related
 
 - [Migrations](10-migrations.md): where schema statements run, and how they are tracked, locked and wrapped in transactions.
@@ -709,4 +757,5 @@ query middleware, and their statements join the transaction in scope.
 - [Query builder](05-query-builder.md): `SelectQueryBuilder` and `RawQuery`, used for view bodies, clone filters and event actions; also `ColumnMethods` aggregates.
 - [Architecture](12-architecture.md): how a builder becomes SQL, and the compiler extension points.
 - [`@spinajs/orm-sql`](../orm-sql/README.md): the generic SQL compilers behind every statement on this page.
-- [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md): dialect limits.
+- [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md), [`@spinajs/orm-pglite`](../orm-pglite/README.md): dialect limits.
+- [Session settings](34-session-settings.md): values a policy can compare with.

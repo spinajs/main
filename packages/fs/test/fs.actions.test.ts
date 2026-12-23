@@ -3,6 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { PassThrough } from 'node:stream';
 
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Factory } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
@@ -10,6 +11,7 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { FsMiddleware, executeFsAction, fsTarget, inFsAction } from '../src/actions.js';
 import type { FsActionContext, FsActionTarget } from '../src/actions.js';
 import type { fs } from '../src/interfaces.js';
+import '../src/schemas/fs.configuration.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -57,7 +59,24 @@ const run = <R>(owner: fs, impl: () => Promise<R>, extra: Partial<Parameters<typ
     ...extra,
   } as Parameters<typeof executeFsAction<R>>[0]);
 
+class EngineConfiguration extends FrameworkConfiguration {
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+}
+
 describe('fs actions: engine', () => {
+  // A stream action reads fs.middlewareTimeoutMs, which the schema defaults.
+  before(async () => {
+    DI.register(EngineConfiguration).as(Configuration);
+    await DI.resolve(Configuration);
+  });
+
+  after(() => {
+    DI.uncache(Configuration);
+    DI.unregister(EngineConfiguration);
+  });
+
   beforeEach(() => {
     log.length = 0;
     DI.register(Second).as(FsMiddleware);

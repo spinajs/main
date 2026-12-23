@@ -462,7 +462,7 @@ Both are pure and take the timestamp in, so they're deterministic under test.
 | `process_*` / `nodejs_*` | various | — | `metrics.collectDefault()`, called at bootstrap unless `telemetry.collectDefaultMetrics` is `false` |
 
 Duration histogram buckets (ms): `http_request_duration_ms` uses
-`DURATION_BUCKETS_MS` = `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]`;
+`[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]` (`telemetry.buckets`);
 the `perf_*` histograms use `PERF_DURATION_BUCKETS_MS` (same, plus a leading `1`).
 
 ---

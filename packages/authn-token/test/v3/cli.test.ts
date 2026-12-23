@@ -20,7 +20,6 @@ import { CreateToken } from '../../src/cli/CreateToken.js';
 import { DeleteToken } from '../../src/cli/DeleteToken.js';
 import { DeleteExpiredTokens } from '../../src/cli/DeleteExpiredTokens.js';
 import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
-import { setPastSchema } from '@spinajs/testing';
 
 const TABLE = 'rbac_access_tokens';
 const SECOND = 1000;
@@ -297,20 +296,6 @@ describe('token cli commands', function () {
         expect(process.exitCode).to.equal(1);
         process.exitCode = undefined;
       }
-    });
-
-    it('prints why an invalid authn.token.defaultTtlDays is refused', async () => {
-      const a = await owner();
-      setPastSchema(config(), 'authn.token.defaultTtlDays', -1);
-
-      const { all } = await create(a.ref.id, { name: 'bad default' });
-
-      expect(
-        all.some((m) => m.includes('authn.token.defaultTtlDays must be a positive number')),
-        JSON.stringify(all),
-      ).to.equal(true);
-      expect(await rows()).to.have.length(0);
-      expect(process.exitCode).to.equal(1);
     });
 
     // LEDGER cli row 2

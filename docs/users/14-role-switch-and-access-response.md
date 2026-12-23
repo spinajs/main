@@ -9,7 +9,7 @@ Two authn hooks that users fills from authz. `RbacRoleSource` lists the roles a 
 1. Answers `[]` for a principal that is not a `user`, acts `onBehalfOf` someone (an agent or delegate), or carries authn facts of a non-interactive sign-in (a method other than `password`, `oidc`, `ldap`, `saml`). A principal without authn facts (authn-token's owner check) gets all its roles.
 2. Resolves the access domain (`authz.http.access.domain`); its container must register its own `RbacService`, or it throws `AuthzConfigError`.
 3. Reads the live role assignments of the principal at any scope, without its sign-in and ceiling (a role switch would otherwise hide the roles to switch back to), de-duplicates and sorts them.
-4. Flags each `{ role, requirePassword }`: with `authz.principals.roleSwitch.requirePassword` unset or `null`, every role requires the password; with a list, only the listed roles. A value that is not a list of strings throws `AuthzConfigError`.
+4. Flags each `{ role, requirePassword }`: with `authz.principals.roleSwitch.requirePassword` unset or `null`, every role requires the password; with a list, only the listed roles. The authz schema refuses a value that is not a list of role names.
 
 An impersonation session gets the target's roles, which are the session's.
 
@@ -110,7 +110,7 @@ export class FeatureFlagsExtension extends AuthnResponseExtension {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a bare string spreads into characters and is refused at runtime
+// Don't: a bare string is refused with InvalidConfiguration
 config.set('authz.principals.roleSwitch.requirePassword', 'admin');
 
 // Do

@@ -95,7 +95,7 @@ export class ContractPreviewCommand extends CliCommand {
 
 ## Important behaviour
 
-- The command always sets `printBackground: true`, unlike `Templates.renderToFile()`.
+- The command always sets `format`, `landscape` and `printBackground: true`, so these three keys of `templates.pdf.options` have no effect here; its other keys, eg. `margin`, do.
 - Template mode renders to HTML first and then uses `renderHtmlToFile()`, so relative asset URLs resolve against the input's directory through the injected `<base href>`. The `.pdf`-named path of [Rendering PDFs](01-rendering-pdfs.md) is not used here: pass the `.pug` (or `.handlebars`, ...) file itself.
 - Template mode does not pass `__http_template_address__` to the template; relative URLs are the way to reference assets.
 - A model path that does not exist is not an error: the template renders with `{}`.

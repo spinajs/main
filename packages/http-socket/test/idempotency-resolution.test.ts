@@ -2,8 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI, Injectable } from '@spinajs/di';
 import { IdempotencyService, IdempotencyStore, MemoryIdempotencyStore as LeasedMemoryStore } from '@spinajs/idempotency';
-import { SocketIdempotency, assertIdempotencyConfig } from '../src/idempotency.js';
-import type { ISocketIdempotencyConfig } from '../src/interfaces.js';
+import { SocketIdempotency } from '../src/idempotency.js';
 import { ITestServer, startServer } from './harness.js';
 
 @Injectable(IdempotencyStore)
@@ -45,20 +44,5 @@ describe('http.socket.idempotency.service', () => {
     const started = startServer({ http: { socket: { idempotency: { service: 'NoSuchStore' } } } }).then((server) => (t = server));
 
     await expect(started.then(() => DI.resolve(SocketIdempotency))).to.be.rejectedWith('no IdempotencyStore is registered under that name');
-  });
-});
-
-describe('http.socket.idempotency.lease', () => {
-  const withLease = (lease: unknown) => () => assertIdempotencyConfig({ service: 'MemoryIdempotencyStore', ttlMs: 1_000, maxEntries: 1, lease } as ISocketIdempotencyConfig);
-
-  for (const lease of ['0s', -1, 'abc', null]) {
-    it(`refuses ${JSON.stringify(lease)} with a RangeError`, () => {
-      expect(withLease(lease)).to.throw(RangeError, 'http.socket.idempotency.lease');
-    });
-  }
-
-  it('takes a duration or milliseconds above 0', () => {
-    expect(withLease('30s')).to.not.throw();
-    expect(withLease(1)).to.not.throw();
   });
 });

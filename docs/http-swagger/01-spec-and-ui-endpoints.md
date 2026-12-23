@@ -46,9 +46,11 @@ With `http.controllers.route.prefix: 'api'` the two controller routes become `/a
 
 ## Configuration
 
+The `HTTP_SWAGGER_CONFIGURATION_SCHEMA` schema (registered on import and by `SwaggerConfigBootstrapper`) checks `http.swagger` at boot and fills the defaults below; a bad value fails the boot with `InvalidConfiguration`.
+
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `http.swagger.enabled` | `boolean` | `true` | `true`, `false` | `false` registers neither route nor static folder, and `getSpec()` returns `null`. Any other value, or a missing `http.swagger`, counts as enabled |
+| `http.swagger.enabled` | `boolean` | `true` | `true`, `false` | `false` registers neither route nor static folder, and `getSpec()` returns `null`. The configuration coerces `'false'`, `0` and `null` to `false`; any other value fails the boot |
 | `http.swagger.title` | `string` | `'API Documentation'` | any | `info.title` |
 | `http.swagger.version` | `string` | `'1.0.0'` | any | `info.version` |
 | `http.swagger.description` | `string` | `''` | Markdown | `info.description`. The builder appends a Policies section to it; see [Policies and access](05-policies-and-access.md) |

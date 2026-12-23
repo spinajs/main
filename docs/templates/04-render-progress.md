@@ -73,6 +73,7 @@ A renderer reports by calling `options?.onProgress` itself. Follow the shipped c
 import { writeFile } from 'fs/promises';
 import { Injectable } from '@spinajs/di';
 import { ensureParentDir, IRenderOptions, IRenderProgress, RenderPhase, TemplateRenderer } from '@spinajs/templates';
+import { escapeHtml } from '@spinajs/util';
 
 interface ISitemapModel {
   baseUrl: string;
@@ -90,7 +91,7 @@ export class SitemapRenderer extends TemplateRenderer {
   }
 
   public async render(_template: string, model: ISitemapModel): Promise<string> {
-    const urls = model.paths.map((p) => `  <url><loc>${model.baseUrl}${p}</loc></url>`).join('\n');
+    const urls = model.paths.map((p) => `  <url><loc>${escapeHtml(model.baseUrl + p)}</loc></url>`).join('\n');
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
   }
 

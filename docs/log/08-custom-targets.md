@@ -16,7 +16,7 @@ A target is a class extending `LogTarget`, registered in DI under a string that 
 A custom target reads whatever keys you put on its definition. Flat keys arrive on `this.Options`; nest them under `options` when you want the `FileTarget` style. Shared keys: `name`, `type`, `enabled`, `layout`, `filters`.
 
 ```js
-{ name: 'Intake', type: 'HttpIntakeTarget', url: 'https://logs.example.com/v1/batch', apiKey: '${env:LOG_INTAKE_KEY}', batchSize: 200 }
+{ name: 'Intake', type: 'HttpIntakeTarget', url: 'https://logs.example.com/v1/batch', apiKey: process.env.LOG_INTAKE_KEY, batchSize: 200 }
 ```
 
 ## Services and extension points
@@ -45,7 +45,7 @@ A custom target reads whatever keys you put on its definition. Flat keys arrive 
 | --- | --- | --- |
 | `@Singleton()` | One per type; built from the first definition resolved | Stateless sinks with one definition (console-like). |
 | `@NewInstance()` | One per logger and definition | Recording targets in tests; cheap stateless sinks. Buffered targets get one buffer per logger. |
-| `@PerInstanceCheck()` + `__checkInstance__(opts)` | Reused while `__checkInstance__` returns `true` for the definition | Writers keyed by definition, eg. by `name`. DI caches only the first instance of the class; see [File target](05-file-target.md#important-behaviour). |
+| `@PerInstanceCheck()` + `__checkInstance__(opts)` | Reused while `__checkInstance__` returns `true` for the definition | Writers keyed by definition, eg. by `name`: every logger routed to that definition shares its instance; see [File target](05-file-target.md#important-behaviour). |
 
 ### Custom target: ship batches to an HTTP intake
 

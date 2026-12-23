@@ -18,8 +18,6 @@ interface EmailInput {
   user?: { Email?: unknown };
 }
 
-const DEFAULT_APPLY: EmailDomainApply = { registration: true, usersCreate: true, emailChange: true };
-
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 /**
@@ -32,17 +30,17 @@ export class EmailDomainHook extends ActionHook {
   // authn.registration is declared by authn-http, which users does not depend on.
   readonly actions: readonly ActionPattern[] = ['authn.registration', 'users.create', 'users.update', 'users.email.change'] as unknown as ActionPattern[];
 
-  @Config('users.emailDomains.apply', { defaultValue: DEFAULT_APPLY })
+  @Config('users.emailDomains.apply')
   protected Apply: EmailDomainApply;
 
   // Read here so that a disabled check never resolves EmailVerification, which needs the emailVerification config.
-  @Config('emailVerification.enabled', { defaultValue: false })
+  @Config('emailVerification.enabled')
   protected Enabled: boolean;
 
   protected Verification?: EmailVerification;
 
   public async before(ctx: BeforeContext<ActionName>): Promise<void> {
-    if (this.Enabled !== true) return;
+    if (!this.Enabled) return;
     const email = this.emailOf(ctx);
     if (email === null) return;
     this.Verification ??= await DI.resolve(EmailVerification);
@@ -52,7 +50,7 @@ export class EmailDomainHook extends ActionHook {
 
   private emailOf(ctx: BeforeContext<ActionName>): string | null {
     const input = ctx.input as unknown as EmailInput;
-    const apply = { ...DEFAULT_APPLY, ...this.Apply };
+    const apply = this.Apply;
     switch (ctx.action as string) {
       case 'authn.registration':
         return apply.registration ? text(input.email) : null;

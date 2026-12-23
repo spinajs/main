@@ -37,6 +37,11 @@ sequenceDiagram
 | `TableQueryCompiler` | `SqliteTableQueryCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md) |
 | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `TableExistsCompiler` | `SqliteTableExistsCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
+| `SchemaExistsCompiler`, `TablesInCompiler` | `SqliteSchemaExistsCompiler`, `SqliteTablesInCompiler` | yes, both | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
+| `TableCloneQueryCompiler` | `SqliteTableCloneQueryCompiler` (throws `MethodNotImplemented`: no `CREATE TABLE ... LIKE`) | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
+| `TableKeyOperations` | `SqliteTableKeyOperations` | yes | [Schema and DDL](04-schema-and-ddl.md#drop-a-unique-key) |
+| `CatalogReader` | `SqliteCatalogReader` | yes | [Connection and driver](01-connection.md#table-reflection) |
+| `Transactions` | `SqliteTransactions` | yes | [Transactions](03-transactions.md) |
 | `DefaultValueBuilder` | `SqlLiteDefaultValueBuilder` | yes | [Schema and DDL](04-schema-and-ddl.md#default-values) |
 | `DatetimeValueConverter` | `SqliteDatetimeValueConverter`: ISO 8601 UTC text, Unix seconds for a numeric column | yes | [Schema and DDL](04-schema-and-ddl.md#value-conversion) |
 | `ClockQueryCompiler` | `SqliteClockQueryCompiler` | yes | [Query dialect](06-query-dialect.md) |
@@ -45,7 +50,7 @@ sequenceDiagram
 | `CreateViewCompiler` | `SqliteCreateViewCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` (`@spinajs/orm-sql`) | | [Schema and DDL](04-schema-and-ddl.md) |
 | `IndexQueryCompiler` | `SqliteIndexQueryCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
-| `SqlExpressions` | `SqliteSqlExpressions` | yes | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
+| `SqlExpressions` | `SqliteSqlExpressions` | yes | [Query dialect](06-query-dialect.md#sql-fragments) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (`@spinajs/orm-sql`, throw) | | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `InsertQueryCompiler` | `SqliteInsertQueryCompiler` | yes | [Inserts and upserts](05-inserts-and-upserts.md) |
 | `OnDuplicateQueryCompiler` | `SqliteOnDuplicateQueryCompiler` | yes | [Inserts and upserts](05-inserts-and-upserts.md) |
@@ -62,7 +67,7 @@ sequenceDiagram
 
 Every other token (`SelectQueryCompiler`, `WhereStatement`, `BooleanValueConverter`, ...) keeps the shared class `SqlDriver.resolve()` registered; see [What `SqlDriver.resolve()` registers](../orm-sql/01-sql-driver.md#what-sqldriverresolve-registers). `OrmDriver.resolve()` adds `StandardObjectToSqlConverter`, `JsonValueConverter`, `UuidConverter` and `UniversalValueConverter`.
 
-`TableCloneQueryCompiler` is registered as `SqliteTableCloneQueryCompiler`, which throws `MethodNotImplemented` (no `CREATE TABLE ... LIKE`). A subclass that wants a lossy copy registers its own compiler under that token.
+`@SqlDialect(SQLITE_SQL_DIALECT)` on the class records a `SqlDialectProfile` named `sqlite` in the build manifest: the parser grammar, the placeholder form and the JavaScript type each column family has in a raw row. `spinajs doctor`, the ESLint rule for raw SQL and [schema diff](../orm/19-schema-diff.md#native-types-come-from-the-driver) read it. A subclass under its own driver string inherits the profile at run time, but the manifest lists it under `orm-driver-sqlite` only: map the connection to `sqlite` under `spinajs.orm.dialects` in the `package.json` of the app. See [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
 
 ## Configuration
 

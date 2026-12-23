@@ -6,6 +6,7 @@ import sinon from 'sinon';
 import { Clock, FaultInjector, NonRetryableError } from '@spinajs/durable';
 import type { FakeClock } from '@spinajs/durable/testing';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import packageConfig from '../src/config/workflow.js';
 import { ReplayGate } from '../src/gate.js';
 import { branchId, NonDeterminismError, resolveWorkflowConfig, type ActivationContext, type Op, type StepRow, WorkflowAborted, WorkflowFailure, WorkflowStepFailed } from '../src/index.js';
 import { activation } from './support/activation.js';
@@ -539,7 +540,7 @@ describe('ActivationContext: steps and replay', () => {
   });
 
   it('a value over workflow.maxStepResultBytes fails the step for good', async () => {
-    const h = await activation('c1', { config: resolveWorkflowConfig({ maxStepResultBytes: 10 }) });
+    const h = await activation('c1', { config: resolveWorkflowConfig({ ...packageConfig.workflow, maxStepResultBytes: 10 }) });
     const err = (await rejects(h.ctx.step('big', () => 'x'.repeat(50)))) as WorkflowStepFailed;
     await h.release();
     expect([err.errorName, err.error.message]).to.deep.equal(['WorkflowStepResultTooLarge', "step 'big' returned 52 bytes of JSON, over workflow.maxStepResultBytes (10)"]);

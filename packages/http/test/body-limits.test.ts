@@ -34,8 +34,8 @@ class UnlimitedController extends BaseController {
 }
 
 class BodyLimitsConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const config = this.Config as { http: Record<string, unknown>; test?: unknown };
     config.http.bodyLimits = [
       { path: '/auth/raw', limit: '64kb' },

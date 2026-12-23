@@ -33,7 +33,7 @@ function privateJwkOf(secret: string, index: number): PrivateJwk {
 /** Registers a JwsSigner built from `authn.keys.signer` in `container`; null, and nothing registered, when it is null. */
 export async function registerJwsSigner(container: IContainer): Promise<LocalJwsSigner | null> {
   const configuration = await container.resolve(Configuration);
-  const config = configuration.get<SignerConfig | null>('authn.keys.signer', null);
+  const config = configuration.get<SignerConfig | null>('authn.keys.signer');
   if (!config) {
     return null;
   }

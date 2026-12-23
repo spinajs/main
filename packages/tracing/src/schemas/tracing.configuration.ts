@@ -16,7 +16,7 @@ export const TRACING_CONFIGURATION_SCHEMA = {
       default: structuredClone(DEFAULT_TRACING_OPTIONS.sampler),
       properties: {
         type: { enum: ['always', 'never', 'ratio', 'parent-ratio'] },
-        ratio: { type: 'number', minimum: 0, maximum: 1 },
+        ratio: { type: 'number', minimum: 0, maximum: 1, default: 1 },
       },
       required: ['type'],
       additionalProperties: false,

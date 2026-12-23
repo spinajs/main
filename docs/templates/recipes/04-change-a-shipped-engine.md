@@ -118,6 +118,7 @@ void testIssueRendersInvoice();
 ## How it works
 
 - `@Injectable(TemplateRenderer)` and `DI.register(X).as(TemplateRenderer)` append a class to the renderer list. `DI.unregister(HandlebarsRenderer)` removes the entry with that class name only, so your subclass, which has another name, stays.
+- `DI.register(BrandedHandlebarsRenderer).as(HandlebarsRenderer)` is a shorter way to the same result: the subclass takes the place of the shipped class in the list, without `@Injectable()` and `DI.unregister()`.
 - `Templates` reads the list once, on its first resolve, and picks the first renderer whose `Extension` (for `render`) or `Type` (for `compile`) matches. Whatever is registered at that moment is what the app uses.
 - `super.buildContext()` is spread last, so a value the caller passes in the model wins over the shared one. The handlebars context must keep `lang`: its translation helpers read it.
 - `DI.snapshot()` copies the container's registrations and cache; `DI.restore()` disposes what was built since and puts the copy back. See the `snapshot()` row in [Child containers](../../di/05-child-containers.md#container-api).
@@ -136,7 +137,7 @@ More hooks per engine: [Custom renderers](../06-custom-renderers.md) and [Compil
 
 - **Forgetting `DI.unregister()`.** The subclass is registered but never used: the shipped class still comes first for its extension.
 - **Changing registrations after `Templates` was resolved.** The existing instance keeps its list. In an app, change them in the entry module; in tests, take the snapshot before the test bootstrap resolves `Templates`.
-- **An undecorated subclass is not in the list.** Decorate the subclass itself with `@Injectable(TemplateRenderer)`.
+- **An undecorated subclass is not in the list.** Decorate the subclass itself with `@Injectable(TemplateRenderer)`, or register it with `.as(<ShippedRenderer>)`.
 - **Mutating the model in `buildContext()`.** Return a new object; callers reuse models.
 - **Unregistering a dependency.** `@spinajs/templates-mjml` renders through the `handlebars` renderer and the PDF and image engines through the `.pug` one. A replacement must keep the `Type` and `Extension` they look up.
 

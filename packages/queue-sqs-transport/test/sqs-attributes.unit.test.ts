@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Event, QueueEvent, QueueHeaders, QueueMessageType, type IQueueMessage } from '@spinajs/queue';
@@ -99,11 +100,10 @@ describe('sqs transport: attributes, FIFO, delays', () => {
     expect(c.sent).to.deep.equal([]);
   });
 
-  it('refuses a FIFO send whose groupBy is not a field name, as a configuration without the routing schema can give it', async () => {
+  it('fails the boot on a groupBy that is not a field name', async () => {
+    // the routing schema refuses the string 'true' too: coerced, it is the boolean its guard rules out
     for (const groupBy of [true, 5, ' ', 'true']) {
-      const c = await recordingClient({ queue: FIFO, routing: { OrderPlaced: { groupBy } } });
-      expect(await failure(c.emit(message({ CustomerId: 'c-7' }))), String(groupBy)).to.be.instanceOf(InvalidArgument);
-      expect(c.sent).to.deep.equal([]);
+      expect(await failure(recordingClient({ queue: FIFO, routing: { OrderPlaced: { groupBy } } })), String(groupBy)).to.be.instanceOf(InvalidConfiguration);
     }
   });
 

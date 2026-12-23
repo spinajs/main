@@ -29,10 +29,10 @@ export class LongSpanRegistry extends AsyncService {
   @Autoinject(OtelTracing)
   protected tracing!: OtelTracing;
 
-  @Config('otel.longSpan.maxAgeMs', { defaultValue: 30 * 60_000 })
+  @Config('otel.longSpan.maxAgeMs')
   protected maxAgeMs!: number;
 
-  @Config('otel.longSpan.sweepIntervalMs', { defaultValue: 60_000 })
+  @Config('otel.longSpan.sweepIntervalMs')
   protected sweepIntervalMs!: number;
 
   private readonly spans = new Map<string, IOpenSpan>();

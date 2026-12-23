@@ -7,17 +7,16 @@ Reset and invite mails are **not** sent here. They carry a secret, so authn-loca
 ## How it works
 
 1. After an action succeeded, `UserLifecycleMailHook` reloads the user as the action left it (`userModel()`, as `SYSTEM`, metadata populated, a deleted row included; a row that is gone is logged and gets no mail) and calls `sendUserEmail(user, '<name>')`. `notifyPasswordWillExpire()` calls `sendUserEmail()` itself.
-2. `sendUserEmail()` reads `users.email.connection` (`'default'` when unset) and `users.email.<name>`. A missing entry throws `EmailTemplateNotConfigured`.
-3. It checks the entry's `template` and `subject`: non-empty strings of at most 128 characters, or `InvalidArgument`.
-4. With `enabled: true`, it calls `emailDeferred()` (`@spinajs/email`) with:
+2. `sendUserEmail()` reads `users.email.connection` and `users.email.<name>`. The configuration schema fills both with the shipped values and refuses at boot a `template` or `subject` that is not a non-empty string of at most 128 characters (`InvalidConfiguration`). An entry removed past the schema throws `EmailTemplateNotConfigured`.
+3. With `enabled: true`, it calls `emailDeferred()` (`@spinajs/email`) with:
    - `to`: the user's `Email` (for `emailChanged`: the old address), or the address given as the fourth argument;
    - `connection`, `template`, `subject` from config;
    - `model`: `user.toJSON()` merged with the action's extra model (for `passwordWillExpire`: `ExpiresAt`, an ISO string or `null`; for `emailChanged`: `OldEmail` and `NewEmail`; for `emailChangeRequested`: `NewEmail`);
    - `tag`: `rbac-user-<name>`;
    - `attachements`: the entry's `attachments`, only when the list is non-empty.
-5. `emailDeferred()` queues an `EmailSend` job; a worker sends it through the connection's transport, which renders the template from its `email.templateFs` filesystem.
-6. `sendUserEmail()` resolves with the user, not the job.
-7. A failure up to the queued job is logged on the `users` log by its error class (`The <name> mail of <action> was not sent: <class>`), a missing recipient by action, mail and user uuid. The action has succeeded and resolves as usual. A job that fails later in the worker is the queue's to report.
+4. `emailDeferred()` queues an `EmailSend` job; a worker sends it through the connection's transport, which renders the template from its `email.templateFs` filesystem.
+5. `sendUserEmail()` resolves with the user, not the job.
+6. A failure up to the queued job is logged on the `users` log by its error class (`The <name> mail of <action> was not sent: <class>`), a missing recipient by action, mail and user uuid. The action has succeeded and resolves as usual. A job that fails later in the worker is the queue's to report.
 
 ### Which action sends which mail
 

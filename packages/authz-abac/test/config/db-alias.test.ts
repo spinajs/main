@@ -7,6 +7,6 @@ const expect = chai.expect;
 
 describe('authz-abac: db.Aliases.authz default', () => {
   it('maps the alias to the default connection', () => {
-    expect(dbConfig).to.deep.equal({ db: { Aliases: { authz: 'default' } } });
+    expect(dbConfig.db).to.deep.equal({ Aliases: { authz: 'default' } });
   });
 });

@@ -4,12 +4,12 @@ A transport is a `QueueClient`: the class that moves messages to and from one br
 
 ## How it works
 
-1. A transport module registers its class with `@Injectable(QueueClient)` when it is imported. The shipped broker transports also register a factory under their own class key (`DI.register(factory).as(StompQueueClient)`).
+1. A transport module registers its class with `@Injectable(QueueClient)` when it is imported. `StompQueueClient` and `AmqpQueueClient` also register a factory under their own class key (`DI.register(factory).as(StompQueueClient)`).
 2. When `QueueService` is resolved, `@AutoinjectService('queue.connections', QueueClient)` finds the class named by each entry's `service` and resolves it with the entry as `Options`. A factory registered under that class builds the instance instead of DI. See [Connections and routing](02-connections-and-routing.md#how-it-works).
 3. `QueueClient` extends `AsyncService`, so DI awaits its `resolve()`: connect to the broker there.
 4. `QueueService.emit()` calls `client.emit(message)`. The client picks channels with `getChannelForMessage(message)` and publishes.
 5. `QueueService.consume()` calls `client.subscribe(MessageClass, handler, subscriptionId, durable)`. The client listens on `getChannelForMessage(MessageClass)` and calls `handler(wireMessage)` for each message.
-6. A handler that resolves means "processed": acknowledge. A handler that rejects means "failed": redeliver, retry later, or move the message to `getDeadLetterChannelForMessage(message)`.
+6. A handler that resolves means "processed": acknowledge. A handler that rejects means "failed": ask `decideDelivery()` what to do and carry out the answer.
 7. `QueueService.dispose()` calls `dispose()` on every client: close the connection there.
 
 ## API
@@ -23,132 +23,283 @@ A transport is a `QueueClient`: the class that moves messages to and from one br
 | `Name`, `ServiceName` | getters | `Options.name`; the key in the connection `Map` |
 | `Log` | protected, `@Logger('queue')` | Queue logger |
 | `Routing` | protected, `@Config('queue.routing')` | The routing table |
+| `DefaultConnection` | protected, `@Config('queue.default')` | The connection a route item without a `connection` belongs to |
 | `emit(message)` | abstract | Publish. Resolve only once the broker has taken custody (publisher confirm, receipt), so persistent jobs are delivered at least once |
 | `subscribe(messageClass \| channel, callback, subscriptionId?, durable?)` | abstract, two overloads | Listen. With a class, listen on all its routed channels |
 | `unsubscribe(messageClass \| channel, removeDurable?)` | abstract, two overloads | Stop listening; `removeDurable` also drops the durable subscription |
 | `getChannelForMessage(message)` | public | Channels from `Routing` (of an array route, only this connection's items), or the connection's default channel |
 | `getDeadLetterChannelForMessage(message)` | public | Dead-letter channel from `Routing`, or `Options.defaultQueueDeadLetterChannel` |
+| `getMaxRetriesForMessage(message)` | public | The route's `maxRetries`, or `undefined`. `consume()` uses it for a job without a `RetryCount`, and `resolveDeliveryPolicy()` for every message |
+| `getRouteOption(message, key)` | public | One option of the route (`backoff`, `onEventFailure`, `groupBy`, …), from the first item of this connection that declares it |
 | `RedeliversFailedEvents` | public getter, `false` | `true` when a rejected event callback leads to a later redelivery instead of an ack. `queue.deduplicateEvents` refuses a connection that answers `false` ([Event deduplication](12-event-deduplication.md)); override it only when the broker redelivers |
 | `__checkInstance__(options)` | public | `true` when `options[0].name` equals `Options.name`; used by `@PerInstanceCheck()` |
+
+The message argument of these methods is a wire message or a message class.
+
+## The transport contract
+
+The queue relies on these rules. The [conformance suite](11-delivery-contract.md#testing-a-transport) checks most of them.
+
+| Step | What the transport must do | Use |
+| --- | --- | --- |
+| Connect | Finish connecting in `resolve()`, and reject when the first connect fails. After a lost connection, connect again and restore every subscription | |
+| Publish | Send the whole message as JSON to every channel. Resolve after the broker confirmed, reject when it did not. The [outbox](10-outbox.md) marks a row as published only on this promise | `getChannelForMessage()` |
+| Publish headers | Copy `MessageId` and `Headers` to the broker's metadata, without the headers a transport writes itself | `QueueHeaders`, `withoutTransportHeaders()` |
+| Subscribe | Give each `subscriptionId` on a topic its own copy, and keep it while the consumer is away when `durable` is `true`. Consumers of a queue channel share the messages | |
+| Several handlers | Two classes on one queue channel share one stream: call every handler for each message, because a handler skips a message of another class and the message would be lost. Refuse a second, different handler of the same class | `InvalidArgument` |
+| Receive | Parse the JSON, make `CreatedAt` a luxon `DateTime` again, take `MessageId` from the metadata when the body has none, and let the broker's standard headers win over the body's | `readQueueHeaders()` |
+| Bad body | Never call the handler. Decide it like a failure | `unparseableMessage()`, `UnparseableMessageError` |
+| Success | Acknowledge after the callback resolved, never before | |
+| Failure | Decide with the shared rule, then carry out the answer | `resolveDeliveryPolicy()`, `retryCountOf()`, `decideDelivery()` |
+| Crash | Leave the delivery unsettled: no ack, nack, delete or retry. The broker gives it out again | `isCrash()` of `@spinajs/exceptions` |
+| Dispose | Stop taking messages, reject what still waits to be sent, close the connection | |
+
+A failed ack must not count as a failed handler. The handler already ran, so log the error and let the broker redeliver.
+
+### Carrying out a decision
+
+`resolveDeliveryPolicy(client, message)` returns the `DeliveryPolicy` of the message: `maxRetries`, `backoff` (a `DeliveryBackoff`), `deadLetterChannel` and `onEventFailure`. `decideDelivery(message, attempt, error, policy)` returns a `DeliveryDecision`, which is one of three:
+
+| `action` | Fields | What the transport does |
+| --- | --- | --- |
+| `ack` | `dropped?`, `reason?` | Acknowledge. Log a warning when `dropped` is set |
+| `retry` | `attempt`, `delayMs`, `headers`, `forced?` | Make the message available again after `delayMs`, with `headers` merged over the received ones. For a topic, only for the subscription that failed |
+| `dead-letter` | `channel`, `reason`, `headers` | Publish the original body to `channel` with `headers` and `x-original-destination`. When `channel` is `undefined`, log a warning and drop the message |
+
+For a retry and a dead letter, publish the copy first and acknowledge the original after the broker confirmed the copy. A crash between the two steps then gives a duplicate, not a lost message. Keep the original body, so the `MessageId` stays the same.
+
+`forced` marks a redelivery the queue itself asked for; it does not raise the retry count. The rules behind each decision are in [Delivery contract](11-delivery-contract.md#the-decision).
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Transport | `QueueClient`, many registrations, one per class; selected by class name from `queue.connections[].service`; lifetime from the class (`@PerInstanceCheck()` or `@NewInstance()`), or a factory registered under the class key (a new instance per resolve) | `BlackHoleQueueClient` (`@NewInstance()`), connection `black-hole` | `StompQueueClient` (`@spinajs/queue-stomp-transport`), `AmqpQueueClient` ([`@spinajs/queue-amqp-transport`](../queue-amqp-transport/README.md)), `SqsQueueClient` ([`@spinajs/queue-sqs-transport`](../queue-sqs-transport/README.md)); each is `@PerInstanceCheck()` and has a factory that sets `clientId` to `<app.name>-<APP_ENV>-<name>` | Extend `QueueClient`, decorate `@Injectable(QueueClient)`, name the class in `service`. To extend a shipped transport, subclass it, decorate the subclass the same way and name the subclass. Change how a class is built with `DI.register(factory).as(TheClass)` |
+| Transport | `QueueClient`, many registrations, one per class; selected by class name from `queue.connections[].service`; lifetime from the class (`@PerInstanceCheck()` or `@NewInstance()`), or a factory registered under the class key (a new instance per resolve) | `BlackHoleQueueClient` (`@NewInstance()`), connection `black-hole` | `StompQueueClient` ([`@spinajs/queue-stomp-transport`](../queue-stomp-transport/README.md)), `AmqpQueueClient` ([`@spinajs/queue-amqp-transport`](../queue-amqp-transport/README.md)), `SqsQueueClient` ([`@spinajs/queue-sqs-transport`](../queue-sqs-transport/README.md)), `MemoryQueueClient` ([`@spinajs/queue/testing`](13-message-ids-and-headers.md#testing-with-the-memory-transport)); each is `@PerInstanceCheck()`. The STOMP and AMQP factories set `clientId` to `<app.name>-<APP_ENV>-<name>` | Extend `QueueClient`, decorate `@Injectable(QueueClient)`, name the class in `service`. To extend a shipped transport, subclass it, decorate the subclass the same way and name the subclass. Change how a class is built with `DI.register(factory).as(TheClass)` |
 
 `BlackHoleQueueClient` resolves every `emit()` and `subscribe()` at once and does nothing. Use it to drop messages a package emits that your app does not need.
 
 ### Transport: custom implementation
 
-Implement `emit()`, both `subscribe()` overloads and both `unsubscribe()` overloads with one signature each (`string | Constructor<QueueMessage>`). Reuse `getChannelForMessage()` and `getDeadLetterChannelForMessage()` so routing config works the same as for the shipped transports. Register the class before `QueueService` is first resolved: import its module at startup.
+Implement `emit()`, both `subscribe()` overloads and both `unsubscribe()` overloads with one signature each (`string | Constructor<QueueMessage>`). Register the class before `QueueService` is first resolved: import its module at startup, with `import './in-process.js'`. An import used only as a type is removed by the compiler, and the class is then not registered.
 
-This in-process transport delivers through memory: events go to every subscriber, a job to one subscriber in turn, failed jobs are retried `RetryCount` times with exponential backoff from `retryDelay`, then dead-lettered.
+This transport keeps messages in the memory of one process. A channel under `/topic/` gives every subscription a copy; any other channel is a queue. A restart loses every message, so use it for work you can afford to lose.
 
 ```ts sample
-import { Constructor, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { IQueueMessage, QueueClient, QueueMessage, QueueService, isJob } from '@spinajs/queue';
+import { Autoinject, Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Clock, TimerHandle } from '@spinajs/durable';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import {
+  IQueueMessage, QueueClient, QueueHeaders, QueueMessage, UnparseableMessageError,
+  decideDelivery, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders,
+} from '@spinajs/queue';
+import { DateTime } from 'luxon';
 
+type Target = string | Constructor<QueueMessage>;
 type Handler = (message: IQueueMessage) => Promise<void>;
 
-interface DeadLetter {
-  channel: string;
-  message: IQueueMessage;
-  error: string;
+/** What this broker stores: the wire body and the headers of one copy. */
+interface Delivery {
+  body: string;
+  headers: Record<string, string>;
 }
+
+interface Subscription {
+  channel: string;
+  handlers: Map<Target, Handler>;
+}
+
+const isTopic = (channel: string) => channel.startsWith('/topic/');
 
 @PerInstanceCheck()
 @Injectable(QueueClient)
 export class InProcessQueueClient extends QueueClient {
-  protected Subscribers = new Map<string, Handler[]>();
-  protected NextJobHandler = new Map<string, number>();
-  public DeadLetters: DeadLetter[] = [];
+  @Autoinject(Clock)
+  protected Timers: Clock;
+
+  protected Subscriptions = new Map<string, Subscription>();
+  protected Scheduled = new Set<TimerHandle>();
+
+  /** Copies on a queue channel nobody consumes yet; dead letters wait here too. */
+  public Waiting = new Map<string, Delivery[]>();
 
   public async emit(message: IQueueMessage): Promise<void> {
-    for (const channel of this.getChannelForMessage(message)) {
-      // a JSON copy behaves like a broker: the consumer never shares the producer's object
-      const wire = JSON.parse(JSON.stringify(message)) as IQueueMessage;
-      setImmediate(() => void this.dispatch(channel, wire, 1));
+    const headers = withoutTransportHeaders(message.Headers);
+    if (message.MessageId) headers[QueueHeaders.MessageId] = message.MessageId;
+    const delivery = { body: JSON.stringify(message), headers };
+    for (const channel of this.getChannelForMessage(message)) this.schedule(channel, delivery, message.ScheduleDelay ?? 0);
+  }
+
+  public async subscribe(target: Target, handler: Handler, subscriptionId?: string): Promise<void> {
+    for (const channel of this.channelsOf(target)) {
+      // a named topic subscription gets its own copies; everything else on a channel shares one stream
+      const key = isTopic(channel) && subscriptionId ? `${channel}#${subscriptionId}` : channel;
+      const subscription = this.Subscriptions.get(key) ?? { channel, handlers: new Map<Target, Handler>() };
+      if (subscription.handlers.has(target)) throw new InvalidArgument(`${key} already has a handler for this message`);
+      subscription.handlers.set(target, handler);
+      this.Subscriptions.set(key, subscription);
+
+      const waiting = this.Waiting.get(channel) ?? [];
+      this.Waiting.delete(channel);
+      for (const delivery of waiting) this.schedule(channel, delivery, 0);
     }
   }
 
-  public async subscribe(target: string | Constructor<QueueMessage>, callback: Handler): Promise<void> {
-    for (const channel of this.channelsOf(target)) {
-      this.Subscribers.set(channel, [...(this.Subscribers.get(channel) ?? []), callback]);
-    }
-  }
-
-  public unsubscribe(target: string | Constructor<QueueMessage>): void {
-    for (const channel of this.channelsOf(target)) {
-      this.Subscribers.delete(channel);
+  public unsubscribe(target: Target): void {
+    for (const [key, subscription] of this.Subscriptions) {
+      subscription.handlers.delete(target);
+      if (subscription.handlers.size === 0) this.Subscriptions.delete(key);
     }
   }
 
   public async dispose(): Promise<void> {
-    this.Subscribers.clear();
+    for (const timer of this.Scheduled) this.Timers.clearTimeout(timer);
+    this.Scheduled.clear();
+    this.Subscriptions.clear();
   }
 
-  protected channelsOf(target: string | Constructor<QueueMessage>): string[] {
+  protected channelsOf(target: Target): string[] {
     return typeof target === 'string' ? [target] : this.getChannelForMessage(target);
   }
 
-  protected async dispatch(channel: string, message: IQueueMessage, attempt: number): Promise<void> {
-    const handlers = this.Subscribers.get(channel) ?? [];
-    if (handlers.length === 0) {
-      this.Log.warn({ channel }, 'No subscriber on ${channel}, message dropped');
+  protected schedule(channel: string, delivery: Delivery, delayMs: number, only?: Subscription): void {
+    const timer = this.Timers.setTimeout(() => {
+      this.Scheduled.delete(timer);
+      void this.dispatch(channel, delivery, only);
+    }, delayMs);
+    this.Scheduled.add(timer);
+  }
+
+  protected async dispatch(channel: string, delivery: Delivery, only?: Subscription): Promise<void> {
+    const subscriptions = only ? [only] : [...this.Subscriptions.values()].filter((s) => s.channel === channel);
+    if (subscriptions.length === 0 && !isTopic(channel)) {
+      this.Waiting.set(channel, [...(this.Waiting.get(channel) ?? []), delivery]);
+      return;
+    }
+    await Promise.all(subscriptions.map((s) => this.deliver(s, delivery)));
+  }
+
+  protected async deliver(subscription: Subscription, delivery: Delivery): Promise<void> {
+    let message: IQueueMessage;
+    try {
+      message = this.parse(delivery);
+    } catch (cause) {
+      this.onFailure(subscription, delivery, unparseableMessage(), new UnparseableMessageError(cause));
       return;
     }
 
-    const targets = isJob(message) ? [this.nextJobHandler(channel, handlers)] : handlers;
-    for (const handler of targets) {
-      try {
-        await handler(message);
-      } catch (err) {
-        this.onFailure(channel, message, attempt, err);
-      }
+    try {
+      // each handler skips the messages of another class
+      for (const handler of [...subscription.handlers.values()]) await handler(message);
+    } catch (error) {
+      this.onFailure(subscription, delivery, message, error);
     }
   }
 
-  protected nextJobHandler(channel: string, handlers: Handler[]): Handler {
-    const index = (this.NextJobHandler.get(channel) ?? 0) % handlers.length;
-    this.NextJobHandler.set(channel, index + 1);
-    return handlers[index];
+  protected parse(delivery: Delivery): IQueueMessage {
+    const message = JSON.parse(delivery.body) as IQueueMessage;
+    message.CreatedAt = DateTime.fromISO(String(message.CreatedAt));
+    message.MessageId = message.MessageId ?? delivery.headers[QueueHeaders.MessageId];
+    message.Headers = { ...message.Headers, ...readQueueHeaders(delivery.headers) };
+    return message;
   }
 
-  protected onFailure(channel: string, message: IQueueMessage, attempt: number, err: unknown) {
-    if (isJob(message) && attempt <= (message.RetryCount ?? 0)) {
-      const delay = (this.Options.retryDelay ?? 0) * 2 ** (attempt - 1);
-      setTimeout(() => void this.dispatch(channel, message, attempt + 1), delay);
+  protected onFailure(subscription: Subscription, delivery: Delivery, message: IQueueMessage, error: unknown): void {
+    const { channel } = subscription;
+    if (isCrash(error)) {
+      this.Log.error({ error, channel }, 'The consumer on ${channel} crashed, the delivery stays unsettled');
       return;
     }
 
-    this.DeadLetters.push({ channel: this.getDeadLetterChannelForMessage(message) ?? channel, message, error: String(err) });
+    const decision = decideDelivery(message, retryCountOf(delivery.headers), error, resolveDeliveryPolicy(this, message));
+    if (decision.action === 'ack') {
+      this.Log.warn({ channel, messageName: message.Name, reason: decision.reason }, '${messageName} failed on ${channel} and is dropped: ${reason}');
+      return;
+    }
+
+    const copy = { body: delivery.body, headers: { ...delivery.headers, ...decision.headers } };
+    if (decision.action === 'retry') {
+      // the failed subscription only: publishing to the topic again would reach every subscriber
+      this.schedule(channel, copy, decision.delayMs, isTopic(channel) ? subscription : undefined);
+      return;
+    }
+
+    if (!decision.channel) {
+      this.Log.warn({ channel, messageName: message.Name }, '${messageName} failed on ${channel} and there is no dead-letter channel, it is dropped');
+      return;
+    }
+    copy.headers[QueueHeaders.OriginalDestination] = channel;
+    this.schedule(decision.channel, copy, 0);
   }
 }
+```
 
+Name the class in the connection entry:
+
+```ts
 // config/queue.ts
-export const config = {
+export default {
   queue: {
     default: 'in-process',
     connections: [
       {
         service: 'InProcessQueueClient',
         name: 'in-process',
-        defaultQueueChannel: 'jobs',
-        defaultTopicChannel: 'events',
-        defaultQueueDeadLetterChannel: 'jobs-dlq',
+        defaultQueueChannel: '/queue/jobs',
+        defaultTopicChannel: '/topic/events',
+        defaultQueueDeadLetterChannel: '/queue/dead',
         retryDelay: 200,
       },
     ],
   },
 };
+```
 
-export async function deadLetters() {
-  await DI.resolve(Configuration);
-  const queue = await DI.resolve(QueueService);
-  return (queue.get('in-process') as InProcessQueueClient).DeadLetters;
+Then prove it with the shared cases (mocha). The harness drives an injected `FakeClock`, so no case waits. It has no `injectRaw` and no `redeliverUnsettled`, so the bad-body and crash cases show as pending:
+
+```ts
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Clock } from '@spinajs/durable';
+import { FakeClock } from '@spinajs/durable/testing';
+import { QueueService } from '@spinajs/queue';
+import { TransportHarness, conformanceRouting, deadLetterBody, describeQueueTransportConformance } from '@spinajs/queue/testing';
+import { InProcessQueueClient } from './in-process.js';
+import './in-process.js';
+
+class HarnessConfiguration extends FrameworkConfiguration {
+  protected onLoad() {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      queue: {
+        default: 'in-process',
+        routing: conformanceRouting(),
+        connections: [{ service: 'InProcessQueueClient', name: 'in-process', defaultQueueChannel: '/queue/jobs', defaultTopicChannel: '/topic/events', defaultQueueDeadLetterChannel: '/queue/dead' }],
+      },
+    };
+  }
 }
+
+async function harness(): Promise<TransportHarness> {
+  DI.clearCache();
+  const clock = new FakeClock(0);
+  DI.register(() => clock).as(Clock);
+  DI.register(HarnessConfiguration).as(Configuration);
+  await DI.resolve(Configuration);
+  const client = (await DI.resolve(QueueService)).get('in-process') as InProcessQueueClient;
+
+  return {
+    client,
+    deliverAll: () => clock.advance(0),
+    advance: (ms) => clock.advance(ms),
+    deadLetters: async (channel) => (client.Waiting.get(channel) ?? []).map(({ body, headers }) => ({ message: deadLetterBody(body), headers })),
+    dispose: async () => {
+      await DI.dispose();
+      DI.clearCache();
+    },
+  };
+}
+
+describeQueueTransportConformance('InProcessQueueClient', harness);
 ```
 
 ### Transport: extend a shipped one
@@ -188,7 +339,7 @@ The factory a shipped transport registers is keyed by its own class, so it does 
 
 - Implement `resolve()` and `dispose()` for connect and close; DI calls `resolve()` when the queue builds the client.
 - Honour `Persistent`, `Priority` and the `Schedule*` fields when the broker supports them, and log a warning when it does not.
-- Use `getDeadLetterChannelForMessage()` for dead-lettering instead of reading `Options` yourself, so per-route `deadLetterChannel` works.
+- Read route options through `resolveDeliveryPolicy()` and the `get…` methods instead of `Options` and `Routing`, so a route can override the connection.
 - Read rotating secrets through a [credential provider](05-credential-providers.md) instead of `login` and `password`.
 
 ## Related
@@ -196,4 +347,6 @@ The factory a shipped transport registers is keyed by its own class, so it does 
 - [Connections and routing](02-connections-and-routing.md): the config a transport receives.
 - [Credential providers](05-credential-providers.md): credentials fetched before each connect.
 - [Lifetimes](../di/04-lifetimes.md): `@PerInstanceCheck()` and `__checkInstance__`.
-- [`@spinajs/queue-amqp-transport`](../queue-amqp-transport/README.md), [`@spinajs/queue-sqs-transport`](../queue-sqs-transport/README.md): shipped transports and their extension hooks.
+- [Delivery contract](11-delivery-contract.md): the decision rules and the conformance cases.
+- [Message ids and headers](13-message-ids-and-headers.md): the standard headers.
+- [`@spinajs/queue-stomp-transport`](../queue-stomp-transport/README.md), [`@spinajs/queue-amqp-transport`](../queue-amqp-transport/README.md), [`@spinajs/queue-sqs-transport`](../queue-sqs-transport/README.md): shipped transports and their extension hooks.

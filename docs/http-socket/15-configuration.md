@@ -1,14 +1,13 @@
 # Configuration
 
-Everything the socket server reads lives under `http.socket`, plus `system.dirs.socketControllers` for controller discovery. The package ships the defaults below and a JSON schema that refuses a bad value when the configuration loads.
+Everything the socket server reads lives under `http.socket`, plus `system.dirs.socketControllers` for controller discovery. The package ships a JSON schema that holds the defaults below and refuses a bad value when the configuration loads; the package config file ships the same values.
 
 ## How it works
 
 1. Importing the package registers `SOCKET_CONFIGURATION_SCHEMA` (`registerConfigurationSchemaAtImport`), and `SocketConfigBootstrapper` registers it again at bootstrap.
 2. The configuration loads the package defaults (`lib/*/config/http-socket.js`) and merges your files over them.
-3. The schema validates `http.socket`. A bad value fails the boot with `InvalidConfiguration`, which names the full path of every bad key (`http.socket.rate.burst`).
-4. `SocketServer.resolve()` checks what the schema does not: `idempotency`, `shutdownRetryAfterMs` and the upper bound of `drainMs`. A bad value throws `RangeError`.
-5. `SocketServer` warns when `drainMs + 3000` reaches `http.shutdownTimeout`.
+3. The schema validates `http.socket` and fills every key left out with its default. A bad value fails the boot with `InvalidConfiguration`, which names the full path of every bad key (`http.socket.rate.burst`).
+4. `SocketServer` warns when `drainMs + 3000` reaches `http.shutdownTimeout`.
 
 ## Configuration
 
@@ -32,12 +31,13 @@ Everything the socket server reads lives under `http.socket`, plus `system.dirs.
 | `http.socket.idempotency.service` | string | `'MemoryIdempotencyStore'` | a class registered under `IdempotencyStore` of `@spinajs/idempotency` | The idempotency store; the whole object is its constructor argument |
 | `http.socket.idempotency.ttlMs` | number | `600000` | (0, 2^31-1] | How long a completed key replays |
 | `http.socket.idempotency.maxEntries` | integer | `100000` | above 0 | Completed keys kept by `MemoryIdempotencyStore`; checked for every store |
+| `http.socket.idempotency.lease` | string or number | unset: `idempotency.lease` | a duration (`30s`) or milliseconds above 0 | Lease of a running claim |
 | `http.socket.drainMs` | number | `5000` | 0 to 2^31-1 | Shutdown drain |
 | `http.socket.shutdownRetryAfterMs` | number | `5000` | finite, above 0 | `retryAfterMs` of `sys.shutdown` and drain refusals |
 | `http.socket.streams.maxCredits` | integer | `64` | above 0 | Largest stream credit window |
 | `http.socket.streams.maxPerConnection` | integer | `8` | above 0 | Open streams per connection |
 | `http.socket.streams.stallTimeoutMs` | integer | `60000` | 1 to 2^31-1 | Stall timeout of a stream |
-| `http.socket.transports` | string[] | `['websocket', 'polling']` | unique `'websocket'`, `'polling'`, at least one | engine.io transports; absent leaves socket.io's default |
+| `http.socket.transports` | string[] | `['websocket', 'polling']` | unique `'websocket'`, `'polling'`, at least one | engine.io transports |
 | `http.socket.adapter` | adapter | `undefined` | a socket.io adapter | Rooms and pushes across instances |
 | `system.dirs.socketControllers` | string[] | `[]` | folders | Folders scanned for socket controllers |
 
@@ -81,9 +81,10 @@ DI.register(SocketAppConfiguration).as(Configuration);
 ## Important behaviour
 
 - The configuration coerces types: a numeric string reads as its number. `NaN` and `Infinity` are refused.
-- `null` and booleans are refused for `auth.revalidateMs`, `drainMs`, `recovery.maxDisconnectionMs`, `hooks.connectTimeoutMs`, `ordering.abortGraceMs`, `pingInterval` and `pingTimeout`: coercion would read `null` and `false` as 0, which turns revalidation, the drain or recovery off, and `true` as 1 ms.
+- `null` and booleans are refused for `auth.revalidateMs`, `drainMs`, `shutdownRetryAfterMs`, `recovery.maxDisconnectionMs`, `hooks.connectTimeoutMs`, `ordering.abortGraceMs`, `pingInterval`, `pingTimeout`, `idempotency.ttlMs`, `idempotency.maxEntries` and `idempotency.lease`: coercion would read `null` and `false` as 0, which turns revalidation, the drain or recovery off, and `true` as 1 ms.
 - `auth.required` takes only `true` or `false`; `'true'` or `1` fail.
-- `rate`, `maxPayloadBytes`, `maxInFlightPerConnection`, `maxInFlightEventsPerConnection`, `auth`, `hooks`, `ordering` and `streams` are required; removing one fails the boot.
+- A key left out, also inside a block (`rate: { perSecond: 5 }`), takes its default from the schema.
+- `idempotency.service: null` binds sockets to the store of `IdempotencyService`. A name no `IdempotencyStore` is registered under throws `InvalidOption` when the store is first resolved.
 - `idempotency.maxEntries` is checked even when another store is selected.
 - `system.dirs.socketControllers` must not overlap `system.dirs.controllers`: the http loader scans those.
 

@@ -7,9 +7,9 @@ export const INTL_CONFIGURATION_SCHEMA = {
   description: 'Internationalization configuration (intl.*)',
   type: 'object',
   properties: {
-    defaultLocale: { type: 'string', minLength: 1 },
-    locales: { type: 'array', items: { type: 'string', minLength: 1 } },
-    queryParameter: { type: 'string', minLength: 1 },
+    defaultLocale: { type: 'string', minLength: 1, default: 'en' },
+    locales: { type: 'array', items: { type: 'string', minLength: 1 }, default: ['en'] },
+    queryParameter: { type: 'string', minLength: 1, default: 'lang' },
   },
 };
 

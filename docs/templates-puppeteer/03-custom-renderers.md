@@ -16,7 +16,7 @@
 | --- | --- | --- | --- |
 | `Type` | getter | yes | Renderer name for `Templates.compileToFile()`, eg. `'pdf'` |
 | `Extension` | getter | yes | File extension, with the dot, for `Templates.renderToFile()`; also stripped to find the `.pug` source. It is the renderer's `ServiceName` too |
-| `Options` | property | yes | `IPuppeteerRendererOptions`; decorate it with `@Config('<your key>')` |
+| `Options` | property | yes | `IPuppeteerRendererOptions`; decorate it with `@Config('<your key>')` and register `puppeteerRendererSchema('<your key>')`, which fills the defaults the base class reads |
 | `performRender(page, filePath)` | method | yes | Writes the output from the loaded page |
 | `instanceOptions` | getter | no | Value compared by `__checkInstance__()`; default `undefined` |
 
@@ -51,7 +51,7 @@
 | `closePage(page)` | `page.close()`, errors downgraded to warnings | Keep pages for a page pool |
 | `assetServer` getter | One `LocalAssetServer` per renderer | Supply your own server; see [Local asset server](05-local-asset-server.md) |
 | `browserPool` getter | One `BrowserPool` per renderer | Supply your own pool; see [Browser pool](04-browser-pool.md) |
-| `renderTimeoutMs` getter | `renderTimeout`, or `30000` when unset | Compute the timeout per renderer |
+| `renderTimeoutMs` getter | `renderTimeout` | Compute the timeout per renderer |
 
 Public methods you can also override: `renderToFile()`, `renderHtmlToFile()`, `render()` (throws `NotSupported`) and `dispose()` (closes the browser pool, then `super.dispose()`).
 
@@ -65,9 +65,12 @@ The example saves the page's HTML after its scripts have run, eg. to archive a d
 import { Page } from 'puppeteer';
 import { writeFile } from 'fs/promises';
 import { DI, Injectable } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Templates, TemplateRenderer } from '@spinajs/templates';
-import { PuppeteerRenderer, IPuppeteerRendererOptions } from '@spinajs/templates-puppeteer';
+import { PuppeteerRenderer, IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
+
+// checks templates.snapshot and fills the timeouts, port range and launch options the base class reads
+registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.snapshot'));
 
 @Injectable(TemplateRenderer)
 export class HtmlSnapshotRenderer extends PuppeteerRenderer {
@@ -109,9 +112,11 @@ The shipped renderers take their Puppeteer options (`PDFOptions`, `ScreenshotOpt
 ```ts sample
 import { Page, ScreenshotOptions } from 'puppeteer';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { TemplateRenderer } from '@spinajs/templates';
-import { PuppeteerRenderer, IPuppeteerRendererOptions } from '@spinajs/templates-puppeteer';
+import { PuppeteerRenderer, IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
+
+registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.thumbnail'));
 
 @Injectable(TemplateRenderer)
 @PerInstanceCheck()
@@ -215,15 +220,15 @@ async function renderPayslip(employeeId: string): Promise<void> {
 void renderPayslip('E-1093').finally(() => DI.dispose());
 ```
 
-Blocked requests count as `resourcesFailed` in [render progress](02-render-progress.md) and are logged as failed requests.
+Blocked requests count as `resourcesFailed` in [render progress](02-render-progress.md) and are logged as failed requests. Request interception does not see WebSocket connections; for HTML you do not control, also switch scripts off as in [Untrusted content](06-untrusted-content.md).
 
 ## Important behaviour
 
 - `Templates` takes the **first** registered renderer for an extension. A second `@Injectable(TemplateRenderer)` class with `.pdf` is never picked while `PdfRenderer` is registered.
 - `DI.unregister(PdfRenderer)` removes it from every key, including its own class key. Register your subclass `.as(PdfRenderer)` so code that resolves `PdfRenderer` directly, like the `render-pdf` CLI and `@spinajs/queue-templates-pdf`, gets it too.
 - The renderer in the `Templates` list is resolved without constructor options. `PdfRenderer` there prints with Puppeteer's default `PDFOptions`; `ImageRenderer` takes a PNG with default `ScreenshotOptions`.
-- The inherited `__checkInstance__()` compares `instanceOptions` with the first element of the options array the container passes (`[options]`). DI caches only the first instance, so a later `DI.resolve(PdfRenderer, [opts])` with the same options reuses it, while each resolve with another option set builds a new renderer, with its own Chromium, that `DI.dispose()` does not close. Keep those instances and `dispose()` them yourself.
-- Give constructor options a default. `Templates` resolves the renderer without options; when that happens first, its instance is the one cached for later `DI.resolve()` calls to match against.
+- The inherited `__checkInstance__()` compares `instanceOptions` with the first element of the options array the container passes (`[options]`). DI caches every instance: equal options return the same renderer, another option set builds one more, with its own Chromium, and `DI.dispose()` closes them all.
+- Give constructor options a default: `Templates` resolves the renderer without options. Such an instance matches only the options that equal the default, not a resolve without options, so pass the options whenever you resolve the class yourself.
 - `Extension` doubles as `ServiceName`. Two renderers with the same extension are indistinguishable for code that maps renderers by name.
 - An error from `page.goto()` quotes the URL it navigated to (`net::ERR_CONNECTION_REFUSED at <url>`), query and userinfo included. The renderer's own log lines and `failed` message redact it, but the error it rethrows is yours: redact it before you log it. In those log lines, userinfo is masked in any `scheme://user:password@host` the message quotes; a `user:password@host` without a scheme, or a password with an unencoded `/`, `?` or `#`, is not recognised as userinfo and is not masked.
 - `performRender()` runs after `page.setContent()` resolves, ie. after the `load` event. Wait for anything your page draws later (`page.waitForFunction()`, `page.waitForSelector()`).
@@ -231,7 +236,7 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 
 ## Best practices
 
-- Give every renderer its own config key and `@Config()` property; the base class reads nothing else.
+- Give every renderer its own config key and `@Config()` property; the base class reads nothing else. Register `puppeteerRendererSchema(key)` for that key (pass the subclass's own keys as the second argument): without it an unset timeout is `undefined`, and the watchdog closes the page at once. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, as `@spinajs/templates-pdf` does.
 - Use `this.Log` (logger `puppeteer-templates`) in your hooks so render logs stay together.
 - Call `super.dispose()` from any `dispose()` override; it closes the pooled browser.
 - Keep `performRender()` to the output step. Page setup belongs in a `prepare` wrapper or `configurePageTimeouts()`, so `renderToFile()` and `renderHtmlToFile()` both get it.

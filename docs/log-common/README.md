@@ -35,6 +35,7 @@ Step-by-step guides for logging from a library and for publishing your own log t
 | Extension point | How you plug in | Page |
 | --- | --- | --- |
 | `Log` | `DI.register(factory).as(Log)` | [Logger contract](01-logger-contract.md#log-custom-implementation) |
+| `LOG`, `LOG_IMPLEMENTATION` | Typed tokens of the logger factory and of the class it builds: `DI.register(MyLogger).asToken(LOG_IMPLEMENTATION)` | [Logger contract](01-logger-contract.md#tokens) |
 | `LogTarget` | `@Injectable('<TypeName>')`, referenced by `type` in config | [Log targets](06-log-targets.md#logtarget-custom-implementation) |
 | `LogFilter` | `@Injectable('<TypeName>')` + `@NewInstance()`, referenced by `type` | [Log filters](07-log-filters.md#logfilter-custom-implementation) |
 | `WhenRepeatedFilter` | Subclass, override `keyOf()` | [Log filters](07-log-filters.md#whenrepeatedfilter-extending-it) |

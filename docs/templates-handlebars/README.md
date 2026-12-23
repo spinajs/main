@@ -72,10 +72,10 @@ void main();
 
 ## Related packages
 
-- `@spinajs/templates` (no docs folder yet): the `Templates` facade, the `TemplateRenderer` and `CompiledTemplateRenderer` bases, and the `templates.cache.mode` cache this renderer uses.
+- [`@spinajs/templates`](../templates/README.md): the `Templates` facade, the `TemplateRenderer` and `CompiledTemplateRenderer` bases, and the `templates.cache.mode` cache this renderer uses.
 - [`@spinajs/intl`](../intl/README.md): `__`, `__n`, `__l`, `__h` call its `__translate*` functions; the render language comes from [`guessLanguage()`](../intl/04-request-language.md).
 - [`@spinajs/fs`](../fs/README.md): reads `fs://provider/path.handlebars` template sources.
 - [`@spinajs/email`](../email/README.md): renders email bodies through `Templates`, so `.handlebars` mail templates use this engine.
-- `@spinajs/template-mjml` (no docs folder yet): `MjmlRenderer` runs every `.mjml` file through this engine (`Templates.compile(..., 'handlebars', ...)`) before converting MJML to HTML.
+- [`@spinajs/templates-mjml`](../template-mjml/README.md): `MjmlRenderer` runs every `.mjml` file through this engine (`Templates.compile(..., 'handlebars', ...)`) before converting MJML to HTML.
 - [`@spinajs/queue-templates-pdf`](../queue-templates-pdf/06-custom-worker-entry.md): a render worker imports this package to compile Handlebars before printing a PDF.
 - [`@spinajs/di`](../di/06-multiple-implementations.md): `TemplateRenderer` is a multi-implementation list; every engine package adds one element.

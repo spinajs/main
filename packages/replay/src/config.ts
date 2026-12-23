@@ -1,7 +1,6 @@
-import { CONFIGURATION_SCHEMA, Configuration } from '@spinajs/configuration-common';
-import { DI } from '@spinajs/di';
+import { Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Bootstrapper, DI, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 
 import type { Recording } from './contracts.js';
 import type { ReplayWindow } from './history.js';
@@ -58,38 +57,37 @@ export const REPLAY_CONFIGURATION_SCHEMA = {
   ...closed({ ...limitSchemas(REPLAY_DEFAULTS), domains: { type: 'object', propertyNames: { pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' }, additionalProperties: closed(limitSchemas()) } }, ['__file__']),
 };
 
-// configuration-common only, so registerConfigurationSchemaAtImport() of @spinajs/configuration is out of reach. A
-// Configuration resolved before this import (a CLI process) has not run the schema, which is why replayLimits() refuses
-// what the schema would have refused.
-DI.register(REPLAY_CONFIGURATION_SCHEMA).asValue(CONFIGURATION_SCHEMA.key);
+// At import as well: a CLI process resolves its Configuration before it imports a command that loads this package.
+registerConfigurationSchemaAtImport(REPLAY_CONFIGURATION_SCHEMA);
+
+@Injectable(Bootstrapper)
+export class ReplayConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerConfigurationSchema(REPLAY_CONFIGURATION_SCHEMA);
+  }
+}
+
+const layered = (root: ReplayLimits, own: Partial<ReplayLimits> = {}): ReplayLimits => ({
+  maxChanges: own.maxChanges ?? root.maxChanges,
+  maxKeys: own.maxKeys ?? root.maxKeys,
+  maxDepth: own.maxDepth ?? root.maxDepth,
+  maxCalls: own.maxCalls ?? root.maxCalls,
+  timeoutMs: own.timeoutMs ?? root.timeoutMs,
+  concurrency: own.concurrency ?? root.concurrency,
+  clockSkewMs: own.clockSkewMs ?? root.clockSkewMs,
+  commitLagMs: own.commitLagMs ?? root.commitLagMs,
+});
 
 /**
- * `replay.domains.<domain>.*` over `replay.*` over the defaults.
+ * `replay.domains.<domain>.*` over `replay.*`, which the schema defaults; `REPLAY_DEFAULTS` without a Configuration.
  *
- * @throws InvalidOperation for a key the section does not have, or a value outside its bounds
+ * @throws InvalidConfiguration when the schema refused the `replay` section
  */
 export function replayLimits(domain?: string, container: IContainer = DI.RootContainer): ReplayLimits {
   const configuration = container.get(Configuration);
   if (!configuration) return { ...REPLAY_DEFAULTS };
-  const root = laid(configuration, ['replay'], { ...REPLAY_DEFAULTS }, ['domains', '__file__']);
-  return domain === undefined ? root : laid(configuration, ['replay', 'domains', domain], root);
-}
-
-const within = (v: unknown, bound: IntegerSchema): boolean => typeof v === 'number' && Number.isInteger(v) && v >= bound.minimum && v <= bound.maximum;
-
-function laid(configuration: Configuration, path: readonly string[], base: ReplayLimits, beside: readonly string[] = []): ReplayLimits {
-  const bounds = Object.entries(limitSchemas());
-  const section = configuration.get<unknown>([...path]);
-  const stray = typeof section === 'object' && section !== null ? Object.keys(section).find((key) => !beside.includes(key) && !bounds.some(([known]) => known === key)) : undefined;
-  if (stray !== undefined) throw new InvalidOperation(`${[...path, stray].join('.')} is not a replay setting`);
-  const out: ReplayLimits = { ...base };
-  for (const [key, bound] of bounds) {
-    const v = configuration.get<unknown>([...path, key]);
-    if (v === undefined) continue;
-    if (!within(v, bound)) throw new InvalidOperation(`${[...path, key].join('.')} must be an integer of at least ${bound.minimum} and at most ${bound.maximum}`);
-    Object.assign(out, { [key]: v });
-  }
-  return out;
+  const root = layered(configuration.get<ReplayLimits>('replay'));
+  return domain === undefined ? root : layered(root, configuration.get<Partial<ReplayLimits> | undefined>(['replay', 'domains', domain]));
 }
 
 /** The computation read its state up to `durationMs` before T, and commit lag hides only changes before T. */

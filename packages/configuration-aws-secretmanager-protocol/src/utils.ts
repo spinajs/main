@@ -1,12 +1,5 @@
 import { InternalLogger } from '@spinajs/internal-logger';
 
-/**
- * Default time (ms) a resolved secret / parameter is kept in memory before it is fetched again.
- * Can be overridden per protocol through `aws.secretsManager.cacheTtl` / `aws.parameterStore.cacheTtl`.
- * A value of `0` (or less) disables value caching while still deduplicating concurrent requests.
- */
-export const DEFAULT_CACHE_TTL = 5 * 60 * 1000;
-
 interface CacheEntry {
   value: unknown;
   expiresAt: number;

@@ -34,6 +34,7 @@ The `logger` configuration declares **targets** (where entries go) and **rules**
 | `logger.rules[].final` | `boolean` | `false` | | Stop evaluating later rules for a logger this rule matched. |
 | `logger.filters` | `ILogFilterOptions[]` | `[]` | `{ type, ...options }` | Logger-level filters for every logger. |
 | `logger.variables` | `object` | `{}` | | Declared on `ILogOptions`; `FrameworkLogger` does not read it. Use `addVariable()` or `LogContext`. |
+| `logger.exitOnUncaught` | `boolean` | `true` | | Exit with code 1 after an uncaught error is logged and flushed, see [Bootstrap, flushing and shutdown](14-bootstrap-flushing-and-shutdown.md#configuration). |
 | `logger.file` | `object` | see [File target](05-file-target.md#configuration) | | Defaults merged under every `FileTarget` / `JsonFileTarget` `options`. |
 | `logger.perf` | `object` | see [Performance measurement](15-performance-measurement.md#configuration) | | Options of the default `LogMetricSink`. |
 
@@ -102,7 +103,7 @@ rules: [
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Rule matching and target resolution | protected `matchRulesToLogger()`, `resolveLogTargets()`, `buildTargetDesc()` on `FrameworkLogger` | `FrameworkLogger` | none | Subclass `FrameworkLogger` and override them, then register it as `'__logImplementation__'`. See [Replacing the logger](17-replacing-the-logger.md). |
+| Rule matching and target resolution | protected `matchRulesToLogger()`, `resolveLogTargets()`, `buildTargetDesc()` on `FrameworkLogger` | `FrameworkLogger` | none | Subclass `FrameworkLogger` and override them, then register it with `.asToken(LOG_IMPLEMENTATION)`. See [Replacing the logger](17-replacing-the-logger.md). |
 | Target class | the `type` string, resolved with `DI.resolve(type, [definition])` | `ConsoleTarget` | every target on the next pages | Register a class under a new name, or under an existing name to replace it. See [Custom targets](08-custom-targets.md). |
 
 ## Important behaviour

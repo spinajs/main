@@ -25,7 +25,7 @@ import type { SessionHandle } from '../contracts/session.js';
 import type { Session } from '../contracts/session-state.js';
 import type { AuthenticationStrategy } from '../contracts/strategy.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
-import type { ThrottleKey } from '../contracts/throttle.js';
+import type { BackoffParams, ThrottleKey } from '../contracts/throttle.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
 import type { AuthnEventBody } from '../audit/authn-audit.js';
 import { mfaEnrolmentRefusal } from '../flow/mfa-enrolments.js';
@@ -196,11 +196,11 @@ export class DefaultAuthnService extends AuthnService {
   @Config('authn.linking')
   protected Linking!: Linking;
 
-  @Config('authn.login.requireVerifiedAddress', { defaultValue: false })
+  @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
 
   @Config('authn.throttle.global')
-  protected ThrottleGlobal: unknown;
+  protected ThrottleGlobal: BackoffParams | null;
 
   @Config('authn.throttle.ipv6Prefix')
   protected ThrottleIpv6Prefix: unknown;
@@ -213,7 +213,7 @@ export class DefaultAuthnService extends AuthnService {
   }
 
   private get globalGate(): boolean {
-    return isPlainObject(this.ThrottleGlobal);
+    return this.ThrottleGlobal !== null;
   }
 
   public async resolve(): Promise<void> {
@@ -559,7 +559,7 @@ export class DefaultAuthnService extends AuthnService {
     // Service and agent identities authenticate per request only (D12).
     if (s.interactive && id.type !== 'user') return this.refuse(ctx, s, 'non_user_session', 'invalid_credentials', { identity: id });
     // A token or key is no login: only a login method is held to authn.login.requireVerifiedAddress.
-    const refused = await statusRefusal(this.Identities, r.delegation?.onBehalfOf ?? id, { requireVerifiedAddress: s.interactive && this.RequireVerifiedAddress === true });
+    const refused = await statusRefusal(this.Identities, r.delegation?.onBehalfOf ?? id, { requireVerifiedAddress: s.interactive && this.RequireVerifiedAddress });
     if (refused) return this.refuse(ctx, s, refused, refused === 'unverified_address' ? 'unverified_address' : 'invalid_credentials', { identity: id });
     if (!s.interactive || !this.Hooks.has('authn.login.identified')) return this.admit(s, r, id, found, keys, ctx, clean, r.attributes);
     const identity = id;
@@ -720,8 +720,7 @@ export class DefaultAuthnService extends AuthnService {
     if (!this.Links) return { id: null };
     const found = await this.Links.find(external.provider, external.subject);
     if (found) return { id: found.identity };
-    // === true: a value set at runtime never went through the schema, and a truthy string must not switch linking on.
-    const global = { jit: this.Linking.jit === true, byVerifiedEmail: this.Linking.byVerifiedEmail === true };
+    const global = { jit: this.Linking.jit, byVerifiedEmail: this.Linking.byVerifiedEmail };
     const own = global.jit || global.byVerifiedEmail ? linkingSwitchesOf(s, external) : { jit: false, byVerifiedEmail: false };
     if (global.byVerifiedEmail && own.byVerifiedEmail && external.emailVerified === true && isNonEmptyString(external.email)) {
       // findByLogin also matches login names; only the identity's own stored email may decide.

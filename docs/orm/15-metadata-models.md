@@ -11,7 +11,7 @@ flags you do not know at design time.
    `@Primary() Id`, `Key`, `Type` and a `Value` accessor decorated with `@UniversalConverter()`.
 2. The owner declares `@HasMany(RowClass, { foreignKey })` on a property typed
    `MetadataRelation<RowClass, Owner>`. `@HasMany` reads the reflected property type, and the
-   `__orm_relation_has_many_factory__` keeps it as the relation class.
+   `ORM_RELATION_HAS_MANY_FACTORY` keeps it as the relation class.
 3. The owner's constructor creates the relation. The `MetadataRelation` constructor returns a
    `Proxy` around the list.
 4. Reading `owner.Metadata[key]`:
@@ -24,9 +24,9 @@ flags you do not know at design time.
    - matching rows get the new `Value`; a row whose `Value` is already `===` the new one is skipped;
    - no match creates `new TargetModel()`, sets `Key` and `Value`, and calls `owner.attach(row)`.
 6. Assigning `Value` sets `Type` from the value (see [Value types](#value-types)).
-7. `owner.Metadata.sync()` persists the list in one transaction. It writes the foreign key on every
-   row, inserts or updates dirty rows with `InsertBehaviour.InsertOrUpdate`, then deletes the
-   owner's rows that are no longer in the list. A `@SoftDelete()` row class is stamped instead of
+7. `owner.Metadata.sync()` persists the list in one transaction. A new row whose `Key` the owner
+   already has in the table takes that row's id. Then it writes the foreign key on every row, inserts
+   new rows, updates dirty ones, and deletes the owner's rows that are no longer in the list. A `@SoftDelete()` row class is stamped instead of
    deleted.
 8. `owner.Metadata.delete(key)` loads the row with `Key = key` and the owner's foreign key, calls
    `destroy()` on it and removes it from the list.
@@ -103,15 +103,13 @@ A unique index on `(customer_id, Key)` keeps one row per key and owner.
 
 ### Lower-case column names
 
-A table with `key` and `value` columns maps them by overriding the accessors, as the ORM's tests do:
+A table with `key` and `value` columns maps them by overriding the accessors. The primary key column
+stays `Id`: a second `@Primary()` in the row class would make the key composite.
 
 ```ts
 @Connection('default')
 @Model('device_metadata')
 export class DeviceMetadata extends MetadataModel<DeviceMetadata> {
-  @Primary()
-  public id: number;
-
   public device_id: number;
 
   public key: string;
@@ -139,7 +137,8 @@ export class DeviceMetadata extends MetadataModel<DeviceMetadata> {
 - The proxy and the dirty tracking then work on `key` and `value`.
 - The inherited `@UniversalConverter()` is keyed to `Value`, so a `value` column gets no universal
   conversion.
-- `delete(key)` filters on a column named `Key`.
+- `delete(key)`, and `sync()` and `update()` with a new row, filter on a column named `Key`. This works
+  where column names ignore case (SQLite, MySQL), not on PostgreSQL.
 
 ## Important behaviour
 
@@ -149,6 +148,10 @@ export class DeviceMetadata extends MetadataModel<DeviceMetadata> {
   is every stored row except those written in this session. Use `update()` to insert and update
   without deleting.
 - Setting a key to `null` removes it only from the list. The row is deleted on the next `sync()`.
+- `owner.save()` also writes the metadata of a new owner, and of a loaded owner whose relation is
+  populated. The relation's `orphan` policy decides what it does with a removed row: the
+  default is refused on a `NOT NULL` foreign key, `OrphanPolicy.Delete` deletes the row, see
+  [Unit of work](07-unit-of-work.md).
 - Assigning to a pattern that matches nothing creates a row whose `Key` is the pattern text, eg.
   `newsletter:*`.
 - Glob patterns are anchored. `*` matches any run of characters, so `newsletter:*` matches
@@ -162,12 +165,11 @@ export class DeviceMetadata extends MetadataModel<DeviceMetadata> {
 
 ## Best practices
 
-- Add a unique index on `(foreignKey, Key)`. `sync()` and `update()` write with
-  `InsertBehaviour.InsertOrUpdate`, so a duplicate key updates the stored row instead of adding one.
+- Add a unique index on `(foreignKey, Key)`. `sync()` and `update()` look up a stored row by key before
+  they insert; the index stops two requests that do so at the same time from storing the key twice.
 - Namespace keys with a prefix (`newsletter:`, `billing:`) so one glob reads or clears a group.
 - Store fractional numbers as strings, or set `Type = 'float'` on the row after assigning `Value`.
-- Give each row class its own `@Model()`. A subclass without it is not registered and gets no
-  table columns.
+- Give each row class its own `@Model()`. A row class without it cannot be created.
 
 ## Patterns and antipatterns
 

@@ -95,6 +95,10 @@ interface IContactCard {
   company?: string;
 }
 
+function vcardText(value: string) {
+  return value.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
+}
+
 @Injectable(TemplateRenderer)
 export class VCardRenderer extends TemplateRenderer {
   public get Type() {
@@ -110,12 +114,12 @@ export class VCardRenderer extends TemplateRenderer {
       throw new InvalidArgument('vcard model requires fullName and email');
     }
 
-    const lines = ['BEGIN:VCARD', 'VERSION:4.0', `FN:${model.fullName}`, `EMAIL:${model.email}`];
+    const lines = ['BEGIN:VCARD', 'VERSION:4.0', `FN:${vcardText(model.fullName)}`, `EMAIL:${vcardText(model.email)}`];
     if (model.phone) {
-      lines.push(`TEL:${model.phone}`);
+      lines.push(`TEL:${vcardText(model.phone)}`);
     }
     if (model.company) {
-      lines.push(`ORG:${model.company}`);
+      lines.push(`ORG:${vcardText(model.company)}`);
     }
     lines.push('END:VCARD', '');
 
@@ -160,6 +164,7 @@ Details: [Custom renderers](../06-custom-renderers.md) and [Compiled template re
 
 - **`Type` and `Extension` are global.** A second engine with the same value is never selected while the first is registered. Use specific names.
 - **Do not decorate a renderer with `@NewInstance()`, and do not register it with a factory.** Both are left out of the renderer list, so `Templates` never sees the engine.
+- **Nobody else escapes your output.** Escape model values for the format in the engine, as `vcardText()` does; for HTML and XML use `escapeHtml()` from `@spinajs/util`.
 - **Do not mutate the model in `buildContext()`.** Callers reuse models, eg. for the next mail recipient. Return a new object.
 - **`CompiledTemplateRenderer` ignores `options`.** Its `render()` takes no `onProgress`; override `renderToFile()` if you need to report progress.
 - **A compile error is not cached,** so a broken template is compiled again on every render until it is fixed.

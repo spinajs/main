@@ -39,13 +39,13 @@ export class IdempotencyService extends AsyncService {
   protected Log: Log;
 
   /** Public: http-socket builds its own IdempotencyLeases on it, and the http gate checks its class at registration. */
-  @AutoinjectNamedService('idempotency.store', IdempotencyStore, { default: 'OrmIdempotencyStore' })
+  @AutoinjectNamedService('idempotency.store', IdempotencyStore)
   public Store: IdempotencyStore;
 
-  @Config('idempotency.lease', { defaultValue: '30s' })
+  @Config('idempotency.lease')
   protected Lease: string | number;
 
-  @Config('idempotency.sweepBatch', { defaultValue: 500 })
+  @Config('idempotency.sweepBatch')
   protected SweepBatch: number;
 
   @Autoinject(Clock)

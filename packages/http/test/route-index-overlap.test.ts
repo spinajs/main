@@ -70,8 +70,8 @@ class ShopApiController extends BaseController {
 }
 
 class OverlapConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     (this.Config as { http: Record<string, unknown> }).http.cors = { origins: [PARTNER] };
   }
 }

@@ -27,12 +27,12 @@ Import it once for its side effects: the import registers the `Log` factory, eve
 | [Filters](09-filters.md) | Logger-level and per-target filter pipelines with `LevelFilter`, `MatchFilter`, `RateLimitFilter`, `WhenRepeatedFilter` |
 | [Custom filters](10-custom-filters.md) | Write a `LogFilter`: drop, keep or rewrite entries |
 | [Structured logging and serializers](11-structured-logging-and-serializers.md) | Merging-object fields, the `error` serializer, `registerSerializer`, `safeStringify`, `severityNumber` |
-| [Async context and tracing](12-async-context-and-tracing.md) | `LogContext` ambient fields per request, `scalarContext`, W3C `traceparent` helpers, the context provider seam |
+| [Async context and tracing](12-async-context-and-tracing.md) | `LogContext` ambient fields per request, `scalarContext`, trace ids of the active span, the context provider seam |
 | [Runtime targets and levels](13-runtime-targets-and-levels.md) | `addTarget()` / `removeTarget()` on a live logger, `setLevel()` and friends |
 | [Bootstrap, flushing and shutdown](14-bootstrap-flushing-and-shutdown.md) | `LogBotstrapper`, process error handlers, `flush()`, `Log.flushAll()`, `Log.clearLoggers()`, logging before configuration |
 | [Performance measurement](15-performance-measurement.md) | `Perf` facade, `@Measure`, the default `LogMetricSink` and `logger.perf` config |
 | [Custom perf sinks](16-custom-perf-sinks.md) | Write a `PerfSink` that receives every span, counter and per-request rollup |
-| [Replacing the logger](17-replacing-the-logger.md) | The `Log` factory and the `__logImplementation__` registration: subclass or replace `FrameworkLogger` |
+| [Replacing the logger](17-replacing-the-logger.md) | The `Log` factory and the `LOG_IMPLEMENTATION` registration: subclass or replace `FrameworkLogger` |
 | [Browser build](18-browser-build.md) | The `browser` export condition: `BrowserConsoleTarget`, synchronous `LogContext`, persisted levels |
 
 ## Recipes
@@ -43,8 +43,8 @@ Step-by-step guides for common tasks, from routing and rotating files to request
 
 | Extension point | DI token and lifetime | Default | Page |
 | --- | --- | --- | --- |
-| Logger implementation | `'__logImplementation__'`, `@NewInstance()`, cached per name in `Log.Loggers` | `FrameworkLogger` | [Replacing the logger](17-replacing-the-logger.md) |
-| Logger factory | `Log` and `'__log__'`, factory function | `logFactoryFunction` in `log.ts` | [Replacing the logger](17-replacing-the-logger.md#replacing-the-factory) |
+| Logger implementation | `LOG_IMPLEMENTATION` (`'__logImplementation__'`), `@NewInstance()`, cached per name in `Log.Loggers` | `FrameworkLogger` | [Replacing the logger](17-replacing-the-logger.md) |
+| Logger factory | `Log` and `LOG` (`'__log__'`), factory function | `logFactoryFunction` in `log.ts` | [Replacing the logger](17-replacing-the-logger.md#replacing-the-factory) |
 | Log target | string `type` from config (`@Injectable('<type>')`); lifetime set by the class | `ConsoleTarget` | [Custom targets](08-custom-targets.md) |
 | File entry format | subclass of `FileTarget`, `@PerInstanceCheck()` | `FileTarget.formatEntry()` renders the layout | [Custom targets](08-custom-targets.md#extending-filetarget-change-only-the-line-format) |
 | Log filter | string `type` from config (`@Injectable('<type>')`), `@NewInstance()` | none | [Custom filters](10-custom-filters.md) |
@@ -53,7 +53,7 @@ Step-by-step guides for common tasks, from routing and rotating files to request
 | Archive service | `LogArchiveService`, `@NewInstance()` | `LogArchiveService` | [File rotation and retention](06-file-rotation-and-retention.md#replacing-logarchiveservice) |
 | Perf sink | `PerfSink`, resolved as `Array.ofType(PerfSink)` | `LogMetricSink` (singleton) | [Custom perf sinks](16-custom-perf-sinks.md) |
 | Field serializer | `registerSerializer(field, fn)`, module-level map | `error` → `serializeError` | [Structured logging and serializers](11-structured-logging-and-serializers.md#custom-serializers) |
-| Ambient context provider | `setLogContextProvider(fn)`, module-level function | `scalarContext(LogContext.active())` | [Async context and tracing](12-async-context-and-tracing.md#replacing-the-context-provider) |
+| Ambient context provider | `setLogContextProvider(fn)`, module-level function | `scalarContext(LogContext.active())` plus the ids of the active span | [Async context and tracing](12-async-context-and-tracing.md#replacing-the-context-provider) |
 | Perf scope backend | `setPerfScopeBackend(backend)`, module-level object | reads `perf` from `LogContext` | [Performance measurement](15-performance-measurement.md#perf-scope-backend) |
 | Startup hook | `Bootstrapper`, list resolved with `Array.ofType(Bootstrapper)` | `LogBotstrapper` | [Bootstrap, flushing and shutdown](14-bootstrap-flushing-and-shutdown.md) |
 | Layout variable | `ConfigVariable` (`@spinajs/configuration-common`) | `datetime`, `date`, `time`, ... | [Layouts](03-layouts.md#custom-layout-variables) |
@@ -71,8 +71,8 @@ export async function startCheckout(orderId: number, userId: string): Promise<vo
   const log = DI.resolve(Log, ['checkout']);
 
   log.info('checkout started');
-  log.info('user %s opened order %d', userId, orderId);
-  log.info({ orderId, userId }, 'order ${orderId} validated');
+  log.info('order %d opened', orderId);
+  log.info({ orderId, userId }, 'order ${orderId} opened by ${userId}');
 
   try {
     throw new Error('payment gateway timeout');

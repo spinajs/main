@@ -11,10 +11,10 @@ const closed = (properties: Record<string, unknown>, required?: string[]) => ({ 
 const entry = closed(
   {
     mode: { type: 'string', enum: ['off', 'audit', 'enforce'] },
-    domain: name,
-    stampOwner: { type: 'boolean' },
+    domain: { ...name, default: 'root' },
+    stampOwner: { type: 'boolean', default: false },
     signedUrl: closed({ maxTtlSeconds: { type: 'number', exclusiveMinimum: 0 }, defaultTtlSeconds: { type: 'number', exclusiveMinimum: 0 } }),
-    list: { type: 'string', enum: ['dir', 'each'] },
+    list: { type: 'string', enum: ['dir', 'each'], default: 'dir' },
   },
   // A present entry says its mode: an entry with other keys but no mode must not be silently off.
   ['mode'],
@@ -36,7 +36,7 @@ export const AUTHZ_FS_ACL_CONFIGURATION_SCHEMA = {
   description: 'File ACL configuration (authz.fsAcl.*)',
   ...closed({
     connection: { ...name, default: FS_ACL_DEFAULT_CONNECTION },
-    relations: { type: 'array', uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: FS_ACL_RELATION_MAX_LENGTH }, default: [...FS_ACL_DEFAULT_RELATIONS] },
+    relations: { type: 'array', items: { type: 'string', minLength: 1, maxLength: FS_ACL_RELATION_MAX_LENGTH }, default: [...FS_ACL_DEFAULT_RELATIONS] },
   }),
 };
 

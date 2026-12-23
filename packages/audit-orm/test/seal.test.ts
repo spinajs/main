@@ -112,20 +112,17 @@ describe('audit sealing', function () {
         expect(second.hash).to.eq(sealHash(String(first.hash), new Date('2026-11-16T12:00:00Z'), eventsHash([eventDigest(event(2), payloadHash(event(2).data))]), secret));
       });
 
-      it('refuses keys it could not sign or verify with', async () => {
-        for (const keys of [{ id: 'k' }, [{ id: '', secret: 's'.repeat(32) }], [{ id: 'k', secret: 'short' }], [{ id: 'k', secret: 's'.repeat(32), key: 'x' }]]) {
+      it('refuses keys it could not sign or verify with', () => {
+        const twice = [
+          { id: 'k', secret: 's'.repeat(32) },
+          { id: 'k', secret: 't'.repeat(32) },
+        ];
+        for (const keys of [{ id: 'k' }, [{ id: '', secret: 's'.repeat(32) }], [{ id: 'k', secret: 'short' }], [{ id: 'k', secret: 's'.repeat(32), key: 'x' }], twice]) {
           expect(() => config().set(['audit', 'seal'], { keys }), JSON.stringify(keys)).to.throw(/audit\.seal\.keys/);
         }
         for (const keylessUpTo of [[1], { [TABLE]: -1 }, { [TABLE]: 1.5 }, { [TABLE]: 'one' }, { [TABLE]: { main: -1 } }]) {
           expect(() => config().set(['audit', 'seal'], { keylessUpTo }), JSON.stringify(keylessUpTo)).to.throw(/audit\.seal\.keylessUpTo/);
         }
-        config().set(['audit', 'seal'], {
-          keys: [
-            { id: 'k', secret: 's'.repeat(32) },
-            { id: 'k', secret: 't'.repeat(32) },
-          ],
-        });
-        await expect(sealAudit({ settleMs: 0 })).to.be.rejectedWith(AuditConfigError, 'audit: audit.seal.keys lists the key id "k" twice');
       });
 
       it('cuts a long run into seals of audit.seal.batchSize events', async () => {

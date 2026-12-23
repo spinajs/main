@@ -111,7 +111,12 @@ export class ReportDistributor {
 ## Important behaviour
 
 - The connection opens in `resolve()`, at application boot. A server that is down at boot stops the application with `IOFail`.
-- There is no reconnect. If the server closes the idle control connection, later calls fail with the `basic-ftp` error `Client is closed because ...` until the process restarts.
+- There is no reconnect. Once the connection is closed, every later call fails with the `basic-ftp` error `Client is closed because ...` until the process restarts, and `exists()` and `dirExists()` answer `false`. The connection closes when:
+  - the server drops it, for example after an idle period;
+  - a command or a transfer gets no data for 30 seconds, the `basic-ftp` default (an idle connection has no timeout on the client side);
+  - two calls run at the same time, a call follows a `readStream()` whose transfer is not over, or such a stream is destroyed before its end: see [File operations](02-file-operations.md#important-behaviour).
+
+  [Reconnect after the server drops an idle connection](03-extending-the-ftp-provider.md#reconnect-after-the-server-drops-an-idle-connection) shows a subclass that opens it again.
 - `dispose()` closes the FTP connection, so `DI.dispose()` releases it.
 - `logVerbose: true` routes every FTP command and response to the `fs` logger at `debug` instead of `console`. Without it, FTP commands are not logged.
 - Transfer progress is logged at `debug` for every chunk `basic-ftp` reports: file name, bytes of this transfer and bytes overall.
@@ -158,13 +163,10 @@ import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { getFs } from '@spinajs/fs';
 import '@spinajs/fs-ftp';
-import _ from 'lodash';
 
 export class AccountingConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = _.merge(this.Config, {
+  protected onLoad() {
+    return {
       fs: {
         defaultProvider: 'local',
         providers: [
@@ -182,7 +184,7 @@ export class AccountingConfiguration extends FrameworkConfiguration {
           },
         ],
       },
-    });
+    };
   }
 }
 

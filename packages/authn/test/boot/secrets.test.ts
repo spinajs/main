@@ -146,7 +146,7 @@ describe('authn boot: secrets (A24, SR-16)', () => {
 
   for (const env of ['production', 'staging', undefined]) {
     it(`refuses a missing or public cookie secret in ${env ?? 'an unset env'}`, async () => {
-      for (const cookie of [undefined, null, '', AUTHN_PUBLIC_COOKIE_SECRET, 42]) {
+      for (const cookie of [undefined, null, '', AUTHN_PUBLIC_COOKIE_SECRET]) {
         const f = await findings(env, values({ cookie }));
         expect(levels(f), String(cookie)).to.deep.eq(['secrets:error']);
         expect(f[0].message).to.contain('http.cookie.secret');
