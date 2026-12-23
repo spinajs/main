@@ -147,11 +147,6 @@
     font: var(--docs-type-chip);
     text-align: end;
   }
-
-  /* Not on paper, where nothing scrolls and a narrow table loses fewer columns. */
-  .dp-table-scroll th {
-    white-space: nowrap;
-  }
 }
 
 .sl-markdown-content [data-scrolls]:focus-visible {
@@ -259,6 +254,11 @@
 }
 
 /* Code: the copy button is a word in the bar. Without a bar it shows on hover, on focus and on touch screens. */
+.sl-markdown-content {
+  /* As high as the title bar, which gets its height from the paddings in theme/code-theme.ts. */
+  --dp-code-bar: 2.5rem;
+}
+
 .sl-markdown-content .expressive-code .has-title:not(.is-terminal) {
   --button-spacing: 0rem;
 }
@@ -270,7 +270,7 @@
 
 .sl-markdown-content .expressive-code .copy button {
   width: auto;
-  height: 2.5rem;
+  height: var(--dp-code-bar);
   padding-inline: 0.75rem;
   border-radius: var(--docs-radius);
   color: var(--docs-code-muted);
@@ -279,7 +279,7 @@
   text-transform: uppercase;
 }
 
-.sl-markdown-content .expressive-code .copy button :is(div),
+.sl-markdown-content .expressive-code .copy button div,
 .sl-markdown-content .expressive-code .copy button::before {
   display: none;
 }
@@ -292,7 +292,24 @@
   mask: none;
 }
 
-.sl-markdown-content :is(.has-title, .dp-code-tabs) .copy button:is(button, :hover, :not(:hover)) {
+/* The button covers the end of the first line and the top of the second one. */
+.sl-markdown-content .frame:not(.has-title) .ec-line:nth-child(-n + 2) .code {
+  padding-inline-end: 4.5rem;
+}
+
+/* Expressive Code shows the button at 0.75, and the code below shines through the word. */
+.sl-markdown-content .frame:hover .copy button,
+.sl-markdown-content .frame :focus-visible ~ .copy button {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sl-markdown-content .copy button {
+    opacity: 1;
+  }
+}
+
+.sl-markdown-content :is(.has-title, .dp-code-tabs) .copy button {
   background: none;
   opacity: 1;
 }
@@ -314,7 +331,7 @@
 .dp-code-tabs [role='tablist'] {
   display: flex;
   gap: 1.25rem;
-  height: 2.5rem;
+  height: var(--dp-code-bar);
   margin-inline-end: 4.5rem;
   padding-inline-start: 1.25rem;
   scrollbar-width: none;
@@ -324,9 +341,9 @@
 .sl-markdown-content .dp-code-tabs {
   position: relative;
   background-image: linear-gradient(var(--docs-code-line) 0 0), linear-gradient(var(--docs-code-bar) 0 0);
-  background-position: 0 calc(2.5rem - 1px), 0 0;
+  background-position: 0 calc(var(--dp-code-bar) - 1px), 0 0;
   background-repeat: no-repeat;
-  background-size: 100% 1px, 100% 2.5rem;
+  background-size: 100% 1px, 100% var(--dp-code-bar);
 }
 
 .sl-markdown-content .dp-code-tabs [role='tab'] {
@@ -361,10 +378,15 @@
 }
 
 .sl-markdown-content .dp-code-tabs .frame {
-  --button-spacing: -2.5rem;
+  --button-spacing: calc(-1 * var(--dp-code-bar));
 }
 
 /* Tables */
+/* Starlight lets every word in a list break; a column would shrink to a few letters. */
+.dp-table-scroll {
+  overflow-wrap: break-word;
+}
+
 .dp-table-scroll table {
   display: table;
   width: 100%;
@@ -376,7 +398,7 @@
   padding-bottom: 0.5rem;
 }
 
-.sl-markdown-content .dp-table-scroll :is(th, td):is(*, :first-child, :last-child) {
+.sl-markdown-content .dp-table-scroll :is(th, td) {
   padding: 0.75rem 1rem;
   border-color: var(--docs-line);
 }
@@ -409,7 +431,7 @@
 }
 
 .sl-markdown-content .dp-table-scroll code {
-  font-size: 0.8125rem;
+  font-size: var(--sl-text-code);
   font-weight: 400;
 }
 
@@ -505,7 +527,7 @@
   content: none;
 }
 
-.sl-markdown-content .dp-file-tree li li:is(li)::before,
+.sl-markdown-content .dp-file-tree li li::before,
 .dp-file-tree li li::after {
   content: '';
   position: absolute;
@@ -517,7 +539,7 @@
   mask: none;
 }
 
-.sl-markdown-content .dp-file-tree li li:last-child:is(li)::before {
+.sl-markdown-content .dp-file-tree li li:last-child::before {
   height: 0.8125rem;
 }
 

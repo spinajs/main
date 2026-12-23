@@ -8,6 +8,7 @@ import type { Loader, LoaderContext } from 'astro/loaders';
 import { readSiteSettings, resolveRepoRef, type SiteSettings } from '../env.ts';
 import { mermaidAsCode, mermaidBlocks, mermaidCacheFor, prerenderDiagrams, readDiagram } from '../markdown/mermaid.ts';
 import { playwrightRenderBatch } from '../markdown/mermaid-render.ts';
+import { DIAGRAM_CONFIG } from '../theme/diagram-theme.ts';
 import { formatConventionProblem, pageConventionProblems } from './check-docs.ts';
 import { buildLinkIndex, formatLinkProblems, rewriteLinks, type LinkProblem, type LinkTargets } from './links.ts';
 import { listTrackedPaths } from './repo-paths.ts';
@@ -90,7 +91,7 @@ async function storePages(context: LoaderContext, settings: SiteSettings, siteDi
   for (const { page, siteMarkdown, llmsMarkdown, status, kind } of prepared) {
     ids.add(page.id);
     const input = entryData(page, settings, status, kind);
-    const digest = context.generateDigest(JSON.stringify([ENTRY_FORMAT, settings.mermaid, input, siteMarkdown, llmsMarkdown]));
+    const digest = context.generateDigest(JSON.stringify([ENTRY_FORMAT, settings.mermaid, DIAGRAM_CONFIG, input, siteMarkdown, llmsMarkdown]));
     if (context.store.get(page.id)?.digest === digest) continue;
     const data = await context.parseData({ id: page.id, data: input });
     const rendered = await context.renderMarkdown(siteMarkdown, { fileURL: pathToFileURL(page.absolutePath) });
