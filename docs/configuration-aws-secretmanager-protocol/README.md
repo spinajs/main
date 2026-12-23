@@ -70,12 +70,12 @@ Credentials and region follow the standard AWS SDK chain (`AWS_*` environment va
 | `TtlCache`, `DEFAULT_CACHE_TTL` | class, constant | [04](04-caching.md) |
 | `parseAwsPath`, `ParsedAwsPath` | function, interface | [06](06-writing-a-custom-protocol.md) |
 | `resolveFallback`, `FallbackResult` | function, interface | [03](03-fallbacks-and-failures.md), [06](06-writing-a-custom-protocol.md) |
-| `warnUnknownParams`, `parseBoolParam`, `extractValue`, `assignNested`, `createSdkLogger` | functions | [06](06-writing-a-custom-protocol.md) |
+| `warnUnknownParams`, `parseBoolParam`, `extractValue`, `extractWithFallback`, `assignNested`, `createSdkLogger` | functions | [06](06-writing-a-custom-protocol.md) |
 
 ## Related packages
 
 - [`@spinajs/configuration`](../configuration/README.md): `FrameworkConfiguration` walks the config and calls the protocols during `load()`.
 - [`@spinajs/configuration-common`](../configuration-common/README.md): defines the `ConfigVarProtocol` contract both protocols implement.
-- [`@spinajs/configuration-fs-protocol`](../configuration-fs-protocol/README.md): another `ConfigVarProtocol`, for values read from files.
+- [`@spinajs/configuration-fs-protocol`](../configuration-fs-protocol/README.md): another `ConfigVarProtocol`, for folder paths inside a file provider.
 - [`@spinajs/di`](../di/README.md): registers the protocols and resolves them as `Array.ofType(ConfigVarProtocol)`.
 - [`@spinajs/internal-logger`](../internal-logger/README.md): receives the protocols' warnings and the AWS SDK log output.

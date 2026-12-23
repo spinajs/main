@@ -10,7 +10,7 @@ Base classes give a service hooks the container calls: `resolve()` after injecti
    - A `SyncService` gets `resolve()` called synchronously; the instance is returned at once.
    - An `AsyncService` gets `resolve()` called and awaited; the container returns a `Promise` that settles with the instance, or rejects with the error `resolve()` threw.
 4. **Cache.** A singleton-like instance is cached only after `resolve()` finishes, and concurrent resolves of it share one promise, so `resolve()` runs once per instance.
-5. **Dispose.** `container.dispose()` disposes every child container first, then calls `dispose()` on each cached value that is a `Service`, in cache order. With `{ plainOwners: true }` (passed on to the children) it first calls `dispose()` once on each cached value that is not a `Service` but has one, eg. a model; the container itself is skipped. Errors are collected and reported with one `console.warn`; `dispose()` itself does not reject. Then the cache is cleared and `di.dispose` is emitted.
+5. **Dispose.** `container.dispose()` disposes every child container first, then calls `dispose()` on each cached instance that is a `Service`, latest resolved first, and on each `Service` bound with `asValue`. With `{ plainOwners: true }` (passed on to the children) it first calls `dispose()` once on each cached value that is not a `Service` but has one, eg. a model; the container itself is skipped. Errors are collected and reported with one `console.warn`; `dispose()` itself does not reject. Then the cache is cleared and `di.dispose` is emitted.
 
 ## API
 
@@ -119,15 +119,16 @@ void start();
 - An override of `resolve()` that does not call `super.resolve()` leaves `Resolved` at `false`.
 - `@Autoinject` properties are available in `resolve()` but not in the constructor.
 - A `SyncService.resolve()` that throws fails the `resolve()` call synchronously; an `AsyncService.resolve()` that rejects rejects the returned promise and nothing is cached. The resolve of a service that injects it rejects with the same error.
-- Dispose order is cache insertion order, not reverse dependency order. A service can be disposed before another service that still uses it; make `dispose()` safe to run in any order.
+- Dispose runs in reverse resolution order. An injected dependency is resolved before the service that uses it, so it is disposed after that service and the service can still use it in its `dispose()`. A service reached later, through `@LazyInject` or a `resolve()` at run time, may already be disposed by then.
 - A singleton reached through `Array.ofType(T)` is cached under `T` and under its own name; `dispose()` still calls its `dispose()` once.
 - `@NewInstance()` services and factory results are never cached, so `dispose()` never reaches them.
+- `dispose()` does not wait for a resolve in flight. The service is cached when it finishes, after the disposal, and nothing disposes it. Await every resolve you started before you dispose the container.
 - After `DI.dispose()` the root registry is intact; the next resolve builds fresh instances.
 
 ## Best practices
 
 - Do I/O in `AsyncService.resolve()`, not in the constructor: errors reach the caller as a rejected resolve, and concurrent callers share one initialization.
-- Guard `dispose()` with a flag so any order is harmless.
+- Guard `dispose()` with a flag so a second call is harmless.
 - Keep `bootstrap()` short and side-effect focused (register schemas, overrides, handlers); resolve heavy services after all bootstrappers ran.
 
 ## Patterns and antipatterns
