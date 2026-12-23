@@ -5,7 +5,7 @@ import { Configuration } from '@spinajs/configuration';
 
 import type { AssignmentSubject } from '../contracts.js';
 import { RbacModel } from '../model/model.js';
-import { SETS_WITHIN_KEY, readSetsWithin, setsWithinIn } from '../model/sets-within.js';
+import { SETS_WITHIN_KEY, setsWithinIn } from '../model/sets-within.js';
 import { quote } from './common.js';
 import { isSetSubject } from './rows.js';
 
@@ -15,7 +15,7 @@ export async function setsWithinOf(ctx: AdminContext): Promise<readonly string[]
   if (model !== undefined && typeof ctx.authz.irContext === 'function') return setsWithinIn(ctx.authz.irContext(model));
   const container = adminContainer(ctx);
   const configuration = container.hasRegistered(Configuration) ? await container.resolve<Configuration>(Configuration) : undefined;
-  return readSetsWithin(configuration?.get<unknown>(SETS_WITHIN_KEY));
+  return configuration?.get<readonly string[]>(SETS_WITHIN_KEY) ?? [];
 }
 
 /**

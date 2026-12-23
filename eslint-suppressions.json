@@ -1703,9 +1703,6 @@
     }
   },
   "packages/authz-rbac/src/model/model.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "@typescript-eslint/unbound-method": {
       "count": 1
     }
