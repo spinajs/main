@@ -1,6 +1,6 @@
 # Listing from a manifest
 
-An app that boots from `app.manifest.json` does not scan. The scan decorators then take the classes from the manifest section that lists the same files, so your code reads one property in both modes. This page shows which scans switch over, and the functions behind it for a package that lists classes itself. What a manifest is and how an app turns it on: [Runtime modes](../manifest/README.md#runtime-modes) and [Manifest settings](../configuration/12-manifest-settings.md).
+An app that boots from `app.manifest.json` does not scan. The scan decorators then take the classes from the manifest section that lists the same files, so your code reads one property in both modes. This page shows which scans switch over, and the functions behind it for a package that lists classes itself. What a manifest is and how an app turns it on: [Runtime modes](../manifest/04-runtime-modes.md) and [Manifest settings](../configuration/12-manifest-settings.md).
 
 ## Which scans use the manifest
 

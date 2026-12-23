@@ -128,7 +128,7 @@ Some lists keep concatenating (`system.dirs.*`, `COMPOSED_CONFIG_ARRAYS`). `http
 
 ### Decorator metadata is optional
 
-With a manifest, `emitDecoratorMetadata` can be `false`: argument types and `@Autoinject()` types are recorded by the compiler. Keep `experimentalDecorators`. This lets you build with esbuild or `tsx`. See [Building without decorator metadata](manifest/README.md#building-without-decorator-metadata).
+With a manifest, `emitDecoratorMetadata` can be `false`: argument types and `@Autoinject()` types are recorded by the compiler. Keep `experimentalDecorators`. This lets you build with esbuild or `tsx`. See [Building without decorator metadata](manifest/06-building-without-decorator-metadata.md).
 
 ### ESM and Node 22
 
@@ -155,7 +155,7 @@ signals. See [the workflow docs](workflow/README.md).
 For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/http` and so on) and `@spinajs/cli` and `@spinajs/compiler` as dev dependencies:
 
 1. **Compile.** `npm run build` (your `tsc`). Output goes where the tsconfig `outDir` says; the manifest records it.
-2. **Build the manifest**, from the folder the app runs from, with the `APP_ENV` and the `--app`, `--apppath` and `--config-path` of the deployment: `spinajs build`. Read its diagnostics. A class outside `system.dirs.*` is reported as `CMP006` and is not loaded from the manifest; see [The app's own classes](manifest/README.md#the-apps-own-classes).
+2. **Build the manifest**, from the folder the app runs from, with the `APP_ENV` and the `--app`, `--apppath` and `--config-path` of the deployment: `spinajs build`. Read its diagnostics. A class outside `system.dirs.*` is reported as `CMP006` and is not loaded from the manifest; see [The app's own classes](manifest/05-the-apps-own-classes.md).
 3. **Turn the manifest on**: `prefer` in a config file of the app, for example `src/config/system.ts` (compiled to `lib/config/system.js`), and `require` from the environment when the app starts:
 
    ```ts
@@ -167,9 +167,9 @@ For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/h
    ```
 
    `spinajs build` loads the app's configuration too, and in `require` it stops with `ManifestMissing` while the manifest it is about to write does not exist yet. So keep `require` out of the config file and out of the environment of the build. The environment wins over the config file. `system.manifest.path` defaults to `app.manifest.json` and is relative to the working directory.
-4. **Run** the app. Ship `app.manifest.json` with `lib/`. Where the app's directory is not the one the manifest was built in, set `SPINAJS_MANIFEST_ROOT` ([Runtime modes](manifest/README.md#runtime-modes)).
+4. **Run** the app. Ship `app.manifest.json` with `lib/`. Where the app's directory is not the one the manifest was built in, set `SPINAJS_MANIFEST_ROOT` ([Runtime modes](manifest/04-runtime-modes.md)).
 
-An app that ships without `node_modules` (a single-file bundle) is shown in [Bundle](manifest/README.md#bundle) and [the example app](http-socket-example/11-bundle.md).
+An app that ships without `node_modules` (a single-file bundle) is shown in [Bundle](manifest/04-runtime-modes.md#bundle) and [the example app](http-socket-example/11-bundle.md).
 
 ### When to rebuild the manifest
 
@@ -199,7 +199,7 @@ How to pick:
 - **`prefer`** in development and during migration. A missing manifest falls back to discovery instead of stopping the server. A stale one does not: classes it does not list are not loaded, and a listed class its module no longer exports fails with `ManifestMissing`. It never enforces what it could not verify, so it is not a security boundary.
 - **`require`** for production and CI. A stale manifest is an error at boot, not a silent difference between what you tested and what runs. Use it wherever a socket contract or request validation is a correctness or security boundary.
 
-Before you switch on, read [What changes when you switch manifest mode on](manifest/README.md#what-changes-when-you-switch-manifest-mode-on): query values are coerced, derived objects are closed, and undeclared root keys of a whole body are dropped.
+Before you switch on, read [What changes when you switch manifest mode on](manifest/04-runtime-modes.md#what-changes-when-you-switch-manifest-mode-on): query values are coerced, derived objects are closed, and undeclared root keys of a whole body are dropped.
 
 ## CI
 
