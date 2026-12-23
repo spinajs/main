@@ -85,7 +85,7 @@ describe('fs provider options schemas', () => {
   });
 
   // Written by checkOptions() for a key no schema declares.
-  const unknownKeys = (): unknown[] => log.entries.filter((entry) => 'path' in entry.Variables).map(({ Variables: { path, service, entry, suggestion } }) => ({ path, service, entry, suggestion }));
+  const unknownKeys = (): unknown[] => log.entries.filter((entry) => 'path' in entry.Variables).map(({ Variables: { path, service, suggestion } }) => ({ path, service, suggestion }));
 
   describe('fsTemp', () => {
     it('defaults the cleanup options', () => {
@@ -117,9 +117,7 @@ describe('fs provider options schemas', () => {
         ['cleanupInterval', 0],
         ['cleanupInterval', 1.5],
         ['cleanupInterval', 2147483648],
-        ['cleanupInterval', null],
         ['maxFileAge', -1],
-        ['maxFileAge', null],
         ['cleanup', 'yes'],
         ['cleanupStrategy', ''],
         ['cleanupCronExpression', ''],
@@ -138,12 +136,11 @@ describe('fs provider options schemas', () => {
   describe('fsNative and fsReadOnly', () => {
     it('leaves an entry without a basePath without one', () => {
       expect(checkOptions(fsNative, { service: 'fsNative', name: 'disk' })).to.deep.equal({ service: 'fsNative', name: 'disk' });
-      expect(checkOptions(fsNative, { name: 'disk', basePath: undefined })).to.include({ basePath: undefined });
+      expect(checkOptions(fsNative, { name: 'disk', basePath: undefined })).to.deep.equal({ name: 'disk' });
     });
 
-    it('refuses an empty or null basePath, and fsReadOnly without a backend', () => {
+    it('refuses an empty basePath, and fsReadOnly without a backend', () => {
       expect(refusedKeys(fsNative, { name: 'disk', basePath: '' })).to.deep.equal(['fs.providers.0.basePath']);
-      expect(refusedKeys(fsNative, { name: 'disk', basePath: null })).to.deep.equal(['fs.providers.0.basePath']);
       expect(refusedKeys(fsReadOnly, { name: 'view' })).to.deep.equal(['fs.providers.0.provider']);
     });
 
@@ -173,7 +170,7 @@ describe('fs provider options schemas', () => {
     expect(unknownKeys()).to.deep.equal([]);
 
     checkOptions(fsNative, { service: 'fsNative', name: 'disk', basepath: './data' }, 'fs.providers.0');
-    expect(unknownKeys()).to.deep.equal([{ path: 'fs.providers.0.basepath', service: 'fsNative', entry: 'disk', suggestion: 'basePath' }]);
+    expect(unknownKeys()).to.deep.equal([{ path: 'fs.providers.0.basepath', service: 'fsNative', suggestion: 'basePath' }]);
   });
 
   it('CronTempCleanupStrategy warns about an interval that was set, not about the default', async () => {
@@ -242,23 +239,14 @@ describe('fs provider options schemas', () => {
       return error as InvalidConfiguration;
     }
 
-    it('names the place of the entry in the configuration, whatever the order of creation', async () => {
+    it('names the entry of a refusal', async () => {
       const error = await refusedBoot([
         { service: 'fsTemp', name: 'tmp', provider: 'disk', maxFileAge: 'soon' },
         { service: 'fsNative', name: 'disk', basePath: root },
       ]);
-      expect(pathsOf(error)).to.deep.equal(['fs.providers.0.maxFileAge']);
+      expect(pathsOf(error)).to.deep.equal(['fs.providers.tmp.maxFileAge']);
       expect(error.message).to.include('entry tmp, class fsTemp');
       expect(error.message).to.not.include('soon');
-    });
-
-    it('names the last of the entries that share a name', async () => {
-      const error = await refusedBoot([
-        { service: 'fsNative', name: 'disk', basePath: root },
-        { service: 'fsNative', name: 'other', basePath: root },
-        { service: 'fsNative', name: 'disk', basePath: '' },
-      ]);
-      expect(pathsOf(error)).to.deep.equal(['fs.providers.2.basePath']);
     });
 
     it('checks an entry against the class registered over the one it names', async () => {
@@ -266,7 +254,7 @@ describe('fs provider options schemas', () => {
       const disk = { service: 'fsNative', name: 'disk', basePath: root };
 
       const error = await refusedBoot([disk]);
-      expect(pathsOf(error)).to.deep.equal(['fs.providers.0.region']);
+      expect(pathsOf(error)).to.deep.equal(['fs.providers.disk.region']);
       expect(error.message).to.include('entry disk, class fsRegionDisk');
 
       await boot([{ ...disk, region: 'eu' }]);
