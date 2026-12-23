@@ -1,6 +1,6 @@
 # Examples
 
-Start with how SpinaJS fits together, then open the part you need. Every sample is short and complete.
+Start with how SpinaJS fits together, then open the part you need. The files on each example page are complete.
 
 ## How SpinaJS fits together
 
@@ -57,7 +57,7 @@ The build reads your code without running it and writes the manifest; the app re
 
 ## The code at a glance
 
-The lines that matter in each example, cut from its page. `// …` marks what is left out; the page has the whole files.
+Short extracts from the examples above. Imports and surrounding code are left out.
 
 ### [Dependency injection](01-dependency-injection.md)
 
@@ -97,14 +97,15 @@ public get(@Param() id: number) {
 ### [Validation from types](04-validation-from-types.md)
 
 ```ts
-/**
- * @minLength 1
- * @maxLength 80
- */
-public name: string;
-
-/** @format email */
-public email: string;
+export class CreateUser {
+  /**
+   * @minLength 1
+   * @maxLength 80
+   */
+  public name: string;
+  /** @format email */
+  public email: string;
+}
 ```
 
 ### [Model and query](05-model-and-query.md)
@@ -173,13 +174,14 @@ export async function paymentsBy(actor: string) {
 ### [Socket contract](10-socket-contract.md)
 
 ```ts
-export const DOCS = defineContract<Docs>('docs');
-
-@SocketController('docs', { contract: DOCS })
-@SocketPolicy(Authenticated)
-export class DocsSocket extends BaseSocketController {
+export type Docs = {
+  commands: {
+    'docs.open': [{ id: string }, { id: string; title: string; revision: number }];
+  };
   // …
-}
+};
+
+export const DOCS = defineContract<Docs>('docs');
 ```
 
 ### [CLI command](11-cli-command.md)

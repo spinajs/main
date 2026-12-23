@@ -6,17 +6,17 @@ The tools around the framework: they create an app, build and check it, generate
 npm install --save-dev @spinajs/cli @spinajs/compiler
 ```
 
-This gives you `spinajs build` and `spinajs doctor`. A command that needs another package stops and names it. An app that `npm create spinajs` writes has both, and `@spinajs/testing`.
+This gives you `spinajs build` and `spinajs doctor`. An app that `npm create spinajs` writes has both packages, and `@spinajs/testing`. For any other row, install the packages in its last column first.
 
 > [!NOTE]
-> Most of these packages are first published with SpinaJS 4.0.0, `create-spinajs` and `@spinajs/compiler` among them. Until that release is on npm, installing them ends with a 404 error.
+> Most of these packages are first published with SpinaJS 4.0.0, `create-spinajs` and `@spinajs/compiler` among them. Until that release is on npm, installing them ends with a 404 error. The others install 3.x, whose `spinajs` has no `build` or `doctor`.
 
 ## Start and upgrade
 
 | Tool | What you get | Command | Packages |
 | --- | --- | --- | --- |
 | [`create-spinajs`](create-spinajs/README.md) | A new app from a template, with a build, checks and tests that run | `npm create spinajs@latest my-app` | `create-spinajs` |
-| [Codemods](codemods/README.md) | Your 3.x source rewritten for 4.x, with a `TODO(spinajs-4)` comment where you must decide | `npx spinajs upgrade --to 4 --dry-run` | `codemods`, `cli` |
+| [Codemods](codemods/README.md) | The list of 3.x files to change, once the 4.x packages are installed; without `--dry-run` they are rewritten, with a `TODO(spinajs-4)` comment where you must decide | `npx spinajs upgrade --to 4 --dry-run` | `codemods`, `cli` |
 
 ## Build and check
 
@@ -40,14 +40,16 @@ All but Swagger UI read `app.manifest.json`, so run `npx spinajs build` first.
 | [OpenAPI](openapi/README.md) | An OpenAPI 3.1 document of the routes | `npx spinajs generate:openapi` | `openapi`, `cli` |
 | [AsyncAPI](asyncapi/README.md) | An AsyncAPI 3.0 document of the socket commands and events, queue messages and workflow signals | `npx spinajs generate:asyncapi` | `asyncapi`, `cli` |
 | [Config types](cli/README.md#generating-typed-config-paths) | Typed paths for `Configuration.get()` and `@Config()` | `npx spinajs generate:config-types` | `compiler`, `cli` |
-| [Swagger UI](http-swagger/README.md) | An OpenAPI document and Swagger UI that the running app serves at `/docs/` | `npm install @spinajs/http-swagger` | `http-swagger` |
+| [Swagger UI](http-swagger/README.md) | An OpenAPI document and Swagger UI that the running app serves at `/docs/`; run `npx spinajs build` again after the install | `npm install @spinajs/http-swagger` | `http-swagger` |
 
 ## Lint and test
+
+The two ESLint rows need ESLint, a parser and a config file; the page of each plugin has the setup. The SQL rule reads `app.manifest.json`, so run `npx spinajs build` first.
 
 | Tool | What you get | Command | Packages |
 | --- | --- | --- | --- |
 | [Access rules for ESLint](eslint-plugin-authz/README.md) | A report in your editor for a query, route, socket handler or queue job with no access decision | `npx eslint src` | `eslint-plugin-authz` |
-| [SQL rule for ESLint](eslint-plugin-orm/README.md) | `sql` templates checked against your models, and the row type of each query written for you | `npx eslint --fix src` | `eslint-plugin-orm` |
+| [SQL rule for ESLint](eslint-plugin-orm/README.md) | `sql` templates checked against your models, with the row type filled in; dynamic SQL is skipped | `npx eslint --fix src` | `eslint-plugin-orm` |
 | [Test app](testing/README.md) | The app booted for one test or suite, and the container put back after it | `npm install --save-dev @spinajs/testing` | `testing` |
 | [Test databases](testing-orm/README.md) | A fresh PostgreSQL schema for each test, inside the test process, and model factories | `npm install --save-dev @spinajs/testing-orm` | `testing-orm` |
 | [Sign-in test kit](authn-testing/README.md) | In-memory fakes to log a test user in, and suites that check your own strategies and stores | `npm install --save-dev @spinajs/authn-testing` | `authn-testing` |
@@ -57,11 +59,11 @@ All but Swagger UI read `app.manifest.json`, so run `npx spinajs build` first.
 
 | Tool | What you get | Command | Packages |
 | --- | --- | --- | --- |
-| [Docs MCP server](ai-agents.md#mcp-server) | These docs, at the version of your app, for Claude Code, VS Code and Cursor; it works offline | `npx spinajs-docs-mcp --print-config` | `docs-mcp` |
+| [Docs MCP server](ai-agents.md#mcp-server) | These docs, at the version of your app, for Claude Code, VS Code and Cursor; it works offline and needs Node.js 22.23.4 or later | `npm install --save-dev @spinajs/docs-mcp` | `docs-mcp` |
 
 ## In CI
 
-This workflow compiles the app, builds the manifest, checks the wiring and runs the tests on each pull request:
+This workflow is for an app that `npm create spinajs` writes. On each pull request it compiles the app, builds the manifest, checks the wiring and runs the tests:
 
 ```yaml title=".github/workflows/ci.yml"
 name: ci
@@ -82,23 +84,30 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npx spinajs build --fail-on-warning
-      - run: npx spinajs doctor --format github
+      - run: npx spinajs doctor --format github --fail-on warning
       - run: npm test
 ```
 
-- `spinajs build` fails on an error, and with `--fail-on-warning` also on a warning of the app. In an app that `npm create spinajs` writes, `npm run build` already runs it: leave the separate step out.
-- `spinajs doctor` fails on an error. The `github` format shows each finding on the changed files of the pull request.
-- To ship the manifest of this job, build it with the `APP_ENV` of the deployment. See [From build to a running app](build-to-running-app.md#ci).
+- `npm run build` runs `tsc` and `spinajs build --fail-on-warning`. If the build script of your app only compiles, add `npx spinajs build --fail-on-warning` after it.
+- `spinajs doctor` prints findings as GitHub annotations. It fails on an error, and with `--fail-on warning` also on a warning of the app.
+- With `--db postgres` or `--db mysql`, the tests use the database that `.env` names, and `.env` is not in git. Add a service container to the job, and set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` for `npm test`.
 
-Add a step after `spinajs build` for each other tool you use:
+`npm test` builds the manifest again. To ship the manifest from this job, build it once more after the tests, with the `APP_ENV` of the deployment on that step only:
 
-| Step | Fails when |
-| --- | --- |
-| `npx eslint src` | A rule set to `error` reports something |
-| `npx spinajs generate:client --check` | The client you committed is out of date |
-| `npx spinajs authz:compile --check` | The `authz.ir.json` you committed no longer matches the models |
-| `npx spinajs authz:verify --format github` | An authorization assertion does not hold |
+```yaml
+- run: npx spinajs build --fail-on-warning
+  env:
+    APP_ENV: production
+```
+
+Add a step after `npm run build` for each other tool you use:
+
+| Step | Needs | Fails when |
+| --- | --- | --- |
+| `npx eslint src` | the setup on the page of the plugin | A rule set to `error` reports something |
+| `npx spinajs generate:client --check` | `@spinajs/client` | The client you committed is out of date |
+| `npx spinajs authz:compile --check` | `@spinajs/authz-orm` and a migrated database | The `authz.ir.json` you committed no longer matches the models |
+| `npx spinajs authz:verify --format github` | `@spinajs/authz-verify` and the committed `authz.ir.json` | An authorization assertion does not hold |
 
 A report of breaking API changes needs the manifest of the base branch too. [Manifest diff and CI](manifest/diff-and-ci.md#adopting-it-in-your-app) has a workflow for it.
 
