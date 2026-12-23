@@ -12,6 +12,8 @@ const VIEWPORTS = [
   { width: 1440, height: 900, header: 64, sidebar: true },
 ] as const;
 const THEMES = ['dark', 'light'] as const;
+// The shared parts, from test/build/design.config.ts. They fill the window as on a landing page, without a sidebar.
+const PARTS_PAGE = { id: 'parts', url: '/parts/' };
 
 type Viewport = (typeof VIEWPORTS)[number];
 type Theme = (typeof THEMES)[number];
@@ -29,7 +31,7 @@ const themes = THEMES.filter((theme) => values.theme === undefined || theme === 
 if (themes.length === 0) throw new Error(`--theme is ${THEMES.join(' or ')}`);
 if (!values['no-build']) await buildDesign();
 // Ids and not URLs: Git Bash rewrites an argument that starts with a slash.
-const allPages = await loadDocsTree(DESIGN_FIXTURE.repoRoot);
+const allPages = [...(await loadDocsTree(DESIGN_FIXTURE.repoRoot)), PARTS_PAGE];
 const unknown = values.page?.filter((id) => !allPages.some((page) => page.id === id)) ?? [];
 if (unknown.length > 0) throw new Error(`no fixture page ${unknown.join(', ')}; the pages are ${allPages.map((page) => page.id).join(', ')}`);
 const pages = allPages.filter((page) => values.page?.includes(page.id) ?? true);
@@ -69,14 +71,14 @@ async function shoot(browser: Browser, origin: string, theme: Theme, viewport: V
   for (const { id, url } of pages) {
     current = id;
     await page.goto(new URL(url, origin).href, { waitUntil: 'networkidle' });
-    for (const problem of await layoutProblems(page, theme, viewport)) report(problem);
+    for (const problem of await layoutProblems(page, theme, viewport, viewport.sidebar && id !== PARTS_PAGE.id)) report(problem);
     await page.screenshot({ path: join(dir, `${id.replaceAll('/', '_')}.png`), fullPage: true });
   }
   await context.close();
   return problems;
 }
 
-async function layoutProblems(page: Page, theme: Theme, viewport: Viewport): Promise<string[]> {
+async function layoutProblems(page: Page, theme: Theme, viewport: Viewport, hasSidebar: boolean): Promise<string[]> {
   const seen = await page.evaluate(() => {
     const content = document.querySelector('.sl-markdown-content');
     return {
@@ -92,6 +94,6 @@ async function layoutProblems(page: Page, theme: Theme, viewport: Viewport): Pro
     ...(seen.scrollWidth <= viewport.width ? [] : [`page scrolls sideways, content is ${seen.scrollWidth} px wide`]),
     ...(seen.overflow <= 0 ? [] : [`content is ${seen.overflow} px wider than its column`]),
     ...(seen.header === viewport.header ? [] : [`header is ${String(seen.header)} px high, expected ${viewport.header}`]),
-    ...(sidebar === viewport.sidebar ? [] : [`sidebar is ${sidebar ? 'visible' : 'hidden'}`]),
+    ...(sidebar === hasSidebar ? [] : [`sidebar is ${sidebar ? 'visible' : 'hidden'}`]),
   ];
 }

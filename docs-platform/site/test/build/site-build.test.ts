@@ -29,6 +29,8 @@ describe('site build over a fixture repository', () => {
   it('publishes nothing from untracked or private folders', async () => {
     const files = await listDist(fixture);
     expect(files.filter((file) => file.includes('superpowers') || file.includes('plans/') || file.includes('secret'))).toEqual([]);
+    // Only design.config.ts adds the page with the shared parts.
+    expect(files).not.toContain('parts/index.html');
   });
 
   it('shows the title once and keeps GitHub heading anchors', async () => {
