@@ -32,7 +32,7 @@ nav + .dp-page-title {
   text-wrap: pretty;
 }
 
-.dp-lead + .dp-chips {
+:is(.dp-lead, .sl-heading-wrapper) + .dp-chips {
   margin-top: var(--sl-content-gap-y);
 }
 

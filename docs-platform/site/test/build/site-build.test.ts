@@ -14,6 +14,11 @@ afterAll(async () => {
   await removeFixture(fixture);
 });
 
+/** The cells of the fact strip, as "label value". */
+function cells(html: string): string[] {
+  return [...html.matchAll(/<dt[^>]*>(.*?)<\/dt>\s*<dd[^>]*>(.*?)<\/dd>/g)].map(([, label, value]) => `${String(label)} ${String(value).replace('&gt;', '>')}`);
+}
+
 describe('site build over a fixture repository', () => {
   it('builds', () => {
     expect(result.code, result.output).toBe(0);
@@ -120,6 +125,50 @@ describe('site build over a fixture repository', () => {
     expect(html).toMatch(/<li class="dp-card">\s*<p class="dp-card__title"><a href="\/alpha\/01-first\/">Configuration<\/a><\/p>/);
     expect(html).not.toContain('<table>');
     for (const file of ['alpha/README.md', '_llms-txt/alpha.txt']) expect(await readDist(fixture, file)).toContain('| Feature | What it does |');
+  });
+
+  it('puts the facts of a package after Install, or above the first section, and keeps all text in its place', async () => {
+    const order = (html: string, ...parts: string[]): void => {
+      const main = html.slice(html.indexOf('<main'));
+      const places = parts.map((part) => main.indexOf(part));
+      expect(places).not.toContain(-1);
+      expect(places).toEqual([...places].sort((a, b) => a - b));
+    };
+    const gamma = await readDist(fixture, 'gamma/index.html');
+    order(gamma, 'dp-lead', 'More about gamma.', 'id="install"', '>npm</span>', 'Then set', '<dl', '<details', '/tree/main/packages/gamma"', 'id="quick-start"', 'id="not-in-this-package"', 'id="package-used-by"');
+    expect(cells(gamma)).toEqual(['Version 1.2.3', 'License MIT', 'Node.js >=22', 'Dependencies 0 @spinajs', 'Used by 14 packages']);
+    expect(gamma).not.toContain('Depends on');
+    const alpha = await readDist(fixture, 'alpha/index.html');
+    order(alpha, '<dl', 'id="features"', 'id="package-depends-on"');
+    // Its package.json has no licence and no engine.
+    expect(cells(alpha)).toEqual(['Version 1.2.3', 'Dependencies 2 @spinajs', 'Used by 0 packages']);
+    expect(await readDist(fixture, 'beta/index.html')).not.toContain('<dl');
+  });
+
+  it('links the packages that have a page and folds more than 12', async () => {
+    const alpha = await readDist(fixture, 'alpha/index.html');
+    expect(alpha).toMatch(/<a href="\/gamma\/" class="dp-chip">gamma<\/a>/);
+    expect(alpha).toMatch(/<span class="dp-chip">user-01<\/span>/);
+    const [visible = '', folded = ''] = (await readDist(fixture, 'gamma/index.html')).split('id="package-used-by"')[1]?.split('<summary') ?? [];
+    expect(visible.match(/class="dp-chip"/g)).toHaveLength(12);
+    expect(folded).toMatch(/^[^>]*>\s*2 more/);
+    expect(folded.match(/class="dp-chip"/g)).toHaveLength(2);
+  });
+
+  it('lists the computed sections in "On this page" but not in Markdown, and leaves out the green box', async () => {
+    const html = await readDist(fixture, 'gamma/index.html');
+    const list = /<starlight-toc[\s\S]*?<\/starlight-toc>/.exec(html)?.[0] ?? '';
+    expect([...list.matchAll(/href="#([^"]+)"/g)].map((match) => match[1])).toEqual(['_top', 'install', 'quick-start', 'package-used-by']);
+    for (const file of ['gamma/README.md', '_llms-txt/gamma.txt', 'llms-full.txt']) {
+      const text = await readDist(fixture, file);
+      expect(text).toContain('## Not in this package');
+      expect(text).not.toContain('user-01');
+    }
+  });
+
+  it('keeps the package name whole in the two-tone title', async () => {
+    const title = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(await readDist(fixture, 'gamma/index.html'))?.[1] ?? '';
+    expect(title.replace(/<[^>]*>/g, '')).toBe('@spinajs/gamma');
   });
 
   it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {
