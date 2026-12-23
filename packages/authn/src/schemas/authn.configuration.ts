@@ -182,6 +182,22 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
         byVerifiedEmail: { type: 'boolean', default: false },
       },
     },
+    registration: {
+      type: 'object',
+      default: {},
+      properties: {
+        // No default: an unset mode lets the deprecated authn.linking.jit stand for 'open' (Decision 1).
+        mode: {
+          description:
+            "Who may sign up through an external provider (an interactive strategy): 'closed', 'company', 'open', or ['company', 'open']. It governs provider sign-up only: POST /auth/register and a bearer strategy's JIT are not affected.",
+          oneOf: [
+            { type: 'string', enum: ['closed', 'company', 'open'] },
+            { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: ['company', 'open'] } },
+          ],
+        },
+        landing: { type: 'string', enum: ['none', 'personal-tenant'], default: 'none', description: 'What a new open sign-up lands in (authn.registration.landed).' },
+      },
+    },
     login: {
       type: 'object',
       default: {},

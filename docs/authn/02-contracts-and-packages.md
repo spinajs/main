@@ -24,7 +24,7 @@ No `authn*` package imports `authz*` or `users*`. `@spinajs/authz` does not impo
 
 | Import | Holds | Side effects |
 | --- | --- | --- |
-| `@spinajs/authn` | Everything below except `@spinajs/authn/boot`, plus the services | Registers `DefaultAuthnService`, `DefaultMfaPolicy`, `MemoryAuthnThrottle` and `AuthnConfigBootstrapper` |
+| `@spinajs/authn` | Everything below except `@spinajs/authn/boot`, plus the services | Registers `DefaultAuthnService`, `DefaultMfaPolicy`, `MemoryAuthnThrottle`, `DefaultExternalSubjectAdmission` and `AuthnConfigBootstrapper` |
 | `@spinajs/authn/contracts` | The contracts, `Session`, `SessionKeys`, `isFresh`, `SYSTEM`, `UNATTENDED`, `principalKey`, `parsePrincipalKey`, `ceilingHash` (these five re-exported from `@spinajs/principal`), and the [shared constants and helpers](#shared-constants-and-helpers) | None |
 | `@spinajs/authn/schemas` | `AUTHN_CONFIGURATION_SCHEMA` | None |
 | `@spinajs/authn/register-schema` | Registers `AUTHN_CONFIGURATION_SCHEMA` at import | For modules that read `authn.*` and may load where the root never does |
@@ -52,6 +52,15 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `sameRef(a, b)` | Same type and id. |
 | `BackoffParams`, `backoffDelayMs` | Re-exported from `@spinajs/util`. |
 
+### Root exports
+
+From `@spinajs/authn` only, for packages that run their own login checks:
+
+| Export | What |
+| --- | --- |
+| `statusRefusal(identities, subject, opts?)`, `RefusalOptions` | The audit reason of an `IdentityStore` status that refuses the subject (`unknown_identity`, `deleted`, `banned`, `inactive`, and `unverified_address` with `{ requireVerifiedAddress: true }`), or `null`. `service` and `agent` subjects are not asked. |
+| `externalName(external)` | The display name a provider reported (`claims.name`), see [Registration and admission](16-registration-and-admission.md#externalname). |
+
 ## Contracts and their implementations
 
 | Contract | Role | Implemented by | Docs |
@@ -75,6 +84,7 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `ImpersonationGuard`, `RoleSource`, `AuthnResponseExtension` | Authorization questions authn asks | `AuthzImpersonationGuard`, `RbacRoleSource`, `AccessResponseExtension` (users) | [Integration hooks](12-integration-hooks.md) |
 | `CredentialAdminRule` (`@spinajs/authn/hooks`) | Who may administer whose credentials: the first before hook of `authn.admin.credentials` | `AuthzCredentialAdminRule` (users) | [Action hooks](14-action-hooks.md#authnadmincredentials-and-credentialadminrule) |
 | `ActionHook` (`@spinajs/hooks`) | Runs around `authn.login`, `authn.login.identified` and the other authn actions | Your app | [Action hooks](14-action-hooks.md) |
+| `ExternalSubjectAdmission` | Whether an unlinked external subject may be linked by email or get a new account (K5) | `DefaultExternalSubjectAdmission` (core, registered by the root import, reads `authn.registration`); replaceable, the last registration wins | [Registration and admission](16-registration-and-admission.md) |
 
 The contract files describe the obligations of each method. Read them before you implement one: for example `SessionIssuer.revoke` resolves `true` only for the call that ended the session.
 

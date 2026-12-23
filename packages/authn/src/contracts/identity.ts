@@ -1,3 +1,4 @@
+import type { ProvisionHints } from './admission.js';
 import type { AuthnContext, ExternalSubject, IdentityRef } from './credentials.js';
 
 export interface IdentityStatus {
@@ -52,8 +53,13 @@ export abstract class IdentityStore {
   abstract status(id: IdentityRef): Promise<IdentityStatus>;
   /** For mails and audit. */
   abstract display(id: IdentityRef): Promise<{ email?: string; name?: string }>;
-  /** JIT provisioning for OIDC (LDAP, SAML later); used only when authn.linking.jit is on, which is off by default. */
-  provision?(external: ExternalSubject): Promise<IdentityRef>;
+  /**
+   * JIT provisioning (K6). An interactive strategy calls `provision(external, hints)` only when `authn.registration`
+   * admits sign-up, the admission said `provision` and the address is vouched for. A bearer strategy calls
+   * `provision(external)` under `authn.linking.jit` alone, without hints and without a verified address: check what you
+   * require yourself and throw `ProvisionRefused` for a subject you will not create.
+   */
+  provision?(external: ExternalSubject, hints?: ProvisionHints): Promise<IdentityRef>;
 }
 
 /** Implemented by @spinajs/users. */
