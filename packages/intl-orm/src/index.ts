@@ -11,7 +11,7 @@ import { Configuration } from '@spinajs/configuration-common';
 import { AsyncLocalStorage } from 'async_hooks';
 
 export * from './decorators.js';
-export * from './migrations/IntlOrm_2022_06_28_01_13_00.js';
+export * from './migrations/index.js';
 export * from './models/IntlResource.js';
 export * from './models/IntlTranslation.js';
 export { Translatable, registerTranslatable, TranslationHook } from './row.js';
