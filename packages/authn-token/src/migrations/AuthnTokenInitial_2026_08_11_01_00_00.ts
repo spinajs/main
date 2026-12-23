@@ -3,7 +3,7 @@ import { OrmMigration, OrmDriver, Migration } from '@spinajs/orm';
 const TABLE = 'rbac_access_tokens';
 
 @Migration('default')
-export class RbacHttpTokenInitial_2026_08_11_01_00_00 extends OrmMigration {
+export class AuthnTokenInitial_2026_08_11_01_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     await connection.schema().createTable(TABLE, (table) => {
       table.int('Id').primaryKey().autoIncrement();
