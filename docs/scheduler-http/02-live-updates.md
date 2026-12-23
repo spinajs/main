@@ -8,7 +8,9 @@ Two routes stream what a run does, as Server-Sent Events: one for a single run, 
 | Starts with | The history of the run | New events only |
 | After a reconnect | The events you missed | The events you missed |
 | Ends | After the final status | Never, until the client or the server closes |
-| Tenants | Works inside a tenant | 400 inside a tenant |
+| Tenants | Works inside a tenant | Refused inside a tenant, and for a schedule with `tenancy: 'each'` |
+
+A refused schedule stream answers 400, or 404 for a schedule the tenant does not see. Follow the runs of a per-tenant schedule one by one, inside the tenant.
 
 ## Follow a run in the browser
 
@@ -51,7 +53,7 @@ The `id` counts within the run on a run stream, and across all runs on a schedul
 
 ## From the terminal
 
-With `scheduler.cli.http.baseUrl` set to the address of the application, `spinajs scheduler:run --follow` and `spinajs scheduler:run:show --follow` read this stream. Without it they read the database.
+With `scheduler.cli.http.baseUrl` set to the address of the application, `spinajs scheduler:run --follow` and `spinajs scheduler:run:show --follow` read this stream. The routes need a caller, so set `scheduler.cli.http.headers` too, for example an `Authorization` header. Without `baseUrl` the commands read the database.
 
 ## Related
 
