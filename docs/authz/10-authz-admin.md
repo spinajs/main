@@ -88,10 +88,10 @@ The core registers none of these names. Declare them in `authz.permissions` and 
 | --- | --- | --- | --- | --- |
 | `authz.admin.guard.service` | `string` | unset: every call fails | a registered `AdminGuard` class name | The guard. authz-rbac ships `DefaultAdminGuard` and sets it in its config. |
 | `authz.admin.guard.privilegedPermission` | `string` | none | a permission name | Required unless both `preventSelfLockout` and `preventLastPrivilegedRemoval` are `false`. |
-| `authz.admin.guard.protectSystemRole` | `boolean \| null` | `true` | | Read by the guard; `null` counts as on. The four switches default to `true` in the core schema. |
-| `authz.admin.guard.preventEscalation` | `boolean \| null` | `true` | | Read by the guard. |
-| `authz.admin.guard.preventSelfLockout` | `boolean \| null` | `true` | | Read by the guard. |
-| `authz.admin.guard.preventLastPrivilegedRemoval` | `boolean \| null` | `true` | | Read by the guard. |
+| `authz.admin.guard.protectSystemRole` | `boolean` | `true` | | Read by the guard. The four switches default to `true` in the core schema, which refuses `null` for each of them at boot. |
+| `authz.admin.guard.preventEscalation` | `boolean` | `true` | | Read by the guard. |
+| `authz.admin.guard.preventSelfLockout` | `boolean` | `true` | | Read by the guard. |
+| `authz.admin.guard.preventLastPrivilegedRemoval` | `boolean` | `true` | | Read by the guard. |
 | `authz.admin.backend` | `string` | `'MemoryAuthzAdminBackend'` | a registered `AuthzAdminBackend` class name | Where batches run. `DbAuthzAdminBackend` (authz-rbac) uses the database. |
 | `authz.admin.maxBatch` | `integer` | `100` | `>= 1` | Most commands per batch. |
 | `authz.admin.permissions` | `object` | `{}` | `{ [kind or 'family.*']: permission \| { [scopeType or '*']: permission } }` | Maps commands to the app's permissions. |
