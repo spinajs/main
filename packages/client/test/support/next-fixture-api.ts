@@ -31,7 +31,7 @@ class FixtureConfiguration extends E2eConfiguration {
     await super.resolve();
     const origin = process.env.FRONTEND_ORIGIN;
     if (!origin) throw new Error('FRONTEND_ORIGIN is not set');
-    (this.Config as { http: Record<string, unknown> }).http.csrf = { ambientCookies: ['session'], allowedOrigins: [origin] };
+    this.set('http.csrf', { ambientCookies: ['session'], allowedOrigins: [origin] });
   }
 }
 
