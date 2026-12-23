@@ -6751,9 +6751,6 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 6
     },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "prettier/prettier": {
       "count": 1
     }
