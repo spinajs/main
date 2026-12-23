@@ -20,7 +20,8 @@ const meta = readDocMeta(entry.data);
         <Icon name="arrow-right" />
         <button type="button" class="markdown-copy" data-raw-url={meta.rawUrl}>Copy page as Markdown</button>
       </li>
-      <li>
+      {/* Under the article the footer of the site follows, which has this link. */}
+      <li class="sl-hidden lg:sl-block">
         <Icon name="arrow-right" />
         <a href="/llms.txt">Open llms.txt</a>
       </li>

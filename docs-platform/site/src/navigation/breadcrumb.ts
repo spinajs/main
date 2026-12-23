@@ -3,7 +3,7 @@ import type { IndexGroup } from '@docs-platform/model/index-groups';
 
 export interface Crumb {
   label: string;
-  /** Missing when nothing is published at that place: an area, a folder without README. */
+  /** Missing when nothing is published at that place: an area, a folder without README, a tab without landing page. */
   url?: string;
 }
 
@@ -21,4 +21,9 @@ export function breadcrumbOf(page: DocFileInfo, pagesById: ReadonlyMap<string, D
   // The area "Recipes" holds only the folder with the title "Recipes".
   const next = folders[0]?.label ?? page.title;
   return area === undefined || area === next ? folders : [{ label: area }, ...folders];
+}
+
+/** Puts the tab first. A folder that is the landing page of the tab, such as `examples/`, does not follow it a second time. */
+export function underTab(tab: Crumb, above: readonly Crumb[]): Crumb[] {
+  return [tab, ...above.slice(above.findIndex(({ url }) => url !== undefined && url === tab.url) + 1)];
 }

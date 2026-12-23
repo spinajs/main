@@ -1,7 +1,7 @@
 import { describeDocFile } from '@docs-platform/model/content-rules';
 import { parseIndexGroups } from '@docs-platform/model/index-groups';
 import { expect, it } from 'vitest';
-import { breadcrumbOf } from '../src/navigation/breadcrumb.ts';
+import { breadcrumbOf, underTab } from '../src/navigation/breadcrumb.ts';
 
 const pages = [
   describeDocFile('README.md', '# Docs\n'),
@@ -31,4 +31,12 @@ it.each([
   const page = pagesById.get(id);
   if (page === undefined) throw new Error(id);
   expect(breadcrumbOf(page, pagesById, groups)).toEqual(expected);
+});
+
+it('puts the tab first and names its landing page once', () => {
+  const area = { label: 'Start here' };
+  const examples = { label: 'Examples', url: '/examples/' };
+  expect(underTab(examples, [area, examples])).toEqual([examples]);
+  expect(underTab({ label: 'Docs', url: '/getting-started/' }, [area])).toEqual([{ label: 'Docs', url: '/getting-started/' }, area]);
+  expect(underTab({ label: 'Packages' }, [area])).toEqual([{ label: 'Packages' }, area]);
 });

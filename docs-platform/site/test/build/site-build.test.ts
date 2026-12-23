@@ -145,9 +145,10 @@ describe('site build over a fixture repository', () => {
   it('shows the way to a page, its lead and its package above the text', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     const crumbs = /<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
-    expect(crumbs).toMatch(/<li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
+    // The fixture has no landing page for the tab "Packages".
+    expect(crumbs).toMatch(/<li[^>]*>Packages<\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
     expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
-    expect(await readDist(fixture, 'index.html')).not.toContain('aria-label="Breadcrumb"');
+    for (const page of ['index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
   });
 
   it('lists the headings in the side column and in the article', async () => {

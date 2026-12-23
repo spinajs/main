@@ -8,6 +8,8 @@ export interface Tab {
   url: string;
 }
 
+export const TAB_LABELS: Readonly<Record<TabId, string>> = { docs: 'Docs', packages: 'Packages', examples: 'Examples', tooling: 'Tooling', 'whats-new': "What's new" };
+
 /** The folders of `docs/` that are no package. */
 const FOLDER_TABS: ReadonlyMap<string, TabId> = new Map([
   [GENERAL_PACKAGE, 'docs'],
@@ -32,12 +34,12 @@ export function tabOf(page: Pick<DocFileInfo, 'sourcePath' | 'package'>, guides:
 /** The tabs whose landing page is in `pageIds`, in reading order. */
 export function visibleTabs(pageIds: ReadonlySet<string>): Tab[] {
   const newest = [...pageIds].filter((id) => id.startsWith(WHATS_NEW)).sort(new Intl.Collator('en', { numeric: true }).compare).at(-1);
-  const tabs: { id: TabId; label: string; landing: string | undefined }[] = [
-    { id: 'docs', label: 'Docs', landing: 'getting-started' },
-    { id: 'packages', label: 'Packages', landing: 'packages' },
-    { id: 'examples', label: 'Examples', landing: 'examples' },
-    { id: 'tooling', label: 'Tooling', landing: 'tooling' },
-    { id: 'whats-new', label: "What's new", landing: newest },
+  const landings: [TabId, string | undefined][] = [
+    ['docs', 'getting-started'],
+    ['packages', 'packages'],
+    ['examples', 'examples'],
+    ['tooling', 'tooling'],
+    ['whats-new', newest],
   ];
-  return tabs.flatMap(({ id, label, landing }) => (landing !== undefined && pageIds.has(landing) ? [{ id, label, url: `/${landing}/` }] : []));
+  return landings.flatMap(([id, landing]) => (landing !== undefined && pageIds.has(landing) ? [{ id, label: TAB_LABELS[id], url: `/${landing}/` }] : []));
 }
