@@ -5,19 +5,6 @@ import { TENANT_STATES } from './contracts.js';
 import { TENANT_ID_PATTERN } from './scope.js';
 import { CLOSED_CONFIGURATION_ROOTS, OVERRIDABLE_PATH_PATTERN } from './settings.js';
 
-/** What tenancy-http uses where the configuration says nothing; the same values as the schema defaults. */
-export const TENANCY_DEFAULTS = {
-  http: {
-    resolvers: ['domain', 'subdomain', 'path', 'header', 'principal', 'session'],
-    header: 'x-tenant',
-    unknownTenant: 404,
-    baseDomains: [],
-    pathParam: 'tenant',
-    principalAttribute: 'tenant',
-    sessionKey: 'tenant',
-  },
-} as const;
-
 const text = { type: 'string', minLength: 1 };
 const texts = { type: 'array', items: text };
 const either = (names: Iterable<string>): string => [...names].join('|');
