@@ -68,7 +68,8 @@ export function checkOptions<T extends object>(type: Class<unknown>, options: T,
     const validator = validatorOf(schema);
     return validator.validate(schema, checked) ? [] : toViolations(at, name, validator.errors ?? []);
   });
-  const violations = _.uniqBy([...refused, ...toViolations(at, type.name, findNonFinite(checked, true).map(nonFiniteError))], (v) => `${v.path} ${v.message}`);
+  // Ajv coerces '1e999' to Infinity; it refuses a number given as one by itself.
+  const violations = refused.length !== 0 ? _.uniqBy(refused, (v) => `${v.path} ${v.message}`) : toViolations(at, type.name, findNonFinite(checked, true).map(nonFiniteError));
   const entry: unknown = Reflect.get(checked, 'name');
   if (violations.length !== 0) {
     const place = `${typeof entry === 'string' ? `entry ${entry}, ` : ''}class ${type.name}`;
