@@ -2,7 +2,7 @@ import { AUTHZ_CONNECTION } from '@spinajs/authz';
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from './table.js';
+import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from '../ancestors/table.js';
 
 /**
  * authz_resource_ancestor (design §4.1): one row per proper ancestor of a resource, no self row and no

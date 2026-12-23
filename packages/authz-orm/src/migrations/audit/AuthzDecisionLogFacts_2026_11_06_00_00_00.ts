@@ -1,8 +1,8 @@
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { DECISION_LOG_TABLE } from './decision-log-model.js';
-import { AUDIT_CONNECTION } from './names.js';
+import { DECISION_LOG_TABLE } from '../../audit/decision-log-model.js';
+import { AUDIT_CONNECTION } from '../../audit/names.js';
 
 /** What a replay needs beside the record: the principal facts, the logging instant and the decision's duration. Null on older rows. */
 @Migration(AUDIT_CONNECTION)

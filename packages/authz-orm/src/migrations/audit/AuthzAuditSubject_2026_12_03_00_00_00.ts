@@ -1,7 +1,7 @@
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { AUDIT_CONNECTION, AUDIT_TABLE } from './names.js';
+import { AUDIT_CONNECTION, AUDIT_TABLE } from '../../audit/names.js';
 
 /** The explained principal of an `explain` entry asked for by another principal. Null on other rows and on older ones. */
 @Migration(AUDIT_CONNECTION)

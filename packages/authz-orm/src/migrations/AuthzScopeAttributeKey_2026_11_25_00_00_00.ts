@@ -4,7 +4,7 @@ import { AUTHZ_CONNECTION, AuthzConfigError } from '@spinajs/authz';
 import { Migration, OrmMigration, sqlDialectOf } from '@spinajs/orm';
 import type { ColumnQueryBuilder, OrmDriver, TableQueryBuilder } from '@spinajs/orm';
 
-import { SCOPE_ATTRIBUTE_TABLE, SCOPE_ATTRIBUTE_VERSION_TABLE, scopeAttributeId } from './records.js';
+import { SCOPE_ATTRIBUTE_TABLE, SCOPE_ATTRIBUTE_VERSION_TABLE, scopeAttributeId } from '../scope-attributes/records.js';
 
 const LEAF_INDEX = 'authz_scope_attribute_leaf';
 const LEAF_COLUMNS = ['scope_type', 'scope_id', 'path'];

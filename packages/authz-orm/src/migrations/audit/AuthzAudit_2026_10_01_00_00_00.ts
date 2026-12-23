@@ -1,7 +1,7 @@
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { AUDIT_CONNECTION, AUDIT_TABLE } from './model.js';
+import { AUDIT_CONNECTION, AUDIT_TABLE } from '../../audit/model.js';
 
 @Migration(AUDIT_CONNECTION)
 export class AuthzAudit_2026_10_01_00_00_00 extends OrmMigration {

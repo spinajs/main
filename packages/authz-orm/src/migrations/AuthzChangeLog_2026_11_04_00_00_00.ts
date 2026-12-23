@@ -2,7 +2,7 @@ import { AUTHZ_CONNECTION } from '@spinajs/authz';
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { CHANGE_LOG_TABLE, CHANGE_LOG_WIDTHS, POLICY_VERSION_TABLE } from './table.js';
+import { CHANGE_LOG_TABLE, CHANGE_LOG_WIDTHS, POLICY_VERSION_TABLE } from '../changelog/table.js';
 
 /**
  * authz_change_log (G15): append-only history of authz state, one row per change, written in the transaction of the

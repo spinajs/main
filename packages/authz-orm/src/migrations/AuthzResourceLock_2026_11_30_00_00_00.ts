@@ -2,7 +2,7 @@ import { AUTHZ_CONNECTION } from '@spinajs/authz';
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { AUTHZ_RESOURCE_LOCK_TABLE } from './table.js';
+import { AUTHZ_RESOURCE_LOCK_TABLE } from '../ancestors/table.js';
 
 /**
  * authz_resource_lock: the rows writes of one subtree lock, so they wait for each other without locking application
