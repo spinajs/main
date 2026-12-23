@@ -203,7 +203,7 @@ A `Kind` column in the `docs/README.md` tables whose first header is `Package`. 
 ```markdown
 | Package | What it covers | Kind |
 | --- | --- | --- |
-| [`orm-sqlite`](orm-sqlite/README.md), [`orm-mysql`](orm-mysql/README.md) | SQL drivers | Driver |
+| [`@spinajs/orm-mssql`](orm-mssql/README.md) | Microsoft SQL Server driver on the `mssql` package | Driver |
 ```
 
 | Kind | Meaning |
@@ -215,7 +215,7 @@ A `Kind` column in the `docs/README.md` tables whose first header is `Package`. 
 | `Contracts` | Shared types and wire protocols with little behaviour. |
 | `Example` | A runnable example app. |
 
-One kind per row: split a row whose packages differ.
+One package per row. Its text is one line of about 90 characters that says what the reader gets; links to feature pages belong in the package README. The text of a package with `"private": true` starts with "Internal, not published:" or, for an example, "In the repository, not published:".
 
 ### What fails the build
 
