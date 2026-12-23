@@ -7,7 +7,7 @@ A compiler plugin is a module a package ships so that `spinajs build` records or
 
 ## How it works
 
-1. `spinajs build` looks for `spinajs.compiler` in the `package.json` of the app and of every package in its dependency closure.
+1. `spinajs build` looks for `spinajs.compiler` in the `package.json` of the app and of every package in its [dependency closure](01-build-api.md#dependencyclosure).
 2. It loads each plugin the app's `spinajs.compilerPlugins` allows. A plugin that is not allowed gives an info, [PLG001](diagnostics/PLG001.md). One that cannot be loaded gives an error, [PLG002](diagnostics/PLG002.md) to [PLG004](diagnostics/PLG004.md).
 3. It orders the plugins together with the compiler's own steps: a plugin that writes a section runs before one that reads it.
 4. `analyze` of each plugin reads the source and returns manifest entries, diagnostics or both.
@@ -120,7 +120,7 @@ The compiler's own steps write all of these keys, so a plugin can read them but 
 | `dependencyFragment(name)` | The validated fragment of a dependency, or `undefined` |
 | `sourceRef(node)`, `nodeAt(source, guard)` | From a node to the `source` of an entry, and back |
 | `typeRef(type, node)` | A type reference with a derived schema. `plainTypeRef(type)` keeps the text only |
-| `runtimeRef(type, node)`, `runtimeTypeFields(type, node)` | How the class of a type is imported at run time, see Runtime types |
+| `runtimeRef(type, node)`, `runtimeTypeFields(type, node)` | How the class of a type is imported at run time, see [Runtime types](04-runtime-types.md) |
 | `publishSchema(id, schema)`, `schema(id)` | Adds a JSON Schema to the fragment, or reads one of this build |
 | `once(compute)` | Runs `compute` once per plugin and build and returns the same value to every hook |
 | `info`, `warn`, `error` `(code, message, node?)` | Reports a diagnostic. An error fails `spinajs build` |
@@ -136,7 +136,7 @@ A rule in `doctorRules` is an object `{ code, describe, run(manifest, ctx) }`, t
 
 ## Schema hooks
 
-`schema` changes how the compiler derives a schema from a type of the plugin's package, in every app that uses it.
+`schema` changes how the compiler derives a [schema](05-schema-derivation.md) from a type of the plugin's package, in every app that uses it.
 
 | Hook | Purpose |
 | --- | --- |
