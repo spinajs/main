@@ -87,7 +87,7 @@ export async function chargeOrder(orderId: number, cardToken: string, cents: num
 Two parts work together on each failure:
 
 1. **The consumer records it.** `Attempt` goes up by one and `LastError` gets the message. The row becomes `dead` when the attempts are used up (`MaxAttempts` is `maxRetries + 1`) or the error is non-retryable, `retrying` otherwise. `onFailed()` runs, then the error goes back to the transport.
-2. **The transport acts on it.** It calls `decideDelivery()`: retry after `backoff` (here 2 s, 4 s, 8 s, ... capped at 60 s), or dead-letter to `/queue/payments.dlq` with the headers `x-error` and `x-retry-count` (STOMP also adds `x-original-destination`).
+2. **The transport acts on it.** It calls `decideDelivery()`: retry after `backoff` (here 2 s, 4 s, 8 s, ... capped at 60 s), or dead-letter to `/queue/payments.dlq` with the headers `x-error`, `x-retry-count` and `x-original-destination`.
 
 ```mermaid
 flowchart LR

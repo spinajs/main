@@ -9,7 +9,8 @@
 3. While building it, DI injects `Configuration` (`@Config('queue')`), the connection `Map` (`@AutoinjectService('queue.connections', QueueClient)`), the retention service (`@AutoinjectService('queue.retention', JobRetentionService, { optional: true })`, `undefined` without a `queue.retention` block) and the `queue` logger. These need the `Configuration` already resolved.
 4. `QueueService` extends `AsyncService`, so `DI.resolve(QueueService)` returns a promise.
 5. `emit()`, `consume()` and `stopConsuming()` call the protected `getConnectionsForMessage()` to pick connections; see [Connections and routing](02-connections-and-routing.md#how-it-works).
-6. `DefaultQueueService.dispose()` disposes the retention service, then every connection, then clears the `Map`.
+6. `DefaultQueueService.resolve()` checks the [outbox](10-outbox.md) connections when `queue.outbox.enabled` is `true`, and starts its relay unless `queue.outbox.relay` is `false`.
+7. `DefaultQueueService.dispose()` stops the outbox relay, disposes the retention service, then every connection, then clears the `Map`.
 
 ## API
 
@@ -19,13 +20,16 @@
 | `consume<T>(MessageClass, callback?, subscriptionId?, durable?): Promise<void>` | `QueueService`, abstract | Subscribe and handle |
 | `stopConsuming(MessageClass): Promise<void>` | `QueueService`, abstract | Unsubscribe |
 | `get(name?): QueueClient` | `QueueService`, abstract | Connection by name, or `queue.default` |
-| `publishDirect(message, options?): Promise<void>` | `QueueService`, abstract | Send to the brokers now, bypassing the outbox |
+| `publishDirect(message, options?): Promise<void>` | `QueueService`, abstract | Send to the brokers now, bypassing the outbox, the hooks and the producer span. `options` is a `PublishDirectOptions`: `skip` names connections to leave out, and every connection that confirmed is pushed onto `published`, also when a later one fails |
 | `Configuration` | `QueueService`, protected, `@Config('queue')` | The `queue` config block |
 | `getConnectionsForMessage(message \| MessageClass): string[]` | `QueueService`, protected | Connection names from `queue.routing` |
 | `Connections` | `DefaultQueueService`, protected | `Map<string, QueueClient>` keyed by connection name |
 | `Retention` | `DefaultQueueService`, protected | The `JobRetentionService`, or `undefined` |
 | `Log` | `DefaultQueueService`, protected, `@Logger('queue')` | Queue logger |
-| `dispose()` | `DefaultQueueService` | Dispose retention and connections |
+| `Outbox`, `Relay` | `DefaultQueueService`, protected | The [`OutboxWriter`](14-outbox-table-and-classes.md#outboxwriter), and the [`OutboxRelay`](14-outbox-table-and-classes.md#outboxrelay) or `undefined` |
+| `connectionsFor(message)` | `DefaultQueueService`, protected | The routed `[name, QueueClient]` pairs; throws `ConnectionNotFound` for an unknown name |
+| `beforeAck(message, subscriptionId)` | `DefaultQueueService`, protected | Runs after a delivery was handled, just before the transport acknowledges it. An error here makes the transport treat the delivery as failed |
+| `dispose()` | `DefaultQueueService` | Stop the relay, dispose retention and connections |
 
 ## Configuration
 
@@ -33,7 +37,9 @@
 | --- | --- | --- | --- | --- |
 | `queue` | `IQueueConfiguration` | see below | | Injected as `QueueService.Configuration` |
 
-The keys are documented on the pages that use them: [Connections and routing](02-connections-and-routing.md#configuration) (`default`, `connections`, `routing`), [Job tracking](03-job-tracking.md#configuration) (`deduplicate`, `progress`), [Job retention](08-job-retention.md#configuration) (`retention`).
+The keys are documented on the pages that use them: [Connections and routing](02-connections-and-routing.md#configuration) (`default`, `connections`, `routing`), [Job tracking](03-job-tracking.md#configuration) (`deduplicate`, `progress`), [Job retention](08-job-retention.md#configuration) (`retention`), [Transactional outbox](10-outbox.md#configuration) (`outbox`), [Event deduplication](12-event-deduplication.md) (`deduplicateEvents`, `deduplicateTtl`).
+
+`QUEUE_CONFIGURATION_SCHEMA`, `QUEUE_ROUTING_CONFIGURATION_SCHEMA` and `QUEUE_OUTBOX_CONFIGURATION_SCHEMA` are the JSON schemas that check this block. The package registers them for you. Import them to check a configuration file outside the app, or to build a settings form.
 
 ## Services and extension points
 
@@ -136,8 +142,9 @@ export async function useRecordingQueue() {
 
 - **Every sender goes through `QueueService`.** The static `emit()`, `ev()` and `_ev()` all resolve it, so a replacement also sees messages emitted by other packages (`@spinajs/email`, `@spinajs/users`, `@spinajs/scheduler`).
 - **Building the service needs the `Configuration` resolved**, because `@AutoinjectService` reads it synchronously. Resolve `Configuration` first, as the framework bootstrap does.
+- **`dispose()` does not wait for running handlers.** Whether a transport does is up to it: SQS waits, STOMP and AMQP do not, and an unfinished delivery comes back later.
 - **`dispose()` waits for the connections.** It disposes them in parallel, logs each failure, and clears the `Map` once all have settled.
-- **Message hooks and tracking hooks live in `DefaultQueueService`.** A from-scratch implementation runs none of them unless it calls them itself; `runBeforeEmit()`, `runAroundHandle()` and `tracked()` are not exported.
+- **Message hooks and tracking hooks live in `DefaultQueueService`.** A from-scratch implementation runs none of them unless it calls them itself; `runBeforeEmit()`, `runAroundHandle()` and `tracked()` are not exported. The spans are: `withProducerSpan()` and `withConsumerSpan()` ([Trace headers](13-message-ids-and-headers.md#trace-headers)).
 
 ## Best practices
 
