@@ -62,7 +62,8 @@ stays in the Markdown of the page. A template places it and adds computed facts.
 1. Add the name and its path to `templateOf`.
 2. Add a check of the Markdown it needs to `TEMPLATE_RULES` in `src/content/check-docs.ts`. A block that is missing is an error only when
    the page makes no sense without it. The rules of a package README are in `../model/src/package-readme.ts`.
-3. Choose the component in `src/components/overrides/MarkdownContent.astro`. Its default slot is the rendered Markdown.
+3. Choose the component in `src/components/overrides/MarkdownContent.astro`. Its default slot is the rendered Markdown;
+   `Astro.slots.render('default')` gives it as a string, to split it at the headings.
 4. Only for a landing page: set Starlight's `template: 'splash'` in `entryData` of `src/content/loader.ts`. The page then has no page
    title, no side columns and no padding, and `Hero` prints the H1. The menu on phones stays.
 5. Add a page to `test/fixtures/design/docs/`, and raise `ENTRY_FORMAT`.
