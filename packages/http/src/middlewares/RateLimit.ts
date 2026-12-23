@@ -122,7 +122,8 @@ const OPTIONS_SCHEMA = {
     shared: { enum: [true, false] },
   },
   allOf: [
-    { if: { type: 'object', required: ['config'], properties: { config: { type: 'string' } } }, then: { required: ['default'] } },
+    // not `type: 'string'`: with coerceTypes on, testing for it would turn a false into 'false'
+    { if: { type: 'object', required: ['config'], properties: { config: { not: { const: false } } } }, then: { required: ['default'] } },
     // the route ruled `headers` out in code: no default may bring it back
     {
       if: { type: 'object', required: ['headers'], properties: { headers: { const: false } } },
