@@ -110,6 +110,8 @@ All are `@Migration('queue')` and run on the `queue` connection.
 | `Queue_2026_10_03_00_00_00` | Adds `InitiatorType` and `InitiatorId` |
 | `Queue_2026_10_17_00_00_00` | Turns `Status` back into `varchar(32)`, keeping the `'created'` default |
 
+Each `down()` undoes its `up()`, except that of `Queue_2026_07_02_00_00_00`, which rejects: narrowing the widened columns would lose data.
+
 The column changes are `modify()` calls on every driver. On SQLite each modifying `alterTable()` rebuilds `queue_jobs`, keeping its rows and indexes; see [SQLite `ALTER TABLE`](../orm-sqlite/04-schema-and-ddl.md#modifying-columns).
 
 ## Services and extension points

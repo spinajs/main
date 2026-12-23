@@ -453,6 +453,14 @@ describe('RateLimitMiddleware', () => {
     });
   });
 
+  describe('declared unlimited under the shipped validation options', () => {
+    it('stays false: the option check does not coerce it to text', async () => {
+      const mw = await makeObjectMiddleware({ config: false }, { validation: { coerceTypes: true } });
+      expect(await registrationError(mw)).to.eq(undefined);
+      expect(mw.isEnabled(ROUTE, CONTROLLER)).to.eq(false);
+    });
+  });
+
   describe('rateLimitSchema', () => {
     it('describes false or settings over the default, refusing unknown and out-of-range settings', () => {
       const schema = rateLimitSchema({ limit: 30, windowSeconds: 60, by: 'ip' }, 'POST /x') as { default: unknown; anyOf: { enum?: unknown[]; propertyNames?: unknown; properties?: Record<string, unknown> }[] };

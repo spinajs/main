@@ -20,7 +20,7 @@ API tokens and JWT bearer authentication for SpinaJS 3.0, behind the
   the identity links.
 - The CLI: `authn:token-create`, `authn:token-delete` and
   `authn:token-delete-expired` (run it on a schedule).
-- The migration `RbacHttpTokenInitial_2026_08_11_01_00_00`: creates
+- The migration `AuthnTokenInitial_2026_08_11_01_00_00`: creates
   `rbac_access_tokens` in its 3.0 shape. 3.0 starts from an empty database; no
   migration upgrades a 2.x table.
 

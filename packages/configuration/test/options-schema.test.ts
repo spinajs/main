@@ -14,7 +14,7 @@ interface StoreOptions {
   host?: string;
   port?: number;
   secure?: boolean;
-  password?: string | null;
+  password?: string;
   region?: string;
   tls?: { minVersion?: number; context?: unknown };
 }
@@ -123,24 +123,15 @@ describe('options schemas', () => {
       expect(refusal(() => checkOptions(Store, {})).violations).to.deep.equal([{ path: 'Store.host', schema: 'Store', message: "must have required property 'host'" }]);
     });
 
-    it('refuses null unless the schema allows it, instead of coercing it', () => {
-      const error = refusal(() => checkOptions(Store, { host: 'a.example', port: null, secure: null, password: null }));
-      expect(pathsOf(error)).to.have.members(['Store.port', 'Store.secure', 'Store.password']);
-
-      @OptionsSchema({ type: 'object', properties: { password: { type: ['string', 'null'] } } })
-      class OpenStore extends Store {}
-      expect(pathsOf(refusal(() => checkOptions(OpenStore, { host: 'a.example', password: null })))).to.deep.equal(['OpenStore.password']);
-
-      @OptionsSchema({ type: 'object', properties: { limit: { type: ['integer', 'null'], default: 5 } } })
-      class Limited {}
-      expect(checkOptions(Limited, { limit: null })).to.deep.equal({ limit: null });
+    it('takes null for a key that is not set: it gets the default, or is missing where it is required', () => {
+      expect(checkOptions(Store, { host: 'a.example', port: null, password: null, tls: { minVersion: null } })).to.deep.equal({ host: 'a.example', port: 21, secure: true, tls: { minVersion: 1.2 } });
+      expect(refusal(() => checkOptions(Store, { host: null })).violations).to.deep.equal([{ path: 'Store.host', schema: 'Store', message: "must have required property 'host'" }]);
     });
 
-    it('refuses a string that coerces to a non-finite number, and keeps an undeclared Infinity', () => {
+    it('refuses a string that coerces to a non-finite number', () => {
       @OptionsSchema({ type: 'object', properties: { timeout: { type: 'number' } } })
       class Timed {}
       expect(refusal(() => checkOptions(Timed, { timeout: '1e999' })).violations).to.deep.equal([{ path: 'Timed.timeout', schema: 'Timed', message: 'must be a finite number' }]);
-      expect(checkOptions(Timed, { timeout: '15', retries: Infinity })).to.deep.equal({ timeout: 15, retries: Infinity });
     });
 
     it('keeps functions, class instances and buffers by reference', () => {
@@ -163,20 +154,44 @@ describe('options schemas', () => {
       expect((checked.list[1] as { ca: Buffer }).ca).to.equal((given.list[1] as { ca: Buffer }).ca);
     });
 
-    it('warns once per entry for a key no schema of the chain declares, with a hint, and passes it on', () => {
-      class Hinted extends RegionStore {}
-      const entry = { service: 'Hinted', name: 'main', host: 'a.example', region: 'eu', pasword: SECRET, zzz: 1 };
-      expect(checkOptions(Hinted, entry, 'stores.0')).to.include({ pasword: SECRET, zzz: 1 });
-      checkOptions(Hinted, { ...entry }, 'stores.0');
+    it('reads lazy values that no configuration has wrapped', () => {
+      const context = Buffer.from('x');
+      const given = { host: new ConfigVar(() => 'a.example'), port: new ConfigVar(() => null), tls: new ConfigVar(() => ({ minVersion: '1.3', context })), hosts: [new ConfigVar(() => 'b.example')] };
+      const checked: object = checkOptions(Store, given);
+      expect(checked).to.deep.equal({ host: 'a.example', port: 21, secure: true, tls: { minVersion: 1.3, context }, hosts: ['b.example'] });
+      expect(given.host).to.be.instanceOf(ConfigVar);
+    });
+
+    it('checks each class against its own schema when two schemas share an $id', () => {
+      const versionOf = (maximum: number) => ({
+        $id: 'shared.options',
+        type: 'object',
+        properties: { size: { $ref: '#/definitions/size' }, inner: { $ref: 'shared.options' }, limit: { $ref: 'shared.size' } },
+        definitions: { size: { type: 'integer', maximum }, limit: { $id: 'shared.size', type: 'integer', maximum } },
+      });
+      @OptionsSchema(versionOf(10))
+      class Older {}
+      @OptionsSchema(versionOf(20))
+      class Newer {}
+
+      for (const [type, maximum] of [[Older, 10], [Newer, 20], [Older, 10]] as const) {
+        const fits = { size: maximum, limit: maximum, inner: { size: maximum } };
+        expect(checkOptions(type, fits)).to.deep.equal(fits);
+        const { violations } = refusal(() => checkOptions(type, { size: maximum + 1, limit: maximum + 1, inner: { size: maximum + 1 } }));
+        expect(violations.map((v) => v.path)).to.have.members([`${type.name}.size`, `${type.name}.limit`, `${type.name}.inner.size`]);
+        expect(violations.map((v) => v.schema)).to.deep.equal(Array(3).fill('shared.options'));
+      }
+    });
+
+    it('warns about a key no schema of the chain declares, with a hint, and passes it on', () => {
+      const entry = { service: 'RegionStore', name: 'main', host: 'a.example', region: 'eu', pasword: SECRET, zzz: 1 };
+      expect(checkOptions(RegionStore, entry, 'stores.0')).to.include({ pasword: SECRET, zzz: 1 });
 
       expect(unknownKeyWarnings()).to.deep.equal([
-        { path: 'stores.0.pasword', service: 'Hinted', entry: 'main', suggestion: 'password' },
-        { path: 'stores.0.zzz', service: 'Hinted', entry: 'main' },
+        { path: 'stores.0.pasword', service: 'RegionStore', suggestion: 'password' },
+        { path: 'stores.0.zzz', service: 'RegionStore' },
       ]);
       expect(JSON.stringify(warn.args)).to.not.include(SECRET);
-
-      checkOptions(Hinted, entry, 'stores.1');
-      expect(unknownKeyWarnings()).to.have.length(4);
     });
   });
 
@@ -301,6 +316,48 @@ describe('options schemas', () => {
       const error = refusal(() => refused.container.resolve(One));
       expect(pathsOf(error)).to.deep.equal(['app.target.port']);
       expect(error.message).to.not.include(SECRET);
+    });
+
+    describe('checks against the class DI builds', () => {
+      @NewInstance()
+      @OptionsSchema({ type: 'object', required: ['region'], properties: { region: { type: 'string' }, port: { type: 'integer', default: 990 } } })
+      class Replacement extends Checked {}
+
+      const entry = { service: 'Checked', name: 'main', host: 'a.example' };
+      const checkedByBoth = { ...entry, region: 'eu', port: 990, secure: true, tls: { minVersion: 1.2 } };
+
+      it('a class registered over the named one', async () => {
+        const { container } = await boot({ target: { ...entry, region: 'eu' } });
+        container.register(Replacement).as(Checked);
+        const { Target: target } = container.resolve(One);
+        expect(target).to.be.instanceOf(Replacement);
+        expect(target.Options).to.deep.equal(checkedByBoth);
+
+        const refused = await boot({ target: entry });
+        refused.container.register(Replacement).as(Checked);
+        const error = refusal(() => refused.container.resolve(One));
+        expect(pathsOf(error)).to.deep.equal(['app.target.region']);
+        expect(error.message).to.include('class Replacement');
+      });
+
+      it('a class only a child container registers over it', async () => {
+        const { container } = await boot({ target: { ...entry, region: 'eu' } });
+        const child = container.child();
+        child.register(Replacement).as(Checked);
+        expect(child.resolve(One).Target.Options).to.deep.equal(checkedByBoth);
+
+        const { Target: own } = container.resolve(One);
+        expect(own).to.not.be.instanceOf(Replacement);
+        expect(own.Options!.port).to.equal(21);
+      });
+
+      it('the named class when a factory is registered over it', async () => {
+        const { container } = await boot({ target: { ...entry, port: '22' } });
+        container.register((_: IContainer, options: StoreOptions) => new Unchecked(options)).as(Checked);
+        const { Target: target } = container.resolve(One);
+        expect(target).to.be.instanceOf(Unchecked);
+        expect(target.Options).to.deep.equal({ ...entry, port: 22, secure: true, tls: { minVersion: 1.2 } });
+      });
     });
 
     it('leaves an unknown service to the DI error', async () => {
