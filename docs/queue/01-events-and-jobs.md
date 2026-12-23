@@ -9,10 +9,11 @@ Emitting, from `MyJob.emit(values, options?)` or `MyEvent.emit(values, options?)
 1. The static `emit()` builds a plain `IQueueMessage`: `values`, then `Type`, `CreatedAt` (`values.CreatedAt` or now) and `Name` (the class name), then `options`. `QueueJob.emit()` also sets `Persistent: true` unless `values` or `options` set it.
 2. `ev(message)` resolves `QueueService` from DI and calls `emit(message)`.
 3. `DefaultQueueService.emit()` runs `beforeEmit()` of every [message hook](06-message-hooks.md), in the reverse of the handling chain: the highest `order` first, hooks of one order from the last registered. A hook that throws rejects `emit()` and nothing is sent.
-4. It finds the connections the message is routed to (see [Connections and routing](02-connections-and-routing.md)). An unknown connection name throws `ConnectionNotFound`.
-5. For a job it sets `JobId` to a new UUID v4, unless the message already carries one. All routed connections get the same `JobId`.
-6. It awaits `QueueClient.emit(message)` on each connection in turn.
-7. It returns the `JobId` for a job and `undefined` for an event.
+4. It sets `MessageId` to a new UUID v4, unless the message already carries one. For a job it sets `JobId` to the `MessageId`, unless the caller set one ([Message ids and headers](13-message-ids-and-headers.md)).
+5. It finds the connections the message is routed to (see [Connections and routing](02-connections-and-routing.md)). An unknown connection name throws `ConnectionNotFound`.
+6. With `queue.outbox.enabled` and a database transaction open, it writes the message to the [outbox](10-outbox.md) in that transaction and sends nothing now.
+7. Otherwise it awaits `QueueClient.emit(message)` on each connection in turn. All of them get the same `MessageId` and `JobId`.
+8. It returns the `JobId` for a job and `undefined` for an event.
 
 Consuming, from `QueueService.consume(MessageClass, callback?, subscriptionId?, durable?)`:
 
@@ -37,7 +38,7 @@ sequenceDiagram
   participant Worker
   App->>Service: MyJob.emit(values) via ev()
   Service->>Hook: beforeEmit(message)
-  Service->>Client: emit(message) with JobId
+  Service->>Client: emit(message) with MessageId and JobId
   Service-->>App: JobId
   Worker->>Service: consume(MyJob)
   Service->>Client: subscribe(MyJob, handler)
@@ -62,6 +63,8 @@ sequenceDiagram
 | `IJobProgressMeta` | interface | `phase?: string`, `message?: string` |
 | `IJobFailureContext` | interface | `attempt`, `maxAttempts`, `isFinal`, `jobId`, passed to `onFailed()` |
 | `jobOptions(message)` | function | The `@Job` options of a message's own class, or `{}`. An unknown `runAs` or `tenancy` value is left out |
+| `IQueueMessage`, `IQueueJob` | interfaces | The wire message: the fields below. `IQueueJob` adds `JobId` and `RetryCount`. Use them in hooks and transports, which see the wire message and not the class |
+| `IEventOption` | interface | The options of `@Event()`: `durable?` |
 
 ### Message fields
 
@@ -76,6 +79,8 @@ sequenceDiagram
 | `SchedulePeriod` | `number` | caller | Milliseconds between repeated deliveries |
 | `ScheduleRepeat` | `number` | caller | How many times to repeat the delivery |
 | `ScheduleCron` | `string` | caller | Cron schedule for delivery |
+| `MessageId` | `string` | `DefaultQueueService.emit()` or caller | Names one message across retries, redeliveries and transports |
+| `Headers` | `Record<string, string>` | caller, hooks, transport | Metadata outside the message's own fields, carried as broker headers ([Message ids and headers](13-message-ids-and-headers.md)) |
 | `Initiator` | `IQueueInitiator` | a message hook | Who emitted the message: `type`, `id`, optional `ceiling`. The queue never sets it |
 | `JobId` | `string` | `DefaultQueueService.emit()` or caller | Job identity, key of the `queue_jobs` row |
 | `RetryCount` | `number` | caller | Retries after the first failed run; `0` when unset |
@@ -161,11 +166,12 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 
 - **One instance per delivery.** `consume()` builds each delivery with `DI.resolve(MessageClass)`, and `@Job()` and `@Event()` mark the class `@NewInstance()`. A lifetime decorator written above them, such as `@Singleton()`, wins: deliveries then share one object, so a field missing from a later message keeps an earlier message's value, `Initiator` included.
 - **`Persistent` defaults to `true` only in `QueueJob.emit()`.** A job instance passed to `ev()` or `QueueService.emit()` keeps whatever `Persistent` you set.
-- **`emit()` mutates its argument.** `DefaultQueueService.emit()` writes `JobId` onto the message object you pass.
+- **`emit()` mutates its argument.** `DefaultQueueService.emit()` writes `MessageId`, `JobId` and the trace `Headers` onto the message object you pass. Emitting the same instance twice therefore sends one `MessageId` and one `JobId` twice, and the second job is skipped once the first finished. Build a new instance for each emit.
 - **A caller-supplied `JobId` is kept.** Two emits with one `JobId` share one job row; the second is skipped once the first finished (see [deduplication](03-job-tracking.md#important-behaviour)).
+- **A repeated job runs once.** Every repeat of `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` carries the same `JobId`, so with `queue.deduplicate` on (the default) the repeats after the first finished run are skipped. For recurring work, emit a new job from a [scheduled task](../scheduler/README.md).
 - **`emit()` is not atomic across connections.** A message routed to several connections is sent one connection at a time; a failure leaves the earlier connections with the message.
 - **`consume()` without a callback succeeds for an event**, but every delivery then throws `InvalidArgument`.
-- **A job's `callback` runs after `execute()`**, outside the tracking flow: its error reaches the transport, but the job row already says `success`.
+- **A job's `callback` runs after `execute()`**, outside the tracking flow. When it throws, the job row already says `success`, so the retried copy is skipped as finished and the callback does not run again. Put work that must succeed into `execute()`.
 - **The static `emit()` takes `options: IMessageOptions`, whose fields are all required.** Put single options such as `ScheduleDelay` into `values` instead.
 - **`QueueMessage`'s constructor sets `Name` after `hydrate(data)`**, so `new MyEvent({ Name })` keeps the class name. A `CreatedAt` in `data` is kept; without one it is now.
 
@@ -173,6 +179,7 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 
 - Name message classes uniquely across the app. `Name` is the class name, and routing, consumer filtering and the job row all use it.
 - Keep message fields JSON-safe; override `hydrate()` for anything richer.
+- Make every handler safe to run twice: delivery is at least once ([What happens when something fails](03-job-tracking.md#what-happens-when-something-fails)).
 - Use `RetryCount` on the job, not a retry loop inside `execute()`: each failed run is recorded and the transport applies its backoff.
 - Use `onFailed()` with `ctx.isFinal` for alerts, so you get one alert per job, not one per attempt.
 - Report progress with `phase` and `message`; they are always persisted, while bare percentages are throttled.

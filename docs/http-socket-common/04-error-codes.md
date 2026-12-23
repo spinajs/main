@@ -23,12 +23,12 @@ Thirteen error codes, a wire shape `SocketError` that carries one, and `SocketEx
 | `forbidden` | no | `Forbidden`, authz `AccessDenied`, a disallowed origin. |
 | `not_found` | no | `ResourceNotFound`. |
 | `conflict` | no | `ResourceDuplicated`. |
-| `failed_precondition` | no | `InvalidOperation`, a stream command called as a plain command, an idempotency key on a non-idempotent command. |
+| `failed_precondition` | no | `InvalidOperation`, a stream command called as a plain command, an idempotency key on a non-idempotent command or used again with another payload (`details: { reason: 'idempotency_key_reuse' }`). |
 | `unimplemented` | no | Unknown command, `NotSupported`, `MethodNotImplemented`. |
 | `deadline_exceeded` | yes | The command deadline passed; a stream stalled without credit. |
 | `cancelled` | no | The client sent a `cancel` frame. |
 | `resource_exhausted` | yes | Rate limit, too many commands or streams in flight; payload size limit (sent with `retryable: false`). |
-| `unavailable` | yes | Server shutting down, connection closed, durable predecessor not completed. |
+| `unavailable` | yes | Server shutting down, connection closed, durable predecessor not completed, idempotency key running on another instance. |
 | `version_mismatch` | no | Handshake `protocol` differs from `PROTOCOL_VERSION`. |
 | `internal` | no | Any unmapped error; carries `errorId`. |
 
@@ -85,7 +85,7 @@ new SocketException(code: ErrorCode, message: string, options?: SocketExceptionO
 ## Best practices
 
 - Throw `SocketException` from socket handlers when the code matters to the client; throw spinajs exceptions when the same service also serves HTTP, since both map them.
-- Retry on `err.retryable`, never on a list of codes, and wait `err.retryAfterMs` when it is set.
+- Retry on `err.retryable`, never on a list of codes, and wait `err.retryAfterMs` when it is set. `retryable` does not say that the first attempt did nothing: after `deadline_exceeded` or `unavailable` the handler may have run. Retry a command that changes data only when running it twice is harmless, or send it as a [durable command](../http-socket-client/README.md).
 - Show `errorId` to users of an `internal` error; it finds the server log line.
 
 ## Patterns and antipatterns
@@ -109,6 +109,8 @@ if (err instanceof SocketException && err.retryable) retry(err.retryAfterMs);
 ## Examples
 
 ### Retry a command while the server says it is retryable
+
+For reads, and for commands that may run twice.
 
 ```ts sample
 import { SocketException } from '@spinajs/http-socket-common';

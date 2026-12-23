@@ -105,6 +105,8 @@ class EmailDeferredConf extends FrameworkConfiguration {
         ],
       },
       email: {
+        // No string templates here: no default template filesystem to register.
+        templateFs: '',
         retry: { count: 3 },
         connections: [{ name: 'test', service: 'FakeEmailSender' }],
       },

@@ -117,13 +117,13 @@ Details: [Extending an existing dialect](../08-extending-an-existing-dialect.md)
 
 - **Every connection of a dialect.** Register the subclass under the stock string before the `Orm` boots: `DI.register(GuardedSqliteDriver).as('orm-driver-sqlite')`.
 - **Another dialect.** Subclass `MySqlOrmDriver` or `PostgresOrmDriver` the same way; both take `SqlDeleteQueryCompiler` from the shared layer.
-- **Another clause.** The steps are the same for any compiler or statement token: `LimitQueryCompiler` ([LIMIT -1 on SQLite](../02-query-compilers.md#page-with-limit--1-offset--on-sqlite)), `InStatement` ([case-insensitive `whereIn()`](../08-extending-an-existing-dialect.md#match-e-mail-addresses-case-insensitively-in-wherein-on-every-sqlite-connection)), `DateWrapper` ([`CAST(... AS DATE)` on PostgreSQL](../03-statements.md#services-and-extension-points)).
+- **Another clause.** The steps are the same for any compiler or statement token: `LimitQueryCompiler` ([a maximum page size](../02-query-compilers.md#refuse-a-page-of-more-than-1000-rows)), `InStatement` ([case-insensitive `whereIn()`](../08-extending-an-existing-dialect.md#match-e-mail-addresses-case-insensitively-in-wherein-on-every-sqlite-connection)), `DateWrapper` ([`CAST(... AS DATE)` on SQL Server](../03-statements.md#services-and-extension-points)).
 
 ## Pitfalls
 
 - **Registered before `super.resolve()`.** The stock registration made afterwards overwrites yours, and nothing is guarded.
 - **Registered in the root container.** `DI.register(GuardedDeleteQueryCompiler).as(DeleteQueryCompiler)` has no effect: every SQL driver registers `DeleteQueryCompiler` in its own container, which answers first.
-- **MSSQL has its own delete compiler**, and it is not exported. Extending `SqlDeleteQueryCompiler` in an `MsSqlOrmDriver` subclass would replace the MSSQL spelling with the shared one.
+- **MSSQL has its own delete compiler**, `MsSqlDeleteQueryCompiler`, and it is not exported. Extending `SqlDeleteQueryCompiler` in an `MsSqlOrmDriver` subclass would replace the MSSQL spelling with the shared one.
 - **A middleware condition counts.** The compiler sees every statement, also one a query middleware added (a tenant filter), so a delete narrowed only by such a filter passes. Use `requireWhere()` where the caller must name the rows.
 - **Code that empties a table on purpose** with `del()` now fails on that connection until it says `.where(true)`. Run the test suite against the guarded driver before you switch production to it. `driver.truncate()` compiles through `TruncateTableQueryCompiler` and is not affected.
 

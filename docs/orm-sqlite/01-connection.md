@@ -14,8 +14,9 @@
    4. With `ForeignKeys: true`, runs `PRAGMA foreign_keys = ON` on the new handle and reads it back. When the pragma fails, or reads anything but `1` (a SQLite build without foreign-key support ignores it silently), it closes the handle and rejects; the second case rejects with `OrmException('ForeignKeys is set, but this sqlite build does not enforce foreign keys')`.
    5. Publishes the handle as `Db`. Statements reach the writer only from here on, so none runs before the pragma.
    6. `openReadPool()` opens the read-only handles. See [Read handle pool](02-read-pool.md).
-   7. Logs a `warn` on `orm-driver-<Name>` when `Database` is set, is not `main` (any case) and at least one read handle opened; the message names the connection, the database and `Pool.Max: 1`.
-   8. Sets `State` to `ConnectionState.Connected`.
+   7. Reads `PRAGMA journal_mode` once. Read handles on a WAL file make `stream()` use a cursor; see [Streams](02-read-pool.md#streams). The driver never changes the mode.
+   8. Logs a `warn` on `orm-driver-<Name>` when `Database` is set, is not `main` (any case) and at least one read handle opened; the message names the connection, the database and `Pool.Max: 1`.
+   9. Sets `State` to `ConnectionState.Connected`.
 5. **Execute.** `SqlDriver.execute()` compiles the builder and calls `executeOnDb(stmt, params, queryContext)`. `executeOnDb()` holds a writer-handle statement issued from outside an open transaction until it ends (see [Transactions](03-transactions.md#important-behaviour)), then `runStatement()` converts the bindings with `SqlDriver.toDriverParams()` (see [Schema and DDL](04-schema-and-ddl.md#value-conversion)), picks a handle with `handleFor(queryContext)` and calls the `sqlite3` method listed in [Result shapes](#result-shapes). `SQLITE_BUSY` outside a transaction is retried, see [Errors](#errors).
 6. **`disconnect()`.** Stops the health check, sets `State` to `Disconnected`, closes every read handle, then closes the writer. A close error rejects.
 
@@ -135,12 +136,17 @@ Overridable members of `SqliteOrmDriver`:
 | `executeOnDb(stmt, params, context)` | public | hold an outside writer statement while a transaction is open, then `runStatement()` | add tracing; call `super.executeOnDb()` |
 | `runStatement(stmt, params, context)` | protected | retry `SQLITE_BUSY` outside a transaction, convert `Date` bindings, send on `handleFor(context)`, shape the result, map errors with `mapSqliteError()`; never held | map more errors |
 | `usesWriter(context)` | protected | `true` for non-`Select`, inside transactions and when there are no read handles; side-effect free | route differently; both `handleFor()` and the writer gate in `executeOnDb()` follow it, so they stay in sync. See [Read handle pool](02-read-pool.md#services-and-extension-points) |
+| `isRetryableError(err)` | public | `SQLITE_BUSY` outside a transaction; always `false` inside one | retry more error codes; keep the refusal inside a transaction |
 | `handleFor(context)` | protected | the writer when `usesWriter(context)`, else round-robin read handle | pick among read handles differently; to send a query to the writer, override `usesWriter()` instead, or the writer gate does not hold it |
 | `beginStatement(options?)` | protected | `BEGIN TRANSACTION` | `BEGIN IMMEDIATE TRANSACTION`; see [Transactions](03-transactions.md#transaction-primitives-custom-implementation) |
 | `SqliteTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `DELETE FROM <table> WHERE 0` inside the transaction: takes the `RESERVED` lock | leave as is |
 | `openReadPool(filename)`, `closeReadPool()` | protected | open `Max - 1` read-only handles / close them | change how read handles open |
+| `executeStreamOnDb(stmt, params, options)` | public | steps one prepared statement on a read handle; throws `StreamNotSupported` when the read would go to the writer | leave as is; `stream()` calls it when `supportedFeatures().streaming` is `true` |
+| `explain(sql, bindings, rawSql?)` | public | `EXPLAIN QUERY PLAN` as a `QueryPlan`; see [Query plans](06-query-dialect.md#query-plans) | leave as is |
+| `rebuildTable(name, transform)` | public | the table rebuild behind `.modify()`; see [Modifying columns](04-schema-and-ddl.md#modifying-columns) | call it for a change SQLite has no `ALTER TABLE` form for |
+| `transactionWithoutForeignKeys(run)` | public | a transaction with `PRAGMA foreign_keys` off around it | call `Transactions.schemaChange()` instead: it also checks the keys before the commit. See [Change a referenced table](04-schema-and-ddl.md#change-a-referenced-table-with-foreign-keys-enforced) |
 | `warnAboutUnseenDatabase()` | protected | warns when `Database` is not `main` and read handles are open | override as a no-op when `usesWriter()` already routes those reads to the writer |
-| `supportedFeatures()` | public | `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true }` | leave as is; the core picks key read-back and transaction queueing from it |
+| `supportedFeatures()` | public | `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true }` | leave as is; the core picks key read-back and transaction queueing from it |
 | `ping()` | public | `PRAGMA schema_version` on the writer; `false` without a writer or when it fails | probe something else |
 | `foreignKeysEnforced()` | public | `PRAGMA foreign_keys` on the writer handle, without the writer gate (`_begin()` reads it while the gate is closed); `schema().foreignKeysEnforced()` answers from it | leave as is |
 | `poolMetrics()` | public | `{ Size: writer + read handles, InUse: 0, Waiting: 0 }` | report other gauges |
@@ -200,6 +206,8 @@ export class PatientConfiguration extends FrameworkConfiguration {
 - `Schema` statements without bindings run with `sqlite3`'s `exec()`, so `schema().raw('A; B')` runs both. With bindings, and for `Transaction` statements, `run()` executes only the first statement of the string.
 - Only unique and primary-key violations become `UniqueViolation` (a `ResourceDuplicated`), on inserts, upserts and updates alike. A `NOT NULL`, `CHECK` or foreign-key failure shares the `SQLITE_CONSTRAINT` code and becomes `ConstraintViolation`.
 - A `Date` binding is written as the connection's `DatetimeValueConverter` writes it, in raw SQL too. `sqlite3` alone would bind it as epoch milliseconds, which never equals a stored datetime.
+- Bind a 64-bit integer as a string, which is what an `@Int64()` column does. `sqlite3` has no `bigint` binding, so never pass a `bigint` to a model-less builder or to raw SQL. A value past `Number.MAX_SAFE_INTEGER` is stored exactly, but `sqlite3` returns it as a rounded number and an `@Int64()` column throws on read: keep such values in a text column.
+- Bind JSON as text: `sqlite3` reads a plain object as named parameters, and the statement fails with `SQLITE_RANGE: column index out of range`. A JSON model column stringifies its value itself.
 - `tableInfo()` marks a column `Unique` when a unique index covers that column alone, because `onDuplicate()` without columns uses the `Unique` columns as its conflict target. Name a composite target there explicitly: `onDuplicate(['A', 'B'])`. A model upsert (`insert(InsertBehaviour.InsertOrUpdate)`, instance or static) finds a composite unique index itself, through `UniqueConstraints`. Table and index names are quoted in the `PRAGMA` calls.
 - `tableInfo()` tolerates a missing `__orm_db_value_converters__` map: on a driver no `Orm` registered converters for, `DefaultValue` keeps the parsed value.
 - `OrmException` messages read `at undefined@undefined`, because SQLite has no `User` or `Host`.
@@ -289,16 +297,21 @@ export class PerEnvironmentConfiguration extends FrameworkConfiguration {
 
 ### Query an attached archive database
 
-`ATTACH` runs as a `Schema` statement on the writer handle. Read handles do not see the attachment, so read the attached tables inside a transaction (which stays on the writer) or with `Pool.Max: 1`. A connection whose `Database` names a database other than `main` logs a warning at connect while it has read handles open, since its selects outside a transaction run on them.
+`ATTACH` runs as a `Schema` statement on the writer handle and lasts as long as the handle. Run it once, after `Orm` resolved: a second `ATTACH` under the same name fails with `database archive is already in use`, and a reconnect opens a new handle without it. Read handles do not see the attachment, so read the attached tables inside a transaction (which stays on the writer) or with `Pool.Max: 1`. A connection whose `Database` names a database other than `main` logs a warning at connect while it has read handles open, since its selects outside a transaction run on them.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { OrmDriver } from '@spinajs/orm';
 
-export async function closedArchiveOrders() {
+/** Call once at boot. */
+export async function attachArchive() {
   const driver = DI.resolve<OrmDriver>('OrmConnection', ['main'])!;
 
   await driver.schema().raw(`ATTACH DATABASE './data/archive.sqlite' AS archive`);
+}
+
+export async function closedArchiveOrders() {
+  const driver = DI.resolve<OrmDriver>('OrmConnection', ['main'])!;
 
   // database('archive') renders `archive`.`orders`, in inserts too; from('archive.orders') would quote it as one name
   return await driver.transaction(async () => driver.select().database('archive').from('orders').where('Status', 'closed'));

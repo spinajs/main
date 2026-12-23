@@ -80,8 +80,8 @@ export class SpanExportBootstrapper extends Bootstrapper {
 }
 
 export async function shutdown(): Promise<void> {
-  // Flushes what the processors still buffer before the process exits.
-  await Promise.all(detachers.splice(0).map((detach) => detach()));
+  // Flushes what the processors still buffer. A detach rejects when its backend is down; the shutdown goes on.
+  await Promise.allSettled(detachers.splice(0).map((detach) => detach()));
   await DI.dispose();
 }
 ```
@@ -91,9 +91,9 @@ export async function shutdown(): Promise<void> {
 1. The provider of `@spinajs/tracing` has one processor, `SpanProcessorHub`. The hub forwards `onStart`, `onEnd`, `forceFlush` and `shutdown` to the processors attached to it.
 2. Enrichers run first, then the other processors (sinks), each group in the order it was added.
 3. While no sink is attached, `HubSampler` records nothing. An enricher alone does not change that: importing an enricher keeps the cheap id-only mode. The first sink turns recording on, and the configured sampler decides from then on.
-4. A processor that throws in `onStart`, `onEnding` or `onEnd` is logged through the OpenTelemetry `diag` logger; the other processors still run and the request does not fail.
+4. A processor that throws in `onStart`, `onEnding` or `onEnd` is reported to the OpenTelemetry `diag` logger, which prints nothing until you call `diag.setLogger()`; the other processors still run and the request does not fail.
 5. `forceFlush()` and `shutdown()` of the hub call every processor, then rethrow the first failure.
-6. The detach function takes the processor off the hub, then calls its `forceFlush()` and `shutdown()`. A second call does nothing.
+6. The detach function takes the processor off the hub, then calls its `forceFlush()` and `shutdown()`, and rejects when one of them fails. A second call does nothing.
 
 `hub.size` counts every attached processor; `hub.recording` is `true` while at least one sink is attached.
 
@@ -113,6 +113,7 @@ export async function shutdown(): Promise<void> {
 
 ## See also
 
+- [Tracer provider, sampling and span processors](../02-provider-sampling-and-processors.md)
 - [Configure tracing: service name and sampling](02-configure-tracing.md)
 - [Assert spans in tests](05-test-spans.md)
 - [`@spinajs/telemetry-otel` span processors](../../telemetry-otel/03-span-processors.md)

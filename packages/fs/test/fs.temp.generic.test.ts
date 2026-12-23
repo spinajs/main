@@ -5,7 +5,7 @@ import sinon from 'sinon';
 
 import { DI, Injectable, NewInstance, ResolveException } from '@spinajs/di';
 import { fs, fsService, fsTemp, IFsTempOptions, IProviderConfiguration, MaxAgeTempCleanupStrategy, TempCleanupStrategy } from '../src/index.js';
-import { sleep } from '@spinajs/threading';
+import { sleep } from '@spinajs/util';
 import type { TestApp } from '@spinajs/testing';
 
 // custom sweep, interval scheduling inherited from MaxAgeTempCleanupStrategy

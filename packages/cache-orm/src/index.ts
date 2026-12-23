@@ -22,4 +22,4 @@ export * from './connections.js';
 export * from './cursor.js';
 export * from './retention.js';
 export * from './db-tag-bus.js';
-export * from './migrations/CacheTagLog_2026_11_17_00_00_00.js';
+export * from './migrations/index.js';

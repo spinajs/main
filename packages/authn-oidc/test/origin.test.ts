@@ -11,7 +11,8 @@ import { checkedRequestOrigin, requestOrigin } from '../src/origin.js';
 import { OidcProviders } from '../src/providers.js';
 import { readOidcOptions } from './support/oidc-config.js';
 import { recordingLog } from './support/recording-log.js';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const trusted = (setting: unknown) => {
   const trust = parseTrustProxy(setting, 'http.trustProxy');
@@ -90,7 +91,7 @@ describe('authn-oidc request origin', () => {
     }
     const generic = (over: Record<string, unknown> = {}) => ({ issuer: 'https://idp.example.test/realms/corp', clientId: 'canvas', clientSecret: { secret: 'S'.repeat(32) }, ...over });
     const providersWith = (env: string | undefined, publicOrigin: string | null, providers: Record<string, unknown>) => {
-      const p = readingFrom(new Probe(), fakeContainer({ 'authn.http.publicOrigin': publicOrigin }));
+      const p = bindConfigurationContainer(new Probe(), fakeContainer({ 'authn.http.publicOrigin': publicOrigin }));
       Object.defineProperty(p, 'Log', { value: recordingLog(p.lines) });
       p.env = env;
       p.options = readOidcOptions({ providers }, env);
@@ -126,7 +127,7 @@ describe('authn-oidc request origin', () => {
           return this.checkedOriginOf({ host: 'backend:3000', forwardedHost: 'public.example.test', forwardedProto: 'https', connection: { encrypted: false, peer: '10.0.0.5', clientIp: undefined, proxyTrust }, session: null });
         }
       }
-      const c = readingFrom(new Probe(), fakeContainer({ 'authn.http.trustProxy': 0, 'http.trustProxy': 0 }));
+      const c = bindConfigurationContainer(new Probe(), fakeContainer({ 'authn.http.trustProxy': 0, 'http.trustProxy': 0 }));
       expect(c.origin(parseTrustProxy('10.0.0.0/8', 'http.trustProxy'))).to.eq('https://public.example.test');
       expect(c.origin(parseTrustProxy(['192.0.2.1'], 'http.trustProxy'))).to.eq('http://backend:3000');
       expect(c.origin({ hops: 0 })).to.eq('http://backend:3000');
@@ -144,7 +145,7 @@ describe('authn-oidc request origin', () => {
         }
       }
       const warner = (o: { env?: string; publicOrigin?: string | null; trust?: unknown; redirectUri?: string | null }) => {
-        const c = readingFrom(new Warner(), fakeContainer({ 'authn.http.publicOrigin': o.publicOrigin ?? null }));
+        const c = bindConfigurationContainer(new Warner(), fakeContainer({ 'authn.http.publicOrigin': o.publicOrigin ?? null }));
         c.proxyTrust = parseTrustProxy(o.trust, 'http.trustProxy');
         const strategies = new Map([['corp', { provider: { options: { redirectUri: o.redirectUri ?? null } } }]]);
         Object.defineProperty(c, 'Providers', { value: { env: o.env, strategies: () => strategies } });

@@ -104,7 +104,7 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 
 - The keys with their own setting win over the same key in `Options`; `timezone` always comes from `TimeZone`.
 - With `TimeZone: 'UTC'` every new pooled connection runs `SET time_zone = '+00:00'` before it serves a statement, and `driver.clock().now()` compiles to `UTC_TIMESTAMP(3)`. A connection whose `SET` fails is destroyed and the statement that took it fails.
-- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`, a `fatal` `mysql2` error, ...), never inside a transaction, and never on a deadlock or lock wait timeout.
+- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`, a `fatal` `mysql2` error, ...), never inside a transaction, and never on a deadlock or lock wait timeout. A write whose answer was lost [can be applied twice](../01-mysql-driver.md#retries).
 
 The full key list is in [MySQL driver: Configuration](../01-mysql-driver.md#configuration); the probe and retry loop in [Observability and resilience](../../orm/13-observability-and-resilience.md).
 
@@ -118,6 +118,7 @@ The full key list is in [MySQL driver: Configuration](../01-mysql-driver.md#conf
 
 ## Pitfalls
 
+- **`BIGINT` above 2^53 - 1 is rounded.** `mysql2` returns it as a number. Set `Options: { supportBigNumbers: true }` when ids can grow that large; see [Value types](../01-mysql-driver.md#value-types).
 - **`Encoding: 'utf-8'`.** It is not a MySQL charset name; `connect()` rejects with `Unknown charset`. Use `utf8mb4` or a collation name such as `UTF8MB4_GENERAL_CI`.
 - **A named zone.** `TimeZone: 'Europe/Warsaw'` fails the resolve with `OrmException`: only `UTC`, `SYSTEM` and offsets like `+02:00` are accepted.
 - **`Pool.AcquireTimeout` does nothing here.** The pool queues requests without a limit, so a saturated pool shows up as latency, not errors. Watch `orm_pool_waiting` and `orm_pool_acquire_seconds`.

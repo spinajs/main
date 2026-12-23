@@ -1,9 +1,10 @@
 import { AsyncService, Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
-import { Clock, DbClock, FaultInjector, parseDuration } from '@spinajs/durable';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { Clock, DbClock, FaultInjector } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { IdempotencyInFlight, IdempotencyOutcomeUnknown, isCrash } from './errors.js';
+import { IdempotencyInFlight, IdempotencyOutcomeUnknown } from './errors.js';
 import { idempotencyKey } from './key.js';
 import { IdempotencyLeases } from './leases.js';
 import type { IdempotencyAcquisition, IdempotencyHandle } from './leases.js';
@@ -38,13 +39,13 @@ export class IdempotencyService extends AsyncService {
   protected Log: Log;
 
   /** Public: http-socket builds its own IdempotencyLeases on it, and the http gate checks its class at registration. */
-  @AutoinjectNamedService('idempotency.store', IdempotencyStore, { default: 'OrmIdempotencyStore' })
+  @AutoinjectNamedService('idempotency.store', IdempotencyStore)
   public Store: IdempotencyStore;
 
-  @Config('idempotency.lease', { defaultValue: '30s' })
+  @Config('idempotency.lease')
   protected Lease: string | number;
 
-  @Config('idempotency.sweepBatch', { defaultValue: 500 })
+  @Config('idempotency.sweepBatch')
   protected SweepBatch: number;
 
   @Autoinject(Clock)

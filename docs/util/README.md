@@ -1,6 +1,6 @@
 # `@spinajs/util`
 
-Utility functions and small building blocks shared across SpinaJS: argument validation, runtime assertions, async combinators, an immutable `TimeSpan`, process helpers, a Polly-style resilience pipeline, per-key backoff and throttling, and helpers for arrays, maps, JSON, strings and functions.
+Utility functions and small building blocks shared across SpinaJS: argument validation, runtime assertions, async combinators, an immutable `TimeSpan`, process helpers, a Polly-style resilience pipeline, per-key backoff and throttling, caches, crypto, and helpers for arrays, maps, JSON, strings and functions.
 
 It has **no** dependency on `@spinajs/di` and registers nothing in a container: every class is built with `new` and every option is a constructor argument. You put a shared instance into DI yourself when you want one (see [Sharing a pipeline through DI](08-custom-resilience-strategies.md#share-one-pipeline-through-di)). It does **not** read configuration files either.
 
@@ -10,15 +10,15 @@ It has **no** dependency on `@spinajs/di` and registers nothing in a container: 
 npm install @spinajs/util
 ```
 
-`args.ts` and `timespan.ts` import `luxon`. Install it next to the package (`npm install luxon`): `@spinajs/util` does not list it as a dependency.
+`luxon` is installed with the package; add it to your own dependencies when your code imports it.
 
-Everything except the crypto helpers is exported from the package root. Import by name:
+The package needs Node.js: the root loads `node:net`, `node:path` and `node:url`, so it does not run in a browser. Everything except the crypto and compile cache helpers is exported from the root. Import by name:
 
 ```ts
 import { TimeSpan, ResiliencePipelineBuilder, _check_arg, sleep } from '@spinajs/util';
 ```
 
-The crypto helpers need `node:crypto`, so they live in the Node-only subpath `@spinajs/util/crypto`; the root never loads it. The compile cache helpers live in `@spinajs/util/compile-cache`, so a launcher loads them without the rest of the package.
+The crypto helpers live in the subpath `@spinajs/util/crypto`; the root never loads `node:crypto`. The compile cache helpers live in `@spinajs/util/compile-cache`, so a launcher loads them without the rest of the package.
 
 ## Features
 
@@ -29,7 +29,7 @@ The crypto helpers need `node:crypto`, so they live in the Node-only subpath `@s
 | [Assertions](03-assertions.md) | `assert`, `assertNonNil`, `assertString` and other `asserts` guards that narrow a type |
 | [Async combinators](04-async-combinators.md) | `_chain`, `_pipe`, `_zip`, `_map`, `_concurrent`, `_batch`, branching and error combinators |
 | [TimeSpan](05-timespan.md) | Immutable duration: construction, parsing, `TimeSpanLike`, arithmetic, comparison, Date and Luxon interop |
-| [Process helpers](06-process-helpers.md) | `sleep`, `nextTick`, `withTimeout`, graceful shutdown handlers, typed environment variables |
+| [Process helpers](06-process-helpers.md) | `sleep`, `nextTick`, `withTimeout`, graceful shutdown handlers, typed environment variables, `packageLibDir`, `filePathOfUrl` |
 | [Resilience pipeline](07-resilience-pipeline.md) | `ResiliencePipelineBuilder`, strategy order, `ResilienceContext`, cancellation, `PredicateBuilder`, retry, timeout, fallback, circuit breaker, hedging, concurrency limiter |
 | [Custom resilience strategies](08-custom-resilience-strategies.md) | `ResilienceStrategy`, `addStrategy`, the low-level primitives, the strategy hooks, sharing a pipeline through DI |
 | [Keyed backoff](09-keyed-backoff.md) | `KeyedBackoff`: per-key exponential backoff in memory, eviction, the `delay` and `onFull` hooks, subclassing |
@@ -41,7 +41,8 @@ The crypto helpers need `node:crypto`, so they live in the Node-only subpath `@s
 | [Compile cache](15-compile-cache.md) | `@spinajs/util/compile-cache`: `enableCompileCache`, `flushCompileCache` and `compileCacheDir`, Node's compile cache in a per-user dir that only this user can write |
 | [Endpoints in logs](16-endpoints-in-logs.md) | `loggableEndpoint`, `loggableReason`, `loggableHost`, `redactSecrets`, `isHostName`, `hasBrokenUserinfo`: servers in log lines and errors without their credentials, and hosts refused before a DNS lookup |
 | [HTTP and network helpers](17-http-and-network-helpers.md) | `retryAfterMs`, `isRetryableHttpStatus`, `readCappedText`, `parseCidr`, `cidrMatcher`, `throttleIp` |
-| [Crypto helpers](14-crypto.md) | `@spinajs/util/crypto`: `sha256`, `hmacSha256`, `taggedHash`, constant-time comparison, strict base64url/base64/base32, `randomToken`, `processSecret`, `parseKeyMaterial` |
+| [Crypto helpers](14-crypto.md) | `@spinajs/util/crypto`: `sha256`, `hmacSha256`, `taggedHash`, constant-time comparison, strict base64url/base64/base32, `randomToken`, `processSecret`, `parseKeyMaterial`, `signWebhook` |
+| [System tasks](18-system-tasks.md) | `@SystemTask(reason)` and `systemTaskOf`: say why a schedule, CLI command or queue job runs as `SYSTEM` |
 
 ## Recipes
 

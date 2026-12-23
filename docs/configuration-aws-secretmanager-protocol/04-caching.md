@@ -70,7 +70,7 @@ DI.unregister(AwsSecretsManagerVarProtocol);
 - The cache belongs to the protocol singleton, not to `Configuration`. `DI.uncache(Configuration)` followed by a new resolve still reads cached values.
 - Within a TTL, a rotated secret is not seen by a `Configuration.load()`. Call `clearCache()` first.
 - Entries never shrink on their own: an expired entry stays in memory until it is refreshed or `clear()` runs. The number of entries is bounded by the distinct ids in your config.
-- `clear()` during a running fetch does not cancel it; when that fetch finishes it stores its value again.
+- `clear()` during a running fetch does not cancel it: its callers get the value, but it is not stored, so the next `resolve()` fetches again.
 - Two keys that differ only in fallback (`?default=`, `?optional=`) or JSON path share one entry.
 
 ## Best practices

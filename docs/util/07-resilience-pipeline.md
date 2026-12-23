@@ -113,7 +113,7 @@ Strategies are configured by the options object of each `add*` call. Every durat
 | `MinimumThroughput` | `number` | `100` | `>= 1` | Samples needed in the window before the ratio is checked |
 | `SamplingDuration` | `TimeSpanLike` | 30 s | | Rolling window of samples |
 | `BreakDuration` | `TimeSpanLike` | 5 s | | Time open before one trial call is let through |
-| `ManualControl` | `CircuitBreakerManualControl` | none | | `isolate()` rejects every call with `IsolatedCircuitException`; `reset()` closes the circuit |
+| `ManualControl` | `CircuitBreakerManualControl` | none | | `isolate()` rejects every call with `IsolatedCircuitException`; `reset()` closes the circuit. One instance controls one breaker: passed to a second, it stops controlling the first |
 | `OnOpened` | `({ Outcome?, BreakDuration }) => void` (or a promise) | none | | Awaited on each transition to `Open` |
 | `OnClosed` | `() => void` (or a promise) | none | | Awaited when a non-closed circuit closes |
 | `OnHalfOpened` | `() => void` (or a promise) | none | | Awaited when the first call after `BreakDuration` arrives |
@@ -124,7 +124,7 @@ Strategies are configured by the options object of each `add*` call. Every durat
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `ShouldHandle` | `ShouldHandle<T>` | any error | | Outcomes that start the next attempt at once instead of winning |
+| `ShouldHandle` | `ShouldHandle<T>` | any error | | Outcomes that start the next attempt at once instead of winning. Your own rule must match every error, see [Important behaviour](#important-behaviour) |
 | `MaxHedgedAttempts` | `number` | `1` | `>= 0` | Attempts beyond the first |
 | `Delay` | `TimeSpanLike` | 2 s | | Wait for a result before starting the next attempt |
 | `ActionGenerator` | `({ AttemptNumber, Context }) => () => Promise<T>` | re-run the inner chain | | The action of each attempt; `AttemptNumber` is 0 for the first |
@@ -138,7 +138,7 @@ Strategies are configured by the options object of each `add*` call. Every durat
 | `PermitLimit` | `number` | required | `>= 1` | Executions running at once |
 | `QueueLimit` | `number` | `0` | `>= 0` | Callers waiting for a permit, first in first out; one more is rejected with `RateLimiterRejectedException` |
 
-To read the limiter's counters, build the strategy yourself with `concurrencyLimiterStrategy(options)` and pass it to `addStrategy`. Its `stats` object reads live values: `active` (executions holding a permit), `queued` (waiting for one), `peak` (highest `active` seen) and `runs` (executions started; a rejected call is not counted).
+To read the limiter's counters, build the strategy yourself with `concurrencyLimiterStrategy(options)` and pass it to `addStrategy`. It returns a `ConcurrencyLimiterStrategy<T>`, a strategy whose `stats` (`ConcurrencyLimiterStats`) reads live values: `active` (executions holding a permit), `queued` (waiting for one), `peak` (highest `active` seen) and `runs` (executions started; a rejected call is not counted).
 
 ```ts
 const limiter = concurrencyLimiterStrategy<string>({ PermitLimit: 4, QueueLimit: Infinity });
@@ -219,14 +219,16 @@ getInvoice('2026-0042').then((r) => console.log(r.status), console.error);
 
 - The pipeline holds no state of its own, but the circuit breaker and concurrency limiter strategies do. The state lives in the strategy created by `add*`, so two pipelines from two `build()` calls on one builder share one breaker and one permit pool.
 - The timeout is pessimistic: the caller gets `TimeoutRejectedException` at once, but the callback keeps running unless it observes `ctx.Signal`.
-- A timeout of `0` rejects on the next timer tick. A missing or empty `Timeout` (`''`) throws `InvalidArgument` when the strategy is added.
+- A timeout of `0` rejects on the next timer tick. A `Timeout` of `undefined`, `null` or `''` throws `InvalidArgument` when the strategy is added.
 - Retry waits on `ctx.Signal`: when an outer timeout or your signal aborts, the pending delay rejects with the abort reason. With a zero delay, retry rejects with the abort reason instead of calling again.
 - `MaxDelay` caps the backoff only, not a value from `DelayGenerator`.
 - Retry rethrows the last error, or returns the last handled result, after the last attempt.
 - Hedging returns the last handled **result** when every attempt was handled and the last one did not throw. In practice `HedgingException` is not reached.
+- Give hedging a `ShouldHandle` that matches every error, such as `new PredicateBuilder<T>().handleError(() => true).handleResult(...)`, and decide which errors to retry in a retry strategy around it. Only a handled error reaches the caller.
+- A circuit breaker's `ShouldHandle` must not throw: the breaker records the call only after the predicate answered.
 - The circuit breaker records samples only while `Closed`. A call that finishes after the state changed (another call opened the circuit, or `ManualControl` isolated or reset it) does not change the state. `OnHalfOpened` fires on the first call after `BreakDuration`, not on a timer. While the trial call runs, other calls get `BrokenCircuitException`.
 - Hooks are awaited inline: a slow `OnRetry` or `OnOpened` delays the call that triggered it.
-- An error thrown by `FallbackAction` or a hook propagates to the caller.
+- An error thrown by `FallbackAction` or a hook propagates to the caller, except in two hooks that run outside the call: `OnTimeout`, which runs in the timer, and `OnClosed` when `ManualControl.reset()` triggers it. Catch every error inside those two.
 
 ## Best practices
 

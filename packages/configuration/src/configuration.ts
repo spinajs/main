@@ -31,7 +31,7 @@ import {
   normalizeEnvironment,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, IContainer, Injectable } from '@spinajs/di';
-import { isPathPrefix, isUnsafeKey, unsafeKeyIn } from '@spinajs/util';
+import { isPathPrefix, isUnsafeKey, unescapeJsonPointer, unsafeKeyIn } from '@spinajs/util';
 import { reportUsage, type UsageOptions } from '@spinajs/usage';
 
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
@@ -41,6 +41,7 @@ import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './ut
 import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
+import { defaultLazyVars, isUnresolved } from './lazy-defaults.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
 import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
@@ -64,8 +65,6 @@ function assertSafePath(path: string[] | string) {
   const unsafe = _.toPath(path).find(isUnsafeKey);
   if (unsafe !== undefined) throw new InvalidArgument(`Configuration path '${_.toPath(path).join('.')}' contains the reserved segment '${unsafe}'`);
 }
-
-const isUnresolved = (v: unknown) => v instanceof ConfigVar && (v.get() ?? null) === null;
 
 // True when one path is a prefix of the other: a module at, under or above a path.
 function overlaps(a: string[], b: string[]) {
@@ -192,8 +191,6 @@ export interface RefusedBranch {
 const DROPPED_KEY_MESSAGE = 'Configuration key ${path} is not declared by schema ${schema} and was removed${?suggestion}; did you mean ${suggestion}?${/suggestion}';
 const nonFiniteError = (instancePath: string): ErrorObject => ({ keyword: 'type', instancePath, schemaPath: '#', params: { type: 'finite number' }, message: 'must be a finite number' });
 
-const decodePointer = (segment: string) => segment.replace(/~1/g, '/').replace(/~0/g, '~');
-
 // Ajv tags the sub-errors of a propertyNames check with `propertyName`; the check itself reports the key in `params`.
 const isNameError = (e: ErrorObject) => e.propertyName !== undefined;
 
@@ -208,7 +205,7 @@ function toViolations(module: string, schema: string, errors: ErrorObject[]): Co
   for (const e of errors) {
     if (isNameError(e)) continue;
 
-    const segments = e.instancePath.split('/').filter((p) => p !== '').map(decodePointer);
+    const segments = e.instancePath.split('/').filter((p) => p !== '').map(unescapeJsonPointer);
     const key = keyOf(e);
     if (key !== undefined) segments.push(String(key));
 
@@ -1225,14 +1222,19 @@ export class FrameworkConfiguration extends Configuration {
       const module = _.toPath(owner.$configurationModule);
       if (module.length >= path.length || !isPathPrefix(module, path)) return true;
       const value = copyForCheck(_.get(this.Config, module) ?? {}) as object;
-      return this.Validator.validate(owner, _.set(value, path.slice(module.length), {}));
+      return this.validates(owner, _.set(value, path.slice(module.length), {}));
     });
+  }
+
+  private validates(s: IConfigurationSchema, value: unknown): boolean {
+    defaultLazyVars(s, value, unwrapLazy);
+    return this.Validator.validate(s, value);
   }
 
   // undefined when `value` passes. Ajv coerces a string such as '1e999' to a non-finite number and then skips every
   // numeric limit on it, so a value that passes is also walked for one.
   private refusalOf(s: IConfigurationSchema, value: unknown): ErrorObject[] | undefined {
-    if (!this.Validator.validate(s, value)) return this.lastErrors();
+    if (!this.validates(s, value)) return this.lastErrors();
     const paths = findNonFinite(copyForCheck(value, true), true);
     return paths.length === 0 ? undefined : paths.map(nonFiniteError);
   }
@@ -1247,7 +1249,7 @@ export class FrameworkConfiguration extends Configuration {
     let violations = toViolations(s.$configurationModule, schema, errors);
     if (violations.length === 0) {
       // An invalid configuration must never pass, whatever shape Ajv reported.
-      violations = errors.map((e) => ({ path: [s.$configurationModule, ...e.instancePath.split('/').filter((p) => p !== '').map(decodePointer)].join('.'), schema, message: e.message ?? e.keyword }));
+      violations = errors.map((e) => ({ path: [s.$configurationModule, ...e.instancePath.split('/').filter((p) => p !== '').map(unescapeJsonPointer)].join('.'), schema, message: e.message ?? e.keyword }));
     }
     return { errors, violations };
   }
@@ -1255,7 +1257,7 @@ export class FrameworkConfiguration extends Configuration {
   private validateInPlace(s: IConfigurationSchema, config: unknown): boolean {
     keepUnresolvedVars = true;
     try {
-      return this.Validator.validate(s, config);
+      return this.validates(s, config);
     } finally {
       keepUnresolvedVars = false;
     }

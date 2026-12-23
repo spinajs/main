@@ -62,7 +62,7 @@ The two must be equal. `null` means the app booted without a manifest: `off`, or
 ## How it works
 
 - `spinajs build` records `app.root`, the folder it ran in. At boot `appRootOf` uses `SPINAJS_MANIFEST_ROOT` when set, else `app.root` when that folder exists on this machine, else the working directory. Building and running in `/app` keeps the paths the same.
-- Every file the manifest names (controllers, migrations, package config files) is resolved through `manifestFileFor`, which refuses a file that leaves the app root. Packages are found under `node_modules`, as Node resolves them.
+- Every file the manifest names (controllers, migrations, package config files) is resolved through `manifestFileFor`, which refuses a file that leaves the root of its package. Packages are found under `node_modules`, as Node resolves them.
 - In `require` the boot skips the `node_modules/@spinajs/*` config walk, the directory scans, the `.d.ts` parsing of the controller cache and the `typescript` load. `glob` loads only in a few cases, so keep it installed: the packages depend on it.
 - The hash leaves out `app.root`, `generatedAt` and `compilerVersion`, so the same code built in another folder or at another time gives the same hash. It covers `buildEnv` and what the build read from `system.dirs`.
 

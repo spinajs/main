@@ -130,6 +130,9 @@ export function queueHarness(): BehaviourHarness {
       host.setConfig(['queue'], {
         default: connection,
         routing: {},
+        deduplicate: true,
+        progress: { minDelta: 5, minInterval: 1000 },
+        outbox: { enabled: false },
         connections: [{ service: 'MemoryQueueClient', name: connection, defaultQueueChannel: '/queue/test', defaultTopicChannel: '/topic/test', options: { broker: connection } }],
       });
       if (host.ctx.facets.includes('bus')) host.container.register(testHost.instance(nodeBus)).as(ChangeBus);

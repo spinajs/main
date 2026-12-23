@@ -16,9 +16,9 @@ The runtime dependencies are `@spinajs/di` and `luxon` (used by the date variabl
 
 | Import | Resolves to | Contents |
 | --- | --- | --- |
-| `@spinajs/configuration-common` (Node) | `lib/*/index.js` | everything |
-| `@spinajs/configuration-common` (bundler with the `browser` condition) | `lib/*/index.browser.js` | everything except the Node-only variables (`env`, `path`, `hostname`, `user`, `platform`, `arch`, `cwd`, `pid`, `uuid`) |
-| `@spinajs/configuration-common/browser` | `lib/*/index.browser.js` | same as above, on any platform |
+| `@spinajs/configuration-common` (Node) | `lib/index.js` | everything |
+| `@spinajs/configuration-common` (bundler with the `browser` condition) | `lib/index.browser.js` | everything except the Node-only variables (`env`, `path`, `hostname`, `user`, `platform`, `arch`, `cwd`, `pid`, `uuid`) |
+| `@spinajs/configuration-common/browser` | `lib/index.browser.js` | same as above, on any platform |
 
 ## Features
 
@@ -29,8 +29,9 @@ The runtime dependencies are `@spinajs/di` and `luxon` (used by the date variabl
 | [Custom variables](03-custom-variables.md) | Add, override or remove a global `${...}` variable by registering a `ConfigVariable` in DI. |
 | [The `Configuration` service](04-configuration-service.md) | The abstract config service contract, its hooks (`configure`, `onConfigLoad`) and how to replace or extend it. |
 | [Configuration sources](05-configuration-sources.md) | `ConfigurationSource` and the `StaticConfigurationSource()` factory: where config values come from, in which order. |
-| [Config var protocols](06-config-var-protocols.md) | `ConfigVarProtocol` and `ConfigVar`: resolve values like `fs-path://` or `aws-parameters://` at load time, eagerly or lazily. |
+| [Config var protocols](06-config-var-protocols.md) | `ConfigVarProtocol` and `ConfigVar`: resolve values like `fs-path://` or `aws-secrets://` at load time, eagerly or lazily. |
 | [Environment names](07-environment-names.md) | `normalizeEnvironment()`: the one rule that maps `APP_ENV` to the `dev` / `prod` file suffixes. |
+| [Configuration branch contracts](08-configuration-branches.md) | `ConfigurationBranchResolver`, `ConfigurationBranchProvider` and the rules of a branch name. |
 
 ### Extension points at a glance
 
@@ -40,15 +41,13 @@ The runtime dependencies are `@spinajs/di` and `luxon` (used by the date variabl
 | `Configuration` | `Configuration`, singleton | every `@Config`, `@Autoinject(Configuration)`, `DI.resolve(Configuration)` | [The `Configuration` service](04-configuration-service.md) |
 | `ConfigurationSource` | `ConfigurationSource`, singleton | `Configuration.resolve()` | [Configuration sources](05-configuration-sources.md) |
 | `StaticConfigurationSource()` | a factory producing a `ConfigurationSource` class | same as above | [Configuration sources](05-configuration-sources.md#staticconfigurationsource-factory) |
-| `ConfigVarProtocol` | `ConfigVarProtocol`, singleton, root container | `Configuration.load()` | [Config var protocols](06-config-var-protocols.md) |
+| `ConfigVarProtocol` | `ConfigVarProtocol`, singleton, the configuration's container | `Configuration.load()` | [Config var protocols](06-config-var-protocols.md) |
 | `ConfigVar` | none: returned from `getVar()` | the configuration proxy, on read | [Config var protocols](06-config-var-protocols.md#configvar-lazy-values) |
 | `IConfigEntryOptions` | `declare module '@spinajs/configuration-common'` | `@Config(path, options)` | [The `Configuration` service](04-configuration-service.md#iconfigentryoptions-augmentation) |
 | `IConfigurable.configure` | a function on a top-level config section | `Configuration.resolve()` | [The `Configuration` service](04-configuration-service.md#hooks-in-config-files) |
-| `IConfigLike.onConfigLoad` | a function exported by a JS config file | `JsFileSource` | [The `Configuration` service](04-configuration-service.md#hooks-in-config-files) |
-| `ConfigurationBranchResolver` | `ConfigurationBranchResolver`, resolved as `Array.ofType`: names the configuration branch of the current unit of work | `FrameworkConfiguration`, after every load | [Configuration branches](../configuration/11-configuration-branches.md) |
-| `ConfigurationBranchProvider` | `ConfigurationBranchProvider`, resolved as `Array.ofType`: answers branch values known only at run time, synchronously, from its own cache | `FrameworkConfiguration`, after every load (`attach`); on a read of a root it lists (`valuesOf`) | [Configuration branches](../configuration/11-configuration-branches.md#values-known-only-at-run-time-providers) |
-
-The constants of the branch contract: `BRANCHES_KEY` (`'$branches'`, the root key under which a source gives branch values), `BRANCH_NAME_PATTERN` (`<kind>:<id>` in lower case) and the guard `isBranchName(value)`.
+| `IConfigLike.onConfigLoad` | a function on the object a JS config file exports | `JsFileSource` | [The `Configuration` service](04-configuration-service.md#hooks-in-config-files) |
+| `ConfigurationBranchResolver` | `ConfigurationBranchResolver`, singleton | `FrameworkConfiguration`, after every load | [Branch contracts](08-configuration-branches.md) |
+| `ConfigurationBranchProvider` | `ConfigurationBranchProvider`, singleton | `FrameworkConfiguration`, after every load | [Branch contracts](08-configuration-branches.md) |
 
 ## Recipes
 
@@ -76,6 +75,6 @@ The runnable scripts in [`packages/configuration-common/examples/`](../../packag
 - [`@spinajs/di`](../di/README.md): the container every extension point here is registered in (`@Injectable`, `Array.ofType`, `DI.unregister`).
 - [`@spinajs/configuration-db-source`](../configuration-db-source/README.md): a `ConfigurationSource` (order `999`) that loads exposed entries from the database and augments `IConfigEntryOptions`.
 - [`@spinajs/configuration-fs-protocol`](../configuration-fs-protocol/README.md): the `fs-path://` protocol, a lazy `ConfigVarProtocol`.
-- [`@spinajs/configuration-aws-secretmanager-protocol`](../configuration-aws-secretmanager-protocol/README.md): the `aws-parameters://` protocol.
+- [`@spinajs/configuration-aws-secretmanager-protocol`](../configuration-aws-secretmanager-protocol/README.md): the `aws-secrets://` and `aws-parameters://` protocols.
 - [`@spinajs/log`](../log/README.md): calls `format()` for target layouts and log file paths.
 - [`@spinajs/electron`](../electron/README.md): adds the `${electron-path:...}` variable and an `ElectronRendererConfiguration`.

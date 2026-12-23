@@ -5,7 +5,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { IRenderProgress, RenderPhase } from '@spinajs/templates';
-import { PdfRenderer } from '../src/index.js';
+import { PdfRenderer, PDF_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -100,6 +100,7 @@ describe('PDF render progress with many images', function () {
   beforeEach(async () => {
     DI.clearCache();
     DI.register(ConnectionConf).as(Configuration);
+    DI.register(PDF_TEMPLATES_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
     await DI.resolve(Configuration);
   });
 

@@ -16,7 +16,7 @@ The source `admin` is reserved for CLI entries. A sync never touches it, and a c
 
 `DomainListSync.run(only?)` syncs every source in `emailVerification.lists.sources`, one after another, or only the one named.
 
-1. It throws `InvalidArgument` for duplicate source names, or when `only` names no source.
+1. It throws `InvalidArgument` when `only` names no source. Duplicate source names fail the boot in the schema.
 2. For each source it reads the stored origin (`<kind>|<url>`). If it differs from the configured one, the stored ETag and count are ignored and the list is fetched in full.
 3. It sends a GET over `SafeFetch` with `If-None-Match` when it has an ETag (30 s timeout, 16 MiB cap, https only, no redirects). `304` gives `unchanged`. Any other status but `200` gives `failed`.
 4. It parses the body. `lines`: one domain per line, blank lines and `#` lines skipped. `json`: an array of strings. Every entry is normalised; invalid ones are counted and dropped.

@@ -101,6 +101,7 @@ The customer's `<b>Please</b>` reaches the page as `&lt;b&gt;Please&lt;/b&gt;`, 
 | `p !{value}` | interpolated into text, as is |
 | `a(href=value)` | attribute value, escaped |
 | `a(href!=value)` | attribute value, as is |
+| `a&attributes(values)` | attribute names and values, as is |
 
 ## How it works
 
@@ -120,6 +121,8 @@ The customer's `<b>Please</b>` reaches the page as `&lt;b&gt;Please&lt;/b&gt;`, 
 
 - **Arguments of `__` are not escaped.** `__('Hello %s', name)` puts `name` into the phrase with `util.format`. Print it with `=`; with `!=` the user's text goes out raw.
 - **Escaping does not check URLs.** `a(href=link)` escapes quotes but keeps `javascript:...`. Check user-supplied links before they reach the model.
+- **`&attributes()` prints names and values as they are.** Do not pass it data from outside; name the attributes one by one: `a(title=user.title)`.
+- **Values inside `script` or `style`.** HTML escaping does not make a value safe in JavaScript or CSS. Put it in an attribute, `div(data-user=user.name)`, and read it from the script.
 - **Dropping `super.buildContext()`.** Templates then lose the model and the translation helpers.
 - **Name clashes.** Helpers set after the spread overwrite model keys with the same name, and `__`, `__n`, `__l`, `__h` always overwrite model keys.
 - **Per-render values in `compile()`.** The compiled template is shared by every render and language. Language-dependent helpers belong in `buildContext()`.

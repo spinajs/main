@@ -23,8 +23,10 @@ It is a declaration file, so `tsc` never copies it to `lib/`. Your package's con
 | Call | Accepted column | Value |
 | --- | --- | --- |
 | `where`, `orWhere`, `andWhere` | a column of the model, a relation (`where('Owner', 5)` compares its foreign key), `Relation.column` | the column's TS type, an array of it, `null` or a `RawQuery`; a `DateTime` column also takes a `Date` |
-| `whereIn`, `whereNull`, `whereBetween`, `whereColumn`, ... | a column, a literal `table.column`, a `Wrap` where it was accepted before | unchecked |
+| `whereIn`, `whereNull`, `whereBetween`, `whereColumn`, ... | a column, a literal `table.column`, a `Wrap` where the method takes one | unchecked |
 | `select`, `columns`, `orderBy`, `order`, `groupBy`, `min`, `max`, `count`, `sum`, `avg`, `increment` | a column, a literal `table.column` | n/a |
+| `paginate({ orderBy })` | a column, as a literal name | n/a |
+| `populate` | a relation; the first segment of `'Relation.nested'` | n/a |
 
 A column is a property the model class declares that is not a function or a relation. Members of `ModelBase` (`PrimaryKeyValue`, `IsDirty`, ...) are not columns. A builder without a model (`driver.select()`, `ISelectQueryBuilder<any>`), and a model that declares no columns, accept any name in both modes.
 
@@ -99,9 +101,42 @@ In strict mode the row type follows the select list:
 
 `where` (including its object form), `orderBy` and the rest keep accepting every column of the model after a projection. A builder without a model (`driver.select()`, `ISelectQueryBuilder<any>`) is never narrowed and keeps its own type. Loose mode never narrows a projection, because loose code reads unselected fields of hydrated models.
 
+## Types for your own helpers
+
+Give a helper around the builder these parameter and result types. It is then checked in a strict package and stays permissive in a loose one. `M` is a model or a projected row.
+
+| Type | Meaning |
+| --- | --- |
+| `OrmTypeRegistry` | The interface a package augments with `strictColumns: true`. `OrmStrict` is `true` when it did. |
+| `ColumnName<M>`, `RelationName<M>` | The union of the model's column names, or relation names. |
+| `QualifiedColumn` | `` `${string}.${string}` ``. |
+| `ColumnRef<M>` | A column name or a qualified one; in loose mode also any string. `ColumnArg<M>` adds `RawQuery` and `Wrap`, `WhereColumn<M>` adds relation names. |
+| `LiteralColumn<M, C>` | The parameter type for a generic `C extends ColumnRef<M>`: in strict mode it rejects a `string` and a template with an open part, with `NonLiteralColumn` in the error text. |
+| `ColumnValue<M, C>` | The values `where` accepts for column `C`. |
+| `ColumnTypeOf<M, C>` | The declared type of column `C`. |
+| `PopulatePath<M>` | A relation name or `'Relation.nested'`. `PopulateName<M>` is the same in strict mode and `string` in loose mode, `PopulateTree<M>` the object form. |
+| `RelationTarget<M, K>` | The model behind relation `K`. |
+| `Populated<R, Optional>`, `WithPopulated<M, P>` | A relation, or a model, narrowed as after `populate()`. |
+| `Projected<M>`, `SourceRow<R>` | The marker of a projected row, and the model such a row was selected from. |
+| `PickColumns<M, C>`, `AggregateValue`, `MinMaxValue<M, C>` | The parts of a projected row: selected columns, a count or sum under an alias, a `min` or `max` under an alias. |
+| `Scoped<S>`, `ScopedWhereFunction<T, S>` | The [query scopes](./16-scopes-and-builder-extensions.md) `S` as a builder carries them, and a where-group callback with those scopes. |
+
+```ts
+import type { ColumnRef, ISelectQueryBuilder, LiteralColumn } from '@spinajs/orm';
+
+export function newestBy<M, C extends ColumnRef<M>>(query: ISelectQueryBuilder<M[]>, column: LiteralColumn<M, C>) {
+  return query.orderByDescending(column).take(10);
+}
+
+await newestBy(User.query(), 'CreatedAt');
+await newestBy(User.query(), 'CreatedAtt'); // error in strict mode
+```
+
+The data shapes (`ModelData`, `PartialModel`, `PickRelations`, ...) are on [Model API](./03-model-api.md).
+
 ## Important behaviour
 
-- Loose mode changes nothing at runtime and rejects nothing that compiled before, with one exception: a `first`, `last`, `newest`, `oldest` or `count` callback annotated with the class type (`User.first((b: IWhereBuilder<typeof User>) => ...)`) no longer compiles. Annotate it with the model instance, `IWhereBuilder<User>`, or leave the parameter unannotated.
+- Loose mode changes nothing at runtime and accepts every column name. A `first`, `last`, `newest`, `oldest` or `count` callback is typed with the model instance in both modes: annotate its parameter as `IWhereBuilder<User>`, not `IWhereBuilder<typeof User>`, or leave it unannotated.
 - Strict mode is types only: the same SQL runs either way.
 - A non-literal string column (`where(name, value)` with `name: string`, or a template such as `` `t.${name}` ``) is an error in strict mode. Type the variable as a union of the columns it can hold (`ColumnName<Model>`), or as a union of literal qualified names (`'t.Id' | 't.Name'`).
 - Strict projection on a builder of a generic model `M`: the projected type stays unresolved, so a column method (`where`, `orderBy`, `whereIn`, ...) called after `select`, `columns` or an aggregate does not compile. Call the column methods before the projection.

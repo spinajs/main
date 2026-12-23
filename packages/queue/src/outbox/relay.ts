@@ -3,10 +3,11 @@ import { hostname } from 'node:os';
 import { Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { IInstanceCheck } from '@spinajs/di';
-import { Clock, computeBackoff, DbClock, FaultInjector, parseDuration, type NormalizedRetry, type TimerHandle } from '@spinajs/durable';
+import { Clock, computeBackoff, DbClock, FaultInjector, type NormalizedRetry, type TimerHandle } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 import { Log, Logger } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
-import { isCrash } from '../crash.js';
+import { isCrash } from '@spinajs/exceptions';
 import { runBeforeRelay } from '../hook-runner.js';
 import { QueueService } from '../interfaces.js';
 import { withRelayPublishSpan } from '../tracing.js';
@@ -40,7 +41,7 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
   protected Log: Log;
 
   @Config('queue.outbox')
-  protected Raw: Partial<IQueueOutboxConfig> | undefined;
+  protected Raw: IQueueOutboxConfig;
 
   @Autoinject(Clock)
   protected Timers: Clock;

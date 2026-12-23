@@ -91,6 +91,7 @@ aws: {
 ## Best practices
 
 - Store one JSON secret per resource (`prod/db/credentials` with `username`, `password`, `host`) and read keys with `#`. One fetch serves all of them.
+- Use `#json.path` only on a secret that always holds JSON; read a plain-text secret without it.
 - Pin `?versionStage=AWSPREVIOUS` only for a controlled rollback; the default `AWSCURRENT` follows rotation.
 - Grant the runtime role `secretsmanager:GetSecretValue` on the secrets it reads, and `kms:Decrypt` when the secret uses a customer managed key.
 - Keep `aws.secretsManager` plain: literal region and options, no protocol strings.

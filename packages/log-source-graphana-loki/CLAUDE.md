@@ -1,0 +1,25 @@
+# @spinajs/log-source-graphana-loki
+
+For editing this package. Behaviour and API:
+[docs/log-source-graphana-loki/README.md](../../docs/log-source-graphana-loki/README.md).
+
+## Test
+
+From `packages/log-source-graphana-loki`, one file or one test:
+`npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
+Without `--no-config` the whole suite runs. Tests use a stub or localhost; never a real Loki.
+
+## Invariants
+
+- **`send()` never rejects.** The timer of `BatchQueue` ignores the promise, so a rejection ends the process.
+- **`write()` copies the entry before it adds `n_timestamp`.** The logger hands the same object to every target.
+- **Never log or keep the axios error**: it holds the host and the `Authorization` header. `pushFailure` builds the
+  error that `HasError` readers see; `test/redaction.test.ts` checks it.
+- **`logger` and `level` of the entry win over a label of the same name**, so they are spread after `labels`.
+- **No new label from entry data.** Each distinct label set is a Loki stream, which costs memory and money there.
+- **The spelling `Graphana` stays** in the package, class and `GraphanaLogTarget`; configurations name it.
+
+## Where a change reaches further
+
+- **`packages/log-otlp/src/index.ts` is a sibling with the same queue, retry and drop rules.** Check whether a fix here
+  is needed there.

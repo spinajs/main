@@ -3,7 +3,8 @@ import { Findings } from './findings.js';
 import { VERBS, convertGrants } from './grants.js';
 import type { GrantsOptions } from './grants.js';
 import { HTTP_2X_COOKIE_SECRET, RBAC_2X_DEFAULTS, RBAC_2X_PACKAGE_ROLES } from './legacy.js';
-import { getPath, isPlain, keyPath } from './values.js';
+import { getOwnPath, stringItems } from '@spinajs/util';
+import { isPlain, keyPath } from './values.js';
 import type { Plain } from './values.js';
 
 export interface AnalyzeOptions extends GrantsOptions {
@@ -14,13 +15,11 @@ export interface AnalyzeOptions extends GrantsOptions {
 const WEB_PROTOCOL = /^(https?|wss?|ftps?|file|data|blob):\/\//i;
 const CONFIG_PROTOCOL = /^[a-z][a-z0-9+.-]*:\/\//i;
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-
 /** 2.x role definitions of a merged config: role → resource → action key → attributes. */
 type Grants2 = Map<string, Plain>;
 
 function grantsOf(merged: Plain): Grants2 {
-  const g = getPath(merged, ['rbac', 'grants']);
+  const g = getOwnPath(merged, ['rbac', 'grants']);
   return new Map(isPlain(g) ? Object.entries(g).filter((e): e is [string, Plain] => isPlain(e[1])) : []);
 }
 
@@ -28,7 +27,7 @@ function grantsOf(merged: Plain): Grants2 {
 function closure(role: string, grants: Grants2): string[] {
   const out = [role];
   for (let i = 0; i < out.length; i++) {
-    for (const r of strings(grants.get(out[i])?.$extend)) if (grants.has(r) && !out.includes(r)) out.push(r);
+    for (const r of stringItems(grants.get(out[i])?.$extend)) if (grants.has(r) && !out.includes(r)) out.push(r);
   }
   return out;
 }
@@ -50,7 +49,7 @@ export function analyze(merged: Plain, layer: string, opts: AnalyzeOptions): Fin
   return f;
 }
 
-const granted = (attrs: unknown): boolean => strings(attrs).some((a) => !a.startsWith('!'));
+const granted = (attrs: unknown): boolean => stringItems(attrs).some((a) => !a.startsWith('!'));
 
 /**
  * 2.x picked an :own policy per assigned role from accesscontrol's attribute list of that role and its
@@ -69,7 +68,7 @@ function absorbedScopes(grants: Grants2, f: Findings): void {
         if (carriers.length < 2) continue;
         const lists = carriers.map((r) => {
           const actions = grants.get(r)![resource] as Plain;
-          return { role: r, attrs: strings(actions[`${verb}:own`] ?? actions[`${verb}:any`] ?? []) };
+          return { role: r, attrs: stringItems(actions[`${verb}:own`] ?? actions[`${verb}:any`] ?? []) };
         });
         if (carriers.some((r) => granted((grants.get(r)![resource] as Plain)[`${verb}:any`]))) continue;
         const tokens = [...new Set(lists.flatMap((l) => l.attrs.filter((a) => a.startsWith('scope:') && a !== 'scope:default').map((a) => a.slice(6))))];
@@ -86,13 +85,13 @@ function absorbedScopes(grants: Grants2, f: Findings): void {
 }
 
 function namesAndCase(merged: Plain, grants: Grants2, f: Findings, withDb: boolean): void {
-  const declared = strings((Array.isArray(getPath(merged, ['rbac', 'roles'])) ? (getPath(merged, ['rbac', 'roles']) as unknown[]) : []).map((r) => (isPlain(r) ? r.Name : undefined)));
+  const declared = stringItems((Array.isArray(getOwnPath(merged, ['rbac', 'roles'])) ? (getOwnPath(merged, ['rbac', 'roles']) as unknown[]) : []).map((r) => (isPlain(r) ? r.Name : undefined)));
   const known = new Set([...grants.keys(), ...declared]);
   const twin = (name: string) => [...known].find((k) => k !== name && k.toLowerCase() === name.toLowerCase());
 
   const outside = new Set<string>();
   for (const [role, def] of grants) {
-    for (const r of strings(def.$extend)) {
+    for (const r of stringItems(def.$extend)) {
       if (known.has(r)) continue;
       const t = twin(r);
       if (t !== undefined) f.warn('role-case', `Role '${role}' extends '${r}', which matches '${t}' only in case; 3.0 keeps the case (H17) and finds no role '${r}'.`, keyPath('rbac.grants', role));
@@ -103,7 +102,7 @@ function namesAndCase(merged: Plain, grants: Grants2, f: Findings, withDb: boole
     f.info('extends-outside', `Roles extended but not defined in these config files: ${[...outside].sort().map((r) => `'${r}'`).join(', ')}. In 3.0 they must come from a package fragment (for example 'admin.users' from @spinajs/users) or boot fails.`);
   }
 
-  const defaultRole = getPath(merged, ['rbac', 'defaultRole']);
+  const defaultRole = getOwnPath(merged, ['rbac', 'defaultRole']);
   if (typeof defaultRole === 'string' && !known.has(defaultRole)) {
     const t = twin(defaultRole);
     f.warn('default-role', t !== undefined ? `rbac.defaultRole '${defaultRole}' matches role '${t}' only in case.` : `rbac.defaultRole '${defaultRole}' is not defined in these config files; a package fragment must define it.`, 'rbac.defaultRole');
@@ -120,7 +119,7 @@ function namesAndCase(merged: Plain, grants: Grants2, f: Findings, withDb: boole
     }
   }
 
-  const candidates = [...grants.keys()].filter((r) => !declared.includes(r) && r !== defaultRole && [...grants.values()].some((d) => strings(d.$extend).includes(r)));
+  const candidates = [...grants.keys()].filter((r) => !declared.includes(r) && r !== defaultRole && [...grants.values()].some((d) => stringItems(d.$extend).includes(r)));
   if (candidates.length > 0 && !withDb) {
     f.info(
       'assignable',
@@ -130,7 +129,7 @@ function namesAndCase(merged: Plain, grants: Grants2, f: Findings, withDb: boole
 }
 
 function ownership(merged: Plain, opts: AnalyzeOptions, f: Findings): void {
-  const rbac = getPath(merged, ['rbac']);
+  const rbac = getOwnPath(merged, ['rbac']);
   const scratch = new Findings();
   const { relations } = convertGrants(isPlain(rbac) ? { grants: rbac.grants } : {}, opts, scratch);
   for (const [resource, rels] of relations) {
@@ -162,8 +161,8 @@ function ownership(merged: Plain, opts: AnalyzeOptions, f: Findings): void {
 }
 
 function dbFacts(merged: Plain, grants: Grants2, db: DbFacts, f: Findings): void {
-  const declared = (getPath(merged, ['rbac', 'roles']) as unknown[] | undefined) ?? [];
-  const known = new Set([...grants.keys(), ...strings(Array.isArray(declared) ? declared.map((r) => (isPlain(r) ? r.Name : undefined)) : [])]);
+  const declared = (getOwnPath(merged, ['rbac', 'roles']) as unknown[] | undefined) ?? [];
+  const known = new Set([...grants.keys(), ...stringItems(Array.isArray(declared) ? declared.map((r) => (isPlain(r) ? r.Name : undefined)) : [])]);
   const multi = db.users.filter((u) => u.roles.length > 1);
   if (multi.length > 0) {
     f.warn(
@@ -204,15 +203,15 @@ function dbFacts(merged: Plain, grants: Grants2, db: DbFacts, f: Findings): void
 }
 
 function httpAndSecrets(merged: Plain, f: Findings): void {
-  if (getPath(merged, ['http', 'trustProxy']) === undefined && getPath(merged, ['authn', 'http', 'trustProxy']) === undefined) {
+  if (getOwnPath(merged, ['http', 'trustProxy']) === undefined && getOwnPath(merged, ['authn', 'http', 'trustProxy']) === undefined) {
     f.warn('trust-proxy', 'http.trustProxy is not set. Behind a proxy, set it to the hop count or the proxy CIDRs, or every client shares the proxy address for throttling and audit.', 'http.trustProxy');
   }
   // Without http.cors 2.x installed no CORS middleware at all; only an empty list answered every origin.
-  const origins = getPath(merged, ['http', 'cors', 'origins']);
+  const origins = getOwnPath(merged, ['http', 'cors', 'origins']);
   if (Array.isArray(origins) && origins.length === 0) {
     f.warn('cors-empty', 'http.cors.origins is empty: 2.x answered every origin, with credentials; 3.0 allows no cross-origin request (H33, A31). List every origin a browser client uses (and in authn.http.csrf.allowedOrigins for cookie sessions).', 'http.cors.origins');
   }
-  const secret = getPath(merged, ['http', 'cookie', 'secret']);
+  const secret = getOwnPath(merged, ['http', 'cookie', 'secret']);
   if (secret === undefined || secret === HTTP_2X_COOKIE_SECRET) {
     const what = secret === undefined ? 'http.cookie.secret is not set, so 2.x signed cookies with the public @spinajs/http default.' : 'http.cookie.secret is the public @spinajs/http default.';
     f.warn('cookie-secret', `${what} Set a secret of your own through a secret reference (env or a secret store).`, 'http.cookie.secret');
@@ -220,8 +219,8 @@ function httpAndSecrets(merged: Plain, f: Findings): void {
     f.warn('cookie-secret', 'http.cookie.secret is written in a config file, so everyone with the code has it. Rotate it and load it through a secret reference (env or a secret store).', 'http.cookie.secret');
   }
 
-  if (getPath(merged, ['rbac']) === undefined) return;
-  const cookie = getPath(merged, ['rbac', 'session', 'cookie']);
+  if (getOwnPath(merged, ['rbac']) === undefined) return;
+  const cookie = getOwnPath(merged, ['rbac', 'session', 'cookie']);
   const hostPrefix = isPlain(cookie) ? cookie.hostPrefix : undefined;
   if (hostPrefix !== false && hostPrefix !== 'false') {
     const name = isPlain(cookie) && typeof cookie.name === 'string' ? cookie.name : 'ssid';
@@ -238,8 +237,8 @@ function httpAndSecrets(merged: Plain, f: Findings): void {
 
 /** 2.x package defaults an app ran with by leaving a key out, where 3.0 differs. */
 function packageDefaults(merged: Plain, grants: Grants2, f: Findings): void {
-  if (getPath(merged, ['rbac']) === undefined) return;
-  const rbac = (path: string) => getPath(merged, ['rbac', ...path.split('.')]);
+  if (getOwnPath(merged, ['rbac']) === undefined) return;
+  const rbac = (path: string) => getOwnPath(merged, ['rbac', ...path.split('.')]);
   if (rbac('password.expiration.enabled') === undefined) {
     f.warn(
       'password-expiry-default',

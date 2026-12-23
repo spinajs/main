@@ -11,6 +11,7 @@ Full documentation lives in [docs/templates-puppeteer](../../docs/templates-pupp
 - [Custom Puppeteer renderers](../../docs/templates-puppeteer/03-custom-renderers.md)
 - [Browser pool](../../docs/templates-puppeteer/04-browser-pool.md)
 - [Local asset server](../../docs/templates-puppeteer/05-local-asset-server.md)
+- [Untrusted content](../../docs/templates-puppeteer/06-untrusted-content.md)
 
 ## Installation
 

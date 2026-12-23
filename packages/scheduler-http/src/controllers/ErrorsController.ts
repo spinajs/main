@@ -2,7 +2,8 @@ import { BasePath, Body, Get, Ok, Param, Patch, Query } from '@spinajs/http';
 import { Access } from '@spinajs/authz-http';
 import type { ErrorGroupStatus } from '@spinajs/scheduler';
 
-import { compact, SchedulerControllerBase } from '../scheduler-controller.js';
+import { omitUndefined } from '@spinajs/util';
+import { SchedulerControllerBase } from '../scheduler-controller.js';
 import { SCHEDULER_MANAGE, SCHEDULER_READ } from '../permissions.js';
 import { PLATFORM } from '../access.js';
 import { ERROR_GROUP_STATUSES, ErrorStatusDto } from '../dto/requests.js';
@@ -26,7 +27,7 @@ export class ErrorsController extends SchedulerControllerBase {
   @Get('/')
   @Access(SCHEDULER_READ, PLATFORM)
   public async list(@Query({ type: 'string', minLength: 1 }) schedule?: string, @Query({ type: 'string', enum: ERROR_GROUP_STATUSES }) status?: ErrorGroupStatus) {
-    return new Ok(await this.Scheduler.listErrors(compact({ schedule, status })));
+    return new Ok(await this.Scheduler.listErrors(omitUndefined({ schedule, status })));
   }
 
   /**

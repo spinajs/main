@@ -8,7 +8,8 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, CsrfOriginGuard, assertSameSiteNoneProtected } from '../../src/index.js';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 chai.use(chaiAsPromised);
 
@@ -48,7 +49,7 @@ describe('SameSite=None boot guard (X4)', () => {
 
     async function resolved(values: Record<string, unknown>, env: string) {
       const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: values, env: env });
-      const guard = readingFrom(new CsrfOriginGuard(), child);
+      const guard = bindConfigurationContainer(new CsrfOriginGuard(), child);
       Object.defineProperty(guard, 'Configuration', { value: configuration });
       Object.defineProperty(guard, 'Log', { value: { warn: () => undefined } });
       return guard.resolve();

@@ -89,8 +89,8 @@ Each method's FTP commands are in [File operations](../02-file-operations.md#met
 | You need | `fsNative` (local disk) | `fsS3` | `fsFTP` |
 | --- | --- | --- | --- |
 | `writeStream()` | Yes | Yes | Throws `MethodNotImplemented('fs ftp does not support writing streams')` |
-| Calls in parallel on one provider | Yes | Yes | No: a second call fails with `User launched a task while another one is still running` |
-| `read()` | Reads the file | Downloads to `fs-temp`, reads, deletes the copy | Downloads to `fs-temp`, reads, deletes the copy |
+| Calls in parallel on one provider | Yes | Yes | No: a second call closes the connection, and every call on the provider fails from then on |
+| `read()` | Reads the file | Downloads to `fs-temp-s3`, reads, deletes the copy | Downloads to `fs-temp`, reads, deletes the copy |
 | `resolvePath()`, `tmppath()` | Yes | Throw | Throw `MethodNotImplemented` |
 | `signedUrl()` | Throws | With a `signer` | Throws `MethodNotImplemented` |
 
@@ -119,19 +119,19 @@ Each method's FTP commands are in [File operations](../02-file-operations.md#met
   ```
 
 - **Delete instead of archive.** ``this.Partner.move(`outgoing/${name}`, `partner/replies/${name}`, this.Local)`` downloads the file, stores it locally, then deletes it on the server.
-- **Large downloads without a temp copy.** `readStream()` pipes the file straight to you. Consume it to the end before the next call on the provider: the download holds the connection.
+- **Large downloads without a temp copy.** `readStream()` pipes the file straight to you. The download holds the connection until shortly after the stream ends; a call made before that closes it, and so does destroying the stream early. Use the [queue subclass](../03-extending-the-ftp-provider.md#serialize-concurrent-calls) for such an entry.
 - **Parallel callers.** When several requests or jobs share the provider, serialise its calls in a subclass: [Serialize concurrent calls](../03-extending-the-ftp-provider.md#serialize-concurrent-calls).
 - **Streaming uploads in a subclass.** [Add streaming uploads](../03-extending-the-ftp-provider.md#add-streaming-uploads) implements `writeStream()` on top of `fsFTP`.
 - **Check a download against the partner's checksum.** `hash()` downloads to `fs-temp` and returns the checksum; see [Verify a download against the checksum the partner publishes](../02-file-operations.md#verify-a-download-against-the-checksum-the-partner-publishes).
 
 ## Pitfalls
 
-- **`Promise.all()` over one provider.** The second call fails while the first runs. Loop with `await`, as `runExchange()` does.
+- **`Promise.all()` over one provider.** The second call closes the connection: both fail, and so does every call after them until the process restarts. Loop with `await`, as `runExchange()` does.
 - **`exists()` on a folder.** It returns `false` for a folder; use `dirExists()`.
 - **Renaming onto an existing name.** Whether `RNTO` replaces the target depends on the server; some refuse with `550`. Give delivered and processed files unique names, eg. with the order number or a date.
 - **A missing file.** `rm()`, `read()` and `copy()` fail with the raw `basic-ftp` `FTPError` (`550 ...`), not `IOFail`. Check with `exists()` first when the file may be gone.
 - **`upload(..., { exclusive: true })` is not atomic.** `fsFTP` checks `exists()`, then sends `STOR`: another client can create the file in between. FTP has no create-if-absent; unique names are the safer guard.
-- **A dropped connection.** After a timeout or socket error the `basic-ftp` client stays closed and every later call fails until the process restarts. Reconnect in a subclass: [Reconnect after the server drops an idle connection](../03-extending-the-ftp-provider.md#reconnect-after-the-server-drops-an-idle-connection).
+- **A dropped connection.** After a timeout or socket error the `basic-ftp` client stays closed and every later call fails until the process restarts; `exists()` then answers `false`. Reconnect in a subclass: [Reconnect after the server drops an idle connection](../03-extending-the-ftp-provider.md#reconnect-after-the-server-drops-an-idle-connection).
 - **`fs-temp` too small.** Every `read()`, `copy()` and cross-provider `move()` writes the whole file there first.
 
 ## See also

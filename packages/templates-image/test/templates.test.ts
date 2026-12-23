@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
-import '../src/index.js';
+import { IMAGE_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -66,6 +66,7 @@ describe('templates-image', function () {
   beforeEach(async () => {
     DI.clearCache();
     DI.register(ConnectionConf).as(Configuration);
+    DI.register(IMAGE_TEMPLATES_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
     await DI.resolve(Configuration);
   });
 

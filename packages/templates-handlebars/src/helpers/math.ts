@@ -143,8 +143,7 @@ export function avg(...args: any[]): number {
  * Usage: {{sum 10 20 30}} → 60
  */
 export function sum(...args: any[]): number {
-  const values = args.slice(0, -1).map(v => Number(v) || 0);
-  return values.reduce((sum, val) => sum + val, 0);
+  return add(...args);
 }
 
 /**

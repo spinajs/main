@@ -140,7 +140,7 @@ export default {
 - **A source registered after the first resolve is never asked.** Import the module with the source before anything resolves `DataValidator`, or add the schema later with `addSchema()` ([Accept schemas defined at runtime](06-runtime-schemas.md)).
 - **A source that throws stops the boot.** `DataValidator` fails to resolve, and so does every service that injects it. Catch and log inside `Load()` when it reads a database or the network.
 - **Duplicate `$id`: the first one wins.** A later schema with the same id is skipped with a warning.
-- **An unknown `$ref` fails late.** It passes the startup check and throws on the first validation against the schema that uses it.
+- **An unknown `$ref` fails late.** It passes the startup check and throws on the first validation against the schema that uses it. So does a DTO whose `@Schema('<$id>')` no source registered.
 - **`system.dirs.schemas` imports `.js` files.** Point it only at folders that hold schemas, never at a compiled source tree.
 
 ## See also

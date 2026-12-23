@@ -5,6 +5,7 @@ import type { RelationColumnPlanArgs, RelationPlanArgs } from '@spinajs/authz-or
 import { compareStrings, sortedUnique, unique } from '@spinajs/util';
 
 import { RBAC_ASSIGNMENT_PLAN_OP, rbacPlanArgs } from '../../plan/args.js';
+import { intersectScopeTypes } from '../../plan/scope-types.js';
 import type { RbacAssignmentPlanArgs, RbacPlanRole } from '../../plan/args.js';
 import { subjectKeyOf } from '../../stores/columns.js';
 import { subjectKey } from '../assignments.js';
@@ -45,7 +46,7 @@ export function rbacListPlan(s: RbacState): ModelListPlan {
 
   const entries = new Map<string, RbacPlanRole>();
   const add = (l: LiveAssignment, extra: { readonly scopeTypes?: readonly string[]; readonly tag?: string; readonly relation?: string } = {}) => {
-    const scopeTypes = intersect(input.roles.get(l.assignment.role)?.scopeTypes, extra.scopeTypes);
+    const scopeTypes = intersectScopeTypes(input.roles.get(l.assignment.role)?.scopeTypes, extra.scopeTypes);
     if (scopeTypes && scopeTypes.length === 0) return;
     // The term's SQL drops the assignment once it expires, by the database clock; nothing announces that.
     bound(l.expiresAt);
@@ -120,12 +121,6 @@ function admits(g: CompiledGrant, type: ResourceType): boolean {
   if (!g.patterns) return true;
   if (g.patterns.some((p) => p.id !== undefined)) throw new Error(`rbac: role '${g.role}' limits ${g.permission} with \`on\` ids, so it is not list-filterable`);
   return g.patterns.some((p) => p.type === type);
-}
-
-function intersect(a: readonly string[] | undefined, b: readonly string[] | undefined): readonly string[] | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return a.filter((t) => b.includes(t));
 }
 
 /**

@@ -97,8 +97,8 @@ Overridable members of `FileTarget`: `formatEntry(entry)` (one line per entry), 
 ## Important behaviour
 
 - **`${logger}` in `path` is the target name**, not the logger name: one file target serves every logger routed to it.
-- **Only the first file target is shared.** DI caches the first `FileTarget` instance it builds; every other `FileTarget` definition gets a new instance each time a logger resolves it. N loggers routed to it make N writers, each with its own buffer, flush timer and archive service, appending to the same file.
-- **Init is retried while the fs provider is missing.** When the provider does not resolve at init (eg. `fsService` has not booted), every flush runs `init()` again; lines stay queued, up to `maxQueueSize`, until it succeeds. Other init failures (a failed `mkdir`, a bad rotation setting) are not retried.
+- **One writer per target `name`.** Every logger routed to a definition shares one instance: one buffer, one flush timer, one archive service. A second definition with a `name` already in use returns the first instance and its options, so give each file target its own `name`.
+- **Init is retried while the fs provider is missing.** When the provider does not resolve at init (eg. `fsService` has not booted), every flush runs `init()` again; lines stay queued, up to `maxQueueSize`, until it succeeds. Other init failures (a failed `mkdir`, a bad rotation setting) are not retried: lines are still appended, but the file is never rotated.
 - The target logs its own errors to the `LogFileTarget` logger, so that logger may route back to the same target.
 - A date-based `path` switches files on the next append, and the archive context's `activePath` follows it.
 - `write()` resolves even when appends fail (self-healing): `RetryingTarget` and `FallbackGroupTarget` do not see file failures as rejections.

@@ -1,6 +1,6 @@
 # Collections, objects and JSON
 
-Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`, `Set` and `Date` or sorts keys. All are plain functions with no state and no Node.js imports.
+Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`, `Set` and `Date` or sorts keys. All are plain functions with no state.
 
 ## How it works
 
@@ -41,10 +41,12 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `isPathPrefix(prefix, path)` | Whether the segment list `prefix` leads `path`; equal lists and `[]` count: `isPathPrefix(['a'], ['a', 'b'])` is `true` |
 | `copyPlainData(v, { maxDepth = 32, maxValues = 10_000 })` | A deep copy of primitives, arrays, Dates (any realm) and strict plain objects; unsafe keys dropped. Throws `TypeError` on a cycle or a non-data value (Map, class instance, function, symbol) and `RangeError` past a limit |
 | `deepEqual(a, b, { maxWork = 10_000, maxDepth = 64 })` | Bounded structural equality of plain data; see [Important behaviour](#important-behaviour) |
-| `deepMerge(base, over, { arrays = 'replace' })` | A new object: strict plain objects merge recursively, `undefined` in `over` keeps the base value, anything else replaces. `arrays: 'concat'` appends `over` items to base items, as configuration files merge. Unsafe keys dropped; throws `TypeError` on a cycle |
+| `deepMerge(base, over, { arrays = 'replace' })` | A new object: strict plain objects merge recursively, `undefined` in `over` keeps the base value, anything else replaces. `arrays: 'concat'` appends `over` items to base items, as configuration files merge. Unsafe keys dropped; throws `TypeError` when an argument is not a strict plain object, or on a cycle |
 | `deepFreeze(v, { skipDates? })` | Freezes `v` and everything reachable through own enumerable properties, in place, and returns `v`. Buffers and typed arrays stay mutable; with `skipDates: true` Dates do too |
 | `omitUndefined(value)` | A shallow copy without the own keys whose value is `undefined`, so `'key' in copy` sees only what was set |
 | `frozenCopy(v, maxDepth = 16)` | A frozen deep copy of plain data. `Date`s are copied and their setters throw. Values nested deeper than `maxDepth` become `undefined` |
+
+The option types are `CopyPlainDataOptions`, `DeepEqualOptions` and `DeepMergeOptions`.
 
 ### JSON with `Map`, `Set` and `Date`
 

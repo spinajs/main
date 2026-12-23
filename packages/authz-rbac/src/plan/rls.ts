@@ -6,6 +6,7 @@ import { RbacModel } from '../model/model.js';
 import { RbacService, modelTables } from '../model/service.js';
 import type { CompiledGrant } from '../model/grants.js';
 import { RBAC_ASSIGNMENT_PLAN_OP, rbacPlanArgs } from './args.js';
+import { intersectScopeTypes } from './scope-types.js';
 import type { RbacPlanRole, RbacTagHolders } from './args.js';
 
 const term = (roles: readonly RbacPlanRole[], deny = false, tagHolders?: readonly RbacTagHolders[]): PlanTerm =>
@@ -26,15 +27,9 @@ function tagHolders(model: RbacModel): RbacTagHolders[] {
   return [...groups.values()];
 }
 
-function intersect(a: readonly string[] | undefined, b: readonly string[] | undefined): readonly string[] | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return a.filter((t) => b.includes(t));
-}
-
 /** The role entries one grant of `role` gives on `type`: one per relation, else one carrying its tag. */
 function entriesOf(role: string, scopeTypes: readonly string[] | undefined, g: CompiledGrant): RbacPlanRole[] {
-  const types = intersect(scopeTypes, g.grantedAt);
+  const types = intersectScopeTypes(scopeTypes, g.grantedAt);
   if (types !== undefined && types.length === 0) return [];
   const base = { role, ...(types ? { scopeTypes: types } : {}) };
   if (g.relations) return g.relations.map((relation) => ({ ...base, relation }));

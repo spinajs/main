@@ -1,6 +1,6 @@
 # Exception classes
 
-`@spinajs/exceptions` exports `Exception` and seventeen subclasses, each naming one kind of failure. Throw the class that says what went wrong; callers branch on it with `instanceof`, and `@spinajs/http` picks the HTTP status from it.
+`@spinajs/exceptions` exports `Exception` and eighteen subclasses, each naming one kind of failure. Throw the class that says what went wrong; callers branch on it with `instanceof`, and `@spinajs/http` picks the HTTP status from it.
 
 ## How it works
 
@@ -62,9 +62,9 @@ class CodedHttpException<TCode extends string = string, TDetails = unknown> exte
 | `message` | `string` | Defaults to `code`. |
 | `details` | `TDetails` | Data the client acts on. Set only when given. It must survive `JSON.stringify`. |
 
-`status`, `code` and `details` are own enumerable fields. `@spinajs/http` re-exports the class and answers it with `CodedHttpExceptionResponse`: `{ code, message, details? }` and `status`, never a stack. A package with no HTTP layer, such as `@spinajs/upload`, throws it without depending on `@spinajs/http`. See [Coded errors](../http/11-error-handling.md#coded-errors).
+`status`, `code` and `details` are own enumerable fields. `@spinajs/http` re-exports the class and answers it with `CodedHttpExceptionResponse`: a problem document with `status`, `code`, `detail` (the message) and `details`, never a stack. A package with no HTTP layer, such as `@spinajs/upload`, throws it without depending on `@spinajs/http`. See [Coded errors](../http/11-error-handling.md#coded-errors).
 
-The body type is `CodedErrorBody<TCode, TDetails>`: `{ code: TCode; message: string; details?: TDetails }`.
+The body type is `CodedErrorBody<TCode, TDetails>`: `type`, `title`, `status`, `code`, `detail?`, `instance?` and `details?`.
 
 ### Semantic subclasses and their HTTP status
 
@@ -88,7 +88,7 @@ The status column applies when `@spinajs/http` handles the error. "Unmapped" cla
 | `ResourceDuplicated` | A unique resource already exists, for example a unique constraint failed. | 409 | `Conflict` |
 | `ConcurrencyConflict` | The resource changed between the read a request was based on and the write it asked for, for example `OptimisticLockError` of `@spinajs/orm`. | 409 | `Conflict` |
 | `JsonValidationFailed` | A JSON entity does not match its schema. | 400 | `BadRequestResponse` |
-| `ExpectedResponseUnacceptable` | The client's `Accept` header asks for a format the server cannot produce. | 400 | `BadRequestResponse` |
+| `ExpectedResponseUnacceptable` | The client's `Accept` header asks for a format the server cannot produce. | 406 | `NotAcceptable` |
 | `LimitExceeded` | A stream or input went over a configured size limit, for example `ByteLimitStream` of `@spinajs/fs`. | 413 | `EntityTooLarge` |
 | `CodedHttpException` | A refusal the client tells apart by a stable code, with a status of its own. | its `status` | `CodedHttpExceptionResponse` |
 
@@ -105,36 +105,35 @@ The package registers nothing in DI and has no abstract classes or factories. It
 
 ## Important behaviour
 
-- `name` and `inner` are non-enumerable own properties, so the HTTP error handler's spread does not copy them into the response body. Stack traces and logs print `<ClassName>: <message>`.
-- `CodedHttpExceptionResponse` sends `code`, `message` and `details` only, whatever other own fields a subclass adds.
-- `fieldName` and `errorCode` are own enumerable properties. The `@spinajs/http` error handler spreads them into the JSON response body, in production too.
-- `stack` is added to the response body only when `configuration.isProduction` is not `true`.
-- `instanceof` checks need a single installed copy of `@spinajs/exceptions`. Two copies give two `Forbidden` classes; the HTTP mapping still works, because it matches by class name.
+- `name` and `inner` are non-enumerable own properties, so `{ ...err }` and `JSON.stringify(err)` leave them out. Stack traces and logs print `<ClassName>: <message>`.
+- `CodedHttpExceptionResponse` sends `code` and `details`; other own fields of a subclass reach the body only when listed, as for every exception.
+- `fieldName` and `errorCode` are own enumerable properties. The `@spinajs/http` error handler sends them only when `http.errors.includeFields` or the class's static `problemFields` lists them.
+- `stack` is added to the response body only when `http.errors.includeStack` is `true` and the app is not in production.
+- `instanceof` checks need a single installed copy of `@spinajs/exceptions`. Two copies give two `Forbidden` classes; the HTTP mapping still works, because it matches by class name, but the body loses `code` and `details`, and a `CodedHttpException` loses its status.
 - `InvalidOperation`, `InvalidOption`, `NotSupported` and `ConnectionNotFound` answer HTTP 500 unless you map them. Thrown from a controller for a client mistake, they read as a server fault.
 
 ## Best practices
 
 - Throw the most specific class: `ResourceNotFound` for a missing row, `ResourceDuplicated` for a unique-key clash. The status code follows for free.
-- Pass `fieldName` and `errorCode` to `InvalidArgument`; clients read them from the 400 body to highlight the field.
-- Wrap a low-level error in `inner` only when the caller needs it, and and still log it on the server rather than rely on the response (see the pattern below).
+- Pass `fieldName` and `errorCode` to `InvalidArgument`, and list them in `http.errors.includeFields` when clients highlight the field from the 400 body.
+- Pass a low-level error as `inner`, not in the message. The message is sent to the client; `inner` never is (see the pattern below).
 - Throw `InvalidOption` from bootstrap and config checks, not from request handlers: it answers 500.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: custom enumerable fields that copy the mysql error (SQL text, message) are spread into the 500 body
+// Don't: the driver's text, with table and column names, becomes the `detail` of the 409 body
 try {
-  await db.query('SELECT * FROM invoices WHERE id = ?', [id]);
+  await db.query('INSERT INTO invoices (number) VALUES (?)', [number]);
 } catch (err) {
-  throw new UnexpectedServerError('cannot load invoice', err);
+  throw new ResourceDuplicated((err as Error).message);
 }
 
-// Do: log the cause on the server, throw a clean exception to the client
+// Do: a message for the client, the driver error as `inner`
 try {
-  await db.query('SELECT * FROM invoices WHERE id = ?', [id]);
+  await db.query('INSERT INTO invoices (number) VALUES (?)', [number]);
 } catch (err) {
-  log.error(err, 'cannot load invoice ${id}');
-  throw new UnexpectedServerError('cannot load invoice');
+  throw new ResourceDuplicated(`invoice ${number} already exists`, err);
 }
 ```
 
