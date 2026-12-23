@@ -50,9 +50,8 @@ describe('fsOneDrive options schema', function () {
   }
 
   it('accepts an entry without a drive, for a subclass with another root', () => {
-    for (const drive of [undefined, '']) {
-      expect(checkOptions(fsOneDrive, { ...ENTRY, drive }).drive).to.equal(drive);
-    }
+    expect(checkOptions(fsOneDrive, { ...ENTRY, drive: undefined }).drive).to.equal(undefined);
+    expect(checkOptions(fsOneDrive, { ...ENTRY, drive: '' }).drive).to.equal('');
   });
 
   it('accepts the smallest and the largest upload sizes', () => {
@@ -65,10 +64,10 @@ describe('fsOneDrive options schema', function () {
   });
 
   it('refuses upload sizes Graph does not accept', () => {
-    for (const uploadFragmentSize of [0, -327680, 1000, 327681, 327680.5, 60 * 1024 * 1024, null]) {
+    for (const uploadFragmentSize of [0, -327680, 1000, 327681, 327680.5, 60 * 1024 * 1024]) {
       expect(new Set(refusedKeys({ ...ENTRY, uploadFragmentSize })), String(uploadFragmentSize)).to.deep.equal(new Set(['fs.providers.1.uploadFragmentSize']));
     }
-    for (const simpleUploadLimit of [-1, 1.5, 250_000_001, null]) {
+    for (const simpleUploadLimit of [-1, 1.5, 250_000_001]) {
       expect(new Set(refusedKeys({ ...ENTRY, simpleUploadLimit })), String(simpleUploadLimit)).to.deep.equal(new Set(['fs.providers.1.simpleUploadLimit']));
     }
   });

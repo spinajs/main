@@ -40,7 +40,7 @@ sequenceDiagram
 
 ## Configuration
 
-Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types the OneDrive-specific keys, and an options schema on the class checks them. Numbers and booleans may be strings from environment variables. `null` is refused for every key. A key the schema does not know is logged as a warning and passed on.
+Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types the OneDrive-specific keys, and an options schema on the class checks them. Numbers and booleans may be strings from environment variables. `null` counts as a key that is not set. A key the schema does not know is logged as a warning and passed on.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
