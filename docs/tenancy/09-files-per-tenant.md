@@ -46,9 +46,11 @@ A tenant provider is an entry of `fs.providers`; `tenancy` holds no file keys. E
 | --- | --- | --- | --- |
 | `fs.providers[].service` | string | | `'fsTenant'` (or the name of a subclass of `fsTenant`) |
 | `fs.providers[].name` | string | required | The name the application uses: `getFs('uploads')` |
-| `fs.providers[].provider` | provider name | required | The backend that holds every tenant's files under their prefixes |
+| `fs.providers[].provider` | provider name, not empty | required | The backend that holds every tenant's files under their prefixes |
 | `fs.providers[]` of `fsTenant`: `prefix` | string with `${tenant}` once | `'tenants/${tenant}/'` | Where a tenant's files live on the backend; relative, no `.` or `..` segment, no backslash. A missing final `/` is added |
-| `fs.providers[]` of `fsTenant`: `dedicated` | `{ [tenantId]: providerName }` | `{}` | The tenants that have a provider of their own; their files go there, without a prefix |
+| `fs.providers[]` of `fsTenant`: `dedicated` | `{ [tenantId]: providerName }` | none | The tenants that have a provider of their own; their files go there, without a prefix. A key is a tenant id (`a-z`, `0-9`, `_`, `-`, 1 to 64 characters), a value is not empty |
+
+The types and the names are checked by the [options schema](../configuration/06-schema-validation.md#options-schemas) of `fsTenant`: an entry that breaks it fails the boot with `InvalidConfiguration`, which names the entry and the key. A key the schema does not know is logged as a warning. The rules of `prefix` are checked by the provider itself, with `InvalidOption`.
 
 A full configuration that boots:
 
@@ -83,17 +85,41 @@ export async function saveLogo(tenant: string, data: Buffer): Promise<void> {
 }
 ```
 
+A subclass of `fsTenant` inherits the schema and declares only what it adds. All boot checks of this page hold for it too:
+
+```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { fsTenant } from '@spinajs/tenancy/fs';
+
+@Injectable('fs')
+@PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  properties: {
+    prefix: { type: 'string', default: 'archive/${tenant}/' },
+    retentionDays: { type: 'integer', minimum: 1, default: 365 },
+  },
+})
+export class fsTenantArchive extends fsTenant {}
+
+// config: { service: 'fsTenantArchive', name: 'archive', provider: 'archive-shared', retentionDays: 30 }
+```
+
+Code that builds an `fsTenant` itself (`DI.resolve(fsTenant, [options])`) passes the options through `checkOptions(fsTenant, options)` first. Without that call only the rules of `prefix` are checked.
+
 A dedicated provider that is not in `fs.providers` does not fail the boot: every action of its tenant on the tenant provider throws `InvalidOption` (`… names the provider "…", which is not configured`).
 
 The tenant provider's `ReadOnly` answers for the provider the current tenant's files are on: inside a tenant scope, the dedicated provider's when the tenant has one (`true` when that name is not configured), else the backend's; outside a tenant scope, the backend's. So a guard that refuses writes on a read-only provider refuses them for a tenant whose dedicated provider is read-only, and lets a tenant with a writable dedicated provider write under a read-only backend.
 
 ## Refused configurations
 
-Every tenant provider checks the whole `fs.providers` configuration when it is created, so a configuration on this list fails the boot with `InvalidOption`. The message names the provider and the reason.
+Every tenant provider checks the whole `fs.providers` configuration when it is created, so a configuration on this list fails the boot with `InvalidOption`. The message names the provider and the reason. A class registered over the one an entry names (`DI.register(MyFs).as(fsNative)`) counts as the class of that entry. Entries are read as the configuration holds them: a `basePath` that the options schema or the constructor of your own `fsNative` subclass fills in is not seen, so write `basePath` in the entry of every provider that holds tenants' files.
 
 | Configuration | Why |
 | --- | --- |
 | A `prefix` without `${tenant}`, with it twice, absolute, with a backslash or with a `.` / `..` segment | it could leave the tenant's folder |
+| A `dedicated` tenant whose provider name is `null`, eg. from a `ConfigVar` that is not set | the tenant's files would go to the shared backend |
 | Providers that hold tenants' files and share storage (see the next section) | one tenant would reach another's files |
 | A tenant provider, or a provider on top of one, with `authz.fs.<name>.mode` `audit` or `enforce` | the file ACL has no tenant; see [Not together with file ACLs](#not-together-with-file-acls) |
 | A tenant provider, or a provider on top of one (at any depth), that `upload.fs.temp`, `upload.fs.files`, `email.templateFs` or a `logger.targets[].options.fs` / `archiveFs` names, that is a temporary file system (`fsTemp`, or a subclass of it under a service name of its own) or the backend of one, or whose name starts with `__fs_` | the framework reads and writes it outside any tenant scope; see [Framework providers](#framework-providers) |
