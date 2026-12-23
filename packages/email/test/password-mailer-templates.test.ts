@@ -100,7 +100,7 @@ async function pipeline(options: PasswordMailConfiguration = { connection: 'test
   const sent: { html?: string; text?: string; subject: string }[] = [];
   const handed: IEmail[] = [];
 
-  const sender = new EmailSenderSmtp({ service: 'EmailSenderSmtp', name: 'test', host: 'localhost', port: 25, resilience: { retries: 0, timeout: 1000 }, defaults: { mailFrom: 'no-reply@example.com' } });
+  const sender = new EmailSenderSmtp({ service: 'EmailSenderSmtp', name: 'test', host: 'localhost', port: 25, resilience: { retries: 0, delay: 1, timeout: 1000 }, defaults: { mailFrom: 'no-reply@example.com' } });
   Object.defineProperty(sender, 'Log', { value: noopLog, writable: true, configurable: true });
   const s = sender as unknown as Record<string, unknown>;
   s.Templates = templates;

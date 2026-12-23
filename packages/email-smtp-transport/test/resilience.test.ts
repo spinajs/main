@@ -6,6 +6,7 @@ import { EmailConnectionOptions, IEmail } from '@spinajs/email';
 import { TimeoutRejectedException } from '@spinajs/util';
 
 import { EmailSenderSmtp } from '../src/index.js';
+import { smtpOptions } from './smtp-options.js';
 
 chai.use(chaiAsPromised);
 
@@ -63,7 +64,7 @@ function makeSender(resilience: EmailConnectionOptions['resilience'], transporte
     resilience,
   };
 
-  const sender = new EmailSenderSmtp(options);
+  const sender = new EmailSenderSmtp(smtpOptions(options));
   // @Logger installs a getter-only `Log` accessor, so redefine it rather than assign
   Object.defineProperty(sender, 'Log', { value: noopLog, writable: true, configurable: true });
   (sender as any).Transporter = transporter;

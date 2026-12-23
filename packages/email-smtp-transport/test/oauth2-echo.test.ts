@@ -11,6 +11,7 @@ import { EmailSenderSmtp } from '../src/index.js';
 import { EchoingSmtpServer } from './echoing-smtp-server.js';
 import { DnsTripwire, SocketGuard } from './network-guards.js';
 import { configure } from './proxy-attempt.js';
+import { smtpOptions } from './smtp-options.js';
 
 const random = (prefix: string, bytes: number): string => `${prefix}${randomBytes(bytes).toString('hex')}`;
 const USER = `${random('u', 4)}@example.invalid`;
@@ -123,15 +124,13 @@ describe('smtp transport - an OAuth2 login gets no access token, refresh token o
   let logs: LogCall[] = [];
 
   async function connect(auth: object, connection: Partial<EmailConnectionOptions> = {}): Promise<unknown> {
-    const sender = new ClosableSender({
-      service: 'EmailSenderSmtp',
-      name: 'orders-mail',
+    const sender = new ClosableSender(smtpOptions({
       host: '127.0.0.1',
       port: server.Port,
       resilience: { retries: 0, delay: 1, timeout: 5000 },
       options: { auth: { type: 'OAuth2', user: USER, ...auth } },
       ...connection,
-    });
+    }));
     const record = (level: string) => (...args: unknown[]) => void logs.push({ level, args });
     Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, record(level)])) });
     const resolved = await sender.resolve().then(
@@ -198,14 +197,12 @@ describe('smtp transport - an OAuth2 login gets no access token, refresh token o
   });
 
   it('treats an auth type written in lower case as OAuth2, as nodemailer does', async () => {
-    const sender = new ClosableSender({
-      service: 'EmailSenderSmtp',
-      name: 'orders-mail',
+    const sender = new ClosableSender(smtpOptions({
       host: '127.0.0.1',
       port: server.Port,
       resilience: { retries: 0, delay: 1, timeout: 5000 },
       options: { auth: { type: 'oauth2', user: USER, accessToken: ACCESS_TOKEN } },
-    });
+    }));
     const record = (level: string) => (...args: unknown[]) => void logs.push({ level, args });
     Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, record(level)])) });
     const resolved = await sender.resolve().then(
@@ -279,14 +276,12 @@ describe('smtp transport - an OAuth2 access token fetched after resolve() is red
   let logs: LogCall[] = [];
 
   async function open(auth: object): Promise<{ sender: CountingSender; resolved: unknown }> {
-    const sender = new CountingSender({
-      service: 'EmailSenderSmtp',
-      name: 'orders-mail',
+    const sender = new CountingSender(smtpOptions({
       host: '127.0.0.1',
       port: server.Port,
       resilience: { retries: 0, delay: 1, timeout: 5000 },
       options: { auth: { type: 'OAuth2', user: PLUS_USER, ...auth } },
-    });
+    }));
     const record = (level: string) => (...args: unknown[]) => void logs.push({ level, args });
     Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, record(level)])) });
     const resolved = await sender.resolve().then(

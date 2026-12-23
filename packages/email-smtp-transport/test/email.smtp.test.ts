@@ -12,6 +12,7 @@ import '@spinajs/templates-pug';
 
 import servers from './config.js';
 import { EmailSenderSmtp } from '../src/index.js';
+import { smtpOptions } from './smtp-options.js';
 import { FsBootstrapper, fs } from '@spinajs/fs';
 import { UnexpectedServerError } from '@spinajs/exceptions';
 
@@ -82,19 +83,18 @@ export function dir(path: string) {
 }
 
 async function email() {
-  return DI.resolve(EmailSenderSmtp, servers);
+  return DI.resolve(EmailSenderSmtp, servers.map((server) => smtpOptions(server)));
 }
 
 async function email2() {
   return DI.resolve(EmailSenderSmtp, [
-    {
+    smtpOptions({
       name: 'test',
-      service: 'EmailSenderSmtp',
       host: 'smtp.mailtrap.io',
       port: 2525,
       user: 'ddd',
       password: '222',
-    },
+    }),
   ]);
 }
 

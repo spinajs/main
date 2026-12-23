@@ -35,9 +35,9 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `email.connections[].resilience.retries` | `number` | `2` | `0` or more | Retries after the first attempt. `0` sends once. |
-| `email.connections[].resilience.delay` | `number` | `500` | ms, `0` or more | Base delay before the first retry; doubles each retry, with jitter. |
-| `email.connections[].resilience.timeout` | `number` | `30000` | ms, above `0` | Budget for one attempt. |
+| `email.connections[].resilience.retries` | `number` | `2` | integer, `0` or more | Retries after the first attempt. `0` sends once. |
+| `email.connections[].resilience.delay` | `number` | `500` | ms, integer, `0` or more | Base delay before the first retry; doubles each retry, with jitter. |
+| `email.connections[].resilience.timeout` | `number` | `30000` | ms, integer, `1` or more | Budget for one attempt. |
 | `email.retry.count` | `number` | `3` | `0` or more | Queue-level retries of a deferred mail, in `@spinajs/email`. |
 
 ```ts
@@ -75,9 +75,10 @@ Override `buildSendPipeline()` when the config keys are not enough:
 - a circuit breaker, so a dead server fails fast instead of holding every send for the full timeout;
 - a concurrency limit per connection.
 
-The method runs inside `resolve()`, so `this.Options` and `this.Log` are available. It is called once per sender; stateful strategies such as the circuit breaker are shared by all sends of that connection.
+The method runs inside `resolve()`, so `this.Options` and `this.Log` are available. It is called once per sender; stateful strategies such as the circuit breaker are shared by all sends of that connection. The options schema has filled `this.Options.resilience`; a subclass sets defaults of its own with `@OptionsSchema`, and they win over the inherited ones.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { EmailSender } from '@spinajs/email';
 import { EmailSenderSmtp } from '@spinajs/email-smtp-transport';
@@ -94,6 +95,20 @@ function isTransient(outcome: Outcome<SentMessageInfo>): boolean {
 
 @Injectable(EmailSender)
 @NewInstance()
+@OptionsSchema({
+  type: 'object',
+  properties: {
+    resilience: {
+      type: 'object',
+      default: {},
+      properties: {
+        retries: { type: 'integer', default: 3 },
+        delay: { type: 'integer', default: 1000 },
+        timeout: { type: 'integer', default: 15000 },
+      },
+    },
+  },
+})
 export class GuardedSmtpSender extends EmailSenderSmtp {
   protected buildSendPipeline(): ResiliencePipeline<SentMessageInfo> {
     const r = this.Options.resilience;
@@ -101,8 +116,8 @@ export class GuardedSmtpSender extends EmailSenderSmtp {
     return new ResiliencePipelineBuilder<SentMessageInfo>()
       .addCircuitBreaker({ FailureRatio: 0.5, MinimumThroughput: 10, SamplingDuration: 60_000, BreakDuration: 30_000, ShouldHandle: isTransient })
       .addRetry({
-        MaxRetryAttempts: r?.retries ?? 3,
-        Delay: r?.delay ?? 1_000,
+        MaxRetryAttempts: r.retries,
+        Delay: r.delay,
         BackoffType: BackoffType.Exponential,
         UseJitter: true,
         ShouldHandle: isTransient,
@@ -110,7 +125,7 @@ export class GuardedSmtpSender extends EmailSenderSmtp {
           this.Log.warn({ connection: this.Options.name, attempt: AttemptNumber, delay: RetryDelay.totalMilliseconds }, 'Retrying smtp send on ${connection}, attempt ${attempt} in ${delay} ms');
         },
       })
-      .addTimeout(r?.timeout ?? 15_000)
+      .addTimeout(r.timeout)
       .build();
   }
 }
@@ -124,7 +139,7 @@ export const config = {
         name: 'smtp-main',
         host: 'smtp.example.com',
         port: 587,
-        resilience: { retries: 3, delay: 1000, timeout: 15000 },
+        resilience: { retries: 1 }, // delay 1000 and timeout 15000 from the schema
       },
     ],
   },
@@ -142,7 +157,7 @@ Here `timeout` applies to each attempt and a 5xx rejection fails at once. When h
 - In-process and queue retries multiply. A deferred mail with `email.retry.count: 3` and `retries: 2` can reach the server up to 12 times.
 - With `IEmail.redact` set, the thrown error is a new plain `Error`: `instanceof TimeoutRejectedException` no longer matches.
 - Template render errors and attachment read errors happen before the pipeline and are never retried by it.
-- `retries: 0` and `delay: 0` are honoured: the code uses `??`, not `||`.
+- `retries: 0` and `delay: 0` are honoured. `timeout: 0`, which would fail every attempt at once, and a negative or a fractional value are refused with `InvalidConfiguration`.
 
 ## Best practices
 
