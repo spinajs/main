@@ -26,7 +26,7 @@ export interface AuthnEvent {
     /** Never passwords, tokens, secrets or raw session ids (A21). */
     readonly data?: Readonly<Record<string, unknown>>;
 }
-export type AuthnEventType = "login" | "logout" | "mfa.challenge" | "mfa.verify" | "mfa.enrol" | "mfa.disable" | "reauth" | "session.issue" | "session.rotate" | "session.revoke" | "session.expire" | "password.change" | "password.reset.request" | "password.reset" | "invite.redeem" | "token.create" | "token.use" | "token.revoke" | "token.rotate" | "token.update" | "key.register" | "key.use" | "key.revoke" | "identity.link" | "identity.unlink" | "impersonation.start" | "impersonation.end" | "impersonation.expire" | "throttle.block" | "passkey.register" | "passkey.remove" | "address.verify.request" | "address.verify" | "code.request" | "identity.register" | "role.switch" | "request.refuse";
+export type AuthnEventType = "login" | "logout" | "mfa.challenge" | "mfa.verify" | "mfa.enrol" | "mfa.disable" | "reauth" | "session.issue" | "session.rotate" | "session.revoke" | "session.expire" | "password.change" | "password.reset.request" | "password.reset" | "invite.redeem" | "token.create" | "token.use" | "token.revoke" | "token.rotate" | "token.update" | "key.register" | "key.use" | "key.revoke" | "identity.link" | "identity.unlink" | "impersonation.start" | "impersonation.end" | "impersonation.expire" | "throttle.block" | "passkey.register" | "passkey.remove" | "address.verify.request" | "address.verify" | "code.request" | "identity.register" | "role.switch" | "request.refuse" | "provider-token.store" | "provider-token.use" | "provider-token.refresh" | "provider-token.revoke" | "provider-token.remove" | "provider-token.consent" | "provider-token.obo";
 /**
  * Reacts to authentication events in the process that raised them: every registered listener gets every event (A21).
  * AuthnAudit calls the listeners concurrently, each bounded by `authn.audit.listenerTimeoutMs`. A listener that throws
@@ -436,6 +436,7 @@ export * from "./failure.js";
 export * from "./nonce.js";
 export * from "./passkeys.js";
 export * from "./credential-bus.js";
+export * from "./provider-token.js";
 ```
 
 ## src/contracts/jws.ts
@@ -1059,6 +1060,71 @@ const PASSWORD_HARD_CAP = 1024;
 ```ts
 export { SYSTEM, UNATTENDED, principalKey, parsePrincipalKey, sameRef, ceilingHash } from "@spinajs/principal";
 export type { ResourceType, ResourceRef, PrincipalType, PrincipalRef, Principal, AuthnFacts, Ceiling } from "@spinajs/principal";
+```
+
+## src/contracts/provider-token.ts
+
+```ts
+import type { IdentityRef } from "./credentials.js";
+/** The tokens an OAuth provider issued to one identity, as `ProviderTokenStore` keeps them (plan 2, K3). */
+export interface ProviderTokenRecord {
+    readonly identity: IdentityRef;
+    /** The `authn.oidc.providers` key, never the strategy name. */
+    readonly provider: string;
+    /** The external subject the tokens were issued for; a use checks it is still linked to `identity`. */
+    readonly subject: string;
+    readonly accessToken: string | null;
+    readonly accessTokenExpiresAt: Date | null;
+    readonly refreshToken: string | null;
+    readonly scopes: readonly string[];
+    readonly revokedAt: Date | null;
+    readonly revokedReason: string | null;
+    readonly updatedAt: Date;
+    /** Raised by every write; `saveIf` compares it. */
+    readonly version: number;
+}
+export type ProviderTokenWrite = Omit<ProviderTokenRecord, "revokedAt" | "revokedReason" | "updatedAt" | "version">;
+/** One row per (identity, provider). Implementations encrypt both tokens at rest. DbProviderTokenStore in authn-orm. */
+export declare abstract class ProviderTokenStore {
+    /** Inserts or replaces the row and clears a revocation. */
+    abstract save(record: ProviderTokenWrite): Promise<ProviderTokenRecord>;
+    /** Replaces the row only while it still has `version`; null when another writer came first or the row is gone. */
+    abstract saveIf(record: ProviderTokenWrite, version: number): Promise<ProviderTokenRecord | null>;
+    /**
+     * A token the store cannot decrypt (its key left `previous`, or the row was changed) reads as `null`, so the record is
+     * no usable grant: a use asks for consent again, and `save` and `remove` still work on the row.
+     */
+    abstract get(identity: IdentityRef, provider: string): Promise<ProviderTokenRecord | null>;
+    /** Without `provider`: every provider of the identity. Returns how many rows went. */
+    abstract remove(identity: IdentityRef, provider?: string): Promise<number>;
+    /**
+     * Keeps the row (so a use can say why) but drops both tokens, only while the row still has `version`. False when
+     * another writer came first or the row is gone: the caller read a stale row and must read again.
+     */
+    abstract markRevoked(identity: IdentityRef, provider: string, reason: string, version: number): Promise<boolean>;
+    /** Drops the access token and its expiry, only while the row still has `version`; the refresh token stays. False as for `markRevoked`. */
+    abstract dropAccessToken(identity: IdentityRef, provider: string, version: number): Promise<boolean>;
+}
+export declare const PROVIDER_TOKEN_EVENT_TYPES: readonly [
+    "provider-token.store",
+    "provider-token.use",
+    "provider-token.refresh",
+    "provider-token.revoke",
+    "provider-token.remove",
+    "provider-token.consent",
+    "provider-token.obo"
+];
+
+// values
+const PROVIDER_TOKEN_EVENT_TYPES = Object.freeze([
+    "provider-token.store",
+    "provider-token.use",
+    "provider-token.refresh",
+    "provider-token.revoke",
+    "provider-token.remove",
+    "provider-token.consent",
+    "provider-token.obo"
+] as const);
 ```
 
 ## src/contracts/secrets.ts

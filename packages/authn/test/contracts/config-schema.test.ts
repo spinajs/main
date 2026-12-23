@@ -196,7 +196,7 @@ describe('authn.* configuration schema', () => {
     it('accepts the design §22.5 example and keeps every value', () => {
       const r = check(example());
       expect(r.errors).to.deep.eq([]);
-      expect(r.config).to.deep.eq({ ...example(), audit: { ...example().audit, listenerTimeoutMs: 2000 } });
+      expect(r.config).to.deep.eq({ ...example(), audit: { ...example().audit, listenerTimeoutMs: 2000 }, providerTokens: {} });
     });
 
     it('accepts the keys F0b put in the tree and keeps every value', () => {
@@ -244,7 +244,7 @@ describe('authn.* configuration schema', () => {
 
   describe('defaults', () => {
     it('fills the throttle with the design §22.5 backoff and the audit defaults when they are missing', () => {
-      expect(check({}).config).to.deep.eq({ strategies: [], mfa: { policy: { service: 'DefaultMfaPolicy', force: false, forceForRoles: [], methods: ['password'] }, steps: [] }, freshAuth: { maxAgeSeconds: 300 }, linking: { jit: false, byVerifiedEmail: false }, login: { requireVerifiedAddress: false }, impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 }, throttle: THROTTLE_DEFAULTS, audit: { listenerTimeoutMs: 2000 }, session: SESSION_DEFAULTS, token: TOKEN_DEFAULTS, keys: KEYS_DEFAULTS, http: {} });
+      expect(check({}).config).to.deep.eq({ strategies: [], mfa: { policy: { service: 'DefaultMfaPolicy', force: false, forceForRoles: [], methods: ['password'] }, steps: [] }, freshAuth: { maxAgeSeconds: 300 }, linking: { jit: false, byVerifiedEmail: false }, login: { requireVerifiedAddress: false }, impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 }, throttle: THROTTLE_DEFAULTS, audit: { listenerTimeoutMs: 2000 }, session: SESSION_DEFAULTS, token: TOKEN_DEFAULTS, keys: KEYS_DEFAULTS, http: {}, providerTokens: {} });
     });
 
     it('fills a missing flow or key of a given throttle', () => {
@@ -268,6 +268,7 @@ describe('authn.* configuration schema', () => {
         linking: { jit: false, byVerifiedEmail: false },
         login: { requireVerifiedAddress: false },
         throttle: THROTTLE_DEFAULTS,
+        providerTokens: {},
       });
     });
   });
@@ -337,6 +338,15 @@ describe('authn.* configuration schema', () => {
     it('refuses a secret ref without secret', () => {
       refused({ mfa: { encryptionKey: { previous: [] } } }, '/mfa/encryptionKey');
       refused({ audit: { hashKey: {} } }, '/audit/hashKey');
+    });
+
+    it('accepts authn.providerTokens.encryptionKey with previous keys', () => {
+      const r = check({ providerTokens: { encryptionKey: { secret: 'a'.repeat(64), previous: ['b'.repeat(64)] } } });
+      expect(r.ok, JSON.stringify(r.errors)).to.eq(true);
+    });
+
+    it('refuses a provider token key that is not 32 bytes', () => {
+      refused({ providerTokens: { encryptionKey: { secret: 'short' } } }, '/providerTokens/encryptionKey/secret');
     });
 
     it('refuses the removed authn.audit.hashIdentifiers: hashing belongs to the audit trail', () => {
