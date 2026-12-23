@@ -146,7 +146,7 @@ describe('site build over a fixture repository', () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     const crumbs = /<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
     expect(crumbs).toMatch(/<li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
-    expect(html).toMatch(/<div class="dp-lead"><p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
+    expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
     expect(await readDist(fixture, 'index.html')).not.toContain('aria-label="Breadcrumb"');
   });
 

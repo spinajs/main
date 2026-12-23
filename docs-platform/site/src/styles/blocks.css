@@ -421,7 +421,7 @@ nav + .dp-page-title {
   }
 
   .dp-table-scroll[data-scrolls] :is(th, td) {
-    max-width: 18rem;
+    max-width: 20rem;
   }
 }
 
