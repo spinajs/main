@@ -15,8 +15,8 @@ A controller is a class that extends `BaseController`; each decorated method is 
    - throws `RouteRegistrationException` when no HTTP method decorator ran (`InternalType` is `unknown`);
    - computes the path with `buildRoutePath()`;
    - resolves the route's [middlewares](14-route-middlewares.md) and [policies](13-policies.md) from DI and keeps the middlewares whose `isEnabled()` returns `true`;
-   - mounts this handler chain: policy gate → each `onAround` / `onBefore` → the action → [route error handlers](11-error-handling.md#route-error-handlers) (`@OnError` and `http.errors.handlers`) → response handler → error handler. The response and error handlers send their reply through the [reply pipeline](14-route-middlewares.md#how-it-works), which runs the middlewares' `onAfter` first.
-5. `Controllers.register()` reads the parameter names of each action from the [controller cache](21-controller-cache-and-cli.md) and writes them into the route parameters. It throws `ControllerRegistrationException` when the controller has no router, and `RouteRegistrationException` when a route names a method that does not exist.
+   - mounts this handler chain: `beforePolicy` middlewares → policy gate → `outer` middlewares → `inner` middlewares (for each one `onAround`, then `onBefore`) → the action → [route error handlers](11-error-handling.md#route-error-handlers) (`@OnError` and `http.errors.handlers`) → response handler → error handler. The response and error handlers send their reply through the [reply pipeline](14-route-middlewares.md#how-it-works), which runs the middlewares' `onAfter` first.
+5. `Controllers.register()` reads the parameter names of each action from the first [metadata provider](21-controller-cache-and-cli.md) that knows the controller (the manifest, then the controller cache) and writes them into the route parameters. It throws `ControllerRegistrationException` when the controller has no router, and `RouteRegistrationException` when a route names a method that does not exist.
 6. It mounts the shared controllers router on the server with `HttpServer.use()`.
 
 **Per request**, the action handler:
@@ -40,10 +40,15 @@ A controller is a class that extends `BaseController`; each decorated method is 
 | `@Policy(...)` | class or method | see [Policies](13-policies.md) | Guards the controller or route. |
 | `@Middleware(type, ...options)` | class or method | see [Route middlewares](14-route-middlewares.md) | Runs code around the route. |
 | `@Accepts(types)` | class or method | `HttpAcceptHeaders` flags | Refuses requests whose `Accept` header is not one of `types`. |
+| `@MountWhen(condition)` | class | see [Controller discovery](03-controller-discovery.md#mounting-on-a-condition-mountwhen) | Mounts the controller only when the condition returns `true`. |
+| `@OnError(...)` | class or method | see [Error handling](11-error-handling.md#route-error-handlers) | Turns an error of the route into a reply. |
+| `@Public(reason)` | class or method | `reason`: string, not empty | Notes that the route is open on purpose, for `spinajs doctor`. It grants nothing and checks nothing at request time; see [Policies](13-policies.md). |
+
+Other decorators of the package have a page of their own: [`@Idempotent`](26-idempotency.md) and the ones on the [route middlewares](14-route-middlewares.md) page.
 
 The `schema` map of a route decorator wins over the schema of a parameter decorator; see [Route arguments](04-route-arguments.md#validation-and-conversion).
 
-Decorator order does not matter: every decorator writes into the same descriptor.
+The order of different decorators does not matter: every decorator writes into the same descriptor. The order matters only between several `@Middleware` decorators of one target. TypeScript runs decorators from the bottom up, so the lowest `@Middleware` comes first in the chain. Put them in one place and read them from the bottom, or give each its own `Stage`.
 
 ### Path rules
 
@@ -82,10 +87,18 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | A controller | `BaseController` list (`Array.ofType(BaseController)`); each controller a singleton | your controllers | controllers shipped by packages (`@spinajs/authz-http`, `@spinajs/users-http`, ...) | Subclass the controller and `DI.register(Mine).as(Theirs)` before `Controllers` resolves; see below. |
-| `Controllers` | Class `Controllers`, singleton, resolved by the app entry | `Controllers` | none shipped | Subclass and `DI.register(MyControllers).as(Controllers)`. Override `getSources()` to choose the sources, or `listControllers()` to filter the merged list. |
+| `Controllers` | Class `Controllers`, singleton, resolved by the app entry | `Controllers` | none shipped | Subclass and `DI.register(MyControllers).as(Controllers)`. Override `getSources()` to choose the sources, `listControllers()` to filter the merged list, or `isMounted()` to decide about one class. |
 | `ControllerSource` | `ControllerSource` list | `FilesystemControllerSource`, `DiRegistryControllerSource` | your source | See [Controller discovery](03-controller-discovery.md). |
 
-`BaseController` gives every controller these protected members: `_container` (root `IContainer`), `_validator` (`DataValidator`), `_log` (`http` logger), `_actionLocalStorage` (`AsyncLocalStorage` of the request storage) and `_cfg` (`Configuration`). The public `Router`, `Descriptor` and `BasePath` getters describe the built routes.
+`BaseController` gives every controller these protected members: `_container` (root `IContainer`), `_validator` (`DataValidator`), `_log` (`http` logger), `_actionLocalStorage` (`AsyncLocalStorage` of the request storage) and `_cfg` (`Configuration`). Its public getters describe the built routes:
+
+| Member | Meaning |
+| --- | --- |
+| `Router` | The Express router of the controller. |
+| `BasePath` | The mounted base path, with a configured value resolved. |
+| `Descriptor` | What the decorators wrote. It is shared by every boot in the process. |
+| `Routes` | Map of method name to `IRoute`. Read the routes here, not in `Descriptor.Routes`: with a manifest, or in a build without decorator metadata, the parameter names and types found at boot are in this map only. |
+| `MountedMiddlewares(method)` | The middleware instances of one route that were enabled at boot. |
 
 ### Overriding a package controller
 
@@ -203,7 +216,7 @@ DI.register(RegisteredOnlyControllers).as(Controllers);
 - Policies and middlewares are resolved, and `RouteMiddleware.isEnabled()` is called, once per route at startup, not per request.
 - A route inherited from a base class gets its parameter names from the manifest when one is in effect, else from `Function.prototype.toString()`, whether the base is declared in the same file or another; see [Controller cache](21-controller-cache-and-cli.md#how-it-works).
 - An action that returns `undefined` or `null` answers 404 (`ResourceNotFound`). An action must return a [`Response`](10-responses.md) instance.
-- The action receives `req`, `res` and `next` after its decorated arguments. An action that writes to `res` itself and returns nothing still reaches the response handler, which raises a 404 on the already-sent response; return a `Response` instead.
+- The action receives `req`, `res` and `next` after its decorated arguments. An action that sends the reply through `res` and returns nothing skips the reply pipeline: no `onAfter` hook sees that reply. When it writes only after it returned, for example in a callback, the request has already been answered with 404. Return a `Response` instead; for a stream use [`SseResponse`](30-server-sent-events.md) or a file response.
 
 ## Best practices
 
@@ -308,4 +321,5 @@ export class OrdersController extends BaseController {
 - [Route arguments](04-route-arguments.md): the parameter decorators.
 - [Responses](10-responses.md): what an action returns.
 - [Policies](13-policies.md) and [Route middlewares](14-route-middlewares.md): the rest of the handler chain.
+- [Route chain building blocks](32-route-chain-building-blocks.md): the exported functions that build the path and the handlers.
 - [`@spinajs/di`](../di/README.md): `DI.register().as()` and list resolution.
