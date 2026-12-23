@@ -59,7 +59,6 @@ export const codeBlocks = {
       frameBoxShadowCssValue: 'none',
       editorBackground: 'var(--docs-code-bg)',
       editorTabBarBackground: 'var(--docs-code-bar)',
-      editorTabBarBorderBottomColor: 'var(--docs-code-line)',
       editorActiveTabBackground: 'transparent',
       editorActiveTabForeground: 'var(--docs-code-text)',
       editorActiveTabIndicatorTopColor: 'transparent',

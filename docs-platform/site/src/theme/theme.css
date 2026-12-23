@@ -6,28 +6,28 @@
 /* Starlight sets its variables on ::backdrop too, so an inherited value would lose there. */
 :root,
 ::backdrop {
-  --docs-bg: #0e0e0e;
-  --docs-surface: #171717;
-  --docs-selected: #1f1f1f;
-  --docs-line: #2a2a2a;
-  --docs-control-line: #646464; /* not in Figma */
-  --docs-text: #ffffff;
-  --docs-text-muted: #9a9a9a;
-  --docs-text-soft: #878787; /* not in Figma: 6f6f6f */
+  --docs-bg: #ffffff;
+  --docs-surface: #f6f6f6;
+  --docs-selected: #ededed;
+  --docs-line: #e2e2e2;
+  --docs-control-line: #8e8e8e; /* not in Figma */
+  --docs-text: #0e0e0e;
+  --docs-text-muted: #525252;
+  --docs-text-soft: #6b6b6b; /* not in Figma: 6f6f6f */
   --docs-headline-soft: #6f6f6f; /* 24px and larger only */
   --docs-accent: #1fd17a; /* decoration */
-  --docs-accent-ui: #1fd17a; /* state: current item, focus ring. Not in Figma */
-  --docs-link: #1fd17a;
-  --docs-note-bg: #11241a;
-  --docs-caution: #ffa91f;
-  --docs-caution-bg: #2a2112;
-  --docs-danger: #e75156; /* not in Figma: e5484d */
-  --docs-danger-bg: #2a1414;
-  --docs-inverse-bg: #ffffff;
-  --docs-inverse-text: #0e0e0e;
+  --docs-accent-ui: #06703c; /* state: current item, focus ring. Not in Figma */
+  --docs-link: #06703c;
+  --docs-note-bg: #e9f8f0;
+  --docs-caution: #8f5300;
+  --docs-caution-bg: #fff4e0;
+  --docs-danger: #b0222a;
+  --docs-danger-bg: #fdecec;
+  --docs-inverse-bg: #0e0e0e;
+  --docs-inverse-text: #ffffff;
   --docs-overlay: rgb(0 0 0 / 60%);
 
-  /* Code is dark in both themes, so the light block does not repeat these. */
+  /* Code is dark in both themes, so the dark block does not repeat these. */
   --docs-code-bg: #171717;
   --docs-code-bar: #1d1d1d;
   --docs-code-line: #2a2a2a;
@@ -42,31 +42,35 @@
   --docs-code-danger: #e75156;
 }
 
-:root[data-theme='light'],
-[data-theme='light'] ::backdrop {
-  --docs-bg: #ffffff;
-  --docs-surface: #f6f6f6;
-  --docs-selected: #ededed;
-  --docs-line: #e2e2e2;
-  --docs-control-line: #8e8e8e; /* not in Figma */
-  --docs-text: #0e0e0e;
-  --docs-text-muted: #525252;
-  --docs-text-soft: #6b6b6b; /* not in Figma: 6f6f6f */
-  --docs-accent-ui: #06703c; /* not in Figma */
-  --docs-link: #06703c;
-  --docs-note-bg: #e9f8f0;
-  --docs-caution: #8f5300;
-  --docs-caution-bg: #fff4e0;
-  --docs-danger: #b0222a;
-  --docs-danger-bg: #fdecec;
-  --docs-inverse-bg: #0e0e0e;
-  --docs-inverse-text: #ffffff;
+/* The page opens dark. Only on screen: paper always gets the light values. */
+@media screen {
+  :root[data-theme='dark'],
+  [data-theme='dark'] ::backdrop {
+    --docs-bg: #0e0e0e;
+    --docs-surface: #171717;
+    --docs-selected: #1f1f1f;
+    --docs-line: #2a2a2a;
+    --docs-control-line: #646464; /* not in Figma */
+    --docs-text: #ffffff;
+    --docs-text-muted: #9a9a9a;
+    --docs-text-soft: #878787; /* not in Figma: 6f6f6f */
+    --docs-accent-ui: #1fd17a; /* not in Figma */
+    --docs-link: #1fd17a;
+    --docs-note-bg: #11241a;
+    --docs-caution: #ffa91f;
+    --docs-caution-bg: #2a2112;
+    --docs-danger: #e75156; /* not in Figma: e5484d */
+    --docs-danger-bg: #2a1414;
+    --docs-inverse-bg: #ffffff;
+    --docs-inverse-text: #0e0e0e;
+  }
 }
 
 /* Type: `font: var(--docs-type-…)`, with `letter-spacing: var(--docs-tracking-…)` where one exists. Phone sizes first. */
 :root {
   --docs-type-display: 500 2.5rem / 2.875rem var(--docs-font);
   --docs-tracking-display: -0.0625rem;
+  /* hero is the H1 of a landing page, headline the title of a section on it. */
   --docs-type-hero: 500 2.25rem / 2.625rem var(--docs-font);
   --docs-tracking-hero: -0.05rem;
   --docs-type-headline: 500 1.75rem / 2.125rem var(--docs-font);
@@ -74,6 +78,7 @@
   --docs-type-headline-sm: 500 1.75rem / 2.125rem var(--docs-font);
   --docs-tracking-headline-sm: -0.03125rem;
   --docs-type-title-lg: 500 1.25rem / 1.75rem var(--docs-font);
+  --docs-tracking-title-lg: 0;
   --docs-type-title: 500 1.25rem / 1.75rem var(--docs-font);
   --docs-type-title-sm: 500 1rem / 1.5rem var(--docs-font);
   --docs-type-item: 500 1rem / 1.5rem var(--docs-font);
@@ -128,6 +133,7 @@
     --docs-type-headline-sm: 500 2.125rem / 2.625rem var(--docs-font);
     --docs-tracking-headline-sm: -0.04375rem;
     --docs-type-title-lg: 500 1.5rem / 1.875rem var(--docs-font);
+    --docs-tracking-title-lg: -0.01875rem;
     --docs-type-title: 500 1.375rem / 1.875rem var(--docs-font);
     --docs-type-title-sm: 500 1.125rem / 1.625rem var(--docs-font);
     --docs-type-lead: 400 1.125rem / 1.75rem var(--docs-font);
@@ -246,6 +252,27 @@ html {
 :focus-visible {
   outline: 2px solid var(--docs-accent-ui);
   outline-offset: 2px;
+}
+
+/* Code is dark in the light theme too, where the ring colour of the page is too dark for it. */
+.expressive-code .copy button:focus-visible {
+  outline-color: var(--docs-code-accent);
+}
+
+/* The plugin draws this line as wide as its frame border, which the design does not have. */
+.expressive-code .frame.has-title .header {
+  box-shadow: inset 0 -1px var(--docs-code-line);
+}
+
+@media print {
+  .expressive-code {
+    print-color-adjust: exact;
+  }
+
+  /* Starlight prints the title bar without its background. */
+  .expressive-code .frame.has-title:not(.is-terminal) .header .title {
+    color: var(--docs-text);
+  }
 }
 
 /* Starlight gives both side columns one width; the design has 288px left and 264px right. */
