@@ -24,7 +24,7 @@ Date and time variables use [luxon format tokens](https://moment.github.io/luxon
 | `${env:NAME}` | `EnvVariable` | environment variable name | `process.env[NAME]`, or `''` | Node |
 | `${path:kind}` | `PathVariable` | `temp`, `home`, `cwd`, `config`, `appdata`, `data`, `cache` | a directory; `''` for any other option | Node |
 | `${hostname}` | `HostnameVariable` | none | `os.hostname()` | Node |
-| `${user}` | `UserVariable` | none | `os.userInfo().username` | Node |
+| `${user}` | `UserVariable` | none | `os.userInfo().username`, or `''` when the process user has no passwd entry (a container started with an arbitrary uid) | Node |
 | `${platform}` | `PlatformVariable` | none | `os.platform()` | Node |
 | `${arch}` | `ArchVariable` | none | `os.arch()` | Node |
 | `${cwd}` | `CwdVariable` | none | `process.cwd()` | Node |
