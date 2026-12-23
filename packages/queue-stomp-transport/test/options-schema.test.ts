@@ -127,7 +127,7 @@ describe('stomp transport - options schema', () => {
     ['options.receiptTimeout', [0, TOO_LONG]],
     ['options.emitReconnectTimeout', [-1, TOO_LONG]],
     ['options.emitRetries', [-1, 1.5]],
-    ['options.maxReconnectDelay', [0, -5, TOO_LONG]],
+    ['options.maxReconnectDelay', [0, -5, Number.NaN, Number.POSITIVE_INFINITY, TOO_LONG]],
     ['options.prefetch', [0, -2, 1.5, 'many', '', '  ']],
     ['options.virtualTopics', ['yes']],
     ['options.reconnectDelay', [-1]],
