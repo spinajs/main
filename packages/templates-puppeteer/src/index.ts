@@ -18,6 +18,7 @@ import { loggableEndpoint, noop } from '@spinajs/util';
 export * from './progress.js';
 export * from './asset-server.js';
 export * from './browser-pool.js';
+export * from './schemas/puppeteer-renderer.configuration.js';
 
 export interface IPuppeteerRendererOptions {
   static: {
@@ -31,31 +32,21 @@ export interface IPuppeteerRendererOptions {
    * If provided, overrides args.executablePath.
    */
   executablePath?: string;
-  /** Warn when a render takes longer than this (ms). Defaults to 5000. */
-  renderDurationWarning?: number;
-  /** Page navigation timeout (ms). Defaults to 30000; `0` disables it. */
-  navigationTimeout?: number;
-  /** Page timeout and render watchdog (ms). Defaults to 30000; `0` disables both. */
-  renderTimeout?: number;
+  /** Warn when a render takes longer than this (ms). */
+  renderDurationWarning: number;
+  /** Page navigation timeout (ms); `0` disables it. */
+  navigationTimeout: number;
+  /** Page timeout and render watchdog (ms); `0` disables both. */
+  renderTimeout: number;
 
-  /**
-   * Debug options
-   */
-  debug?: {
-
+  debug: {
     /**
-     * Controls whether the browser is closed after rendering.
-     * Defaults to closing. Set to `false` to keep the browser open after rendering
-     * for inspection ( use with headless: false in args to see the browser window ).
+     * `false` keeps the page open after rendering for inspection
+     * ( use with headless: false in args to see the browser window ).
      */
-    close?: boolean;
-  }
+    close: boolean;
+  };
 }
-
-/** Default navigation/render timeout when none is configured (ms). */
-const DEFAULT_RENDER_TIMEOUT_MS = 30000;
-
-const DEFAULT_RENDER_DURATION_WARNING_MS = 5000;
 
 // A URL up to a space, a quote or a bracket; a sentence mark after it is not part of it.
 const URL_RUN = /\b[a-z][a-z\d+.-]*:\/\/[^\s'"`<>()[\]{}]*[^\s'"`<>()[\]{}.,;:!?]/gi;
@@ -197,7 +188,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
   /** Local static server used so Chromium can load relative asset URLs. Lazily created. */
   protected get assetServer(): LocalAssetServer {
-    return (this._assetServer ??= new LocalAssetServer(this.Log, () => this.Options?.static?.portRange));
+    return (this._assetServer ??= new LocalAssetServer(this.Log, () => this.Options.static.portRange));
   }
 
   /**
@@ -210,8 +201,8 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
   private buildLaunchOptions(): LaunchOptions {
     return {
-      ...(this.Options?.args || {}),
-      ...(this.Options?.executablePath && {
+      ...this.Options.args,
+      ...(this.Options.executablePath && {
         executablePath: this.Options.executablePath,
       }),
     };
@@ -308,7 +299,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
     // When debug.close === false the page is intentionally kept open for
     // inspection, so timeouts must not be armed (the watchdog would close it).
     // The browser itself is pooled and only closed on dispose().
-    const keepPageOpen = this.Options?.debug?.close === false;
+    const keepPageOpen = !this.Options.debug.close;
 
     try {
       this.Log.timeStart(timerLabel);
@@ -379,14 +370,14 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
     }
   }
 
-  /** Effective render timeout: configured value, else the default. */
+  /** Page timeout and watchdog delay (ms); override to compute it per renderer. */
   protected get renderTimeoutMs(): number {
-    return this.Options?.renderTimeout ?? DEFAULT_RENDER_TIMEOUT_MS;
+    return this.Options.renderTimeout;
   }
 
-  /** Apply the configured (or default) navigation and render timeouts to a page. */
+  /** Apply the configured navigation and render timeouts to a page. */
   protected configurePageTimeouts(page: Page): void {
-    page.setDefaultNavigationTimeout(this.Options?.navigationTimeout ?? DEFAULT_RENDER_TIMEOUT_MS);
+    page.setDefaultNavigationTimeout(this.Options.navigationTimeout);
     page.setDefaultTimeout(this.renderTimeoutMs);
   }
 
@@ -411,7 +402,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
   /** Warn if a render took longer than the configured warning threshold. */
   protected warnIfSlow(filePath: string, duration: number): void {
-    if (duration > (this.Options?.renderDurationWarning ?? DEFAULT_RENDER_DURATION_WARNING_MS)) {
+    if (duration > this.Options.renderDurationWarning) {
       this.Log.warn({ filePath }, 'Rendering to file ${filePath} took too long.');
     }
   }

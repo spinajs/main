@@ -4,7 +4,7 @@ Headless Chromium refuses `file://` resources for a page loaded with `setContent
 
 ## How it works
 
-1. `PuppeteerRenderer.assetServer` builds `new LocalAssetServer(this.Log, () => this.Options?.static?.portRange)` on first access.
+1. `PuppeteerRenderer.assetServer` builds `new LocalAssetServer(this.Log, () => this.Options.static.portRange)` on first access.
 2. `renderContentToFile()` calls `assetServer.serve(basePath)` at the start of each render. `basePath` is the template's directory for `renderToFile()`, and `assetBasePath` or the output file's directory for `renderHtmlToFile()`. A custom caller of `renderContentToFile()` without `assetBasePath` serves `process.cwd()`.
 3. `serve()` reads the port range:
    - No range, or `[]`: one attempt on port `0`, which the OS assigns.
@@ -19,7 +19,7 @@ After 10 failed attempts `serve()` logs an error and throws the last `EADDRINUSE
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[3000, 4000]` for `templates.pdf` and `templates.image` | `[min, max]`, both inclusive; unset or `[]` for an OS port | Port range for the server; only the last two elements are read |
+| `<key>.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, both inclusive, integers `0`..`65535`; `[]` for an OS port | Port range for the server; only the last two elements are read |
 
 `<key>` is the renderer's config path. A `portRange` in your config files replaces the shipped one; package configs concatenate among themselves, so the server reads the last two elements. You can also set it at runtime:
 

@@ -16,7 +16,7 @@
 | --- | --- | --- | --- |
 | `Type` | getter | yes | Renderer name for `Templates.compileToFile()`, eg. `'pdf'` |
 | `Extension` | getter | yes | File extension, with the dot, for `Templates.renderToFile()`; also stripped to find the `.pug` source. It is the renderer's `ServiceName` too |
-| `Options` | property | yes | `IPuppeteerRendererOptions`; decorate it with `@Config('<your key>')` |
+| `Options` | property | yes | `IPuppeteerRendererOptions`; decorate it with `@Config('<your key>')` and register `puppeteerRendererSchema('<your key>')`, which fills the defaults the base class reads |
 | `performRender(page, filePath)` | method | yes | Writes the output from the loaded page |
 | `instanceOptions` | getter | no | Value compared by `__checkInstance__()`; default `undefined` |
 
@@ -51,7 +51,7 @@
 | `closePage(page)` | `page.close()`, errors downgraded to warnings | Keep pages for a page pool |
 | `assetServer` getter | One `LocalAssetServer` per renderer | Supply your own server; see [Local asset server](05-local-asset-server.md) |
 | `browserPool` getter | One `BrowserPool` per renderer | Supply your own pool; see [Browser pool](04-browser-pool.md) |
-| `renderTimeoutMs` getter | `renderTimeout`, or `30000` when unset | Compute the timeout per renderer |
+| `renderTimeoutMs` getter | `renderTimeout` | Compute the timeout per renderer |
 
 Public methods you can also override: `renderToFile()`, `renderHtmlToFile()`, `render()` (throws `NotSupported`) and `dispose()` (closes the browser pool, then `super.dispose()`).
 
@@ -65,9 +65,12 @@ The example saves the page's HTML after its scripts have run, eg. to archive a d
 import { Page } from 'puppeteer';
 import { writeFile } from 'fs/promises';
 import { DI, Injectable } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { Templates, TemplateRenderer } from '@spinajs/templates';
-import { PuppeteerRenderer, IPuppeteerRendererOptions } from '@spinajs/templates-puppeteer';
+import { PuppeteerRenderer, IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
+
+// checks templates.snapshot and fills the timeouts, port range and launch options the base class reads
+registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.snapshot'));
 
 @Injectable(TemplateRenderer)
 export class HtmlSnapshotRenderer extends PuppeteerRenderer {
@@ -109,9 +112,11 @@ The shipped renderers take their Puppeteer options (`PDFOptions`, `ScreenshotOpt
 ```ts sample
 import { Page, ScreenshotOptions } from 'puppeteer';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { TemplateRenderer } from '@spinajs/templates';
-import { PuppeteerRenderer, IPuppeteerRendererOptions } from '@spinajs/templates-puppeteer';
+import { PuppeteerRenderer, IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
+
+registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.thumbnail'));
 
 @Injectable(TemplateRenderer)
 @PerInstanceCheck()
@@ -231,7 +236,7 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 
 ## Best practices
 
-- Give every renderer its own config key and `@Config()` property; the base class reads nothing else.
+- Give every renderer its own config key and `@Config()` property; the base class reads nothing else. Register `puppeteerRendererSchema(key)` for that key (pass the subclass's own keys as the second argument): without it an unset timeout is `undefined`, and the watchdog closes the page at once. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, as `@spinajs/templates-pdf` does.
 - Use `this.Log` (logger `puppeteer-templates`) in your hooks so render logs stay together.
 - Call `super.dispose()` from any `dispose()` override; it closes the pooled browser.
 - Keep `performRender()` to the output step. Page setup belongs in a `prepare` wrapper or `configurePageTimeouts()`, so `renderToFile()` and `renderHtmlToFile()` both get it.
