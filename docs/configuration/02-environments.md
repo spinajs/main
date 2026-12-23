@@ -40,7 +40,7 @@ if (!['dev', 'prod', 'test'].includes(normalizeEnvironment(name))) {
 | `configuration.isProduction` | `boolean` | `true` when the environment is `prod` | `true`, `false` | Production guard; `@spinajs/http` hides error detail and `@spinajs/email` refuses recipient redirection when it is `true`. |
 | `configuration.isLocal` | `boolean` | `true` when the environment is `local` | `true`, `false` | Local-machine guard. |
 
-The flags are ordinary config values. Override them in your own config file when a deployment needs it:
+The flags are ordinary config values, checked by `ENVIRONMENT_CONFIGURATION_SCHEMA` (module `configuration`): a value that is not a boolean (after coercion, so `'true'` passes) fails the boot. Override them in your own config file when a deployment needs it:
 
 ```js
 // config/configuration.staging.js
