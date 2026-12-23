@@ -20,7 +20,7 @@ Importing the package registers everything it ships: `DataValidator`, `FileSyste
 | [The `@Schema` decorator](03-schema-decorator.md) | Attach a schema to a DTO class, as JSON Schema or from a library such as zod |
 | [Validator options](02-validator-options.md) | Report every error, strip unknown properties, fill defaults, convert types |
 | [Validation errors](07-validation-errors.md) | What a failed check returns or throws, how to report it, why it holds no request value |
-| [DTO constraints with JSDoc tags](09-dto-constraints-jsdoc.md) | Add a length, a format or a pattern to a property with a tag in its comment |
+| [DTO constraints with JSDoc tags](09-dto-constraints-jsdoc.md) | Limit length, format or pattern with a comment tag; needs a build manifest |
 
 ### Schemas and extension
 
@@ -29,7 +29,7 @@ Importing the package registers everything it ships: `DataValidator`, `FileSyste
 | [Runtime schemas](04-runtime-schemas.md) | Add, remove and check schemas that a plugin, a tenant or an admin defines |
 | [Schema sources](05-schema-sources.md) | Load schemas at startup from files, the manifest, code or a database |
 | [Schema providers](06-schema-providers.md) | Turn a type name into its JSON schema, for OpenAPI and other tools |
-| [Validation from the manifest](10-manifest-validation.md) | Check data against the schemas the build derives from your TypeScript types |
+| [Validation from the manifest](10-manifest-validation.md) | Check data in your own transport with the schemas of the build manifest |
 | [Customizing the validator](08-customizing-the-validator.md) | Add formats and keywords, or run your own code around each validation |
 | [Recipes](recipes/README.md) | Step-by-step guides, from checking input to runtime schemas, custom formats and zod |
 

@@ -1,22 +1,12 @@
 # `@spinajs/util`
 
-Small building blocks for Node.js code: argument checks, assertions, a `TimeSpan`, retries and circuit breakers, throttling, caches, crypto, and helpers for arrays, JSON, strings and functions. You build its classes with `new` and pass every option to the constructor.
+Small building blocks for Node.js code: argument checks, assertions, a `TimeSpan`, retries and circuit breakers, throttling, caches, crypto, and helpers for arrays, JSON, strings and functions. You build its classes with `new`, without a container.
 
 ## Install
 
 ```sh
 npm install @spinajs/util
 ```
-
-`luxon` is installed with the package; add it to your own dependencies when your code imports it.
-
-The package needs Node.js: the root loads `node:net`, `node:path` and `node:url`, so it does not run in a browser. Everything except the crypto and compile cache helpers is exported from the root. Import by name:
-
-```ts
-import { TimeSpan, ResiliencePipelineBuilder, _check_arg, sleep } from '@spinajs/util';
-```
-
-The crypto helpers live in the subpath `@spinajs/util/crypto`; the root never loads `node:crypto`. The compile cache helpers live in `@spinajs/util/compile-cache`, so a launcher loads them without the rest of the package.
 
 ## Features
 
@@ -39,7 +29,7 @@ The crypto helpers live in the subpath `@spinajs/util/crypto`; the root never lo
 | [Custom resilience strategies](08-custom-resilience-strategies.md) | Add your own strategy, hook into the built-in ones, share one pipeline through DI |
 | [Keyed backoff](09-keyed-backoff.md) | Make repeated attempts per account, IP or token wait longer, in the memory of one process |
 | [Throttle](10-throttle.md) | Slow down logins and similar flows by account and IP together, and forgive on success |
-| [Custom throttle stores](11-custom-throttle-stores.md) | Share throttle rows between app instances, for example in Redis or SQL |
+| [Custom throttle stores](11-custom-throttle-stores.md) | Write a store that shares throttle rows between app instances, for example in Redis or SQL |
 
 ### Data
 
@@ -55,7 +45,7 @@ The crypto helpers live in the subpath `@spinajs/util/crypto`; the root never lo
 | --- | --- |
 | [Crypto helpers](14-crypto.md) | Hashes, random tokens, constant-time comparison, strict encodings, signed webhooks |
 | [HTTP and network helpers](17-http-and-network-helpers.md) | Read `Retry-After`, decide what to retry, cap a response body, match CIDR ranges |
-| [Endpoints in logs](16-endpoints-in-logs.md) | Print a server address and its errors without credentials; refuse a mistyped host |
+| [Endpoints in logs](16-endpoints-in-logs.md) | Log a server address without its credentials; refuse a host with a URL, port or password |
 | [Compile cache](15-compile-cache.md) | Start faster: reuse compiled modules through Node's cache in a per-user folder |
 | [System tasks](18-system-tasks.md) | State why a schedule, CLI command or queue job runs as `SYSTEM`, without a user |
 | [Recipes](recipes/README.md) | Step-by-step guides, from settings checked at startup to login throttling and shutdown |
@@ -87,6 +77,18 @@ checkHealth().then(console.log, console.error);
 ## Not in this package
 
 It does not depend on `@spinajs/di`, registers nothing in a container and reads no configuration files. To share an instance, register it in DI yourself; see [Share one pipeline through DI](08-custom-resilience-strategies.md#share-one-pipeline-through-di).
+
+## Entry points and requirements
+
+`luxon` is installed with the package; add it to your own dependencies when your code imports it.
+
+The package needs Node.js: the root loads `node:net`, `node:path` and `node:url`, so it does not run in a browser. Everything except the crypto and compile cache helpers is exported from the root. Import by name:
+
+```ts
+import { TimeSpan, ResiliencePipelineBuilder, _check_arg, sleep } from '@spinajs/util';
+```
+
+The crypto helpers live in the subpath `@spinajs/util/crypto`; the root never loads `node:crypto`. The compile cache helpers live in `@spinajs/util/compile-cache`, so a launcher loads them without the rest of the package.
 
 ## Related packages
 

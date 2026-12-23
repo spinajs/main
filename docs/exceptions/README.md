@@ -1,6 +1,6 @@
 # `@spinajs/exceptions`
 
-The shared exception classes of SpinaJS: one base class, `Exception`, and eighteen subclasses such as `ResourceNotFound`, `Forbidden` and `InvalidArgument`. The other packages throw them, and `@spinajs/http` answers each one with an HTTP status.
+The shared exception classes of SpinaJS: one base class, `Exception`, and eighteen subclasses such as `ResourceNotFound`, `Forbidden` and `InvalidArgument`. Most SpinaJS packages throw them, and `@spinajs/http` answers each one with an HTTP status.
 
 ## Install
 
@@ -12,7 +12,7 @@ npm install @spinajs/exceptions
 
 | Feature | What it does |
 | --- | --- |
-| [Exception classes](01-exception-classes.md) | Which class to throw for which failure, and the HTTP status each one gets |
+| [Exception classes](01-exception-classes.md) | Which class to throw for which failure, and the HTTP status `@spinajs/http` gives it |
 | [Domain exceptions](02-domain-exceptions.md) | Name the rule that failed, add a stable code, keep the HTTP status of the base class |
 | [HTTP error mapping](03-http-error-mapping.md) | Give your own exception a status, or change the status of a shipped one |
 | [Error helpers](04-error-helpers.md) | Log, convert and test a caught value of unknown type, also across package copies |
