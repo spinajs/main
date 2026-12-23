@@ -795,6 +795,10 @@ nav + .dp-page-title h1 {
   line-height: 1;
 }
 
+.dp-card .dp-card__text a:is(a, :hover) {
+  color: var(--docs-link);
+}
+
 /* Above the link that covers the card, so that a reader can follow links in it and scroll and copy the code. */
 .dp-card__text a,
 .dp-card__links,

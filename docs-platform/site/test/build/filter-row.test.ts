@@ -48,6 +48,16 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the brow
     expect(await status()).toBe('1 of 4 examples');
   });
 
+  // The page is a landing page, too; a file of its own would need another build.
+  it('fills the window without a page title, and keeps the menu on phones', async () => {
+    expect(await page.locator('.dp-page-title').count()).toBe(0);
+    expect(await page.locator('.dp-landing').boundingBox()).toMatchObject({ x: 0, width: 1280 });
+    const menu = page.locator('button[popovertarget="starlight__sidebar"]');
+    expect(await menu.isVisible()).toBe(false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await menu.isVisible()).toBe(true);
+  });
+
   it('hides a group when nothing in it is left', async () => {
     const group = page.locator('.dp-cards:has([data-filter])');
     await group.evaluate((element) => {

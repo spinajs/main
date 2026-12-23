@@ -109,6 +109,13 @@ describe('site build over a fixture repository', () => {
     expect([...inline, ...bundled].some((script) => script.includes('.dp-code-tabs'))).toBe(true);
   });
 
+  it('shows the feature table of a package README as cards and keeps the table in Markdown', async () => {
+    const html = await readDist(fixture, 'alpha/index.html');
+    expect(html).toMatch(/<li class="dp-card">\s*<p class="dp-card__title"><a href="\/alpha\/01-first\/">Configuration<\/a><\/p>/);
+    expect(html).not.toContain('<table>');
+    for (const file of ['alpha/README.md', '_llms-txt/alpha.txt']) expect(await readDist(fixture, file)).toContain('| Feature | What it does |');
+  });
+
   it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {
     const html = await readDist(fixture, 'alpha/index.html');
     expect(html).toContain('data-language="mermaid"');

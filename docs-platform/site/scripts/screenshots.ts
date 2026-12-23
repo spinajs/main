@@ -92,6 +92,7 @@ async function layoutProblems(page: Page, theme: Theme, viewport: Viewport, hasS
       theme: document.documentElement.dataset.theme,
       scrollWidth: document.documentElement.scrollWidth,
       header: document.querySelector('header')?.getBoundingClientRect().height,
+      left: document.querySelector('main')?.getBoundingClientRect().left,
       overflow: content === null ? 0 : content.scrollWidth - content.clientWidth,
     };
   });
@@ -101,6 +102,7 @@ async function layoutProblems(page: Page, theme: Theme, viewport: Viewport, hasS
     ...(seen.scrollWidth <= viewport.width ? [] : [`page scrolls sideways, content is ${seen.scrollWidth} px wide`]),
     ...(seen.overflow <= 0 ? [] : [`content is ${seen.overflow} px wider than its column`]),
     ...(seen.header === viewport.header ? [] : [`header is ${String(seen.header)} px high, expected ${viewport.header}`]),
+    ...(hasSidebar || seen.left === 0 ? [] : [`content starts at ${String(seen.left)} px, expected 0`]),
     ...(sidebar === hasSidebar ? [] : [`sidebar is ${sidebar ? 'visible' : 'hidden'}`]),
   ];
 }

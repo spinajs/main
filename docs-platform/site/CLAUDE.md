@@ -31,6 +31,7 @@ part is missing, add it to the file that owns it:
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `public/` | The favicon |
+| `../model/src/page-template.ts` | Which template a page has |
 | `../model/src/markdown-conventions.ts` | The syntax of callouts, status lines, tabs and file trees, and their checks |
 
 ## Parts for pages
@@ -52,6 +53,23 @@ part is missing, add it to the file that owns it:
 - A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id in `src/navigation/shell.ts`.
 - `SearchButton` clicks `site-search button[data-open-modal]` in the header. Who replaces the header search keeps that element or changes
   `SearchButton.astro`; without it the button stays disabled.
+
+## Templates
+
+`templateOf` in `../model/src/page-template.ts` names the template of a page by its path; the page has it as `pageTemplate`. All text
+stays in the Markdown of the page. A template places it and adds computed facts. To give a page a template:
+
+1. Add the name and its path to `templateOf`.
+2. Add a check of the Markdown it needs to `TEMPLATE_RULES` in `src/content/check-docs.ts`. A block that is missing is an error only when
+   the page makes no sense without it. The rules of a package README are in `../model/src/package-readme.ts`.
+3. Choose the component in `src/components/overrides/MarkdownContent.astro`. Its default slot is the rendered Markdown.
+4. Only for a landing page: set Starlight's `template: 'splash'` in `entryData` of `src/content/loader.ts`. The page then has no page
+   title, no side columns and no padding, and `Hero` prints the H1. The menu on phones stays.
+5. Add a page to `test/fixtures/design/docs/`, and raise `ENTRY_FORMAT`.
+
+Cards come from a table in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
+`Feature | What it does`. The first cell is the title with the link, the second the text. A table with other columns stays a table. The
+markup is that of `Card.astro`, except that the title is no heading, so it takes no anchor from a real one. Change both together.
 
 ## Design rules
 
