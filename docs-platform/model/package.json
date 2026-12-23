@@ -11,7 +11,9 @@
     "./index-types": "./src/index-types.ts",
     "./site-origin": "./src/site-origin.ts",
     "./markdown-conventions": "./src/markdown-conventions.ts",
-    "./index-groups": "./src/index-groups.ts"
+    "./index-groups": "./src/index-groups.ts",
+    "./package-facts": "./src/package-facts.ts",
+    "./release-line": "./src/release-line.ts"
   },
   "bin": {
     "docs-build-index": "./bin/build-index.mjs"
