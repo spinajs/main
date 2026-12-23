@@ -134,6 +134,11 @@
       linear-gradient(#000 0 0) bottom / 100% 0.75rem no-repeat;
   }
 
+  /* What the fade of a long code line shows; the page behind it is white in the light theme. */
+  .sl-markdown-content .expressive-code .frame {
+    background: var(--docs-code-bg);
+  }
+
   .sl-markdown-content .dp-table:has(> [data-scrolls])::after {
     content: 'Scroll for more columns';
     display: block;
@@ -151,6 +156,13 @@
 
 .sl-markdown-content [data-scrolls]:focus-visible {
   outline-offset: -2px;
+}
+
+/* Markers, icons and the tab bar are backgrounds, which browsers leave out on paper. */
+@media print {
+  :is(.sl-markdown-content, .dp-badge) {
+    print-color-adjust: exact;
+  }
 }
 
 /* Callouts */
@@ -247,11 +259,6 @@
 }
 
 /* Code: the copy button is a word in the bar. Without a bar it shows on hover, on focus and on touch screens. */
-.sl-markdown-content .expressive-code .frame {
-  /* What the fade of a long line shows; the page behind it is white in the light theme. */
-  background: var(--docs-code-bg);
-}
-
 .sl-markdown-content .expressive-code .has-title:not(.is-terminal) {
   --button-spacing: 0rem;
 }
