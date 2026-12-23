@@ -58,6 +58,8 @@ Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types t
 | `fs.onedrive.aad_endpoint` | `string` | `'https://login.microsoftonline.com/'` | URL | Authority host of the credential |
 | `fs.onedrive.graph_endpoint` | `string` | `'https://graph.microsoft.com/'` | URL | Graph host; requests go to this URL plus `v1.0`, and the token is sent to its host, only over `https`: requests to an `http` URL carry no token. The token scope stays `GRAPH_SCOPE` |
 
+`FS_ONEDRIVE_CONFIGURATION_SCHEMA` checks `fs.onedrive` at boot: an endpoint that is not a URL fails with `InvalidConfiguration`, and an unset one gets the default above.
+
 `download()`, `metadata()`, `zip()`, `unzip()`, `writeStream()`, `append()`, and a `copy()` or `move()` to another provider, stage files in a temp provider named exactly `fs-temp`. The name is hard-coded, but it is resolved on first use, so config order does not matter.
 
 ```ts
