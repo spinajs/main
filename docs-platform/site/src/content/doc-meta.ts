@@ -5,6 +5,7 @@ export const docMetaSchema = z.object({
   sourcePath: z.string(),
   rawUrl: z.string(),
   package: z.string(),
+  breadcrumb: z.array(z.object({ label: z.string(), url: z.string().optional() })),
   status: z.object({ status: z.enum(['experimental', 'deprecated', 'new']), since: z.string().optional() }).optional(),
   kind: z.enum(PACKAGE_KINDS).optional(),
 });

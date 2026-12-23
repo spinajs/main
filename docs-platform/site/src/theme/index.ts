@@ -16,6 +16,7 @@ export const themeComponents = {
   MobileMenuToggle: './src/components/overrides/MobileMenuToggle.astro',
   MobileMenuFooter: './src/components/overrides/MobileMenuFooter.astro',
   PageTitle: './src/components/overrides/PageTitle.astro',
+  PageSidebar: './src/components/overrides/PageSidebar.astro',
   MarkdownContent: './src/components/overrides/MarkdownContent.astro',
   Footer: './src/components/overrides/Footer.astro',
 };

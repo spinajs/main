@@ -2,15 +2,17 @@
 import Default from '@astrojs/starlight/components/PageTitle.astro';
 import { statusLabel } from '@docs-platform/model/markdown-conventions';
 import { readDocMeta } from '../../content/doc-meta.ts';
-import MarkdownActions from '../MarkdownActions.astro';
+import Breadcrumb from '../Breadcrumb.astro';
+import Chip from '../ui/Chip.astro';
 
 const { entry } = Astro.locals.starlightRoute;
 const meta = readDocMeta(entry.data);
 ---
 
+{meta && meta.breadcrumb.length > 0 && <Breadcrumb above={meta.breadcrumb} current={entry.data.title} />}
 <div class="dp-page-title">
   <Default />
-  {meta?.kind && entry.id === meta.package && <span class="dp-kind" data-pagefind-ignore>{meta.kind}</span>}
+  {meta?.kind && entry.id === meta.package && <span data-pagefind-ignore><Chip accent={meta.kind === 'Core'}>{meta.kind}</Chip></span>}
   {meta?.status && <span class={`dp-badge dp-badge--${meta.status.status}`} data-pagefind-ignore>{statusLabel(meta.status)}</span>}
 </div>
-{meta && <MarkdownActions rawUrl={meta.rawUrl} pkg={meta.package} />}
+{meta && <span data-pagefind-filter={`package:${meta.package}`} hidden></span>}

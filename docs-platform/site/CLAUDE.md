@@ -21,12 +21,13 @@ part is missing, add it to the file that owns it:
 | `src/theme/code-theme.ts` | The look of code blocks. Repeats some colours of `theme.css` |
 | `src/theme/diagram-theme.ts` | The look of Mermaid diagrams. Repeats some colours of `theme.css` |
 | `src/theme/index.ts` | Fonts, logos, the list of style sheets and of replaced components |
-| `src/styles/blocks.css` | Every Markdown block, badges, the kind chip, previous and next, cards and chips |
+| `src/styles/blocks.css` | Every Markdown block, the page title and lead, badges, previous and next, cards and chips |
 | `src/styles/mermaid.css` | The box around a diagram |
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
 | `src/components/ui/` | The parts that pages are built from, see below |
+| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `public/` | The favicon |
@@ -73,7 +74,8 @@ Type
 Blocks and facts
 
 - The page never scrolls sideways. A wide block scrolls inside its box: add the box to `BOXES` in `src/scripts/scroll-boxes.ts`
-  and to the `overflow-x` rule in `src/styles/blocks.css`.
+  and to the `overflow-x` rule in `src/styles/blocks.css`. The script sets `data-scrolls`; only such a table gets wide columns.
+- The first paragraph of a page is its lead, unless it ends with a colon. Chips and the contents box go below it: `MarkdownContent.astro`.
 - Icons are SVG, not text arrows or emoji.
 - Counts, versions, kinds and dates are computed at build. No data source means no number, and an empty block is left out.
 - Breakpoints are `50rem` and `72rem`: Starlight has them in its own code.
@@ -112,4 +114,5 @@ real `docs/`.
   `node_modules/.astro/data-store.json` and break it side by side. Then delete the file. The two preview commands share `.cache/preview/`.
 - **CRLF.** On Windows the files in `docs/` can have CRLF line ends. A parser accepts them; a script that edits files keeps them.
 - **Search** has no index in `astro dev`. Use the preview.
-- **`button.markdown-copy`** and its text "Copied" stay: `docs-platform/deploy/bin/csp-check.ts` looks for them.
+- **`button.markdown-copy`** and its text "Copied" stay: `docs-platform/deploy/bin/csp-check.ts` looks for them. It takes the first one on the
+  page, which has to be visible at 1280px, and compares all its text, so the icon stands next to the button.
