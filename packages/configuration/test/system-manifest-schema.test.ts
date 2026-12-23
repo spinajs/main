@@ -22,6 +22,28 @@ async function boot(values: Record<string, unknown>): Promise<Configuration> {
   return child.resolve(Configuration);
 }
 
+describe('system.dirs schema', () => {
+  afterEach(async () => {
+    for (const c of booted.splice(0).reverse()) await c.dispose();
+  });
+
+  it('defaults locales and migrations to an empty list', async () => {
+    const config = await boot({});
+    expect(config.get('system.dirs')).to.deep.equal({ locales: [], migrations: [] });
+  });
+
+  it('keeps a string a string and a list a list', async () => {
+    const config = await boot({ system: { dirs: { cli: '/x', controllers: ['/y', '/z'], schedules: [] } } });
+    expect(config.get('system.dirs')).to.deep.equal({ cli: '/x', controllers: ['/y', '/z'], schedules: [], locales: [], migrations: [] });
+  });
+
+  it('refuses an entry that is no directory', async () => {
+    await expect(boot({ system: { dirs: { controllers: { api: '/x' } } } })).to.be.rejectedWith(InvalidConfiguration, /system\.dirs\.controllers/);
+    await expect(boot({ system: { dirs: { controllers: ['/x', null] } } })).to.be.rejectedWith(InvalidConfiguration, /system\.dirs\.controllers\.1/);
+    await expect(boot({ system: { dirs: { migrations: '/x' } } })).to.be.rejectedWith(InvalidConfiguration, /system\.dirs\.migrations/);
+  });
+});
+
 describe('system.manifest schema', () => {
   afterEach(async () => {
     for (const c of booted.splice(0).reverse()) await c.dispose();
