@@ -56,7 +56,7 @@ Keys of one entry in `email.connections`. The `email` schema of `@spinajs/email`
 | `email.connections[].redirectTo` | `string[]` | none | email addresses | Read by `EmailService`, not by this transport. See [`@spinajs/email`](../email/README.md). |
 | `email.templateFs` | `string` | `'email-templates'` | a registered `fs` provider name, or `''` | Filesystem for string templates. Every sender resolves it at boot. |
 
-A key set from an environment variable that is not defined counts as not set; so does `host`, `ssl`, `user`, `password` or `defaults.mailFrom` from a `ConfigVar` that reads `null`. A key that is not in the table, on the entry itself, is logged as a warning and passed on.
+A key set from an environment variable that is not defined counts as not set, and so does a `ConfigVar` that reads `null`. A key that is not in the table, on the entry itself, is logged as a warning and passed on.
 
 ```ts
 // config/email.ts

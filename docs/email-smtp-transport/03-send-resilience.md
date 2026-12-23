@@ -157,7 +157,7 @@ Here `timeout` applies to each attempt and a 5xx rejection fails at once. When h
 - In-process and queue retries multiply. A deferred mail with `email.retry.count: 3` and `retries: 2` can reach the server up to 12 times.
 - With `IEmail.redact` set, the thrown error is a new plain `Error`: `instanceof TimeoutRejectedException` no longer matches.
 - Template render errors and attachment read errors happen before the pipeline and are never retried by it.
-- `retries: 0` and `delay: 0` are honoured. `timeout: 0`, which would fail every attempt at once, a negative or a fractional value and `null` are refused with `InvalidConfiguration`.
+- `retries: 0` and `delay: 0` are honoured. `timeout: 0`, which would fail every attempt at once, and a negative or a fractional value are refused with `InvalidConfiguration`.
 
 ## Best practices
 

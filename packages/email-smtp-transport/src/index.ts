@@ -242,8 +242,7 @@ export class EmailSenderSmtp extends EmailSender {
       {
         host: this.Options.host,
         port: this.Options.port,
-        // null is not set either: nodemailer picks TLS for port 465 only while secure is undefined
-        secure: this.Options.ssl ?? undefined,
+        secure: this.Options.ssl, // true for 465, false for other ports
         // nodemailer attempts LOGIN whenever an auth object is present, even an empty one
         auth: this.Options.user || this.Options.password ? { user: this.Options.user, pass: this.Options.password } : undefined,
       },

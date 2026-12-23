@@ -5,10 +5,9 @@ export interface SmtpConnectionOptions extends EmailConnectionOptions {
   resilience: Required<NonNullable<EmailConnectionOptions['resilience']>>;
 }
 
-// null, as an unset lazy configuration value reads, leaves nodemailer's own default
-const TEXT = { type: ['string', 'null'] };
-const FLAG = { type: ['boolean', 'null'] };
-const PORT = { type: ['integer', 'null'], minimum: 1, maximum: 65535 };
+const TEXT = { type: 'string' };
+const FLAG = { type: 'boolean' };
+const PORT = { type: 'integer', minimum: 1, maximum: 65535 };
 
 export const SMTP_OPTIONS_SCHEMA = {
   $id: 'spinajs/email-smtp-transport.options.schema.json',

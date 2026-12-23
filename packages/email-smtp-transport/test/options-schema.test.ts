@@ -110,11 +110,10 @@ describe('smtp transport - options schema', function () {
     });
   });
 
-  it('accepts null and undefined for what an unset variable leaves empty', () => {
-    const unset = { host: null, port: null, ssl: null, user: null, password: null, defaults: { mailFrom: null }, options: { port: null, secure: null, pool: null } };
+  it('takes null and undefined, what an unset variable reads as, as an absent key', () => {
+    const unset = { host: null, port: undefined, ssl: null, defaults: { mailFrom: null }, options: { secure: null }, resilience: { retries: null } };
 
-    expect(checkOptions<object>(EmailSenderSmtp, unset)).to.deep.eq({ ...unset, resilience: RESILIENCE });
-    expect(smtpOptions({ host: undefined, port: undefined, user: undefined })).to.have.property('port', undefined);
+    expect(checkOptions<object>(EmailSenderSmtp, unset)).to.deep.eq({ defaults: {}, options: {}, resilience: RESILIENCE });
   });
 
   const refused: [entry: object, path: string][] = [
@@ -126,7 +125,6 @@ describe('smtp transport - options schema', function () {
     [{ options: { port: 70000 } }, 'options.port'],
     [{ options: { ignoreTLS: 'no' } }, 'options.ignoreTLS'],
     [{ resilience: { retries: -1 } }, 'resilience.retries'],
-    [{ resilience: { retries: null } }, 'resilience.retries'],
     [{ resilience: { delay: -1 } }, 'resilience.delay'],
     [{ resilience: { timeout: 0 } }, 'resilience.timeout'],
     [{ resilience: { timeout: 1.5 } }, 'resilience.timeout'],
@@ -191,7 +189,7 @@ describe('smtp transport - options schema', function () {
     const typo: object = { redirectsTo: ['qa@example.com'] };
 
     expect(smtpOptions(typo)).to.have.deep.property('redirectsTo', ['qa@example.com']);
-    expect(undeclared()).to.deep.eq([{ path: 'EmailSenderSmtp.redirectsTo', service: 'EmailSenderSmtp', entry: 'orders-mail', suggestion: 'redirectTo' }]);
+    expect(undeclared()).to.deep.eq([{ path: 'EmailSenderSmtp.redirectsTo', service: 'EmailSenderSmtp', suggestion: 'redirectTo' }]);
   });
 
   it('hands logger, callbacks and TLS objects to nodemailer by reference', () => {
