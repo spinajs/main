@@ -100,6 +100,8 @@ export function testConfig(): Record<string, unknown> {
     },
     fs: {
       defaultProvider: 'fs-temp',
+      // This in-memory configuration applies no schema defaults.
+      hasher: { defaultAlgorithm: 'sha256' },
       providers: [
         { service: 'fsNative', name: 'fs-temp', basePath: os.tmpdir() },
         { service: 'fsNative', name: '__file_upload_default_provider__', basePath: UPLOAD_DIR },

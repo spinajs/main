@@ -116,16 +116,6 @@ describe('HttpDomainVerifier', () => {
     expect(got.result).to.eq('refuse');
   });
 
-  it('fails the boot on duplicate provider names', async () => {
-    let err: Error | undefined;
-    try {
-      await verifier([provider(), provider()]);
-    } catch (e) {
-      err = e as Error;
-    }
-    expect(err?.message).to.contain('p1');
-  });
-
   it('answers unknown with no providers', async () => {
     expect(await (await verifier([])).verify('x.com')).to.deep.eq({ result: 'unknown' });
   });

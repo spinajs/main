@@ -4,15 +4,16 @@
 
 ## How it works
 
-1. **Decoration.** `ResolveFromFiles(filter, configPath, typeMatcher?)` or `ListFromFiles(...)` runs on a property. It checks that `filter` and `configPath` are non-empty strings, else it throws `InvalidArgument` from `@spinajs/exceptions`. It then replaces the property with a getter on the target (the class prototype for a class property).
+1. **Decoration.** `ResolveFromFiles(filter, configPath, typeMatcher?, options?)` or `ListFromFiles(...)` runs on a property. It checks that `filter` and `configPath` are non-empty strings, else it throws `InvalidArgument` from `@spinajs/exceptions`. It then replaces the property with a getter on the target (the class prototype for a class property).
 2. **First read.** The getter starts the scan and caches the returned `Promise`. Every later read returns the same `Promise`.
-3. **Directories.** The scan reads `DI.get(Configuration)` and `config.get(configPath)`. When `Configuration` was never resolved, it rejects with `ReflectionException`. A missing or empty value ends the scan with `[]`. A single string becomes a one-item array. Duplicates are dropped.
-4. **Missing directories.** Each directory is checked with `fs.existsSync()`. A missing one is logged (`Directory ${directory} not exists`) and skipped: at `debug` when its path has a `node_modules` segment, else at `warn`. A package's config lists each place its build may be installed (the app's `node_modules` and the one above it), so one of them is missing on most runs; a directory outside `node_modules` is one the application configured. The test is on the path only: when the application itself runs from inside a `node_modules` folder (deployed as a package, a pnpm store path, a checkout linked through `node_modules`), or lists a directory inside a dependency, its own missing directories are logged at `debug` too.
-5. **Files.** `glob.sync(path.join(dir, filter))` lists the files, backslashes turned into `/`. Each file is logged at `trace` (`Loading file ${file}`).
-6. **Import.** `DI.__spinajs_require__(file)` imports each file; see [module loading](../di/13-module-loading.md). A file with no exports is logged at `warn` (`File ${file} does not contain any exported type !`) and skipped.
-7. **One entry per exported class.** For every key of the module's exports the scan takes that key, or the name the `typeMatcher` returns for it, and builds a `ClassInfo` when the value is a class or a plain `function`. Constants, arrow functions and a class already listed under another name are skipped; see [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md).
-8. **Resolve.** `@ListFromFiles` stops here with `instance: undefined`. `@ResolveFromFiles` calls `DI.resolve(type)`, and awaits it when the class extends `AsyncService`.
-9. **Result.** All entries are awaited with `Promise.all`. `null` and `undefined` entries are removed.
+3. **Manifest.** When the app boots from a manifest and `configPath` has a section in it, the classes come from there and steps 4 to 8 do not run; see [Listing from a manifest](07-listing-from-a-manifest.md).
+4. **Directories.** The scan reads `DI.get(Configuration)` and `config.get(configPath)`. When `Configuration` was never resolved, it rejects with `ReflectionException`. A missing or empty value ends the scan with `[]`. A single string becomes a one-item array. Duplicates are dropped.
+5. **Missing directories.** Each directory is checked with `fs.existsSync()`. A missing one is logged (`Directory ${directory} not exists`) and skipped: at `debug` when its path has a `node_modules` segment, else at `warn`. A package's config lists each place its build may be installed (the app's `node_modules` and the one above it), so one of them is missing on most runs; a directory outside `node_modules` is one the application configured. The test is on the path only: when the application itself runs from inside a `node_modules` folder (deployed as a package, a pnpm store path, a checkout linked through `node_modules`), or lists a directory inside a dependency, its own missing directories are logged at `debug` too.
+6. **Files.** `glob.sync(path.join(dir, filter))` lists the files, backslashes turned into `/`. Each file is logged at `trace` (`Loading file ${file}`).
+7. **Import.** `DI.__spinajs_require__(file)` imports each file; see [module loading](../di/13-module-loading.md). A file that fails to import (a syntax error, a missing dependency, a module body that throws) rejects the whole scan with that error. A file with no exports is logged at `warn` (`File ${file} does not contain any exported type !`) and skipped.
+8. **One entry per exported class.** For every key of the module's exports the scan takes that key, or the name the `typeMatcher` returns for it, and builds a `ClassInfo` when the value is a class or a plain `function`. Constants, arrow functions and a class already listed under another name are skipped; see [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md).
+9. **Resolve.** `@ListFromFiles` stops here with `instance: undefined`. `@ResolveFromFiles` calls `DI.resolve(type)`, and awaits it when the class extends `AsyncService`.
+10. **Result.** All entries are awaited with `Promise.all`. `null` and `undefined` entries are removed.
 
 ```mermaid
 sequenceDiagram
@@ -37,8 +38,8 @@ sequenceDiagram
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@ResolveFromFiles(filter, configPath, typeMatcher?)` | property, or any object with `decorator(obj, key)` | `filter`: glob relative to each directory. `configPath`: dotted config key. `typeMatcher`: `(fileName, exportKey) => exportName` | The property becomes `Promise<ClassInfo<T>[]>` with `instance` set from `DI.resolve(type)` |
-| `@ListFromFiles(filter, configPath, typeMatcher?)` | same | same | Same scan; `instance` is always `undefined` and no class is resolved |
+| `@ResolveFromFiles(filter, configPath, typeMatcher?, options?)` | property, or any object with `decorator(obj, key)` | `filter`: glob relative to each directory. `configPath`: dotted config key. `typeMatcher`: `(fileName, exportKey) => exportName`. `options`: `{ manifest }`, the [manifest section](07-listing-from-a-manifest.md#which-scans-use-the-manifest) that lists the same classes | The property becomes `Promise<ClassInfo<T>[]>` with `instance` set from `DI.resolve(type)` |
+| `@ListFromFiles(filter, configPath, typeMatcher?, options?)` | same | same | Same scan; `instance` is always `undefined` and no class is resolved |
 
 `ClassInfo<T>` comes from `@spinajs/di`:
 
@@ -49,7 +50,7 @@ sequenceDiagram
 | `type` | The exported class under `name`. A constant, an arrow function, or a matcher result naming a missing export yields no entry |
 | `instance` | `@ResolveFromFiles`: the resolved instance. `@ListFromFiles`: `undefined` |
 
-The filter `'/**/!(*.d).{ts,js}'` is the one the framework uses: every `.ts` and `.js` file at any depth, without `.d.ts` files.
+The filter `'/**/!(*.d).{ts,js}'` is the one the framework uses: every `.ts` and `.js` file at any depth, without `.d.ts` files. It is exported as `SCAN_GLOB`.
 
 ## Configuration
 
@@ -60,6 +61,7 @@ The scan reads one key, the `configPath` you pass. The framework uses these:
 | `system.dirs.controllers` | `string[]` | not set | Absolute directory paths | Read by `FilesystemControllerSource` in `@spinajs/http` |
 | `system.dirs.cli` | `string[]` | The `cli` folder of `@spinajs/cli`, plus each package that ships commands | Absolute directory paths | Read by `Cli` in `@spinajs/cli` |
 | `system.dirs.socketControllers` | `string[]` | `[]` | Absolute directory paths | Read by the socket server in `@spinajs/http-socket` |
+| `system.dirs.schedules` | `string[]` | not set | Absolute directory paths | Read by `ScheduleRegistry` in `@spinajs/scheduler`, for the `@Schedule` decorators the files run |
 | `<your key>` | `string \| string[]` | none | Absolute directory paths | Anything you pass as `configPath` |
 
 Configuration files concatenate `system.dirs.*` arrays, so every package and the app can add a directory to the same key:
@@ -93,8 +95,9 @@ export default {
 - **One `ClassInfo` per exported class.** A file exporting a command and a helper class yields both; filter the list by what you need (a decorator's metadata, a base class). Constants and arrow functions are never listed; a plain exported `function` is, and `@ResolveFromFiles` resolves every entry it lists.
 - **Config and resolution use the root container.** `DI.get(Configuration)` and `DI.resolve(type)` go to the root, even when the decorated object came from a child container.
 - **`Configuration` must be resolved first.** `DI.get()` does not build it. When it is missing, the `Promise` rejects with a `ReflectionException`.
-- **Missing directories do not fail the scan;** they are logged and skipped, at `debug` inside `node_modules` and at `warn` elsewhere (step 4).
-- **Resolution errors are logged, not thrown.** A synchronous `DI.resolve()` error or a rejected `AsyncService.resolve()` is logged at `error` (`Cannot resolve type ${type} from file ${file}`) and the file is skipped.
+- **Missing directories do not fail the scan;** they are logged and skipped, at `debug` inside `node_modules` and at `warn` elsewhere (step 5).
+- **One file that fails to import fails the scan.** The property rejects with the error the file threw, which does not name the file, and stays rejected: the `Promise` is cached, so a later read does not try again. Set the `reflection` logger to `trace` to see which files were being loaded, fix the file and restart. The other scanned directories are not returned either.
+- **Resolution errors are logged, not thrown.** A synchronous `DI.resolve()` error or a rejected `AsyncService.resolve()` is logged at `error` (`Cannot resolve type ${type} from file ${file}`) and that class is left out. The other classes of the file stay.
 - **Importing runs decorators.** A file is imported even by `@ListFromFiles`, so its class decorators (`@Injectable`, `@Command`, `@SocketController`) run. That is how `@spinajs/http-socket` registers socket controllers.
 - **The property is read-only.** It has a getter and no setter. Assigning to it, eg. through a field initializer, throws a `TypeError` in strict mode.
 - **A default-exported class is listed under its class name.** `DI.__spinajs_require__` returns the default export itself, so named exports next to it are not seen.
@@ -105,7 +108,8 @@ export default {
 - Use `@ListFromFiles` when instances are expensive or need services that may be missing, and resolve each class when you use it. `@spinajs/cli` does this so commands with database dependencies do not break unrelated commands.
 - Keep one exported class per scanned file, or pass a `typeMatcher` that names it.
 - Filter the result by base class or decorator metadata; a scanned directory can hold helpers.
-- Use the filter `'/**/!(*.d).{ts,js}'` so the same config works for `ts-node` and compiled output.
+- Use `SCAN_GLOB` as the filter, so the same config works for `ts-node` and compiled output.
+- Keep modules that need an optional dependency out of scanned directories, or import that dependency inside a function: a failing import takes every other class of the scan with it.
 
 ## Patterns and antipatterns
 
@@ -201,5 +205,6 @@ export class MaintenanceRunner {
 - [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md): which exports are listed and what `instance` holds.
 - [Scan services](03-scan-services.md): replacing the configuration, logger and module loader the scan uses.
 - [Pluggable discovery sources](04-pluggable-discovery-sources.md): wrapping a scan in a replaceable DI service.
+- [Listing from a manifest](07-listing-from-a-manifest.md): the same property without a scan.
 - [Module loading](../di/13-module-loading.md): how `DI.__spinajs_require__` imports a file.
 - [Controller discovery](../http/03-controller-discovery.md) and [Command discovery](../cli/05-command-discovery.md): the framework's own scans.

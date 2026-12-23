@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { Configuration, FrameworkConfiguration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
+import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import { Bootstrapper, DI, Injectable, type ContainerSnapshot } from '@spinajs/di';
 import { Clock, DbTimeSource, FaultInjector } from '@spinajs/durable';
 import { FakeClock } from '@spinajs/durable/testing';
@@ -10,7 +10,7 @@ import { MigrationTransactionMode } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/orm-sqlite';
 import { resetTracing } from '@spinajs/tracing/testing';
-import { CLAIM_FAILURE_REDELIVERY_MS, decideDelivery, Event, QUEUE_CONFIGURATION_SCHEMA, QueueEvent, QueueHeaders, QueueService, isQueueRedelivery, isRedeliverLater, resolveDeliveryPolicy } from '../src/index.js';
+import { CLAIM_FAILURE_REDELIVERY_MS, decideDelivery, Event, QueueEvent, QueueHeaders, QueueService, isQueueRedelivery, isRedeliverLater, resolveDeliveryPolicy } from '../src/index.js';
 import { MemoryBroker, wireCopy } from '../src/testing/index.js';
 import { deferred, memoryClientOf, RecordingFaults, faultsHit, T0 } from './support/outbox-env.js';
 
@@ -291,11 +291,6 @@ describe('queue: event deduplication by MessageId', function () {
     });
   }
 
-  it('refuses a deduplicateTtl of zero when the subscription is made, not at the first delivery', async () => {
-    const env = await boot({ deduplicateTtl: '0s' });
-    await expect(env.queue.consume(PaymentCaptured, async () => undefined, 'ledger')).to.be.rejectedWith(/deduplicateTtl/);
-  });
-
   it('takes a numeric deduplicateTtl through the schema the Bootstrappers register', async () => {
     const env = await boot({ deduplicateTtl: 86_400_000, bootstrap: true });
     let calls = 0;
@@ -307,11 +302,11 @@ describe('queue: event deduplication by MessageId', function () {
     expect(calls).to.equal(1);
   });
 
-  it('refuses null, a boolean and zero as deduplicateTtl by its schema', async () => {
+  it('fails the boot on null, a boolean and zero as deduplicateTtl even with dedup off', async function () {
+    // six boots, each loading every installed package's config file
+    this.timeout(300_000);
     for (const deduplicateTtl of [null, true, false, '', 0, '0s']) {
-      // dedup is off, so only the schema judges the value
-      await boot({ deduplicateEvents: false, deduplicateTtl });
-      expect(() => registerConfigurationSchema(QUEUE_CONFIGURATION_SCHEMA, DI.RootContainer), JSON.stringify(deduplicateTtl)).to.throw(InvalidConfiguration, /deduplicateTtl/);
+      await expect(boot({ deduplicateEvents: false, deduplicateTtl }), JSON.stringify(deduplicateTtl)).to.be.rejectedWith(InvalidConfiguration, /deduplicateTtl/);
       await teardown();
     }
   });

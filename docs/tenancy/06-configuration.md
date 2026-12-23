@@ -4,9 +4,9 @@ Everything tenancy reads lives under `tenancy`. This package reads the root keys
 
 ## How it works
 
-1. Importing the package registers `TENANCY_CONFIGURATION_SCHEMA` (`$id` `spinajs/tenancy.configuration.schema.json`) with `registerConfigurationSchemaAtImport`.
+1. Importing the package registers `TENANCY_CONFIGURATION_SCHEMA` (`$id` `spinajs/tenancy.configuration.schema.json`) with `registerConfigurationSchemaAtImport`, and `TenancyConfigBootstrapper` registers it again at boot.
 2. When the configuration is not resolved yet, it applies the schema when it boots. When it is already resolved, the schema validates `tenancy` at once: a refused value is logged, and every later read of `tenancy` throws `InvalidConfiguration` until it validates.
-3. The package ships no configuration file. An unset key reads as `undefined` from `Configuration`; the code falls back to `TENANCY_DEFAULTS`.
+3. The schema holds the defaults, and the package's configuration file `tenancy` ships the same values. The configuration fills them into an unset key at boot, so the code reads every key but `tenancy.access` as set.
 4. `tenancy.registry` and `tenancy.access` are read once per container, when `TenancyServices` resolves. `tenancy.registryCacheMs` is read on every registry lookup. `tenancy.tenants` is parsed again whenever the configured array is replaced.
 
 The schema is open at the root and inside `http`: keys it does not name pass, for the packages that read them.
@@ -16,7 +16,7 @@ The schema is open at the root and inside `http`: keys it does not name pass, fo
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `tenancy.registry` | string | `'ConfigTenantRegistry'` | non-empty; a class registered under `TenantRegistry` | The tenant registry; see [Tenant registries](03-tenant-registries.md) |
-| `tenancy.access` | string | `'PrincipalAttributeTenantAccess'` | non-empty; a class registered under `TenantAccess` | The access check of `admitTenant`; see [Tenant admission and access](04-admission-and-access.md) |
+| `tenancy.access` | string | unset: `'AuthzTenantAccess'` when it is registered, else `'PrincipalAttributeTenantAccess'` | non-empty; a class registered under `TenantAccess` | The access check of `admitTenant`; see [Tenant admission and access](04-admission-and-access.md) |
 | `tenancy.registryCacheMs` | integer | `5000` | `0` to `60000` | TTL of the registry cache in milliseconds; `0` turns it off. No effect over a registry whose `cacheable` is `false`. It bounds how long a process that missed a tenant change keeps admitting the old record; a larger value fails the boot with `InvalidConfiguration`. |
 | `tenancy.tenants` | object[] | `[]` | [tenant entries](#tenant-entries) | The tenants `ConfigTenantRegistry` answers with |
 | `tenancy.config.overridable` | string[] | `[]` | dotted paths of `[A-Za-z0-9_$-]` segments; none under `tenancy`, `db`, `authz`, `authn`, `audit`, `fs`, `system`, `process`, `configuration`, `configuration_db_source`, `https`, `logger`, `telemetry`, `otel`, `cache`; no segment `__proto__`, `constructor` or `prototype` | The configuration paths a tenant may override; read when the configuration loads and after a reload. See [Configuration overrides per tenant](08-configuration-overrides.md) |
@@ -90,21 +90,21 @@ DI.register(TenancyAppConfiguration).as(Configuration);
 
 ## Important behaviour
 
-- A `tenancy.registry` or `tenancy.access` that is not a string, or names no registered class, throws `InvalidOption` on the first `tenantRegistry()`, `tenantAccess()`, `admitTenant()` or `forEachTenant()` call in a container.
-- A `state` outside the list also throws `InvalidOption` from `ConfigTenantRegistry` when it parses the list, rather than reading the tenant as active.
-- `TENANCY_DEFAULTS` holds the code defaults; it is not merged into the configuration, so `Configuration.get('tenancy.registry')` stays `undefined` when unset.
-- `DI.clearCache()` drops the schema registration made at import; the module's top level does not run again in the same process.
+- A `tenancy.registry` or `tenancy.access` that names no registered class throws `InvalidOption` on the first `tenantRegistry()`, `tenantAccess()`, `admitTenant()` or `forEachTenant()` call in a container.
+- A tenant entry or a `tenancy.config.overridable` path the schema refuses fails the boot with `InvalidConfiguration`; `ConfigTenantRegistry` and the configuration overrides read the checked values as they are.
+- `Configuration.get('tenancy.registry')` answers `'ConfigTenantRegistry'` when unset: the schema default is merged into the configuration.
+- `DI.clearCache()` drops the schema registration made at import; `TenancyConfigBootstrapper` registers the schema again at the next boot, so its defaults still apply.
 
 ## Best practices
 
 - List tenants under `tenancy.tenants` only for a fixed, small set; use a custom [`TenantRegistry`](03-tenant-registries.md#tenantregistry-custom-implementation) for tenants created at run time.
 - Set `tenancy.registryCacheMs` to `0` in tests that change a cacheable registry, or call `invalidate()` between steps.
-- Read `TENANCY_DEFAULTS` instead of repeating the default values in your code.
+- Read the key from `Configuration` instead of repeating its default in your code.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: 'disabled' is not a tenant state; the schema and ConfigTenantRegistry refuse it
+// Don't: 'disabled' is not a tenant state; the schema refuses it at boot
 tenancy: { tenants: [{ id: 'acme', state: 'disabled' }] }
 
 // Do
@@ -118,12 +118,13 @@ tenancy: { tenants: [{ id: 'acme', state: 'suspended' }] }
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { TENANCY_DEFAULTS } from '@spinajs/tenancy';
+import '@spinajs/tenancy';
 
 export async function logTenancySettings(): Promise<void> {
   const cfg = await DI.resolve(Configuration);
-  const registry = cfg.get<string>('tenancy.registry') ?? TENANCY_DEFAULTS.registry;
-  const cacheMs = cfg.get<number>('tenancy.registryCacheMs') ?? TENANCY_DEFAULTS.registryCacheMs;
+  // Set: the tenancy schema fills its defaults at boot.
+  const registry = cfg.get<string>('tenancy.registry');
+  const cacheMs = cfg.get<number>('tenancy.registryCacheMs');
   console.log(`tenant registry ${registry}, cached for ${cacheMs} ms`);
 }
 ```

@@ -7,7 +7,7 @@ import { Orm } from '@spinajs/orm';
 import { PersonalDataRegistry } from '../registry.js';
 import { ModelRows } from '../rows.js';
 
-const enabled = (): boolean => DI.get(Configuration)?.get<boolean>(['privacy', 'audit', 'reads'], false) === true;
+const enabled = (): boolean => DI.get(Configuration)?.get<boolean>('privacy.audit.reads') === true;
 
 /**
  * With `privacy.audit.reads: true`, every personal model without a read rule of its own (or of an ancestor) records the

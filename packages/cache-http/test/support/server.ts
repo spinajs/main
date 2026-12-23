@@ -71,6 +71,8 @@ export const cacheWarnings = (): string[] =>
 let globalRouteMiddlewares: readonly string[] = [];
 let cacheHttp: Readonly<Record<string, number>> = {};
 
+const CACHE_ENTRY = { store: 'MemoryCacheStore', maxEntries: 50_000, maxBytes: 134_217_728, consistency: 'eventual' };
+
 class CacheHttpConfiguration extends FrameworkConfiguration {
   public async load(): Promise<void> {
     await super.load();
@@ -86,7 +88,14 @@ class CacheHttpConfiguration extends FrameworkConfiguration {
         rules: [...SILENT_LOGGER.rules, { name: 'cache', level: 'warn', target: 'Capture' }],
       },
       http: { port: 0, shutdownTimeout: 1000, middlewares: [], AcceptHeaders: 1 | 2, routes: { middlewares: [...globalRouteMiddlewares] } },
-      cache: { caches: { hung: { store: 'HangingStore' } }, http: { timeout: 200, ...cacheHttp } },
+      // Set after super.resolve(), so no schema fills cache.*: the schema defaults are written out.
+      cache: {
+        maxTtl: '1h',
+        ttlJitter: 0.1,
+        breaker: { failures: 5, resetAfter: '10s' },
+        caches: { default: CACHE_ENTRY, hung: { ...CACHE_ENTRY, store: 'HangingStore' } },
+        http: { timeout: 200, waitTimeout: 5000, ...cacheHttp },
+      },
       intl: { queryParameter: 'lang', defaultLocale: 'en' },
     };
   }

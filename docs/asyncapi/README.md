@@ -74,7 +74,7 @@ The `app-basic` fixture has a `ChatSocketController` with a `send` command and a
 
 ## How the manifest maps to the document
 
-Channels are named after the transport:
+The document has no annotations of its own. Channels, messages and extensions come from the [socket controllers, queue messages and workflows](../manifest/01-manifest-format.md#socket-controllers-and-contracts) of the manifest, and payload schemas from its `schemas`. Channels are named after the transport:
 
 | Source | Channel | Operations |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ Channels are named after the transport:
 | Queue message | `queue/<className>` | `queue.<className>.send` |
 | Workflow signal | `workflow/<name>/<signal>` | `workflow.<name>.<signal>.send` |
 
-A command channel carries a `request` and a `reply` message; an event channel an `event` message; a queue channel a `message`. Message names are `<prefix>.<command>.request`, `<prefix>.<command>.reply`, `<prefix>.events.<event>` and the class name, and each points at a schema under `components.schemas`.
+A command channel carries a `request` and a `reply` message; an event channel an `event` message; a queue channel a `message`; a workflow channel a `signal`. Message names are `<prefix>.<command>.request`, `<prefix>.<command>.reply`, `<prefix>.events.<event>`, the class name and `workflow.<name>.<signal>`. Each points at a schema under `components.schemas`; a type without a derived schema, a signal included, gets an empty payload.
 
 Queue routing keys come from configuration at runtime, so a queue channel carries `x-spinajs-routing: queue.routing.<className>` pointing at the key that holds the real one, and `x-spinajs-kind` with the message kind (`job` or `event` in the sample).
 
@@ -91,7 +91,7 @@ Queue routing keys come from configuration at runtime, so a queue channel carrie
 | --- | --- |
 | Command marked `stream` | `x-spinajs-stream: true` on its `receive` operation, and `x-spinajs-stream-frames: ['chunk', 'end', 'fail']`. The reply message is one item |
 | Command option `idempotent`, `ordered`, `timeoutMs` | `x-idempotent`, `x-ordered`, `x-timeout-ms` on the `send` operation |
-| Command `@Access` permissions | `x-authz-permission` on the `send` operation |
+| Command `@SocketAccess` permissions, else the controller's | `x-authz-permission` on the `send` operation |
 | Command whose `@SocketAccess` rule (its own, else the controller's) filters fields | The reply message gets an inline copy of the result schema: every property optional and marked `x-spina-fields: '<permission>'`, the rule's first permission. `''` when the build could not read the permission (an unread spread); the reply is still marked, because the server filters it |
 | Workflow signal | `x-spinajs-workflow` (the workflow name) on the channel, and `x-spinajs-permission` when the newest version that waits for the signal declares one (within one version, an entry with a permission wins). All versions share the channel; a computed signal name (`'*'`) and a name with `#` or `*` get none. The `signal` message has an empty payload schema. In the address, the message name and the operation key, every character of a workflow or signal name other than a letter, a digit, `_`, `:` and `-` is written as `$<hex code point>;` (`a/b` is `a$2f;b`), so `a/b` + `c` and `a` + `b/c` stay two channels |
 
@@ -101,11 +101,13 @@ A command whose `@SocketAccess` permissions the build could not read (an unread 
 
 ### Errors
 
-The reply message of a command is its result type. With `errorSchemaId` set to the `$id` of a schema in the manifest, an `error` message is added to every command channel and to its `receive` operation. The CLI does not set it: call `manifestToAsyncApi` from code to describe the error reply.
+The reply message of a command is its result type. With `errorSchemaId` set to the `$id` of a schema in the manifest, an `error` message is added to every command channel and to its `receive` operation. An id the manifest does not have adds nothing, and gives no error. The CLI does not set it: call `manifestToAsyncApi` from code to describe the error reply.
 
 There is no tag or `@Public` mapping in AsyncAPI output: socket authorization appears only as `x-authz-permission`.
 
 ## Library use
+
+The options are an `AsyncApiOptions`, the result is an `AsyncApiDocument`: a plain object that you own.
 
 ```ts
 import { readManifest } from '@spinajs/manifest';
@@ -120,6 +122,29 @@ const doc = manifestToAsyncApi(manifest, {
 });
 ```
 
+### Add or override something
+
+There is no hook in the generator. Change the code the manifest is built from ([Describe socket messages through TypeScript types](recipes/02-describe-messages-through-types.md)), or change the returned object before you write it:
+
+```ts sample
+import type { AsyncApiDocument } from '@spinajs/asyncapi';
+
+export function addTeamInfo(doc: AsyncApiDocument): AsyncApiDocument {
+  return {
+    ...doc,
+    info: { ...doc.info, description: 'Socket commands and jobs of the notes service.' } as AsyncApiDocument['info'],
+    channels: {
+      ...doc.channels,
+      'socket/notes/changed': { address: 'socket/notes/changed', messages: { changed: { payload: { type: 'object' } } } },
+    },
+  };
+}
+```
+
+Validate a changed document with `@asyncapi/parser`, as the [script of recipe 3](recipes/03-keep-the-document-in-step.md) does. To read other parts of the manifest in the same script, see [Tools over a manifest](../manifest/03-tools-over-a-manifest.md).
+
+### Check for drift
+
 `info.x-spinajs-manifest-hash` holds the hash of the manifest, so a committed document can be checked for drift in CI ([A CI recipe](../manifest/diff-and-ci.md#a-ci-recipe)).
 
 ## Recipes
@@ -128,7 +153,8 @@ Step-by-step guides, from the first document to a CI drift check: [asyncapi reci
 
 ## Known limits
 
-- Only socket controllers, their commands and events, and queue messages are described. HTTP routes belong to the OpenAPI document.
+- Only the commands and events of socket controllers, queue messages and workflow signals are described. Left out: messages the server pushes to rooms or connections, a payload schema given to `@Payload(schema)` or `@Command(name, { schema })`, socket policies and middleware, and HTTP routes, which belong to the OpenAPI document.
+- A schema component is named after its type only. Two different types with the same name, for example from two packages, share one component, and the first one is written. Give message types of one app different names.
 - The reply of a stream command is described as one item; the frames are named by the extension, not modelled as messages.
 
 ## Related
@@ -136,3 +162,4 @@ Step-by-step guides, from the first document to a CI drift check: [asyncapi reci
 - [Command reference](../cli/08-command-reference.md#generateasyncapi)
 - [Typed contracts](../http-socket-common/06-typed-contracts.md): the TypeScript form of the same socket API.
 - [Socket controllers](../http-socket/02-controllers.md)
+- [Manifest format](../manifest/01-manifest-format.md) and [Reading a manifest](../manifest/02-reading-a-manifest.md)

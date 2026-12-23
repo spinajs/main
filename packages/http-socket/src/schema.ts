@@ -18,32 +18,52 @@ const neitherNullNorBoolean = (...keys: string[]) => ({
   allOf: keys.map((key) => ({ if: { properties: { [key]: { enum: [null, true, false] } }, required: [key] }, then: { properties: { [key]: false } } })),
 });
 
+// parseDuration's grammar (util/src/date.ts), units case-insensitive; the lookahead refuses a zero amount
+const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
+
 export const SOCKET_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/http-socket.configuration.schema.json',
   $configurationModule: 'http.socket',
   description: 'Socket server configuration (http.socket.*)',
   type: 'object',
-  required: ['rate', 'maxPayloadBytes', 'maxInFlightPerConnection', 'maxInFlightEventsPerConnection', 'auth', 'hooks', 'ordering', 'streams'],
-  ...neitherNullNorBoolean('drainMs', 'pingInterval', 'pingTimeout'),
+  ...neitherNullNorBoolean('drainMs', 'pingInterval', 'pingTimeout', 'shutdownRetryAfterMs'),
   properties: {
-    path: { type: 'string', minLength: 1 },
-    pingInterval: { ...positiveInteger, maximum: MAX_TIMER_MS },
-    pingTimeout: { ...positiveInteger, maximum: MAX_TIMER_MS },
-    drainMs: nonNegative,
-    rate: { type: 'object', required: ['perSecond', 'burst'], properties: { perSecond: positive, burst: positive } },
-    maxPayloadBytes: positiveInteger,
-    maxInFlightPerConnection: positiveInteger,
+    path: { type: 'string', minLength: 1, default: '/socket.io' },
+    cors: { type: 'object', default: {}, properties: { origins: { type: 'array', items: { type: 'string', minLength: 1 }, default: [] } } },
+    pingInterval: { ...positiveInteger, maximum: MAX_TIMER_MS, default: 25_000 },
+    pingTimeout: { ...positiveInteger, maximum: MAX_TIMER_MS, default: 20_000 },
+    drainMs: { ...nonNegative, maximum: MAX_TIMER_MS, default: 5_000 },
+    shutdownRetryAfterMs: { ...positive, default: 5_000 },
+    rate: { type: 'object', default: {}, properties: { perSecond: { ...positive, default: 50 }, burst: { ...positive, default: 100 } } },
+    maxPayloadBytes: { ...positiveInteger, default: 1024 * 1024 },
+    maxInFlightPerConnection: { ...positiveInteger, default: 32 },
     // a cap below the burst would drop events the rate limit lets through
-    maxInFlightEventsPerConnection: { ...positiveInteger, minimum: { $data: '1/rate/burst' } },
+    maxInFlightEventsPerConnection: { ...positiveInteger, minimum: { $data: '1/rate/burst' }, default: 128 },
     // `enum`: `type: 'boolean'` would coerce 'true', 1 and null
-    auth: { type: 'object', required: ['revalidateMs'], properties: { required: { enum: [true, false] }, revalidateMs: nonNegative }, ...neitherNullNorBoolean('revalidateMs') },
-    recovery: { type: 'object', properties: { maxDisconnectionMs: nonNegative }, ...neitherNullNorBoolean('maxDisconnectionMs') },
-    // absent leaves socket.io's default
-    transports: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: ['websocket', 'polling'] } },
-    hooks: { type: 'object', required: ['connectTimeoutMs'], properties: { connectTimeoutMs: timerMs }, ...neitherNullNorBoolean('connectTimeoutMs') },
-    ordering: { type: 'object', required: ['abortGraceMs'], properties: { abortGraceMs: timerMs }, ...neitherNullNorBoolean('abortGraceMs') },
-    access: { type: 'object', properties: { default: { enum: ['allow', 'deny'] } } },
-    streams: { type: 'object', required: ['maxCredits', 'maxPerConnection', 'stallTimeoutMs'], properties: { maxCredits: positiveInteger, maxPerConnection: positiveInteger, stallTimeoutMs: { ...positiveInteger, maximum: MAX_TIMER_MS } } },
+    auth: { type: 'object', default: {}, properties: { required: { enum: [true, false], default: false }, revalidateMs: { ...nonNegative, default: 60_000 } }, ...neitherNullNorBoolean('revalidateMs') },
+    recovery: { type: 'object', default: {}, properties: { maxDisconnectionMs: { ...nonNegative, default: 120_000 } }, ...neitherNullNorBoolean('maxDisconnectionMs') },
+    idempotency: {
+      type: 'object',
+      default: {},
+      properties: {
+        // null binds sockets to the store of IdempotencyService
+        service: { type: ['string', 'null'], minLength: 1, default: 'MemoryIdempotencyStore' },
+        ttlMs: { ...timerMs, default: 600_000 },
+        maxEntries: { ...positiveInteger, default: 100_000 },
+        // absent: idempotency.lease
+        lease: { anyOf: [positive, DURATION] },
+      },
+      ...neitherNullNorBoolean('ttlMs', 'maxEntries', 'lease'),
+    },
+    transports: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: ['websocket', 'polling'] }, default: ['websocket', 'polling'] },
+    hooks: { type: 'object', default: {}, properties: { connectTimeoutMs: { ...timerMs, default: 10_000 } }, ...neitherNullNorBoolean('connectTimeoutMs') },
+    ordering: { type: 'object', default: {}, properties: { abortGraceMs: { ...timerMs, default: 30_000 } }, ...neitherNullNorBoolean('abortGraceMs') },
+    access: { type: 'object', default: {}, properties: { default: { enum: ['allow', 'deny'], default: 'deny' } } },
+    streams: {
+      type: 'object',
+      default: {},
+      properties: { maxCredits: { ...positiveInteger, default: 64 }, maxPerConnection: { ...positiveInteger, default: 8 }, stallTimeoutMs: { ...positiveInteger, maximum: MAX_TIMER_MS, default: 60_000 } },
+    },
   },
 };
 

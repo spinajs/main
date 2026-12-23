@@ -116,8 +116,8 @@ export default {
 };
 ```
 
-- An unknown key, or a value out of its bounds, fails the boot. `replayLimits(domain)` refuses the same with `InvalidOperation` where the configuration resolved before this package was imported.
-- `replayLimits(domain?)` returns `replay.domains.<domain>.*` over `replay.*` over `REPLAY_DEFAULTS`; a replayer reads `maxDepth` and `maxCalls` from it.
+- An unknown key, or a value out of its bounds, fails the boot. Where the configuration resolved before this package was imported, the schema checks the section at the import, and `replayLimits(domain)` throws `InvalidConfiguration` while it is refused.
+- `replayLimits(domain?)` returns `replay.domains.<domain>.*` over `replay.*`, which the schema fills with the defaults (`REPLAY_DEFAULTS` without a configuration); a replayer reads `maxDepth` and `maxCalls` from it.
 - `replayWindow(recording, limits)` returns `{ beforeMs: durationMs + clockSkewMs + commitLagMs, afterMs: clockSkewMs }`. With the defaults and a recording of 40 ms: `{ beforeMs: 6040, afterMs: 1000 }`.
 - `options.maxChanges` of one call replaces the domain's `maxChanges`, capped at `REPLAY_MAX_CHANGES_LIMIT` (500,000).
 
@@ -149,7 +149,8 @@ What `StateSource.view` returns; every answer may contain gaps.
 | --- | --- |
 | `ReplayBusy` | `concurrency` replays of the domain run in this process; carries `domain` and `concurrency`. |
 | `RecordingUnreadable` | Thrown by a `RecordingSource` for a stored recording it cannot read back; the service answers `unreplayable`. |
-| `InvalidOperation` | A missing or duplicated part, an invalid `maxChanges`, a refused `replay.*` setting. |
+| `InvalidOperation` | A missing or duplicated part, an invalid `maxChanges`. |
+| `InvalidConfiguration` | The schema refused the `replay` section. |
 
 ## Important behaviour
 

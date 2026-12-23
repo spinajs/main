@@ -7,7 +7,7 @@ Every compiler and statement quotes table, column and alias names through an inj
 1. **Registration.** A driver's `resolve()` registers one class `.as(IdentifierQuoter)` and one `.as(LiteralQuoter)` in its container. `SqlDriver` registers neither.
 2. **Injection.** Compilers and statements declare `@Autoinject(IdentifierQuoter) public Quoter` (and `@Autoinject(LiteralQuoter) public Literals` where they inline values). DI fills the property from the container the compiler or statement was resolved from, so each connection quotes in its own dialect.
 3. **Identifiers.** `Quoter.quote(name)` quotes one name; `Quoter.quoteQualified('schema.table')` quotes each dot-separated part.
-4. **Values.** DML values are never quoted: they are bound with `?`. Only bodies the engine stores as text (`CREATE VIEW ... AS`, `CREATE EVENT ... DO`) have their bindings inlined, through `inlineBindings(expression, bindings, Literals)`.
+4. **Values.** DML values are never quoted: they are bound with `?`. Only bodies the engine stores as text (`CREATE VIEW ... AS`, `CREATE EVENT ... DO`, the conditions of a PostgreSQL `CREATE POLICY`) have their bindings inlined, through `inlineBindings(expression, bindings, Literals)`.
 5. **DDL literals.** Enum and set members, comments, charsets, collations and string defaults are written with `escapeStringLiteral()`. Charset and collation names in `CREATE DATABASE` go through `assertCharsetName()` instead.
 
 Errors: no `IdentifierQuoter` registration fails on the first query. `SqlLiteralQuoter.quote()` throws `InvalidArgument` for `NaN`, `Infinity`, an invalid date or an object it cannot write. `inlineBindings()` throws `InvalidOperation` when placeholders and bindings do not match in number.
@@ -66,7 +66,7 @@ Register it in your driver's `resolve()`: `this.Container.register(AnsiIdentifie
 
 ## Important behaviour
 
-- No dialect falls back to another's quoting. A driver without an `IdentifierQuoter` registration fails instead of sending backticks to an engine that rejects them.
+- The quoter is per connection, and no dialect falls back to another's quoting. A driver without an `IdentifierQuoter` registration fails instead of sending backticks to an engine that rejects them.
 - `escapeIdentifier()` is always backticks. Code that must work on any connection resolves `IdentifierQuoter` from `driver.Container` instead.
 - `SqlInsertQueryCompiler` emits a `RawQuery` column as is, not through the quoter.
 - `SqlAlterTableQueryCompiler` quotes the `DROP COLUMN` name.

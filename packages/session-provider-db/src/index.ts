@@ -14,10 +14,9 @@ import { DateTime } from 'luxon';
 import { refKey, sessionDataFromColumn } from './session-row.js';
 
 export * from './models/DbSession.js';
-export * from './migrations/UserSessionDBSqlMigration_2022_06_28_01_20_00.js';
-export * from './migrations/UserSessionExpirationIndex_2026_10_21_00_00_00.js';
-export * from './migrations/UserSessionExternalKey_2026_10_21_00_01_00.js';
-export * from './migrations/UserSessionTenant_2026_12_04_00_00_00.js';
+export * from './bootstrap.js';
+export * from './schemas/session-db.configuration.js';
+export * from './migrations/index.js';
 
 /** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored Data; decodeSessionData's InvalidArgument names only a type. */
 function withoutStoredText(err: unknown, message: string): unknown {
@@ -68,14 +67,10 @@ export class DbSessionStore extends SessionProvider {
   @Logger('db-session-store')
   protected Log: Log;
 
-  @Config('authn.session.db.cleanupInterval', {
-    defaultValue: 10 * 60 * 1000,
-  })
+  @Config('authn.session.db.cleanupInterval')
   protected CleanupInterval: number;
 
-  @Config('authn.session.db.cleanupBatch', {
-    defaultValue: 500,
-  })
+  @Config('authn.session.db.cleanupBatch')
   protected CleanupBatch: number;
 
   protected CleanupTimer: ReturnType<typeof setInterval> | undefined;
@@ -109,7 +104,7 @@ export class DbSessionStore extends SessionProvider {
    * @returns how many sessions were removed
    */
   public async cleanupExpired(): Promise<number> {
-    const batch = Math.max(1, Math.floor(this.CleanupBatch) || 500);
+    const batch = this.CleanupBatch;
     // Two passes, so each reads its rows through the Expiration index: one OR of both conditions scans the whole index.
     const passed = await this.sweep(batch, passedAt);
     return passed + (await this.sweep(batch, () => pendingWithoutExpiration));

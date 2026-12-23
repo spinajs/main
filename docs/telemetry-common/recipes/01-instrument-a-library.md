@@ -190,7 +190,7 @@ export function paymentsCounter(map: MetricMap, key: string): Counter<string> {
 
 - **A `new Registry()` or prom-client's global `register` is invisible.** `render()` reads only the private registry of `Metrics`. Always build through `defineMetrics()` or `getRegistry()`.
 - **The default histogram buckets are 1 to 10.** A seconds histogram of fast calls without `buckets` puts every sample in the first bucket. Pass buckets that fit the unit in the name.
-- **Prefixes are global.** `http`, `perf`, `orm` and `socket` are taken; a second set with the same full name replaces the first one silently. Use the library's own name.
+- **Prefixes are global.** `http`, `perf`, `orm`, `socket` and `scheduler` are taken; a second set with the same full name replaces the first one silently. Use the library's own name.
 - **The re-exported prom-client classes are types only.** `instanceof Counter` or `new Gauge()` with an import from `@spinajs/telemetry-common` does not compile; add `prom-client` for runtime use.
 - **`const metrics = DI.resolve(Metrics)` at module level goes stale** after `DI.clearCache()`. Resolve inside the accessor, as above.
 - **Label values must stay bounded.** `operation` and `outcome` are fixed lists; a customer id as a label creates one series per customer.

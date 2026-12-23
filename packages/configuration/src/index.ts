@@ -11,6 +11,8 @@ export * from './configuration.js';
 export * from './exception.js';
 export * from './schemas.js';
 export * from './schemas/system.js';
+export * from './schemas/app.configuration.js';
+export * from './schemas/configuration.configuration.js';
 export * from './helpers.js';
 export * from './fp.js';
 export * from './lib-dirs.js';

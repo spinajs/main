@@ -87,7 +87,7 @@ The bus registered last is used. Without one that reaches them, other processes 
 - `add(record)` builds the record with `tenantRecord` and replaces any tenant with the same id.
 - `set(id, patch)` merges `patch` into the record and keeps the id, even when `patch` has another one. An unknown id throws `InvalidArgument`.
 
-`ConfigTenantRegistry` refuses an entry with no string `id` (`tenancy.tenants[0] needs an id`), or with a `state` outside `TENANT_STATES` (`tenancy.tenants[0].state "disabled" is not a tenant state`), with `InvalidOption`; an id outside `TENANT_ID_PATTERN` throws `InvalidArgument`. Both happen on the lookup that parses the list.
+The configuration schema refuses an entry of `tenancy.tenants` with no `id`, an id outside `TENANT_ID_PATTERN` or a `state` outside `TENANT_STATES` at boot, with `InvalidConfiguration` (`tenancy.tenants.0.state must be equal to one of the allowed values`). `ConfigTenantRegistry` reads the checked entries as they are.
 
 ## Configuration
 

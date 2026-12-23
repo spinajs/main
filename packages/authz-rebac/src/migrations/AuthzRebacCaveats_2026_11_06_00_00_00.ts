@@ -1,5 +1,5 @@
 import { AUTHZ_CONNECTION } from '@spinajs/authz';
-import { Migration, OrmMigration } from '@spinajs/orm';
+import { Migration, OrmException, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
 /**
@@ -16,5 +16,17 @@ export class AuthzRebacCaveats_2026_11_06_00_00_00 extends OrmMigration {
     });
   }
 
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    // Without its caveat a conditional tuple grants unconditionally.
+    const conditional = await connection.select().from('authz_rebac_tuple').columns(['tuple_key']).whereNotNull('caveat').take(1).asRaw<unknown[]>();
+    if (conditional.length > 0) {
+      throw new OrmException('AuthzRebacCaveats_2026_11_06_00_00_00 cannot be reversed while authz_rebac_tuple holds conditional tuples: delete them first');
+    }
+
+    await connection.schema().alterTable('authz_rebac_tuple', (table) => {
+      table.dropColumn('caveat');
+      table.dropColumn('caveat_key');
+      table.dropColumn('caveat_context');
+    });
+  }
 }

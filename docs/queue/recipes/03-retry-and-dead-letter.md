@@ -87,7 +87,7 @@ export async function chargeOrder(orderId: number, cardToken: string, cents: num
 Two parts work together on each failure:
 
 1. **The consumer records it.** `Attempt` goes up by one and `LastError` gets the message. The row becomes `dead` when the attempts are used up (`MaxAttempts` is `maxRetries + 1`) or the error is non-retryable, `retrying` otherwise. `onFailed()` runs, then the error goes back to the transport.
-2. **The transport acts on it.** It calls `decideDelivery()`: retry after `backoff` (here 2 s, 4 s, 8 s, ... capped at 60 s), or dead-letter to `/queue/payments.dlq` with the headers `x-error` and `x-retry-count` (STOMP also adds `x-original-destination`).
+2. **The transport acts on it.** It calls `decideDelivery()`: retry after `backoff` (here 2 s, 4 s, 8 s, ... capped at 60 s), or dead-letter to `/queue/payments.dlq` with the headers `x-error`, `x-retry-count` and `x-original-destination`.
 
 ```mermaid
 flowchart LR
@@ -119,7 +119,7 @@ The decision table and every header: [Delivery contract](../11-delivery-contract
 - **`MaxAttempts` is fixed when the worker first receives the job.** Changing `maxRetries` later does not change jobs already in flight.
 - **Without a dead-letter channel** the decision names no channel, and what happens to the message is up to the transport. Give every job connection a `defaultQueueDeadLetterChannel`.
 - **A retried copy of a `dead` job is not run again** (with `queue.deduplicate` on, the default). On a transport that does not yet execute the decision (SQS in its default `'redrive'` mode retries a `NonRetryableError`), the copy finds the row `dead` and is acked without running, so it never reaches the dead-letter channel. Read the job row instead.
-- **An invalid `backoff` or `onEventFailure` fails `consume()`** with `InvalidArgument`, and the configuration schema refuses it at boot.
+- **An invalid `backoff` or `onEventFailure` fails the boot** with `InvalidConfiguration`: the configuration schema refuses it.
 
 ## See also
 

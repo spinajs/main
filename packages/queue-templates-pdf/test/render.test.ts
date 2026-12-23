@@ -4,6 +4,7 @@ import { join, normalize, resolve } from 'path';
 import * as fs from 'fs';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { PDF_TEMPLATES_CONFIGURATION_SCHEMA } from '@spinajs/templates-pdf';
 import { renderPdfToProvider } from '../src/render.js';
 import { WorkerMessage } from '../src/protocol.js';
 
@@ -69,6 +70,7 @@ describe('renderPdfToProvider (worker core)', function () {
     fs.mkdirSync(dir('output'), { recursive: true });
     // only register config; renderPdfToProvider bootstraps DI/fs itself
     DI.register(ConnectionConf).as(Configuration);
+    DI.register(PDF_TEMPLATES_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
   });
 
   afterEach(async () => {

@@ -241,6 +241,7 @@ describe('scaffold', () => {
     const shared: Array<[string, string, (text: string) => string]> = [
       ['AGENTS.md', 'The loop', (text) => text],
       ['AGENTS.md', 'Rules the checks enforce', withoutAccessNote],
+      ['AGENTS.md', 'Before you write your own', (text) => text],
       ['README.md', 'Telemetry', (text) => text],
       ['README.md', 'Learn more', (text) => text],
     ];

@@ -29,13 +29,10 @@ import { FrameworkConfiguration } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { FileSystem, fs } from '@spinajs/fs';
 import '@spinajs/fs-s3';
-import _ from 'lodash';
 
 export class AppConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = _.merge(this.Config, {
+  protected onLoad() {
+    return {
       fs: {
         defaultProvider: 'local',
         s3: {
@@ -53,7 +50,7 @@ export class AppConfiguration extends FrameworkConfiguration {
           { service: 'fsTemp', name: 'fs-temp-s3', provider: 'fs-temp-s3-local', cleanup: true, cleanupInterval: 3600 * 1000, maxFileAge: 24 * 3600 },
         ],
       },
-    });
+    };
   }
 }
 

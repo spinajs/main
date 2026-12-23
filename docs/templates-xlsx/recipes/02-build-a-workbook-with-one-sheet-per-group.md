@@ -136,7 +136,7 @@ The command list is in [Rendering XLSX files](../01-rendering-xlsx-files.md#temp
 
 - **A formula built from the model.** A cell starting with `#= ` becomes a formula after its `${path}` values are filled in, eg. `` #= ROUND(${region.net}*${vatRate},2) ``. Cell references in it are not shifted inside loops, and it is safe only with numbers your code controls.
 - **A link per row.** `#! HYPERLINK order.no order.url` writes a clickable link labelled with the order number; nothing when `order.url` is not a string.
-- **A row of values across columns.** `#! DUMP_COLS region.monthlyNet` writes each item of the array into the next cell of the row, with the template cell's style.
+- **A row of values across columns.** `#! DUMP_COLS region.monthlyNet` writes each item of the array into the next cell of the row, with the template cell's style. Put `#! END_ROW` in the next cell and pass at least two items: with exactly one, the text `#! END_ROW` stays in the output.
 - **Your own cell command**, such as a currency formatter: see [Add a custom cell command](../02-custom-xlsx-renderer.md#add-a-custom-cell-command).
 - **Rendered at night for many tenants.** Run the render in a job with the user's language and progress: [Render documents in background jobs](../../templates/recipes/05-render-in-background-jobs.md).
 
@@ -145,7 +145,7 @@ The command list is in [Rendering XLSX files](../01-rendering-xlsx-files.md#temp
 - **The repeated sheet is not the last one.** Repeated copies are appended at the end of the workbook, so a template sheet after it gets rendered into the wrong sheet. Keep repeated sheets last.
 - **A nested loop without `#! DELETE`.** The second region's sheet continues the first region's `order` loop, finds no item, and gets no orders, `console.warn` lines and stray template text.
 - **Empty groups.** A region with no orders, or an empty `regions` list, renders wrong: template text stays behind or a total gets an empty range, as with an empty loop in [Send an Excel report as a download](01-send-an-excel-report-as-a-download.md#pitfalls). Refuse an empty export, as the sample does; groups built from the rows themselves are never empty.
-- **Sheet names.** `WS_NAME` replaces `\ / * [ ] ?` with `.`, keeps the last 31 characters of a long name and adds ` <index>` when the name is taken, also by a template sheet: `#! WS_NAME Summary` on a sheet already called `Summary` gives `Summary 0`. Name fixed sheets in the template instead.
+- **Sheet names.** A name with `:` throws, so replace it in the model. `WS_NAME` replaces `\ / * [ ] ?` with `.`, keeps the last 31 characters of a long name and adds ` <index>` when the name is taken, also by a template sheet: `#! WS_NAME Summary` on a sheet already called `Summary` gives `Summary 0`. Name fixed sheets in the template instead.
 - **User text in a `#=` cell.** `#=` puts the value into the formula as it is: a customer name like `0)+HYPERLINK("http://...` becomes part of a live formula. Use `##` for user text; it always writes a text cell.
 - **Objects with a `formula` key.** `exceljs` turns a model value like `{ formula: '...' }` into a formula, and `{ text, hyperlink }` into a link. Map request data to plain fields before it reaches the model.
 - **Very large workbooks.** The whole workbook is built in memory and written in one go; there is no streaming. For millions of plain rows, export CSV with [`@spinajs/templates-csv`](../../templates-csv/01-rendering-csv.md).

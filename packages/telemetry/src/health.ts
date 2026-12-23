@@ -90,10 +90,10 @@ export class HealthCheckRunner {
   @Autoinject(HealthCheck)
   protected Checks!: HealthCheck[];
 
-  @Config('telemetry.health.timeoutMs', { defaultValue: 2000 })
+  @Config('telemetry.health.timeoutMs')
   protected TimeoutMs!: number;
 
-  @Config('telemetry.health.failOnDegraded', { defaultValue: false })
+  @Config('telemetry.health.failOnDegraded')
   protected FailOnDegraded!: boolean;
 
   @Logger('telemetry')
@@ -124,7 +124,7 @@ export class HealthCheckRunner {
 
   private async runOne(check: HealthCheck): Promise<IHealthCheckReport> {
     const startedAt = Date.now();
-    const timeoutMs = this.TimeoutMs ?? 2000;
+    const timeoutMs = this.TimeoutMs;
     const timedOut = new Error(`health check timed out after ${timeoutMs}ms`);
 
     let timer: NodeJS.Timeout | undefined;

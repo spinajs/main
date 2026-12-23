@@ -1,4 +1,5 @@
-import { join, normalize, resolve, dirname } from 'path';
+import { join, dirname } from 'path';
+import { packageLibDirs } from '@spinajs/util';
 import { existsSync } from 'fs';
 import { ConfigVar, Configuration } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
@@ -29,22 +30,17 @@ function swaggerUiDist() {
 }
 
 const uiDist = swaggerUiDist();
-const isSwaggerEnabled = () => DI.get<Configuration>(Configuration)?.get<unknown>('http.swagger.enabled', true) !== false;
+const isSwaggerEnabled = () => DI.get<Configuration>(Configuration)?.get<boolean>('http.swagger.enabled') !== false;
 
 // A ConfigVar is read when the server mounts the static folders, after the app's config files are merged.
 const swaggerEnabled = new ConfigVar(isSwaggerEnabled);
 const uiDistEnabled = new ConfigVar(() => isSwaggerEnabled() && existsSync(uiDist));
 
-function dir(path: string) {
-  return resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'http-swagger', 'lib', path)));
-}
-
-
 const httpSwagger = {
   system: {
     dirs: {
-      controllers: [dir('controllers')],
-      cli: [dir('cli')]
+      controllers: packageLibDirs('http-swagger', 'controllers'),
+      cli: packageLibDirs('http-swagger', 'cli')
     },
   },
   fs: {

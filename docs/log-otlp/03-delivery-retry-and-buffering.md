@@ -51,7 +51,7 @@ sequenceDiagram
 | No HTTP response | `ECONNREFUSED`, `ETIMEDOUT`, `ECONNRESET`, `EAI_AGAIN`, request timeout | yes | Batch requeued |
 | HTTP `429` | rate limited | yes | Batch requeued |
 | HTTP `502`, `503`, `504` | gateway or upstream down | yes | Batch requeued |
-| Any other HTTP status | `400` bad payload, `401`/`403` bad credentials, `404` wrong path, `500` | no | Batch dropped, `OnDropped` called |
+| Any other HTTP status | `400` bad payload, `401`/`403` bad credentials, `404` wrong path, `413` body too large, `500` | no | Batch dropped, `OnDropped` called |
 
 `retryAfterMs(error)` reads the `retry-after` response header:
 
@@ -84,11 +84,12 @@ To change the policy, override `resolve()` and replace `RetryPipeline`; see [Ext
 
 ## Important behaviour
 
+- **There is no limit on the size of a request.** A flush sends the whole buffer in one request: usually `bufferSize` records, after an outage up to `maxBufferSize`. A receiver that refuses the body answers `413`, and the whole batch is dropped. Set `maxBufferSize` so that this many records fit the receiver's body limit.
 - **Exports are serial.** While one batch is being retried, no other batch is sent. New records keep buffering, and the cap drops the oldest once `maxBufferSize` is reached.
-- **One flush can take long.** Six attempts with the default 5 s timeout plus the backoff delays can block the queue for roughly 45 s before the batch is requeued.
+- **One flush can take long.** Six attempts with the default 5 s timeout plus the backoff delays can block the queue for roughly 45 s before the batch is requeued. `forceFlush()` and `dispose()` wait for the export in flight and then run one more, so they can take twice as long; put a time limit around them, as in [the shutdown step of the recipe](recipes/02-ship-logs-to-a-hosted-backend.md#steps).
 - **`Retry-After` is capped at 5 s.** A receiver that answers `Retry-After: 3600` is retried after 5 s, so one flush, and `dispose()` with it, never waits longer than the normal retry budget.
 - **Requeued batches do not call `OnDropped`.** Only the cap, permanent errors and failed exports after `dispose()` do. A record that is requeued and later pushed out by the cap does reach `OnDropped`.
-- **Failed exports during shutdown reach `OnDropped`.** `dispose()` stops the queue, then flushes once. A batch that fails from then on, even with a retryable error, is not requeued into the stopped queue: each entry is passed to `OnDropped` and the batch is dropped.
+- **Failed exports during shutdown reach `OnDropped`.** `dispose()` stops the queue, then flushes once. A batch that fails from then on, even with a retryable error, is not requeued into the stopped queue: each entry is passed to `OnDropped` and the batch is dropped. An entry written after `dispose()` is discarded without a call to `OnDropped`.
 - **The overflow warning is logged once per episode.** It is re-armed only by a successful export.
 - **Partial success is ignored.** A `2xx` response is a success; an OTLP `partialSuccess` body with rejected records is not read.
 - **Timers do not keep the process alive.** The flush timer is `unref()`'d; buffered records are exported only by a later tick, a flush call or the `beforeExit` drain from `@spinajs/log`.
@@ -119,14 +120,15 @@ To change the policy, override `resolve()` and replace `RetryPipeline`; see [Ext
 
 ### Report export health on a status endpoint
 
-Read the target's error state for a `/health` response. Resolving with the same `name` returns the instance the logger uses.
+Read the target's error state for a `/health` response. Pass the target's own definition from `logger.targets`: DI returns the instance the logger uses only when both `name` and `endpoint` match. With `{ name: 'Otlp' }` alone it builds a second target that never exports, so the check always answers `ok`.
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { ITargetsOption } from '@spinajs/log';
 import { OtlpLogTarget } from '@spinajs/log-otlp';
 
-export function otlpHealth(): { otlp: 'ok' | 'failing'; reason?: string } {
-  const target = DI.resolve<OtlpLogTarget>('OtlpLogTarget', [{ name: 'Otlp' }]);
+export function otlpHealth(definition: ITargetsOption): { otlp: 'ok' | 'failing'; reason?: string } {
+  const target = DI.resolve<OtlpLogTarget>('OtlpLogTarget', [definition]);
 
   if (!target.HasError) {
     return { otlp: 'ok' };
@@ -137,7 +139,7 @@ export function otlpHealth(): { otlp: 'ok' | 'failing'; reason?: string } {
 }
 ```
 
-Call it only after the logger has resolved its targets. Before that, the call builds a new instance from `{ name: 'Otlp' }`, with no `endpoint`.
+[The recipe for a hosted backend](recipes/02-ship-logs-to-a-hosted-backend.md#steps) shows how to find the definition in the configuration, also inside a `FallbackGroupTarget`.
 
 ## Related
 

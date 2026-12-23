@@ -8,7 +8,7 @@ import { expect } from 'chai';
 import _ from 'lodash';
 import 'mocha';
 
-import { AUTHZ_TOKEN_CONFIGURATION_SCHEMA, DEFAULT_ASSIGNMENTS_TTL_SECONDS, DEFAULT_GROUP_PRINCIPAL, DEFAULT_MAX_CACHED_SUBJECTS, DEFAULT_MAX_SET_DEPTH, DEFAULT_ROLES_CHECK_SECONDS, RoleStore, compileGrants, compileImplies, compileLadders, compileRoles, ladderEdges } from '../../src/index.js';
+import { AUTHZ_TOKEN_CONFIGURATION_SCHEMA, DEFAULT_ASSIGNMENTS_TTL_SECONDS, DEFAULT_GROUP_PRINCIPAL, DEFAULT_MAX_CACHED_SUBJECTS, DEFAULT_MAX_SET_DEPTH, DEFAULT_ROLES_CHECK_SECONDS, MAX_SET_DEPTH_LIMIT, RoleStore, compileGrants, compileImplies, compileLadders, compileRoles, ladderEdges } from '../../src/index.js';
 import type { RoleDef } from '../../src/index.js';
 import { AUTHZ_RBAC_CONFIGURATION_SCHEMA, AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA, ConfigRoleStore, RBAC_STORE_DEFAULTS, RbacConfigBootstrapper, rbacStoreNames } from '../../src/stores/index.js';
 
@@ -405,6 +405,20 @@ describe('authz-rbac stores: ConfigRoleStore in DI', function () {
 
 const bootRbac = (rbac: unknown) => bootConfiguration({ authz: { rbac } }, [AUTHZ_RBAC_CONFIGURATION_SCHEMA]);
 
+const RBAC_DEFAULTS = {
+  roles: {},
+  ladders: {},
+  rules: [],
+  groupPrincipal: DEFAULT_GROUP_PRINCIPAL,
+  defaultRoles: [],
+  anonymousRoles: [],
+  serviceRoles: {},
+  stores: { roles: ['ConfigRoleStore'], assignments: ['DbAssignmentStore'], rules: ['ConfigRuleStore'], links: ['DbLinkStore'] },
+  cache: { assignmentsTtlSeconds: DEFAULT_ASSIGNMENTS_TTL_SECONDS, maxSubjects: DEFAULT_MAX_CACHED_SUBJECTS, rolesCheckSeconds: DEFAULT_ROLES_CHECK_SECONDS },
+  maxSetDepth: DEFAULT_MAX_SET_DEPTH,
+  setsWithin: [],
+};
+
 /** authz.rbac as the configuration holds it after the boot validated it. */
 async function configured(rbac: unknown): Promise<Record<string, unknown>> {
   const { child, configuration } = await bootRbac(rbac);
@@ -423,26 +437,13 @@ describe('authz-rbac stores: authz.rbac schema', function () {
     expect(AUTHZ_RBAC_CONFIGURATION_SCHEMA.$id).to.not.equal(AUTHZ_CONFIGURATION_SCHEMA.$id);
   });
 
-  it('defaults what the RBAC model reads to the code defaults', async () => {
-    expect(await configured({})).to.deep.equal({
-      groupPrincipal: DEFAULT_GROUP_PRINCIPAL,
-      anonymousRoles: [],
-      serviceRoles: {},
-      cache: { assignmentsTtlSeconds: DEFAULT_ASSIGNMENTS_TTL_SECONDS, maxSubjects: DEFAULT_MAX_CACHED_SUBJECTS, rolesCheckSeconds: DEFAULT_ROLES_CHECK_SECONDS },
-      maxSetDepth: DEFAULT_MAX_SET_DEPTH,
-    });
+  it('defaults every key the RBAC package reads, membership aside', async () => {
+    expect(await configured({})).to.deep.equal(RBAC_DEFAULTS);
   });
 
-  it('accepts the §8.2 and §8.5 samples and adds only the model defaults', async () => {
-    const defaults = {
-      groupPrincipal: DEFAULT_GROUP_PRINCIPAL,
-      anonymousRoles: [],
-      serviceRoles: {},
-      cache: { assignmentsTtlSeconds: DEFAULT_ASSIGNMENTS_TTL_SECONDS, maxSubjects: DEFAULT_MAX_CACHED_SUBJECTS, rolesCheckSeconds: DEFAULT_ROLES_CHECK_SECONDS },
-      maxSetDepth: DEFAULT_MAX_SET_DEPTH,
-    };
+  it('accepts the §8.2 and §8.5 samples and adds only the defaults', async () => {
     for (const sample of [SAMPLE_8_2(), SAMPLE_8_5(), {}]) {
-      expect(await configured(sample)).to.deep.equal(_.merge({}, defaults, sample));
+      expect(await configured(sample)).to.deep.equal(_.merge({}, RBAC_DEFAULTS, sample));
     }
   });
 
@@ -479,6 +480,9 @@ describe('authz-rbac stores: authz.rbac schema', function () {
     await fails({ cache: { assignmentsTtlSeconds: -1 } }, 'cache.assignmentsTtlSeconds');
     await fails({ cache: { maxSubjects: 1.5 } }, 'cache.maxSubjects');
     await fails({ cache: { rolesCheckSeconds: -1 } }, 'cache.rolesCheckSeconds');
+    for (const depth of [0, 1.5, MAX_SET_DEPTH_LIMIT + 1]) await fails({ maxSetDepth: depth }, 'maxSetDepth');
+    await fails({ setsWithin: [''] }, 'setsWithin.0');
+    await fails({ setsWithin: ['org', 'org'] }, 'setsWithin');
   });
 
   it('refuses a requiresTag holding the tag separator and takes a plain one', async () => {
@@ -613,6 +617,11 @@ describe('authz-rbac stores: store names', function () {
     expect(rbacStoreNames(cfg(), 'rules')).to.deep.equal(['ConfigRuleStore']);
     expect(rbacStoreNames(cfg(), 'links')).to.deep.equal(['DbLinkStore']);
     expect(Object.isFrozen(RBAC_STORE_DEFAULTS.rules)).to.equal(true);
+  });
+
+  it('the schema defaults to the same store names as the code', async () => {
+    const stores = (await configured({})).stores as Record<string, unknown>;
+    expect(stores).to.deep.equal(_.pick(RBAC_STORE_DEFAULTS, ['roles', 'assignments', 'rules', 'links']));
   });
 
   it('an app list replaces the default and loses duplicates', () => {

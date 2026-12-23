@@ -1,4 +1,4 @@
-// Values (ttl, maxLifetime, pendingTtlSeconds, touchThresholdSeconds, cookie) come from the authn schema defaults.
+// ttl, pendingTtlSeconds, touchThresholdSeconds and cookie come from the authn-session schema defaults, maxLifetime from the authn schema.
 const sessionConfig = {
   authn: {
     session: {

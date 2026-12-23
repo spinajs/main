@@ -1,6 +1,6 @@
 import 'mocha';
 
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'chai';
@@ -16,6 +16,7 @@ import { JobModel } from '@spinajs/queue';
 
 import '../src/job/index.js';
 import { queueHarness } from './support/queue-harness.js';
+import shipped from '../src/config/authz-queue.js';
 
 const { combine, permit, relation, staticModel } = fixtureDsl;
 const alice = userPrincipal('alice');
@@ -85,9 +86,11 @@ describe('JobModel as an access resource', () => {
 });
 
 describe('job:read grant', () => {
-  it('is not in a config fragment that loads on install', () => {
+  // Every installed package's config dir is read, imported or not.
+  it('is not in the config file that loads on install', () => {
     const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'config');
-    expect(existsSync(dir), 'every installed package config dir is read, imported or not').to.equal(false);
+    expect(readdirSync(dir)).to.deep.equal(['authz-queue.ts']);
+    expect(shipped.authz).to.have.all.keys('queue');
   });
 
   it('comes with the import as a configuration source', async () => {

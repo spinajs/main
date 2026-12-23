@@ -90,9 +90,12 @@ export class ReportingTunnelConfiguration extends FrameworkConfiguration {
 
 ### Tunnelled MySQL driver: custom implementation
 
-Override `connect()` to accept an encrypted key. Keep the shape of the stock method: a pool whose `stream` opens a channel per connection, proven with one connection, then `replacePool()` and `Connected`.
+Override `connect()` to check the bastion's host key and to accept an encrypted private key. Keep the shape of the stock method: a pool whose `stream` opens a channel per connection, proven with one connection, then `replacePool()` and `Connected`.
+
+Take the fingerprint from the bastion itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), not from the first connection.
 
 ```ts sample
+import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { ConnectionState, OrmDriver } from '@spinajs/orm';
@@ -101,10 +104,10 @@ import { PoolOptions } from 'mysql2';
 import { Client as SSHClient } from 'ssh2';
 import { Duplex, PassThrough } from 'stream';
 
-/** The key passphrase comes from SSH_KEY_PASSPHRASE. */
+/** BASTION_FINGERPRINT holds `SHA256:...` of the bastion's host key, SSH_KEY_PASSPHRASE the passphrase of the private key. */
 @Injectable('orm-driver-mysql-ssh')
 @NewInstance()
-export class PassphraseSshMySqlDriver extends MySqlSSHOrmDriver {
+export class PinnedSshMySqlDriver extends MySqlSSHOrmDriver {
   public async connect(): Promise<OrmDriver> {
     const ssh = this.Options.SSH!;
     const client = new SSHClient();
@@ -112,10 +115,20 @@ export class PassphraseSshMySqlDriver extends MySqlSSHOrmDriver {
     await new Promise<void>((resolve, reject) => {
       client.on('ready', () => resolve());
       client.on('error', reject);
-      client.connect({ host: ssh.Host, port: ssh.Port, username: ssh.User, privateKey: readFileSync(ssh.PrivateKey), passphrase: process.env.SSH_KEY_PASSPHRASE });
+      client.connect({
+        host: ssh.Host,
+        port: ssh.Port,
+        username: ssh.User,
+        privateKey: readFileSync(ssh.PrivateKey),
+        passphrase: process.env.SSH_KEY_PASSPHRASE,
+        hostVerifier: (key: Buffer) => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}` === process.env.BASTION_FINGERPRINT,
+      });
     });
 
-    const pool = await this.openPool({ ...this.poolConfig(), stream: () => this.channel(client) } as PoolOptions);
+    const pool = await this.openPool({ ...this.poolConfig(), stream: () => this.channel(client) } as PoolOptions).catch((err) => {
+      client.end();
+      throw err;
+    });
     const previous = this.SshClient;
 
     this.SshClient = client;
@@ -151,11 +164,13 @@ export class PassphraseSshMySqlDriver extends MySqlSSHOrmDriver {
 - A reconnect (`Lifecycle.withReconnect()` or the health probe) opens a new SSH client and pool; the previous client is ended once the previous pool has ended.
 - `resolve()` checks the key file at boot. A missing key fails `Orm` startup, not the first query.
 - Only key authentication is wired: no password, passphrase or SSH agent.
+- The `SSH` block has no key for the bastion's host key. Pin it in a subclass, as in [Tunnelled MySQL driver: custom implementation](#tunnelled-mysql-driver-custom-implementation).
 - `Password` is sent to MySQL inside the tunnel; the SSH key never reaches MySQL.
 
 ## Best practices
 
-- Keep the key file readable by the service user only; `resolve()` reads it from disk on every boot.
+- Keep the key file readable by the service user only; every `connect()`, a reconnect included, reads it from disk.
+- Check the bastion's host key: without it, a host that answers in the bastion's place receives the database credentials. Add TLS to the database itself with `Options.ssl` where the server supports it.
 - Give the tunnelled connection its own `Name` and point only the models that live there at it with `@Connection('reporting')`.
 - Prefer a direct `orm-driver-mysql` connection over a VPN or private link for high-traffic connections; every statement also crosses the bastion.
 

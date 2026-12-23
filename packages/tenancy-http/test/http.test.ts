@@ -10,7 +10,7 @@ import { fsService } from '@spinajs/fs';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, Controllers, Del, Get, HttpServer, Idempotent, Middleware, Ok, Param, Policy, Post, Req, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, MiddlewareStage, Request } from '@spinajs/http';
-import { currentTenant, tenantScope } from '@spinajs/tenancy';
+import { TENANCY_CONFIGURATION_SCHEMA, currentTenant, tenantScope } from '@spinajs/tenancy';
 import type { MemoryTenantRegistry } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -166,6 +166,8 @@ const configuration = (trustProxy: string | undefined) =>
         tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1', 'app.example.com'] } },
         idempotency: { store: 'MemoryIdempotencyStore', lease: '30s', sweepBatch: 500, sweepEvery: '5m' },
       };
+      // The tree is replaced after the boot check: fill the tenancy defaults as that check does.
+      this.validateModule(TENANCY_CONFIGURATION_SCHEMA);
     }
   };
 

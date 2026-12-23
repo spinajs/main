@@ -44,6 +44,6 @@ export class RegistrationMailHook extends ActionHook<'authn.registration'> {
   protected async send(outcome: RegistrationOutput, ctx: AuthnContext): Promise<void> {
     const passwords = await this.Container.resolve<PasswordService>(PasswordService);
     if (outcome.status === 'created') await passwords.requestVerification?.(outcome.id, ctx);
-    else if (this.NotifyExisting !== false) await passwords.notifyAccountExists?.(outcome.id, ctx);
+    else if (this.NotifyExisting) await passwords.notifyAccountExists?.(outcome.id, ctx);
   }
 }

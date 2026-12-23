@@ -36,9 +36,9 @@ sequenceDiagram
 | `__translateNumber` | `(lang: string) => (text: string \| IPhraseWithOptions, count: number) => string` | A `__n()` bound to `lang` |
 | `__translateL` | `(text: string) => string[]` | `Intl.__l(text)` |
 | `__translateH` | `(text: string) => any[]` | `Intl.__h(text)` |
-| `IIntlAsyncStorage` | `{ language?: string; noTranslate?: boolean }` | The store shape `guessLanguage()` reads (`language`) |
+| `IIntlAsyncStorage` | `{ language?: string; noTranslate?: boolean }` | The store shape: `language` is read by `guessLanguage()`, `noTranslate` by `@spinajs/intl-orm` |
 
-`noTranslate` is not read by this package. `IntlQueryMiddleware` in `@spinajs/intl-orm` checks a `noTranslate` field on the `AsyncLocalStorage` instance, not on its store, so setting it in the store has no effect.
+`noTranslate` is not read by this package. `IntlQueryMiddleware` in `@spinajs/intl-orm` reads it from the store: with `noTranslate: true` it leaves model queries untranslated. Phrases are still translated.
 
 ## Configuration
 
@@ -91,7 +91,7 @@ runJob({ email: 'anna@example.com', language: 'pl' }).then((mail) => console.log
 - **`DI.get`, not `DI.resolve`.** `guessLanguage()` sees the store only when some code has already resolved `AsyncLocalStorage` from DI. A store created with `new AsyncLocalStorage()` is invisible to it.
 - **`'en'` without the config key.** `guessLanguage()` and `defaultLanguage()` fall back to `'en'` when `intl.defaultLocale` is not set, like `Intl` itself.
 - **Helpers resolve late.** `__translate()` and the others call `DI.get(Intl)!` on every call; before `Intl` is resolved they throw a `TypeError`.
-- `guessLanguage(lang)` returns `lang` unchecked, even when no table exists for it; `Intl` then falls back to the `CurrentLocale` table.
+- `guessLanguage(lang)` returns `lang` unchecked, even when no table exists for it; `__()` then falls back to the `CurrentLocale` table and `__n()` [prints the raw plural object](02-plural-forms.md#important-behaviour).
 - In browsers and Electron renderers `AsyncLocalStorage` is not a function, so `guessLanguage()` returns the argument or `intl.defaultLocale`.
 
 ## Best practices
@@ -145,6 +145,6 @@ main();
 - [Translating text](01-translating-text.md): `IPhraseWithOptions` and the locale fallback.
 - [Plural forms](02-plural-forms.md): what `__translateNumber` calls.
 - [Lifetimes](../di/04-lifetimes.md): why the `AsyncLocalStorage` instance is shared.
-- `@spinajs/intl-http` (no docs folder yet): `IntlHttpMiddleware` and `@Lang()` set and read the request language.
-- `@spinajs/intl-orm` (no docs folder yet): `IntlQueryMiddleware` translates model queries to `guessLanguage()`.
-- `@spinajs/templates` (no docs folder yet): `CompiledTemplateRenderer` renders with `guessLanguage()` when no language is given.
+- [`@spinajs/intl-http`](../intl-http/README.md): `IntlHttpMiddleware` and `@Lang()` set and read the request language.
+- [`@spinajs/intl-orm`](../intl-orm/README.md): `IntlQueryMiddleware` translates model queries to `guessLanguage()`.
+- [`@spinajs/templates`](../templates/07-compiled-template-renderer.md): `CompiledTemplateRenderer` renders with `guessLanguage()` when no language is given.

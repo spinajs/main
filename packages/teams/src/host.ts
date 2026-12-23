@@ -9,8 +9,7 @@ import { InvitationAcceptance, TeamMembershipHook, TeamRootScope } from './ports
 /** The domain authz-orm keeps the teams' ancestors in. */
 export async function teamsDomain(): Promise<string> {
   const cfg = (await DI.resolve(Configuration)) as Configuration;
-  const name = cfg.get<unknown>(['authz', 'orm', 'domain'], 'root');
-  return typeof name === 'string' && name !== '' ? name : 'root';
+  return cfg.get<string>(['authz', 'orm', 'domain'], 'root');
 }
 
 export async function domainService(): Promise<AuthzService> {

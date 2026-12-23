@@ -8,7 +8,7 @@ import { DI } from '@spinajs/di';
 import { createCanvas, DOMMatrix, ImageData, Path2D } from '@napi-rs/canvas';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
-import '../src/index.js';
+import { PDF_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -160,6 +160,7 @@ describe('visual regression', function () {
   beforeEach(async () => {
     DI.clearCache();
     DI.register(ConnectionConf).as(Configuration);
+    DI.register(PDF_TEMPLATES_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
     await DI.resolve(Configuration);
   });
 

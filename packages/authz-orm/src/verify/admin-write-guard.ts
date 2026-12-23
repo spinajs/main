@@ -8,7 +8,6 @@ import { Injectable, Singleton } from '@spinajs/di';
 import { isObjectLike } from '@spinajs/util';
 
 import { compileDomainPolicy } from '../policy/compile.js';
-import { VERIFY_DEFAULTS } from './schema.js';
 
 interface AssertionSet {
   readonly assertions: readonly unknown[];
@@ -64,19 +63,19 @@ export class AssertionWriteGuard extends PolicyWriteGuard {
   // A variable specifier: tsc must not resolve a package no project reference names.
   protected readonly verifyModule: string = '@spinajs/authz-verify';
 
-  @Config('authz.verify.guardAdminWrites', { defaultValue: VERIFY_DEFAULTS.guardAdminWrites })
+  @Config('authz.verify.guardAdminWrites')
   protected Enabled: boolean;
 
-  @Config('authz.verify.assertions', { defaultValue: VERIFY_DEFAULTS.assertions })
+  @Config('authz.verify.assertions')
   protected Assertions: string;
 
-  @Config('authz.verify.onUndecided', { defaultValue: VERIFY_DEFAULTS.onUndecided })
+  @Config('authz.verify.onUndecided')
   protected OnUndecided: 'reject' | 'allow';
 
-  @Config('authz.verify.bound', { defaultValue: VERIFY_DEFAULTS.bound })
+  @Config('authz.verify.bound')
   protected Bound: number;
 
-  @Config('authz.verify.timeoutMs', { defaultValue: VERIFY_DEFAULTS.timeoutMs })
+  @Config('authz.verify.timeoutMs')
   protected TimeoutMs: number;
 
   async checkBatch(commands: readonly AuthzCommand[], ctx: AdminContext, pin: () => Promise<void>): Promise<PolicyWriteVerdict> {

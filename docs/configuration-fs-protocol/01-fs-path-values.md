@@ -6,7 +6,7 @@ Write `fs-path://<provider>/<path>` anywhere in configuration to get the absolut
 
 1. Importing `@spinajs/configuration-fs-protocol` runs `@Singleton()` and `@Injectable(ConfigVarProtocol)` on `ConfigurationFsPathProtocol`: it is registered under `ConfigVarProtocol` and under itself.
 2. `FrameworkConfiguration.load()` merges all sources, then calls `loadProtocolVars()`. It resolves `Array.ofType(ConfigVarProtocol)` and maps each instance by its `Protocol` (`'fs-path://'`).
-3. `loadProtocolVars()` walks every string value: at the root, in nested objects, and in objects inside arrays. A value with `://` that is not a web scheme (`http://`, `file://` and the like) and matches `^([a-zA-Z0-9-]+://)+(.+)$` is looked up by its prefix, case-sensitively.
+3. `loadProtocolVars()` walks every string value: at the root, in nested objects and in arrays. A value with `://` that is not a web scheme (`http://`, `file://` and the like) and matches `^([a-zA-Z0-9-]+://)+(.+)$` is looked up by its prefix, case-sensitively.
 4. `ConfigurationFsPathProtocol.getVar(rest)` gets the part after `fs-path://` and returns a `ConfigVar` at once. Nothing is resolved yet. The configuration stores the `ConfigVar` in place of the string.
 5. `load()` wraps every object that holds a `ConfigVar` in a proxy whose getter calls `ConfigVar.get()`.
 6. On each read (`Configuration.get()`, a `@Config()` property, a property access on a config object), `ConfigVar.get()` runs the resolver while it has no truthy cached value:
@@ -80,9 +80,9 @@ const config = {
 - **Lazy, with retry.** `fsService` registers providers after `Configuration` is resolved. A read before that returns `null` and logs `Cannot resolve fs-path variable ... yet`. The same read succeeds once `fsService` is resolved.
 - **Cached once truthy.** `ConfigVar` caches only truthy values. After the first string result, later changes to the provider do not change the value.
 - **Every failure is `null`, never an exception.** An unknown provider name, a path that escapes `basePath` (`IOFail`) and a provider without local paths (`MethodNotImplemented`) all log the same warning and return `null` on every read. A typo in the provider name never fails the boot.
-- **Default values do not apply.** `Configuration.get('invoices.archiveDir', '/tmp')` returns `null`, not `'/tmp'`, while the value is unresolved: `_.get` uses the default only for `undefined`.
-- **Schema validation can erase the value.** `FrameworkConfiguration.validate()` runs before `fsService`, with `coerceTypes: true`. If the module schema types the key as `string`, Ajv coerces the unresolved `null` to `''` and writes it over the `ConfigVar`. The key then stays `''` forever. A key typed `['string', 'null']` keeps the `ConfigVar`.
-- **Strings directly in arrays are not resolved.** `exportDirs: ['fs-path://fs-logs/audit']` stays the raw string. Wrap each entry in an object: `[{ dir: 'fs-path://fs-logs/audit' }]`.
+- **A default stands in for an unresolved value.** `Configuration.get('invoices.archiveDir', '/tmp')` returns `'/tmp'` while the value is `null`, also when it never resolves, so a misspelled provider name stays hidden behind it. A schema default of the key goes before the one given at the read.
+- **Schema validation sees an unresolved value.** `FrameworkConfiguration.validate()` runs before `fsService`, so the schema checks `null`, not the path. A key typed `string` passes and keeps its `ConfigVar`, but one with `minLength`, `pattern` or `format` fails the boot, because the `null` is checked as `''`. Type such a key `['string', 'null']`.
+- **A string directly in an array is not dereferenced.** `exportDirs: ['fs-path://fs-logs/audit']` reads back as a `ConfigVar` object, not a string. Wrap each entry in an object: `[{ dir: 'fs-path://fs-logs/audit' }]`.
 - **Copying dereferences.** Spreading or serializing a config object (`{ ...config.get('invoices') }`, `JSON.stringify`) reads every value at that moment and copies `null` if the providers are not up yet.
 - **Platform separators.** `fsNative.resolvePath()` uses `path.join`, so the result uses `\` on Windows.
 - **Case-sensitive prefix.** `FS-PATH://...` is not matched and logs `Protocol ... is not registered`.
@@ -91,7 +91,7 @@ const config = {
 
 - Read `fs-path://` keys through `@Config()` or `Configuration.get()` at use time, in `resolve()` or later, not in a constructor.
 - Resolve `fsService` before the first component that needs the path, so the first read already returns a string.
-- In a module schema, type `fs-path://` keys as `['string', 'null']`.
+- In a module schema, type an `fs-path://` key with `minLength`, `pattern` or `format` as `['string', 'null']`.
 - End the value with `/` to get the provider base path itself.
 
 ## Patterns and antipatterns
@@ -110,11 +110,11 @@ export class InvoiceArchive extends AsyncService {
 ```
 
 ```ts
-// Don't: the schema coerces the unresolved value to '' at boot and the path is lost
-archiveDir: { type: 'string' }
+// Don't: the path is unresolved while the schema runs, is checked as '' and fails the boot
+archiveDir: { type: 'string', minLength: 1 }
 
 // Do
-archiveDir: { type: ['string', 'null'] }
+archiveDir: { type: ['string', 'null'], minLength: 1 }
 ```
 
 ## Examples

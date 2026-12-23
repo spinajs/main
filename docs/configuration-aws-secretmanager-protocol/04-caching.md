@@ -7,7 +7,7 @@ Each protocol instance keeps fetched values in a `TtlCache`. Repeated references
 1. `getVar()` builds a cache key from everything that changes the AWS answer:
    - Secrets Manager: secret id, `versionStage`, `versionId`.
    - Parameter Store: name (with any `:version`) and `withDecryption`; hierarchies use `tree <path> <withDecryption>`.
-2. It reads the TTL from `aws.secretsManager.cacheTtl` or `aws.parameterStore.cacheTtl` on every call; a non-number gives `DEFAULT_CACHE_TTL` (5 minutes).
+2. It reads the TTL from `aws.secretsManager.cacheTtl` or `aws.parameterStore.cacheTtl` on every call. Protocol values resolve before the boot check, so the protocol takes the value as the config files merged it: the package config ships `300000`, and a non-number gives the schema default (5 minutes). The boot check then refuses a `cacheTtl` that is not a number.
 3. `TtlCache.resolve(key, ttl, factory)` returns the stored value when `ttl > 0` and the entry has not expired.
 4. Otherwise, when a fetch for the key is already running, it returns that same promise.
 5. Otherwise it calls `factory()`. On success, and when `ttl > 0`, it stores the value with `expiresAt = now() + ttl`. A failure is not stored.
@@ -35,7 +35,7 @@ aws: {
 | --- | --- | --- | --- | --- |
 | `TtlCache` | not in DI; one per protocol instance in the `protected cache` field, so it lives as long as the protocol singleton | `new TtlCache()` with `Date.now` | `new TtlCache(clock)` | Override `cache` in a protocol subclass; use it in your own protocol |
 | `clearCache()` | public method on both protocols | drops all entries and in-flight references | - | Call before `Configuration.load()` to force fresh values |
-| `DEFAULT_CACHE_TTL` | exported constant | `300000` | - | Use as the default TTL in a custom protocol |
+| `AWS_SECRETS_MANAGER_CONFIGURATION_SCHEMA`, `AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA` | `__configurationSchema__` values, registered at import | `cacheTtl` number, default `300000`; other keys open | - | Read `.properties.cacheTtl.default` for the default TTL |
 
 `TtlCache` API:
 
@@ -70,7 +70,7 @@ DI.unregister(AwsSecretsManagerVarProtocol);
 - The cache belongs to the protocol singleton, not to `Configuration`. `DI.uncache(Configuration)` followed by a new resolve still reads cached values.
 - Within a TTL, a rotated secret is not seen by a `Configuration.load()`. Call `clearCache()` first.
 - Entries never shrink on their own: an expired entry stays in memory until it is refreshed or `clear()` runs. The number of entries is bounded by the distinct ids in your config.
-- `clear()` during a running fetch does not cancel it; when that fetch finishes it stores its value again.
+- `clear()` during a running fetch does not cancel it: its callers get the value, but it is not stored, so the next `resolve()` fetches again.
 - Two keys that differ only in fallback (`?default=`, `?optional=`) or JSON path share one entry.
 
 ## Best practices

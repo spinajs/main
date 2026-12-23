@@ -17,14 +17,15 @@ A worker can do the render any way it likes; the parent only needs the `WorkerMe
 | Send exactly one `done` or `error` | The first one settles the job; later messages are ignored |
 | Exit after it | The parent forks a new process per render; a worker left running holds Chromium and memory |
 | Send `progress` with a `phase` | Each one is written to the job row |
-| Finish within the job's `timeoutMs` | Otherwise the parent kills it with `SIGKILL` |
+| Finish within the job's `timeoutMs` | Otherwise the parent sends `SIGTERM`, and `SIGKILL` 5 s later |
+| Delete the files in `activeTempFiles` and exit on `SIGTERM` | Puppeteer handles `SIGTERM` too, so Node does not exit by itself, and the temp PDF stays behind |
 | Exit only after `done` or `error` | Any exit before that fails the job with `exited unexpectedly` |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Worker process | `RenderPdfJob.spawnWorker()`, called once per render | `fork(<package lib>/render-worker.js)` with no arguments | Your script; another runtime that speaks IPC | Override `spawnWorker()` in a subclass registered as `RenderPdfJob` or consumed under its own name |
+| Worker process | `RenderPdfJob.spawnWorker()`, called once per render | `fork(<package lib>/render-worker.js, process.argv.slice(2))` | Your script; another runtime that speaks IPC | Override `spawnWorker()` in a subclass registered as `RenderPdfJob` or consumed under its own name |
 | Render core | `renderPdfToProvider()` | config bootstrap, compile, render, upload | Your own render code | Call it from your worker, or replace it entirely and keep the protocol |
 | Worker container | the child's root `DI` container | services from `@spinajs/fs` and `@spinajs/templates-pdf` | Any package you import | Import packages and register replacements at the top of the worker; see [Worker services](07-worker-services.md) |
 
@@ -34,12 +35,19 @@ A worker can do the render any way it likes; the parent only needs the `WorkerMe
 // src/workers/pdf-worker.ts, compiled to dist/workers/pdf-worker.js
 import '@spinajs/fs-s3';
 import '@spinajs/templates-handlebars';
+import { rmSync } from 'fs';
 import { DI } from '@spinajs/di';
-import { IRenderRequest, renderPdfToProvider, WorkerMessage } from '@spinajs/queue-templates-pdf';
+import { activeTempFiles, IRenderRequest, renderPdfToProvider, WorkerMessage } from '@spinajs/queue-templates-pdf';
 
 function send(message: WorkerMessage): void {
   process.send?.(message);
 }
+
+// the parent's timeout: leave no half-written PDF behind
+process.on('SIGTERM', () => {
+  activeTempFiles.forEach((file) => rmSync(file, { force: true }));
+  process.exit(1);
+});
 
 process.on('message', async (req: IRenderRequest) => {
   try {
@@ -62,13 +70,12 @@ process.on('message', async (req: IRenderRequest) => {
 ```ts sample
 import { ChildProcess, fork } from 'child_process';
 import { join } from 'path';
-import { DI, NewInstance } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Job, QueueService } from '@spinajs/queue';
 import { RenderPdfJob } from '@spinajs/queue-templates-pdf';
 
 const PDF_WORKER = join(process.cwd(), 'dist', 'workers', 'pdf-worker.js');
 
-@NewInstance()
 @Job()
 class AppRenderPdfJob extends RenderPdfJob {
   protected spawnWorker(): ChildProcess {
@@ -129,13 +136,12 @@ process.on('message', async (req: IRenderRequest) => {
 ### Worker that draws a "DRAFT" watermark on non-production renders
 
 ```ts sample
-// src/workers/draft-pdf-worker.ts
-import { DI, PerInstanceCheck } from '@spinajs/di';
+// src/workers/draft-pdf-worker.ts; add the SIGTERM handler of the first sample
+import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { IRenderRequest, renderPdfToProvider, WorkerMessage } from '@spinajs/queue-templates-pdf';
 import { Page } from 'puppeteer';
 
-@PerInstanceCheck()
 class DraftPdfRenderer extends PdfRenderer {
   protected async performRender(page: Page, filePath: string): Promise<void> {
     await page.addStyleTag({

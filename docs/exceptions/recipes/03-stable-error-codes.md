@@ -91,7 +91,7 @@ export class BillingController extends BaseController {
   "title": "Billing Error",
   "status": 409,
   "detail": "remove 3 seats first",
-  "instance": "/billing/plan/solo",
+  "instance": "/billing/plan/:name",
   "code": "plan.downgrade_blocked",
   "details": { "seatsInUse": 4, "seatsAllowed": 1 }
 }

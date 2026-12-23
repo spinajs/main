@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { Configuration, ConfigurationBranchProvider, InvalidConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
-import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import type { TenantRecord } from '../src/index.js';
@@ -454,17 +454,17 @@ describe('tenant configuration overrides', () => {
     expect(config.isBranched('mail.from')).to.equal(false);
   });
 
-  it('refuses at boot an overridable path under a closed root, naming the entry and the root', async () => {
-    await expect(branchApp({ config: { overridable: ['mail.from', 'db.Connections'] } })).to.be.rejectedWith(InvalidOption, 'tenancy.config.overridable[1] db.Connections: a tenant cannot override db.*');
-    for (const path of ['authn.cookie.secret', 'https.key', 'logger.targets', 'telemetry.endpoint', 'otel.exporter', 'cache.connection']) {
-      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(InvalidOption, `${path}: a tenant cannot override ${path.split('.')[0]}.*`);
+  it('refuses at boot an overridable path under a closed root, naming the entry', async () => {
+    await expect(branchApp({ config: { overridable: ['mail.from', 'db.Connections'] } })).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.1 must NOT be valid');
+    for (const path of ['db', 'authn.cookie.secret', 'https.key', 'logger.targets', 'telemetry.endpoint', 'otel.exporter', 'cache.connection', 'tenancy.config']) {
+      await expect(branchApp({ config: { overridable: [path] } }), path).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.0');
     }
+    app = await branchApp({ config: { overridable: ['dbx.name', 'mail.cache', 'caches.size'] } });
   });
 
   it('refuses at boot a reserved segment and a malformed tenancy.config', async () => {
     for (const path of ['mail.__proto__', 'constructor.name', 'mail.prototype.from']) {
-      const segment = path.split('.').find((s) => ['__proto__', 'constructor', 'prototype'].includes(s));
-      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(InvalidOption, `tenancy.config.overridable[0] ${path}: '${segment}' is not a configuration key`);
+      await expect(branchApp({ config: { overridable: [path] } }), path).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.0 must NOT be valid');
     }
     await expect(branchApp({ config: { overridable: ['mail..from'] } })).to.be.rejectedWith(InvalidConfiguration, 'overridable');
     await expect(branchApp({ config: { overridable: 'mail.from' } })).to.be.rejectedWith(InvalidConfiguration, 'overridable');

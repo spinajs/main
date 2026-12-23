@@ -7,11 +7,11 @@ import type { ThrottleKey } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemorySessionIssuer, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { InvalidOption } from '@spinajs/exceptions';
 
 import { DbAuthnThrottle } from '../src/index.js';
 import type { DbThrottleOptions } from '../src/index.js';
-import { configurationViolations, createTestApp, disposeTestApps, setPastSchema } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
 const HASH_KEY = 'k'.repeat(40);
@@ -50,23 +50,6 @@ describe('DbAuthnThrottle configuration', () => {
     expect(throttle.params.login.account?.free).to.eq(5);
   });
 
-  it('fails with InvalidOperation when authn.throttle is unset, not a TypeError', async () => {
-    // Loading DbAuthnThrottle registers the authn schema in the root; DI.clearCache() drops it, as this does.
-    const registered = [...(DI.RootContainer.Cache.get('__configurationSchema__', false) as object[])];
-    DI.uncache('__configurationSchema__' as never);
-    let error: unknown;
-    try {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [], config: {} });
-      const throttle = await throttleIn(child);
-      await throttle.init();
-    } catch (e) {
-      error = e;
-    } finally {
-      for (const s of registered) DI.register(s).asValue('__configurationSchema__');
-    }
-    expect(error).to.be.instanceOf(InvalidOperation);
-  });
-
   it('takes explicit params as given, without a container', () => {
     const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE_PARAMS);
     expect(throttle.params).to.eq(DEFAULT_THROTTLE_PARAMS);
@@ -81,16 +64,6 @@ describe('DbAuthnThrottle configuration', () => {
       }
     }
     expect(() => new DbAuthnThrottle({ ...DEFAULT_THROTTLE_PARAMS, resetAfterSeconds: 0 })).to.throw(InvalidOption, 'authn.throttle.resetAfterSeconds');
-  });
-
-  it('refuses limits set past the schema before init', async () => {
-    const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    setPastSchema(configuration, 'authn.throttle.reset.ip.maxDelayMs', 0);
-    const throttle = await throttleIn(child);
-    let error: unknown;
-    await throttle.init().catch((e: unknown) => (error = e));
-    expect(error).to.be.instanceOf(InvalidOption);
-    expect(String(error)).to.contain('authn.throttle.reset.ip.maxDelayMs');
   });
 
   it("keys rows with authn.audit.hashKey.secret from the container's configuration", async () => {
