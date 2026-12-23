@@ -2451,7 +2451,7 @@
   },
   "packages/authz/src/contracts/filter.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 17
+      "count": 16
     },
     "complexity": {
       "count": 3
@@ -2530,9 +2530,6 @@
     }
   },
   "packages/authz/src/engine/validate.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     }
@@ -3396,11 +3393,8 @@
     }
   },
   "packages/email/test/redact.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
+      "count": 2
     }
   },
   "packages/email/test/redirect.service.test.ts": {
@@ -5358,7 +5352,7 @@
   },
   "packages/orm-mysql/test/pool.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 12
+      "count": 10
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
@@ -8036,7 +8030,7 @@
   },
   "packages/users/src/actions.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
