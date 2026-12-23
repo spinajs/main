@@ -36,7 +36,6 @@ class ReplicaConf extends FrameworkConfiguration {
           {
             service: 'StompQueueClient',
             name: 'jobs',
-            type: 'job',
             host: env.STOMP_URL,
             login: env.STOMP_LOGIN,
             password: env.STOMP_PASSWORD,

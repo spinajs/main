@@ -1,7 +1,7 @@
 import { DI } from '@spinajs/di';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 import { StompQueueClient } from './connection.js';
-import { Configuration } from '@spinajs/configuration';
+import { checkOptions, Configuration } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 export function defaultClientId(options: IQueueConnectionOptions, appName: string, env: string): string {
@@ -26,9 +26,11 @@ DI.register(async (container, options: IQueueConnectionOptions) => {
   const appName = cfg.get<string>('app.name', 'no-app');
   const env = cfg.get<string>('process.env.APP_ENV', 'development');
 
+  // an entry of queue.connections is checked already, one given to DI.resolve() is not
+  const checked = checkOptions(StompQueueClient, options);
   const c = new StompQueueClient({
-    ...options,
-    clientId: defaultClientId(options, appName, env),
+    ...checked,
+    clientId: defaultClientId(checked, appName, env),
   });
   // The container learns of the client only when this returns, so its dispose() cannot reach a client still connecting.
   const disposeOnShutdown = (): void => void c.dispose();

@@ -8,6 +8,7 @@ import WebSocket from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
 import { createStompWebSocket, guardSocket, STOMP_WEBSOCKET, StompWebSocketFactory, unopenableHost } from '../src/websocket.js';
+import { connectionOptions } from './support/connection.js';
 
 const HOST = 'ws://broker:61614/stomp';
 
@@ -33,7 +34,7 @@ class Probe extends StompQueueClient {
 }
 
 function options(host: string): IQueueConnectionOptions {
-  return { name: 'sockets', service: 'StompQueueClient', host, password: 's3cr3tpass' };
+  return connectionOptions({ name: 'sockets', host, password: 's3cr3tpass' });
 }
 
 const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));

@@ -1,42 +1,13 @@
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { OptionsSchema } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { IQueueConnectionOptions, IQueueCredentialsProvider, QueueClient } from '@spinajs/queue';
 import { BackoffType, CanceledException, PredicateBuilder, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint } from '@spinajs/util';
 import Stomp from '@stomp/stompjs';
 
+import { CONNECTION_OPTIONS_SCHEMA, type IStompConnectionOptions, type IStompTransportOptions } from './options.js';
 import { reasonOf, withoutPasscode } from './redaction.js';
 import { createStompWebSocket, describeWebSocketError, guardSocket, socketFailure, STOMP_WEBSOCKET, unopenableHost } from './websocket.js';
-
-/**
- * Time to wait for the initial STOMP connection before giving up.
- * Can be overridden via `Options.connectionTimeout`.
- */
-const DEFAULT_CONNECTION_TIMEOUT_MS = 10000;
-
-/**
- * Default reconnect / heartbeat timings used when not provided in connection options.
- *
- * NOTE on heartbeats: the default ( 4s ) suits brokers that support STOMP heartbeats over
- * WebSocket ( eg. ActiveMQ ). RabbitMQ Web-STOMP / SockJS does NOT support heartbeats - when
- * targeting it, set `heartbeatIncoming` and `heartbeatOutgoing` to 0 in the connection options,
- * otherwise the connection will be dropped. We keep 4s as the default so dead-connection
- * detection still works on brokers that do support it.
- */
-const DEFAULT_RECONNECT_DELAY_MS = 5000;
-const DEFAULT_HEARTBEAT_MS = 4000;
-const DEFAULT_MAX_RECONNECT_DELAY_MS = 60000;
-
-/** The transport keys of the untyped `IQueueConnectionOptions.options` bag. */
-export interface IStompTransportOptions {
-  clientIdSuffix?: string;
-  receiptTimeout?: number;
-  emitReconnectTimeout?: number;
-  emitRetries?: number;
-  maxReconnectDelay?: number;
-  prefetch?: unknown;
-  virtualTopics?: unknown;
-  webSocketFactory?: (() => Stomp.IStompSocket) | null;
-}
 
 interface IReadyWaiter {
   resolve: () => void;
@@ -60,7 +31,10 @@ interface IAttempt {
  * The stompjs client of one queue connection: boot, connect timeout, credentials, errors, readiness and dispose.
  * `StompQueueClient` adds the messaging on top.
  */
+@OptionsSchema(CONNECTION_OPTIONS_SCHEMA)
 export abstract class StompConnection extends QueueClient {
+  declare public Options: IStompConnectionOptions;
+
   protected Client: Stomp.Client;
 
   // settlers waiting for the connection to come up ( see whenReady ), rejected on dispose
@@ -98,14 +72,14 @@ export abstract class StompConnection extends QueueClient {
   // the promise the last resolve() returned; unless its boot failed, a second resolve() returns it
   protected Resolving: Promise<void> | undefined;
 
-  protected get TransportOptions(): IStompTransportOptions | undefined {
-    return this.Options.options as IStompTransportOptions | undefined;
+  protected get TransportOptions(): IStompTransportOptions {
+    return this.Options.options;
   }
 
   public get ClientId() {
     const base = this.Options.clientId ?? this.Options.name;
     // ActiveMQ refuses a second connection with the same client-id, so replicas need a stable per-instance suffix
-    const suffix = this.TransportOptions?.clientIdSuffix || process.env.QUEUE_INSTANCE_ID;
+    const suffix = this.TransportOptions.clientIdSuffix || process.env.QUEUE_INSTANCE_ID;
     return suffix ? `${base}-${suffix}` : base;
   }
 
@@ -158,6 +132,7 @@ export abstract class StompConnection extends QueueClient {
     });
   }
 
+  /** @param options - an entry `checkOptions()` accepted for the class: the client has no defaults of its own */
   constructor(options: IQueueConnectionOptions) {
     super(options);
   }
@@ -172,10 +147,7 @@ export abstract class StompConnection extends QueueClient {
 
   /** Opens the raw websocket of one connect attempt through the factory registered under `STOMP_WEBSOCKET`. */
   protected createWebSocket(): Stomp.IStompSocket {
-    const host = this.Options.host;
-    if (!host) {
-      throw new InvalidArgument(`Queue connection ${this.Options.name} has no host configured`);
-    }
+    const { host } = this.Options;
 
     try {
       // nothing registered under the token ( the registry was cleared after this module loaded ): the default, as before the token existed
@@ -200,19 +172,12 @@ export abstract class StompConnection extends QueueClient {
     }
 
     // refused before a stompjs client exists: nothing is dialled
-    const host = this.Options.host;
-    if (!host) {
-      throw new InvalidArgument(`Queue connection ${this.Options.name} has no host configured`);
-    }
-
-    const appFactory = this.TransportOptions?.webSocketFactory;
+    const { host } = this.Options;
+    const appFactory = this.TransportOptions.webSocketFactory;
     const unopenable = typeof appFactory === 'function' ? undefined : unopenableHost(host);
     if (unopenable) {
       throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${unopenable}`);
     }
-
-    this.readTransportOptions();
-    const maxReconnectDelay = this.readMaxReconnectDelay(this.Options.reconnectDelay ?? DEFAULT_RECONNECT_DELAY_MS);
 
     const broker = loggableEndpoint(host);
     this.Log.info({ host: broker, clientId: this.ClientId }, 'Connecting to STOMP queue at ${host} with client-id: ${clientId} ...');
@@ -235,16 +200,17 @@ export abstract class StompConnection extends QueueClient {
     this.Client = this.createClient({
       brokerURL: host,
       connectHeaders: {
-        login: this.Options.login,
-        passcode: this.Options.password,
+        // stompjs prints an unset header as the text undefined
+        ...(this.Options.login ? { login: this.Options.login } : {}),
+        ...(this.Options.password ? { passcode: this.Options.password } : {}),
         'client-id': this.ClientId,
       },
-      reconnectDelay: this.Options.reconnectDelay ?? DEFAULT_RECONNECT_DELAY_MS,
-      heartbeatIncoming: this.Options.heartbeatIncoming ?? DEFAULT_HEARTBEAT_MS,
-      heartbeatOutgoing: this.Options.heartbeatOutgoing ?? DEFAULT_HEARTBEAT_MS,
-      connectionTimeout: this.Options.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT_MS,
+      reconnectDelay: this.Options.reconnectDelay,
+      heartbeatIncoming: this.Options.heartbeatIncoming,
+      heartbeatOutgoing: this.Options.heartbeatOutgoing,
+      connectionTimeout: this.Options.connectionTimeout,
 
-      // additional options ( may override any of the defaults above )
+      // additional options ( may override any of the values above )
       ...this.Options.options,
 
       // `ws` instead of the `websocket` package's W3C shim: the shim swallows the
@@ -284,7 +250,7 @@ export abstract class StompConnection extends QueueClient {
 
     // stompjs reconnects at a fixed delay; the retry pipeline backs off instead
     const backoff = (retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined =>
-      this.buildReconnectPipeline(this.Client.reconnectDelay, Math.max(maxReconnectDelay, this.Client.reconnectDelay), broker, (err) => reasonOf(err, host, secrets()), retries);
+      this.buildReconnectPipeline(this.Client.reconnectDelay, Math.max(this.TransportOptions.maxReconnectDelay, this.Client.reconnectDelay), broker, (err) => reasonOf(err, host, secrets()), retries);
     this.ReconnectDelay = this.Client.reconnectDelay;
     this.ReconnectPipeline = backoff((err) => !(err instanceof CanceledException));
     // at boot only a socket that closed with no error is dialled again, as stompjs did; every other failure rejects resolve()
@@ -550,15 +516,6 @@ export abstract class StompConnection extends QueueClient {
       });
   }
 
-  private readMaxReconnectDelay(baseDelay: number): number {
-    const raw = this.TransportOptions?.maxReconnectDelay;
-    if (raw === undefined) return Math.max(DEFAULT_MAX_RECONNECT_DELAY_MS, baseDelay);
-    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
-      throw new InvalidArgument(`Queue connection ${this.Options.name}: options.maxReconnectDelay must be a positive number of ms, got ${JSON.stringify(raw)}`);
-    }
-    return raw;
-  }
-
   /** `retries` says which failed attempts are followed by another one; every other failure ends the pipeline. */
   private buildReconnectPipeline(baseDelay: number, maxDelay: number, broker: string, reason: (err: unknown) => string, retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined {
     if (!(baseDelay > 0)) return undefined;
@@ -600,9 +557,6 @@ export abstract class StompConnection extends QueueClient {
       w.resolve();
     }
   }
-
-  /** Reads the transport options the messaging layer needs; throws `InvalidArgument` before anything is dialled. */
-  protected abstract readTransportOptions(): void;
 
   /** Runs on every ( re )connect, before `whenReady()` callers are released. */
   protected abstract onConnected(): void;

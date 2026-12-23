@@ -11,6 +11,7 @@ import Stomp from '@stomp/stompjs';
 import WebSocket, { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
+import { connectionOptions } from './support/connection.js';
 
 const SECRET = 'planted-secret';
 const TOKEN = 'planted-token';
@@ -48,19 +49,20 @@ class QuietConf extends FrameworkConfiguration {
   }
 }
 
-function probe(host: string | undefined, extra: Partial<IQueueConnectionOptions> = {}): ProbeClient {
-  return new ProbeClient({
-    name: 'stomp-unopenable',
-    service: 'StompQueueClient',
-    host,
-    login: 'stomp-user',
-    password: 'made-up-passcode',
-    reconnectDelay: 50,
-    connectionTimeout: 1000,
-    heartbeatIncoming: 0,
-    heartbeatOutgoing: 0,
-    ...extra,
-  });
+function probe(host: string, extra: Partial<IQueueConnectionOptions> = {}): ProbeClient {
+  return new ProbeClient(
+    connectionOptions({
+      name: 'stomp-unopenable',
+      host,
+      login: 'stomp-user',
+      password: 'made-up-passcode',
+      reconnectDelay: 50,
+      connectionTimeout: 1000,
+      heartbeatIncoming: 0,
+      heartbeatOutgoing: 0,
+      ...extra,
+    }),
+  );
 }
 
 const deepText = (value: unknown): string => inspect(value, { depth: 6, showHidden: true });
@@ -137,13 +139,11 @@ describe('stomp transport - a broker URL that ws cannot open rejects resolve()',
     for (const listener of savedListeners) process.on('unhandledRejection', listener);
   });
 
-  const unopenable: Array<[what: string, host: string | undefined, shown: string]> = [
+  const unopenable: Array<[what: string, host: string, shown: string]> = [
     ['does not parse', `ws://${userinfo}@127.0.0.1:99999/stomp?token=${TOKEN}`, '<not a URL>'],
     ['has a scheme ws does not open', `amqp://${userinfo}@127.0.0.1:5672/stomp?token=${TOKEN}`, 'amqp://127.0.0.1:5672/stomp'],
     ['has a fragment', `ws://${userinfo}@127.0.0.1:61614/stomp?token=${TOKEN}#${TOKEN}`, 'ws://127.0.0.1:61614/stomp'],
     ['is a ws+unix URL without a socket path', `ws+unix://${userinfo}@127.0.0.1?token=${TOKEN}`, 'ws+unix://127.0.0.1'],
-    ['is empty', '', 'has no host configured'],
-    ['is not set', undefined, 'has no host configured'],
   ];
 
   for (const [what, host, shown] of unopenable) {
@@ -227,7 +227,7 @@ describe('stomp transport - a broker URL that ws cannot open rejects resolve()',
       } catch {
         wsThrows = true;
       }
-      const client = new InertProbe({ name: 'stomp-unopenable', service: 'StompQueueClient', host });
+      const client = new InertProbe(connectionOptions({ name: 'stomp-unopenable', host }));
       const outcome = await settledWithin(client.resolve(), 50);
       await client.dispose();
       if ((outcome.state === 'rejected') !== wsThrows) disagree.push(`${host}: ws ${wsThrows ? 'throws' : 'dials'}, resolve() ${outcome.state}`);

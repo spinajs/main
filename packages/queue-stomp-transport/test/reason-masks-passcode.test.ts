@@ -9,6 +9,7 @@ import Stomp from '@stomp/stompjs';
 import { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
+import { connectionOptions } from './support/connection.js';
 
 const NAME = 'stomp-reason-masks';
 const LOGIN = 'made-up-login-user';
@@ -46,9 +47,8 @@ class QuietConf extends FrameworkConfiguration {
 }
 
 function options(port: number, extra: Partial<IQueueConnectionOptions> = {}, transport: Record<string, unknown> = {}): IQueueConnectionOptions {
-  return {
+  return connectionOptions({
     name: NAME,
-    service: 'StompQueueClient',
     host: `ws://127.0.0.1:${port}/stomp`,
     login: LOGIN,
     password: PASS,
@@ -58,7 +58,7 @@ function options(port: number, extra: Partial<IQueueConnectionOptions> = {}, tra
     heartbeatOutgoing: 0,
     ...extra,
     options: transport,
-  };
+  });
 }
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

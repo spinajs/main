@@ -11,6 +11,7 @@ import Stomp from '@stomp/stompjs';
 import WebSocket, { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
+import { connectionOptions } from './support/connection.js';
 
 const SECRET = 'planted-secret';
 const TOKEN = 'planted-token';
@@ -65,9 +66,8 @@ class QuietConf extends FrameworkConfiguration {
 }
 
 function options(host: string, extra: Partial<IQueueConnectionOptions> = {}): IQueueConnectionOptions {
-  return {
+  return connectionOptions({
     name: 'stomp-factory-throw',
-    service: 'StompQueueClient',
     host,
     login: 'stomp-user',
     password: 'made-up-passcode',
@@ -76,7 +76,7 @@ function options(host: string, extra: Partial<IQueueConnectionOptions> = {}): IQ
     heartbeatIncoming: 0,
     heartbeatOutgoing: 0,
     ...extra,
-  };
+  });
 }
 
 // a planted value cut short or split by masking still leaks when 8 of its characters survive in a row

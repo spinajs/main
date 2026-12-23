@@ -43,13 +43,13 @@ export default {
         name: 'activemq',
         host: 'wss://mq.example.com:61619/ws',
         credentialProvider: 'MountedSecretStompCredentials',
-        // read by the provider in the example below
-        secretDir: '/var/run/secrets/activemq',
       },
     ],
   },
 };
 ```
+
+The provider gets the whole entry. A key of its own there reaches it too, but is logged as an unknown key, because the options schema of `StompQueueClient` does not declare it: give the provider a configuration section of its own, or declare the key on a [subclass](06-extending-the-stomp-client.md#websocket-custom-tls-and-handshake-headers) with `@OptionsSchema`.
 
 ## Services and extension points
 
@@ -165,7 +165,7 @@ public async getCredentials(options: IQueueConnectionOptions) {
 
 ### Read a rotating Kubernetes secret on every connect
 
-A mounted secret is updated in place when it rotates. Reading the files on every connect means a reconnect after rotation picks up the new password with no restart.
+A mounted secret is updated in place when it rotates. Reading the files on every connect means a reconnect after rotation picks up the new password with no restart. Each connection has its own directory, `/var/run/secrets/<name>`.
 
 ```ts sample
 import { readFile } from 'fs/promises';
@@ -173,16 +173,12 @@ import { join } from 'path';
 import { Injectable } from '@spinajs/di';
 import { IQueueConnectionOptions, IQueueCredentialsProvider } from '@spinajs/queue';
 
-interface SecretDirOptions extends IQueueConnectionOptions {
-  secretDir?: string;
-}
-
 @Injectable('MountedSecretStompCredentials')
 export class MountedSecretStompCredentials implements IQueueCredentialsProvider {
   protected Last: { login?: string; passcode?: string } = {};
 
   public async getCredentials(options: IQueueConnectionOptions) {
-    const dir = (options as SecretDirOptions).secretDir ?? '/var/run/secrets/activemq';
+    const dir = join('/var/run/secrets', options.name);
 
     try {
       const [login, passcode] = await Promise.all([readFile(join(dir, 'username'), 'utf8'), readFile(join(dir, 'password'), 'utf8')]);

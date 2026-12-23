@@ -55,11 +55,11 @@ dedup claim ) then comes back at once, in a loop, because it is not counted as a
 queue: {
   default: 'jobs',
   connections: [
-    { service: 'StompQueueClient', name: 'jobs', type: 'job', host: process.env.QUEUE_URL,
+    { service: 'StompQueueClient', name: 'jobs', host: process.env.QUEUE_URL,
       login: process.env.QUEUE_LOGIN, password: '<from secret>',
       defaultQueueChannel: '/queue/conductor.jobs', defaultQueueDeadLetterChannel: '/queue/conductor.jobs.dlq',
       retryDelay: 5000, options: { prefetch: 4 } },
-    { service: 'StompQueueClient', name: 'events', type: 'event', host: process.env.QUEUE_URL,
+    { service: 'StompQueueClient', name: 'events', host: process.env.QUEUE_URL,
       login: process.env.QUEUE_LOGIN, password: '<from secret>', defaultTopicChannel: '/topic/conductor.events' },
   ],
   routing: {

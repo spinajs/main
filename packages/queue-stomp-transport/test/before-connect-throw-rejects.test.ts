@@ -10,6 +10,7 @@ import Stomp from '@stomp/stompjs';
 import { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
+import { connectionOptions } from './support/connection.js';
 
 const USER = 'hook-made-up-user';
 const SECRET = 'hook-made-up-secret';
@@ -60,9 +61,8 @@ class QuietConf extends FrameworkConfiguration {
 }
 
 function options(host: string, beforeConnect: unknown): IQueueConnectionOptions {
-  return {
+  return connectionOptions({
     name: 'stomp-before-connect',
-    service: 'StompQueueClient',
     host,
     login: 'stomp-user',
     password: 'made-up-passcode',
@@ -71,7 +71,7 @@ function options(host: string, beforeConnect: unknown): IQueueConnectionOptions 
     heartbeatIncoming: 0,
     heartbeatOutgoing: 0,
     options: { beforeConnect },
-  };
+  });
 }
 
 const fullText = (value: unknown): string => inspect(value, { depth: null, showHidden: true });
