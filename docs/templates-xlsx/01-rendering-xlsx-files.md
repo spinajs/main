@@ -46,17 +46,19 @@ The cell commands belong to `xlsx-renderer` 2.4; this table lists the common one
 | --- | --- |
 | `## customer.name` | Writes the value at `customer.name`. An undefined value prints a `console.warn` |
 | `` #` Invoice ${invoice.no} for ${customer.name} `` | Writes the string with every `${path}` replaced |
-| `#! FOR_EACH row rows` | Repeats the rows up to the matching `END_LOOP` once per item of `rows`; inside, `## row.region` reads the current item |
+| `#! FOR_EACH row rows` | Ends its own row and repeats the rows below it, up to the matching `END_LOOP`, once per item of `rows`; inside, `## row.region` reads the current item |
 | `#! END_LOOP row` | Closes the `FOR_EACH` loop named `row` |
 | `#! END_ROW` | Ends the current output row |
 | `#! SUM row`, `#! AVERAGE row` | Writes a `sum(...)` or `average(...)` formula over the rows the `row` loop produced, in this cell's column |
 | `#! DUMP_COLS path` | Writes the items of the array at `path` into consecutive cells of the row |
-| `#! HYPERLINK labelPath urlPath` | Writes a link; nothing when the value at `urlPath` is not a string |
-| `#! WS_NAME path` | Names the output worksheet after the value at `path` (or the literal `path`), cut to 31 characters |
+| `#! HYPERLINK labelPath urlPath` | Writes a link; nothing when the value at `urlPath` is not a string. Any URL is accepted, so check a user's URL before it reaches the model |
+| `#! WS_NAME path` | Names the output worksheet after the value at `path` (or the literal `path`). Keeps the last 31 characters and replaces `\ / * [ ] ?` with `.`; a name with `:` throws |
 | `#! FINISH`, `#! FINISH path` | Ends the sheet and moves to the next template sheet; with `path`, repeats the sheet while the value is falsy |
 | `#! DELETE key` | Removes `key` from the model for the rest of the render |
 
-Any other cell, including formulas and styles, is copied as it is. Cells starting with `#=` are formula templates. See the [`xlsx-renderer` docs](https://siemienik.com/docs/xlsx-renderer) for the full command list.
+`##` and `` #` `` write text as a text cell, also when it starts with `=`, `+`, `-` or `@`, so use them for text from outside. A cell starting with `#= ` is a formula template: its `${path}` values become part of the formula. Use only numbers your code controls there.
+
+Any other cell, including formulas and styles, is copied as it is. See the [`xlsx-renderer` docs](https://siemienik.com/docs/xlsx-renderer) for the full command list.
 
 ## Configuration
 
@@ -82,7 +84,7 @@ Any other cell, including formulas and styles, is copied as it is. Cells startin
 - **No cache.** Every render loads and parses the template again, regardless of `templates.cache.mode`.
 - **`language` and `options.onProgress` are ignored.** Translate in the model before rendering. `options.redact` still works, because the `Templates` facade applies it.
 - **Each render is independent.** A new `xlsx-renderer` `Renderer` is created per call, so concurrent renders do not share state.
-- **Missing model values do not fail.** `xlsx-renderer` writes an empty cell and prints a `console.warn`, outside the SpinaJS logger.
+- **Missing model values do not fail.** `xlsx-renderer` writes an empty cell and prints a `console.warn`, outside the SpinaJS logger. A path through `null` throws `TypeError`: with `{ customer: null }`, `## customer.name` fails the render.
 
 ## Best practices
 

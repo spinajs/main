@@ -82,7 +82,7 @@ export default {
 - **Includes in remote templates.** A template from a remote `fs://` provider compiles from a temp copy, so its relative `include` and `extends` resolve against the temp folder and fail. Keep layouts and partials on a local provider, or use absolute includes with `templates.pug.basedir` set to a local folder. Local `fs://` providers compile the real file, so relative includes work.
 - **Partials are not watched.** The cache key and the `revalidate` change token cover the entry template only. Editing an included or extended file does not trigger a recompile in `cache` or `revalidate` mode.
 - **Do not set `templates.pug.cache`.** Pug then keeps its own cache by file name, and `revalidate` and `always` keep getting the old compile.
-- **The model is copied, not mutated.** `buildContext()` merges it into a fresh object with lodash `merge`. Top-level getters and prototype methods of a class instance are lost; nested objects are passed by reference. Wrap a class instance: `{ invoice }`, not `invoice`.
+- **The model is copied, not mutated.** `buildContext()` merges it into a fresh object with lodash `merge`. Top-level getters and prototype methods of a class instance are lost. Nested plain objects and arrays are copied too, nested class instances are passed by reference. Wrap a class instance: `{ invoice }`, not `invoice`.
 - **Helper names win.** A model key named `__`, `__n`, `__l` or `__h` is overwritten by the translation helper.
 - **`IRenderOptions.onProgress` is ignored.** `PugRenderer` never reports progress; `redact` still works because `Templates` applies it.
 - **Output is written synchronously.** `renderToFile()` uses `fs.writeFileSync`, which blocks the event loop for large files.
