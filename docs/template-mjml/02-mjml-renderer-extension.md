@@ -24,7 +24,7 @@
 | --- | --- | --- | --- |
 | `Type` | getter | `'mjml'` | Give a variant its own name for `Templates.compile()`. |
 | `Extension` | getter | `'.mjml'` | Give a variant its own file extension for `Templates.render()`. Single segment: `extname()` of `invoice.print.mjml` is `.mjml`. |
-| `Options` | `@Config('templates.mjml')` property | not set | Read MJML options from another key: redeclare it with `@Config('<key>')`. |
+| `Options` | `@Config('templates.mjml')` property | `{}` | Read MJML options from another key: redeclare it with `@Config('<key>')`. |
 | `render(templateName, model, language?)` | method | Handlebars pass, then `mjml2html()` | Pre- or post-process; call `super.render()` to keep the pipeline. |
 | `renderToFile(template, model, filePath, language?)` | method | `render()`, then write the file | Change where or how the HTML is stored. It calls `this.render()`, so a `render()` override applies to files too. |
 | `Templates` | `@LazyInject(Templates)` property | `Templates` of the container that built the renderer | Rarely needed; use it to run another engine as the pre-pass. |
