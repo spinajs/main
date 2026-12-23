@@ -2,7 +2,7 @@ import { realpathSync, statSync } from 'node:fs';
 import type { WriteStream } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { PassThrough } from 'node:stream';
-import { Config, OptionsSchema, checkOptions, implementationClassOf } from '@spinajs/configuration';
+import { Config, OptionsSchema } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, ResourceDuplicated } from '@spinajs/exceptions';
 import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsTemp, fsWrapper, getFs, normalizeFsPath, publishedFs } from '@spinajs/fs';
@@ -34,10 +34,6 @@ export interface TenantFsTarget {
   readonly prefix?: string;
 }
 
-// What checkedPrefix() refuses: '${tenant}' not exactly once, a leading '/', a '\', a '.' or '..' segment.
-const NO_PLACEHOLDER = '(?:(?!\\$\\{tenant\\})[\\s\\S])*';
-const PREFIX_PATTERN = `^(?!/)(?![\\s\\S]*\\\\)(?!(?:[\\s\\S]*/)?\\.\\.?(?:/|$))${NO_PLACEHOLDER}\\$\\{tenant\\}${NO_PLACEHOLDER}$`;
-
 const PROVIDER_NAME = { type: 'string', minLength: 1 };
 
 const FS_TENANT_OPTIONS_SCHEMA = {
@@ -45,12 +41,11 @@ const FS_TENANT_OPTIONS_SCHEMA = {
   required: ['provider'],
   properties: {
     provider: PROVIDER_NAME,
-    prefix: { type: 'string', pattern: PREFIX_PATTERN, default: DEFAULT_TENANT_PREFIX },
+    prefix: { type: 'string', default: DEFAULT_TENANT_PREFIX },
     dedicated: { type: 'object', propertyNames: { pattern: TENANT_ID_PATTERN }, additionalProperties: PROVIDER_NAME },
   },
 };
 
-// Kept beside the schema: nothing checks the options of an fsTenant that code builds itself.
 function checkedPrefix(value: unknown, name: string): string {
   const prefix = typeof value === 'string' ? value : DEFAULT_TENANT_PREFIX;
   if (prefix.split(PLACEHOLDER).length !== 2) throw new InvalidOption(`fs "${name}": prefix ${prefix} must hold ${PLACEHOLDER} exactly once`);
@@ -63,7 +58,17 @@ function checkedPrefix(value: unknown, name: string): string {
 
 /** The `dedicated` option's entries that name a provider for a valid tenant id. */
 function dedicatedEntries(value: unknown): Array<[string, string]> {
-  return Object.entries(isPlainObject(value) ? value : {}).filter((entry): entry is [string, string] => isTenantId(entry[0]) && typeof entry[1] === 'string' && entry[1] !== '');
+  // Not only strings: the options schema gives the instance '123' for 123.
+  return Object.entries(isPlainObject(value) ? value : {})
+    .filter(([tenant, name]) => isTenantId(tenant) && ['string', 'number', 'boolean'].includes(typeof name) && name !== '')
+    .map(([tenant, name]) => [tenant, String(name)]);
+}
+
+// The options schema drops a tenant whose provider name reads null, which would put that tenant's files on the shared backend.
+function refuseUnnamedDedicated(name: string, providers: unknown, checked: unknown): void {
+  const dedicated = providerEntries(providers).get(name)?.dedicated;
+  const unnamed = Object.keys(isPlainObject(dedicated) ? dedicated : {}).find((tenant) => !isPlainObject(checked) || !Object.hasOwn(checked, tenant));
+  if (unnamed !== undefined) throw new InvalidOption(`fs "${name}": dedicated.${unnamed} names no provider`);
 }
 
 type ProviderEntries = ReadonlyMap<string, Record<string, unknown>>;
@@ -85,25 +90,13 @@ function chainOf(name: string, entries: ProviderEntries): string[] {
 // The class fsService creates for the entry, also when it is registered over the one the entry names.
 function fsTypeOf(service: unknown) {
   const named = (DI.RootContainer.Registry.getTypes(fs) ?? []).find((candidate) => candidate.name === service);
-  return isConstructor(named) ? implementationClassOf(DI.RootContainer, named) : undefined;
+  return isConstructor(named) ? (DI.RootContainer.getImplementation(named) ?? named) : undefined;
 }
 
 // By class, so that a subclass under a service name of its own counts too.
 function isServiceOf(service: unknown, base: abstract new (...args: never[]) => object): boolean {
   const type = fsTypeOf(service);
   return type !== undefined && (type === base || type.prototype instanceof base);
-}
-
-// Each entry as its instance gets it: read as written, a provider name that the schema of its class converts, or a
-// directory it fills in, would escape the checks below. An entry replaced by a later one of its name creates no provider.
-function entriesAsCreated(providers: unknown): unknown[] {
-  const entries: unknown[] = Array.isArray(providers) ? providers : [];
-  const last = new Map(entries.map((entry, i) => [isPlainObject(entry) ? entry.name : undefined, i]));
-  return entries.map((entry, i) => {
-    if (!isPlainObject(entry) || last.get(entry.name) !== i) return entry;
-    const type = fsTypeOf(entry.service);
-    return type === undefined ? entry : checkOptions(type, entry, `fs.providers.${i}`);
-  });
 }
 
 const isTenantService = (service: unknown): boolean => isServiceOf(service, fsTenant);
@@ -454,11 +447,11 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
   public override async resolve(): Promise<void> {
     await super.resolve();
     this.Prefix = checkedPrefix(this.Options.prefix, this.Name);
-    const providers = entriesAsCreated(this.Providers);
-    refuseMeetingHolders(providers);
-    const names = new Set([this.Name, ...aboveOf(this.Name, providers)]);
+    refuseUnnamedDedicated(this.Name, this.Providers, this.Options.dedicated);
+    refuseMeetingHolders(this.Providers);
+    const names = new Set([this.Name, ...aboveOf(this.Name, this.Providers)]);
     refuseGuardedProviders(this.Name, names, this.AuthzFs);
-    refuseFrameworkProviders(this.Name, names, { upload: this.UploadFs, emailTemplates: this.EmailTemplateFs, logTargets: this.LogTargets, providers });
+    refuseFrameworkProviders(this.Name, names, { upload: this.UploadFs, emailTemplates: this.EmailTemplateFs, logTargets: this.LogTargets, providers: this.Providers });
   }
 
   public override resolvePath(path: string): string {

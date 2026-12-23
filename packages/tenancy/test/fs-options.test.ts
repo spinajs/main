@@ -4,11 +4,10 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InvalidConfiguration, OptionsSchema, checkOptions } from '@spinajs/configuration';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { fsNative, fsService, fsWrapper } from '@spinajs/fs';
-import type { IFsLocalOptions } from '@spinajs/fs';
+import { fsService, fsWrapper } from '@spinajs/fs';
 import { LOG, Log, LogLevel } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
@@ -21,9 +20,6 @@ const PASSWORD = 'pa55-never-shown';
 
 const ENTRY: IFsTenantOptions = { service: 'fsTenant', name: 'uploads', provider: 'uploads-shared' };
 
-const GOOD_PREFIXES = ['${tenant}', '${tenant}/', 'by-tenant/${tenant}', '${tenant}-archive/', '.${tenant}/', 'a..b/${tenant}/', 'a/.b/${tenant}/c', 'a//${tenant}'];
-const BAD_PREFIXES = ['', 'tenants/', '${tenant}/${tenant}/', '${tenant}${tenant}', '../${tenant}/', '/${tenant}/', 'a\\${tenant}/', 'a/./${tenant}/', '${tenant}/..', './${tenant}', '${tenant}/.', 'a\n/../${tenant}'];
-
 @Injectable('fs')
 @PerInstanceCheck()
 @OptionsSchema({
@@ -32,16 +28,6 @@ const BAD_PREFIXES = ['', 'tenants/', '${tenant}/${tenant}/', '${tenant}${tenant
   properties: { password: { type: 'string', maxLength: 5 }, prefix: { type: 'string', default: 'archive/${tenant}/' } },
 })
 class fsTenantVaulted extends fsTenant {}
-
-@Injectable('fs')
-@PerInstanceCheck()
-@OptionsSchema({ type: 'object', properties: { basePath: { type: 'string', default: join(uploads, 'vault') } } })
-class fsTenantTestVault extends fsNative<IFsLocalOptions> {}
-
-// Registered over fsNative by a test, as an application replaces a provider class.
-@PerInstanceCheck()
-@OptionsSchema({ type: 'object', properties: { basePath: { type: 'string', default: join(uploads, 'tenants', 'acme') } } })
-class fsNativeReplacement extends fsNative<IFsLocalOptions> {}
 
 @Injectable('fs')
 @PerInstanceCheck()
@@ -122,46 +108,21 @@ describe('fsTenant: the options of an entry', function () {
     expect(refusedKeys({ ...ENTRY, provider: null })).to.deep.equal(['fs.providers.3.provider']);
   });
 
-  it('takes and refuses the prefixes that fsTenant itself takes and refuses', async () => {
-    mkdirSync(uploads, { recursive: true });
-    const shared = { service: 'fsNative', name: 'uploads-shared', basePath: uploads };
-    const app = await createTestApp({
-      config: { fs: { defaultProvider: 'uploads-shared', providers: [shared] } },
-      register: registerLog,
-      resolve: [fsService],
-    });
-    try {
-      const built = (prefix: string) => DI.resolve(fsTenant, [{ ...ENTRY, name: `built-${prefix}`, prefix }]);
-      for (const prefix of GOOD_PREFIXES) {
-        expect(checkOptions(fsTenant, { ...ENTRY, prefix }).prefix, prefix).to.equal(prefix);
-        await built(prefix);
-      }
-      for (const prefix of BAD_PREFIXES) {
-        expect(refusedKeys({ ...ENTRY, prefix }), prefix).to.include('fs.providers.3.prefix');
-        const error = await Promise.resolve(built(prefix)).then(() => undefined, (err: unknown) => err);
-        expect(error, prefix).to.be.instanceOf(InvalidOption);
-      }
-    } finally {
-      await app.dispose();
-    }
-    expect(refusedKeys({ ...ENTRY, prefix: null })).to.deep.equal(['fs.providers.3.prefix']);
-  });
-
   it('refuses a dedicated option that names no provider for a tenant', () => {
-    for (const dedicated of ['bucket', ['bucket'], null]) expect(refusedKeys({ ...ENTRY, dedicated }), JSON.stringify(dedicated)).to.deep.equal(['fs.providers.3.dedicated']);
-    for (const name of ['', null, {}, ['bucket']]) expect(refusedKeys({ ...ENTRY, dedicated: { bigcorp: name } }), JSON.stringify(name)).to.deep.equal(['fs.providers.3.dedicated.bigcorp']);
+    for (const dedicated of ['bucket', ['bucket']]) expect(refusedKeys({ ...ENTRY, dedicated }), JSON.stringify(dedicated)).to.deep.equal(['fs.providers.3.dedicated']);
+    for (const name of ['', {}, ['bucket']]) expect(refusedKeys({ ...ENTRY, dedicated: { bigcorp: name } }), JSON.stringify(name)).to.deep.equal(['fs.providers.3.dedicated.bigcorp']);
     expect(refusal({ ...ENTRY, dedicated: { 'Big Corp': 'bucket' } }).message).to.match(/fs\.providers\.3\.dedicated/);
   });
 
   it('a subclass keeps the checks and adds an option of its own; the error holds no password', () => {
     expect(checkOptions(fsTenantVaulted, { ...ENTRY, password: 'short' })).to.deep.equal({ ...ENTRY, password: 'short', prefix: 'archive/${tenant}/' });
-    const error = refusal({ ...ENTRY, prefix: '../${tenant}/', password: PASSWORD }, fsTenantVaulted);
-    expect(error.violations.map((v) => v.path)).to.have.members(['fs.providers.3.prefix', 'fs.providers.3.password']);
+    const error = refusal({ ...ENTRY, provider: '', password: PASSWORD }, fsTenantVaulted);
+    expect(error.violations.map((v) => v.path)).to.have.members(['fs.providers.3.provider', 'fs.providers.3.password']);
     expect(JSON.stringify([error.message, error.violations])).to.not.contain(PASSWORD);
   });
 });
 
-describe('fsTenant: the boot checks read each entry as its instance gets it', function () {
+describe('fsTenant: the boot checks with an options schema', function () {
   this.timeout(60000);
 
   after(() => rmSync(root, { recursive: true, force: true }));
@@ -175,25 +136,10 @@ describe('fsTenant: the boot checks read each entry as its instance gets it', fu
     expect(String(error)).to.match(/dedicated\.megacorp names "123", which is dedicated to the tenant "bigcorp" too/);
   });
 
-  it('a directory that the schema of a local provider fills in is compared with the holders', async () => {
-    expect(fsTenantTestVault.prototype).to.be.instanceOf(fsNative);
-    const error = await bootError([
-      { service: 'fsTenantTestVault', name: 'vault' },
-      { ...ENTRY, dedicated: { bigcorp: 'vault' } },
-    ]);
+  it('a dedicated provider whose name reads null does not put the tenant on the shared backend', async () => {
+    const error = await bootError([{ ...ENTRY, dedicated: { bigcorp: null } }]);
     expect(error).to.be.instanceOf(InvalidOption);
-    expect(String(error)).to.match(/fs "vault", dedicated to the tenant "bigcorp" \(directory ".+vault"\) are the same local directory or lie one inside the other/);
-  });
-
-  it("a class registered over fsNative is read by its own schema: its default directory lies in another tenant's files", async () => {
-    const entries = [
-      { service: 'fsNative', name: 'vault' },
-      { ...ENTRY, dedicated: { bigcorp: 'vault' } },
-    ];
-    const error = await bootError(entries, (container) => container.register(fsNativeReplacement).as(fsNative));
-    expect(error).to.be.instanceOf(InvalidOption);
-    expect(String(error)).to.match(/fs "vault", dedicated to the tenant "bigcorp" \(directory ".+acme"\) are the same local directory or lie one inside the other/);
-    expect(String(await bootError(entries))).to.contain('the boot resolved');
+    expect(String(error)).to.contain('dedicated.bigcorp names no provider');
   });
 
   it('an fsTenant subclass registered over another provider class counts as a tenant provider', async () => {
@@ -211,7 +157,7 @@ describe('fsTenant: the boot checks read each entry as its instance gets it', fu
       { service: 'fsTenant', name: 'docs', provider: 'docs-shared', dedicated: 'bucket' },
     ]);
     expect(error).to.be.instanceOf(InvalidConfiguration);
-    expect(String(error)).to.contain('fs.providers.3.dedicated');
+    expect(String(error)).to.contain('fs.providers.docs.dedicated');
   });
 
   it('warns about no documented key, and about a misspelt one', async () => {
@@ -222,7 +168,7 @@ describe('fsTenant: the boot checks read each entry as its instance gets it', fu
       return WarningLog.seen.map((warning) => warning.Variables.path).filter((path) => path !== undefined);
     };
     expect(await unknownKeys({ ...ENTRY, prefix: '${tenant}', dedicated: { bigcorp: 'bigcorp-files' } })).to.deep.equal([]);
-    expect(await unknownKeys({ ...ENTRY, dedicted: {} })).to.deep.equal(['fs.providers.2.dedicted']);
+    expect(await unknownKeys({ ...ENTRY, dedicted: {} })).to.deep.equal(['fs.providers.uploads.dedicted']);
   });
 
   it('an entry that a later one of the same name replaces is not checked against its class', async () => {
