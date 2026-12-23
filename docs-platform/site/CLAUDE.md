@@ -74,7 +74,7 @@ Type
 Blocks and facts
 
 - The page never scrolls sideways. A wide block scrolls inside its box: add the box to `BOXES` in `src/scripts/scroll-boxes.ts`
-  and to the `overflow-x` rule in `src/styles/blocks.css`. The script sets `data-scrolls`; only such a table gets wide columns.
+  and to the `overflow-x` rule in `src/styles/blocks.css`. A table that is more than 10% too wide gets `data-wide` and wide columns.
 - The first paragraph of a page is its lead, unless it ends with a colon. Chips and the contents box go below it: `MarkdownContent.astro`.
 - Icons are SVG, not text arrows or emoji.
 - Counts, versions, kinds and dates are computed at build. No data source means no number, and an empty block is left out.

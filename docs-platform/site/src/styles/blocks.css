@@ -413,20 +413,20 @@ nav + .dp-page-title {
   padding-bottom: 0.5rem;
 }
 
-/* A table that does not fit gets its narrowest columns, also the ones out of sight, and those make every row tall. */
+/* A table that is much too wide gets its narrowest columns, also the ones out of sight, and those make every row tall. */
 @media screen {
-  .dp-table-scroll[data-scrolls] table {
+  .dp-table-scroll[data-wide] table {
     width: max-content;
     min-width: 100%;
   }
 
-  .dp-table-scroll[data-scrolls] :is(th, td) {
+  .dp-table-scroll[data-wide] :is(th, td) {
     max-width: 20rem;
   }
 }
 
 @media screen and (min-width: 72rem) {
-  .dp-table-scroll[data-scrolls] :is(th, td):not(:first-child) {
+  .dp-table-scroll[data-wide] :is(th, td):not(:first-child) {
     max-width: 28rem;
   }
 }

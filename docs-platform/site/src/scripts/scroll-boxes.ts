@@ -25,6 +25,15 @@ export function markScrollBox(box: ScrollBox): void {
   }
 }
 
+/**
+ * A clearly too wide table gets readable columns. One that nearly fits would only grow to twice its width.
+ * The narrow width decides, else a wide table would stay wide in a window that has room for it.
+ */
+export function widenScrollBox(box: ScrollBox): void {
+  box.removeAttribute('data-wide');
+  box.toggleAttribute('data-wide', box.scrollWidth > box.clientWidth * 1.1);
+}
+
 export function initScrollBoxes(root: ParentNode): void {
   for (const box of root.querySelectorAll<HTMLElement>(BOXES)) {
     const mark = (): void => {
@@ -32,7 +41,12 @@ export function initScrollBoxes(root: ParentNode): void {
     };
     box.addEventListener('scroll', mark, { passive: true });
     // The content changes its width without the box when the web font arrives.
-    const observer = new ResizeObserver(mark);
+    const measure = (): void => {
+      widenScrollBox(box);
+      mark();
+    };
+    // In the next frame: a new size set inside the observer is reported as a loop.
+    const observer = new ResizeObserver(() => requestAnimationFrame(measure));
     for (const element of [box, ...box.children]) observer.observe(element);
   }
 }
