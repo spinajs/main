@@ -258,7 +258,7 @@ html {
 }
 
 /* Code is dark in the light theme too, where the ring colour of the page is too dark for it. */
-.expressive-code .copy button:focus-visible {
+.expressive-code :is(pre, .copy button):focus-visible {
   outline-color: var(--docs-code-accent);
 }
 

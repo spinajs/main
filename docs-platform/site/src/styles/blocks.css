@@ -398,6 +398,24 @@
   padding-bottom: 0.5rem;
 }
 
+/* A table that does not fit gets its narrowest columns, also the ones out of sight, and those make every row tall. */
+@media screen {
+  .dp-table-scroll[data-scrolls] table {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .dp-table-scroll[data-scrolls] :is(th, td) {
+    max-width: 18rem;
+  }
+}
+
+@media screen and (min-width: 72rem) {
+  .dp-table-scroll[data-scrolls] :is(th, td):not(:first-child) {
+    max-width: 28rem;
+  }
+}
+
 .sl-markdown-content .dp-table-scroll :is(th, td) {
   padding: 0.75rem 1rem;
   border-color: var(--docs-line);
