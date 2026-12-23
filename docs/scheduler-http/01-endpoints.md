@@ -55,14 +55,25 @@ A 200 says that the run ended, not that it succeeded: read `run.status`. The run
 
 | Status | When |
 | --- | --- |
-| 400 | The parameters do not match the schema of the schedule; the body lists `errors` |
+| 400 | The parameters do not match the schema of the schedule; the body lists `errors`. Or a schedule with `tenancy: 'each'` is named without a tenant |
 | 401, 403 | No caller, or the permission is missing where the request runs |
 | 404 | No such schedule, run or error group, or it is not visible in this tenant |
 | 409 | The schedule runs already (the body holds that `runId`), is paused hard, or the run is in the wrong state |
 
-## Results of steps
+## What a run shows
 
-`GET /scheduler/runs/:id` lists the steps of every attempt, each with its stored return value. Everybody with `scheduler:read` can read these values.
+Whoever holds `scheduler:read` can read the data of the jobs:
+
+| Where | What it holds |
+| --- | --- |
+| Every run, in lists too | `params`, `result`, `message`, `triggeredBy`, and `error` with its message, stack and data |
+| `GET /scheduler/runs/:id` | Also the `checkpoint`, the last 200 log lines, the error of each attempt, and each step with its `result`, message and error |
+| Event streams | Messages, log lines with their data, errors |
+| Error groups | A sample message and stack |
+
+With `scheduler:run` alone, `cancel` and a start with `wait` answer the fields of the first row.
+
+The `result` of a step is its return value:
 
 | Fields of a step | Meaning |
 | --- | --- |
@@ -70,7 +81,7 @@ A 200 says that the run ended, not that it succeeded: read `run.status`. The run
 | `resultStored: false`, status `succeeded` | The value was not kept: not JSON, larger than `scheduler.maxStepResultBytes` (64 KiB), or opted out |
 | `resultStored: false`, another status | The step has not succeeded |
 
-To keep a value out of the database and out of this answer, run the step with `ctx.step(name, fn, { persistResult: false })`. A retry that resumes then runs that step again.
+`ctx.step(name, fn, { persistResult: false })` keeps this one value out of the database and out of the answer. It hides nothing else: params, the result of the run, the checkpoint, messages, logs and errors stay readable, so put no secret there. A retry that resumes runs such a step again.
 
 ## Related
 

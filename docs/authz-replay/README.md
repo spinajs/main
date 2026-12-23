@@ -27,13 +27,20 @@ Replay needs three things: decisions in the database log, stored policy versions
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { DecisionReplay } from '@spinajs/authz';
+import { DecisionLog, DecisionReplay } from '@spinajs/authz';
+import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import '@spinajs/authz-replay'; // relation columns and scope attributes
 import '@spinajs/authz-replay/rbac'; // roles and rules in the database
 
+// decisions go to the table authz_decision_log
+DI.register(DbDecisionLog).as(DecisionLog);
+
 // config/authz.ts
 export default {
-  db: { WriteCapture: { Required: ['authz_assignment', 'authz_rule', 'authz_scope_attribute'] } },
+  db: {
+    Aliases: { 'authz-audit': 'default' }, // the connection of the decision log
+    WriteCapture: { Required: ['authz_assignment', 'authz_rule', 'authz_scope_attribute'] },
+  },
   authz: {
     decisionLog: { mode: 'all' },
     changelog: { policyVersion: 'record' },
@@ -47,7 +54,7 @@ export async function whyDenied(decisionId: string) {
 }
 ```
 
-Register `DbDecisionLog` as the `DecisionLog`, so that decisions reach the [database log](../authz-orm/08-database-audit.md). The id of a decision is the `decisionId` of its 403 answer.
+The alias `authz-audit` has no default. Without it, or without `DbDecisionLog`, no decision reaches the [database log](../authz-orm/08-database-audit.md) and there is nothing to replay. The id of a decision is the `decisionId` of its 403 answer.
 
 `replay()` checks no permission, and a report names the rights of other people: see [What a report reveals](../authz-orm/10-decision-replay.md#what-a-report-reveals).
 

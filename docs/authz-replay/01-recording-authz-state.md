@@ -53,7 +53,7 @@ More on the check: [Write capture](../orm/25-write-capture.md).
 | Roles | Assignments replay in full |
 | Stored rules | A rule that could match the permission makes the decision `unreplayable` |
 | Tuples | Replay in full |
-| Stored policies | Replay as the table was, also when the deciding process had not loaded a change yet |
+| Stored policies | Replay as the table was; a decision of a process that had not loaded a change yet can be `divergent` |
 | File ACLs | A grant with `on` makes the decision `unreplayable` |
 | Scope attributes | Checked when the decision captured its inputs (`authz.decisionLog.captureInputs`) |
 
@@ -78,7 +78,7 @@ A replaced leaf is a delete and an insert of the same id, not an update.
 
 The history of `fs_acl` is written on the connection of that table, the alias `authz-fs-acl`. When it is not the `authz` connection, the migrations of the entry point create the trail and coverage tables there. Do not write migrations of your own for them.
 
-Run `npx spinajs migrate-up` before you start the release that has the import. Without the tables every ACL write fails with `AuditWriteFailed`. A file operation that updates ACLs afterwards, such as an upload, has then stored the file already.
+Run `npx spinajs migrate-up` before you start the release that has the import. By default a start with pending migrations stops and names them. With `db.MigrationCheck` set to `warn` or `off` the application starts, and every ACL write fails with `AuditWriteFailed`. A file operation that updates ACLs afterwards, such as an upload, has then stored the file already.
 
 Every replay reads the ACL changes since the decision, for any resource. Raise `replay.domains.authz.maxChanges` when older decisions end in `history-budget`.
 
