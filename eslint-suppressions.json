@@ -4118,9 +4118,6 @@
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-enum-comparison": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
@@ -4314,7 +4311,7 @@
       "count": 4
     },
     "promise/always-return": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/http/src/server.ts": {
