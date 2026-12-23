@@ -249,8 +249,8 @@ class DeadlineController extends BaseController {
 }
 
 class DeadlineConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const config = this.Config as { http: Record<string, unknown>; idempotency?: unknown };
     config.http.deadline = { enabled: true, ms: 300 };
     config.http.concurrency = { enabled: true, max: 100 };

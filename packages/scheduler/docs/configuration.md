@@ -5,9 +5,8 @@ a string with a unit: `500ms`, `10s`, `5m`, `2h`, `30d`, `1w`. A string of digit
 only (`'300000'`, as an environment variable gives it) counts as milliseconds. A
 string without a known unit, a blank string, `null`, a boolean, a negative number
 or a fraction of a millisecond fails the configuration at boot, with the path of
-the key. Keys typed as milliseconds below take a number only. The shipped defaults equal
-`SCHEDULER_DEFAULTS`; the schema `SCHEDULER_CONFIGURATION_SCHEMA` validates the block
-at boot.
+the key. Keys typed as milliseconds below take a number only. The schema
+`SCHEDULER_CONFIGURATION_SCHEMA` validates the block at boot and fills in these defaults.
 
 | Key | Default | Meaning |
 |---|---|---|

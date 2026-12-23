@@ -27,6 +27,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
         version: { type: 'integer', minimum: 1, maximum: 999999999, default: 1, description: 'Stored in the hash prefix so the pepper can rotate.' },
         previous: {
           type: 'array',
+          default: [],
           description: 'Older peppers, so a hash made under one still verifies and is rehashed (A03). Each version differs from the others and from `version`.',
           uniqueItemProperties: ['version'],
           items: {
@@ -40,7 +41,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
           },
         },
       }),
-      default: { secret: null, version: 1 },
+      default: { secret: null, version: 1, previous: [] },
     },
     legacyHashes: {
       type: 'array',

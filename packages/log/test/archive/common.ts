@@ -4,9 +4,8 @@ import { fs } from "@spinajs/fs";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { ILogArchiveContext } from "../../src/archive/index.js";
-import { LOG_FILE_DEFAULTS } from "../../src/config/log.js";
-import type { IFileTargetOptions } from "@spinajs/log-common";
+import { ILogArchiveContext, ResolvedFileTargetOptions } from "../../src/archive/index.js";
+import shipped from "../../src/config/log.js";
 
 /**
  * Builds a FrameworkConfiguration that registers two real local fs providers
@@ -58,16 +57,16 @@ export function makeWorkspace() {
 /**
  * Default target options for tests, overridable per case.
  */
-export function makeOptions(overrides: Partial<IFileTargetOptions["options"]> = {}): IFileTargetOptions["options"] {
+export function makeOptions(overrides: Partial<ResolvedFileTargetOptions> = {}): ResolvedFileTargetOptions {
   // start from the same canonical defaults the package ships ( logger.file ),
   // so tests exercise the real default values from a single source
   return {
-    ...LOG_FILE_DEFAULTS,
+    ...shipped.logger.file,
     path: "app.log",
     archivePath: "",
     rotate: "",
     ...overrides,
-  } as IFileTargetOptions["options"];
+  };
 }
 
 /**
@@ -80,7 +79,7 @@ export function makeContext(opts: {
   archiveFs: fs;
   activePath: string;
   archiveDir: string;
-  options: IFileTargetOptions["options"];
+  options: ResolvedFileTargetOptions;
   rotate: () => Promise<void>;
 }): ILogArchiveContext {
   let lock: Promise<unknown> = Promise.resolve();

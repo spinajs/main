@@ -37,7 +37,11 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 
 | Token | Implementation | Exported from `@spinajs/orm-mysql` | Page |
 | --- | --- | --- | --- |
-| `TableExistsCompiler` | `MySqlTableExistsCompiler` | yes | [Table reflection](05-table-reflection.md) |
+| `TableExistsCompiler`, `SchemaExistsCompiler`, `TablesInCompiler` | `MySqlTableExistsCompiler`, `MySqlSchemaExistsCompiler`, `MySqlTablesInCompiler` | yes | [Table reflection](05-table-reflection.md) |
+| `CatalogReader` | `MySqlCatalogReader` | yes | [Table reflection](05-table-reflection.md) |
+| `TableKeyOperations` | `MySqlTableKeyOperations` | yes | [Schema](06-schema-views-and-events.md) |
+| `Transactions` | `MySqlTransactions` | yes | [Transactions](03-transactions.md) |
+| `MigrationLock` | `MySqlMigrationLock` | yes | [Migration lock](README.md#migration-lock) |
 | `ServerResponseMapper` | `MysqlServerResponseMapper` | yes | [Inserts](04-inserts-and-generated-keys.md) |
 | `InSetStatement` | `MySqlInSetStatement` | yes | [Set membership](07-set-membership-and-literals.md) |
 | `IdentifierQuoter` | `BacktickIdentifierQuoter` (`@spinajs/orm-sql`) | | [Set membership](07-set-membership-and-literals.md) |
@@ -50,7 +54,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `TableCloneQueryCompiler`, `TruncateTableQueryCompiler` | `SqlTableCloneQueryCompiler`, `SqlTruncateTableQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | | [Schema](06-schema-views-and-events.md) |
-| `SqlExpressions` | `MySqlSqlExpressions` | yes | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
+| `SqlExpressions` | `MySqlSqlExpressions`: `castText()`, `datetimeText()`, `contains()`, `equalsExactly()`, `readableDatetime()`, `concat()`, `rowLock()` | yes | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `ClockQueryCompiler` | `MySqlClockQueryCompiler`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionClockQueryCompiler`: `NOW(3)`. The SQL of `driver.clock()` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
 | `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
 | `TextWrapper` | `MySqlTextWrapper`: extends `SqlTextWrapper` and casts to `CHAR`, because `TEXT` is no `CAST` target in MySQL | yes | [Statements](../orm-sql/03-statements.md) |
@@ -80,12 +84,12 @@ db: {
 | --- | --- | --- | --- | --- |
 | MySQL driver | `'orm-driver-mysql'`; `@NewInstance()` per connection | `MySqlOrmDriver` | `MySqlSSHOrmDriver` (`'orm-driver-mysql-ssh'`) | Subclass; `@Injectable('orm-driver-mysql')` for all connections, or a new string for some. |
 | Dialect classes | the tokens above, in `driver.Container` | the table above | per-page alternatives | `this.Container.register(X).as(Token)` after `super.resolve()`. |
-| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isRetryableError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [MySQL driver](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
+| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isRetryableError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `executeStreamOnDb()`, `openDedicatedConnection()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [MySQL driver](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
 | Transactions | `Transactions`, one per driver (`driver.Transactions`) | `MySqlTransactions` (`lockTableShared()`) | | Extend `MySqlTransactions` and register it `.as(Transactions)` after `super.resolve()`. See [Transactions](../orm/08-transactions.md#services-and-extension-points). |
 
 ### What other packages read from the driver
 
-No shipped package checks the `Driver` string or the driver class. Packages that write raw SQL or migrations (`@spinajs/authz-orm`, `@spinajs/authz-rbac`, `@spinajs/authn-orm`, `@spinajs/users`, `@spinajs/authz-fs`, `@spinajs/session-provider-db`, `@spinajs/queue`) read what the driver provides, so a subclass under any string serves them as `MySqlOrmDriver` does:
+No shipped package checks for a MySQL `Driver` string or driver class. Packages that write raw SQL or migrations (`@spinajs/authz-orm`, `@spinajs/authz-rbac`, `@spinajs/authn-orm`, `@spinajs/users`, `@spinajs/authz-fs`, `@spinajs/session-provider-db`, `@spinajs/queue`) read what the driver provides, so a subclass under any string serves them as `MySqlOrmDriver` does:
 
 | Driver member | MySQL | Read by |
 | --- | --- | --- |
@@ -100,12 +104,12 @@ Override one of these in a subclass to change it for every package on the connec
 
 ### Dialect classes: custom implementation
 
-A driver for a reporting replica whose server runs with `NO_BACKSLASH_ESCAPES`: views default to `SQL SECURITY INVOKER`, view bodies are quoted the ANSI way, and statements retry when a failover leaves the old writer read-only. It is registered under a new string and used by one connection.
+A driver for a reporting replica: views default to `SQL SECURITY INVOKER`, and statements retry when a failover leaves the old writer read-only. It is registered under a new string and used by one connection.
 
 ```ts sample
 import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
-import { CreateViewCompiler, CreateViewQueryBuilder, LiteralQuoter } from '@spinajs/orm';
-import { SqlCreateViewQueryCompiler, SqlLiteralQuoter } from '@spinajs/orm-sql';
+import { CreateViewCompiler, CreateViewQueryBuilder } from '@spinajs/orm';
+import { SqlCreateViewQueryCompiler } from '@spinajs/orm-sql';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 @NewInstance()
@@ -138,7 +142,6 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
     super.resolve();
 
     this.Container.register(ReportingViewCompiler).as(CreateViewCompiler);
-    this.Container.register(SqlLiteralQuoter).as(LiteralQuoter);
   }
 
   public isRetryableError(err: unknown): boolean {
@@ -166,14 +169,14 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 ```ts
 // Don't: register before super.resolve(); MySqlOrmDriver.resolve() overwrites it
 public resolve() {
-  this.Container.register(SqlLiteralQuoter).as(LiteralQuoter);
+  this.Container.register(ReportingViewCompiler).as(CreateViewCompiler);
   super.resolve();
 }
 
 // Do
 public resolve() {
   super.resolve();
-  this.Container.register(SqlLiteralQuoter).as(LiteralQuoter);
+  this.Container.register(ReportingViewCompiler).as(CreateViewCompiler);
 }
 ```
 

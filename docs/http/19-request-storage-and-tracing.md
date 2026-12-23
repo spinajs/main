@@ -8,13 +8,13 @@ Per request, the server middlewares fill `req.storage` in `Order`:
 
 1. `TracingMiddleware` (Order -3) starts the OpenTelemetry SERVER span in `onAround`, as a child of an inbound `traceparent`, and runs the rest of the request with it active. Its `onFinish`, when the request finishes, names it `<METHOD> <route path>` (`http.route`) if a route matched, sets `url.path` and `http.response.status_code`, and ends it. `url.path` is the route path as declared (`/reset/:token`), not the request path (`/reset/8f3c...`), because a path segment can carry a secret and a trace backend keeps it. A request whose path a route serves only with another method gets that route's path (the span keeps the method as its name and has no `http.route`); a request whose path no route serves gets `<unmatched>`. The span carries no query string (`url.query`, `url.full`). ERROR on a 5xx (`error.type` is the status) and on a client that left before the status line went out (`error.type` `aborted`, no status code). A streamed reply the client closed after its status line keeps that status and gets `spina.http.aborted: true`. A method outside the standard ones is recorded as `_OTHER` (`http.request.method_original` keeps it) and the span is named `HTTP`. A failure to start the span is logged and the request runs untraced.
 2. `HttpServer`'s first handler, before `http.middlewares` and every server middleware, sets `req.storage = {}`.
-3. `RequestId` (Order 1) sets `requestId` (UUID v4) and the `x-request-id` response header. It continues the inbound `traceparent` header, or starts a new trace, sets `traceId` and `spanId`, and the outbound `traceparent` response header.
+3. `RequestId` (Order 1) sets `requestId` (UUID v4) and the `x-request-id` response header, then `traceId`, `spanId` and the outbound `traceparent` response header from the active server span. Without one (`tracing.enabled: false`) it makes the ids itself: it continues the inbound `traceparent` header, or starts a new trace.
 4. `RealIp` (Order 1; `AuthnRealIp` with `@spinajs/authn-http`) sets `realIp`; see [Client IP](17-client-ip-and-trust-proxy.md).
 5. `ResponseTime` (Order 2) sets `responseStart` in `onBefore`; its `onAfter`, when the reply is ready, sets `responseEnd`, `responseTime` (ms) and the `x-response-time` header.
 6. `ServerTiming` (Order 2) creates `serverTiming = []` in `onBefore`; its `onAfter` appends `total` and writes the `Server-Timing` header from all entries, after the route middlewares' `onAfter` (`RouteTiming`'s `route` entry).
-7. `AccessLog` (Order 2) logs one line in `onFinish`, aborted requests too (`aborted: true`, no status).
+7. `AccessLog` (Order 2) logs one line in `onFinish`, aborted requests too: `aborted: true`, with the status only when the headers were already sent. A request answered before Order 2, such as a CORS preflight, is not logged.
 8. `SlowRequestWarning` (Order 2) warns in `onFinish` when the request took `thresholdMs` or longer; an aborted request is not judged.
-9. `PerfRollup` (Order 2) creates `perf = { requestId, byName: {} }` in `onBefore` and flushes it to the `Perf` sinks of `@spinajs/log` in `onFinish`, labelled with method, the matched route's path (else the request path) and status. An aborted request is not flushed.
+9. `PerfRollup` (Order 2) creates `perf = { requestId, byName: {} }` in `onBefore` and flushes it to the `Perf` sinks of `@spinajs/log` in `onFinish`, labelled with method, the matched route's path (else `<unmatched>`) and status. An aborted request is not flushed.
 
 Then the action handler runs argument extraction and the action inside `AsyncLocalStorage.run(req.storage, ...)`. Code called from there reads the same object with `DI.resolve(AsyncLocalStorage).getStore()`.
 
@@ -58,6 +58,7 @@ export default {
 | `serverTiming` | `ServerTiming` | `IServerTimingEntry[]`: `{ name, dur?, desc? }`; push your own. |
 | `perf` | `PerfRollup` | `IPerfScope` accumulator filled by the `Perf` facade. |
 | `signal`, `deadline` | `RequestDeadline`, `@Deadline` | `AbortSignal` aborted at the deadline or when the client goes away, and the deadline in epoch ms; see [Request deadlines](29-request-deadlines.md). |
+| `slowThresholdMs` | `@SlowThreshold(ms)` | The route's own slow-request threshold; `SlowRequestWarning` uses it in place of `http.slowRequest.thresholdMs`. |
 | `IdempotencyKey` | `@Idempotent` | The scoped key (SHA-256 hex) of the claimed `Idempotency-Key`, while the route runs; see [Idempotency-Key](26-idempotency.md#the-key-on-the-request-store). |
 
 The access log line carries `method`, `path` (the matched route's path, `/reset/:token`, with query values redacted; the static mount, `/public/*`, for a file `StaticFiles` served; `<unmatched>` when no route serves the path: a 404, but also any request a server middleware answered on such a path), `status`, `ms`, `ip`, `requestId` and `userAgent`.
@@ -68,8 +69,8 @@ The access log line carries `method`, `path` (the matched route's path, `/reset/
 | --- | --- | --- | --- | --- |
 | `IActionLocalStoregeContext` | interface of `req.storage` | the fields above | `language` (`@spinajs/intl-http`), authz principal and decision fields (`@spinajs/authz-http`) | Add fields with `declare module '@spinajs/http' { interface IActionLocalStoregeContext { ... } }` and fill them from a server middleware's `onBefore`. |
 | `AsyncLocalStorage` | Class `AsyncLocalStorage` from `node:async_hooks`, DI singleton (unregistered, resolves to itself) | one instance shared by `@spinajs/http` and `@spinajs/log` | | Do not replace; read it with `DI.resolve(AsyncLocalStorage)`. |
-| `AccessLog`, `ServerTiming`, `SlowRequestWarning`, `PerfRollup` | `ServerMiddleware` list, Order 2 | themselves | | `DI.register(Mine).as(AccessLog)` and so on; see [Server middlewares](15-server-middlewares.md#replacing-a-shipped-middleware). |
-| `RequestId`, `ResponseTime` | `ServerMiddleware` list | themselves | | Exported as `RequestIdMiddleware`, `ResponseTime`; not replaceable by class. |
+| `AccessLog`, `ServerTiming`, `SlowRequestWarning`, `PerfRollup`, `ResponseTime` | `ServerMiddleware` list, Order 2 | themselves | | `DI.register(Mine).as(AccessLog)` and so on; see [Server middlewares](15-server-middlewares.md#replacing-a-shipped-middleware). |
+| `RequestId` | `ServerMiddleware` list, Order 1 | itself, exported as `RequestIdMiddleware` | | `DI.register(Mine).as(RequestIdMiddleware)`. Call `super.onBefore(ctx)`, or the trace ids are missing. |
 
 ### `IActionLocalStoregeContext`: custom fields
 
@@ -120,7 +121,7 @@ export class InvoiceRepository {
 - `Server-Timing` is on by default and reveals internal timings to every client.
 - The access log, the slow request warning, the CSRF refusal, the body limit warning and the error log lines redact query values (`/a?token=x` → `/a?token=[redacted]`) and log the matched route's path in place of the request path (`/reset/:token`), so a path parameter's value is not logged. A request whose path a route serves only with another method is logged with that route's path; a request whose path no route serves is logged as `<unmatched>`, with its query values redacted, and its 404 `detail` is a fixed `Route not found`. A file `StaticFiles` served is logged as its mount, `/public/*`, never by its file name, which can be a capability URL ([Static files](01-http-server.md#static-files)). The server span's `url.path` and the perf rollup's `route` label follow the same rule, so a scan of a million paths adds no label. For a path a route serves only with another method, `@spinajs/telemetry`'s metric `route` label is `<unmatched>` (it reads only the router's match), while these log lines, the perf label and `url.path` carry the route's path. The `@spinajs/audit-http` record (only parameters with sensitive names are redacted) still carries the request path: keep secrets out of paths where you can.
 - Every request gets a new `requestId`; an inbound `x-request-id` is not reused.
-- A request refused by `http.bodyLimits` or a body parser of `http.middlewares` (a 413, a malformed JSON 400) is answered before every server middleware: it gets no server span and no `x-request-id`.
+- A request a handler of `http.middlewares` refuses is answered before every server middleware: it gets no server span and no `x-request-id`. The built-in body parsers and `http.bodyLimits` run later, so their 400 and 413 have both, unless the list holds a handler of your own: `http.bodyLimits` then runs before the list.
 
 ## Best practices
 

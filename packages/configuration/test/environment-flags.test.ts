@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { buildEnvironmentFlags } from '../src/config/configuration.js';
+import { buildEnvironmentFlags } from '../src/environment-flags.js';
 
 /**
  * `configuration.isProduction` is the single source of truth for "am I running as production",

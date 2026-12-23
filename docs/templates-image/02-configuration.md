@@ -1,6 +1,6 @@
 # Configuration
 
-`templates.image` controls how `ImageRenderer` launches Chromium, serves assets and times out. The package ships defaults in `lib/config/image.js`; your config files merge over them.
+`templates.image` controls how `ImageRenderer` launches Chromium, serves assets and times out. The package ships defaults in `lib/config/image.js`; your config files merge over them. At boot `IMAGE_TEMPLATES_CONFIGURATION_SCHEMA`, registered when the package is imported, checks the section and fills each key you leave out with the default below; a value outside the allowed ones fails the boot with `InvalidConfiguration`.
 
 ## How it works
 
@@ -13,13 +13,13 @@
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.image.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, or `[]` | Port range of the per-render asset server. A random port in the range is tried up to 10 times on `EADDRINUSE`. With `[]` or no key the OS assigns a free port. |
+| `templates.image.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. A random port in the range is tried up to 10 times on `EADDRINUSE`. With `[]` the OS assigns a free port. |
 | `templates.image.args` | Puppeteer `LaunchOptions` | `{ headless: true }` | Any `puppeteer.launch()` option | Passed to `puppeteer.launch()`. `args.args` holds Chromium command-line flags. |
 | `templates.image.executablePath` | `string` | not set | Path to a Chrome or Chromium binary | Overrides `args.executablePath`. Use it when Puppeteer cannot download Chromium. |
-| `templates.image.renderDurationWarning` | `number` (ms) | `5000` | Positive number | A render that takes longer logs `Rendering to file ... took too long.` at `warn`. |
-| `templates.image.navigationTimeout` | `number` (ms) | `30000` | Positive number | `page.setDefaultNavigationTimeout()`. `0` or no value falls back to `30000`. |
-| `templates.image.renderTimeout` | `number` (ms) | `30000` | Positive number | `page.setDefaultTimeout()` and the watchdog that closes the page when a render runs longer. `0` or no value falls back to `30000`. |
-| `templates.image.debug.close` | `boolean` | not set (pages close) | `false` | `false` keeps each page open after the render and disarms timeouts and the watchdog. Combine with `args.headless: false` to inspect the page. |
+| `templates.image.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | A render that takes longer logs `Rendering to file ... took too long.` at `warn`. |
+| `templates.image.navigationTimeout` | integer (ms) | `30000` | `>= 0` | `page.setDefaultNavigationTimeout()`. `0` disables it. |
+| `templates.image.renderTimeout` | integer (ms) | `30000` | `>= 0` | `page.setDefaultTimeout()` and the watchdog that closes the page when a render runs longer. `0` disables both. |
+| `templates.image.debug.close` | `boolean` | `true` | `true`, `false` | `false` keeps each page open after the render and disarms timeouts and the watchdog. Combine with `args.headless: false` to inspect the page. |
 | `system.dirs.cli` | `string[]` | this package's `lib/cli` under `WORKSPACE_ROOT_PATH ?? cwd`, and the same path one directory up | Absolute paths | Appended so `@spinajs/cli` finds the `render-image` command. |
 
 The package config file:
@@ -33,6 +33,7 @@ export default {
       renderDurationWarning: 5000,
       navigationTimeout: 30000,
       renderTimeout: 30000,
+      debug: { close: true },
     },
   },
 };
@@ -63,10 +64,9 @@ export default {
 ## Important behaviour
 
 - **Your `static.portRange` replaces the shipped range** (see [Arrays](../configuration/01-configuration-service.md#arrays)). It must hold `[min, max]` or be empty.
-- **The default is a fixed range, not an OS port.** Two processes rendering at once pick from the same 1001 ports and retry on collisions. Set the range to `[]` to let the OS choose.
-- **`0` does not disable a timeout.** It falls back to `30000`. Only `debug.close: false` disables timeouts.
+- **The default is a fixed range, not an OS port.** Two processes rendering at once pick from the same 1001 ports and retry on collisions, and Chromium refuses to open a few of them. Set the range to `[]` to let the OS choose ([Local asset server](../templates-puppeteer/05-local-asset-server.md)).
+- **`renderTimeout: 0` lets a hung page hang the render.** No watchdog closes it. Raise the timeout instead.
 - **`debug.close: false` leaks pages.** Pages are never closed and renders never time out. Use it only on a developer machine.
-- **No schema validates this section.** A typo in a key is ignored silently.
 
 ## Best practices
 
@@ -77,20 +77,11 @@ export default {
 ## Patterns and antipatterns
 
 ```js
-// Don't: one port is not a range; the server reads the last two elements of the array
+// Don't: one port is not a range; the server then picks any port from 0 to 8080
 export default { templates: { image: { static: { portRange: [8080] } } } };
 
-// Do: set the range, or an empty array for an OS-assigned port
+// Do: a range, or an empty array for an OS-assigned port
 export default { templates: { image: { static: { portRange: [] } } } };
-
-// Do: change it after the merge when it depends on the running configuration
-export default {
-  templates: {
-    configure() {
-      this.set('templates.image.static.portRange', []);
-    },
-  },
-};
 ```
 
 ## Examples

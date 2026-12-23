@@ -127,8 +127,8 @@ The probes run unchecked inside the action frame, on `target.fs`, and their erro
 | --- | --- |
 | `fs` | The filesystem the path lives on. A destination may be another provider. |
 | `path` | Normalised path; `''` is the filesystem root. |
-| `kind` | `'file'` or `'dir'`. |
-| `access` | A list of `'read'`, `'stat'`, `'list'`, `'write'`, `'delete'`, `'share'`. |
+| `kind` | `FsPathKind`: `'file'` or `'dir'`, as the action declares it. `rm`, `copy`, `move`, `rename` and `zip` always say `'file'`, also for a directory: ask `ctx.isDir(target)` when it matters. |
+| `access` | What the action needs on the path, a list of `FsAccess`: `'read'` (content), `'stat'` (existence, size, dates), `'list'` (entries), `'write'`, `'delete'`, `'share'` (a public link). |
 | `role` | `'source'` or `'destination'`. |
 
 ### Targets per action
@@ -232,7 +232,7 @@ A provider implements the protected `doX` hooks; they receive normalised paths. 
 | `doHasEntries` | default: `doDirExists` and a non-empty `doList` |
 | `doSignedUrl?` | `(path, { until?, disposition? })`; optional |
 
-A provider extra that touches files declares its targets and calls `runAction(action, targets, args, impl, opts?)`; `fsS3.getMetadata` is a `stat`, `setMetadata` a `write`. `zipDestination()` and `unzipDestination()` choose the default destinations. See [Custom providers](06-custom-providers.md).
+A provider extra that touches files declares its targets and calls [`runAction()`](06-custom-providers.md#provider-extras-runaction); `fsS3.getMetadata` is a `stat`, `setMetadata` a `write`. `fsTarget()`, `executeFsAction()` and the `FsActionRun` type are exported too, but they are what `runAction()` is made of: call `runAction()`. `zipDestination()` and `unzipDestination()` choose the default destinations. See [Custom providers](06-custom-providers.md).
 
 ## Best practices
 

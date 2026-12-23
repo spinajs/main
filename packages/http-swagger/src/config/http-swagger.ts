@@ -30,7 +30,7 @@ function swaggerUiDist() {
 }
 
 const uiDist = swaggerUiDist();
-const isSwaggerEnabled = () => DI.get<Configuration>(Configuration)?.get<unknown>('http.swagger.enabled', true) !== false;
+const isSwaggerEnabled = () => DI.get<Configuration>(Configuration)?.get<boolean>('http.swagger.enabled') !== false;
 
 // A ConfigVar is read when the server mounts the static folders, after the app's config files are merged.
 const swaggerEnabled = new ConfigVar(isSwaggerEnabled);

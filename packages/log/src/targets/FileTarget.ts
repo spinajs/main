@@ -7,8 +7,7 @@ import { fs, getFs } from "@spinajs/fs";
 import { IFileTargetOptions, Logger, Log, ILogEntry, LogTarget, BatchQueue } from "@spinajs/log-common";
 
 import { LogArchiveService } from "../archive/LogArchiveService.js";
-import { ILogArchiveContext } from "../archive/context.js";
-import { LOG_FILE_DEFAULTS } from "../config/log.js";
+import { FileTargetDefaults, ILogArchiveContext, ResolvedFileTargetOptions } from "../archive/context.js";
 
 /**
  * Writes log messages to a file through the @spinajs/fs abstraction.
@@ -73,19 +72,20 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
 
   protected Disposed = false;
 
+  protected FileOptions: ResolvedFileTargetOptions;
+
   __checkInstance__(creationOptions: IFileTargetOptions[]): boolean {
     return this.Options.name === creationOptions[0].name;
   }
 
   public resolve(): void {
-    // Defaults come from the shipped `logger.file` config ( discoverable and
-    // user-overridable like every other spinajs package ). LOG_FILE_DEFAULTS is
-    // the same object the config ships and is used as a last-resort fallback for
-    // environments where the config file was not discovered ( eg. some tests ).
-    // Merge order ( lowest to highest ): constant < config < per-target options.
-    const cfg = DI.get(Configuration);
-    const fileDefaults = cfg ? cfg.get<Partial<IFileTargetOptions["options"]>>("logger.file", {}) : {};
-    this.Options.options = Object.assign({}, LOG_FILE_DEFAULTS, fileDefaults, this.Options.options);
+    const config = DI.get(Configuration);
+    if (!config) {
+      throw new InvalidOption(`FileTarget ${this.Options.name} needs a resolved Configuration for its logger.file defaults`);
+    }
+
+    this.FileOptions = { ...config.get<FileTargetDefaults>("logger.file"), ...this.Options.options };
+    this.Options.options = this.FileOptions;
 
     if (!this.Options.options.path) {
       throw new InvalidOption(`FileTarget ${this.Options.name} requires a 'path' option`);
@@ -101,7 +101,7 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
     this.Queue = new BatchQueue<string>({
       maxBatch: this.Options.options.maxBufferSize,
       maxQueue: this.Options.options.maxQueueSize,
-      flushIntervalMs: this.Options.options.flushInterval ?? LOG_FILE_DEFAULTS.flushInterval,
+      flushIntervalMs: this.FileOptions.flushInterval,
       onFlush: (batch) => this.append(batch),
       onOverflow: (droppedItems) => {
         // droppedItems here are already-formatted STRINGS, so we cannot
@@ -137,10 +137,8 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
    * context and starts the archive service.
    */
   protected async init(): Promise<void> {
-    const o = this.Options.options;
-
-    // o.fs is always populated from LOG_FILE_DEFAULTS ( see resolve() )
-    const logFs = getFs(o.fs!);
+    const o = this.FileOptions;
+    const logFs = getFs(o.fs);
     const archiveFs = o.archiveFs ? getFs(o.archiveFs) : logFs;
     if (!logFs || !archiveFs) {
       throw new InvalidOption(`FileTarget ${this.Options.name}: fs provider '${String(logFs ? o.archiveFs : o.fs)}' is not registered`);

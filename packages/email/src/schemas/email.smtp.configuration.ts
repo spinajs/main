@@ -1,13 +1,27 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import type { IEmailTemplate } from '../interfaces.js';
+import type { PasswordMailPurpose } from '../password-mailer.js';
 
 const MJML_FILE = { type: 'string', minLength: 1, pattern: '\\.mjml$' };
 
-const PASSWORD_MAIL_PURPOSE = {
+/** What each password mail sends when `email.password.<purpose>` does not say: the schema defaults, and the fallbacks of `EmailPasswordMailer` deps. */
+export const PASSWORD_MAIL_DEFAULTS: Readonly<Record<PasswordMailPurpose, { readonly subject: string; readonly template: Readonly<IEmailTemplate> }>> = {
+  reset: { subject: 'Reset your password', template: { file: 'authn/reset.mjml', fs: 'email-builtin-templates' } },
+  invite: { subject: 'Set up your account', template: { file: 'authn/invite.mjml', fs: 'email-builtin-templates' } },
+  verify: { subject: 'Confirm your email address', template: { file: 'authn/verify.mjml', fs: 'email-builtin-templates' } },
+  code: { subject: 'Your sign-in code', template: { file: 'authn/code.mjml', fs: 'email-builtin-templates' } },
+  'account-exists': { subject: 'You already have an account', template: { file: 'authn/account-exists.mjml', fs: 'email-builtin-templates' } },
+  'email-change': { subject: 'Confirm your new email address', template: { file: 'authn/email-change.mjml', fs: 'email-builtin-templates' } },
+};
+
+const passwordMailPurpose = (purpose: PasswordMailPurpose) => ({
   type: 'object',
+  default: {},
   properties: {
-    subject: { type: 'string' },
+    subject: { type: 'string', default: PASSWORD_MAIL_DEFAULTS[purpose].subject },
     template: {
       description: 'An .mjml file in email.templateFs, or { file, fs } with an .mjml file.',
+      default: { ...PASSWORD_MAIL_DEFAULTS[purpose].template },
       anyOf: [
         MJML_FILE,
         {
@@ -19,7 +33,7 @@ const PASSWORD_MAIL_PURPOSE = {
       ],
     },
   },
-};
+});
 
 const CONFIGURATION_SCHEMA = {
   $id: 'spinajs/email.configuration.schema.json',
@@ -27,23 +41,25 @@ const CONFIGURATION_SCHEMA = {
   description: 'Email smtp transport configuration option validation',
   type: 'object',
   properties: {
-    queue: { type: 'string' },
-    templateFs: { type: 'string' },
+    templateFs: { type: 'string', default: 'email-templates' },
     retry: {
       type: 'object',
+      default: {},
       properties: {
-        count: { type: 'number' },
+        count: { type: 'integer', minimum: 0, default: 3 },
       },
     },
     attachments: {
       type: 'object',
+      default: {},
       properties: {
-        check: { type: 'boolean' },
+        check: { type: 'boolean', default: true },
       },
     },
     defaultConnection: { type: 'string' },
     password: {
       type: 'object',
+      default: {},
       properties: {
         connection: { type: 'string' },
         from: { type: 'string' },
@@ -57,23 +73,25 @@ const CONFIGURATION_SCHEMA = {
             properties: { name: { type: 'string' }, path: { type: 'string' }, provider: { type: 'string' }, cid: { type: 'string' } },
           },
         },
-        reset: PASSWORD_MAIL_PURPOSE,
-        invite: PASSWORD_MAIL_PURPOSE,
-        verify: PASSWORD_MAIL_PURPOSE,
-        code: PASSWORD_MAIL_PURPOSE,
-        'account-exists': PASSWORD_MAIL_PURPOSE,
-        'email-change': PASSWORD_MAIL_PURPOSE,
+        reset: passwordMailPurpose('reset'),
+        invite: passwordMailPurpose('invite'),
+        verify: passwordMailPurpose('verify'),
+        code: passwordMailPurpose('code'),
+        'account-exists': passwordMailPurpose('account-exists'),
+        'email-change': passwordMailPurpose('email-change'),
       },
     },
     connections: {
       type: 'array',
       uniqueItems: true,
+      default: [],
       items: {
         type: 'object',
         properties: {
           ssl: { type: 'boolean' },
           host: { type: 'string' },
-          port: { type: 'number' },
+          // null: a lazy value whose variable is not set. Without it Ajv coerces the null to 0, which the minimum refuses.
+          port: { type: ['integer', 'null'], minimum: 1, maximum: 65535 },
           user: { type: 'string' },
           password: { type: 'string' },
           name: { type: 'string' },
@@ -81,12 +99,19 @@ const CONFIGURATION_SCHEMA = {
           options: {
             type: 'object',
           },
+          templates: {
+            type: ['object', 'null'],
+            properties: {
+              defaults: { type: ['object', 'null'] },
+            },
+          },
+          // No defaults: they belong to the sender class, and a value filled here would hide the default of a subclass.
           resilience: {
             type: 'object',
             properties: {
-              retries: { type: 'number' },
-              delay: { type: 'number' },
-              timeout: { type: 'number' },
+              retries: { type: ['integer', 'null'], minimum: 0 },
+              delay: { type: ['integer', 'null'], minimum: 0 },
+              timeout: { type: ['integer', 'null'], minimum: 1 },
             },
           },
           defaults: {

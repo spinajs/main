@@ -75,7 +75,7 @@ export class SocketPolicyGate {
   @Logger('http-socket')
   protected Log: Log;
 
-  @Config('http.socket.access.default', { defaultValue: 'deny' })
+  @Config('http.socket.access.default')
   protected Default: 'allow' | 'deny';
 
   protected gates = new WeakMap<IRegisteredHandler, PolicyGateFn>();

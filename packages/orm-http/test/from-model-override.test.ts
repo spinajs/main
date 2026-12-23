@@ -53,8 +53,8 @@ import './controllers/FromModelOverride.js';
  * this file's config last again, deterministically.
  */
 class FromModelOverrideTestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
 
     this.Config = {
       logger: {

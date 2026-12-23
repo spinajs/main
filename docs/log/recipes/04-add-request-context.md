@@ -76,7 +76,7 @@ async function main() {
 void main();
 ```
 
-All four entries carry `jobId`, `tenant`, and the `traceId` and `spanId` of the job's span (tracing is on by default), including the one from `invoices.render`, which knows nothing about the job. The `success` entry also carries `pages`.
+All four entries carry `jobId`, `tenant`, and the `traceId` and `spanId` of the job's span (tracing is on by default), including the one from `invoices.render`, which knows nothing about the job. The two entries written after `LogContext.set()` also carry `pages`.
 
 6. Show the fields on text lines. JSON targets write every field anyway; a text layout prints only what it names:
 
@@ -105,7 +105,7 @@ See [Async context and tracing](../12-async-context-and-tracing.md) for the full
 
 - **Read the context.** `LogContext.active()` returns the current store, or `{}` outside one, eg. to copy `traceId` into a queued message so the job that runs it later can continue the trace.
 - **Callbacks registered later.** An `EventEmitter` listener or a timer callback added inside a context runs outside it. Wrap it: `emitter.on('done', LogContext.bind(() => log.info('upload finished')))`.
-- **Process-wide fields.** Add `host`, `region` or a release tag to every line with your own provider, set after the bootstrap loop: `setLogContextProvider(() => ({ region: 'eu-west-1', ...scalarContext(LogContext.active()) }))`. See [Replacing the context provider](../12-async-context-and-tracing.md#replacing-the-context-provider).
+- **Process-wide fields.** Add `host`, `region` or a release tag to every line with your own provider, set after the bootstrap loop: `setLogContextProvider(() => ({ region: 'eu-west-1', ...scalarContext(LogContext.active()) }))`. Your provider replaces the default one, so add the ids of the active span too. See [Replacing the context provider](../12-async-context-and-tracing.md#replacing-the-context-provider).
 - **Parse a header yourself.** `extractTraceContext({ traceparent: value }, ROOT_CONTEXT)` of `@spinajs/tracing` returns an OpenTelemetry context (without `ROOT_CONTEXT` it starts from the active context, so a malformed header inside a span gives that span); `trace.getSpanContext(ctx)` of `@opentelemetry/api` gives its `traceId`, `spanId` and `traceFlags`, or `undefined` for a malformed header.
 
 ## Pitfalls

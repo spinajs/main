@@ -17,6 +17,7 @@ import { IDriveItem, IDriveItemPage, isDriveItem, isGraphStatus, STAT_FIELDS } f
 import { bufferSource, checkUploadSizes, DEFAULT_FRAGMENT_SIZE, DEFAULT_SIMPLE_UPLOAD_LIMIT, fileSource, IUploadSource } from './upload-session.js';
 
 export * from './graph.js';
+export * from './schemas/fs-onedrive.configuration.js';
 
 /** As the Graph client retries its own requests, plus the 5xx codes Graph asks to retry for an upload range. */
 const RETRY_STATUSES = [429, 500, 502, 503, 504];
@@ -109,7 +110,7 @@ export class fsOneDrive extends fs {
     checkUploadSizes(this.Name, this.FragmentSize, this.SimpleUploadLimit);
 
     this.OneDriveCredentials = new ClientSecretCredential(this.Options.tenantId, this.Options.clientId, this.Options.clientSecret, {
-      authorityHost: this.Config?.aad_endpoint,
+      authorityHost: this.Config.aad_endpoint,
     });
 
     this.Client = Client.initWithMiddleware({
@@ -125,12 +126,12 @@ export class fsOneDrive extends fs {
   }
 
   /**
-   * The client appends the API version to `baseUrl` itself, copies an `undefined` option over its default, and attaches
-   * the token only to the Graph hosts it knows and to `customHosts`.
+   * The client appends the API version to `baseUrl` itself and attaches the token only to the Graph hosts it knows and
+   * to `customHosts`.
    */
   protected graphHost(): Pick<ClientOptions, 'baseUrl' | 'customHosts'> {
-    const endpoint = this.Config?.graph_endpoint;
-    return endpoint ? { baseUrl: endpoint, customHosts: new Set([new URL(endpoint).hostname]) } : {};
+    const endpoint = this.Config.graph_endpoint;
+    return { baseUrl: endpoint, customHosts: new Set([new URL(endpoint).hostname]) };
   }
 
   /** Graph path of the drive. Override for another root, such as `/users/{id}/drive`. */

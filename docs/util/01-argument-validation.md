@@ -27,7 +27,7 @@ Type checks (`_is_string`, `_is_number`, ...) take nested checks: they test the 
 | `_is_object(...checks)` | a non-null object that is not an array | `TYPE_MISMATCH` | Class instances pass |
 | `_is_map(...checks)` | `arg instanceof Map` | `TYPE_MISMATCH` | |
 | `_is_instance_of(Ctor, ...checks)` | an object that is `instanceof Ctor` | `TYPE_MISMATCH` | A subclass instance passes |
-| `_contains_key(key)` | a `Map` with `key`, or an object with own key `String(key)` | `MISSING_KEY` | Any other type passes |
+| `_contains_key(key)` | a `Map` with `key`, or an object with own enumerable key `String(key)` | `MISSING_KEY` | Any other type passes, except `null`, which fails with a plain `TypeError`: put `_is_object()` first |
 
 ### Presence and defaults
 
@@ -37,8 +37,8 @@ Type checks (`_is_string`, `_is_number`, ...) take nested checks: they test the 
 | `_non_undefined(error?)` | `undefined` | `UNDEFINED_VALUE` |
 | `_non_NaN(error?)` | anything global `isNaN()` is true for, such as `NaN`, `'abc'`, `undefined` | `NAN_VALUE` |
 | `_non_empty(error?)` | a string or array of length 0, `null` or `undefined` | `EMPTY_VALUE` |
-| `_non_nil(error?)` | `null`, `undefined`, `''`, `[]`, an object with no own keys | `EMPTY_VALUE` |
-| `_default(value)` | nothing: replaces `null`, `undefined`, `''`, `[]` or `{}` with `value`, or with `value()` when it is a function | |
+| `_non_nil(error?)` | `null`, `undefined`, `''`, `[]`, an object with no own enumerable keys | `EMPTY_VALUE` |
+| `_default(value)` | nothing: replaces the values `_non_nil` rejects with `value`, or with `value()` when it is a function | |
 
 ### Ranges and comparisons
 
@@ -47,9 +47,9 @@ Type checks (`_is_string`, `_is_number`, ...) take nested checks: they test the 
 | `_between(min, max, error?)` | a number in `[min, max]`, or a string or array whose length is in `[min, max]` | `RANGE_ERROR` | Pass |
 | `_min_length(n, error?)` | string or array length `>= n` | `LENGTH_TOO_SHORT` | Throw `TYPE_MISMATCH` |
 | `_max_length(n, error?)` | string or array length `<= n` | `LENGTH_TOO_LONG` | Throw `TYPE_MISMATCH` |
-| `_min(v, error?)` / `_max(v, error?)` | `arg >= v` / `arg <= v` | `VALUE_TOO_SMALL` / `VALUE_TOO_LARGE` | Compared with `<` and `>` as they are |
-| `_lt(v)` / `_lte(v)` | `arg < v` / `arg <= v` | `VALUE_TOO_LARGE` | Pass |
-| `_gt(v)` / `_gte(v)` | `arg > v` / `arg >= v` | `VALUE_TOO_SMALL` | Pass |
+| `_min(v, error?)` / `_max(v, error?)` | `arg >= v` / `arg <= v` | `VALUE_TOO_SMALL` / `VALUE_TOO_LARGE` | Compared with `<` and `>` as they are; `undefined` passes |
+| `_lt(v, error?)` / `_lte(v, error?)` | `arg < v` / `arg <= v` | `VALUE_TOO_LARGE` | Pass |
+| `_gt(v, error?)` / `_gte(v, error?)` | `arg > v` / `arg >= v` | `VALUE_TOO_SMALL` | Pass |
 | `_positive(error?)` | a number `> 0` | `NEGATIVE_OR_ZERO` | Throw |
 | `_finite(error?)` | `Number.isFinite(arg)` | `NOT_FINITE` | Throw |
 | `_integer(error?)` | `Number.isInteger(arg)` | `NOT_INTEGER` | Throw |
@@ -88,11 +88,14 @@ Every check that takes `error?` throws that `InvalidArgument` instead of its def
 ## Important behaviour
 
 - `_check_arg` returns `any`. Annotate the variable you assign it to.
+- `NaN` passes `_is_number`, `_positive` and every range check, because each comparison with it is false. Add `_non_NaN()` or `_finite()`.
+- `_default` and `_non_nil` count an object with no own enumerable keys as empty. That includes every `Date`, `Map` and `Set`, also a filled one: `_default(x)` replaces it. Do not put them before a check that takes such an object.
+- `_reg_match` keeps the `RegExp` you pass. One with the `g` or `y` flag remembers its position between calls and then rejects valid input; pass a regex without them.
 - Checks that only validate strings or numbers (`_reg_match`, `_lt`, `_trim`, ...) let other types through. Put a type check first.
 - `_to_int` uses `parseInt`: `'12abc'` becomes `12`. Add `_reg_match(/^\d+$/)` before it when trailing characters must fail.
 - `_or` swallows every branch error. Its message lists each branch's error message, separated by `; `.
 - `_is_uuid` accepts lower-case version 4 UUIDs only. Put `_to_lower()` before it to accept upper case.
-- `_to_date` drops the time of day. Without `fromFormat`, it parses ISO 8601 and its error message says `in format ISO 8601`.
+- `_to_date` drops the time of day. Without `fromFormat`, it parses ISO 8601 and its error message says `in format ISO 8601`. A `Date` object is converted without a validity check: `new Date(NaN)` gives an invalid `DateTime`, so test `isValid` when callers pass `Date` objects.
 - `_non_empty` also rejects `null` and `undefined` with `EMPTY_VALUE`.
 - A custom `error` instance is created once, when the chain is built, and thrown on every failure.
 

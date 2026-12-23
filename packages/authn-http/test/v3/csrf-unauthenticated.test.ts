@@ -15,7 +15,12 @@ const FORMERLY_LISTED = ['/auth/login', '/auth/password/reset-request', '/auth/p
 const FORMERLY_MISSED = ['/auth/register', '/auth/verify', '/auth/passkeys/login', '/auth/passkeys/challenge', '/auth/keys/challenge', '/auth/tokens/revoke'];
 const REFUSED = { error: { code: 'E_CSRF_ORIGIN', message: 'Cross-origin request refused' } };
 
+// The fake container applies no schema defaults, so the http.csrf ones are listed.
 const BASE = {
+  'http.csrf.enabled': true,
+  'http.csrf.allowedOrigins': [],
+  'http.csrf.exempt': [],
+  'http.csrf.ambientCookies': [],
   'authn.http.csrf.enabled': true,
   'authn.http.csrf.allowedOrigins': [PARTNER],
   'authn.session.cookie': { name: 'ssid' },

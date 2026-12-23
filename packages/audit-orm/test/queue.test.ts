@@ -457,6 +457,12 @@ describe('audit queue sink', function () {
       expect(() => queueConfig({ verify: { required: true } })).to.throw();
       expect(() => queueConfig({ verify: { keys: { app: [] } } })).to.throw();
     });
+
+    it('refuses a misspelt key instead of dropping it', () => {
+      expect(() => queueConfig({ verfy: { required: true, keys: { app: [KEY] } } })).to.throw(/audit\.queue\.verfy/);
+      expect(() => queueConfig({ verify: { requried: true, keys: { app: [KEY] } } })).to.throw(/audit\.queue\.verify\.requried/);
+      expect(() => queueConfig({ signing: { keyId: KEY.id, secret: KEY.secret, key: 'x' } })).to.throw(/audit\.queue\.signing\.key/);
+    });
   });
 
   it('archives a batch published as a plain message through QueueEvent.emit()', async () => {

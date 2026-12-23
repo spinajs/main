@@ -60,7 +60,7 @@ void main();
 
 ### Logger: custom implementation
 
-With `@spinajs/log` loaded, the scan logs through the logger named `reflection`. Route it with a rule (see [Configuration and rules](../log/02-configuration-and-rules.md)); `trace` shows every file the scan imports, `warn` shows missing directories outside `node_modules`, and `debug` also shows a package's missing install directory under `node_modules` (see [step 4](01-loading-classes-from-directories.md#how-it-works)).
+With `@spinajs/log` loaded, the scan logs through the logger named `reflection`. Route it with a rule (see [Configuration and rules](../log/02-configuration-and-rules.md)); `trace` shows every file the scan imports, `warn` shows missing directories outside `node_modules`, and `debug` also shows a package's missing install directory under `node_modules` (see [step 5](01-loading-classes-from-directories.md#how-it-works)).
 
 ```ts
 // src/config/logger.ts in your application; `Console` is a target defined in logger.targets
@@ -122,7 +122,7 @@ See [Module loading](../di/13-module-loading.md) for the loader contract.
 
 ## Important behaviour
 
-- **Everything is read from the root container.** Registering a configuration, logger or loader in a child container has no effect on scans.
+- **Everything is read from the root container.** Registering a configuration, logger or loader in a child container has no effect on scans. The exception is the decision between scan and [manifest](07-listing-from-a-manifest.md): it comes from the container of the object that owns the property.
 - **`Configuration` is not built by the scan.** When it was never resolved, the scan's `Promise` rejects with a `ReflectionException`.
 - **The logger choice is made per scan.** A scan that starts before `@spinajs/log` is imported logs through `InternalLoggerProxy` for its whole run.
 - **A registered loader takes over every module load,** not only scans: configuration files, migrations and translations go through it too.

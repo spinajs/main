@@ -15,7 +15,7 @@
 | `Type` | abstract getter | `'pdf'` | Engine name for `Templates.compileToFile()` |
 | `Extension` | abstract getter | `'.pdf'` | Extension `Templates.renderToFile()` matches, and the suffix replaced by `.pug` |
 | `performRender(page, filePath)` | abstract method | `page.pdf(...)` | The output step |
-| `instanceOptions` | getter, default `undefined` | `pdfOptions` | Only when instances carry options; add `@PerInstanceCheck()` then |
+| `instanceOptions` | getter, default `undefined` | `pdfOptions` | Only when instances carry options; add `@PerInstanceCheck()` then, since the base class does not have it |
 | `render()` | method | throws `NotSupported` | Override only if the format has a string form |
 
 ## Services and extension points
@@ -79,7 +79,7 @@ export async function issueInvoice(invoice: { number: string; total: number }): 
 - A renderer without constructor options needs no `@PerInstanceCheck()`: the default singleton lifetime fits, and `instanceOptions` stays `undefined`.
 - Each renderer instance has its own pooled Chromium. `PdfRenderer` and `MhtmlRenderer` above run two browsers; both close on `DI.dispose()`.
 - Two renderers with the same `Extension` cannot both serve `Templates.renderToFile()`: the one registered first wins. Pick a unique extension, or `DI.unregister()` the other.
-- Template mode always compiles `<name>.pug`; the base adds `__http_template_port__` and `__http_template_address__` to the model.
+- A template path with your `Extension` compiles the `.pug` file next to it; a path with a registered text engine's extension is compiled as it is. The base adds `__http_template_port__` and `__http_template_address__` to the model.
 - `render()` rejects with `NotSupported` unless you override it, so `Templates.render('x.mhtml')` fails.
 
 ## Best practices

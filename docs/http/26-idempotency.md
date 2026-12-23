@@ -144,8 +144,8 @@ request before the policies instead of after them.
 
 ### Why the policies may be skipped
 
-On any other route the policies always run, even after a `'beforePolicy'` middleware answered
-([Stage](14-route-middlewares.md#stage)). This replay is the single exception, and it holds because of three facts:
+Everywhere else the policies run before a route gives an answer of its own, even after a `'beforePolicy'` middleware
+answered ([Stage](14-route-middlewares.md#stage)). This replay skips them, and it is safe because of three facts:
 
 - the same principal identity and authority: the key's scope holds the principal, verified again before routing, and
   only a principal with the full authority of its identity is replayed early, so a replay never reaches another
@@ -216,7 +216,8 @@ random anyway, and the format is all that differs.
 The fingerprint covers the method, the full URL (path and query) and, by default, the body. A key reused on another
 resource of the same route template is refused with 422, never replayed. Send one key per operation.
 
-Only a body a server middleware parsed (JSON, form, text) is compared byte for byte. A body no parser read before
+Only a body a server middleware parsed is compared by its content: JSON and text as they were sent, a form by its parsed
+fields. A body no parser read before
 the route (multipart uploads, `application/octet-stream`, any type without a parser) is compared only by the method,
 the URL, the media type of `Content-Type` (without its parameters, so a new multipart boundary still matches) and
 `Content-Length`. Two different uploads of the same size under one key replay the first reply.
@@ -233,9 +234,52 @@ other callers of the key wait on the row until then instead of getting 409 at on
 serialization check answers 409 `idempotency.claim-conflict`. Keep such request-wide transactions off `@Idempotent`
 routes (see [Transactions](../idempotency/README.md#transactions)).
 
-The lease is renewed while the route runs, but http has no abort signal an action could observe. If a renewal fails
+The lease is renewed while the route runs, but the action is not told when it loses the lease. If a renewal fails
 long enough for the lease to end during a slow action (a lost database connection, a paused process), another
 replica may claim the key and run the action a second time while the first one is still running.
+
+## Services and extension points
+
+| Export | How to use it |
+| --- | --- |
+| `IdempotencyScopePart` (abstract, DI list) | Extend it and register with `@Injectable(IdempotencyScopePart)`: `partOf(store)` returns a part of the [scope](#scope), or `undefined` for none. |
+| `idempotencyScopeParts(parts, store)` | The parts of one request, sorted. For code that builds a key of its own from the same parts. |
+| `ReplayedResponse` | The class of a replayed reply. An `onAfter` hook that changes data tests `ctx.response instanceof ReplayedResponse`. |
+| `IdempotencyMiddleware` | The gate `@Idempotent` mounts. Replace it with `DI.register(Mine).as(IdempotencyMiddleware)` before `Controllers` resolves. It cannot be mounted with `@Middleware()`: the registration then fails. |
+| `IdempotentOptions`, `ResolvedIdempotentOptions`, `DEFAULT_IDEMPOTENT_OPTIONS`, `resolveIdempotentOptions(options?)` | The options as given and with the defaults filled in. `resolveIdempotentOptions()` throws `InvalidArgument` for an unknown option or a wrong value; `@Idempotent` calls it, so a mistake fails at import. |
+| `parseIdempotencyKey(header)` | The key of a header value, or `undefined` when it is missing, repeated or malformed. |
+| `IDEMPOTENCY_KEY_HEADER`, `IDEMPOTENT_REPLAYED_HEADER` | `'idempotency-key'` and `'Idempotent-Replayed'`. |
+| `idempotencyDocumentation(required)`, `IDEMPOTENCY_DOC` | What the gate adds to an [API document](#api-documents), and its texts. For a document generator of your own. |
+
+### `IdempotencyScopePart`: custom implementation
+
+One account works in several workspaces, and a server middleware puts the workspace it admitted on `req.storage`. A part
+keeps the keys of two workspaces apart:
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { IActionLocalStoregeContext, IdempotencyScopePart } from '@spinajs/http';
+
+declare module '@spinajs/http' {
+  interface IActionLocalStoregeContext {
+    workspaceId?: string;
+  }
+}
+
+@Injectable(IdempotencyScopePart)
+export class WorkspaceIdempotencyScope extends IdempotencyScopePart {
+  public partOf(store: object): string | undefined {
+    const { workspaceId } = store as Partial<IActionLocalStoregeContext>;
+    return workspaceId === undefined ? undefined : `workspace:${workspaceId}`;
+  }
+}
+```
+
+- Start the part with a word for its kind, so two kinds never give the same text. `tenant:` is taken by
+  `@spinajs/tenancy-http`.
+- Return a value the server checked, not a header as the client sent it.
+- `@ResponseCache` of `@spinajs/cache-http` and socket commands of `@spinajs/http-socket` use the same parts.
+- Changing the parts changes the stored keys: a repeat of a request made before the change runs again.
 
 ## API documents
 

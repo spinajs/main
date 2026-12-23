@@ -128,7 +128,10 @@ describe('http configuration schema', () => {
 
   describe('throttle', () => {
     it('names the bad rule field', async () => {
-      expect(await bad({ throttle: { rules: [{ path: '/a', limit: 0, windowSeconds: 60 }] } })).to.include('http.throttle.rules.0.limit');
+      expect(await bad({ throttle: { rules: [{ path: '/a', limit: -1, windowSeconds: 60 }] } })).to.include('http.throttle.rules.0.limit');
+      expect(await bad({ throttle: { rules: [{ path: '/a', limit: 0, windowSeconds: 60 }] } }), 'limit 0 closes the path').to.deep.eq([]);
+      expect(await bad({ throttle: { rules: [{ path: '/a', limit: 5, windowSeconds: 0 }] } })).to.include('http.throttle.rules.0.windowSeconds');
+      expect(await bad({ throttle: { rules: [{ path: '/a', limit: 5, windowSeconds: 60, headers: 'yes' }] } })).to.include('http.throttle.rules.0.headers');
       expect(await bad({ throttle: { rules: [{ path: '/a', limit: 5, windowSeconds: 1.5 }] } })).to.include('http.throttle.rules.0.windowSeconds');
       expect(await bad({ throttle: { rules: [{ path: '', limit: 5, windowSeconds: 60 }] } })).to.include('http.throttle.rules.0.path');
       for (const ipv6Prefix of [15, 129, 64.5]) expect(await bad({ throttle: { ipv6Prefix } }), String(ipv6Prefix)).to.include('http.throttle.ipv6Prefix');
@@ -158,7 +161,7 @@ describe('http configuration schema', () => {
   });
 
   it('reports every violation, not the first', async () => {
-    const found = await bad({ trustProxy: -1, cors: { origins: ['nope'] }, throttle: { rules: [{ path: '/a', limit: 0, windowSeconds: 60 }] } });
+    const found = await bad({ trustProxy: -1, cors: { origins: ['nope'] }, throttle: { rules: [{ path: '/a', limit: -1, windowSeconds: 60 }] } });
     expect(found).to.include.members(['http.trustProxy', 'http.cors.origins.0', 'http.throttle.rules.0.limit']);
   });
 });

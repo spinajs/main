@@ -190,7 +190,7 @@ DI.register(SlowReconnectAmqpQueueClient).as(AmqpQueueClient);
 
 - A subclass without `@Injectable(QueueClient)` is not found by `service`: `@Injectable()` registers only the class it decorates.
 - `service` is matched against `class.name`. A minifier that renames classes breaks the lookup; keep class names in production builds.
-- Give subclasses `@NewInstance()`. With the inherited `@PerInstanceCheck()`, two `queue.connections` entries naming the same subclass resolve to a single instance: only the first entry connects, and the second name is missing from `QueueService`.
+- The `@PerInstanceCheck()` lifetime is inherited: two `queue.connections` entries naming the same subclass get one instance each, matched by `name`.
 - A subclass resolved by DI skips the [client factory](06-client-factory.md), so `ClientId` is `clientId` from config, else `name`, not `<app>-<env>-<name>`.
 - `buildEmitPipeline()` runs from a field initializer of `AmqpQueueClient`, before the subclass's own fields are set. Read only `this.Options` in it.
 - `ISubscriptionDescriptor`, the type of `Subscriptions` values and of the `startConsumer()` argument, is not exported. Use `Parameters<AmqpQueueClient['startConsumer']>[0]` to name it.

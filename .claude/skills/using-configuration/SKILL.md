@@ -1,0 +1,45 @@
+---
+name: using-configuration
+description: Use when a package adds configuration keys, defaults or a schema, reads config or environment values, takes secrets, picks an implementation by config, ships a config directory, or sets config in tests.
+---
+
+# Using @spinajs/configuration in another package
+
+For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
+
+1. Look for a key that already holds the setting: `graphify query "<setting> configuration schema"`. Read that one.
+2. Otherwise pick the row that fits and read that page before writing code.
+3. Follow the rules below.
+
+| Need | Mechanism | Page in `docs/configuration/` |
+| --- | --- | --- |
+| Keys with types, bounds, defaults | JSON schema with `$configurationModule` | `recipes/01-validated-config-section.md` |
+| Read a value | `@Config(path)` in a class, `cfg(path)` in a function | `07-injecting-config-values.md` |
+| Typed `get()` and `@Config` | `spinajs generate:config-types` | `README.md`, "Typed paths" |
+| Files the package ships | `src/config/<name>.ts` | `03-config-files.md` |
+| Secrets, values known later | `proto://` string, `ConfigVarProtocol` | `recipes/03-keep-secrets-out-of-files.md` |
+| Config names the implementation | `@AutoinjectNamedService`, `@AutoinjectService` | `08-config-selected-services.md` |
+| Values from a database or service | `ConfigurationSource` | `04-custom-configuration-sources.md` |
+| Values per region, tenant or other scope | Branches, `ConfigurationBranchResolver` | `11-configuration-branches.md` |
+| Change a value at runtime | `set()`, which checks the schema | `recipes/06-change-settings-at-runtime.md` |
+| Manifest instead of a scan | `activeManifestOf(container)` | `12-manifest-settings.md` |
+| Is this production | `isProduction()` | `docs/configuration-common/07-environment-names.md` |
+| Values in a test | `onLoad()`; `this.Config = …` skips the schema | `recipes/07-test-with-in-memory-config.md` |
+
+## Rules
+
+- **The schema owns type, bounds and default.** Read the value as it is: no `defaultValue`, no `?? 3`, no range check
+  in code. Code keeps only what a schema cannot say, such as "names a registered service".
+- **A config file is for what other packages collect:** `system.dirs.*`, permissions, providers. It loads whenever the
+  package is installed; a schema only applies once your module is imported. A value in the file beats the schema
+  default, so one repeated there must match, pinned by a test like `packages/authn/test/boot/config-defaults.test.ts`.
+- **Paths in a config file** come from `packageLibDirs('<name without scope>', '<dir>')` of `@spinajs/util`.
+- **Register the schema twice:** `registerConfigurationSchemaAtImport` at the top level, `registerConfigurationSchema`
+  in a `Bootstrapper`. Write it as a literal with `$id` and `$configurationModule`, or the manifest misses it.
+- **Schema traps:** a nested object needs `default: {}` or its defaults are not filled. `additionalProperties: false`
+  deletes unknown keys; `propertyNames` refuses them. `null` counts as set: an `integer` turns it into `0`.
+- **Arrays:** the app's array replaces yours, except at the paths in `COMPOSED_CONFIG_ARRAYS`.
+- **Read in `resolve()` or later, not in a constructor or field initializer.** A `@Config` field has no initializer. A
+  source or protocol uses the configuration it is given; resolving `Configuration` there never ends.
+- **A protocol that fails leaves its `proto://` string as the value** and only logs. Refuse it with a schema
+  `pattern`.

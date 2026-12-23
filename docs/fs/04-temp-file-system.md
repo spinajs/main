@@ -28,6 +28,8 @@
 | `fs.providers[].cleanupInterval` | `number` | `600000` | ms | Sweep interval of `MaxAgeTempCleanupStrategy`. Ignored, with a warning, by `CronTempCleanupStrategy`. |
 | `fs.providers[].cleanupCronExpression` | `string` | unset | cron, 6 fields with seconds supported | Schedule of `CronTempCleanupStrategy`. Required by it. |
 
+`IFsTempOptions` types the whole entry. It extends `ITempOptions`, which holds the five cleanup keys only: use that one for a function or a strategy option object that does not care about `name` and `provider`.
+
 ```ts sample
 const config = {
   fs: {

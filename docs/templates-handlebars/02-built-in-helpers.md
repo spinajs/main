@@ -20,7 +20,7 @@ They translate with [`@spinajs/intl`](../intl/01-translating-text.md). `__` and 
 | `__` | `{{__ "Hello %s" name}}` | The phrase in the render language, extra arguments filling its placeholders; falls back as `Intl.__()` does |
 | `__n` | `{{__n "%d unread messages" unread}}` | The plural form for `unread` in the render language; see [Plural forms](../intl/02-plural-forms.md) |
 | `__l` | `{{__l "language.name"}}` | The phrase in every loaded locale, as an array (renders comma-joined) |
-| `__h` | `{{__h "language.name"}}` | One `{ index: value }` object per locale; see [Translating text](../intl/01-translating-text.md#important-behaviour) |
+| `__h` | `{{__h "language.name"}}` | One `{ [locale]: value }` object per locale. Read it with `{{#each (__h "language.name")}}{{#each this}}{{@key}}: {{this}}{{/each}}{{/each}}`; see [Translating text](../intl/01-translating-text.md#important-behaviour) |
 
 `__` passes every argument after the phrase to `Intl.__()`, so `{{__ "Hello %s, you have %d new orders" user.name count}}` fills the `util.format` placeholders.
 
@@ -61,12 +61,13 @@ They translate with [`@spinajs/intl`](../intl/01-translating-text.md). `__` and 
 | `padLeft`, `padRight` | `{{padLeft invoiceNo 6 "0"}}` | Padded to the length (default pad character: space) |
 | `__textRight` | `{{__textRight label 20}}` | Right-aligned in 20 columns; cut when longer |
 | `__textCenter` | `{{__textCenter label 20}}` | Centered in 20 columns, extra space on the right; cut when longer |
-| `stripHtml` | `{{stripHtml description}}` | Tags removed with `<[^>]*>` |
+| `stripHtml` | `{{stripHtml description}}` | Tags removed; a `<` that starts no tag is removed too |
 | `escapeHtml` | `{{escapeHtml snippet}}` | `&`, `<`, `>`, `"`, `'` escaped once, as a `SafeString`, so `{{ }}` does not escape it again |
-| `slugify` | `{{slugify "Hello World!"}}` | `hello-world` |
-| `camelCase`, `snakeCase`, `kebabCase` | `{{snakeCase "helloWorld"}}` | `helloWorld`, `hello_world`, `hello-world` |
+| `slugify` | `{{slugify "Hello World!"}}` | `hello-world`; ASCII letters and digits only |
+| `snakeCase`, `kebabCase` | `{{snakeCase "helloWorld"}}` | `hello_world`, `hello-world`; ASCII letters and digits only |
+| `camelCase` | `{{camelCase "hello world"}}` | `helloWorld`; splits on separators only, so `helloWorld` gives `helloworld`. ASCII letters and digits only |
 
-`null` and `undefined` arguments become `""` in every text helper.
+`null`, `undefined`, `0` and `false` become `""` in the text helpers, except `__textRight` and `__textCenter`, which print `0` and `false`.
 
 ## Math
 
@@ -118,9 +119,10 @@ Date arguments accept a JS `Date`, a luxon `DateTime` or an ISO 8601 string. For
 
 ## Important behaviour
 
-- **Dates and numbers do not follow the render language.** `formatDate`, `dateRelative` and month names use luxon's default locale; `formatNumber` and `currency` default to `en-US`. Pass `@root.lang` to `formatNumber` and `currency`; for dates, add a [custom helper](03-custom-helpers-and-partials.md#format-dates-in-the-render-language).
+- **Dates and numbers do not follow the render language.** `formatDate`, `dateRelative` and month names use luxon's default locale, which is the locale of the host system unless you set `Settings.defaultLocale`; `formatNumber` and `currency` default to `en-US`. Pass `@root.lang` to `formatNumber` and `currency`; for dates, add a [custom helper](03-custom-helpers-and-partials.md#format-dates-in-the-render-language).
 - **Output is HTML-escaped.** Helper results under `{{ }}` are escaped, except `escapeHtml`, which returns a `SafeString`. `{{split ...}}` and `{{__l ...}}` render arrays comma-joined.
 - **Division by zero does not fail.** `{{divide 10 0}}` renders `0`.
+- **Slug and case helpers drop non-ASCII letters.** `{{slugify "Łódź"}}` renders `d`. Compute slugs for such text in code.
 - **Missing required arguments can throw.** `{{dateAdd createdAt}}` throws: the amount position receives Handlebars' `options` object.
 - **luxon `DateTime` values must come from the same luxon copy.** The helpers test `instanceof DateTime`; a value from another installed copy renders `""`. ISO strings and `Date` always work.
 - **Helpers are global.** They are registered on the default `handlebars` module, so code elsewhere in the process that uses that module sees them too.

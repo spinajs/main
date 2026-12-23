@@ -2,11 +2,9 @@
 
 Every code `spinajs doctor` and `spinajs build` can report, what it means and how to fix it.
 
-Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity. It exits with `1` when a diagnostic is an `error`, or a `warning` with `--fail-on-warning`; `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs doctor`](../doctor.md) and [the compiler](../README.md#diagnostics).
+Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity. It exits with `1` when a diagnostic is an `error`, or a `warning` with `--fail-on-warning`; `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs doctor`](../doctor.md) and [`spinajs build`](../../cli/README.md#build).
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
-
-Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 
 ## DI: dependency injection
 
@@ -116,6 +114,17 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [AUTHZ012](AUTHZ012.md) | error | `spinajs build` | A class registered twice as an access resource with different options. |
 | [AUTHZ013](AUTHZ013.md) | warning | `spinajs build` | `@Access` or `@Policy` on a socket controller or handler. |
 
+## CACHE: cached replies and queries
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [CACHE001](CACHE001.md) | warning | `spinajs doctor` | `CacheControl` or `@ResponseCache` on a route where it never works. |
+| [CACHE002](CACHE002.md) | warning | `spinajs doctor` | A reply redacted per caller (`@Access` with `fields`) that is cached for more callers. |
+| [CACHE003](CACHE003.md) | warning | `spinajs doctor` | An `sql` template that writes the table of a cacheable model. |
+| [CACHE004](CACHE004.md) | warning | `spinajs doctor` | A `public` reply of a guarded route that names no `vary`. |
+| [CACHE005](CACHE005.md) | warning | `spinajs build`, `spinajs doctor` | A `.cache()` call that throws when the query runs. |
+| [CACHE010](CACHE010.md) | warning | `spinajs build`, `spinajs doctor` | A `@ResponseCache` route that reaches a read filtered by `.accessible()`. |
+
 ## WF: workflows
 
 | Code | Severity | Reported by | What it finds |
@@ -157,13 +166,29 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [CMP010](CMP010.md) | warning | `spinajs build` | An `@SqlDialect` class the build cannot record. |
 | [CMP011](CMP011.md) | info | `spinajs build` | A class that extends a class with a framework base's name declared elsewhere. |
 
+## PLG: compiler plugins
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [PLG001](PLG001.md) | info | `spinajs build` | A plugin of a dependency that `spinajs.compilerPlugins` does not allow, so it was not run. |
+| [PLG002](PLG002.md) | error | `spinajs build`, `spinajs doctor` | A plugin file that is missing, does not load, or lies outside its package. |
+| [PLG003](PLG003.md) | error | `spinajs build`, `spinajs doctor` | A default export that is no plugin, or one built on another copy of `@spinajs/compiler-api`. |
+| [PLG004](PLG004.md) | error | `spinajs build`, `spinajs doctor` | A plugin that names itself after another package. |
+| [PLG005](PLG005.md) | error | `spinajs build` | Plugins that wait for each other. |
+| [PLG006](PLG006.md) | error | `spinajs build`, `spinajs doctor` | An invalid `spinajs.compilerPlugins` list, or an invalid plugin declaration. |
+| [PLG007](PLG007.md) | error | `spinajs build` | A section `analyze` returned that `writes` does not name. |
+| [PLG008](PLG008.md) | error | `spinajs build` | Two plugins that write the same key of `authz` or `tenancy`. |
+| [PLG009](PLG009.md) | error | `spinajs build` | An `amend` hook that returns no entry, or changes or removes a field. |
+| [PLG010](PLG010.md) | info | `spinajs build` | `@spinajs` markers of a package `spinajs.compilerPlugins` does not allow. |
+| [PLG011](PLG011.md) | error | `spinajs build` | A plugin hook that throws. |
+
 ## CLI: the command line
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [CLI001](CLI001.md) | warning | `spinajs build` | A build run from another folder than its `tsconfig`'s. |
 | [CLI002](CLI002.md) | error | `spinajs build` | A written manifest that fails its JSON Schema; the file is removed. |
-| DOCTOR | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. Run `spinajs build` first. |
+| [DOCTOR](DOCTOR.md) | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. |
 
 ## TYP: runtime types
 

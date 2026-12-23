@@ -7,9 +7,9 @@ A layout is the line format of a text target (`ConsoleTarget`, `FileTarget`). It
 1. `LogTarget`'s constructor merges the target definition over `{ enabled: true, layout: <default> }`.
 2. On write, the target calls `format(entry.Variables, this.Options.layout)` from `@spinajs/configuration`.
 3. `format()` first renders the entry's `message` against the same variables, then the layout.
-4. Conditional blocks `${?name} ... ${/name}` are kept only when `name` is a set, non-empty variable.
+4. Conditional blocks `${?name} ... ${/name}` are kept only when the variable `name` is set and is not `''` or `false`; `0` keeps the body.
 5. Each `${name}` or `${name:option}` is filled:
-   1. from the entry variable `name` when it is truthy: a function is called with `option`; with an `option`, the property `option` of the value is taken (or called when it is a function); otherwise the value is inserted;
+   1. from the entry variable `name` when it is not `null` or `undefined` (`0`, `false` and `''` count): a function is called with `option`; with an `option`, the property `option` of the value is taken (or called when it is a function); otherwise the value is inserted;
    2. else from the `ConfigVariable` whose `Name` is `name`, called with `option`;
    3. else with `''`.
 
@@ -30,7 +30,7 @@ ${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} ($
 | `${?error} ... ${/error}` | entry | Body only when the entry has an error. |
 | `${orderId}` | entry | Any field of an object-shape call, a logger variable (`addVariable()`) or an ambient [`LogContext`](12-async-context-and-tracing.md) field. |
 | `${callsite}` | entry | Caller's `file:line`, eg. `checkout.ts:42`. See below. |
-| `${datetime}`, `${date:yyyy-MM-dd}`, `${time}`, `${utcdatetime}`, `${timestamp:s}` | `ConfigVariable` | Current time; the option is a luxon format. |
+| `${datetime}`, `${date:yyyy-MM-dd}`, `${time}`, `${utcdatetime}`, `${timestamp:s}` | `ConfigVariable` | Current time; the option is a luxon format. `${timestamp}` is the exception: milliseconds, or seconds with the option `s`. |
 | `${env:NAME}`, `${hostname}`, `${pid}`, `${uuid}`, ... | `ConfigVariable` | See the [built-in variables](../configuration-common/02-built-in-variables.md). |
 
 Variable precedence inside an entry, lowest first: ambient `LogContext` fields, core fields (`error`, `level`, `logger`, `message`), logger variables, fields of the call.
@@ -57,7 +57,7 @@ Variable precedence inside an entry, lowest first: ambient `LogContext` fields, 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Layout variable | `ConfigVariable`, collected with `Array.ofType(ConfigVariable)` on the first `format()` call | `DateTimeLogVariable`, `DateLogVariable`, `TimeLogVariable`, `EnvVariable`, ... | `ElectronPathVariables` in `@spinajs/electron` | Register a class with `@Injectable(ConfigVariable)` before the first log line. Full contract: [Custom variables](../configuration-common/03-custom-variables.md). |
+| Layout variable | `ConfigVariable`, collected with `Array.ofType(ConfigVariable)` | `DateTimeLogVariable`, `DateLogVariable`, `TimeLogVariable`, `EnvVariable`, ... | `ElectronPathVariables` in `@spinajs/electron` | Register a class with `@Injectable(ConfigVariable)`; layouts use it from the next line on. Full contract: [Custom variables](../configuration-common/03-custom-variables.md). |
 | Per-logger variable | `log.addVariable(name, value)` | none | | A function value is called on every rendered line, with the placeholder option. |
 | Line format of file targets | protected `FileTarget.formatEntry()` | renders the layout | `JsonFileTarget` | Subclass, see [Custom targets](08-custom-targets.md#extending-filetarget-change-only-the-line-format). |
 
@@ -92,10 +92,10 @@ export function workerLogger(): Log {
 
 ## Important behaviour
 
-- The `ConfigVariable` set is frozen on the first `format()` call in the process. Import modules that register variables before the first log line.
 - An entry variable shadows a `ConfigVariable` with the same name: a call field named `user` or `date` replaces `${user}` or `${date}`.
-- A falsy entry value (`0`, `false`, `''`) is not inserted: the placeholder falls through to a `ConfigVariable` of that name, else `''`. `${retries}` with `retries: 0` renders empty.
-- The `message` is rendered against the variables before the layout, so a printf argument containing `${env:...}` is expanded on text targets. Pass untrusted values as fields; field templates escape `$`. See [Logging API](01-logging-api.md#important-behaviour).
+- `0`, `false` and `''` are values: `${retries}` with `retries: 0` renders `0`. Only `null` and `undefined` fall through to a `ConfigVariable` of that name, else to `''`.
+- A field that holds an object renders as `[object Object]`. Name one of its properties: `${req:url}`.
+- Log untrusted text as a field, never in the message or its arguments. See [Logging API](01-logging-api.md#important-behaviour).
 - `${callsite}` in any one target of a logger turns on capture for every call of that logger, for all its targets.
 
 ## Best practices

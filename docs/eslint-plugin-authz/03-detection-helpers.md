@@ -1,6 +1,6 @@
 # Detection helpers
 
-The package exports the pieces `require-accessible` is built from. Use them to write a lint rule of your own about `@AccessResource` models, such as "no `.unscoped()` in controllers", without re-implementing model detection.
+The package exports the pieces `require-accessible` is built from. The helpers read types, so a rule that uses them needs type information. Use them to write a lint rule of your own about `@AccessResource` models, such as "no `.unscoped()` in controllers", without re-implementing model detection.
 
 ## How it works
 

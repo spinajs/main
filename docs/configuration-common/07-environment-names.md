@@ -32,6 +32,8 @@ Built on `normalizeEnvironment()`, exported from `@spinajs/configuration-common`
 | `isProduction(source)` | A boolean (the caller's `@Config('configuration.isProduction')`) as is. A string: whether it normalizes to `prod`. A configuration: its `configuration.isProduction` flag, else its `process.env.APP_ENV`. `undefined`, or a configuration with neither: `APP_ENV ?? NODE_ENV ?? 'development'` of the process. |
 | `explicitAppEnv(config)` | The configuration's `process.env.APP_ENV`, or `undefined` when that is `development` and no env source named `development`: the configuration fell back to it, or only a config file set it. Use it where an unset env must count as production. |
 
+The configuration these functions take is an `AppEnvSource`: any object with `get(path)` and an optional `NamedEnv`. A test can pass a plain object.
+
 `Configuration.NamedEnv` holds the env a source named when `FrameworkConfiguration.load()` ran: `--env`, else `APP_ENV` of the `process.env` DI value, else `NODE_ENV`. It is `undefined` when none was set and `process.env.APP_ENV` fell back to `development`. A source changed after the load does not change it; reload the configuration. A `Configuration` that does not set it makes every `development` count as unset for `explicitAppEnv()`.
 
 ## Who calls it
@@ -41,8 +43,8 @@ Built on `normalizeEnvironment()`, exported from `@spinajs/configuration-common`
 | `BaseFileSource.getEnvironment()` | `@spinajs/configuration` | the `process.env.APP_ENV` config value, which `load()` sets from `--env`, `APP_ENV`, `NODE_ENV`, else `'development'`; selects `*.<env>.js` and `*.<env>.json` |
 | default `configuration` section | `@spinajs/configuration` | `APP_ENV ?? NODE_ENV ?? 'development'` |
 | migration loading | `@spinajs/orm` | `process.env.APP_ENV` from config, and the environment segment of a migration file name |
-| production checks | `@spinajs/email`, `@spinajs/authz` | `APP_ENV ?? NODE_ENV ?? 'development'`, compared with `'prod'` |
-| development policy | `@spinajs/telemetry` | the configured value, else `APP_ENV ?? NODE_ENV`, compared with `'dev'` |
+| production checks | `@spinajs/email`, `@spinajs/authz` | the `configuration.isProduction` flag, else `APP_ENV ?? NODE_ENV ?? 'development'` compared with `'prod'` |
+| endpoint guards with `auth.skipInDevelopment` (`SlotAccessPolicy`) | `@spinajs/authz-http` | the env the configuration loaded its files for, else `APP_ENV ?? NODE_ENV`, compared with `'dev'` |
 
 ## Services and extension points
 

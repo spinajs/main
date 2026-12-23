@@ -1,8 +1,8 @@
 # `@spinajs/templates-image`
 
-Renders Pug templates and raw HTML to screenshot images (PNG, JPEG, WebP) in headless Chromium. It adds the `ImageRenderer` template engine to `@spinajs/templates` and the `render-image` CLI command.
+Renders templates and raw HTML to screenshot images (PNG, JPEG, WebP) in headless Chromium. It adds the `ImageRenderer` template engine to `@spinajs/templates` and the `render-image` CLI command.
 
-It does **not** render to a string: `render()` throws `NotSupported`. It does **not** compile Handlebars or other engines through `renderToFile()`: the source is always a sibling `.pug` file. It does **not** compare images; the CLI only produces them.
+It does **not** render to a string: `render()` throws `NotSupported`. It does **not** compare images; the CLI only produces them.
 
 ## Install
 
@@ -18,7 +18,7 @@ The package pulls in `puppeteer`, which downloads a Chromium build on install. P
 | --- | --- |
 | [Image renderer](01-image-renderer.md) | `ImageRenderer`: renders `<name>.pug` or raw HTML to an image file through `Templates` or a directly resolved renderer |
 | [Configuration](02-configuration.md) | `templates.image`: browser launch options, asset server ports, timeouts, debug mode |
-| [`render-image` command](03-render-image-command.md) | CLI command that turns an HTML file or a template into a PNG or JPEG, for CI visual checks |
+| [`render-image` command](03-render-image-command.md) | CLI command that turns an HTML file or a template into a PNG, JPEG or WebP, for CI visual checks |
 | [Custom image renderers](04-custom-image-renderers.md) | Subclass `ImageRenderer`, add renderers for new extensions, replace the default one, override the Puppeteer hooks |
 
 ## Recipes

@@ -10,6 +10,7 @@ import { Logger, Log } from '@spinajs/log';
 import { SwaggerDocCache } from './swagger-cache.js';
 import { OpenApiBuilder } from './openapi-builder.js';
 import { ISwaggerConfig, IOpenApiDocument } from './interfaces.js';
+import './schemas/http-swagger.configuration.js';
 
 /** Drops build fingerprints (`x-spinajs-*`) that the CLI output keeps but a public document must not expose. */
 function stripInternals<T>(node: T): T {
@@ -69,7 +70,7 @@ export class SwaggerService extends AsyncService {
   private _buildPromise: Promise<IOpenApiDocument> | null = null;
 
   public get IsEnabled(): boolean {
-    return this.SwaggerConfig?.enabled !== false;
+    return this.SwaggerConfig.enabled;
   }
 
   public async resolve(): Promise<void> {
@@ -126,11 +127,7 @@ export class SwaggerService extends AsyncService {
    * Rebuild the OpenAPI specification from current controllers.
    */
   public async buildSpec(): Promise<IOpenApiDocument> {
-    const baseConfig = this.SwaggerConfig || {
-      enabled: true,
-      title: 'API Documentation',
-      version: '1.0.0',
-    };
+    const baseConfig = this.SwaggerConfig;
 
     // Fall back to the runtime route prefix so documented paths match the
     // actual mounted URLs when no explicit swagger.basePath is set.

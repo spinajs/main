@@ -5,7 +5,7 @@
 ## How it works
 
 1. `create(data, roles?)` normalizes `roles` with `roleList()`. A non-empty result is used as is.
-2. Otherwise it reads `authz.rbac.defaultRoles`. A value that is not an array (set at runtime past the schema) counts as no roles; an array is de-duplicated.
+2. Otherwise it reads `authz.rbac.defaultRoles` (no roles when unset), de-duplicated. The authz-rbac schema refuses a value that is not a list of role names.
 3. The roles are dry-run, then granted at GLOBAL to `user:<Uuid>` through `AuthzAdmin` (see [User actions](03-user-actions.md#createdata-roles-actor--system)).
 
 At boot:
@@ -83,7 +83,7 @@ export class RequiredRolesBootCheck extends AuthzContributor {
 
 - The check runs for the root domain only. A child domain's own RBAC is not checked against `defaultRoles`.
 - An explicit role list in `create()` replaces the defaults; they are not merged.
-- `Configuration.set('authz.rbac.defaultRoles', 'user')` at runtime (a string, not a list) grants no roles rather than the roles `u`, `s`, `e`, `r`.
+- `Configuration.set('authz.rbac.defaultRoles', 'user')` (a string, not a list) throws `InvalidConfiguration`.
 - `rbac:user-create` without `--roles` uses the defaults too.
 
 ## Best practices

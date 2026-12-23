@@ -5,7 +5,7 @@ Subclass `SocketException` to give a domain error its own class, fixed code and 
 ## How it works
 
 1. A handler throws `new DocumentLocked(...)`, a subclass of `SocketException`.
-2. `SocketErrorMapper` of `@spinajs/http-socket` looks up a mapping by walking the error's constructor chain by class name: `DocumentLocked`, then `SocketException`.
+2. `SocketErrorMapper` of `@spinajs/http-socket` looks up a mapping by walking the error's class and its parents: `DocumentLocked`, then `SocketException`.
 3. With no mapping registered for `DocumentLocked`, it finds the built-in `SocketExceptionMapping`, which calls `error.toWire()`. An overridden `toWire()` runs here.
 4. The client receives the `SocketError` and rejects with `SocketException.fromWire(error)`: a plain `SocketException`, not a `DocumentLocked`.
 5. The client recognises the error by `code` and the shape of `details`.
@@ -99,7 +99,7 @@ No registration is needed: the subclass is mapped through `SocketException`.
 ## Important behaviour
 
 - The subclass identity does not cross the wire. Client code checks `code` and `details`, never `instanceof DocumentLocked`.
-- The server matches mappings by **class name**, walking the prototype chain. A subclass named like a mapped spinajs exception (`Forbidden`, `InvalidArgument`, `ResourceNotFound`, `AccessDenied`, ...) is sent through that mapping instead of `toWire()`, losing its `details` and `retryable`.
+- The server matches mappings by the class itself, not by its name. A `SocketException` from a second installed copy of `@spinajs/http-socket-common` is therefore not recognised and is sent as `internal`: keep one version in the server app.
 - A mapping registered for the subclass itself wins over `SocketExceptionMapping`.
 - If `toWire()` throws, the server sends `internal` and logs the mapping failure.
 - `cause` is kept on the server for logs and is never sent.
@@ -113,11 +113,11 @@ No registration is needed: the subclass is mapped through `SocketException`.
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the name collides with @spinajs/exceptions' Forbidden, so the server's ForbiddenMapping
-// handles it and drops details and retryable
-export class Forbidden extends SocketException {}
+// Don't: a subclass of a spinajs exception goes through that exception's mapping, which sends
+// its own code and the message, and drops your fields and your retryable
+export class TenantForbidden extends Forbidden {}
 
-// Do: a distinct name, routed through toWire()
+// Do: a subclass of SocketException is sent through its toWire()
 export class TenantForbidden extends SocketException {}
 ```
 

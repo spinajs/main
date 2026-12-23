@@ -24,19 +24,21 @@ export const FS_CONFIGURATION_SCHEMA = {
         },
       },
     },
-    middlewareTimeoutMs: { type: 'number', exclusiveMinimum: 0 },
+    middlewareTimeoutMs: { type: 'number', exclusiveMinimum: 0, default: 30000 },
     hasher: {
       type: 'object',
+      default: {},
       properties: {
-        defaultAlgorithm: nonEmpty,
+        defaultAlgorithm: { ...nonEmpty, default: 'sha256' },
       },
     },
     fileInfo: {
       type: 'object',
+      default: {},
       properties: {
         exifToolPath: nonEmpty,
-        timeout: { type: 'integer', minimum: 1 },
-        args: { type: 'array', items: { type: 'string' } },
+        timeout: { type: 'integer', minimum: 1, default: 30000 },
+        args: { type: 'array', items: { type: 'string' }, default: ['-n'] },
       },
     },
   },

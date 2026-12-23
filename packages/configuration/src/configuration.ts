@@ -38,7 +38,8 @@ import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
 import { findNonFinite } from './non-finite.js';
 import { parseArgv, sameSchema, schemaNameOf } from './util.js';
 import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './util-common.js';
-import config, { buildEnvironmentFlags } from './config/configuration.js';
+import config from './config/configuration.js';
+import { buildEnvironmentFlags } from './environment-flags.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { defaultLazyVars, isUnresolved } from './lazy-defaults.js';
@@ -989,7 +990,7 @@ export class FrameworkConfiguration extends Configuration {
     return {
       // Not AppBaseDir: it points at the apps folder, while the git remote and node_modules belong to where the app runs.
       cwd: process.cwd(),
-      enabled: this.get<boolean>('system.usage.enabled', true),
+      enabled: this.get<boolean>('system.usage.enabled'),
       environment: normalizeEnvironment(env.APP_ENV),
       env,
     };

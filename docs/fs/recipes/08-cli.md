@@ -51,7 +51,7 @@ spinajs fs-unzip archive-disk backup.zip restored --dst-fs documents
 ## How it works
 
 1. `spinajs` runs every `Bootstrapper` (including `FsBootstrapper`) and loads the configuration.
-2. Each command resolves `fsService` when the providers do not exist yet.
+2. Each command names `fsService` in its `dependencies`, so the providers exist before the command runs.
 3. It calls the matching provider method or helper: `fs-cp` copies, `fs-zip` zips, and so on.
 4. Results go to the `fs` logger. A failure is logged, not thrown, and sets `process.exitCode` to `1`, so scripts can test the exit code.
 
@@ -61,8 +61,9 @@ See [CLI commands](../11-cli-commands.md) for every command and option.
 
 ## Variations
 
-- **Your own command.** Write a `CliCommand` with `@Command()` and `@Argument()` from `@spinajs/cli`, resolve `fsService` in `execute()`, and compile it into a directory listed in `system.dirs.cli`. A disk-usage command is in [Custom command](../11-cli-commands.md#custom-command-disk-usage-of-a-directory).
+- **Your own command.** Write a `CliCommand` with `@Command()` and `@Argument()` from `@spinajs/cli`, list `fsService` in the `dependencies` of `@Command()`, and compile it into a directory listed in `system.dirs.cli`. A disk-usage command is in [Custom command](../11-cli-commands.md#custom-command-disk-usage-of-a-directory).
 - **Binary content.** `fs-write --from-file <path>` writes a local file's bytes unchanged; `--encoding` applies only to `--content`.
+- **Exact content.** `fs-cat` prints through the logger, for a quick look at a text file you trust. Use `fs-download` for anything else.
 - **Where a file is on disk.** `fs-download` prints a local path: the file itself on `fsNative`, a downloaded copy on remote providers.
 
 ## Pitfalls

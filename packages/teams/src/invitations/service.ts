@@ -16,7 +16,7 @@ import type { Team } from '../models/Team.js';
 import { TeamInvitation } from '../models/TeamInvitation.js';
 import { TeamInvitationUse } from '../models/TeamInvitationUse.js';
 import { groupRef, teamRef } from '../refs.js';
-import { TEAMS_DEFAULTS } from '../schema.js';
+import { MAX_INVITATION_TTL_HOURS } from '../schema.js';
 import { PROBE, createdBy, reasonOf, undoOnFailure } from '../services/common.js';
 import { holdsAt } from '../services/members.js';
 import { readEmail, readId, readPage, readRole } from '../validate.js';
@@ -24,8 +24,6 @@ import { dateOf, toGroupView, toTeamView } from '../views.js';
 import { toInvitationView } from './rows.js';
 import { INVITATION_TOKEN_MAX_LENGTH, invitationTokenHash, newInvitationToken, readInvitationSecret } from './token.js';
 import { timingSafeEqualStr } from '@spinajs/util/crypto';
-
-const MAX_TTL_HOURS = 24 * 365;
 
 /** What accept() runs: the role at the team, or at the group (`group.member` through the set command). */
 export function acceptCommand(member: PrincipalRef, role: string, teamId: string, groupId: string | null): AuthzCommand {
@@ -54,7 +52,7 @@ function readMaxUses(v: unknown, email: string | null): number | null {
 }
 
 function readHours(v: unknown): number {
-  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > MAX_TTL_HOURS) throw new InvalidArgument(`expiresInHours: must be an integer from 1 to ${MAX_TTL_HOURS}`, 'expiresInHours');
+  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > MAX_INVITATION_TTL_HOURS) throw new InvalidArgument(`expiresInHours: must be an integer from 1 to ${MAX_INVITATION_TTL_HOURS}`, 'expiresInHours');
   return v as number;
 }
 
@@ -64,7 +62,7 @@ export class DefaultInvitationService extends InvitationService {
   @Config('teams.invitations.secret')
   protected Secret: string | undefined;
 
-  @Config('teams.invitations.defaultTtlHours', { defaultValue: TEAMS_DEFAULTS.defaultTtlHours })
+  @Config('teams.invitations.defaultTtlHours')
   protected DefaultTtlHours: number;
 
   async create(actor: Principal, input: CreateInvitationInput): Promise<{ readonly invitation: InvitationView; readonly token: string }> {

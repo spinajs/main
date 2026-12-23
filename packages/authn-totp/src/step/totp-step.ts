@@ -2,8 +2,7 @@ import * as OTPAuth from 'otpauth';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { isIntInRange } from '@spinajs/util';
+import { InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { mfaKeyRingFrom } from '../cipher/key-ring.js';
@@ -215,16 +214,8 @@ export class TotpMfaStep extends MfaStep {
     }
     const keys = this.given.keys ?? mfaKeyRingFrom(this.EncryptionKey);
     const options = this.given.options ?? this.TotpConfig;
-    assertTotpRange(options);
     const identities = this.given.identities !== undefined ? this.given.identities : (this.IdentityStore ?? null);
     this.resolved = { store, keys, options, identities };
     return this.resolved;
-  }
-}
-
-// The schema is the gate; this floor holds for values that never went through it (deps.options, runtime Configuration.set).
-function assertTotpRange(o: TotpOptions): void {
-  if (!isIntInRange(o?.digits, 6, 10) || !isIntInRange(o.period, 1, 300) || !isIntInRange(o.window, 0, 10) || !isIntInRange(o.recoveryCodes, 0, 100)) {
-    throw new InvalidOption('authn.mfa.totp: digits, period, window or recoveryCodes outside the allowed range');
   }
 }

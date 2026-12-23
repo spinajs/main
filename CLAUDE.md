@@ -1,7 +1,79 @@
+## Simplicity
+
+Take the simplest solution that covers the real case. Put this section in every subagent brief that writes, plans or
+reviews code.
+
+- Start from a case that exists: name the file and line, config key or caller that hits the problem. No code for a
+  case nobody has.
+- Use what is already there first: the library's own option, then an existing framework mechanism, then new code.
+- A rare edge case becomes a documented limit, not a new code path.
+- Stop and look for a simpler design when a fix needs module-level mutable state, mode flags, an extra pass over the
+  same data or a new wrapper layer. If it still needs one, say in the PR body which simpler option was tried and why
+  it fails.
+- A fix that grows past about 100 lines of `src/` goes back to its design.
+- Reviewers answer "what can be deleted, is there a simpler way?" before they check correctness. Passing tests do not
+  justify the code.
+
+## Pull request size
+
+One PR has at most 500 to 1000 changed lines of code, tests included: aim for 500, never pass 1000. Split a larger
+change into stacked PRs. Lockfiles, generated files and pure moves do not count; name them in the PR body. The limit is
+not a target: a small fix stays small.
+
 ## Shared helpers
 
 Before writing a small helper (type guard, string, array, object, date, crypto, async or error helper), or when
 replacing a local copy with a shared one, use the `shared-helpers` skill.
+
+## Package guides
+
+When a package has a `CLAUDE.md`, read it before editing that package. When another package needs one of these, use the skill first:
+
+- `using-di`: a replaceable service, plugin list, choice by name, instance per scope, startup or shutdown work, or before
+  writing a registry, factory map or module-level singleton.
+- `using-configuration`: configuration keys, defaults, a schema, secrets, an implementation chosen by config.
+- `using-log`: log lines, a log target or filter, log context, measuring time.
+- `using-http`: a controller, route argument, validation of a request, policy, middleware, reply, error mapping, upload.
+- `using-orm`: models, migrations, relations, builder methods, query filters, transactions, SQL that differs per engine.
+- `using-queue`: background work, events, jobs, retries, schedules, a message sent with a transaction.
+- `using-testing`: any test: booting a container or server, fakes, a test database, a request, a manifest.
+
+## Commands
+
+- Build one package, from the root: `node node_modules/typescript-7/lib/tsc.js -b packages/<name>/tsconfig.build.json`.
+  Not `npx tsc` (5.9).
+- Lint, from the root: `npm run lint -- packages/<name>`. New files must have zero errors.
+- After a new import: `npm run deps`. After changing exports: `npm run check:packages`.
+- Tests load sibling packages from compiled `lib/`: rebuild a changed dependency first.
+
+## Always
+
+- Add a changeset when `packages/*/src` changes. All packages share one version.
+- Check DI lifecycle and configuration functions before adding public API.
+- Read `docs/<package>/`, when it exists, before changing a package or using its API in another one.
+- A change that makes a line in a `CLAUDE.md`, skill or docs page false corrects it in the same PR.
+
+## Architecture
+
+- `@spinajs/orm` holds abstractions only; feature logic lives in the feature package.
+- Builders hold state, compilers hold dialect SQL, engine operations live on `OrmDriver`.
+- Feature packages contain no dialect checks or catalog SQL.
+- Configuration packages know nothing about tenants.
+- Opt-in model methods appear only on models that opted in.
+- Per-object state is a typed property, not a helper function or symbol.
+
+## Ask first
+
+- New package or production dependency; change to an entry point in `scripts/api-snapshot.json`.
+- CI, release or shared lint/tsconfig changes.
+
+## Never
+
+- Merge, publish, tag or trigger a release.
+- Commit plans, `.superpowers/` or `graphify-out/`.
+- Add `eslint-disable`, or entries to `eslint-suppressions.json` or the dependency baseline.
+- Bypass strict types with cast helpers.
+- Run `test:integration` of orm-mysql, orm-postgres or queue-stomp-transport on shared containers: it restarts them.
 
 ## graphify
 
