@@ -1,6 +1,7 @@
 import { DI } from '@spinajs/di';
 import { Clock, DbClock, FaultInjector, RowLease } from '@spinajs/durable';
 import type { Log } from '@spinajs/log-common';
+import packageConfig from '../../src/config/workflow.js';
 import { ActivationContext, InstanceStore, Journal, resolveWorkflowConfig, workflowDriver, WorkflowDefinition, WorkflowInstanceModel, type ActivationInit, type RegisteredWorkflow } from '../../src/index.js';
 
 const noop = (): void => undefined;
@@ -39,7 +40,7 @@ export async function activation(instanceId: string, over: Partial<ActivationIni
     epoch: claim.epoch,
     clock,
     faults: await DI.resolve(FaultInjector),
-    config: resolveWorkflowConfig({}),
+    config: resolveWorkflowConfig(packageConfig.workflow),
     signal: abort.signal,
     log: quietLog,
     onLeaseLost: () => abort.abort('lease-lost'),
