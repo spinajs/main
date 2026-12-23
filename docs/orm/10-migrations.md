@@ -9,7 +9,7 @@ The application never migrates. `Orm.resolve()` discovers the migrations and che
 ### Discovery, at `Orm.resolve()`
 
 1. `Orm.resolve()` creates the connections, then calls `Orm.discoverMigrations()`.
-2. `discoverMigrations()` resolves every registered `MigrationSource` and merges what they return. Two ship by default:
+2. `discoverMigrations()` resolves every registered `MigrationSource` and merges what they return. Three ship by default:
    - `FilesystemMigrationSource` scans the directories in `system.dirs.migrations` (or the [fallback directories](#discovery-directories)) and imports each matching file.
    - `ManifestMigrationSource` returns the migrations listed in `app.manifest.json` when the effective manifest mode is not `off` ([details](#discovery-from-the-manifest)). In `require` mode `FilesystemMigrationSource` returns nothing.
    - `DiRegistryMigrationSource` returns every class `@Migration()` registered in the DI container under `__migrations__`, so migrations reached by a plain `import` count too.
@@ -195,7 +195,7 @@ sequenceDiagram
 
 ### Status and resolve
 
-- `MigrationRunner.status(options?)` returns one `IMigrationStatusEntry` per registered migration whose connection is configured. It never takes the lock. `connection` limits the report to one connection and throws for a name nothing answers to. `readOnly: true` issues no DDL: it creates and upgrades no tracking table, reports every unit pending when the table is absent, and reads a legacy row without `FinishedAt` as applied, as the upgrade backfill would. `OrmMigrationService.status(units, { readOnly })` is the per-connection equivalent. The boot check, `migrate-status`, `migrate-up --dry-run` and `migrate-seed` read with `readOnly: true`. A custom service that ignores the option stays valid, but one written before 3.1, which never saw the option, may create or upgrade its own storage when the application boots.
+- `MigrationRunner.status(options?)` returns one `IMigrationStatusEntry` per registered migration whose connection is configured. It never takes the lock. `connection` limits the report to one connection and throws for a name nothing answers to. `readOnly: true` issues no DDL: it creates and upgrades no tracking table, reports every unit pending when the table is absent, and reads a legacy row without `FinishedAt` as applied, as the upgrade backfill would. `OrmMigrationService.status(units, { readOnly })` is the per-connection equivalent. The boot check, `migrate-status`, `migrate-up --dry-run` and `migrate-seed` read with `readOnly: true`. A custom service that ignores the option may create or upgrade its own storage when the application boots.
 - `MigrationRunner.resolve(name, action)` forces the recorded state of a failed or interrupted migration without running it. It holds the connection's run lock, so it waits for a run in progress. A run that died does not keep the lock: a session lock ends with its session, and a lock-table row nobody refreshes goes stale after `Lock.StaleAfter`.
 
 ## Writing a migration
@@ -245,7 +245,7 @@ In each directory it matches `**/!(*.*).{ts,js,cjs,mjs}` (no environment tag) an
 
 ### Discovery from the manifest
 
-`ManifestMigrationSource` reads the effective manifest mode and manifest from `effectiveManifestOf(container)`. In `off` mode, or `prefer` without a registered manifest, it returns nothing; `require` without a manifest throws `ManifestMissing`. Otherwise it returns the classes listed in `migrations` through `manifestFileFor`, in the scan's order: files without an environment tag first, then the current environment's, each sorted the way `glob` sorts (locale-aware, unlike the compiler's code-unit order). `system.dirs.migrations` does not apply: the manifest lists every migration of the app and its packages; entries of a listed package that is not installed are skipped.
+`ManifestMigrationSource` reads the effective manifest mode and manifest from `effectiveManifestOf(container)`. In `off` mode, or `prefer` without a registered manifest, it returns nothing; `require` without a manifest throws `ManifestMissing`. Otherwise it returns the classes listed in `migrations` through `manifestFileFor`, in the scan's order: files without an environment tag first, then the current environment's, each sorted the way `glob` sorts (locale-aware, unlike the compiler's code-unit order). `system.dirs.migrations` does not apply: the manifest lists every migration of the app and its packages; entries of a listed package that is not installed are skipped. A listed migration that is neither exported by its file nor registered in DI throws `ManifestMissing`.
 
 Like the scan, it never imports a file tagged for another environment and keeps only `OrmMigration` subclasses whose name carries the timestamp. The remaining environment filter (the `@Migration({ Env })` option) stays in `Orm.discoverMigrations()`.
 
@@ -292,6 +292,10 @@ await orm.removeConnection('default#t_acme');
   placement, and exits with 1 when one failed. With `--name`, `--connection` or `--fake` and placements requested, it
   applies nothing, not even the unmarked migrations, and exits with 1.
   `@spinajs/tenancy-orm` registers one that reads the tenant options of the command (`--tenant`, `--all-tenants`).
+- Your own `PlacementMigrations` implements `requested(): boolean` and `run(): Promise<IPlacementMigrationReport>`.
+  The report is `{ outcomes, aborted? }`: `aborted` says why the run stopped early, and each outcome (`IPlacementMigrationOutcome`) is
+  `{ placement, status, executed, error? }` with the status `'migrated'`, `'current'` (nothing was pending),
+  `'skipped'` or `'failed'`.
 
 ## Running migrations
 
@@ -323,11 +327,11 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 
 | Method | Options | Result |
 | --- | --- | --- |
-| `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `locked` | `Promise<IMigrationUpResult>`: `executed` and `touched.models`. Re-reads the table info of `touched.models`; runs no `data()`, use `OrmMigrator.migrate()` for that. |
-| `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `locked`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back. |
-| `status(options?: IMigrationRunnerStatusOptions)` | `readOnly`, `connection` | `Promise<IMigrationStatusEntry[]>`, see [Status and resolve](#status-and-resolve) |
-| `pending(name?, connection?)` | as `up()` | `Promise<IMigrationPlanEntry[]>`: what `up()` would apply, in run order; `batch` is one past the connection's highest applied batch. The FAILED migrations of every connection the run would touch follow, with `failed: true`, whatever `name` is: `up()` throws at the first stretch of such a connection, so nothing from there on, on any connection, is listed as applied. `batch` counts registered migrations only, so an applied row whose class is gone, in a higher batch, makes it lower than the one the run records. Read-only. |
-| `resolve(name, action: MigrationResolveAction)` | `'applied'` or `'rolled-back'` | `Promise<void>` |
+| `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `placement`, `locked` | `Promise<IMigrationUpResult>`: `executed` and `touched.models` (`IMigrationTouched`). Re-reads the table info of `touched.models`; runs no `data()`, use `OrmMigrator.migrate()` for that. |
+| `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `placement`, `locked`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back. |
+| `status(options?: IMigrationRunnerStatusOptions)` | `readOnly`, `connection`, `placement` | `Promise<IMigrationStatusEntry[]>`, see [Status and resolve](#status-and-resolve) |
+| `pending(name?, connection?, placement?)` | as `up()` | `Promise<IMigrationPlanEntry[]>`: what `up()` would apply, in run order; `batch` is one past the connection's highest applied batch. The FAILED migrations of every connection the run would touch follow, with `failed: true`, whatever `name` is: `up()` throws at the first stretch of such a connection, so nothing from there on, on any connection, is listed as applied. `batch` counts registered migrations only, so an applied row whose class is gone, in a higher batch, makes it lower than the one the run records. Read-only. |
+| `resolve(name, action: MigrationResolveAction, options?)` | `'applied'` or `'rolled-back'`; `connection`, `placement` | `Promise<void>` |
 | `withRunLock(connection, fn, name?)` | connection name, or `undefined` for all; migration name | Holds the run lock of every connection with registered migrations (or only `connection`, or only the connection `name` runs on) while `fn` runs, and resolves with its result. Locks an enclosing call already holds are reused. An unknown `name` throws before any lock is taken. |
 | `assertRunLocksHeld()` | none | Rejects with `MigrationLockLostException` when a lock of the enclosing `withRunLock()` was lost. |
 
@@ -335,8 +339,11 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 | --- | --- |
 | `fake` | Record the outcome without calling `up()` / `down()`. |
 | `connection` | Limit the run to one connection, by name or alias. |
+| `placement` | Run the `PerPlacement` migrations of `connection` on this connection instead; needs `connection`. See [Migrations per placement](#migrations-per-placement). |
 | `locked` | The caller holds `withRunLock()`; the call takes no lock of its own. |
 | `all` | `down()` only: roll back every batch instead of the last one. |
+
+`compareMigrationNames(a, b)` compares two migration names the way a run orders them: by timestamp, then by name.
 
 `@spinajs/orm-cli` exposes the same operations as `migrate-up` (`OrmMigrator.migrate()`), `migrate-seed` (`OrmMigrator.seed()`), `migrate-down`, `migrate-status`, `migrate-resolve` and `migrate-create`. It boots through `resolveMigrationTool()`, so booting the CLI applies nothing on its own and is not refused by the boot check: `migrate-status` reports pending work and `migrate-resolve` reaches a FAILED row.
 
@@ -476,7 +483,7 @@ Use `Lock.Mode: 'table'` where a session lock does not exclude: postgres behind 
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Migration(connection, options?)` | class extending `OrmMigration` | `connection: string`: connection name from `db.Connections`. `options.Env?: string`: environment the migration belongs to. | Records a migration descriptor (`Connection`, `Env`, `SourceFile`) and registers the class in DI under `__migrations__`. |
+| `@Migration(connection, options?)` | class extending `OrmMigration` | `connection: string`: connection name from `db.Connections`. `options` (`IMigrationOptions`): `Env?: string`, the environment the migration belongs to; `PerPlacement?: boolean`, run it once per [placement](#migrations-per-placement) and never on the connection itself. | Records an `IMigrationDescriptor` (`Connection`, `Env`, `PerPlacement`, `SourceFile`) and registers the class in DI under `__migrations__`. |
 
 - `SourceFile` is the file `@Migration()` was applied in, captured from the stack with `captureSourceFile()`. A bundler that mangles paths leaves it `undefined`.
 - Read the descriptor with `extractMigrationDescriptor()` (walks the prototype chain) or `extractOwnMigrationDescriptor()` (own class only).
@@ -500,7 +507,7 @@ Use `Lock.Mode: 'table'` where a session lock does not exclude: postgres behind 
 | `process.env.APP_ENV` | `string` | unset (`prod`) | `[A-Za-z0-9_-]+` | Environment the process runs as; selects tagged migrations. |
 
 - `'warn'` boots over pending migrations, but a pending migration that creates a registered model's table still fails the boot through `db.StrictTableCheck`, with `Missing tables (db.StrictTableCheck): ...`. For local development over such migrations, run `migrate-up` after pulling, or set `db.StrictTableCheck: false` as well.
-- `db.Connections[].Migration.OnStartup` is removed. It is gone from `IDriverOptions`, so a TypeScript configuration typed with it no longer compiles, and a configuration that still sets it, `true` or `false`, fails the boot (step 3 of [Boot check](#boot-check-diresolveorm)) whatever the `MigrationCheck` mode. Remove the key and run `npx spinajs migrate-up` as a deploy step.
+- `db.Connections[].Migration.OnStartup` is refused: a configuration that sets it, `true` or `false`, fails the boot (step 3 of [Boot check](#boot-check-diresolveorm)) whatever the `MigrationCheck` mode. Leave the key out and run `npx spinajs migrate-up` as a deploy step.
 - A custom `Migration.Service` must honour the `readOnly` option of `status()`, which the boot check passes. One that ignores it may run its own DDL, such as creating its tracking table, at every application boot. Make its `status()` honour `readOnly`.
 
 ```ts
@@ -566,12 +573,29 @@ The name comes from `Migration.Table`. `IMigrationRecord` is the row type.
 | --- | --- | --- | --- |
 | `OrmMigrationService` | Per-connection storage, locking, run, rollback, status and resolve. Contract: `ensureStorage()`, `up()`, `down()`, `status()`, `resolve()`. | `DefaultMigrationService` | Register a subclass under a string token and set `Migration.Service` to it. |
 | `MigrationLock` | One connection's migration run lock: `acquire()`, `isHeld()`. | `TableMigrationLock`, registered by `OrmDriver.resolve()` | Register a subclass over `MigrationLock` in the driver's `resolve()`, see [A driver's own lock](#a-drivers-own-lock). |
-| `MigrationSource` | Discovers migration classes; never constructs or runs them. | `FilesystemMigrationSource` and `DiRegistryMigrationSource`, both active | Add a source with `@Injectable(MigrationSource)`; every registered source is merged. |
+| `MigrationSource` | Discovers migration classes; never constructs or runs them. | `FilesystemMigrationSource`, `ManifestMigrationSource` and `DiRegistryMigrationSource`, all active | Add a source with `@Injectable(MigrationSource)`; every registered source is merged. |
 | `OrmMigrator` | `migrate()`, `seed()`, `plan()` and the data phase over one `Orm`; owns `Runner`. Never resolved by the `Orm`. | `OrmMigrator` | Not overridden. Get it from `resolveMigrationTool()`. |
 | `OrmMigrationGuard` | The boot check: `Enabled`, `check(orm): Promise<IMigrationGuardReport>` (`pending`, `failed`, `warned`). `@PerChildInstance()`: one per DI container. | `OrmMigrationGuard` | Not overridden. Configured with `db.MigrationCheck` and `Migration.Check`; resolved with `[{ Enabled: false }]` before the `Orm` by `resolveMigrationTool()`. |
 | `MigrationRunner` | Cross-connection planning and ordering; `OrmMigrator.Runner`. | `MigrationRunner` | Not resolved through DI. Construct one over any `IMigrationRunnerHost` (`Migrations`, `Connections`, optional `Models` for the touched report) for tooling or tests. |
+| `PlacementMigrations` | Migrates the placements of a connection after `migrate-up` applied the unmarked migrations: `requested()`, `run()`. | None | Register a class over it; see [Migrations per placement](#migrations-per-placement). |
 
 `DefaultMigrationService` also has `applied()`, which returns the raw applied rows of its connection.
+
+Types and constants you meet when you write one of these:
+
+| Name | What it is |
+| --- | --- |
+| `IMigrationUnit` | One migration handed to a service: `name`, `created` (luxon `DateTime`), `type`. |
+| `IMigrationRunOptions`, `IMigrationDownOptions`, `IMigrationStatusOptions` | Options of a service's `up()`, `down()` (adds `all`) and `status()` (`readOnly`). |
+| `IMigrationLockRequest` | What `MigrationLock.acquire()` gets: `key`, `lockTable`, `timeout`, `staleAfter`. |
+| `IMigrationLockSession` | The session a `SessionMigrationLock` subclass opens in `openSession()`: `name`, `tryLock()`, `isLocked()`, `unlock()`, `close()`. The subclass also implements `isLockedByAnySession()`. |
+| `IPendingMigration` | `{ name, connection }`, an entry of `PendingMigrationsException.pending` and `failed`. |
+| `pendingMigrationsMessage(pending, failed)` | The text of that exception. |
+| `IOrmMigrationGuardOptions` | `{ Enabled?: boolean }`, the constructor argument of `OrmMigrationGuard`. |
+| `MigrationCheckMode` | `'fail' \| 'warn' \| 'off'`. |
+| `MIGRATION_TABLE_NAME` | `'spinajs_migration'`. |
+| `MIGRATION_LOCK_TIMEOUT`, `MIGRATION_LOCK_STALE_AFTER` | The defaults `30_000` and `600_000`. |
+| `MIGRATION_DI_SOURCE` | `'<di>'`, the file name of a migration whose source file is unknown. |
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -661,9 +685,11 @@ public async data(): Promise<void> {
   await Currency.insert([{ Code: 'EUR' }, { Code: 'USD' }]);
 }
 
-// Do: seed idempotently
+// Do: seed idempotently. Model.insert() takes a behaviour for one row, not for an array.
 public async data(): Promise<void> {
-  await Currency.insert([{ Code: 'EUR' }, { Code: 'USD' }], InsertBehaviour.InsertOrIgnore);
+  for (const row of [{ Code: 'EUR' }, { Code: 'USD' }]) {
+    await Currency.insert(row, InsertBehaviour.InsertOrIgnore);
+  }
 }
 ```
 
@@ -881,5 +907,5 @@ export async function rollbackLastDeploy(connection: string): Promise<string[]> 
 - [Transactions](08-transactions.md): `driver.transaction()`, which the transaction modes use.
 - [Model API](03-model-api.md): the model statics `data()` seeds with.
 - [`@spinajs/orm-mysql` migrations](../orm-mysql/06-schema-views-and-events.md#migrations): non-transactional DDL on MySQL.
-- [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md): dialect limits that affect `up()` and `down()`.
+- [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md): dialect limits that affect `up()` and `down()`.
 - To write a migration from the difference between your models and a database, see `spinajs migrate-diff` in [orm-cli: generating migrations](../orm-cli/09-generating-migrations.md) and the rules in [schema diff](19-schema-diff.md).
