@@ -1,5 +1,6 @@
 export * from './migration.js';
-export { AuditDataSubjectIndexMigration, AuditEventDataSubject_2026_12_15_00_00_00 } from './data-subject-index.js';
+export { AuditDataSubjectIndexMigration } from './data-subject-index.js';
+export * from './migrations/index.js';
 export { REDACTED_DATA, auditConnection, insertRows, rowsOf, storedColumns, toStored } from './rows.js';
 export type { AuditRow } from './rows.js';
 export * from './table-store.js';
