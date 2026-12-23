@@ -515,11 +515,6 @@
       "count": 1
     }
   },
-  "packages/authn-orm/test/throttle-config.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-session/src/issuer.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
