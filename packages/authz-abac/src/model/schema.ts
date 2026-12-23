@@ -19,6 +19,7 @@ export const AUTHZ_ABAC_CONFIGURATION_SCHEMA = {
     policies: { type: 'array', default: [], items: { type: 'object' } },
     cache: {
       type: 'object',
+      default: {},
       properties: { policiesCheckSeconds: { type: 'number', minimum: 0, default: DEFAULT_POLICIES_CHECK_SECONDS } },
       // As authz.rbac.cache: coerceTypes would read a null as 0, which turns the check off.
       if: { properties: { policiesCheckSeconds: { const: null } }, required: ['policiesCheckSeconds'] },
