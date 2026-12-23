@@ -188,7 +188,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | --- | --- | --- | --- |
 | [CLI001](CLI001.md) | warning | `spinajs build` | A build run from another folder than its `tsconfig`'s. |
 | [CLI002](CLI002.md) | error | `spinajs build` | A written manifest that fails its JSON Schema; the file is removed. |
-| DOCTOR | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. |
+| [DOCTOR](DOCTOR.md) | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. |
 
 ## TYP: runtime types
 
