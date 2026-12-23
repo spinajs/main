@@ -114,7 +114,7 @@ checks: {
 - The fallback is accepted on the first request too: a client may skip v3 and send a v2 token straight away. That is by design, so the v2 check must be strong enough on its own.
 - Reset the v2 widget after a refused retry. Its token is single-use, and a second post with it fails with Google's `timeout-or-duplicate`.
 - A cross-origin page must be allowed to send both headers: add `x-bot-token` and `x-bot-verifier` to `http.cors.allowedHeaders` when that list is set ([CORS](../../http/16-cors.md)).
-- Each entry needs its own key's secret. An unset environment variable leaves `secret` empty, and the app does not start (`InvalidOption`: `secret is not set`).
+- Each entry needs its own key's secret. An unset environment variable leaves `secret` out, and the app does not start (`InvalidConfiguration`: `http.bot.verifiers.1.secret must have required property 'secret'`).
 
 ## See also
 

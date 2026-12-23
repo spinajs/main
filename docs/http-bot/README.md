@@ -54,16 +54,24 @@ When the answer is 400 `{ error: 'bot_check_failed', next: 'recaptcha-v2' }`, re
 
 ## Options
 
-| Option | Verifier | Default | Meaning |
-| --- | --- | --- | --- |
-| `service` | both | required | `RecaptchaV3Verifier` or `RecaptchaV2Verifier`. |
-| `name` | both | required | The name the checks use in `verifier` and `fallback`. |
-| `secret` | both | required | The secret key. An empty secret fails the boot. It is sent only in the `siteverify` form and never logged. |
-| `minScore` | v3 | `0.5` | Lowest passing score, 0.0 (bot) to 1.0 (human). |
-| `expectedHostnames` | both | `[]` | Hostnames the token may come from; empty accepts any. |
-| `maxAgeSeconds` | both | `120` | Oldest accepted token, by its `challenge_ts`. reCAPTCHA tokens are valid for two minutes. |
-| `timeoutMs` | both | `3000` | Timeout of the `siteverify` call. |
-| `endpoint` | both | `https://www.google.com/recaptcha/api/siteverify` | Must be https, eg. `https://www.recaptcha.net/recaptcha/api/siteverify`. |
+| Option | Verifier | Default | Allowed values | Meaning |
+| --- | --- | --- | --- | --- |
+| `service` | both | required | non-empty string | `RecaptchaV3Verifier`, `RecaptchaV2Verifier` or your subclass. |
+| `name` | both | required | non-empty string | The name the checks use in `verifier` and `fallback`. |
+| `secret` | both | required | non-empty string | The secret key. It is sent only in the `siteverify` form and never logged. |
+| `minScore` | v3 | `0.5` | number, 0 to 1 | Lowest passing score, 0.0 (bot) to 1.0 (human). |
+| `expectedHostnames` | both | `[]` | array of non-empty strings | Hostnames the token may come from; empty accepts any. |
+| `maxAgeSeconds` | both | `120` | number, 1 to 3600 | Oldest accepted token, by its `challenge_ts`. reCAPTCHA tokens are valid for two minutes. |
+| `timeoutMs` | both | `3000` | integer, 1 to 2147483647 | Timeout of the `siteverify` call. |
+| `endpoint` | both | `https://www.google.com/recaptcha/api/siteverify` | URL starting with `https://` | Eg. `https://www.recaptcha.net/recaptcha/api/siteverify`. |
+
+Each verifier class carries these rules as an [options schema](../configuration/06-schema-validation.md#options-schemas), checked just before the instance is created:
+
+- A missing or bad option throws `InvalidConfiguration` and the app does not start, eg. `Invalid configuration: http.bot.verifiers.0.secret must have required property 'secret' ( entry recaptcha-v3, class RecaptchaV3Verifier )`. The message never holds a value.
+- An option left out, `undefined` or `null` gets its default.
+- A number may be a string, as an environment variable gives it.
+- An option no schema declares, eg. a misspelt one or `minScore` on a v2 entry, is logged as a warning.
+- Verifiers are created only once `http.bot.enabled` and at least one check are on. **While the checks are off, a bad entry goes unnoticed**: it fails the first start with a check on. Start the app once with the check on before you rely on the configuration.
 
 `IRecaptchaOptions` types the common options, `IRecaptchaV3Options` adds `minScore`, and `RECAPTCHA_SITEVERIFY_URL` is the default `endpoint`.
 
@@ -93,6 +101,48 @@ A bot is a request with a `failed` token or without one: the route answers 400. 
 | --- | --- | --- |
 | `RecaptchaV3Verifier` | `@Injectable(BotVerifier)`, new instance per `http.bot.verifiers` entry | Subclass, register with `@Injectable(BotVerifier)` and `@NewInstance()`, name your class in `service`. Override `judge(answer, input)` to change the score and action rules. |
 | `RecaptchaV2Verifier` | `@Injectable(BotVerifier)`, new instance per entry | As above. |
+
+A subclass inherits the options, their defaults and their bounds, with or without a schema of its own. When it takes an option of its own, declare that one with `@OptionsSchema`; it may also give an inherited option another default:
+
+```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
+import { Injectable, NewInstance } from '@spinajs/di';
+import { BotVerifier } from '@spinajs/http';
+import type { BotCheckInput, BotVerdict } from '@spinajs/http';
+import { RecaptchaV3Verifier } from '@spinajs/http-bot';
+import type { IRecaptchaV3Options } from '@spinajs/http-bot';
+
+interface OfficeRecaptchaOptions extends IRecaptchaV3Options {
+  readonly officeIp: string;
+}
+
+// { service: 'OfficeRecaptchaVerifier', name: 'recaptcha-v3', secret: process.env.RECAPTCHA_V3_SECRET, officeIp: '203.0.113.7' }
+@Injectable(BotVerifier)
+@NewInstance()
+@OptionsSchema({
+  type: 'object',
+  required: ['officeIp'],
+  properties: {
+    officeIp: { type: 'string', format: 'ipv4' },
+    minScore: { type: 'number', default: 0.7 },
+  },
+})
+export class OfficeRecaptchaVerifier extends RecaptchaV3Verifier {
+  protected readonly OfficeIp: string;
+
+  // Required<>: the defaults are filled in before the constructor runs.
+  constructor(options: Required<OfficeRecaptchaOptions>) {
+    super(options);
+    this.OfficeIp = options.officeIp;
+  }
+
+  public async verify(input: BotCheckInput): Promise<BotVerdict> {
+    return input.ip === this.OfficeIp ? { result: 'passed' } : super.verify(input);
+  }
+}
+```
+
+The constructors fill in no defaults. Code that creates a verifier itself, eg. a test, passes the options through `checkOptions()` first: `new RecaptchaV3Verifier(checkOptions(RecaptchaV3Verifier, options))`.
 
 ## Recipes
 

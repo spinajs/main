@@ -97,7 +97,7 @@ curl -i -X POST -H 'content-type: application/json' -d '{"email":"ann@example.co
   - `action` equals the check's action;
   - `score` is at least `minScore` (default 0.5).
 - Any other answer is `failed`: 400 `{ "error": "bot_check_failed", "reason": "failed" }`. The verifier's own reason (`low_score`, `action_mismatch`, `stale_token`, `hostname_mismatch` or Google's first error code) is logged at debug level and never sent to the client.
-- With the check on, the verifiers are built at startup. An empty `secret`, a non-https `endpoint`, or a check naming a verifier that is not in `http.bot.verifiers` throws `InvalidOption` and the app does not start.
+- With the check on, the verifiers are built at startup. A missing or empty `secret`, a non-https `endpoint` or another [bad option](../README.md#options) throws `InvalidConfiguration`, and a check naming a verifier that is not in `http.bot.verifiers` throws `InvalidOption`; the app does not start. With every check off the entries are not looked at.
 
 Details: [`@spinajs/http-bot`](../README.md#verdicts) and [Bot checks](../../http/23-bot-check.md).
 
@@ -116,7 +116,7 @@ checks: {
 },
 ```
 
-- **Watch the scores before you pick `minScore`.** Subclass the verifier, log what Google answers, and name your class in `service`. Start with a low `minScore`, read the logs for a while, then raise it.
+- **Watch the scores before you pick `minScore`.** Subclass the verifier, log what Google answers, and name your class in `service`. The subclass keeps the options, defaults and bounds of `RecaptchaV3Verifier`. Start with a low `minScore`, read the logs for a while, then raise it.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
