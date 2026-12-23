@@ -4,6 +4,7 @@
  * `<ORM_TEST_MYSQL_DATABASE_PREFIX><random>`, `orm_upsert_key_` by default, and dropped afterwards.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { BelongsTo, Connection, InsertBehaviour, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
 import type { IUpdateResult, OrmDriver, SingleRelation } from '@spinajs/orm';
@@ -47,15 +48,15 @@ class UkItem extends ModelBase<UkItem> {
 }
 
 class UpsertKeyConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = {
-      ...(this.Config.db as object),
-      Migration: { Startup: false },
-      StrictTableCheck: false,
-      DefaultConnection: 'upsert-key',
-      Connections: [{ Driver: 'orm-driver-mysql', Name: 'upsert-key', ...SERVER, Database: DATABASE }],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        Migration: { Startup: false },
+        StrictTableCheck: false,
+        DefaultConnection: 'upsert-key',
+        Connections: [{ Driver: 'orm-driver-mysql', Name: 'upsert-key', ...SERVER, Database: DATABASE }],
+      },
     };
   }
 }
