@@ -6067,11 +6067,6 @@
       "count": 1
     }
   },
-  "packages/orm-sqlite/test/util.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/orm-sqlite/test/view.test.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 7
