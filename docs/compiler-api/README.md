@@ -1,33 +1,62 @@
-# @spinajs/compiler-api
+# `@spinajs/compiler-api`
 
-The contract between `@spinajs/compiler` and the compiler plugins that framework packages will ship. `@spinajs/compiler` depends on this package. This package depends only on `typescript` and `@spinajs/manifest`.
+The contract between `@spinajs/compiler` and the compiler plugins of other packages: what a plugin declares, what it receives, and helpers to read TypeScript source without running it. A plugin author imports it. An application does not.
 
-**Status:** the compiler runs no plugins yet. This release holds the contract and the types the compiler already uses. The plugin guide will follow.
+It holds types and functions only. It does **not** find, load or run plugins: `@spinajs/compiler` does that during `spinajs build` and `spinajs doctor`. How to write and allow a plugin is in [Compiler plugins](../compiler/06-compiler-plugins.md); this folder describes the API that page uses.
 
-## What it holds
+## Who uses it
 
-| Export | What it is |
+| User | What it takes from here |
 | --- | --- |
-| `ts` | The TypeScript module the compiler analyzes with. A plugin must use this one, never its own copy. Lint enforces it: a value import of `typescript` is an error in `packages/compiler/src` and in `packages/*/src/compiler/`. |
-| `docText()`, `readFragment()` | `docText()` turns a doc comment into LF text, so a CRLF checkout gives the same manifest. `readFragment()` reads a dependency's manifest fragment, or returns `undefined` when the file is missing, is not JSON, has another manifest version or does not validate. |
-| `CompilerPlugin`, `PluginContext`, `PluginOutput`, `EntryHooks`, `SchemaHooks`, `MarkerReader` | The plugin contract: what a plugin declares and what it receives. |
-| `defineCompilerPlugin()`, `isCompilerPlugin()`, `pluginProblem()`, `API_STAMP` | `defineCompilerPlugin()` stamps a plugin with the identity of the loaded copy of this package. A plugin built against another copy is refused, and the refusal names both copies. |
-| `readPluginList()`, `packageList()`, `DEFAULT_COMPILER_PLUGINS`, `NO_PACKAGES`, `PackageList` | `package.json#spinajs.compilerPlugins` of the analysed package: the package names and scope globs (`@acme/*`) whose compiler plugins may run. Unset means `["@spinajs/*"]`. A pattern that is neither a package name nor a scope glob, or a setting that is not a list of strings, throws. |
-| `SECTIONS`, `OBJECT_SECTIONS`, `isSectionName()`, `isArraySectionName()`, `isSectionRef()`, `sectionOf()`, `refsOverlap()` | The manifest sections a plugin may write: list sections and keyed object sections. Each object section has an empty value and a rule for when it counts as present. The functions read section paths such as `authz.entryPoints`. |
-| `DoctorRule`, `DoctorContext`, `diagnostic()`, `configAt()` | The types and helpers of a `spinajs doctor` rule. |
-| `JsonSchema`, `DeriveOptions`, `DeriveContext`, `TypeHandler`, `schemaDiagnostic()` | The types of the schema derivation. |
-| `resolveAlias()`, `unwrapExpression()`, `baseChain()`, `classChain()`, `ownMethodOf()` | Symbol and class helpers. `resolveAlias()` follows an import alias to the declared symbol. `baseChain()` lists the base types nearest first; for a class it follows only the `extends` clause, not the bases of an interface merged into the class. |
-| `decoratorsOf()`, `declaredDecorator()`, `decoratorOrigin()`, `originOf()`, `isFunctionOf()`, `programDeclares()`, `DecoratorInfo` | Find a decorator or a function by the name and the package that declare it, whatever name it is imported under. |
-| `literalValue()`, `initializerOf()`, `calleeName()`, `identifierName()`, `propertyNameText()`, `propertyInitializer()`, `isArrayOfType()`, `LiteralContext` | Read a value written in the source without running it. A variable counts only when it is a `const`: a `let` or `var` may be reassigned before the value is read. |
-| `owningPackage()`, `declaringPackage()`, `isDeclaredIn()`, `baseClassOf()`, `extendsFrameworkClass()`, `isSymbolKeyed()`, `OwningPackage` | The package that declares a node, and a base class matched by its name and its declaring package, so a user class of the same name does not count. |
-| `createMarkerReader()`, `markerValues()`, `MARKER_TAG`, `MarkerReader`, `MarkedType` | Read the `@spinajs <role> [value]` JSDoc markers framework packages write on their declarations. A marker counts only when the plugin list (`spinajs.compilerPlugins`) matches the package that declares it. |
-| `isAwaitable()`, `isAsyncIterable()`, `isReference()`, `NULLISH` | Type shape tests. |
+| `@spinajs/compiler` | The TypeScript module, the section list and the helpers its own steps are written with. It passes the `PluginContext` to each plugin |
+| A package that ships a compiler plugin | `defineCompilerPlugin()`, `ts` and the [source helpers](02-source-helpers.md) |
+| A package or script with rules for `spinajs doctor` | `DoctorRule`, `diagnostic()`, `configAt()` |
 
-## Example
+No `@spinajs` package ships a plugin: what the framework packages need is built into the compiler.
 
-```ts
-import { defineCompilerPlugin } from '@spinajs/compiler-api';
+## Install
 
-// An object literal: the stamp is added by spreading the plugin.
-export default defineCompilerPlugin({ name: 'my-package' });
+List it as a **peer** dependency, so that the plugin and the compiler load the same copy. A plugin built on another copy is refused ([The stamp](01-plugin-contract.md#the-stamp)).
+
+```json
+{
+  "name": "@acme/audit",
+  "spinajs": { "compiler": "lib/compiler/index.js" },
+  "peerDependencies": { "@spinajs/compiler-api": "^4.0.0" },
+  "devDependencies": { "@spinajs/compiler": "^4.0.0", "@spinajs/compiler-api": "^4.0.0" }
+}
 ```
+
+It depends on `typescript` and `@spinajs/manifest` only.
+
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| [The plugin contract](01-plugin-contract.md) | `defineCompilerPlugin()` and the stamp, the section names and types, the plugin list, reading a dependency's fragment, doctor rules and schema types |
+| [Source helpers](02-source-helpers.md) | Find a decorator, function or base class by the package that declares it, read literal values, follow base classes, read `@spinajs` markers |
+
+## Quick start
+
+```ts sample title="src/compiler/index.ts"
+import { declaredDecorator, defineCompilerPlugin, literalValue, ts } from '@spinajs/compiler-api';
+
+export default defineCompilerPlugin({
+  name: '@acme/audit',
+  analyze(ctx) {
+    for (const file of ctx.sourceFiles) {
+      for (const node of file.statements) {
+        const audited = ts.isClassDeclaration(node) ? declaredDecorator(node, '@acme/audit', ['Audited'], ctx) : undefined;
+        if (!audited) continue;
+        const reason = literalValue(audited.decorator.args[0], ctx);
+        if (reason === '') ctx.warn('ACME001', '@Audited needs a reason', node);
+      }
+    }
+  },
+});
+```
+
+## Related packages
+
+- [`@spinajs/compiler`](../compiler/README.md): loads plugins and runs them, `analyzePackage()` for a plugin's tests.
+- [`@spinajs/manifest`](../manifest/README.md): the types of the entries a plugin returns.

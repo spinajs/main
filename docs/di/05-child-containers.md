@@ -53,8 +53,32 @@ A singleton built in the root gets root dependencies, even when a child resolves
 | `isCached(instance, parent = false)` | `true` when this container's cache holds `instance` |
 | `clear()`, `clearCache()`, `clearRegistry()` | Empty this container's cache and registry; values go with the registry |
 | `getCacheStats()` | `{ size, entries, childrenCount }` for memory checks; `size` counts cached instances, not values |
-| `snapshot()` / `restore(snapshot)` | Copy this container's registrations, values (with the entries of `asMapValue` maps), cache and listeners. `restore` waits for resolves in flight, then disposes the children created since the snapshot and every `Service` cached since (latest resolved first) while the state they were created in is still live, so a `dispose()` can read `@Config` properties, injections and registrations made after the snapshot. What a `dispose()` resolves is disposed right after it, before the older services, up to 5 nested generations (then a warning). Services disposed earlier stay cached until the swap, as in `dispose()`, so a `dispose()` that resolves one gets the disposed instance. When nothing is left and nothing is in flight, it puts the copy back in one synchronous step, so what disposal resolved or registered is taken back too. A child that existed before the snapshot is kept, with what was resolved into it since. Resolves started after `restore()` returns (from a timer) are not tracked. `restore()` always finishes: when resolutions keep starting (a poller, a reconnect loop) for 10 rounds, or are still in flight after 10 settle passes, it disposes what is cached, puts the copy back anyway and rejects with `RestoreIncomplete`, whose message names the types still resolving. Each of those is disposed when it finishes, never cached, and its caller gets a `ResolveException`. `DI.snapshot()` / `DI.restore()` act on the root |
+| `describe()` | Every registration of this container with its lifetime, injections and state; see [Inspecting a container](17-inspecting-a-container.md) |
+| `snapshot()` / `restore(snapshot)` | Copy this container's state and put it back; see [Snapshot and restore](#snapshot-and-restore). `DI.snapshot()` / `DI.restore()` act on the root |
 | `DI.RootContainer` | The root `IContainer`; every `DI.*` function works on it |
+
+### Snapshot and restore
+
+`snapshot()` returns a `ContainerSnapshot`: a copy of the container's registrations, values (with the entries of `asMapValue` maps), cache and listeners. `restore(snapshot)` takes the container back to it:
+
+1. It waits for the resolves in flight.
+2. It disposes the children created since the snapshot, then every `Service` cached since, latest resolved first. The state they were created in is still live, so a `dispose()` can read `@Config` properties, injections and later registrations. What a `dispose()` resolves is disposed right after it, before the older services.
+3. When nothing is left and nothing is in flight, it puts the copy back in one synchronous step, so what disposal resolved or registered is taken back too.
+
+An error in a `dispose()` does not stop it; the errors are reported with one `console.warn`.
+
+`restore()` always finishes. It gives up when resolves keep starting (a poller, a reconnect loop) for 10 rounds, are still in flight after 10 waits, or when `dispose()` calls keep resolving new services 5 generations deep. It then disposes what is cached, puts the copy back anyway and rejects with `RestoreIncomplete`:
+
+| Member | Meaning |
+| --- | --- |
+| `message` | Which limit was hit, the types still resolving, and those dropped without `dispose()` |
+| `InFlight: string[]` | The types still resolving. Each is disposed when it finishes, never cached, and its caller gets a `ResolveException` |
+| `DisposeErrors: Error[]` | What the `dispose()` calls threw |
+
+- A child that existed before the snapshot is kept, with what was resolved into it since.
+- A service disposed in step 2 stays cached until step 3, so another `dispose()` that resolves it gets the disposed instance.
+- Resolves started after `restore()` returns, eg. from a timer, are not tracked.
+- Import every module before `snapshot()`. What a decorator registered when its module was first imported after the snapshot is gone after `restore()`, and importing the module again does not run the decorator again.
 
 ## Services and extension points
 
@@ -148,7 +172,7 @@ console.log(container.Created);
 
 Limits of a custom container:
 
-- `child()` creates the child with `new this.constructor(parent)`, so children inherit the subclass and its constructor must accept `(parent?: IContainer)`.
+- `child(options)` creates the child with `new this.constructor(parent, options)`, so children inherit the subclass. A subclass with its own constructor must accept `(parent?: IContainer, options?: ChildOptions)` and pass both to `super`; without `options`, `isolateSingletons` is lost.
 - The container caches itself under its runtime class name and under `'Container'`, so `@Autoinject(Container)` inside a `CountingContainer` gets that container.
 - `@Injectable` and `DI.register()` write to the root container. A standalone container (`new Container()` with no parent) sees none of those registrations.
 
@@ -161,7 +185,6 @@ Limits of a custom container:
 - A disposed child is removed from its parent's children set, but it stays usable: its registry is kept and its cache is rebuilt on the next resolve.
 - `get()` and `isResolved()` look in ancestors by default, also on a `child({ isolateSingletons: true })`: they can return an ancestor's cached instance while `resolve()` in that child builds its own.
 - A value belongs to the container it was registered in. `dispose()` disposes a value that is a `Service`, but the value stays registered until `uncache`, `clearRegistry()` or `clear()`.
-- Import every module before `snapshot()`. `restore()` puts registrations, values and value maps back as they were, so what a decorator registered when its module was first imported after the snapshot is gone, and importing the module again does not run the decorator again.
 
 ## Best practices
 

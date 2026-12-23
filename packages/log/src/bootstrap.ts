@@ -16,8 +16,8 @@ let exiting = false;
  * `logger.exitOnUncaught: false` keeps it running as before.
  */
 function exitAfterFlush(): void {
-  // Without a resolved configuration (a failed boot) the switch cannot be read, and the default applies.
-  if (exiting || DI.get(Configuration)?.get<boolean>("logger.exitOnUncaught", true) === false) {
+  // Without a resolved configuration (a failed boot) the switch cannot be read, and the process exits.
+  if (exiting || DI.get(Configuration)?.get<boolean>("logger.exitOnUncaught") === false) {
     return;
   }
 

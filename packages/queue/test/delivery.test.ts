@@ -2,13 +2,12 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
-import { Configuration, FrameworkConfiguration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
-import { DI, Injectable, PerInstanceCheck, type Constructor, type ContainerSnapshot } from '@spinajs/di';
+import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
+import { DI, type ContainerSnapshot } from '@spinajs/di';
 import { NonRetryableError } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IdempotencyInFlight } from '@spinajs/idempotency';
 import {
-  assertDeliveryRouting,
   backoffDelay,
   BlackHoleQueueClient,
   decideDelivery,
@@ -17,12 +16,9 @@ import {
   isNonRetryableFailure,
   isQueueRedelivery,
   PermanentJobFailure,
-  QueueClient,
-  QUEUE_ROUTING_CONFIGURATION_SCHEMA,
   QueueEvent,
   QueueHeaders,
   QueueMessageType,
-  QueueService,
   queueRedelivery,
   RedeliverLater,
   resolveDeliveryPolicy,
@@ -35,7 +31,6 @@ import {
   type IQueueConnectionOptions,
   type IQueueJob,
   type IQueueMessage,
-  type QueueMessage,
 } from '../src/index.js';
 
 chai.use(chaiAsPromised);
@@ -48,10 +43,23 @@ let routing: Record<string, unknown> = {};
 let connections: Record<string, unknown> = { default: 'bh', connections: [] };
 let beforeConfigure: ContainerSnapshot | undefined;
 
+const LOGGER = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
+
 // One class at module level: DI keeps the first class registered under a name.
 class DeliveryConf extends FrameworkConfiguration {
+  // the file sources would load the config of every installed @spinajs package on each boot
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   protected onLoad(): unknown {
-    return { queue: { ...connections, routing }, logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] } };
+    return { queue: { ...connections, routing }, logger: LOGGER };
+  }
+}
+
+class NoRoutingConf extends DeliveryConf {
+  protected onLoad(): unknown {
+    return { queue: connections, logger: LOGGER };
   }
 }
 
@@ -76,22 +84,6 @@ async function configure(value: Record<string, unknown>, queue: Record<string, u
 async function clientWith(value: Record<string, unknown>, options: Partial<IQueueConnectionOptions> = {}): Promise<BlackHoleQueueClient> {
   await configure(value);
   return new BlackHoleQueueClient({ name: 'bh', service: 'BlackHoleQueueClient', ...options });
-}
-
-const subscribed: string[] = [];
-
-// The name must differ from every other test client: one mocha process loads all files, and DI keeps the first class registered under a name.
-@PerInstanceCheck()
-@Injectable(QueueClient)
-class SubscriptionRecordingClient extends QueueClient {
-  public emit(): Promise<void> {
-    return Promise.resolve();
-  }
-  public subscribe(channel: string | Constructor<QueueMessage>): Promise<void> {
-    subscribed.push(`${this.Name}:${typeof channel === 'string' ? channel : channel.name}`);
-    return Promise.resolve();
-  }
-  public unsubscribe(): void {}
 }
 
 const job = (extra: Partial<IQueueMessage> = {}): IQueueMessage => ({ Name: 'SendInvoice', Type: QueueMessageType.Job, CreatedAt: DateTime.fromMillis(0), Persistent: true, Priority: 0, MessageId: 'm-1', ...extra });
@@ -310,9 +302,9 @@ describe('delivery routing', function () {
   });
 
   it('accepts valid delivery options on a route', async () => {
-    const client = await clientWith({ Shipped: { backoff: { kind: 'exponential', delayMs: 5, maxDelayMs: 50 }, onEventFailure: 'retry', groupBy: 'OrderId' } });
-    expect(() => assertDeliveryRouting(client, Shipped)).to.not.throw();
+    const client = await clientWith({ Shipped: { backoff: { kind: 'exponential', delayMs: 5, maxDelayMs: 50 }, onEventFailure: 'retry', groupBy: 'OrderId', maxRetries: 3 } });
     expect(client.getRouteOption(Shipped, 'groupBy')).to.equal('OrderId');
+    expect(client.getMaxRetriesForMessage(Shipped)).to.equal(3);
   });
 
   it('reads an option from the first entry of this connection that declares it', async () => {
@@ -321,67 +313,69 @@ describe('delivery routing', function () {
     expect(client.getRouteOption(Shipped, 'backoff')).to.equal(undefined);
   });
 
-  for (const bad of [{ backoff: { kind: 'linear', delayMs: 5 } }, { backoff: { kind: 'fixed', delayMs: -1 } }, { backoff: { kind: 'fixed', delayMs: 5, maxDelayMs: 1.5 } }, { onEventFailure: 'requeue' }, { groupBy: '' }, { groupBy: ' 	' }]) {
-    it(`refuses ${JSON.stringify(bad)} when the subscription is made`, async () => {
-      const client = await clientWith({ Shipped: bad });
-      expect(() => assertDeliveryRouting(client, Shipped)).to.throw(InvalidArgument);
+  const BAD_ROUTES = [
+    { backoff: { kind: 'linear', delayMs: 5 } },
+    { backoff: { kind: 'fixed', delayMs: -1 } },
+    { backoff: { kind: 'fixed', delayMs: 5, maxDelayMs: 1.5 } },
+    { onEventFailure: 'requeue' },
+    { groupBy: '' },
+    { groupBy: ' \t' },
+    { maxRetries: -1 },
+    { maxRetries: 1.5 },
+  ];
+  for (const bad of BAD_ROUTES) {
+    it(`fails the boot on ${JSON.stringify(bad)}`, async () => {
+      await expect(configure({ Shipped: bad })).to.be.rejectedWith(InvalidConfiguration);
+      await expect(configure({ Shipped: ['/topic/a', { channel: '/topic/b', ...bad }] })).to.be.rejectedWith(InvalidConfiguration);
     });
   }
 
-  it('refuses a bad delivery option when the schema is registered', async () => {
-    await configure({ Shipped: { onEventFailure: 'requeue' } });
-    expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
+  it('fails the boot on a bad route of a later connection', async () => {
+    await expect(
+      configure(
+        { Shipped: [{ channel: '/topic/a', connection: 'a' }, { channel: '/topic/b', connection: 'b', onEventFailure: 'requeue' }] },
+        { default: 'a', connections: [{ service: 'BlackHoleQueueClient', name: 'a' }, { service: 'BlackHoleQueueClient', name: 'b' }] },
+      ),
+    ).to.be.rejectedWith(InvalidConfiguration, /onEventFailure|routing/);
+  });
+
+  it('passes a valid list of routes', async () => {
     await configure({ Shipped: ['/topic/a', { channel: '/topic/b', backoff: { kind: 'fixed', delayMs: 5 } }], Plain: '/queue/plain' });
-    expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.not.throw();
   });
 
-  it('refuses a blank groupBy by the schema', async () => {
-    await configure({ Shipped: { groupBy: ' ' } });
-    expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
-  });
-
-  for (const groupBy of [true, false, 5, null]) {
-    it(`refuses a groupBy of ${JSON.stringify(groupBy)} by the schema instead of storing it as a string`, async () => {
-      await configure({ Shipped: { groupBy } });
-      expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
-      await configure({ Shipped: [{ channel: '/topic/s', groupBy }] });
-      expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
+  for (const value of [true, false, 5, null]) {
+    it(`refuses a groupBy or maxRetries of ${JSON.stringify(value)} instead of coercing it`, async () => {
+      await expect(configure({ Shipped: { groupBy: value } })).to.be.rejectedWith(InvalidConfiguration);
+      await expect(configure({ Shipped: [{ channel: '/topic/s', groupBy: value }] })).to.be.rejectedWith(InvalidConfiguration);
+      if (typeof value !== 'number') await expect(configure({ Shipped: { maxRetries: value } })).to.be.rejectedWith(InvalidConfiguration);
     });
   }
 
-  it('keeps a groupBy that names a field through the schema', async () => {
+  it('keeps a groupBy that names a field', async () => {
     const configuration = await configure({ Shipped: { groupBy: 'CustomerId' }, Paid: [{ channel: '/topic/p', groupBy: ' x ' }] });
-    registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer);
     expect(configuration.get('queue.routing.Shipped')).to.deep.equal({ groupBy: 'CustomerId' });
     expect(configuration.get('queue.routing.Paid')).to.deep.equal([{ channel: '/topic/p', groupBy: ' x ' }]);
   });
 
-  it('subscribes nothing when the route is invalid on a later connection', async () => {
-    subscribed.length = 0;
-    await configure(
-      { Shipped: [{ channel: '/topic/a', connection: 'a' }, { channel: '/topic/b', connection: 'b', onEventFailure: 'requeue' }] },
-      { default: 'a', connections: [{ service: 'SubscriptionRecordingClient', name: 'a' }, { service: 'SubscriptionRecordingClient', name: 'b' }] },
-    );
-    const queue = await DI.resolve(QueueService);
-    expect(queue.get('b')).to.be.instanceOf(SubscriptionRecordingClient);
-    await expect(queue.consume(Shipped, () => Promise.resolve())).to.be.rejectedWith(InvalidArgument, /onEventFailure/);
-    expect(subscribed).to.deep.equal([]);
+  it('defaults the routing to none', async () => {
+    connections = { default: 'bh', connections: [] };
+    await reset();
+    beforeConfigure = DI.snapshot();
+    DI.register(NoRoutingConf).as(Configuration);
+    expect((await DI.resolve(Configuration)).get('queue.routing')).to.deep.equal({});
   });
 
   // the Configuration's own validator coerces in place, so these check the stored value, not only the verdict
-  it('keeps a delay in milliseconds a number through the schema', async () => {
-    const configuration = await configure({ Shipped: { backoff: { kind: 'exponential', delayMs: 0, maxDelayMs: 5000 } }, Paid: [{ channel: '/topic/p', backoff: { kind: 'fixed', delayMs: '250' } }] });
-    registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer);
+  it('keeps a delay in milliseconds and a retry count a number', async () => {
+    const configuration = await configure({ Shipped: { backoff: { kind: 'exponential', delayMs: 0, maxDelayMs: 5000 } }, Paid: [{ channel: '/topic/p', backoff: { kind: 'fixed', delayMs: '250' }, maxRetries: '2' }] });
     expect(configuration.get('queue.routing.Shipped')).to.deep.equal({ backoff: { kind: 'exponential', delayMs: 0, maxDelayMs: 5000 } });
-    expect(configuration.get('queue.routing.Paid')).to.deep.equal([{ channel: '/topic/p', backoff: { kind: 'fixed', delayMs: 250 } }]);
+    expect(configuration.get('queue.routing.Paid')).to.deep.equal([{ channel: '/topic/p', backoff: { kind: 'fixed', delayMs: 250 }, maxRetries: 2 }]);
   });
 
   for (const delay of [null, true, false, '', ' ', '\t', -1, 1.5, '5s', 'soon']) {
-    it(`refuses a delay of ${JSON.stringify(delay)} by the schema`, async () => {
-      await configure({ Shipped: { backoff: { kind: 'fixed', delayMs: 5, maxDelayMs: delay } } });
-      expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
-      await configure({ Shipped: [{ channel: '/topic/s', backoff: { kind: 'fixed', delayMs: delay } }] });
-      expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
+    it(`refuses a delay of ${JSON.stringify(delay)}`, async () => {
+      await expect(configure({ Shipped: { backoff: { kind: 'fixed', delayMs: 5, maxDelayMs: delay } } })).to.be.rejectedWith(InvalidConfiguration);
+      await expect(configure({ Shipped: [{ channel: '/topic/s', backoff: { kind: 'fixed', delayMs: delay } }] })).to.be.rejectedWith(InvalidConfiguration);
     });
   }
 });

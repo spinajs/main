@@ -18,7 +18,7 @@ An exact registration for `InvoiceLocked` wins over the inherited `Forbidden` on
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `Exception` and its subclasses | None: plain classes, not in DI | The seventeen exported classes | Domain subclasses in `@spinajs/orm` (`OrmException`), `@spinajs/upload` (`UploadError`, a `CodedHttpException`), `@spinajs/validation` (`ValidationFailed`), `@spinajs/util` (`TimeoutRejectedException`), `@spinajs/teams` (`InvitationRefused`), `@spinajs/configuration-http` (`ConfigWriteRefused`) | Subclass the class whose meaning and HTTP status fit; add fields in the constructor; set `name`. |
+| `Exception` and its subclasses | None: plain classes, not in DI | The eighteen exported classes | Domain subclasses in `@spinajs/orm` (`OrmException`), `@spinajs/upload` (`UploadError`, a `CodedHttpException`), `@spinajs/validation` (`ValidationFailed`), `@spinajs/util` (`TimeoutRejectedException`), `@spinajs/teams` (`InvitationRefused`), `@spinajs/configuration-http` (`ConfigWriteRefused`) | Subclass the class whose meaning and HTTP status fit; add fields in the constructor. |
 
 ### Which base class to extend
 
@@ -36,11 +36,12 @@ An exact registration for `InvoiceLocked` wins over the inherited `Forbidden` on
 
 ### What to override
 
-`Exception` has no hooks or abstract members. A subclass customizes three things in its constructor:
+`Exception` has no hooks or abstract members. A subclass can set:
 
 - `name`: `Exception` already sets it to `new.target.name`; assign it only to override.
-- Public fields: every own enumerable field is spread into the HTTP error body. Use them for the client contract, for example a `code`.
-- Private context: define it with `Object.defineProperty(this, key, { value, enumerable: false })` so the HTTP body and `JSON.stringify` skip it.
+- `static readonly problemType`: a URI for the `type` member of the HTTP error body, `about:blank` by default.
+- Public fields: a string `code` goes into the HTTP error body. Any other own enumerable field does only when the class's static `problemFields` or `http.errors.includeFields` lists it.
+- Private context: define it with `Object.defineProperty(this, key, { value, enumerable: false })` so `{ ...err }` and `JSON.stringify` skip it.
 
 ### Domain exception: custom implementation
 
@@ -56,7 +57,6 @@ export class InvoiceLocked extends Forbidden {
 
   constructor(public readonly code: InvoiceLockReason, invoice: { id: number; customerId: number }) {
     super(`invoice ${invoice.id} is locked: ${code}`);
-    this.name = new.target.name;
     Object.defineProperty(this, 'invoice', { value: invoice, enumerable: false });
   }
 }
@@ -80,15 +80,15 @@ try {
 }
 ```
 
-Thrown from a controller, `InvoiceLocked` answers 403 with `code` and `message` in the body, and without `invoice`.
+Thrown from a controller, `InvoiceLocked` answers 403 with `code` and `detail` (the message) in the body, and without `invoice`.
 
 ## Important behaviour
 
 - The HTTP mapping matches by class **name**, not by identity. A domain class named like a mapped class (your own `BadRequest`) takes that class's status, whatever it extends.
 - Two domain classes with the same name in different packages share one map entry.
 - A minifier that renames classes breaks the lookup; a renamed exception misses the map and answers 500.
-- `Exception` defines `name` as a non-enumerable own field, so it does not appear in the HTTP body. Assigning `this.name = new.target.name` in a subclass (as `@spinajs/authz` and `@spinajs/teams` do) keeps it non-enumerable and is redundant.
-- A constructor parameter property (`public readonly code`) is enumerable. A `declare` field plus `Object.defineProperty(..., { enumerable: false })` keeps a value out of the body.
+- `Exception` defines `name` as a non-enumerable own field, so it does not appear in the HTTP body. Assigning `this.name = new.target.name` in a subclass keeps it non-enumerable and is redundant.
+- A constructor parameter property (`public readonly code`) is enumerable. A `declare` field plus `Object.defineProperty(..., { enumerable: false })` keeps a value out of the body even when its name is listed.
 
 ## Best practices
 
@@ -108,20 +108,19 @@ export class InvoiceLocked extends Forbidden {}
 ```
 
 ```ts
-// Don't: the whole user row, with its password hash, lands in the 403 body
+// Don't: the listed row, with its password hash, lands in the 403 body
 export class AccountSuspended extends Forbidden {
-  constructor(public user: User) {
+  static readonly problemFields = ['user'];
+  constructor(public readonly user: User) {
     super(`account ${user.id} is suspended`);
   }
 }
 
-// Do: keep server-side context non-enumerable
+// Do: list only the value the client needs
 export class AccountSuspended extends Forbidden {
-  declare readonly user: User;
-  constructor(user: User) {
+  static readonly problemFields = ['suspendedUntil'];
+  constructor(user: User, public readonly suspendedUntil: string) {
     super(`account ${user.id} is suspended`);
-    this.name = new.target.name;
-    Object.defineProperty(this, 'user', { value: user, enumerable: false });
   }
 }
 ```
@@ -136,21 +135,20 @@ import { InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/
 export class PhoneAlreadyVerified extends ResourceDuplicated {
   constructor(userId: number) {
     super(`user ${userId} already has a verified phone`);
-    this.name = new.target.name;
   }
 }
 
 export class VerificationNotStarted extends ResourceNotFound {
   constructor(userId: number) {
     super(`no phone verification in progress for user ${userId}`);
-    this.name = new.target.name;
   }
 }
 
 export class WrongVerificationCode extends InvalidArgument {
+  static readonly problemFields = ['fieldName', 'errorCode', 'attemptsLeft'];
+
   constructor(public readonly attemptsLeft: number) {
     super('verification code does not match', 'code', 'WRONG_CODE');
-    this.name = new.target.name;
   }
 }
 
@@ -187,7 +185,6 @@ export class PaymentGatewayFailed extends UnexpectedServerError {
 
   constructor(public readonly paymentId: string, gatewayResponse: unknown) {
     super(`payment ${paymentId} could not be captured`);
-    this.name = new.target.name;
     Object.defineProperty(this, 'gatewayResponse', { value: gatewayResponse, enumerable: false });
   }
 }
@@ -204,4 +201,4 @@ export async function capture(paymentId: string): Promise<void> {
 
 - [Exception classes](01-exception-classes.md): the base classes and the status each one gets.
 - [HTTP error mapping](03-http-error-mapping.md): give a domain exception its own status instead of the inherited one.
-- [`@spinajs/http`](../http/README.md): spreads the exception's enumerable fields into the error body.
+- [`@spinajs/http`](../http/README.md): builds the error body from the exception's message, `code` and listed fields.

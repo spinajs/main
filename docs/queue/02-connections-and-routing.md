@@ -44,20 +44,20 @@ Reading any other route option, in `QueueClient.getRouteOption(message, key)`: t
 | `queue.connections[].defaultQueueDeadLetterChannel` | `string` | | broker channel | Dead-letter channel when the route sets none |
 | `queue.connections[].host`, `port`, `login`, `password`, `clientId`, `queue`, `options` | | | | Connection details, read by the transport |
 | `queue.connections[].reconnectDelay`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout`, `receiptTimeout` | `number` (ms) | | | Timing, read by the transports that support it |
-| `queue.connections[].retryDelay` | `number` (ms) | | | Base delay of the transport's retry backoff for failed jobs |
+| `queue.connections[].retryDelay` | `number` (ms) | `0` | integer `>= 0` | Base delay of the transport's retry backoff for failed jobs |
 | `queue.connections[].debug` | `boolean` | | | Log transport protocol chatter at `debug` instead of `trace` |
 | `queue.connections[].credentialProvider` | `string` | | DI name of an `IQueueCredentialsProvider` | See [Credential providers](05-credential-providers.md) |
-| `queue.routing` | `IQueueMessageRoutingOptions` | unset | | Routes keyed by message class name |
+| `queue.routing` | `IQueueMessageRoutingOptions` | `{}` | | Routes keyed by message class name |
 | `queue.routing.<Name>` | `string \| IMessageRoutingOption \| (string \| IMessageRoutingOption)[]` | | | A channel, an option object, or several |
 | `queue.routing.<Name>.connection` | `string` | `queue.default` | a connection name | Connection of the message |
 | `queue.routing.<Name>.channel` | `string` | connection's default channel | broker channel | Channel of the message |
 | `queue.routing.<Name>.deadLetterChannel` | `string` | connection's `defaultQueueDeadLetterChannel` | broker channel | Where the transport moves a message it gives up on |
-| `queue.routing.<Name>.maxRetries` | `number` | unset | integer `>= 0` | Retry count for a job emitted without `RetryCount`, and for an event under `onEventFailure: 'retry'`. An explicit `RetryCount`, `0` included, wins. In an array route, the first item of the connection that declares it applies. An invalid value is ignored with one warning per message name. `QueueService` and every transport that executes the [delivery decision](11-delivery-contract.md) read it |
+| `queue.routing.<Name>.maxRetries` | `number` | unset | integer `>= 0` | Retry count for a job emitted without `RetryCount`, and for an event under `onEventFailure: 'retry'`. An explicit `RetryCount`, `0` included, wins. In an array route, the first item of the connection that declares it applies. An invalid value fails the boot with `InvalidConfiguration`. `QueueService` and every transport that executes the [delivery decision](11-delivery-contract.md) read it |
 | `queue.routing.<Name>.backoff` | `{ kind, delayMs, maxDelayMs? }` | `{ kind: 'exponential', delayMs: <connection retryDelay> }` | `kind` `'fixed'` or `'exponential'`; `delayMs` and `maxDelayMs` integers `>= 0` (milliseconds) | Delay before each retry: `delayMs`, or `delayMs * 2^(n-1)` for the n-th retry, capped at `maxDelayMs`. See [Delivery contract](11-delivery-contract.md) |
 | `queue.routing.<Name>.onEventFailure` | `'drop' \| 'retry'` | `'drop'` | | What a failed event handler leads to: `'drop'` acks the event, `'retry'` retries it like a job, into the failing subscriber only, and dead-letters it once `maxRetries` is used up |
 | `queue.routing.<Name>.groupBy` | `string` | unset | a message field name, not blank; `true`, `false`, a number or `null` fail the boot instead of becoming the name `'true'` or `'5'` | SQS FIFO: the field whose value is the `MessageGroupId`. A route to a `.fifo` queue needs it |
 
-`backoff`, `onEventFailure` and `groupBy` are checked twice: at boot by the `queue.routing` configuration schema that `QueueBootstrapper` registers, and by `consume()`, which throws `InvalidArgument` before it subscribes on any connection when one of the message's routes holds an invalid one. The schema also states the shape of a route: a string, an object, or an array of those.
+`backoff`, `onEventFailure`, `groupBy` and `maxRetries` are checked at boot by the `queue.routing` configuration schema, which the queue registers when it is imported and again in `QueueBootstrapper`. The schema also states the shape of a route: a string, an object, or an array of those.
 
 Each transport decides which connection keys it reads; check its docs.
 

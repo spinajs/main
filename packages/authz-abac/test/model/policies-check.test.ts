@@ -3,7 +3,7 @@ import 'mocha';
 import sinon from 'sinon';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { AuthzConfigError, DefaultConditionCompiler, PermissionRegistryImpl, TRUE } from '@spinajs/authz';
+import { DefaultConditionCompiler, PermissionRegistryImpl, TRUE } from '@spinajs/authz';
 import type { DecisionRequest } from '@spinajs/authz';
 import type { Policy } from '../../src/contracts.js';
 import { TestLog, fakeEvaluationContext, fakeModelInitContext, userPrincipal } from '@spinajs/authz-testing';
@@ -176,15 +176,6 @@ describe('authz-abac: AbacModel checks its stores (cache.policiesCheckSeconds)',
     await m.dispose();
 
     expect(clock.countTimers()).to.equal(0);
-  });
-
-  it('refuses a check interval that is not a finite number of seconds', async () => {
-    const m = new AbacModel({ stores: [new MemoryPolicyStore([open])] });
-    let error: unknown;
-    await m.init(fakeModelInitContext({ permissions: REGISTRY, config: { cache: { policiesCheckSeconds: 'soon' } } })).catch((e: unknown) => {
-      error = e;
-    });
-    expect(error).to.be.instanceOf(AuthzConfigError).and.have.property('message', 'authz.abac.cache.policiesCheckSeconds must be a finite number of seconds');
   });
 });
 

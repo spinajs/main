@@ -35,7 +35,7 @@ export class LocalAssetServer {
     const range = this.portRange();
     const hasRange = !!range && range.length > 0;
     const maxAttempts = hasRange ? MAX_PORT_ATTEMPTS : 1;
-    // Package configs concatenate among themselves, and two of them ship templates.pdf.static.portRange.
+    // Package config files concatenate their arrays, so a range another package appends comes last.
     const [min, max] = hasRange ? range!.slice(-2) : [];
     let lastErr: any;
 

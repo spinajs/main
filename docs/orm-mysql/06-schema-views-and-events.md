@@ -87,6 +87,7 @@ MySQL commits implicitly before and after `CREATE`, `ALTER`, `DROP`, `TRUNCATE` 
 - `Migration.Transaction.Mode = PerMigration` or `PerRun` opens a transaction, but a migration that fails after its third `CREATE TABLE` leaves all three applied.
 - A data change made before DDL in the same transaction is committed by that DDL.
 - A data change made after the DDL stays in the transaction. The driver runs a transaction with `autocommit = 0`, so the transaction's `COMMIT` or rollback decides it (see [Transactions](03-transactions.md#important-behaviour)).
+- `down()` may run against a half-applied `up()`.
 - Under `PerRun` this includes the tracking rows: when a later migration of the same run fails, the "finished" rows of the migrations since the last DDL are rolled back while their DDL stays, so the next run sees them as interrupted and runs them again. On MySQL prefer `PerMigration`, where each migration's tracking row commits with it. The default, `None`, is not affected.
 
 #### Repairing a `PerRun` run that hit this
@@ -98,13 +99,10 @@ Example: migration `A` created a table, then `B` failed in the same run. `A`'s t
 3. If nothing of it is missing, or you applied the missing data change by hand, record it as applied: `npx spinajs migrate-resolve --name A_2026_11_01_00_00_00 --applied`. Otherwise undo its DDL by hand and record `--rolled-back`, so that the next run applies it whole.
 4. Fix `B`, record its outcome with `migrate-resolve` as [Resolving failed migrations](../orm-cli/04-resolving-failed-migrations.md) describes, set `Migration.Transaction.Mode` to `PerMigration`, and run `migrate-up`.
 
-These steps were not run against this branch.
-- `down()` may run against a half-applied `up()`.
-
 ### Migrations
 
 - The tracking table defaults to `spinajs_migration` and is created with `createTableIfAbsent`, scoped to the connection's own database (`table_schema = DATABASE()`).
-- Inside a transaction every statement runs on the transaction's connection, in order. Outside one, the statements of a multi-statement compile run on separate pooled connections at the same time.
+- The statements of a multi-statement compile run one after another, in compile order. Inside a transaction they run on the transaction's connection; outside one, each may take a different pooled connection.
 
 ## Configuration
 
@@ -114,7 +112,7 @@ These steps were not run against this branch.
 | `db.Connections[].Migration.Table` | `string` | `spinajs_migration` | | Tracking table. |
 | `db.Connections[].Migration.Transaction.Mode` | `MigrationTransactionMode` | `None` | `None`, `PerMigration`, `PerRun` | Wraps migrations in a transaction; DDL still commits implicitly. |
 
-Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8.0 or MariaDB 10.5.2 for `RENAME COLUMN`. Nullable `TIMESTAMP` columns work with either `explicit_defaults_for_timestamp` value.
+Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8.0 or MariaDB 10.5.2 for `RENAME COLUMN`; MySQL 8.0.13 for `default().date()`, which writes an expression default. Nullable `TIMESTAMP` columns work with either `explicit_defaults_for_timestamp` value.
 
 ## Services and extension points
 
@@ -181,6 +179,7 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 ## Important behaviour
 
 - A multi-statement compile (`alterTable()` with several changes, `cloneTable()` with `deepClone()`) is sent one statement after another, in compile order. Outside a transaction each statement may take a different pooled connection.
+- `comment()`, `enum()` and `set()` members and string defaults double single quotes only, and MySQL reads a backslash in them as an escape. Double it: `comment('C:\\\\temp')` stores `C:\temp`.
 - `TRUNCATE TABLE` resets the auto-increment counter and cannot be rolled back.
 - `onDelete` / `onUpdate` foreign keys need InnoDB tables; MyISAM accepts the syntax and ignores the constraint.
 - A view body has no placeholders: its bindings are inlined by `MySqlLiteralQuoter`, which escapes backslashes (`'it\'s'`).
@@ -193,19 +192,18 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 
 - Keep one DDL change per migration step, so a partial failure is easy to reason about.
 - Write `down()` with `ifExists()` on every drop, since it may run after a half-applied `up()`.
-- Await DDL statements one at a time, or run them inside `driver.transaction()`, when their order matters.
 - Guard event migrations with `supportedFeatures().events`, so the same migration runs on SQLite in tests.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: one alterTable() with a rename and a new column; the two ALTER statements race
+// Don't: a rename next to another change; the rename is sent first, so the next ALTER names a table that is gone
 await connection.schema().alterTable('invoices', (t) => {
   t.rename('invoice');
   t.int('DueDays').addColumn();
 });
 
-// Do: await each change
+// Do: rename last, in a call of its own
 await connection.schema().alterTable('invoices', (t) => t.int('DueDays').addColumn());
 await connection.schema().alterTable('invoices', (t) => t.rename('invoice'));
 ```

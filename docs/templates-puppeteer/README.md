@@ -21,6 +21,7 @@ npm install @spinajs/templates-puppeteer
 | [Custom Puppeteer renderers](03-custom-renderers.md) | Subclass `PuppeteerRenderer`, register it for `Templates`, per-options instances, the protected hooks, replacing `PdfRenderer` |
 | [Browser pool](04-browser-pool.md) | `BrowserPool`: one reused Chromium per renderer, relaunch on crash, close on `dispose()`; render in a remote Chrome |
 | [Local asset server](05-local-asset-server.md) | `LocalAssetServer`: per-render loopback static server, port range, serving extra asset folders |
+| [Untrusted content](06-untrusted-content.md) | What a rendered page may load and run, and a renderer for HTML that users write |
 
 ## Recipes
 

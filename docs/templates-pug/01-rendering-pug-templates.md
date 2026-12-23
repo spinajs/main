@@ -40,11 +40,11 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.pug` | `pug.Options` | unset (pug defaults) | Any [pug option](https://pugjs.org/api/reference.html#options): `basedir`, `doctype`, `filters`, `globals`, `compileDebug`, `self`, `plugins`, ... | Passed to every `pug.compileFile()` call. `filename` is set by pug from the path |
+| `templates.pug` | `pug.Options` | `{}` (pug defaults) | Any [pug option](https://pugjs.org/api/reference.html#options): `basedir`, `doctype`, `filters`, `globals`, `compileDebug`, `self`, `plugins`, ... | Passed to every `pug.compileFile()` call. `filename` is set by pug from the path |
 | `templates.cache.mode` | `'cache' \| 'revalidate' \| 'always'` | unset: `always` when `configuration.isDevelopment` is `true`, else `cache` | `cache`, `revalidate`, `always` | Owned by [`@spinajs/templates`](../templates/README.md). `cache` compiles once per template; `revalidate` stats the source on every render and recompiles when its mtime and size (or remote version) change; `always` recompiles on every render |
 | `configuration.isDevelopment` | `boolean` | `false` | | Picks the cache mode when `templates.cache.mode` is unset |
 
-The package ships no config file, so `templates.pug` is unset until you set it.
+The package ships no config file. `PUG_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of the common keys at boot (`basedir`, `doctype`, `pretty`, `filters`, `self`, `debug`, `compileDebug`, `globals`, `cache`, `inlineRuntimeFunctions`, `plugins`) and fails the boot with `InvalidConfiguration` on a wrong one; other keys pass unchecked, and with no section `templates.pug` reads as `{}`.
 
 ```ts
 // config/templates.ts in your app
@@ -73,7 +73,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `.pug` engine | `TemplateRenderer` (plus `PugRenderer` itself), singleton; registered by `@Injectable(TemplateRenderer)` when the package is imported; injected into `Templates` as `Array.ofType(TemplateRenderer)` | `PugRenderer` | None shipped | Subclass and swap it: see [Customizing `PugRenderer`](03-customizing-pug-renderer.md). Add more pug engines: see [Additional pug engines](04-additional-pug-engines.md) |
-| Pug compiler options | config key `templates.pug`, read on every compile | unset | | Set the key; or override `compile()` to compute options per template |
+| Pug compiler options | config key `templates.pug`, read on every compile | `{}` | | Set the key; or override `compile()` to compute options per template |
 
 ## Important behaviour
 
@@ -82,7 +82,7 @@ export default {
 - **Includes in remote templates.** A template from a remote `fs://` provider compiles from a temp copy, so its relative `include` and `extends` resolve against the temp folder and fail. Keep layouts and partials on a local provider, or use absolute includes with `templates.pug.basedir` set to a local folder. Local `fs://` providers compile the real file, so relative includes work.
 - **Partials are not watched.** The cache key and the `revalidate` change token cover the entry template only. Editing an included or extended file does not trigger a recompile in `cache` or `revalidate` mode.
 - **Do not set `templates.pug.cache`.** Pug then keeps its own cache by file name, and `revalidate` and `always` keep getting the old compile.
-- **The model is copied, not mutated.** `buildContext()` merges it into a fresh object with lodash `merge`. Top-level getters and prototype methods of a class instance are lost; nested objects are passed by reference. Wrap a class instance: `{ invoice }`, not `invoice`.
+- **The model is copied, not mutated.** `buildContext()` merges it into a fresh object with lodash `merge`. Top-level getters and prototype methods of a class instance are lost. Nested plain objects and arrays are copied too, nested class instances are passed by reference. Wrap a class instance: `{ invoice }`, not `invoice`.
 - **Helper names win.** A model key named `__`, `__n`, `__l` or `__h` is overwritten by the translation helper.
 - **`IRenderOptions.onProgress` is ignored.** `PugRenderer` never reports progress; `redact` still works because `Templates` applies it.
 - **Output is written synchronously.** `renderToFile()` uses `fs.writeFileSync`, which blocks the event loop for large files.

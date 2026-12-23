@@ -19,15 +19,8 @@ import { authnSecretFindings, safeMessage, secretStoringSteps } from './secrets.
 import { clientAddressFindings } from './client-address.js';
 import type { AuthnConfigFinding } from './secrets.js';
 
-// TODO: checking manualy config entries should be removes
-// * anything can be checked with schema / json schema shoul be checked
-// * if missing DI functions checks - extend json schema validation with DI  - extend validator package if needed
-
 function strategyFindings(container: IContainer, config: AuthnConfigSource): AuthnConfigFinding[] {
-  const listed = config.get<unknown>('authn.strategies') ?? [];
-  // A list the schema refuses is reported as a schema finding; there is nothing to check here.
-  if (!Array.isArray(listed)) return [];
-  const entries = listed as StrategyEntry[];
+  const entries = config.get<StrategyEntry[]>('authn.strategies');
   if (entries.length === 0) return [{ topic: 'strategies', level: 'warning', message: 'authn.strategies lists no strategy: nothing can authenticate' }];
   const registered = container.getRegisteredNames(AuthenticationStrategy);
   const missing = entries.filter((e) => !registered.includes(e.service));
@@ -57,8 +50,7 @@ async function throttleFindings(container: IContainer, config: AuthnConfigSource
  * logins of their users; another authn.mfa.policy.service decides for itself. Names steps only, never an identity.
  */
 async function enrolmentFindings(container: IContainer, config: AuthnConfigSource): Promise<AuthnConfigFinding[]> {
-  const entries = config.get<unknown>('authn.mfa.steps');
-  const listed = new Set(Array.isArray(entries) ? (entries as { name?: unknown }[]).map((e) => e?.name) : []);
+  const listed = new Set(config.get<{ name: string }[]>('authn.mfa.steps').map((e) => e.name));
   let sources: readonly MfaEnrolments[];
   try {
     sources = await container.resolve(Array.chainOf(MfaEnrolments));
@@ -76,11 +68,11 @@ async function enrolmentFindings(container: IContainer, config: AuthnConfigSourc
   }
   if (unlisted.size > 0) {
     const names = [...unlisted].map(q).join(', ');
-    const policy = config.get<unknown>('authn.mfa.policy.service');
+    const policy = config.get<string>('authn.mfa.policy.service');
     const effect =
-      policy === undefined || policy === 'DefaultMfaPolicy'
+      policy === 'DefaultMfaPolicy'
         ? 'their password logins are refused until each is listed'
-        : `DefaultMfaPolicy refuses their password logins, but authn.mfa.policy.service names ${q(String(policy))}, which decides; list each step`;
+        : `DefaultMfaPolicy refuses their password logins, but authn.mfa.policy.service names ${q(policy)}, which decides; list each step`;
     out.push({ topic: 'mfa', level: 'error', message: `users are enrolled in ${unlisted.size} MFA step(s) authn.mfa.steps does not list (${names}): ${effect}, e.g. for totp install @spinajs/authn-totp and list { name: 'totp', service: 'TotpMfaStep' }` });
   }
   return out;
@@ -154,14 +146,10 @@ export async function checkAuthnConfig(container: IContainer): Promise<AuthnConf
   out.push(...clientAddressFindings(config));
 
   // Without http.cors (any falsy value), @spinajs/http sends CORS headers on @Cors routes only: browsers keep the same-origin rule elsewhere.
-  const cors = config.get<unknown>('http.cors');
-  if (cors) {
-    const origins = (cors as { origins?: unknown }).origins;
-    if (origins !== undefined && origins !== null && !Array.isArray(origins)) {
-      out.push({ topic: 'cors', level: 'warning', message: 'http.cors.origins is not a list: @spinajs/http refuses to start; list the origins your browser clients use' });
-    } else if (!Array.isArray(origins) || origins.length === 0) {
-      out.push({ topic: 'cors', level: 'warning', message: 'http.cors.origins is empty or not set: no cross-origin request is allowed (A31); list the origins your browser clients use' });
-    }
+  // The shape is the http schema's: origins is a list or null.
+  const cors = config.get<{ origins?: string[] | null } | null | undefined>('http.cors');
+  if (cors && !cors.origins?.length) {
+    out.push({ topic: 'cors', level: 'warning', message: 'http.cors.origins is empty or not set: no cross-origin request is allowed (A31); list the origins your browser clients use' });
   }
 
   return out;

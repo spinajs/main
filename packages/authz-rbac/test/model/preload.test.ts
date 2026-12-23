@@ -168,17 +168,6 @@ describe('authz-rbac model: preload and the assignment cache', () => {
     expect(syncVote(model.evaluate(list(principal), ctx())).permitWhen).to.deep.equal(TRUE);
   });
 
-  it('refuses an assignmentsTtlSeconds that is not a finite number at init (an unvalidated configuration)', async () => {
-    for (const cache of [{ assignmentsTtlSeconds: 'soon' }, { assignmentsTtlSeconds: Infinity }, { assignmentsTtlSeconds: {} }]) {
-      const err = await setup({ config: { cache } }).then(
-        () => undefined,
-        (e: Error) => e,
-      );
-      expect(err, JSON.stringify(cache)).to.be.instanceOf(AuthzConfigError);
-      expect(err?.message).to.contain('authz.rbac.cache.assignmentsTtlSeconds');
-    }
-  });
-
   it('preload before init throws AuthzConfigError; invalidate before init does nothing', async () => {
     const m = new RbacModel({ roles: new MemoryRoleStore([]), assignments: new MemoryAssignmentStore() });
     const err = await m.preload(alice, ctx()).then(

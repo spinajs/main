@@ -53,6 +53,16 @@ export interface IBootOptions {
   model?: AuthorizationModel;
 }
 
+// Key by key, down to the keys of a block: the in-memory configuration is not validated, so a key the test leaves out
+// keeps its shipped scheduler default.
+function schedulerEntries(section: Record<string, unknown>): Array<[string, unknown]> {
+  return Object.entries(section).flatMap(([key, value]): Array<[string, unknown]> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.entries(value).map(([inner, v]): [string, unknown] => [`scheduler.${key}.${inner}`, v])
+      : [[`scheduler.${key}`, value]],
+  );
+}
+
 function config(opts: IBootOptions): Record<string, unknown> {
   const permissions = Object.fromEntries(Object.entries(schedulerHttpConfig.authz.permissions).map(([name, def]) => [`authz.permissions.${name}`, def]));
 
@@ -85,10 +95,8 @@ function config(opts: IBootOptions): Record<string, unknown> {
       securitySchemes: { cookieAuth: { type: 'apiKey', in: 'cookie', name: 'ssid' } },
       security: [{ cookieAuth: [] }],
     },
-    scheduler: {
-      ...(opts.scheduler ?? { enabled: false }),
-      http: { sse: { heartbeat: TEST_HEARTBEAT_MS } },
-    },
+    ...Object.fromEntries(schedulerEntries(opts.scheduler ?? { enabled: false })),
+    'scheduler.http.sse.heartbeat': TEST_HEARTBEAT_MS,
     ...permissions,
     'db.DefaultConnection': 'default',
     'db.Connections': [

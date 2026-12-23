@@ -120,7 +120,7 @@ export async function shipOpenOrders() {
 - **Streaming.** `supportedFeatures().streaming` is `true` only with read handles on a WAL file. The driver reads the journal mode once, in `connect()`, and never changes it. Without WAL, `stream()` pages by keyset instead of holding a cursor. See [Streams](../../orm/20-streams.md#drivers).
 - **Transactions.** Outermost transactions of one connection run one at a time; nested ones are savepoints. While a transaction is open, writes from other async paths wait for it, and reads on read handles see committed rows only. See [Transactions](../03-transactions.md).
 - **`BEGIN IMMEDIATE`.** The default `BEGIN` is deferred: a transaction that reads first and writes later can fail with `SQLITE_BUSY` when another process took the write lock in between. `IMMEDIATE` takes the lock at `BEGIN`, waiting up to the busy timeout.
-- **Retries.** A statement outside a transaction that still fails with `SQLITE_BUSY` is retried on the same handle per `Resilience.MaxRetries`, `RetryDelay` and `MaxRetryDelay`. Inside a transaction it fails at once and the transaction rolls back.
+- **Retries.** A statement outside a transaction that still fails with `SQLITE_BUSY` is retried on the same handle per `Resilience.MaxRetries`, `RetryDelay` and `MaxRetryDelay`. Inside a transaction it is not retried and the transaction rolls back.
 
 ## Variations
 
@@ -132,8 +132,8 @@ export async function shipOpenOrders() {
 
 - **WAL set after boot.** `schema().raw('PRAGMA journal_mode = WAL')` on a running connection changes the file, but `stream()` keeps paging by keyset until the next `connect()`. Set it before `super.connect()` as above.
 - **WAL on a network share.** WAL needs shared memory between the processes that open the file (the `-shm` file beside it). Keep the database on a local disk, and back it up with the `-wal` file or after a checkpoint.
-- **Long transactions.** Every other outermost transaction and every write from another request waits for the open one. Commit in small batches; a long transaction also fails at once on `SQLITE_BUSY`, where an autocommit statement would be retried.
-- **Concurrent writes in one request.** Run related writes in one `transaction()`, one after another. Do not open several transactions, or nested ones, under `Promise.all`: outermost transactions queue anyway, and savepoints of one transaction interleave.
+- **Long transactions.** Every other outermost transaction and every write from another request waits for the open one. Commit in small batches; a transaction also fails on its first `SQLITE_BUSY`, where an autocommit statement would be retried.
+- **Concurrent writes in one request.** Run related writes in one `transaction()`, one after another. Several transactions under `Promise.all` gain nothing: outermost transactions queue, and nested ones take turns.
 - **An iterator dropped without `return()`.** A stream driven by hand with `next()` and abandoned holds its statement on the read handle until it is garbage-collected. `for await` with `break` releases it.
 
 ## See also

@@ -2,11 +2,9 @@ import { expect } from 'chai';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
-import { DataValidator } from '@spinajs/validation';
 import {
   defineSchedule,
   SCHEDULER_CONFIGURATION_SCHEMA,
-  SCHEDULER_DEFAULTS,
   ScheduledTask,
   ScheduleNotFound,
   ScheduleRegistry,
@@ -14,6 +12,7 @@ import {
   undefineSchedule,
 } from '../src/index.js';
 import shippedConfig from '../src/config/scheduler.js';
+import { applySchedulerSchema } from './support/config.js';
 import { bootTestEnv } from './support/env.js';
 
 chai.use(chaiAsPromised);
@@ -45,20 +44,21 @@ describe('ScheduleRegistry', () => {
     await expect(DI.resolve(ScheduleRegistry)).to.be.rejectedWith(ScheduleValidationError);
   });
 
-  it('ships defaults that satisfy the configuration schema', async () => {
+  it('ships values that satisfy the configuration schema', async () => {
     await bootTestEnv();
-    const validator = await DI.resolve(DataValidator);
-    // $id and the custom keyword are only meaningful to @spinajs/configuration's own ajv instance
-    const { $id, $configurationModule, ...schema } = SCHEDULER_CONFIGURATION_SCHEMA as Record<string, unknown>;
-    const [ok, errors] = validator.tryValidate(schema, SCHEDULER_DEFAULTS);
-    expect(errors).to.eq(null);
+    const { ok } = await applySchedulerSchema(structuredClone(shippedConfig.scheduler));
     expect(ok).to.eq(true);
-    expect($id).to.be.a('string');
-    expect($configurationModule).to.eq('scheduler');
+    expect(SCHEDULER_CONFIGURATION_SCHEMA.$id).to.be.a('string');
+    expect(SCHEDULER_CONFIGURATION_SCHEMA.$configurationModule).to.eq('scheduler');
   });
 
-  it('ships the same values as SCHEDULER_DEFAULTS', () => {
-    expect(shippedConfig.scheduler).to.deep.eq(SCHEDULER_DEFAULTS);
+  it('ships the schema defaults; scheduler.http is shipped by @spinajs/scheduler-http', async () => {
+    await bootTestEnv();
+    const { ok, value } = await applySchedulerSchema({});
+    expect(ok).to.eq(true);
+    const { http, ...defaults } = value;
+    expect(shippedConfig.scheduler).to.deep.eq(defaults);
+    expect(http).to.deep.eq({ runWaitTimeout: 30_000, sse: { heartbeat: 15_000 } });
     expect(shippedConfig.system.dirs.schedules).to.deep.eq([]);
   });
 });

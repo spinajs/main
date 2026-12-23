@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { Autoinject, DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { Argument, Cli, CliCommand, Command, CommanderError, Option } from '@spinajs/cli';
+import { Argument, Cli, CLI_ARGV_PROVIDER, CliCommand, Command, CommanderError, Option } from '@spinajs/cli';
 import '@spinajs/log';
 
 // The service and the command live in src/; they are inlined to keep the sample complete.
@@ -82,7 +82,7 @@ async function runCli(...args: string[]): Promise<void> {
   await DI.resolve(Configuration);
 
   // commander skips the first two entries, as it skips `node` and the script
-  DI.register(() => ['node', 'spinajs', ...args]).as('__cli_argv_provider__');
+  DI.register(() => ['node', 'spinajs', ...args]).asToken(CLI_ARGV_PROVIDER);
   await DI.resolve(Cli);
 }
 
@@ -112,7 +112,7 @@ describe('users:remind', () => {
 
 ## How it works
 
-`Cli` does not read `process.argv` itself: it resolves the `'__cli_argv_provider__'` factory and parses what it returns. The last registration wins and a factory is called on every resolve. `Cli` is a singleton, so a second `DI.resolve(Cli)` in the same container would return the cached instance without parsing again; `DI.clearCache()` drops the cached `Cli`, configuration and services but keeps the registrations. Commander errors are thrown, not turned into `process.exit()`, because `Cli` calls `exitOverride()` on every command. See [Argv provider](../06-argv-provider.md) and [`Cli` service](../07-cli-service.md).
+`Cli` does not read `process.argv` itself: it resolves the `CLI_ARGV_PROVIDER` factory and parses what it returns. The last registration wins and a factory is called on every resolve. `Cli` is a singleton, so a second `DI.resolve(Cli)` in the same container would return the cached instance without parsing again; `DI.clearCache()` drops the cached `Cli`, configuration and services but keeps the registrations. Commander errors are thrown, not turned into `process.exit()`, because `Cli` calls `exitOverride()` on every command. See [Argv provider](../06-argv-provider.md) and [`Cli` service](../07-cli-service.md).
 
 ## Variations
 

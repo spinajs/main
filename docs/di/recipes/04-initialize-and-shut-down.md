@@ -97,7 +97,7 @@ See [Service lifecycle](../10-service-lifecycle.md) and [Resolving services](../
 - **Work in the constructor.** `@Autoinject` properties are assigned after the constructor returns, and a promise started there cannot be awaited by callers. Do setup in `resolve()`.
 - **Forgetting `super.resolve()`** leaves `Resolved` at `false`.
 - **A plain class typed as sync arrives as a `Promise`** when it depends on an async service. The type of `DI.resolve(OrderRepository)` is `OrderRepository`; the value is a promise. Always `await`.
-- **Dispose order is cache order**, not reverse dependency order. A pool may be disposed before the repository that uses it; guard `dispose()` with a flag.
+- **Dispose runs in reverse resolution order.** A repository is disposed before the pool injected into it, so it can still use the pool in its `dispose()`. A service it reached later, through `@LazyInject` or a `resolve()` at run time, may already be disposed.
 - **`@NewInstance()` objects and factory results are never disposed.** The container does not cache them.
 - **A bootstrapper's module must be imported** before the entry resolves `Array.ofType(Bootstrapper)`, or it does not run.
 

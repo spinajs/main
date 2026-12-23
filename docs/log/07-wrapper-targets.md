@@ -19,7 +19,7 @@ Wrapper targets decorate other targets declared inline under `options`: fan out 
 
 `LogTarget.write()` may reject to say "not accepted". Wrappers act on that:
 
-- **Strict targets** (console, custom targets that throw) reject, so `RetryingTarget` retries them and `FallbackGroupTarget` moves to the next.
+- **Strict targets** (custom targets whose `write()` rejects when a send fails) reject, so `RetryingTarget` retries them and `FallbackGroupTarget` moves to the next.
 - **Self-healing targets** (`FileTarget`, `JsonFileTarget`, Loki, OTLP) buffer and retry internally and always resolve. Wrapping them in `RetryingTarget` does nothing.
 - Self-healing targets call `this.OnDropped?.(entry)` for entries they give up on (buffer overflow, non-retryable delivery error). `FallbackGroupTarget.resolve()` sets each inner target's `OnDropped` to write into the next inner target, so late drops also reach the fallback, with no duplicates. The last target's `OnDropped` stays `null`.
 
@@ -38,7 +38,7 @@ sequenceDiagram
 
 ## Configuration
 
-Wrappers read their settings under `options`.
+Wrappers read their settings under `options`. Each has an option type for a typed config or a subclass: `ISplitGroupTargetOptions`, `IAutoFlushTargetOptions`, `IRetryingTargetOptions` and `IFallbackGroupTargetOptions`.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |

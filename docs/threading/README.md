@@ -2,7 +2,7 @@
 
 Coordination helpers for SpinaJS code: a named mutex behind a replaceable DI service, an in-process critical section and rate limit, and timer helpers.
 
-It does **not** ship a mutex backend. `Mutex` is abstract: register an implementation, such as `OrmMutex` from [`@spinajs/orm-threading`](../orm-threading/README.md), before the first `mutex_*` call. It does **not** start worker threads or processes.
+It does **not** ship a mutex backend. `Mutex` is abstract: register an implementation, such as `OrmMutex` from [`@spinajs/orm-threading`](../orm-threading/README.md), before the first `mutex_*` call. It does **not** start worker threads or processes: everything here runs on the event loop of the calling process.
 
 ## Install
 
@@ -55,5 +55,5 @@ export async function sendDailyDigest(send: () => Promise<void>): Promise<boolea
 ## Related packages
 
 - [`@spinajs/orm-threading`](../orm-threading/README.md): `OrmMutex`, the database-backed `Mutex` implementation.
-- [`@spinajs/di`](../di/README.md): the container `Mutex`, the `__log__` factory and the critical section registry live in.
-- [`@spinajs/log`](../log/README.md): registers the `__log__` factory that `criticalSection` needs.
+- [`@spinajs/di`](../di/README.md): the container that holds the `Mutex` registration and the `__log__` factory.
+- [`@spinajs/log`](../log/README.md): registers the `__log__` factory; with it, `criticalSection` writes `trace` lines.

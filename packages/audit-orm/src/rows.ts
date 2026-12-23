@@ -106,8 +106,6 @@ export function findConnection(name: string): OrmDriver | undefined {
 /** A connection alias such as `default` named by the driver's own name; an unknown name as is. */
 export const driverName = (connection: string): string => findConnection(connection)?.Options.Name ?? connection;
 
-export const positive = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : fallback);
-
 export const personKeyOf = (dataSubject: string, tenant: string | undefined): string => JSON.stringify([dataSubject, tenant ?? null]);
 
 export function auditConnection(name: string): OrmDriver {

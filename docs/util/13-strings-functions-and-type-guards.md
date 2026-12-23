@@ -8,10 +8,10 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 
 | Function | Behaviour |
 | --- | --- |
-| `trimChar(s, char)` | Removes `char` from both ends: `trimChar('__x__', '_')` is `'x'` |
+| `trimChar(s, char)` | Removes the single character `char` from both ends: `trimChar('__x__', '_')` is `'x'`. A longer `char` never matches, and `s` comes back unchanged |
 | `capitalize(s)` | Upper-cases the first character |
 | `capitalizeWords(s)` | Capitalizes every whitespace-separated word, keeping the original spacing |
-| `truncate(s, length, suffix = '…', { codePoints? })` | At most `length` characters, suffix included: `truncate('the quick brown fox', 9)` is `'the quic…'`. With `codePoints: true` it counts code points and never splits a surrogate pair |
+| `truncate(s, length, suffix = '…', { codePoints? })` | At most `length` characters, suffix included: `truncate('the quick brown fox', 9)` is `'the quic…'`. With `codePoints: true` (`TruncateOptions`) it counts code points and never splits a surrogate pair |
 | `truncateWords(s, count, suffix = '…')` | At most `count` words: `truncateWords('the quick brown fox', 2)` is `'the quick…'` |
 | `isNullOrWhitespace(s)` | `true` for `null`, `undefined`, `''` and whitespace only |
 | `asciiLower(s)` | Lower-cases `A`-`Z` only. `toLowerCase` also folds some non-ASCII letters to ASCII (the Kelvin sign U+212A becomes `k`), so use this for identifiers such as e-mail addresses |
@@ -33,9 +33,9 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | --- | --- |
 | `toEpochMs(v)` | Milliseconds of a valid `Date`, also one from another realm (read through `Date.prototype.getTime`); `undefined` for an invalid Date or anything else |
 | `isValidDate(v)` | Type guard: a `Date` from any realm that holds a time |
-| `parseIsoInstant(text, { dateOnly? })` | Strict ISO 8601 instant: `YYYY-MM-DDThh:mm[:ss[.fraction]]` with `Z` or `±hh:mm`. A time needs a zone, and every field must be in range, so `2026-02-30`, `24:00` and `:60` give `undefined` instead of rolling over. `dateOnly: true` also reads `YYYY-MM-DD` as UTC midnight. Fractions past milliseconds are truncated |
+| `parseIsoInstant(text, { dateOnly? })` | Strict ISO 8601 instant: `YYYY-MM-DDThh:mm[:ss[.fraction]]` with `Z` or `±hh:mm`. A time needs a zone, and every field must be in range, so `2026-02-30`, `24:00` and `:60` give `undefined` instead of rolling over. `dateOnly: true` also reads `YYYY-MM-DD` as UTC midnight. Fractions past milliseconds are truncated. The options type is `ParseIsoInstantOptions` |
 | `sameInstant(a?, b?)` | `true` when two optional Luxon `DateTime`s are the same moment; two absent values are equal, an absent and a present one are not |
-| `parseDuration(value, field = 'duration')` | Milliseconds from a number (taken as milliseconds) or text such as `500ms`, `10s`, `5m`, `2h`, `30d`, `1w`; a negative or non-finite number, or other text, throws `InvalidArgument` naming `field` |
+| `parseDuration(value, field = 'duration')` | Milliseconds from a number (taken as milliseconds) or text such as `500ms`, `10s`, `5m`, `1.5h`, `30d`, `1w`, in any case (`5M` is five minutes); a negative or non-finite number, or other text, throws `InvalidArgument` naming `field` |
 
 ### Maybe-async values
 

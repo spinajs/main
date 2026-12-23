@@ -55,6 +55,37 @@ const changes = diffSchema(target, columns, extras, { dialect: sqlDialectOf(Sqli
 
 `columns` maps each table to its `schema().tableInfo()` descriptors; `extras` maps it to its `schema().tableIndexes()`, `schema().tableForeignKeys()` and whether it has rows.
 
+### Types
+
+| Type | What it holds |
+|---|---|
+| `TargetTable` | One declared table: `name`, `columns` (`TargetColumn[]`), `indexes`, `foreignKeys` (`TargetForeignKey[]`: `column`, `table`, `references`), `exhaustive`, `models` (class names) |
+| `TargetColumn` | `name`, `sql` (the `ColumnSqlSpec` of the manifest), `nullable`, `primary` |
+| `SchemaChange` | One difference: `kind`, `table`, `detail`, `destructive`, `reason?`. The kinds are `createTable`, `dropTable`, `addColumn`, `dropColumn`, `alterColumn`, `addIndex`, `dropIndex` and `unmanaged` |
+| `ActionableChange`, `isActionable(change)` | Every change except `unmanaged`, which never becomes a step |
+| `DiffOptions` | Options of `diffSchema`: `base`, `prune`, `dialect`, `foreignKeysEnforced`, `allowDestructive`, `diagnostics` |
+| `LiveSchema` | What `introspectSchema()` returns: `columns`, `extras`, `dialect`, `foreignKeysEnforced?` |
+| `LiveExtras`, `LiveTableExtras` | Per table `indexes?`, `foreignKeys?` and `hasRows?`; a missing member was not read, and without `hasRows` the table counts as having rows |
+| `PlannedStep` | What `planMigration()` returns: `step`, `destructive`, `reason?`, and `undo?`, the step `down()` runs |
+| `MigrationStep` | `createTable`, `alterTable`, `createIndex`, `dropIndex` or `dropTable`, with what the schema builder needs for it. Its columns are `ColumnCall`s: `method`, `args` and `chain`, each argument a `CallArg` |
+| `GenerateOptions` | Options of `generateMigration`: `name`, `connection`, `allowDestructive`, `now` |
+
+### Helpers for a tool of your own
+
+| Function | Answers |
+|---|---|
+| `columnCall(column, mode, from?)` | The schema-builder call for a column; `mode` is `'create'`, `'add'` or `'modify'`. With `'modify'`, `from` is the live column, which supplies what the model does not state |
+| `renderStep(step)` | The TypeScript lines of a step |
+| `indexName(table, index)` | The name of an index: its own, or `uq_<table>_<columns>` / `ix_<table>_<columns>` |
+| `familiesOf(nativeType, dialect)` | The families a native type can hold; `undefined` when the type or the dialect is unknown |
+| `reportsNullability(dialect, family)` | `false` for a family listed in `untrustedNullability` |
+| `columnSpecOf(column)` | The spec of a manifest column, inferred from its TypeScript type when it has none |
+| `autoIncrementOf(column)` | Whether a column is created with auto-increment: as its spec says, else when it is an inferred integer primary key |
+| `nullsNotDistinctOf(index)` | Whether an index is unique and treats `NULL`s as equal |
+| `foldTargetTables(tables, fold, diagnostics?)` | Merges tables and columns whose names are equal under `fold`. `diffSchema` calls it for a dialect with `caseInsensitiveIdentifiers` |
+
+### Diagnostics
+
 | Code | Severity | Meaning |
 |---|---|---|
 | `MIG001` | error | Two models declare one column with different specs, or one unique index with different NULL handling |

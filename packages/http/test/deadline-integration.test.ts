@@ -77,8 +77,8 @@ class DeadlineIntegrationController extends BaseController {
 }
 
 class DeadlineIntegrationConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const config = this.Config as { http: Record<string, unknown> };
     config.http.deadline = { enabled: true, ms: 300 };
     config.http.contractTesting = { enabled: true, mode: 'throw' };

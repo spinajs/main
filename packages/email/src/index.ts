@@ -49,7 +49,7 @@ export class DefaultEmailService extends EmailService {
     return typeof flag === 'boolean' ? flag : normalizeEnvironment(process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development') === 'prod';
   }
 
-  @Config('email.attachments.check', { defaultValue: true })
+  @Config('email.attachments.check')
   protected CheckAttachments: boolean;
 
   @Config('fs.defaultProvider')
@@ -66,7 +66,7 @@ export class DefaultEmailService extends EmailService {
     // than the Senders map because config data is plainly present here, whereas the
     // population order of an @AutoinjectService field relative to resolve() is not
     // guaranteed, and a guard that silently no-ops is worse than no guard.
-    for (const c of this.Configuration?.connections ?? []) {
+    for (const c of this.Configuration.connections) {
       if (c.redirectTo?.length) {
         this.Log.error({ connection: c.name }, 'Email connection ${connection} configures redirectTo, which is refused on production. Recipients are NOT redirected.');
       }
@@ -183,8 +183,7 @@ export class DefaultEmailService extends EmailService {
     const dEmail = new EmailSend();
     dEmail.hydrate(email);
 
-    // queue-level retry: per-email override wins, then config default, then 3.
-    dEmail.RetryCount = email.retryCount ?? this.Configuration.retry?.count ?? 3;
+    dEmail.RetryCount = email.retryCount ?? this.Configuration.retry.count;
 
     /** set queue schedule */
     if (email.schedule) {

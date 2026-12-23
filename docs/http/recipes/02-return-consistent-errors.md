@@ -51,7 +51,7 @@ export class OrderAlreadyShipped extends Forbidden {
   "title": "Order Already Shipped",
   "status": 403,
   "detail": "order 7 was shipped on 2026-11-30 and cannot change",
-  "instance": "/orders/7",
+  "instance": "/orders/:id",
   "orderId": 7,
   "shippedAt": "2026-11-30"
 }
@@ -93,7 +93,7 @@ export class CheckoutController extends BaseController {
    The out-of-stock answer, always JSON, never with a stack:
 
 ```json
-{ "type": "about:blank", "title": "Api Exception", "status": 409, "detail": "Some items are out of stock", "instance": "/carts/12/checkout", "code": "stock.insufficient", "details": { "skus": ["LMP-1"] } }
+{ "type": "about:blank", "title": "Api Exception", "status": 409, "detail": "Some items are out of stock", "instance": "/carts/:id/checkout", "code": "stock.insufficient", "details": { "skus": ["LMP-1"] } }
 ```
 
 3. Translate errors you do not own at the controller with `@OnError`. A handler that returns an `Error` replaces the error; the error map then answers the new one.
@@ -139,7 +139,7 @@ export default {
 
 - Every error of a route (a policy, a middleware, an argument, the action) goes first through the route's and controller's `@OnError` handlers, then the app-wide `http.errors.handlers`, then the error map.
 - The error map is a DI map from exception class **name** to a `Response` class. The handler takes the first name on the error's prototype chain; nothing found answers 500 and logs a warning.
-- The body is built from the error: `title` from the class name, `detail` from the message, `code` when a framework exception has one, and only the fields listed in `problemFields` (or `http.errors.includeFields`).
+- The body is built from the error: `title` from the class name, `detail` from the message, `code` when a framework exception has one, and only the fields listed in `problemFields` (or `http.errors.includeFields`). `instance` is the route's path as declared, so no id or token of the request gets into it.
 
 Full detail, the default map and the `ErrorContext` of a handler: [Error handling](../11-error-handling.md) and [HTTP error mapping](../../exceptions/03-http-error-mapping.md).
 
@@ -177,7 +177,7 @@ export class Unavailable<T = any> extends Response<T> {
 - The map is keyed by class **name**: two exception classes with the same name share one status.
 - `http.errors.includeFields` copies a field from **every** exception that has it. Prefer `problemFields` on the class, and never list fields that hold secrets, SQL or tokens.
 - `details` of a `CodedHttpException` goes through `JSON.stringify`: no cycles, no `BigInt`, or the answer falls back to a 500.
-- `DI.clearCache()` in a test suite empties the error map, and every error then answers 500. Uncache only the types you registered.
+- `DI.clearRegistry()` in a test suite drops the error map, and every error then answers 500. Unregister only the types you registered.
 
 ## See also
 

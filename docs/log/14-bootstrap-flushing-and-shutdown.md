@@ -11,7 +11,7 @@
 3. `LogBotstrapper.bootstrap()`:
    1. registers the `logger` configuration schema (also registered at import);
    2. once per process, adds `process.on('beforeExit', () => Log.flushAll())`;
-   3. installs the ambient context provider: `setLogContextProvider(() => scalarContext(LogContext.active()))`;
+   3. installs the ambient context provider: `scalarContext(LogContext.active())` plus `traceId` and `spanId` of the active OpenTelemetry span;
    4. installs the perf scope backend with `wirePerfScope()`;
    5. unless `process.env.TESTING` is set, replaces its own `uncaughtException` and `unhandledRejection` handlers. They log `fatal` on the `process` logger when `Configuration` is resolved, else print to `console.error`, and set `process.exitCode = 1`. Then they flush every logger's targets (`Log.flushAll()`) and exit with 1 once the flush ends, or after 5 s if it does not; with `logger.exitOnUncaught` set to `false` they return instead and the process keeps running. The handlers belong to the container that ran the bootstrapper. When the last such container is disposed, or restored to a snapshot taken before the boot (as `createTestApp` does), the handlers are removed again. A container whose cache is cleared without `dispose()` keeps them.
 
@@ -28,7 +28,7 @@
 | --- | --- |
 | `log.flush()` | `forceFlush()` on each target of this logger, `Promise.allSettled`. Does not close anything. A logger without targets resolves at once. |
 | `Log.flushAll()` (static) | `flush()` on every logger in `Log.Loggers`. Never rejects. |
-| `Log.clearLoggers()` (static) | `flushAll()`, then `dispose()` each logger, clear `Log.Loggers`, then `dispose()` each internal logger proxy. |
+| `Log.clearLoggers()` (static) | `flushAll()`, then `dispose()` each logger, clear `Log.Loggers`, then clear `Log.InternalLoggers` and `dispose()` each internal logger proxy. |
 | DI container dispose | Disposes target singletons: `FileTarget.dispose()` stops its timer, flushes and stops the archive service; wrappers dispose their inner targets. It leaves `Log.Loggers` as it is: a logger resolved before the dispose keeps its disposed targets, and a `FileTarget` among them drops later entries without an error. A process that goes on logging after a dispose calls `await Log.clearLoggers()`, so the next `DI.resolve(Log, [name])` builds a new logger. A `@spinajs/testing` app does this in the `dispose()` of the last open app. The `uncaughtException` / `unhandledRejection` handlers are removed once no booted container is left; the `beforeExit` drain stays. |
 
 ## Configuration
@@ -53,13 +53,17 @@ The default handlers already log, flush (at most 5 s) and exit with 1. To handle
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Log, LogBotstrapper, LogContext, scalarContext, setLogContextProvider, wirePerfScope } from '@spinajs/log';
+import { activeTraceIds } from '@spinajs/tracing';
 
 DI.unregister(LogBotstrapper);
 
 @Injectable(Bootstrapper)
 export class FailFastLogBootstrapper extends Bootstrapper {
   public bootstrap(): void {
-    setLogContextProvider(() => scalarContext(LogContext.active()));
+    setLogContextProvider(() => {
+      const ids = activeTraceIds();
+      return { ...scalarContext(LogContext.active()), ...(ids && { traceId: ids.traceId, spanId: ids.spanId }) };
+    });
     wirePerfScope();
 
     process.once('beforeExit', () => void Log.flushAll());
@@ -88,7 +92,7 @@ export class FailFastLogBootstrapper extends Bootstrapper {
 - `beforeExit` runs only on a clean drain of the event loop. `process.exit()`, signals and crashes skip it: call `await Log.flushAll()` yourself in those paths.
 - File target timers (flush, rotation) are `unref()`'d, so a `FileTarget` does not keep the event loop alive and `beforeExit` still fires.
 - `flush()` does not dispose; targets stay usable after it.
-- `Log.clearLoggers()` disposes the internal logger proxies but does not empty `Log.InternalLoggers`, so a later resolve before configuration returns a disposed proxy.
+- `Log.clearLoggers()` also empties `Log.InternalLoggers`, so a later resolve before configuration builds a new proxy.
 - Without the bootstrap loop, entries get no ambient context and the perf rollup has no scope, but logging itself works.
 - Calling `bootstrap()` twice does not add a second `beforeExit` drain, and swaps (not stacks) the error handlers.
 

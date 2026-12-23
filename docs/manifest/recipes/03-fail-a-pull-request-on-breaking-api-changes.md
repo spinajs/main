@@ -84,7 +84,7 @@ jobs:
           exit "$code"
 ```
 
-5. For a bot or a dashboard, write JSON instead: `--format json --out diff.json` gives `{ "base", "head", "changes": [...], "breaking" }`, each change with `section`, `kind`, `id`, `breaking` and `detail`.
+5. For a bot or a dashboard, write JSON instead: `--format json --out diff.json` gives `{ "base", "head", "changes": [...], "breaking" }`, each change with `section`, `kind`, `id`, `breaking` and `detail`. `widening`, `authz` and `warnings` are there when they apply ([Output](../diff-and-ci.md#output)).
 
 ## How it works
 

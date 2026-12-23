@@ -110,10 +110,10 @@ export default {
 };
 ```
 
-A rule refines a route where `Audit` is mounted; it does not mount it. A rule fails the boot when it holds a key
-other than `match`, `action` and `trail`, when it has no method and pattern (`audit.http.rules[<i>]: match must be
-'<METHOD or *> <path pattern>', and action and trail, when given, a name`), and when it sets neither `action` nor
-`trail` (`audit.http.rules[<i>]: a rule sets action, trail or both`). A rule naming a trail that does not exist fails
+A rule refines a route where `Audit` is mounted; it does not mount it. The configuration schema fails the boot
+(`InvalidConfiguration` naming `audit.http.rules.<i>`) for a rule that holds a key other than `match`, `action` and
+`trail`, whose `match` is not `<METHOD or *> <path pattern>`, whose `action` or `trail` is blank, or that sets neither
+`action` nor `trail`. A rule naming a trail that does not exist fails
 the registration of the routes it matches. `matchesRoute(pattern, method, path)` is exported for tests of your own rules.
 
 ## Redaction

@@ -77,6 +77,32 @@ sequenceDiagram
 - A failed render is still recorded as a perf span with `error` set, and the error is rethrown. See [Performance measurement](../log/15-performance-measurement.md).
 - The perf field `template` holds the template path, never the model.
 
+## Escaping
+
+`Templates` returns what the engine produced; escaping is the engine's work, and each one has its own rules.
+
+| Engine | Escaped by default | Raw output | Rules |
+| --- | --- | --- | --- |
+| `handlebars` | `{{ value }}` | `{{{ value }}}` | [Escape user input](../templates-handlebars/recipes/02-escape-user-input.md) |
+| `mjml` | `{{ value }}` | `{{{ value }}}` | Same as handlebars |
+| `pug` | `= value`, `#{value}`, attributes | `!= value`, `!{value}`, `&attributes(value)` | [Helpers and safe output](../templates-pug/recipes/02-helpers-and-safe-output.md) |
+| `csv` | quotes and separators | formulas (`=`, `+`, `-`, `@`) | [Make CSV exports open correctly in Excel](../templates-csv/recipes/02-make-csv-exports-open-correctly-in-excel.md) |
+| `xlsx` | `## path` writes text as text | `#= formula` | [Rendering XLSX files](../templates-xlsx/01-rendering-xlsx-files.md#template-syntax) |
+
+HTML escaping protects element text and quoted attributes. It does not make a value safe as a URL, inside `<script>` or inside `<style>`; check such values before you put them in the model.
+
+## Errors
+
+| Cause | Error |
+| --- | --- |
+| Unknown or missing extension; unknown renderer type | `InvalidOperation` from `Templates` |
+| Missing local file | `ENOENT` from Node (handlebars, pug, mjml); `IOFail` (xlsx) |
+| Missing `fs://` file | `IOFail` |
+| Unregistered `fs://` provider | `ResolveException` |
+| Broken template text | `IOFail` (handlebars, mjml placeholders); the engine's own error with the file and line (pug) |
+| Empty template file | `IOFail` (handlebars, mjml); an empty string (pug) |
+| Variable missing from the model | No error: an empty string. In pug, reading a property of a missing object throws `TypeError` |
+
 ## Best practices
 
 - Use `render()` when the file extension names the engine; use `compile()` when the engine is chosen elsewhere, eg. in config, or the template path has no meaningful extension (csv).

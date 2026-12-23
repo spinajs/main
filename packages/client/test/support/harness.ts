@@ -22,13 +22,16 @@ export class AllowAccess extends BasePolicy {
 }
 
 export class E2eConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const provider = (name: string) => ({ service: 'fsNative', name, basePath: tmpdir() });
     this.Config = {
       system: { dirs: { controllers: [] } },
       fs: {
         defaultProvider: 'fs-temp',
+        // This in-memory configuration applies no schema defaults.
+        hasher: { defaultAlgorithm: 'sha256' },
+        fileInfo: { timeout: 30000, args: ['-n'] },
         providers: [provider('fs-temp'), provider('__file_upload_default_provider__'), provider('__fs_http_templates__'), provider('__fs_controller_cache__'), provider('__fs_http_response_templates__')],
       },
       intl: { locales: ['en'], defaultLocale: 'en' },

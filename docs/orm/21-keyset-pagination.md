@@ -8,6 +8,7 @@ const page = await Order.where('Status', 'open').paginate({ orderBy: [['CreatedA
 const following = await Order.where('Status', 'open').paginate({ orderBy: [['CreatedAt', 'desc']], limit: 50, after: page.next! });
 ```
 
+- The argument is an `IKeysetPageOptions`: `orderBy`, `limit`, and `after` or `before`. The result is a `KeysetPage`: `items`, `next`, `previous`.
 - `orderBy` lists columns and directions; directions may be mixed. The primary key is appended as the tie-breaker, so equal values never split or repeat across pages.
 - `after: next` continues forward. `before: previous` goes back. `next` is `null` on the last page and `previous` is `null` on the first. An empty page reached with `before` has `next` set to the cursor it was asked with.
 - A cursor is base64url JSON of the order values of the row it was made from, plus a hash of the order. A cursor used with another `orderBy`, or one that does not decode, throws `InvalidCursor`. `InvalidCursor` is an `InvalidArgument`, so `@spinajs/http` answers it with 400 `application/problem+json`.

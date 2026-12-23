@@ -104,7 +104,7 @@ See [Config var protocols](../05-config-var-protocols.md) for the full flow.
 - **The prefix without `://`.** `Protocol` returning `'docker-secret'` matches nothing.
 - **Underscores in the name.** The protocol name allows letters, digits and `-` only: `my_secret://x` is not a reference.
 - **References written at runtime.** Protocols run only during `load()`. A reference passed to `set()` or `merge()` stays a string until the next `load()`.
-- **Copying a section.** `{ ...section }` or `JSON.stringify(section)` reads every lazy `ConfigVar` in it. A `ConfigVar` directly under `system`, or as an array element, is returned as the `ConfigVar` object, not its value.
+- **Copying a section.** `{ ...section }` or `JSON.stringify(section)` reads every lazy `ConfigVar` in it. A `ConfigVar` anywhere under `system`, or as an array element, is returned as the `ConfigVar` object, not its value.
 
 ## See also
 

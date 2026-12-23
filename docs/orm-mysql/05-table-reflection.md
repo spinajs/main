@@ -122,7 +122,7 @@ export class DescribingMySqlDriver extends MySqlOrmDriver {
 
 ### Response schema types: custom implementation
 
-A driver that turns `decimalNumbers` on (through its own `connect()`, see [Connection setup](01-mysql-driver.md#connection-setup-custom-implementation)) must also say that `DECIMAL` arrives as a number, or the generated OpenAPI response schema rejects every row.
+A connection with `Options: { decimalNumbers: true }` needs a driver that also says that `DECIMAL` arrives as a number, or the generated OpenAPI response schema rejects every row.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
@@ -131,7 +131,7 @@ import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 @Injectable('orm-driver-mysql-float-decimals')
 @NewInstance()
 export class FloatDecimalMySqlDriver extends MySqlOrmDriver {
-  // matches a connect() override that passes decimalNumbers: true to mysql2
+  // for a connection with Options.decimalNumbers: true
   public readonly ResponseSchemaTypes: Readonly<Record<string, unknown>> = {};
 }
 ```
