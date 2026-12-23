@@ -46,7 +46,7 @@ CMD ["node", "lib/index.js"]
 
 The names `lib/index.js` and the layout are your app's; the point is that `spinajs build` runs after the compile, in the same working directory the app starts from, under the production `APP_ENV`, and the manifest is copied next to `lib/`. `@spinajs/compiler` and `@spinajs/cli` are build-time dependencies: keep them in `devDependencies`, and the second stage installs without them.
 
-The runtime verifies the manifest's hash and refuses a listed file that leaves the app root. A manifest from a different build of the code than the one deployed fails with `ManifestMissing` when a listed class is missing from its module ([Troubleshooting](#troubleshooting)).
+The runtime verifies the manifest's hash and refuses a listed file that leaves the root of its package. A manifest from a different build of the code than the one deployed fails with `ManifestMissing` when a listed class is missing from its module ([Troubleshooting](#troubleshooting)).
 
 ## Environment variables
 
@@ -93,7 +93,7 @@ The recipe, in the order the script does it:
 
 1. **Compile** the app.
 2. **Build the manifest** with the compiler API (`buildAppManifest({ tsconfig, appRoot, out, schemaDerivation: true })`) into the bundle directory.
-3. **Map the packages.** Write `package-roots.json`: `{ "<package name>": "packages/<package name>" }` for every entry of `manifest.packages`, and create those directories.
+3. **Map the packages.** Write `package-roots.json`: `{ "<package name>": "packages/<package name>" }` for every entry of `manifest.packages`, and create those directories. Write a `package.json` with `"type": "module"` beside it, so Node loads the bundled config files as ES modules.
 4. **Bundle the config files.** Each package's `configFiles` (relative to its `outDir`) are built with esbuild as standalone modules at `packages/<pkg>/<outDir>/config/<file>`. The configuration source imports them by path, so they cannot live inside `app.mjs`. They are separate copies: keep them plain data.
 5. **Bundle the entry** into `app.mjs`. One esbuild call with the app, the controllers, socket controllers, schedules and migrations the manifest lists, and every dependency. Commands are left out: they are CLI-only and would pull the compiler in.
 6. **Register a module loader.** A value `__module_loader__` with `load(file)` returns the inlined module for a listed file, so the runtime's import-by-path gets the same module instance as the app's own imports. It throws for a file under the bundle root that was neither inlined nor bundled as a config.
@@ -170,6 +170,7 @@ A complete entry file: [Report readiness and stop on SIGTERM](../http/01-http-se
 
 - [Production checklist](production-checklist.md): ten checks before the first deploy.
 - [Manifest runtime and modes](README.md): the runtime exports, the one switch and package roots.
+- [Manifest format](01-manifest-format.md): what happens on a version or hash mismatch.
 - [Command reference](../cli/08-command-reference.md#build): every `build` option.
 - [spinajs doctor](../compiler/doctor.md): the checks to run before shipping.
 - [Manifest diff and CI](diff-and-ci.md): a pipeline that builds, checks and diffs.
