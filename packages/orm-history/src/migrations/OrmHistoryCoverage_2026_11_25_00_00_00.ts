@@ -1,7 +1,7 @@
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { HISTORY_COVERAGE_TABLE, HISTORY_COVERAGE_WIDTHS } from './coverage-table.js';
+import { HISTORY_COVERAGE_TABLE, HISTORY_COVERAGE_WIDTHS } from '../coverage-table.js';
 
 /** `history_coverage` on the default connection. Every other connection that holds a tracked model: a subclass with its own `@Migration`. */
 @Migration('default')

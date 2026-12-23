@@ -2,7 +2,7 @@ import { trailConfig } from '@spinajs/audit';
 import { AuditTrailTableMigration } from '@spinajs/audit-orm';
 import { Migration } from '@spinajs/orm';
 
-import { DEFAULT_HISTORY_TRAIL } from './rules.js';
+import { DEFAULT_HISTORY_TRAIL } from '../rules.js';
 
 /** The table of the built-in `history` trail on the default connection. Another connection: a subclass with its own `@Migration`. */
 @Migration('default')
