@@ -165,7 +165,7 @@ A `Kind` column in the `docs/README.md` tables whose first header is `Package`. 
 | `Contracts` | Shared types and wire protocols with little behaviour. |
 | `Example` | A runnable example app. |
 
-One package per row. Its text is one line of about 90 characters that says what the reader gets; links to feature pages belong in the package README.
+One package per row. Its text is one line of about 90 characters that says what the reader gets; links to feature pages belong in the package README. The text of a package with `"private": true` starts with "Internal, not published:" or, for an example, "In the repository, not published:".
 
 ### What fails the build
 

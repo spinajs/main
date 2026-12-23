@@ -18,7 +18,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 
 ### Getting started
 
-Create an app with `npm create spinajs`, run it, add a route and check it with doctor.
+Create an app with `npm create spinajs`, run it, read its first route and check it with doctor.
 
 - [Create a project](getting-started.md#create-a-project)
 - [Your first route](getting-started.md#your-first-route)
@@ -27,7 +27,7 @@ Create an app with `npm create spinajs`, run it, add a route and check it with d
 
 ### Core concepts
 
-The container, configuration and the manifest. Everything else is built on these three.
+Four ideas explain most of an app: the container, configuration, decorators with the manifest, and errors.
 
 - [Dependency injection](core-concepts.md#dependency-injection)
 - [Configuration](core-concepts.md#configuration)
@@ -40,7 +40,7 @@ Short samples of each part of the framework, and a map of how the parts fit toge
 
 - [How SpinaJS fits together](examples/README.md#how-spinajs-fits-together)
 - [REST API with the ORM](examples/00-rest-api-with-the-orm.md)
-- [Jobs and schedules](examples/08-scheduled-task.md)
+- [Scheduled task](examples/08-scheduled-task.md)
 - [Testing an app](examples/12-testing-an-app.md)
 
 ## Guides
@@ -78,8 +78,8 @@ Create an app, build its manifest, check and test it, and generate clients and d
 | [`@spinajs/eslint-plugin-orm`](eslint-plugin-orm/README.md) | ESLint rule that checks `sql` templates against your models while you edit | Tooling |
 | [`@spinajs/codemods`](codemods/README.md) | Rewrites a 3.x app or package to 4.x with `spinajs upgrade` | Tooling |
 | [`@spinajs/compiler-api`](compiler-api/README.md) | Types and helpers to write a compiler plugin that extends the build and the doctor | Contracts |
-| [`@spinajs/orm-conformance`](orm-conformance/README.md) | Differential tests: one corpus of ORM cases runs on every database target | Tooling |
-| [`@spinajs/simulation`](simulation/README.md) | Runs the loop-driven engines under a seeded scheduler, so a seed fixes time and order | Tooling |
+| [`@spinajs/orm-conformance`](orm-conformance/README.md) | Internal, not published: one corpus of ORM cases runs on every database target | Tooling |
+| [`@spinajs/simulation`](simulation/README.md) | Internal, not published: runs the loop-driven engines under a seeded clock and scheduler | Tooling |
 
 ## Core
 
@@ -92,16 +92,16 @@ The container, configuration, and the services other packages build on.
 | [`@spinajs/validation`](validation/README.md) | Validates data with Ajv: inline schemas, `@Schema` classes, constraints from JSDoc tags | Core |
 | [`@spinajs/exceptions`](exceptions/README.md) | Shared exception classes that `@spinajs/http` turns into HTTP statuses | Contracts |
 | [`@spinajs/reflection`](reflection/README.md) | Loads classes from the directories your configuration names | Core |
-| [`@spinajs/cache`](cache/README.md) | Named caches whose entries live while the versions of their tags do | Core |
+| [`@spinajs/cache`](cache/README.md) | Named caches with a time to live, tag invalidation and a memory store | Core |
 | [`@spinajs/tenancy`](tenancy/README.md) | Tenant scope, tenant registry, entering a tenant, running code for every tenant | Core |
 | [`@spinajs/intl`](intl/README.md) | Translates phrases and plurals from JSON and JS files | Core |
 | [`@spinajs/hooks`](hooks/README.md) | Code that runs before, after or on failure of a named action | Core |
 | [`@spinajs/util`](util/README.md) | Argument checks, async helpers, time spans, retries and other small building blocks | Core |
-| [`@spinajs/threading`](threading/README.md) | Named mutex, critical section, rate limit and timer helpers | Core |
-| [`@spinajs/idempotency`](idempotency/README.md) | Runs a call once per key and answers a repeat with the stored reply | Core |
+| [`@spinajs/threading`](threading/README.md) | Named mutex (needs a backend such as `@spinajs/orm-threading`), critical section, rate limit | Core |
+| [`@spinajs/idempotency`](idempotency/README.md) | Answers a repeated call with the stored reply of its key, for as long as it is kept | Core |
 | [`@spinajs/cache-redis`](cache-redis/README.md) | Redis store for `@spinajs/cache`, shared by every process | Driver |
 | [`@spinajs/cache-orm`](cache-orm/README.md) | Query cache of the ORM: `.cache()` on a select, dropped when the ORM writes its rows | Integration |
-| [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | Puts the tenant in every cache key; code that spans all tenants caches nothing | Integration |
+| [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | Adds the current tenant to cache keys; calls outside a tenant scope share one space | Integration |
 | [`@spinajs/idempotency-scheduler`](idempotency-scheduler/README.md) | Built-in schedule that deletes expired idempotency replies and abandoned claims | Integration |
 | [`@spinajs/configuration-common`](configuration-common/README.md) | Shared configuration contracts and the `${...}` templating engine | Contracts |
 | [`@spinajs/internal-logger`](internal-logger/README.md) | Logger for code that runs before the real one: buffers messages, then forwards them | Core |
@@ -120,13 +120,13 @@ Controllers, routes, WebSockets, and the packages that plug into them.
 | [`@spinajs/http-socket-common`](http-socket-common/README.md) | Wire protocol and typed contracts shared by the socket server and client | Contracts |
 | [`@spinajs/http-swagger`](http-swagger/README.md) | OpenAPI document of the loaded controllers, served with a Swagger UI page | Integration |
 | [`@spinajs/upload`](upload/README.md) | Resumable chunked uploads, with a SHA-256 check of every part | Core |
-| [`@spinajs/cache-http`](cache-http/README.md) | Response cache: `@ResponseCache` keeps the JSON reply of a GET route per principal | Integration |
+| [`@spinajs/cache-http`](cache-http/README.md) | Response cache: `@ResponseCache` keeps the JSON reply of a GET route, per principal by default | Integration |
 | [`@spinajs/tenancy-http`](tenancy-http/README.md) | Finds the tenant of a request or socket connection and sets the tenant scope | Integration |
-| [`@spinajs/intl-http`](intl-http/README.md) | Reads the language of a request from the query string, a cookie or a header | Integration |
+| [`@spinajs/intl-http`](intl-http/README.md) | Reads the language of a request from the query string, a cookie or an `x-` header | Integration |
 | [`@spinajs/audit-http`](audit-http/README.md) | The `Audit` route middleware: one audit trail event per request | Integration |
 | [`@spinajs/http-bot`](http-bot/README.md) | Google reCAPTCHA v2 and v3 verifiers for the `@BotCheck` route guard | Integration |
 | [`@spinajs/http-lazy-file-uploader`](http-lazy-file-uploader/README.md) | Answers an upload at once and copies the file to its storage later, in a queue job | Integration |
-| [`@spinajs/http-socket-example`](http-socket-example/README.md) | A runnable notes server and client, with a bundle recipe | Example |
+| [`@spinajs/http-socket-example`](http-socket-example/README.md) | In the repository, not published: a runnable notes server and client, with a bundle recipe | Example |
 
 ## Data and storage
 
@@ -168,9 +168,13 @@ Who is calling, what they may do, and the accounts and teams behind both.
 | [`@spinajs/authz`](authz/README.md) | Authorization core: may this principal do this action on this resource | Core |
 | [`@spinajs/authz-rbac`](authz-rbac/README.md) | Roles with grants, assigned to a subject at a scope | Core |
 | [`@spinajs/authz-http`](authz-http/README.md) | `@Access` on controllers and routes, and field filters for bodies and responses | Integration |
-| [`@spinajs/authz-orm`](authz-orm/README.md) | Checks single rows and filters lists by what the caller may access | Integration |
+| [`@spinajs/authz-orm`](authz-orm/README.md) | Checks single ORM rows and filters queries by what the caller may access | Integration |
 | [`@spinajs/users`](users/README.md) | User accounts: tables, create, activate, ban and delete, mails and events | Core |
 | [`@spinajs/users-http`](users-http/README.md) | HTTP API of user accounts, for the signed-in user and for admins | Integration |
+| [`@spinajs/authn-orm`](authn-orm/README.md) | SQL storage for the login throttle, single-use secrets, identity links and MFA | Driver |
+| [`@spinajs/session-provider-db`](session-provider-db/README.md) | Session store in a table of your database, through the ORM | Driver |
+| [`@spinajs/session-provider-redis`](session-provider-redis/README.md) | Session store in Redis | Driver |
+| [`@spinajs/session-provider-dynamodb`](session-provider-dynamodb/README.md) | Session store in DynamoDB, one item per session | Driver |
 | [`@spinajs/teams`](teams/README.md) | Teams, groups and invitations, with membership kept as role assignments | Core |
 | [`@spinajs/teams-http`](teams-http/README.md) | HTTP API of teams, groups, members and invitations | Integration |
 | [`@spinajs/authn-token`](authn-token/README.md) | API tokens and JWT bearer authentication | Driver |
@@ -178,18 +182,14 @@ Who is calling, what they may do, and the accounts and teams behind both.
 | [`@spinajs/authn-totp`](authn-totp/README.md) | One-time codes from an authenticator app as the second factor, with recovery codes | Driver |
 | [`@spinajs/authn-webauthn`](authn-webauthn/README.md) | Passkey login, and WebAuthn as a second factor | Driver |
 | [`@spinajs/authn-keys`](authn-keys/README.md) | Public-key authentication for users, services and agents, with signed requests | Driver |
-| [`@spinajs/authn-orm`](authn-orm/README.md) | SQL storage for the login throttle, single-use secrets, identity links and MFA | Driver |
-| [`@spinajs/authn-cache`](authn-cache/README.md) | Evicts revoked tokens and keys from the credential caches of every process | Integration |
-| [`@spinajs/session-provider-db`](session-provider-db/README.md) | Session store in a table of your database, through the ORM | Driver |
-| [`@spinajs/session-provider-redis`](session-provider-redis/README.md) | Session store in Redis | Driver |
-| [`@spinajs/session-provider-dynamodb`](session-provider-dynamodb/README.md) | Session store in DynamoDB, one item per session | Driver |
+| [`@spinajs/authn-cache`](authn-cache/README.md) | Sends token and key revocations to other processes over a shared cache tag bus | Integration |
 | [`@spinajs/principal`](principal/README.md) | The `Principal` type and the keys that authentication, authorization and audit share | Contracts |
 | [`@spinajs/authz-abac`](authz-abac/README.md) | Permit and deny policies with conditions on principal, resource and environment | Core |
 | [`@spinajs/authz-rebac`](authz-rebac/README.md) | Access that follows relations such as folder and viewer, in the style of Zanzibar | Core |
 | [`@spinajs/authz-http-admin`](authz-http-admin/README.md) | HTTP routes to manage roles, share links, rules, policies and scope attributes | Integration |
-| [`@spinajs/authz-fs`](authz-fs/README.md) | Checks every file action of an `@spinajs/fs` provider; keeps rights per file | Integration |
+| [`@spinajs/authz-fs`](authz-fs/README.md) | Checks file actions on the `@spinajs/fs` providers you configure; keeps rights per file | Integration |
 | [`@spinajs/authz-queue`](authz-queue/README.md) | Records who emitted a message and decides which principal its handler runs as | Integration |
-| [`@spinajs/authz-cache`](authz-cache/README.md) | Drops cached decisions in every process when a role, grant or policy changes | Integration |
+| [`@spinajs/authz-cache`](authz-cache/README.md) | Sends role, grant and policy changes to other processes over a shared cache tag bus | Integration |
 | [`@spinajs/authn-testing`](authn-testing/README.md) | Fakes and conformance suites for your own strategies and stores | Tooling |
 | [`@spinajs/authz-testing`](authz-testing/README.md) | Principal builders, fake models and conformance suites for authorization tests | Tooling |
 | [`@spinajs/eslint-plugin-authz`](eslint-plugin-authz/README.md) | ESLint rules that report a query, route or job without an access decision | Tooling |
@@ -211,7 +211,7 @@ Who did what and when, how a row changed, and which personal data the app holds.
 | [`@spinajs/audit-fs`](audit-fs/README.md) | Who read, wrote, deleted or shared which file of an `@spinajs/fs` provider | Integration |
 | [`@spinajs/audit-scheduler`](audit-scheduler/README.md) | What operators do to the scheduler and how its runs end, in the audit trail | Integration |
 | [`@spinajs/audit-workflow`](audit-workflow/README.md) | What happens to workflow instances and their steps, in the audit trail | Integration |
-| [`@spinajs/privacy`](privacy/README.md) | `@PersonalData` and `@DataSubject`: which rows and columns belong to a person | Integration |
+| [`@spinajs/privacy`](privacy/README.md) | Marks personal data in ORM models, for subject export, erasure and retention | Integration |
 | [`@spinajs/compliance`](compliance/README.md) | Compliance evidence from the manifest and logs: access, entry points, personal data | Tooling |
 
 ## Messaging, email and templates
@@ -244,7 +244,7 @@ Queues with their transports, email, and templates for HTML, PDF, images and spr
 
 ## Background work
 
-Schedules and durable workflows that run on several replicas and pick up after a crash.
+Schedules and durable workflows on the app database, safe with several replicas.
 
 | Package | What it covers | Kind |
 | --- | --- | --- |
@@ -257,7 +257,7 @@ Schedules and durable workflows that run on several replicas and pick up after a
 
 ## Observability and platform
 
-Logs, metrics and traces, plus SpinaJS in Electron and the anonymous usage ping.
+Logs, metrics and traces, plus SpinaJS in Electron and the usage ping.
 
 | Package | What it covers | Kind |
 | --- | --- | --- |
@@ -271,4 +271,4 @@ Logs, metrics and traces, plus SpinaJS in Electron and the anonymous usage ping.
 | [`@spinajs/telemetry-common`](telemetry-common/README.md) | The metric layer a library writes to: the `Metrics` singleton and `defineMetrics()` | Contracts |
 | [`@spinajs/tenancy-tracing`](tenancy-tracing/README.md) | The tenant of the current scope on every span | Integration |
 | [`@spinajs/electron`](electron/README.md) | Runs services in the Electron main process and calls them from the renderer | Core |
-| [`@spinajs/usage`](usage/README.md) | Anonymous usage ping: which `@spinajs` packages a project runs; you can turn it off | Core |
+| [`@spinajs/usage`](usage/README.md) | Usage ping, on by default: hashed git remote, machine id, `@spinajs` versions, Node, platform, environment; can be turned off | Core |
