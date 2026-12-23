@@ -121,7 +121,7 @@ One flush sends one request. Its body for two `INFO` entries and one `WARN` entr
 - `write()` stamps `n_timestamp` on a copy of the entry, so other targets sharing the original entry do not see it.
 - The Loki timestamp is the time `write()` ran, not the time the entry was created.
 - Each distinct label set is its own Loki stream. Keep `labels` static and low-cardinality; put request ids and user ids in the message, not in `labels`.
-- The DI cache keeps the instance of the **first** Loki target name only. A second Loki target with another `name` is rebuilt for every logger that routes to it, each with its own buffer and timer. See [DI lifetimes](../di/04-lifetimes.md#important-behaviour).
+- All loggers that route to one target `name` share one instance, with one buffer and one timer. Only `name` is compared: a second definition with the same `name` and another `host` gets the first instance and its `host`, so give every Loki target its own `name`. See [DI lifetimes](../di/04-lifetimes.md#important-behaviour).
 - The target logs its own failures through the logger named `LogLokiTarget`. A `*` rule that routes to Loki sends those messages back into the Loki buffer.
 
 ## Best practices

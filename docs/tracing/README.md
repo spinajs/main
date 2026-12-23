@@ -2,7 +2,7 @@
 
 OpenTelemetry bootstrap for SpinaJS: context manager, W3C propagation and one tracer provider with pluggable span processors.
 
-This page shows what the framework traces by default, where each span comes from and how spans relate; the recipes cover configuration, export and tests.
+This page shows what the framework traces by default, where each span comes from and how spans relate. The feature pages are the API reference, the recipes cover configuration, export and tests.
 
 ## Install
 
@@ -15,6 +15,8 @@ npm install @spinajs/tracing
 | Feature | What it does |
 | --- | --- |
 | [Span attribute names](01-span-attributes.md) | `SpinaAttr`: the `spina.*` attribute keys, with the packages that set each; `spina.tenant.id` is set by `@spinajs/tenancy-tracing` |
+| [Provider, sampling and processors](02-provider-sampling-and-processors.md) | Who owns the tracer provider, `TracingOptions`, the samplers, the `SpanProcessorHub`, what runs with tracing off |
+| [Spans and trace context](03-spans-and-trace-context.md) | `withSpan`, the trace id helpers, inject and extract, where the active span follows your code, what must not go into an attribute |
 | [Where each span comes from](#where-each-span-comes-from) | Every span the framework starts: name, kind, package |
 
 ## Recipes
@@ -128,7 +130,7 @@ When another OpenTelemetry SDK registered a tracer provider before SpinaJS start
 - `useInMemorySpans()` refuses with `useInMemorySpans: tracing is owned by 'external'; add a processor to that SDK instead`.
 - `OtelTracing` of `@spinajs/telemetry-otel` warns and stays inactive.
 
-See "An external SDK" in [Send spans to a backend or the console](recipes/03-export-spans.md#pitfalls).
+See also [Who owns tracing](02-provider-sampling-and-processors.md#who-owns-tracing).
 
 ## What tracing costs
 
