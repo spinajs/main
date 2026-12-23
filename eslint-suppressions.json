@@ -5278,11 +5278,6 @@
       "count": 2
     }
   },
-  "packages/orm-mssql/test/util.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/orm-mssql/test/view.test.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 10

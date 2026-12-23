@@ -4,11 +4,11 @@
  * ORM_TEST_REQUIRE_MSSQL=1 makes a missing server fail it.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Orm } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import mssql from 'mssql';
 import 'mocha';
 import { MsSqlOrmDriver } from '../src/index.js';
@@ -21,22 +21,17 @@ const TABLES = ['dbo_only', 'app_only', 'both_schemas', 's2_only'];
 const dropDatabase = (name: string) => `IF DB_ID(N'${name}') IS NOT NULL DROP DATABASE [${name}]`;
 
 class SchemaConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [
-            { Driver: 'orm-driver-mssql', Name: 'mssql-exists-no-schema', Database: OWN, ...SERVER, Options: { TrustServerCertificate: true } },
-            { Driver: 'orm-driver-mssql', Name: 'mssql-exists-app', Database: OWN, ...SERVER, Options: { TrustServerCertificate: true, Schema: 'app' } },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [
+          { Driver: 'orm-driver-mssql', Name: 'mssql-exists-no-schema', Database: OWN, ...SERVER, Options: { TrustServerCertificate: true } },
+          { Driver: 'orm-driver-mssql', Name: 'mssql-exists-app', Database: OWN, ...SERVER, Options: { TrustServerCertificate: true, Schema: 'app' } },
+        ],
       },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+    };
   }
 }
 

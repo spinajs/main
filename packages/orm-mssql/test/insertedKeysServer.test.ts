@@ -4,6 +4,7 @@
  *   docker compose --profile test up -d mssql mssql-init
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, InsertBehaviour, InsertQueryBuilder, Int64, Model, ModelBase, Orm, Primary, QueryContext, ServerResponseMapper, WriteObserver, createQuery } from '@spinajs/orm';
@@ -63,24 +64,19 @@ const INSERT_ONLY = 'mssql-inserted-keys-insert-only';
 const KEYLESS = 'mssql-inserted-keys-keyless';
 
 class KeysServerConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [
-            { Driver: 'orm-driver-mssql', Name: CONNECTION, ...SERVER },
-            { Driver: 'orm-driver-mssql', Name: HIDDEN, ...SERVER, User: HIDDEN_LOGIN, Password: LOGIN_PASSWORD },
-            { Driver: 'orm-driver-mssql', Name: INSERT_ONLY, ...SERVER, User: INSERT_LOGIN, Password: LOGIN_PASSWORD },
-            { Driver: 'orm-driver-mssql', Name: KEYLESS, ...SERVER, User: KEYLESS_LOGIN, Password: LOGIN_PASSWORD },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [
+          { Driver: 'orm-driver-mssql', Name: CONNECTION, ...SERVER },
+          { Driver: 'orm-driver-mssql', Name: HIDDEN, ...SERVER, User: HIDDEN_LOGIN, Password: LOGIN_PASSWORD },
+          { Driver: 'orm-driver-mssql', Name: INSERT_ONLY, ...SERVER, User: INSERT_LOGIN, Password: LOGIN_PASSWORD },
+          { Driver: 'orm-driver-mssql', Name: KEYLESS, ...SERVER, User: KEYLESS_LOGIN, Password: LOGIN_PASSWORD },
+        ],
       },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+    };
   }
 }
 
