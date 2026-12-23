@@ -1,5 +1,5 @@
 import 'mocha';
-import { fsApp } from './common.js';
+import { fsApp, tempOptions } from './common.js';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { DateTime } from 'luxon';
@@ -7,14 +7,10 @@ import { DateTime } from 'luxon';
 import { DI } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import { sleep } from '@spinajs/util';
-import { CronTempCleanupStrategy, fs, IFsTempOptions, IStat, MaxAgeTempCleanupStrategy } from '../src/index.js';
+import { CronTempCleanupStrategy, fs, IStat, MaxAgeTempCleanupStrategy } from '../src/index.js';
 import type { TestApp } from '@spinajs/testing';
 
-const OPTIONS: IFsTempOptions = {
-  name: 'fs-temp-stub',
-  provider: 'stub-backend',
-  maxFileAge: 60,
-};
+const OPTIONS = tempOptions({ name: 'fs-temp-stub', provider: 'stub-backend', maxFileAge: 60 });
 
 const OLD = DateTime.now().minus({ hours: 1 });
 // Evaluated per use: the suite can start long after module load, and "recent" is relative to the sweep.
@@ -141,7 +137,7 @@ describe('temp fs cleanup strategy tests', function () {
       'minutes-old.txt': { CreationTime: DateTime.now().minus({ minutes: 5 }) },
     });
 
-    await strategy.cleanup(fs, { name: 'fs-temp-stub', provider: 'stub-backend' });
+    await strategy.cleanup(fs, tempOptions({ name: 'fs-temp-stub', provider: 'stub-backend' }));
 
     expect(rm.calledOnceWith('day-old.txt')).to.be.true;
   });

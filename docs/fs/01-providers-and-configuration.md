@@ -10,7 +10,7 @@ A provider is a named file system instance, eg. `documents` on local disk or `me
 4. It collapses `fs.providers` by `name`: when two entries share a name, the last one wins.
 5. It orders the entries with `sortByDependencies()`, so an entry whose `provider` key names another entry is created after it. A missing, self or circular reference fails the boot.
 6. For each entry it finds the class registered under the `fs` token whose class name equals `service`. No match throws `ResolveException` (`Type <service> not registered`).
-7. It resolves that class with the entry as the only constructor argument (`DI.resolve(type, [entry])`), awaits its `resolve()`, and stores it in the `'__file_provider_instance__'` map under `name`. The map holds the provider itself: nothing wraps it.
+7. It checks the entry against the [options schema of the class DI builds for it](#provider-options), resolves the class with the checked copy as the only constructor argument, awaits its `resolve()`, and stores it in the `'__file_provider_instance__'` map under `name`. The map holds the provider itself: nothing wraps it.
 8. `getFs('documents')` resolves `'__file_provider__'` with `['documents']`. The factory returns the map entry, or throws `ResolveException` (`File provider documents not registered`). Every call on that provider then runs the registered [middlewares](07-middlewares.md).
 
 ```mermaid
@@ -25,8 +25,9 @@ sequenceDiagram
   App->>DI: resolve(fsService)
   DI->>fsService: resolve()
   loop each fs.providers entry, dependencies first
-    fsService->>DI: resolve(type by service name, [entry])
-    DI->>Provider: new(entry), resolve()
+    fsService->>fsService: checkOptions(type, entry)
+    fsService->>DI: resolve(type by service name, [checked entry])
+    DI->>Provider: new(checked entry), resolve()
     fsService->>DI: map '__file_provider_instance__'[name] = provider
   end
   App->>DI: getFs(name) -> '__file_provider__' factory
@@ -47,7 +48,7 @@ sequenceDiagram
 | `fs.providers[].name` | `string` | required | unique name | Lookup key for `getFs()`, `@FileSystem()` and `fs://name/...`. |
 | `fs.providers[].service` | `string` | required | class name of a provider registered under `fs`: `fsNative`, `fsTemp`, `fsReadOnly`, `fsS3`, `fsFTP`, `fsOneDrive`, or your own | Class created for this entry. `fsReadOnly` reads from its backend and refuses every write (see [Wrapping providers](13-wrapping-providers.md#fsreadonly)). |
 | `fs.providers[].provider` | `string` | | another provider `name` | Dependency: that provider is created first. `fsTemp` and `fsReadOnly` read it as their backend. |
-| `fs.providers[].*` | | | | Every other key goes to the provider's constructor. See [Local provider](03-local-provider.md#configuration) and [Temp file system](04-temp-file-system.md#configuration). |
+| `fs.providers[].*` | | | | Every other key is checked by the options schema of the class and goes to its constructor. See [Local provider](03-local-provider.md#configuration) and [Temp file system](04-temp-file-system.md#configuration). |
 | `fs.hasher.defaultAlgorithm` | `string` | `sha256` | any `crypto.getHashes()` name | See [File hashing](09-file-hashing.md#configuration). |
 | `fs.fileInfo.*` | | | | See [File metadata](10-file-metadata.md#configuration). |
 | `fs.middlewareTimeoutMs` | `number` | `30000` | greater than `0` | See [Middlewares](07-middlewares.md#configuration). |
@@ -77,6 +78,17 @@ const config = {
 
 export default config;
 ```
+
+### Provider options
+
+The options of an entry belong to the class it names in `service`. `fsNative`, `fsTemp` and `fsReadOnly` declare theirs with `@OptionsSchema`, and `fsService` checks each entry just before it creates the provider (see [Options schemas](../configuration/06-schema-validation.md#options-schemas)):
+
+- The provider gets a copy with defaults and coercion applied: `cleanup: 'true'` from an environment variable arrives as `true`. The configuration keeps the entry as you wrote it.
+- A bad value or a missing required key fails the boot with `InvalidConfiguration`, eg. `fs.providers.fs-temp.maxFileAge must be number ( entry fs-temp, class fsTemp )`.
+- A key the class does not declare is logged as a warning, with the nearest declared key as a hint, and passed on.
+- A subclass inherits the check and declares its own keys with a schema of its own: see [Extending `fsNative`](03-local-provider.md#extending-fsnative). A class with no schema in its chain gets the entry unchecked.
+- The class DI builds counts: after `DI.register(MyDisk).as(fsNative)`, an entry with `service: 'fsNative'` is checked as a `MyDisk`.
+- `new fsNative({ ... })` and `DI.resolve(fsTemp, [{ ... }])` skip the check: pass `checkOptions(fsTemp, { ... })` instead. `fsTemp` has no defaults without it.
 
 ## Services and extension points
 
