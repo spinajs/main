@@ -50,9 +50,13 @@ describe('validatePackageReadme', () => {
   it('reports a section that stands after a later one', () => {
     const markdown = readme('## Features', '', ...HEADER, ...rows, '', '## Recipes', '', '## Quick start', '', '## Related packages', '', '## Exports');
     expect(validatePackageReadme(markdown, pages)).toEqual([
-      { line: 12, rule: 'section-order', message: '"Quick start" must come before "Recipes"' },
+      { line: 12, rule: 'section-order', message: '"Quick start" must come before "Recipes"; remove "Recipes" when "Features" has a row for it' },
       { line: 16, rule: 'section-order', message: '"Exports" must come before "Related packages"' },
     ]);
+  });
+
+  it('reports the old name of the last section', () => {
+    expect(validatePackageReadme(readme('## Quick start', '', '## Related'), [])).toEqual([{ line: 5, rule: 'section-order', message: 'rename "Related" to "Related packages"' }]);
   });
 
   it('reports a missing table, other columns and a second table in one group', () => {
@@ -60,7 +64,7 @@ describe('validatePackageReadme', () => {
       { line: 3, rule: 'feature-table', message: '"Features" has no table with the columns Feature | What it does' },
     ]);
     expect(validatePackageReadme(readme('## Features', '', '| Page | Content |', '| --- | --- |', '| [A](01-a.md) | a |', '', 'Label:', '', ...HEADER, '| B | b |'), [])).toEqual([
-      { line: 5, rule: 'feature-table', message: 'the columns are Page | Content; use Feature | What it does' },
+      { line: 5, rule: 'feature-table', message: 'the columns are Page | Content; use Feature | What it does, or move the table out of "Features"' },
       { line: 11, rule: 'feature-table', message: 'second table in one group; put a ### heading above it' },
     ]);
   });

@@ -30,6 +30,7 @@ const FEATURE_COLUMNS = 'Feature | What it does';
 const MAX_CARD_TEXT = 90;
 const MAX_LEAD = 400;
 const FIRST_SECTIONS = ['Install', FEATURES, 'Quick start', 'Not in this package'];
+const RECIPES = 'Recipes';
 const LAST_SECTION = 'Related packages';
 
 /** The feature tables of `docs/<package>/README.md`, in reading order. */
@@ -101,10 +102,12 @@ function checkSectionOrder(root: Root): ConventionProblem[] {
     if (node.type !== 'heading' || node.depth !== 2) continue;
     const name = toString(node).trim();
     const rank = sectionRank(name);
+    if (name === 'Related') problems.push({ line: node.position?.start.line ?? 0, rule: 'section-order', message: `rename "Related" to "${LAST_SECTION}"` });
     if (rank >= latest.rank) {
       latest = { name, rank };
     } else {
-      problems.push({ line: node.position?.start.line ?? 0, rule: 'section-order', message: `"${name}" must come before "${latest.name}"` });
+      const hint = latest.name === RECIPES ? `; remove "${RECIPES}" when "${FEATURES}" has a row for it` : '';
+      problems.push({ line: node.position?.start.line ?? 0, rule: 'section-order', message: `"${name}" must come before "${latest.name}"${hint}` });
     }
   }
   return problems;
@@ -128,7 +131,7 @@ function checkFeatures(root: Root, sourcePath: string, folderPages: readonly str
   tables.forEach(({ label, table }, index) => {
     const line = table.position?.start.line ?? 0;
     const columns = table.children[0]?.children.map((cell) => toString(cell).trim()).join(' | ');
-    if (columns !== FEATURE_COLUMNS) problems.push({ line, rule: 'feature-table', message: `the columns are ${String(columns)}; use ${FEATURE_COLUMNS}` });
+    if (columns !== FEATURE_COLUMNS) problems.push({ line, rule: 'feature-table', message: `the columns are ${String(columns)}; use ${FEATURE_COLUMNS}, or move the table out of "${FEATURES}"` });
     if (index > 0 && tables[index - 1]?.label === label) {
       problems.push({ line, rule: 'feature-table', message: 'second table in one group; put a ### heading above it' });
     }
