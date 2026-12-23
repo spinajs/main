@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import sinon from 'sinon';
 import { ClientSecretCredential } from '@azure/identity';
 import { DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { checkOptions, Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { FsBootstrapper, fsService } from '@spinajs/fs';
-import '../../src/index.js';
+import { fsOneDrive } from '../../src/index.js';
 import './probe.js';
 import './dedicated.js';
 import { DRIVE_ID, FakeGraph } from './fake-graph.js';
@@ -20,7 +20,7 @@ export const GRAPH_ENDPOINT = 'https://graph.microsoft.com/';
 export const TOKEN = 'test-token';
 
 const credentials = { tenantId: 'tenant', clientId: 'client', clientSecret: 'secret', debug: false };
-export const PROBE_ENTRY = { service: 'fsOneDriveProbe', name: 'probe', drive: DRIVE_ID, ...credentials };
+export const PROBE_ENTRY = checkOptions(fsOneDrive, { service: 'fsOneDriveProbe', name: 'probe', drive: DRIVE_ID, ...credentials });
 
 class TestConfiguration extends FrameworkConfiguration {
   // The tests are written against no package config; the file sources would load every installed @spinajs package's.

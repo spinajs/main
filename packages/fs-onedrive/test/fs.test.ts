@@ -2,7 +2,8 @@ import 'mocha';
 import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { MethodNotImplemented } from '@spinajs/exceptions';
-import { fsOneDrive } from '../src/index.js';
+import { checkOptions } from '@spinajs/configuration';
+import { fsOneDrive, IOnedriveConfig } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 
@@ -32,7 +33,7 @@ describe('fsOneDrive', () => {
   });
 
   it('rejects the operations OneDrive cannot offer with MethodNotImplemented', async () => {
-    const od = new fsOneDrive({ tenantId: 't', clientId: 'c', clientSecret: 's', name: 'onedrive-unit', drive: 'd', debug: false });
+    const od = new fsOneDrive(checkOptions(fsOneDrive, { tenantId: 't', clientId: 'c', clientSecret: 's', name: 'onedrive-unit', drive: 'd' } as IOnedriveConfig));
     expect(() => od.tmppath()).to.throw(MethodNotImplemented);
     expect(() => od.resolvePath('a.txt')).to.throw(MethodNotImplemented);
     await expect(od.signedUrl('a.txt')).to.be.rejectedWith(MethodNotImplemented);
