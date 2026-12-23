@@ -1,6 +1,6 @@
 # From build to a running app
 
-`spinajs build` writes a manifest, `app.manifest.json`: a list of the routes, schemas and classes of your app. This page takes an app from `npm run build` to a process that boots from that list: the four steps, which manifest mode to pick, when to build again, and the checks for CI.
+`spinajs build` writes a manifest, `app.manifest.json`: a list of the routes, schemas and classes of your app. This page takes a TypeScript app to a process that boots from that list: the four steps, which manifest mode to pick, when to build again, and the checks for CI.
 
 An app that `npm create spinajs` writes has these steps in its npm scripts; see [Getting started](getting-started.md#deploy). Read on to add them to an app of your own.
 
@@ -10,27 +10,14 @@ An app that `npm create spinajs` writes has these steps in its npm scripts; see 
 - `"type": "module"` in `package.json`, and `.js` at the end of relative imports.
 - `module` and `moduleResolution` set to `nodenext` or `node16` in `tsconfig.json`.
 - `@spinajs/cli` and `@spinajs/compiler` as dev dependencies, next to the packages the app uses.
+- `system.dirs` in the config of the app, with the compiled folders of your classes, such as `lib/controllers`. Without it the build stops with [`CMP007`](compiler/diagnostics/CMP007.md), which shows an example.
 
 > [!NOTE]
 > `@spinajs/compiler` and `create-spinajs` are first published with SpinaJS 4.0.0. Until that release is on npm, installing them ends with a 404 error.
 
 ## Steps
 
-1. Compile the app with your own TypeScript build. `spinajs build` reads the compiled config files, so this comes first.
-
-   ```sh
-   npm run build
-   ```
-
-2. Build the manifest, in the folder the app runs from and with the `APP_ENV` it runs with. If the app starts with `--app`, `--apppath` or `--config-path`, pass the same values.
-
-   ```sh
-   APP_ENV=production npx spinajs build --fail-on-warning
-   ```
-
-   Read what it prints. `CMP006` names a class that no scanned folder loads: the manifest lists it, but the app does not load it from there. See [The app's own classes](manifest/05-the-apps-own-classes.md).
-
-3. Turn the manifest on. Set `prefer` in a config file, for development:
+1. Turn the manifest on. Set `prefer` in a config file, for development:
 
    ```ts title="src/config/system.ts"
    export default {
@@ -39,6 +26,22 @@ An app that `npm create spinajs` writes has these steps in its npm scripts; see 
      },
    };
    ```
+
+   If this file already sets `system.dirs`, add `manifest` next to it.
+
+2. Compile the app with your own TypeScript build. `spinajs build` and the app read the compiled config files, so compile again after each change of the config.
+
+   ```sh
+   npm run build
+   ```
+
+3. Build the manifest, in the folder the app runs from and with the `APP_ENV` it runs with. If the app starts with `--app`, `--apppath` or `--config-path`, pass the same values.
+
+   ```sh
+   APP_ENV=production npx spinajs build --fail-on-warning
+   ```
+
+   Read what it prints. `CMP006` names a class that no scanned folder loads: the manifest lists it, but the app does not load it from there. See [The app's own classes](manifest/05-the-apps-own-classes.md).
 
 4. Run the app in `require` mode. Ship `app.manifest.json` with `lib/`.
 
@@ -83,6 +86,14 @@ The manifest is a snapshot of the code. Build again after you:
 - install or upgrade an `@spinajs/*` package;
 - change `system.dirs`, or build for another `APP_ENV`.
 
+If you renamed or removed a CLI command, run that build with the manifest off:
+
+```sh
+SPINAJS_MANIFEST_MODE=off npx spinajs build
+```
+
+In `prefer` the CLI takes its list of commands from the old manifest. It does not find the class there any more and stops with `does not export class` before the build starts.
+
 > [!WARNING]
 > No mode compares the manifest with your source code. The hash check finds a manifest that somebody edited, not one that is older than the code. A new controller in a scanned folder is then not loaded, and a changed DTO is checked against its old schema, without an error.
 
@@ -105,11 +116,14 @@ These steps build the app, check the wiring and fail when a committed client is 
 - run: npm ci
 - run: npm run build
 - run: npx spinajs build --fail-on-warning
+  env:
+    APP_ENV: production # where this manifest runs
 - run: npx spinajs doctor --format github
 - run: npx spinajs generate:client --out src/generated/client.ts --check
 - run: npx tsc --noEmit
 ```
 
+- A manifest belongs to the `APP_ENV` it was built with. If you ship the one from this job, build it with the `APP_ENV` of the deployment, as above.
 - `spinajs build` exits with 1 on an error, and with `--fail-on-warning` also on a warning of the app.
 - `spinajs doctor` exits with 1 on an error. Add `--fail-on warning` to fail on warnings of the app too.
 - `generate:client --check` writes nothing. It exits with 1 and lists the files that differ. Leave the step out if you do not commit a client.

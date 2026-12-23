@@ -2,11 +2,16 @@
 
 SpinaJS 4.0 adds a build step. `spinajs build` reads your TypeScript and writes a manifest, `app.manifest.json`: a list of what the app contains. Request validation, a typed client, API documents and checks of the wiring are all made from that file. To ship an app with it, see [From build to a running app](build-to-running-app.md).
 
+Do you have a 3.x app? Start with [Run the upgrade](codemods/01-run-the-upgrade.md).
+
+> [!NOTE]
+> SpinaJS 4.0.0 is not on npm yet. Until it is, installing a package that is new in 4.0, such as `@spinajs/compiler`, ends with a 404 error.
+
 ## The tour
 
 ### Manifest and compiler
 
-`spinajs build` lists the controllers, routes, services, models, schedules, commands, migrations and socket contracts of your app and of the `@spinajs/*` packages it uses, with JSON Schemas made from your types. The compiler reads your code without running it. An app that uses the manifest reads these lists at boot instead of scanning folders. The manifest is optional: `system.manifest.mode` is `off` by default.
+`spinajs build` lists the controllers, routes, services, models, schedules, commands, migrations and socket contracts of your app and of the `@spinajs/*` packages it uses, with JSON Schemas made from your types. The compiler reads your code without running it. An app that uses the manifest reads these lists at boot instead of scanning folders. The manifest is optional: `system.manifest.mode` is `off` by default, and `prefer` in an app that `npm create spinajs` writes. `spinajs manifest:diff` compares two manifests and lists the changes that can break a client of your API.
 
 ```sh
 npx spinajs build                                  # writes app.manifest.json
@@ -194,7 +199,7 @@ An array in your config files replaces the array a package ships, as a single va
 // config/http.js
 export default {
   http: { socket: { transports: ['websocket'] } }, // ['websocket']
-  system: { dirs: { controllers: ['./src/controllers'] } }, // added to the controller dirs of every package
+  system: { dirs: { controllers: ['./lib/controllers'] } }, // added to the controller dirs of every package
 };
 ```
 
@@ -240,7 +245,7 @@ Read more: [`@spinajs/workflow`](workflow/README.md)
 
 ### ESM and Node 22
 
-Every package is an ES module and needs Node.js 22 or later; the CommonJS builds of 3.x are gone. Your app needs `"type": "module"` in `package.json`, `.js` at the end of relative imports, and the two `tsconfig.json` options below. In a 3.x app, `spinajs upgrade --to 4` rewrites the old import paths, the CommonJS switch in config files and removed calls.
+Every package is an ES module and needs Node.js 22 or later; the CommonJS builds of 3.x are gone. Your app needs `"type": "module"` in `package.json`, `.js` at the end of relative imports, and the two `tsconfig.json` options below. In a 3.x app, `spinajs upgrade --to 4` rewrites the old import paths and the CommonJS switch in config files. At middleware hooks and `@HandleException` it only writes a TODO comment: you change that code yourself.
 
 ```json
 {
