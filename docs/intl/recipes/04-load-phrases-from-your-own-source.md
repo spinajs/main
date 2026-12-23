@@ -40,7 +40,7 @@ class SpreadsheetTranslationSource extends TranslationSource {
     try {
       content = await readFile(file, 'utf-8');
     } catch (err) {
-      this.Log.warn(`Cannot read translation export ${file}: ${(err as Error).message}`);
+      this.Log.warn({ error: err, file }, 'Cannot read translation export ${file}');
       return {};
     }
 

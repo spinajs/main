@@ -14,3 +14,4 @@ Sends email through named connections, at once or through the queue. Transports 
 - [Secret redaction](../../docs/email/07-secret-redaction.md)
 - [Password mails](../../docs/email/08-password-mailer.md)
 - [CLI commands](../../docs/email/09-cli-commands.md)
+- [Mail language](../../docs/email/10-mail-language.md)
