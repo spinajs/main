@@ -70,7 +70,7 @@ The compiler lists every package of the app's installed dependency closure, tran
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `WORKSPACE_ROOT_PATH` (environment variable) | `string` | detected hoisting root | absolute path | Root of an npm / yarn workspace. Package configs build their own paths from it (`${WORKSPACE_ROOT_PATH ?? cwd}/node_modules/@spinajs/<pkg>/...`), with `packageLibDirs()`. An explicit value is never overwritten. |
+| `WORKSPACE_ROOT_PATH` (environment variable) | `string` | detected hoisting root | absolute path | Root of an npm / yarn workspace. Package configs build their own paths from it (`${WORKSPACE_ROOT_PATH ?? cwd}/node_modules/@spinajs/<pkg>/...`), with `packageLibDirs()` of `@spinajs/util`. An explicit value is never overwritten. |
 | `--app`, `--apppath`, `cfgCustomPaths` | see [Configuration service](01-configuration-service.md#configuration) | | | Add directories 5 to 7. |
 
 A config module is a plain object, as a default export or as CommonJS exports:
@@ -102,14 +102,14 @@ export default {
 };
 ```
 
-A package config points `system.dirs` at its own build with `packageLibDirs(pkg, sub)`. It returns two paths, `<root>/node_modules/<pkg>/lib/<sub>` and the same one directory up (for a process started from an app or build folder), where `<root>` is `WORKSPACE_ROOT_PATH`, else the working directory. Node only.
+A package config points `system.dirs` at its own build with `packageLibDirs(pkg, path)` of `@spinajs/util`, where `pkg` is the package name without the `@spinajs/` scope. It returns two paths, `<root>/node_modules/@spinajs/<pkg>/lib/<path>` and the same one directory up (for a process started from an app or build folder), where `<root>` is `WORKSPACE_ROOT_PATH`, else the working directory. Node only. A package in another scope lists its paths itself.
 
 ```ts
 // src/config/my-package.ts
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 export default {
-  system: { dirs: { cli: packageLibDirs('@spinajs/my-package', 'cli') } },
+  system: { dirs: { cli: packageLibDirs('my-package', 'cli') } },
 };
 ```
 
