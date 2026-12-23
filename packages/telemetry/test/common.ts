@@ -34,8 +34,8 @@ export const TEST_TOKEN = 'test-token-123';
  * checks are active: `telemetry.auth.skipInDevelopment` is false.
  */
 export class TelemetryTestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
 
     this.Config = testConfig();
   }

@@ -5,12 +5,13 @@ import { DI, Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import type { Configuration } from '@spinajs/configuration';
-import { testManifest, withManifest } from '@spinajs/testing';
+import { configurationViolations, testManifest, withManifest } from '@spinajs/testing';
 
 import { httpApp, TestConfiguration } from './common.js';
 import { BaseController, BasePath, Controllers, ErrorHandlerService, File, FileInfoMiddleware, FileUploadMiddleware, Get, Ok, Post, resolveConfigErrorHandlers, resolveConfiguredTypes, RouteMiddleware } from '../src/index.js';
 import { globalRouteMiddlewareDescriptors } from '../src/global-route-middlewares.js';
 import { uploadMiddlewares } from '../src/route-args/FromForm.js';
+import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import type { IUploadedFile } from '../src/index.js';
 
 abstract class Step {
@@ -154,11 +155,10 @@ describe('configured services per key', () => {
       expect(err.message).to.contain('http.errors.handlers').and.to.contain('NoSuchHandler');
     });
 
-    it('keeps the { service } shape: a bare name or a class is refused', async () => {
+    it('keeps the { service } shape: the schema refuses a bare name or a class at boot', async () => {
       for (const entry of ['NamedHandler', NamedHandler, { service: NamedHandler }]) {
-        const err = await rejectionOf(() => resolveConfigErrorHandlers(cfgOf('http.errors.handlers', [entry]), DI.RootContainer));
-        expect(err, String(entry)).to.be.instanceOf(InvalidOption);
-        expect(err.message).to.contain('http.errors.handlers');
+        const violations = await configurationViolations({ schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { errors: { handlers: [entry] } } } });
+        expect(violations.some((path) => path.startsWith('http.errors.handlers.0')), String(entry)).to.eq(true);
       }
     });
   });
@@ -195,8 +195,8 @@ describe('configured services per key', () => {
 
     const uploadConfig = (middlewares: unknown[]) =>
       class extends TestConfiguration {
-        public async resolve(): Promise<void> {
-          await super.resolve();
+        public async load(): Promise<void> {
+          await super.load();
           const config = this.Config as { http: Record<string, unknown>; system: { dirs: Record<string, unknown> } };
           config.http.upload = { middlewares };
           // only the controller a test registers, not the upload routes of test/controllers

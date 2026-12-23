@@ -20,7 +20,7 @@ const KEY = 'http.routes.middlewares';
  * Called by every controller before it builds its routes.
  */
 export function globalRouteMiddlewareDescriptors(cfg: Configuration, container: IContainer): IMiddlewareDescriptor[] {
-  const entries = cfg.get<unknown[]>(KEY, []) ?? [];
+  const entries = cfg.get<unknown[]>(KEY);
 
   return entries.map((entry) => {
     const [{ type, options }] = resolveConfiguredTypes(KEY, RouteMiddleware, [entry], container);

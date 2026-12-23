@@ -58,17 +58,10 @@ export class HttpServer extends AsyncService {
   @Config('https')
   protected HttpsEnabled!: boolean;
 
-  @Config('process.env.APP_ENV', {
-    defaultValue: 'development',
-  })
-  protected AppEnv!: string;
-
-  @Config('http.shutdownTimeout', {
-    defaultValue: 10000,
-  })
+  @Config('http.shutdownTimeout')
   protected ShutdownTimeout!: number;
 
-  @Config('http.etag', { defaultValue: 'express' })
+  @Config('http.etag')
   protected Etag!: HttpEtag;
 
   /**
@@ -130,7 +123,7 @@ export class HttpServer extends AsyncService {
 
   // An app's list replaces the shipped one, which drops the security headers without an error.
   private warnLostDefaults() {
-    const missing = missingDefaultMiddlewares(this.HttpConfig.middlewares ?? []);
+    const missing = missingDefaultMiddlewares(this.HttpConfig.middlewares);
     if (missing.length === 0) return;
 
     this.Log.warn(
@@ -181,14 +174,14 @@ export class HttpServer extends AsyncService {
 
     // A handler of the app's own might read the body: the limits must come before it. Otherwise BodyLimits mounts them.
     if (limitsBeforeMiddlewares(this.HttpConfig.middlewares)) {
-      const bodyLimits = createBodyLimitMiddleware(this.HttpConfig.bodyLimits ?? [], { parsers: this.HttpConfig.bodyParsers });
+      const bodyLimits = createBodyLimitMiddleware(this.HttpConfig.bodyLimits, { parsers: this.HttpConfig.bodyParsers });
       if (bodyLimits) {
-        this.Log.info({ rules: this.HttpConfig.bodyLimits!.length }, 'Using per-path body limits ( ${rules} rules ) before http.middlewares');
+        this.Log.info({ rules: this.HttpConfig.bodyLimits.length }, 'Using per-path body limits ( ${rules} rules ) before http.middlewares');
         this.use(bodyLimits);
       }
     }
 
-    this.HttpConfig.middlewares?.forEach((m) => {
+    this.HttpConfig.middlewares.forEach((m) => {
       this.Log.info({ middleware: m.name || 'anonymous' }, 'Using http.middlewares handler ${middleware}');
       this.use(m);
     });

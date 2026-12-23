@@ -77,7 +77,7 @@ The building blocks of the route error handlers are exported for custom route ch
 | `markStage(res, stage)` | Records the `ErrorStage` the chain is in on `res.locals`; the policy gate, middleware wrappers and action handler call it. A `res` without `locals` is ignored. |
 | `stageOf(res)` | The stage last recorded on `res`; `'action'` when none was. |
 | `createOnErrorHandler(descriptors, route, controller, container, log)` | The Express error handler that runs the descriptors in order, as described in [Order](#order). With no descriptors, or once headers are sent, it passes the error on. |
-| `resolveConfigErrorHandlers(cfg, container)` | Resolves the `http.errors.handlers` entries into descriptors, in config order; `[]` when the list is empty. Throws `InvalidOption`, naming the key and the entry, for an entry that is not `{ service: '<name>' }` or names no `ErrorHandlerService` (a type registered as `ErrorHandlerService`, or a subclass registered under its own name). |
+| `resolveConfigErrorHandlers(cfg, container)` | Resolves the `http.errors.handlers` entries into descriptors, in config order; `[]` when the list is empty. Throws `InvalidOption`, naming the key and the entry, for an entry that names no `ErrorHandlerService` (a type registered as `ErrorHandlerService`, or a subclass registered under its own name). |
 | `runErrorHandlers(descriptors, err, ctx, log)` | Runs the handlers without Express and resolves to an `IHandledError`: the `response` when a handler answered, and the `error` that is left or that the response answers. |
 | `noteRouteError(res, err)`, `routeErrorOf(res)` | Store and read the error the reply of the route answers. An `onAround` middleware gets it from its `proceed()`. A stored error with `crash: true` is kept. |
 | `toErrorDescriptor(service)` | Turns an `ErrorHandlerService` into an `IOnErrorDescriptor` (`On`, `Handler`, `Stages`). |
@@ -340,7 +340,7 @@ export class CountInvalidInput extends ErrorHandlerService {
 // config: { http: { errors: { handlers: [{ service: 'CountInvalidInput' }] } } }
 ```
 
-A name in `http.errors.handlers` that no registered `ErrorHandlerService` has, or an entry of another shape, fails every controller at startup with `InvalidOption` naming the key and the entry.
+A name in `http.errors.handlers` that no registered `ErrorHandlerService` has fails every controller at startup with `InvalidOption` naming the key and the entry. An entry that is not `{ service: '<name>' }` fails the boot with `InvalidConfiguration`.
 
 ## Important behaviour
 

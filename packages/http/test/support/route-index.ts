@@ -12,10 +12,19 @@ const NEXT: express.RequestHandler = (_req, _res, next) => next();
 
 const roots = new WeakMap<RouteIndex, express.Router>();
 
+/** The http schema defaults of the keys a controller reads, for a configuration stand-in. */
+export const CONTROLLER_CONFIG: Readonly<Record<string, unknown>> = Object.freeze({
+  'http.errors.handlers': [],
+  'http.routes.middlewares': [],
+  'http.controllers.route.prefix': '',
+  'http.upload.middlewares': ['FileInfoMiddleware'],
+});
+
 /** A controller as the route builder sees it, reading `values` as its configuration. */
 export function controller<T extends BaseController>(type: new () => T, values: Record<string, unknown> = {}): T {
   const c = new type();
-  const cfg = { get: (path: string, fallback?: unknown) => (path in values ? values[path] : fallback) };
+  const tree: Record<string, unknown> = { ...CONTROLLER_CONFIG, ...values };
+  const cfg = { get: (path: string, fallback?: unknown) => (path in tree ? tree[path] : fallback) };
   for (const [name, value] of Object.entries({ _cfg: cfg, _log: noopLog, _container: DI, _actionLocalStorage: new AsyncLocalStorage() })) {
     Object.defineProperty(c, name, { value });
   }

@@ -151,8 +151,8 @@ export function testConfig(): Record<string, unknown> {
 }
 
 export class TestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config = testConfig();
   }
 }

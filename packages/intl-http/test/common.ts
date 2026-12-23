@@ -39,8 +39,8 @@ export function dir(path: string) {
 export class TestConfiguration extends FrameworkConfiguration {
   // Replaces rather than merges: every @spinajs package in node_modules ships a config, and
   // merging would scan all their controllers too.
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
 
     this.Config = {
       system: {

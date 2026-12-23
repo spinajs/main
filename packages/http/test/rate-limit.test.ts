@@ -141,8 +141,8 @@ class RateLimitOptionsController extends BaseController {
 }
 
 class RateLimitConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config.test = { rateLimit: { tight: { limit: 1 }, off: false } };
   }
 }
@@ -183,8 +183,8 @@ class RateLimitFloorController extends BaseController {
 }
 
 class RateLimitFloorConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const http = (this.Config as Record<string, Record<string, unknown>>).http;
     http.routes = { ...(http.routes as object), middlewares: [{ service: 'RateLimitMiddleware', options: [1, 60] }] };
   }
@@ -386,35 +386,6 @@ describe('RateLimitMiddleware', () => {
         }
         expect((error as Error)?.message, `${limit}/${windowSeconds}/${String(by)}`).to.contain(name);
       }
-    });
-
-    it('refuses an http.throttle.ipv6Prefix outside 16..128 at registration', async () => {
-      const { container } = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
-      const mw = await wired(new RateLimitMiddleware(1, 60), container);
-      Object.defineProperty(mw, 'Ipv6Prefix', { value: 8 });
-      let error: unknown;
-      try {
-        await mw.onRegister(ROUTE, '/auth/login');
-      } catch (err) {
-        error = err;
-      }
-      expect((error as Error)?.message).to.contain('ipv6Prefix');
-    });
-
-    it('names a refused http.throttle.ipv6Prefix that is not a number as it was given', async () => {
-      const { container } = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
-      const messages: string[] = [];
-      for (const prefix of [{ bits: 64 }, '48', 8]) {
-        const mw = await wired(new RateLimitMiddleware(1, 60), container);
-        Object.defineProperty(mw, 'Ipv6Prefix', { value: prefix });
-        messages.push((await registrationError(mw))?.message ?? '');
-      }
-
-      expect(messages).to.deep.equal([
-        'http.throttle.ipv6Prefix must be an integer in 16..128, got {"bits":64}',
-        'http.throttle.ipv6Prefix must be an integer in 16..128, got "48"',
-        'http.throttle.ipv6Prefix must be an integer in 16..128, got 8',
-      ]);
     });
 
     it('is named in http.routes.middlewares with its options', () => {

@@ -36,20 +36,11 @@ after(() => rmSync(root, { recursive: true, force: true }));
 
 let staticEntries: (cfg: Configuration) => object[] = () => [];
 
-/** The test configuration, reloaded through `load()`, so ConfigVars are wrapped as in an app. */
+/** The test configuration with the entries of the test, loaded through onLoad(), so ConfigVars are wrapped as in an app. */
 class StaticConfiguration extends TestConfiguration {
-  private loaded: IConfigLike = {};
-
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.loaded = { ...this.Config, staticTest: { debug: true }, http: { ...this.get<IConfigLike>('http'), Static: staticEntries(this) } };
-    // Only onLoad(): the file sources would bring in the config of every installed package.
-    this.Sources = [];
-    await this.load();
-  }
-
   protected onLoad(): IConfigLike {
-    return this.loaded;
+    const base = super.onLoad();
+    return { ...base, staticTest: { debug: true }, http: { ...(base.http as IConfigLike), Static: staticEntries(this) } };
   }
 }
 
