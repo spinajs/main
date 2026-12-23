@@ -100,7 +100,7 @@ Compile it into a directory you add to `system.dirs.cli`, then run `spinajs fs-d
 ## Important behaviour
 
 - A failing command logs the error, sets `process.exitCode` to `1` and returns normally, so `spinajs` exits with code `1`. A custom command can set `process.exitCode` the same way.
-- `fs-hash` without `--algo` labels the digest with `fs.hasher.defaultAlgorithm`, or `sha256` when it is not set.
+- `fs-hash` without `--algo` labels the digest with `fs.hasher.defaultAlgorithm` (`sha256` unless set).
 - `fs-write --from-file` writes the bytes unchanged; `--encoding` applies to `--content` only.
 - `fs-cat` prints through the `fs` logger, whose layout may change the text. Use it to look at a text file you trust; use `fs-download` to get the exact content of any other file.
 - `fs-download` on a local provider prints the existing path and copies nothing.
