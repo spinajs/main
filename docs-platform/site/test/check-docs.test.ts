@@ -36,6 +36,12 @@ describe('checkDocs', () => {
     ]);
   });
 
+  it('wants a text and links under each heading of "Start here"', async () => {
+    const fixture = await createFixture({ 'docs/README.md': '# Docs\n\n## Start here\n\n### Empty\n\nText.\n\n### Fine\n\nText.\n\n- [Docs](README.md)\n\n## Core\n\n### Other\n' });
+    fixtures.push(fixture);
+    expect(await checkDocs(fixture.repoRoot)).toEqual(['docs/README.md:5 start-group: "Empty" needs a paragraph and a list of links to pages in docs/']);
+  });
+
   it('checks the README of a package folder, not of a guide folder', async () => {
     const readme = '# Title\n\n## Quick start\n\n## Install\n';
     const fixture = await createFixture({ 'docs/README.md': '# Docs\n', 'docs/alpha/README.md': readme, 'docs/examples/README.md': readme, 'packages/alpha/package.json': '{}' });

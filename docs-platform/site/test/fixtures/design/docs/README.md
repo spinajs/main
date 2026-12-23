@@ -1,6 +1,6 @@
 # SpinaJS documentation
 
-One folder per package under `docs/`. Each package page lists its features and links to the detail pages.
+SpinaJS is a TypeScript framework for Node.js backends. Every package has a page that lists its features and links to the details.
 
 ## Start here
 
@@ -11,6 +11,28 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [Tooling](tooling.md) | The command line, the checks and the generators |
 | [Integrations](integrations/README.md) | Tools a SaaS team already runs: packages and recipes |
 | [Examples](examples/README.md) | One short sample per part |
+| [Using the docs with AI agents](ai-agents.md) | `llms.txt`, Markdown pages and the MCP server |
+
+### Getting started
+
+Create an app with `npm create spinajs`, run it, add a route and check it with doctor.
+
+- [Requirements](getting-started.md#requirements)
+- [Create an app](getting-started.md#create-an-app)
+- [Add a route](getting-started.md#add-a-route)
+
+### Examples
+
+Short samples of each part of the framework, and a map of how the parts fit together.
+
+- [How SpinaJS fits together](examples/README.md#how-spinajs-fits-together)
+- [REST controller](examples/03-rest-controller.md)
+
+## Guides
+
+| Page | What it covers |
+| --- | --- |
+| [Policies](http/13-policies.md) | `BasePolicy`: who may call a route |
 
 ## Core
 

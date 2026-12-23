@@ -113,7 +113,7 @@ describe('site build over a fixture repository', () => {
     expect(html).toContain('role="tab"');
     expect(html).toContain('class="dp-steps"');
     expect(html).toContain('dp-file-tree');
-    expect(await readDist(fixture, 'index.html')).toMatch(/<div class="dp-table"><div class="dp-table-scroll"><table>/);
+    expect(html).toMatch(/<div class="dp-table"><div class="dp-table-scroll"><table>/);
     // Starlight and the Markdown actions bring module scripts of their own; only the tabs script names .dp-code-tabs.
     const inline = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '');
     const bundled = await Promise.all([...html.matchAll(/<script[^>]*src="\/([^"]+)"/g)].map((match) => readDist(fixture, match[1] ?? '')));
@@ -125,6 +125,26 @@ describe('site build over a fixture repository', () => {
     expect(html).toMatch(/<li class="dp-card">\s*<p class="dp-card__title"><a href="\/alpha\/01-first\/">Configuration<\/a><\/p>/);
     expect(html).not.toContain('<table>');
     for (const file of ['alpha/README.md', '_llms-txt/alpha.txt']) expect(await readDist(fixture, file)).toContain('| Feature | What it does |');
+  });
+
+  it('builds the home page from the index: start pages, start cards, areas with a count, other page tables, and the MCP config', async () => {
+    const html = await readDist(fixture, 'index.html');
+    const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+    const text = main.replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+    expect(text).toMatch(/Docs for v4 \(next\) Fixture documentation The docs of alpha .*What is new Upgrading Start here 01 Read first Run alpha once\. Breaking changes Configuration Packages Browse by area 1 packages in 1 areas Core 1 packages alpha Guides Guides Conventions alpha in production For AI agents Docs for agents/);
+    for (const link of ['/upgrading/4.0/#breaking-changes', '/alpha/01-first/', '/alpha/02-conventions/', '/alpha/', '/ai-agents/#mcp-server']) expect(main).toContain(`href="${link}"`);
+    // The docs MCP server cites the sections of the index with these.
+    for (const id of ['start-here', 'read-first', 'guides', 'core']) expect(main).toContain(`id="${id}"`);
+    expect(main).not.toContain('@spinajs/alpha');
+  });
+
+  it('gives the home page a title and description of its own, keeps it out of the search and its Markdown as it is', async () => {
+    const html = await readDist(fixture, 'index.html');
+    expect(html).toContain('<title>Fixture documentation</title>');
+    expect(html).toMatch(/<meta name="description" content="The docs of alpha\."/);
+    expect(html).toMatch(/<meta property="og:description" content="The docs of alpha\."/);
+    expect(html).not.toContain('data-pagefind-body');
+    expect((await readDist(fixture, 'llms-full.txt')).match(/The docs of/g)).toHaveLength(1);
   });
 
   it('puts the facts of a package after Install, or above the first section, and keeps all text in its place', async () => {
