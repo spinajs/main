@@ -83,7 +83,7 @@ You have a `products` table and want typed reads and writes without hand-written
    }
 
    export async function addProduct(sku: string, name: string, price: number): Promise<Product> {
-     // INSERT; Id, CreatedAt and the table defaults are on the returned model
+     // INSERT; Id, CreatedAt and the constant table defaults are on the returned model
      return await Product.create({ Sku: sku, Name: name, Price: price, Stock: 0 });
    }
 
