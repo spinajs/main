@@ -1,6 +1,5 @@
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 
 import { DomainVerifier, UNKNOWN } from '../contracts.js';
@@ -37,13 +36,6 @@ export class HttpDomainVerifier extends DomainVerifier {
   @Logger('email-verification')
   protected Log: Log;
 
-  public async resolve(): Promise<void> {
-    const names = this.Providers.map((p) => p.name);
-    const duplicates = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
-    if (duplicates.length > 0) throw new InvalidOperation(`emailVerification.http.providers: duplicate provider names: ${duplicates.join(', ')}`);
-    await super.resolve();
-  }
-
   public async verify(domain: string): Promise<DomainVerdict> {
     if (this.Providers.length === 0) return UNKNOWN;
     let failed = false;
@@ -58,7 +50,7 @@ export class HttpDomainVerifier extends DomainVerifier {
   public ttlFor(verdict: DomainVerdict): number {
     if (verdict.result === 'refuse') return this.Providers.find((p) => `http:${p.name}` === verdict.source)?.ttlSeconds ?? 0;
     if (verdict.reason !== CLEAN.reason) return 0;
-    const ttls = this.Providers.map((p) => p.ttlSeconds).filter(Number.isFinite);
+    const ttls = this.Providers.map((p) => p.ttlSeconds);
     return ttls.length > 0 ? Math.min(...ttls) : 0;
   }
 
