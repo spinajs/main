@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { CODE_COLORS } from '../src/theme/code-theme.ts';
+import { DIAGRAM_COLORS } from '../src/theme/diagram-theme.ts';
 
 const css = await readFile(new URL('../src/theme/theme.css', import.meta.url), 'utf8');
 const light = colorsIn(':root,');
@@ -11,7 +12,7 @@ const CODE = ['code-bg', 'code-bar', 'code-mark-bg', 'code-add-bg', 'code-del-bg
 
 const TEXT: Record<string, readonly string[]> = {
   text: [...PAGE, 'note-bg', 'caution-bg', 'danger-bg'],
-  'text-muted': [...PAGE, 'note-bg'],
+  'text-muted': [...PAGE, 'note-bg', 'caution-bg', 'danger-bg'],
   'text-soft': PAGE,
   link: [...PAGE, 'note-bg', 'caution-bg', 'danger-bg'],
   caution: ['bg', 'caution-bg'],
@@ -43,6 +44,10 @@ describe.each(Object.entries(themes))('%s theme', (_, colors) => {
 
 it('gives the highlighter the code colours of theme.css', () => {
   for (const [name, value] of Object.entries(CODE_COLORS)) expect(light[`code-${name}`], name).toBe(value);
+});
+
+it.each(['dark', 'light'] as const)('gives the %s diagrams the colours of theme.css', (theme) => {
+  for (const [name, value] of Object.entries(DIAGRAM_COLORS[theme])) expect(themes[theme][name], name).toBe(value);
 });
 
 function colorsIn(selector: string): Record<string, string> {
