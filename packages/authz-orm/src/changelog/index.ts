@@ -1,8 +1,8 @@
 export * from './table.js';
 export { ChangeLogRecord } from './record.js';
 export { DbChangeLog, changeLogPrecisionMs } from './db-changelog.js';
-export * from './AuthzChangeLog_2026_11_04_00_00_00.js';
-export * from './AuthzChangeLogHorizon_2026_11_06_00_00_00.js';
+export * from '../migrations/AuthzChangeLog_2026_11_04_00_00_00.js';
+export * from '../migrations/AuthzChangeLogHorizon_2026_11_06_00_00_00.js';
 export { HorizonRecord, LostRecord, columnFingerprint, recordCoverage, relationFingerprint, restartCoverage } from './horizon.js';
 export type { ColumnCoverage } from './horizon.js';
 export * from './schema.js';

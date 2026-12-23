@@ -7,9 +7,7 @@ import './jwt/JwtBearerStrategy.js';
 
 export * from './generation.js';
 export * from './models/AccessToken.js';
-export * from './migrations/RbacHttpTokenInitial_2026_08_11_01_00_00.js';
-export * from './migrations/AuthnTokenRotation_2026_10_21_00_00_00.js';
-export * from './migrations/AuthnTokenTenant_2026_12_15_00_00_00.js';
+export * from './migrations/index.js';
 export * from './generator.js';
 export * from './service/index.js';
 export * from './strategy/TokenStrategy.js';

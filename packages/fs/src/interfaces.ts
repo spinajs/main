@@ -132,29 +132,30 @@ export interface IFsLocalOptions {
   name: string;
 }
 
+/** The options as fsTemp and its cleanup strategy get them: checked, with the defaults of the fsTemp options schema. */
 export interface ITempOptions {
   /**
-   * Should cleanup of old temp files be enabled
+   * Should cleanup of old temp files be enabled. Default is false
    */
-  cleanup?: boolean;
+  cleanup: boolean;
 
   /**
    * Cleanup interval in milliseconds, used by interval-based cleanup strategies.
    * Default is 10 minutes
    */
-  cleanupInterval?: number;
+  cleanupInterval: number;
 
   /**
    * Max temp file age in seconds. Older than this will be deleted.
    * Default is 1 hour
    */
-  maxFileAge?: number;
+  maxFileAge: number;
 
   /**
    * Class name of TempCleanupStrategy implementation to use.
    * Default is MaxAgeTempCleanupStrategy
    */
-  cleanupStrategy?: string;
+  cleanupStrategy: string;
 
   /**
    * Cron expression used by CronTempCleanupStrategy ( 6-field with seconds supported,
