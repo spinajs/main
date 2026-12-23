@@ -35,7 +35,7 @@ Helpers exported by this package:
 | `extractValue` | `(value: string \| Buffer \| undefined, jsonPath?) => unknown` | Parse JSON and read a dot path; throws on invalid JSON. |
 | `extractWithFallback` | `(value, jsonPath: string, params, source, id) => unknown` | `extractValue` with `''` for a missing key, and `resolveFallback` applied to invalid JSON. |
 | `assignNested` | `(target, keys: string[], value) => void` | Write `value` at a nested key, creating objects on the way. Skips a key named `__proto__`, `constructor` or `prototype`. |
-| `TtlCache`, `DEFAULT_CACHE_TTL` | class, `300000` | TTL cache with in-flight de-duplication. See [Caching](04-caching.md). |
+| `TtlCache` | class | TTL cache with in-flight de-duplication. See [Caching](04-caching.md). |
 | `createSdkLogger` | `(source: string) => { trace, debug, info, warn, error }` | AWS SDK `logger` that writes to `InternalLogger`. |
 
 ### ConfigVarProtocol: HashiCorp Vault KV v2
@@ -45,7 +45,6 @@ Read secrets from Vault with the same syntax as the AWS protocols: `vault://secr
 ```ts sample
 import { ConfigVarProtocol } from '@spinajs/configuration-common';
 import {
-  DEFAULT_CACHE_TTL,
   extractValue,
   parseAwsPath,
   resolveFallback,
@@ -53,6 +52,8 @@ import {
   warnUnknownParams,
 } from '@spinajs/configuration-aws-secretmanager-protocol';
 import { Injectable, Singleton } from '@spinajs/di';
+
+const DEFAULT_TTL = 5 * 60 * 1000;
 
 interface VaultOptions {
   address?: string;
@@ -78,7 +79,7 @@ export class VaultVarProtocol extends ConfigVarProtocol {
     const { id, params, jsonPath } = parseAwsPath(path);
     warnUnknownParams(params, ['default', 'optional'], 'VaultVarProtocol', id);
 
-    const ttl = typeof options.cacheTtl === 'number' ? options.cacheTtl : DEFAULT_CACHE_TTL;
+    const ttl = typeof options.cacheTtl === 'number' ? options.cacheTtl : DEFAULT_TTL;
 
     let secret: string;
     try {
