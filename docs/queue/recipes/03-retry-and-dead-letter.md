@@ -119,7 +119,7 @@ The decision table and every header: [Delivery contract](../11-delivery-contract
 - **`MaxAttempts` is fixed when the worker first receives the job.** Changing `maxRetries` later does not change jobs already in flight.
 - **Without a dead-letter channel** the decision names no channel, and what happens to the message is up to the transport. Give every job connection a `defaultQueueDeadLetterChannel`.
 - **A retried copy of a `dead` job is not run again** (with `queue.deduplicate` on, the default). On a transport that does not yet execute the decision (SQS in its default `'redrive'` mode retries a `NonRetryableError`), the copy finds the row `dead` and is acked without running, so it never reaches the dead-letter channel. Read the job row instead.
-- **An invalid `backoff` or `onEventFailure` fails `consume()`** with `InvalidArgument`, and the configuration schema refuses it at boot.
+- **An invalid `backoff` or `onEventFailure` fails the boot** with `InvalidConfiguration`: the configuration schema refuses it.
 
 ## See also
 

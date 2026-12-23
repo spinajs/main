@@ -41,7 +41,7 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
   protected Log: Log;
 
   @Config('queue.outbox')
-  protected Raw: Partial<IQueueOutboxConfig> | undefined;
+  protected Raw: IQueueOutboxConfig;
 
   @Autoinject(Clock)
   protected Timers: Clock;

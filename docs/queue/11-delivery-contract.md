@@ -41,7 +41,7 @@ Every `retry` and `dead-letter` decision carries these headers. The transport ad
 | `deadLetterChannel` | the connection's `defaultQueueDeadLetterChannel` | Where a dead letter goes; with none, the decision's `channel` is `undefined` and the transport's docs say what it does |
 | `groupBy` | unset | SQS FIFO: the message field whose value is the `MessageGroupId`; a blank name, `true`, `false`, a number or `null` is refused |
 
-In an array route, each option is read from the first item of this connection that declares it (`QueueClient.getRouteOption()`). An invalid `backoff`, `onEventFailure` or `groupBy` fails the boot through the configuration schema, and `consume()` refuses it with `InvalidArgument` before it subscribes. An invalid value never reaches a failure handler.
+In an array route, each option is read from the first item of this connection that declares it (`QueueClient.getRouteOption()`). An invalid `backoff`, `onEventFailure`, `groupBy` or `maxRetries` fails the boot through the configuration schema. An invalid value never reaches a failure handler.
 
 ```ts sample
 import { NonRetryableError } from '@spinajs/durable';

@@ -17,7 +17,7 @@ A `JobRetentionService` deletes old rows from `queue_jobs` on a timer, so the ta
 | --- | --- | --- |
 | `JobRetentionService` | abstract class, extends `AsyncService` | `Options: IQueueRetentionOptions`; `ServiceName` (`Options.service`); `abstract purgeJobs(olderThan: DateTime, statuses?: string[]): Promise<number>` |
 | `DefaultJobRetentionService` | class, `@Injectable(JobRetentionService)` | Timer in `resolve()`, cleared in `dispose()`; `purgeJobs()` by status and `CreatedAt`; protected `startRetention()` and `RetentionTimer` |
-| `IQueueRetentionOptions` | interface | `service`, `enabled?`, `maxAge?`, `statuses?`, `interval?` |
+| `IQueueRetentionOptions` | interface | `service`, `enabled`, `maxAge?`, `statuses?`, `interval` |
 
 ## Configuration
 
@@ -25,9 +25,9 @@ A `JobRetentionService` deletes old rows from `queue_jobs` on a timer, so the ta
 | --- | --- | --- | --- | --- |
 | `queue.retention.service` | `string` | `'DefaultJobRetentionService'` | class name of a registered `JobRetentionService` | Implementation to build |
 | `queue.retention.enabled` | `boolean` | `false` | | Start the periodic purge |
-| `queue.retention.maxAge` | `number` (ms) | unset | `> 0` | Rows created longer ago than this are purged. Unset: no purge, even when enabled |
+| `queue.retention.maxAge` | `number` (ms) | unset | integer `>= 0` | Rows created longer ago than this are purged. Unset: no purge, even when enabled |
 | `queue.retention.statuses` | `string[]` | `['success', 'error', 'dead']` | `JobStatus` values | Statuses to purge |
-| `queue.retention.interval` | `number` (ms) | `3600000` (1 hour) | `> 0` | Time between purges |
+| `queue.retention.interval` | `number` (ms) | `3600000` (1 hour) | integer `> 0` | Time between purges |
 
 The whole block is passed to the implementation, so a custom implementation can read its own extra keys.
 
@@ -131,7 +131,7 @@ export class ArchivingJobRetentionService extends JobRetentionService {
 
     this.Timer = setInterval(() => {
       this.purgeJobs(DateTime.now().minus({ milliseconds: maxAge }), this.Options.statuses).catch((err) => console.error('Job archive failed', err));
-    }, this.Options.interval ?? 60 * 60 * 1000);
+    }, this.Options.interval);
     this.Timer.unref();
   }
 

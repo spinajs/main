@@ -65,7 +65,7 @@ export function outboxMigrationFor(connection: string): typeof QueueOutboxMigrat
 @Injectable(MigrationSource)
 export class QueueOutboxMigrationSource extends MigrationSource {
   @Config('queue.outbox')
-  protected Outbox: Partial<IQueueOutboxConfig> | undefined;
+  protected Outbox: IQueueOutboxConfig;
 
   @Config('db.DefaultConnection')
   protected DefaultConnection: string | undefined;

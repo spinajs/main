@@ -7,12 +7,12 @@ import { withSpan } from '@spinajs/tracing';
 import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
 import type { InMemorySpans } from '@spinajs/tracing/testing';
 
-import { OutboxRelay, QueueHeaders, withConsumerSpan, type IQueueOutboxConfig } from '../src/index.js';
-import { bootOutbox, broker, disposeOutbox, OrderPlaced, outboxRows, T0 } from './support/outbox-env.js';
+import { OutboxRelay, QueueHeaders, withConsumerSpan } from '../src/index.js';
+import { bootOutbox, broker, disposeOutbox, OrderPlaced, outboxRows, T0, type OutboxSettings } from './support/outbox-env.js';
 
 const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 const TWO_BUSES = { OrderPlaced: [{ connection: 'bus-a' }, { connection: 'bus-b' }] };
-const FIXED: Partial<IQueueOutboxConfig> = { backoff: { backoff: 'fixed', delay: 1000 } };
+const FIXED: OutboxSettings = { backoff: { backoff: 'fixed', delay: 1000 } };
 
 const relay = () => DI.resolve(OutboxRelay, [{ replicaId: 'r1', autoStart: false, random: () => 0.5 }]);
 
