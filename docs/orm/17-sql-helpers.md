@@ -9,11 +9,13 @@ All of them are exported from `@spinajs/orm`. None of them asks which database i
 | `rowsAffected(result)` | `RowsAffected` of a write result; `0` when the driver reports no number |
 | `sql` | Tagged template that builds a `SqlFragment` (`{ sql, bindings }`), plus `sql.raw`, `sql.join`, `sql.and`, `sql.or`, `sql.TRUE`, `sql.FALSE` |
 | `isSqlFragment(value)` | Type guard for a `SqlFragment` |
+| `executeSql(fragment, { connection? })` | Runs a `SqlFragment` and returns its rows; see [Typed raw SQL](#typed-raw-sql) |
 | `toRawQuery(fragment)` | A `RawQuery` for `where()`, `select()` and the other builder methods that take one |
 | `whereInGroups(query, groupColumn, column, groups)` | Composite-key `IN` without row values |
 | `insertChunked(driver, table, rows, rowsPerStatement?)` | Multi-row insert split into statements under the parameter limits |
 | `deleteChunked(driver, table, column, values, { where?, size? })` | `DELETE … WHERE column IN (…)` split into statements |
 | `purgeBatch(driver, { table, key, where, limit? })` | Deletes up to one batch of matching rows |
+| `toSingleLine(text)` | The text without line terminators; see [One-line text](#one-line-text) |
 | `everyNthCall(n)` | A counter that is `true` on every `n`-th call |
 | `bumpVersionRow(driver, table, key, column?)` | Atomic `column = column + 1` on a version row, created at `0` when absent |
 | `SqlExpressions` | Per-dialect SQL for a cast to text, a datetime as text, a substring test, a byte-exact comparison and a readable-datetime test; resolved from the connection |
@@ -51,11 +53,13 @@ Every other error rejects as `OrmException` with the client's error as `inner`.
 | `datetimeText(expression)` | A datetime column as text, never shifted into the process zone. The text differs by dialect: SQLite returns the stored ISO 8601 text (`yyyy-MM-ddTHH:mm:ss.SSSZ`), PostgreSQL a `timestamptz` in the UTC session (`yyyy-MM-dd HH:mm:ss[.SSS]+00`), MySQL and MSSQL `yyyy-MM-dd HH:mm:ss.SSS` | `x` (stored as text) | `CAST(x AS TEXT)` | `CAST(x AS CHAR)` | `CONVERT(varchar(23), x, 121)` |
 | `contains(haystack, needle)` | `SqlFragment`, true where `needle` occurs in `haystack` | `instr(h, n) > 0` | `strpos(h, n) > 0` | `LOCATE(n, h) > 0` | `CHARINDEX(n, h) > 0` |
 | `equalsExactly(left, right)` | `SqlFragment`, `left = right` byte for byte, whatever the column collation | `l = r COLLATE BINARY` | `l = r` | `CAST(l AS BINARY) = CAST(r AS BINARY)`, which still holds beside a plain `l = r` (MySQL folds a bare `l` to that constant) | `l = r COLLATE Latin1_General_BIN2` plus a `LEN(… + 'x')` check for trailing spaces; binds `right` twice |
+| `concat(...parts)` | The parts joined as text; each part is SQL without bindings or a `?` placeholder | `a \|\| b` | `a \|\| b` | `CONCAT(a, b)` | `CONCAT(a, b)` |
+| `rowLock(mode)` | The clause after a `SELECT` that locks the rows it reads; `mode` is `'update'` or `'share'`. `forUpdate()` and `forShare()` of the [query builder](05-query-builder.md) use it | empty: no row locks | `FOR UPDATE`, `FOR SHARE` | `FOR UPDATE`, `LOCK IN SHARE MODE` | empty: the lock is a table hint, which the select compiler writes |
 | `readableDatetime(expression)` | True where the datetime column holds a value the driver's converter reads as a valid date; false for NULL | `julianday(x) IS NOT NULL` and checks for the text the converter does not parse | `x IS NOT NULL AND isfinite(x) AND x <= '275760-09-13T00:00:00Z'` | `x IS NOT NULL AND DAYOFMONTH(x) <> 0 AND MONTH(x) <> 0` | `x IS NOT NULL` (its datetime types hold no unreadable value) |
 
 `equalsExactly` alone does not seek an index on `left`: the MySQL cast and the MSSQL `COLLATE` hide the column from it. Beside an indexed column, keep the plain `where(column, value)` too: the plain equality seeks, `equalsExactly` decides. On a builder, [`whereExactly(column, value)`](05-query-builder.md) emits both, and [`whereReadableDatetime(column)`](05-query-builder.md) emits `readableDatetime` with the column quoted and qualified.
 
-The base `SqlExpressions` throws `NotSupported` from every method, so a driver that registers none fails loudly instead of emitting another dialect's SQL. To add or fix one, subclass a shipped implementation and register it `.as(SqlExpressions)` in the driver's `resolve()`; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
+PGlite follows the PostgreSQL column. The base `SqlExpressions` throws `NotSupported` from every method, so a driver that registers none fails loudly instead of emitting another dialect's SQL. To add or fix one, subclass a shipped implementation and register it `.as(SqlExpressions)` in the driver's `resolve()`; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
 
 Every shipped driver reads datetime columns as UTC instants, so a model column or a plain select needs no `datetimeText()`. Because its text differs by dialect, do not compare or parse it across connections. Use `equalsExactly()` where a match must not fold case, such as a secret or a token, on a column declared without [`exact()`](09-schema-builder.md#exact-columns).
 
@@ -63,7 +67,7 @@ Every shipped driver reads datetime columns as UTC instants, so a model column o
 
 In `` sql`…` `` a nested fragment is inlined with its bindings, an array becomes `?, ?, …`, and any other value becomes one `?`. An empty array throws `InvalidArgument`, because `IN ()` is not valid SQL. Identifiers are never quoted: pass them through `sql.raw()` or quote them with the driver's `IdentifierQuoter`.
 
-`sql.and()` and `sql.or()` wrap each part in parentheses. One part is returned as is. No parts gives `sql.TRUE` (`1 = 1`) for `and` and `sql.FALSE` (`1 = 0`) for `or`. Neither uses boolean literals, which MSSQL lacks.
+`sql.and()` and `sql.or()` wrap each part in parentheses. One part is returned as is. No parts gives `sql.TRUE` (`1 = 1`) for `and` and `sql.FALSE` (`1 = 0`) for `or`. Neither uses boolean literals, which MSSQL lacks. `sql.join(parts, separator)` joins fragments and their bindings with any other separator, such as `', '`.
 
 ### Composite keys
 
@@ -71,9 +75,9 @@ Row-value `(a, b) IN ((?, ?), …)` is not portable. `whereInGroups()` adds one 
 
 ### Batches
 
-Each driver declares its server's limits as `MaxBindings` (parameters per statement) and `MaxInsertRows` (rows per `VALUES` list); a driver that declares none has no limit. `insertChunked()` picks `min(MaxInsertRows, floor(MaxBindings / columns))` rows per statement from the widest row, and `deleteChunked()` binds `min(IN_CHUNK, MaxBindings)` values per statement (`IN_CHUNK` is 1000). Both run the statements in order and return the summed `rowsAffected()`. Each statement of `insertChunked()` is an insert of its own: when one fails, the rows of the ones before it stay. Call it inside `driver.transaction()` to keep all rows or none.
+Each driver declares its server's limits as `MaxBindings` (parameters per statement) and `MaxInsertRows` (rows per `VALUES` list); a driver that declares none has no limit. `insertChunked()` picks `min(MaxInsertRows, floor(MaxBindings / columns))` rows per statement from the widest row, and `deleteChunked()` binds `min(IN_CHUNK, MaxBindings)` values per statement (`IN_CHUNK` is 1000). The options of `deleteChunked()` are a `DeleteChunkedOptions`: `where`, more conditions for each statement, and `size`, the number of values per statement. Both run the statements in order and return the summed `rowsAffected()`. Each statement of `insertChunked()` is an insert of its own: when one fails, the rows of the ones before it stay. Call it inside `driver.transaction()` to keep all rows or none.
 
-`purgeBatch()` runs two statements:
+`purgeBatch()` takes a `PurgeBatchOptions` and runs two statements:
 
 1. It selects up to `limit` (default 500) values of `key` from the rows `where` matches, ordered by `key`.
 2. It deletes the rows with those keys that `where` still matches, so a row that changed in between stays.
@@ -151,7 +155,10 @@ const rows = await executeSql(sql<{ Id: number; Email: string }>`SELECT Id, Emai
 await executeSql(sql`DELETE FROM sessions WHERE ExpiresAt < ${now}`, { connection: 'sessions' });
 ```
 
-The rows are what the driver returns: no model, no hydration, no value converters. `spinajs build` records every
+The rows are what the driver returns: no model, no hydration, no value converters. Without `connection` the fragment
+runs on `'default'`; a connection that does not exist throws `InvalidOperation`. The query middlewares run, and the
+statement joins the transaction in scope. It always runs on the primary, and it marks a
+[read-your-writes scope](24-read-replicas.md#read-your-writes) even when it only reads. `spinajs build` records every
 `sql` template in the manifest (`sqlQueries`) so `spinajs doctor` can check it against the models. A template that
 interpolates another fragment or `sql.raw` is dynamic and is not checked. Put `-- spinajs-sql-ignore` in a template to
 skip it.

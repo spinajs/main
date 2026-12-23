@@ -1,5 +1,6 @@
 import { HTTP_PUBLIC_COOKIE_SECRET } from '../cookie.js';
 import { defaultMiddlewares } from '../default-middlewares.js';
+import { DEFAULT_FATAL_TEMPLATE, DEFAULT_MAINTENANCE_MESSAGE } from '../default-texts.js';
 import { join } from 'path';
 import { packageLibDirs } from '@spinajs/util';
 import os from 'os';
@@ -66,22 +67,15 @@ const http = {
         httpOnly: true,
       },
     },
-
-    /**
-     * File upload default middlewares
-     */
     upload: {
-      middlewares: ['FileInfoMiddleware']
-
+      middlewares: ['FileInfoMiddleware'],
     },
-    
     ssl: {
       key: '',
       cert: '',
     },
     controllers: {
       route: {
-        // added to all routes prefix to route path
         prefix: '',
       },
     },
@@ -90,9 +84,11 @@ const http = {
       middlewares: [],
     },
     port: 1337,
+    trustProxy: null,
 
     // [{ path: '/auth', limit: '16kb' }]: first prefix match wins, other paths keep the http.bodyParsers limits
     bodyLimits: [],
+    bodyParsers: {},
 
     contractTesting: { enabled: false, mode: 'throw' },
 
@@ -106,46 +102,31 @@ const http = {
     },
     middlewares: defaultMiddlewares(),
 
-    /**
-     * Static files folder. Feel free to override this per app
-     */
+    static: { enabled: true, order: 4.5 },
+    etag: 'express',
     Static: [
       {
-        /**
-         * virtual prefix in url eg. http://localhost:3000/static/images/kitten.jpg
-         */
         Route: '/_static',
-
-        /**
-         * full path to folder with static content
-         */
         Path: lib('static'),
       },
     ],
 
-    /**
-     * Whitch accept headers we support (default JSON & HTML)
-     */
-    AcceptHeaders: 1 | 2,
+    csrf: { enabled: true, allowedOrigins: [], exempt: [], ambientCookies: [] },
+    throttle: { enabled: false, ipv6Prefix: 64, rules: [] },
+    maintenance: { enabled: false, retryAfter: 60, allow: [], message: DEFAULT_MAINTENANCE_MESSAGE },
+    concurrency: { enabled: false, max: 500, retryAfter: 1 },
+    deadline: { enabled: false, ms: 30000 },
+    compression: { enabled: true, threshold: 1024, level: -1 },
+    accessLog: { enabled: true },
+    perf: { enabled: true },
+    serverTiming: { enabled: true },
+    slowRequest: { enabled: true, thresholdMs: 1000 },
+    shutdownTimeout: 10000,
+    bot: { enabled: false, header: 'x-bot-token', verifierHeader: 'x-bot-verifier', verifiers: [], checks: {} },
 
-    /**
-     * Last resort fatal error fallback template, embedded in code
-     * in case if we cannot render any static files
-     */
-    FatalTemplate: `<html>
-                      <head>
-                        <title>Oooops !</title>
-                      </head>
-                      <body>
-                        <h1>HTTP 500 - Internal Server Error</h1>
-                        <div>Looks like we're having some server issues.</div>
-                        <hr />
-                        <div>
-                          Go back to the previous page and try again. If you think something is broken, report a problem with fallowing ticket number:
-                        </div>
-                        <h3> Ticket no. {ticket}</h3>
-                      </body>
-                    </html>`,
+    // JSON and HTML ( HttpAcceptHeaders flags )
+    AcceptHeaders: 1 | 2,
+    FatalTemplate: DEFAULT_FATAL_TEMPLATE,
   },
 };
 

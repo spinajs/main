@@ -9,13 +9,11 @@ A server that renders the page (a Next.js Server Component, a Remix or React Rou
 
 ## The server client
 
-```ts
-import { generateClientFiles } from '@spinajs/client';
-
-const files = await generateClientFiles({ manifest, server: true, hooks: ['react-query'] });
+```sh
+spinajs generate:client --server --hooks react-query
 ```
 
-`server: true` adds `client.server.ts` next to `client.ts`. It works with or without `hooks`. The file has no `'use client'` and imports neither React nor a query library, only `@spinajs/client/runtime` and `./client.js`, so Server Components, loaders and route handlers can import it.
+`--server` adds `client.server.ts` next to `client.ts`. It works with or without hooks. The file has no `'use client'` and imports neither React nor a query library, only `@spinajs/client/runtime` and `./client.js`, so Server Components, loaders and route handlers can import it.
 
 ```ts
 import { createServerAppClient } from './generated/client.server.js';
@@ -72,11 +70,11 @@ The guard then judges the browser's own `Origin`, exactly as if the browser had 
 
 **Never relax the guard for the SSR server.** Do not disable `http.csrf`, exempt the routes, or drop the session cookie from `ambientCookies` to make server calls pass. Any of those turns the SSR server into a CSRF relay: a forged cross-site post to the frontend would reach the API with the victim's cookie and no origin check. Next.js Server Actions check the origin before they run, but Next route handlers and other frameworks' actions do not.
 
-The runtime helpers behind the file are exported from `@spinajs/client/runtime` for hand-written clients: `forwardedHeaders(incoming, names)` returns the forwarded headers as a lower-cased record, and `serverClientOptions(options)` turns the options above into client options. Options it does not know about are kept, in the types too.
+The runtime helpers behind the file are exported from `@spinajs/client/runtime` for hand-written clients: `forwardedHeaders(incoming, names)` returns the forwarded headers as a lower-cased record, and `serverClientOptions(options)` turns the options above into client options. Options it does not know about are kept, in the types too. Their types are `ServerClientOptions` and, for `incoming`, `IncomingHeaders`.
 
 ## React Query
 
-Generate with `hooks: ['react-query']` and `server: true`. On the server, import `appQueries` from `client.queries.ts` and never from `client.react-query.ts`. The hooks file starts with `'use client'`, so a Server Component that imports it gets client references instead of functions.
+Generate with `--hooks react-query --server`. On the server, import `appQueries` from `client.queries.ts` and never from `client.react-query.ts`. The hooks file starts with `'use client'`, so a Server Component that imports it gets client references instead of functions.
 
 ### Next.js App Router
 
@@ -173,7 +171,7 @@ In the browser, `hydrateRoot` renders the same tree with a new `QueryClient` (wi
 
 ## SWR
 
-Generate with `hooks: ['swr']` and `server: true`. Seed SWR's `fallback` on the server and pass it to `SWRConfig`:
+Generate with `--hooks swr --server`. Seed SWR's `fallback` on the server and pass it to `SWRConfig`:
 
 ```tsx
 // app/users/[id]/page.tsx: a Server Component
@@ -204,13 +202,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 
 ## Next.js cache tags and revalidation
 
-```ts
-const files = await generateClientFiles({ manifest, next: true, hooks: ['react-query'] });
+```sh
+spinajs generate:client --next --hooks react-query --import-extension none
 ```
 
-`next: true` writes `client.next.ts`, and with it `client.server.ts` and `client.keys.ts`, so it needs neither `server` nor `hooks`. The file is server-safe: no `'use client'`, no React. It calls `revalidateTag` and `updateTag` from `next/cache` and imports no Next type: the `next` fetch option is typed structurally. `@spinajs/client` lists `next >=16.0.0` as an optional peer. Next 16 made the second argument of `revalidateTag` required, so the helpers do not type-check against Next 15.
+`--next` writes `client.next.ts`, and with it `client.server.ts` and `client.keys.ts`, so it needs neither `--server` nor `--hooks`. The file is server-safe: no `'use client'`, no React. It calls `revalidateTag` and `updateTag` from `next/cache` and imports no Next type: the `next` fetch option is typed structurally. `@spinajs/client` lists `next >=16.0.0` as an optional peer. Next 16 made the second argument of `revalidateTag` required, so the helpers do not type-check against Next 15.
 
-**Build with `next build --webpack`.** The generated files import each other as `./client.js`, and Next 16's default bundler, Turbopack, cannot resolve that to `client.ts`. Until a generator option for the import extension lands, use webpack with the `extensionAlias` setting in the **Bundling** item below.
+**Mind how the files import each other.** By default that is `./client.js`, which Turbopack, the default bundler of Next 16, does not resolve to `client.ts`. `--import-extension none` writes `./client` instead. See **Bundling** below for webpack.
 
 | Export | What it does |
 | --- | --- |
@@ -270,29 +268,12 @@ export async function createUser(form: FormData): Promise<void> {
   - If every visitor's calls carry the same service token, opt in with `createServerAppClient({ ..., init: nextCacheInit({ revalidate }) })`.
 - **`'max'` is stale-while-revalidate.** After `revalidateController('users')`, the next request still gets the old reply while Next refetches in the background, and the request after it gets the new one. For read-your-writes in the action itself, call `updateController('users')`, or pass `{ expire: 0 }` as the profile.
 - **Server Actions and the CSRF guard.** The action above runs with the visitor's cookie, so the API's guard checks its `Origin` (see [Mutations from route handlers](#mutations-from-route-handlers)). Next compares the action's `Origin` with its own host before the action runs, so forwarding `origin` passes on a checked value. List the frontend's origin in `http.csrf.allowedOrigins`.
-- **Bundling.** The generated files import each other as `./client.js`, the specifier that Node's ESM resolution needs. Next 16.4 maps it to `client.ts` only in its webpack build, with `experimental.extensionAlias`. Turbopack ignores that option, so build with `next build --webpack` until an import-extension option lands, and use this `next.config.mjs`:
+- **Bundling.** Generate with `--import-extension none` when Next.js alone uses the files. When Node's own ESM loader has to run them as well, keep the default `./client.js`, build with `next build --webpack`, and map the extension in `next.config.mjs` (Turbopack ignores the setting):
 
   ```js
   export default { experimental: { extensionAlias: { '.js': ['.ts', '.tsx', '.js'] } } };
   ```
 
-### The App Router fixture
-
-`fixtures/next-app/` is a Next.js 16 app that runs the code above against app-basic. It sits outside the workspaces, with its own `package.json` and lockfile, so the root `npm ci` never installs Next. Its `e2e` script generates the client from app-basic's manifest, boots app-basic with a request counter, builds and starts the app, and checks with `fetch` that:
-
-- the page renders the fixture user, fetched on the server;
-- a second render is served from Next's cache, so the counter does not move;
-- a request with a cookie is fetched every time and leaves the cached entry alone;
-- the Server Action creates a user through the CSRF guard, and after `revalidateController('users')` the page refetches once and shows the new user.
-
-The layout, a Server Component, imports `AppClientProvider`, so a `client.react.ts` without `'use client'` fails `next build`. CI runs the fixture in the `next-fixture` workflow. To run it locally, after `npm ci` and `npm run build` at the repository root:
-
-```sh
-cd fixtures/next-app
-npm ci
-npm run e2e
-```
-
 ## ckit
 
-ckit's `HydrateDataSource` hydrates from its own `DataSeed`. It reads neither TanStack's dehydrated state nor SWR's `fallback`, so the prefetching above does not seed a ckit data source. A page that renders a ckit grid builds the seed for it with ckit's own helpers. The generator writes no ckit adapter.
+The prefetching above does not seed a ckit data source: `HydrateDataSource` reads its own `DataSeed`, neither TanStack's dehydrated state nor SWR's `fallback`. Build the seed of a rendered grid with ckit's helpers.

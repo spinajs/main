@@ -81,7 +81,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.admin.guard.preventSelfLockout` | `boolean` | `true` (absent is on; any value but `false` is on) | `true`, `false` | No self-deactivation, self-deletion, self-ban, or removing one's own privilege |
+| `authz.admin.guard.preventSelfLockout` | `boolean` | `true` (absent is on; `null` fails the boot) | `true`, `false` | No self-deactivation, self-deletion, self-ban, or removing one's own privilege |
 | `authz.admin.guard.preventLastPrivilegedRemoval` | `boolean` | `true` (absent is on) | `true`, `false` | Never take the last account in service holding `privilegedPermission` out of service |
 | `authz.admin.guard.privilegedPermission` | `string` | `'users:update'` | a permission | What makes an account privileged; required while a switch is on (the authz schema refuses to boot without it) |
 

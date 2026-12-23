@@ -1,8 +1,9 @@
 import { DI } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, IOFail } from '@spinajs/exceptions';
-import { EmailService, IEmail, IEmailTemplate, PasswordMailConfiguration } from './interfaces.js';
+import { EmailService, IEmail, PasswordMailConfiguration } from './interfaces.js';
 import { redactText } from './redact.js';
+import { PASSWORD_MAIL_DEFAULTS } from './schemas/email.smtp.configuration.js';
 
 /** `AuthnMailPurpose` of `@spinajs/authn-local`. */
 export type PasswordMailPurpose = 'reset' | 'invite' | 'verify' | 'code' | 'account-exists' | 'email-change';
@@ -31,25 +32,6 @@ export interface EmailPasswordMailerDeps {
   readonly defaultConnection?: string;
 }
 
-const DEFAULT_SUBJECTS: Readonly<Record<PasswordMailPurpose, string>> = {
-  reset: 'Reset your password',
-  invite: 'Set up your account',
-  verify: 'Confirm your email address',
-  code: 'Your sign-in code',
-  'account-exists': 'You already have an account',
-  'email-change': 'Confirm your new email address',
-};
-
-/** What the package config ships as `email.password.<purpose>.template`, for the `deps` seam and a config without it. */
-const BUILTIN_TEMPLATES: Readonly<Record<PasswordMailPurpose, IEmailTemplate>> = {
-  reset: { file: 'authn/reset.mjml', fs: 'email-builtin-templates' },
-  invite: { file: 'authn/invite.mjml', fs: 'email-builtin-templates' },
-  verify: { file: 'authn/verify.mjml', fs: 'email-builtin-templates' },
-  code: { file: 'authn/code.mjml', fs: 'email-builtin-templates' },
-  'account-exists': { file: 'authn/account-exists.mjml', fs: 'email-builtin-templates' },
-  'email-change': { file: 'authn/email-change.mjml', fs: 'email-builtin-templates' },
-};
-
 /** `base` with the `token` and `email` query parameters the redemption page reads. */
 function resetUrl(base: string, secret: string, email: string): string {
   if (!base) {
@@ -70,7 +52,7 @@ function resetUrl(base: string, secret: string, email: string): string {
  * mail. `@spinajs/users` registers it as the `PasswordMailer` unless the app registered its own.
  */
 export class EmailPasswordMailer {
-  @Config('email.password', { defaultValue: {} })
+  @Config('email.password')
   protected Options: PasswordMailConfiguration;
 
   @Config('email.defaultConnection')
@@ -108,13 +90,13 @@ export class EmailPasswordMailer {
   }
 
   protected compose(mail: IPasswordMail, address: string, link: string, secrets: readonly string[]): IEmail {
-    const options = (this.Deps ? this.Deps.options : this.Options) ?? {};
+    const options = this.Deps ? (this.Deps.options ?? {}) : this.Options;
     const connection = this.connectionName(options);
     if (!connection) {
       throw new InvalidOperation('set email.password.connection or email.defaultConnection');
     }
     const purpose = options[mail.purpose] ?? {};
-    const subject = purpose.subject || DEFAULT_SUBJECTS[mail.purpose];
+    const subject = purpose.subject || PASSWORD_MAIL_DEFAULTS[mail.purpose].subject;
     const lang = mail.lang || options.lang;
 
     return {
@@ -122,7 +104,7 @@ export class EmailPasswordMailer {
       connection,
       subject,
       tag: `authn-password-${mail.purpose}`,
-      template: purpose.template || { ...BUILTIN_TEMPLATES[mail.purpose] },
+      template: purpose.template || { ...PASSWORD_MAIL_DEFAULTS[mail.purpose].template },
       model: {
         Purpose: mail.purpose,
         Subject: subject,

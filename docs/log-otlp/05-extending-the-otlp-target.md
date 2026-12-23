@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `@Injectable("OtlpLogTarget")` registers the class under the string name `"OtlpLogTarget"` and under itself. `@PerInstanceCheck()` sets its lifetime: one instance per target `name`.
+1. `@Injectable("OtlpLogTarget")` registers the class under the string name `"OtlpLogTarget"` and under itself. `@PerInstanceCheck()` sets its lifetime: one instance per target `name` and `endpoint`.
 2. A logger resolves each target with `DI.resolve(def.type, [def])`. For a string name, DI picks the **last** class registered under it.
 3. DI constructs the class with `def` as the only constructor argument, sets `@Autoinject()` properties, then calls `resolve()`.
 4. `resolve()` builds `AxiosInstance`, `RetryPipeline` and `Queue`, in that order, then marks the service resolved.
@@ -39,7 +39,7 @@ Protected members you can use from a subclass:
 
 Keep these rules in a subclass:
 
-- Re-apply `@PerInstanceCheck()`. A property decorator such as `@Autoinject()` gives the subclass its own DI descriptor, whose default lifetime is singleton; without the class decorator every target name would share one instance.
+- A subclass inherits the `@PerInstanceCheck()` lifetime. The examples repeat the decorator only to make the lifetime visible; another lifetime decorator on the subclass replaces it.
 - Call `super.resolve()` before touching `AxiosInstance`, `RetryPipeline` or `Queue`: they do not exist before it.
 - Keep `write()` synchronous and non-throwing. The logger does not await it.
 
@@ -256,24 +256,6 @@ public resolve(): void {
 public resolve(): void {
   super.resolve();
   this.RetryPipeline = myPipeline;
-}
-```
-
-```ts
-// Don't: without @PerInstanceCheck() the @Autoinject property gives the class a singleton
-// descriptor, so every target name resolves to the first instance.
-@Injectable('OAuthOtlpLogTarget')
-export class OAuthOtlpLogTarget extends OtlpLogTarget {
-  @Autoinject()
-  protected Tokens: CollectorTokenProvider;
-}
-
-// Do
-@PerInstanceCheck()
-@Injectable('OAuthOtlpLogTarget')
-export class OAuthOtlpLogTarget extends OtlpLogTarget {
-  @Autoinject()
-  protected Tokens: CollectorTokenProvider;
 }
 ```
 

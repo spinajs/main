@@ -33,6 +33,7 @@ export class ConnectionConf extends FrameworkConfiguration {
         },
       },
       email: {
+        templateFs: '',
         connections: servers,
       },
       fs: {

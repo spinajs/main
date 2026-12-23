@@ -32,6 +32,7 @@
 ### When to register
 
 - Register after `@spinajs/templates-xlsx` is imported, or `DI.unregister(XlsxRenderer)` has nothing to remove and the decorator adds it back later.
+- `DI.register(MyRenderer).as(XlsxRenderer)` is a shorter form: your class takes the place of `XlsxRenderer` in the list, without `DI.unregister()`.
 - Register before the first `DI.resolve(Templates)`. `Templates` is a singleton and keeps the renderer array it was built with.
 - Do not decorate a replacement with `@Injectable(TemplateRenderer)` while `XlsxRenderer` is still registered: both claim `.xlsx` and `Templates` keeps using `XlsxRenderer`, the first one registered.
 
@@ -98,11 +99,12 @@ import { existsSync } from 'fs';
 
 export class InMemoryXlsxRenderer extends XlsxRenderer {
   public async render(template: string, model: unknown): Promise<string> {
-    if (!existsSync(template)) {
+    const local = await this.resolveLocalPath(template);
+    if (!existsSync(local)) {
       throw new IOFail(`File for template at path ${template} not exists`);
     }
 
-    const workbook = await new Renderer().renderFromFile(template, model);
+    const workbook = await new Renderer().renderFromFile(local, model);
     const bytes = await workbook.xlsx.writeBuffer();
 
     return Buffer.from(bytes).toString('base64');
@@ -167,12 +169,13 @@ class InvoiceCellPool extends CellTemplatePool {
 
 export class InvoiceXlsxRenderer extends XlsxRenderer {
   public async renderToFile(template: string, model: unknown, filePath: string): Promise<void> {
-    if (!existsSync(template)) {
+    const local = await this.resolveLocalPath(template);
+    if (!existsSync(local)) {
       throw new IOFail(`File for template at path ${template} not exists`);
     }
 
     // a fresh pool per render: the pool caches one instance per cell class
-    const workbook = await new Renderer(new InvoiceCellPool()).renderFromFile(template, model);
+    const workbook = await new Renderer(new InvoiceCellPool()).renderFromFile(local, model);
 
     ensureParentDir(filePath);
     await workbook.xlsx.writeFile(filePath);
@@ -190,11 +193,12 @@ export async function renderInvoice(invoiceNo: string, total: number): Promise<v
 
 ### Add a second engine next to `XlsxRenderer`
 
-Give a subclass its own `Type` to keep `XlsxRenderer` and add a variant you pick by name with `compileToFile()`. This variant creates the output folder for nightly exports; every other `.xlsx` render keeps the default engine.
+Give a subclass its own `Type` to keep `XlsxRenderer` and add a variant you pick by name with `compileToFile()`. This variant writes under a temporary name and renames the finished file, so a reader of the export folder never opens half a workbook; every other `.xlsx` render keeps the default engine.
 
 ```ts sample
+import { rename } from 'fs/promises';
 import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates, ensureParentDir } from '@spinajs/templates';
+import { TemplateRenderer, Templates } from '@spinajs/templates';
 import { XlsxRenderer } from '@spinajs/templates-xlsx';
 
 @Injectable(TemplateRenderer)
@@ -204,8 +208,9 @@ export class NightlyExportRenderer extends XlsxRenderer {
   }
 
   public async renderToFile(template: string, model: unknown, filePath: string, language?: string): Promise<void> {
-    ensureParentDir(filePath);
-    await super.renderToFile(template, model, filePath, language);
+    const partial = `${filePath}.part`;
+    await super.renderToFile(template, model, partial, language);
+    await rename(partial, filePath);
   }
 }
 
@@ -228,7 +233,7 @@ export async function nightlyStockExport(date: string, items: { sku: string; qty
 ## Best practices
 
 - Subclass `XlsxRenderer` and call `super.renderToFile()` when you only add steps before or after rendering; it keeps the `IOFail` check and the trace logs.
-- Keep the `IOFail` path check in an override that replaces `renderToFile()`, so a missing template fails the same way as with the default engine.
+- Keep `resolveLocalPath()` and the `IOFail` path check in an override that replaces `renderToFile()`, so `fs://` templates work and a missing template fails the same way as with the default engine.
 - Return a different `Type` and `Extension` when the new engine handles a different file format; replace `XlsxRenderer` only when you change how `.xlsx` renders.
 
 ## Patterns and antipatterns

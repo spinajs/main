@@ -16,13 +16,13 @@ Polling the job row works for a page that stays open. For an email, a push messa
 ## Steps
 
 1. Define two events: `PdfRendered` with the job id and the output, `PdfRenderFailed` with the reason. `@Event({ durable: true })` keeps the events a listener missed while it was down.
-2. Subclass `RenderPdfJob` with `@NewInstance()` and `@Job()`. Override `execute()`: call `super.execute(progress)`, which returns the `IRenderOutput` after the upload, then emit `PdfRendered`.
+2. Subclass `RenderPdfJob` with `@Job()`. Override `execute()`: call `super.execute(progress)`, which returns the `IRenderOutput` after the upload, then emit `PdfRendered`.
 3. Override `onFailed(err, ctx)` and emit `PdfRenderFailed` only when `ctx.isFinal` is `true`, the attempt that marked the job `dead`.
 4. Register the subclass as `RenderPdfJob` before `consume()`. `scheduleRenderPdf()` keeps working unchanged: its messages are named `RenderPdfJob`, and the consumer now builds your class for them.
 5. In the service that notifies users, consume both events with a handler and a stable subscription id.
 
 ```ts sample
-import { DI, NewInstance } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Event, IJobFailureContext, Job, JobProgressCallback, QueueEvent, QueueService } from '@spinajs/queue';
 import { IRenderOutput, RenderPdfJob, scheduleRenderPdf } from '@spinajs/queue-templates-pdf';
 
@@ -41,7 +41,6 @@ export class PdfRenderFailed extends QueueEvent {
   public Attempts: number;
 }
 
-@NewInstance()
 @Job()
 export class NotifyingRenderPdfJob extends RenderPdfJob {
   public async execute(progress: JobProgressCallback): Promise<unknown> {
@@ -128,7 +127,7 @@ sequenceDiagram
   end
 ```
 
-- `consume(RenderPdfJob)` resolves `RenderPdfJob` from DI on every delivery, so the class registered under that token runs. `@NewInstance()` gives each delivery its own object. See [Extending `RenderPdfJob`](../05-extending-render-pdf-job.md).
+- `consume(RenderPdfJob)` resolves `RenderPdfJob` from DI on every delivery, so the class registered under that token runs, a new object each time. See [Extending `RenderPdfJob`](../05-extending-render-pdf-job.md).
 - `super.execute()` resolves only after the worker uploaded the file, so `PdfRendered` never announces a missing PDF.
 - The queue calls `onFailed()` after each failed attempt, once the row is updated. `ctx.isFinal` is `true` when the attempt limit is reached or the error is not retryable. An error thrown inside `onFailed()` is logged and never replaces the render error.
 - Events are broadcast: each subscription id gets every event. See [Notify several services with one event](../../queue/recipes/02-broadcast-an-event.md).
@@ -143,8 +142,7 @@ sequenceDiagram
 ## Pitfalls
 
 - **The event can arrive before the row says `success`.** The queue writes `Status` and `Result` after `execute()` returns. A listener that reads the row at once can still see `executing`; use the event's fields.
-- **A failed emit fails the render.** When `PdfRendered.emit()` throws, the job is retried and renders the PDF again to the same path. Retries need `RetryCount`, as in `requestStatementPdf()`; `scheduleRenderPdf()` sends none.
-- **No `@NewInstance()` on the subclass leaks state.** Without it the subclass is a singleton, and a delivery that omits `template` or `assetBasePath` keeps the previous job's value.
+- **A failed emit fails the render.** When `PdfRendered.emit()` throws, the job is retried and renders the PDF again to the same path. Retries need `RetryCount`, as in `requestStatementPdf()`, or `maxRetries` in the routing; `scheduleRenderPdf()` sends none.
 - **Register before `consume()`.** A registration made later takes effect from the next delivery.
 - **Keep secrets out of the event.** The payload travels through the broker and its logs. Send the provider and path; build a signed link in the listener, close to the user.
 

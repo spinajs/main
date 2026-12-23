@@ -4,11 +4,9 @@ import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 
 import { OwnRolesTokenRolePolicy, TokenRolePolicy } from './policy.js';
-import { ROLE_OR_PREFIX } from './role-pattern.js';
 
 export const DEFAULT_TOKEN_ROLE_POLICY = 'OwnRolesTokenRolePolicy';
 
-const EXCLUDED_KEY = 'authz.token.excludedRoles';
 const SERVICE_KEY = 'authz.token.rolePolicy.service';
 
 /**
@@ -71,20 +69,12 @@ export class TokenRoleRules {
 
 /**
  * Reads `authz.token.excludedRoles` and `authz.token.rolePolicy.service` (AUTHZ_TOKEN_CONFIGURATION_SCHEMA checks
- * them) and resolves the policy from `container`: the TokenRolePolicy registered under the service name.
+ * and default them) and resolves the policy from `container`: the TokenRolePolicy registered under the service name.
  * @throws (rejects) AuthzConfigError for a service no TokenRolePolicy is registered under
  */
 export async function loadTokenRoleRules(configuration: Pick<Configuration, 'get'>, container: IContainer): Promise<TokenRoleRules> {
   const excluded = configuration.get<readonly string[]>(['authz', 'token', 'excludedRoles'], []);
-  // Floors for a configuration no schema validated: a malformed entry would exclude nothing, and a malformed policy
-  // would fall back to the broader default.
-  const at = Array.isArray(excluded) ? excluded.findIndex((e) => typeof e !== 'string' || !ROLE_OR_PREFIX.test(e)) : -1;
-  if (!Array.isArray(excluded) || at >= 0) throw new AuthzConfigError(`${EXCLUDED_KEY} must be an array of role names or 'prefix.*' patterns; got ${JSON.stringify(Array.isArray(excluded) ? excluded[at] : excluded)}`);
-  const policy = configuration.get<unknown>(['authz', 'token', 'rolePolicy'], undefined);
-  const named = (policy as { service?: unknown } | null | undefined)?.service;
-  const policyOk = policy === undefined || (policy !== null && typeof policy === 'object' && !Array.isArray(policy) && (named === undefined || (typeof named === 'string' && named !== '')));
-  if (!policyOk) throw new AuthzConfigError(`${SERVICE_KEY} must be a non-empty class name inside an object; got ${JSON.stringify(policy)}`);
-  const service = typeof named === 'string' ? named : DEFAULT_TOKEN_ROLE_POLICY;
+  const service = configuration.get<string>(['authz', 'token', 'rolePolicy', 'service'], DEFAULT_TOKEN_ROLE_POLICY);
   return new TokenRoleRules(excluded, await resolvePolicy(container, service));
 }
 

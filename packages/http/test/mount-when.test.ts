@@ -12,8 +12,8 @@ import { TestConfiguration, httpApp, req } from './common.js';
 import { BaseController, BasePath, ControllerRegistrationException, ControllerSource, Controllers, Get, HttpServer, MountWhen, Ok } from '../src/index.js';
 
 class FeaturesConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     // Only the controllers each case lists: the test controllers directory is not scanned.
     _.set(this.Config, ['system', 'dirs', 'controllers'], []);
     _.set(this.Config, 'features', { reports: false, audit: true, sloppy: 'yes' });

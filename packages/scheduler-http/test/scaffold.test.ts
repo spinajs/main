@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import { agentPrincipal, anonymousPrincipal, groupPrincipal, servicePrincipal, userPrincipal } from '@spinajs/authz-testing';
-import { SCHEDULER_PERMISSIONS, SCHEDULER_SSE_HEARTBEAT_MS } from '@spinajs/scheduler';
+import { SCHEDULER_PERMISSIONS } from '@spinajs/scheduler';
 
 import config from '../src/config/scheduler-http.js';
 import { SCHEDULER_MANAGE, SCHEDULER_READ, SCHEDULER_RUN } from '../src/permissions.js';
@@ -21,10 +21,6 @@ describe('scheduler-http scaffold', () => {
     it('contributes the compiled controllers directory', () => {
       expect(config.system.dirs.controllers).to.have.lengthOf(1);
       expect(config.system.dirs.controllers[0]).to.match(/scheduler-http[\\/]lib[\\/]controllers$/);
-    });
-
-    it('defaults the SSE heartbeat to the core constant', () => {
-      expect(config.scheduler.http.sse.heartbeat).to.eq(SCHEDULER_SSE_HEARTBEAT_MS);
     });
 
     it('declares every permission the routes check', () => {

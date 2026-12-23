@@ -75,6 +75,6 @@ Full documentation lives in **[docs/orm-mssql/](../../docs/orm-mssql/README.md)*
 ## Development
 
 ```bash
-npm test        # mssql.test.ts needs a SQL Server on localhost
+npm test        # mssql.test.ts and several other files need a SQL Server on localhost
 npm run build
 ```

@@ -63,8 +63,8 @@ export function storableSettings(id: string, settings: Settings): Record<string,
  */
 @Injectable()
 export class TenantSettingsService {
-  @Config('tenancy.config.overridable', { defaultValue: [] })
-  protected Overridable!: unknown;
+  @Config('tenancy.config.overridable')
+  protected Overridable!: string[];
 
   private readonly writing = new KeyedMutex();
 

@@ -8,6 +8,8 @@ import { Templates } from '@spinajs/templates';
 import mjml2html from 'mjml';
 import { MJMLParsingOptions } from 'mjml-core';
 
+export * from './schemas/mjml.configuration.js';
+
 @Injectable(TemplateRenderer)
 export class MjmlRenderer extends TemplateRenderer {
   @LazyInject(Templates)

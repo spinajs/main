@@ -5,7 +5,7 @@ The RBAC model reads roles, assignments, rules, links and set memberships throug
 ## How it works
 
 1. A store class registers in DI under its class name: `@Injectable()` with no argument does that. The shipped stores carry it, so importing `@spinajs/authz-rbac` registers `ConfigRoleStore`, `ConfigRuleStore`, `DbAssignmentStore`, `DbMembershipStore`, `DbRuleStore` and `DbLinkStore` by name only.
-2. `registerRbacStores(container, configuration)` (called by `rbacStoreOptions`, which `RbacModel.init` runs for a domain that lists `'RbacModel'`) reads each `authz.rbac.stores.<kind>`, or the default of `RBAC_STORE_DEFAULTS` when the key is unset.
+2. `registerRbacStores(container, configuration)` (called by `rbacStoreOptions`, which `RbacModel.init` runs for a domain that lists `'RbacModel'`) reads each `authz.rbac.stores.<kind>`, which the configuration schema defaults when the key is unset. `membership` has no schema default: unset, it is `['DbMembershipStore']` next to `DbAssignmentStore` and none next to another assignment store.
 3. For each name it takes the last class registered under that name (`storeClass`) and checks it extends the port. It registers the class under the port and, when it extends the admin port too, under that one.
 4. Any bad name (not registered, a factory, the wrong port) throws `AuthzConfigError` naming the key, and nothing is registered.
 5. `rbacStoreOptions` resolves the stores from the container and hands them to `RbacModel`. The write handlers resolve the admin ports per command from the admin call's container.

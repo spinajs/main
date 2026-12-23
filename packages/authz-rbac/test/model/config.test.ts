@@ -44,6 +44,12 @@ describe('authz-rbac model configuration through the schema', () => {
     expect(await refused({ cache: { rolesCheckSeconds: null } })).to.include('authz.rbac.cache.rolesCheckSeconds');
   });
 
+  it('takes an assignmentsTtlSeconds of 0 (no assignment cache), but not a null that coercion would turn into 0', async () => {
+    expect((await boot({ cache: { assignmentsTtlSeconds: 0 } })).get('authz.rbac.cache.assignmentsTtlSeconds')).to.equal(0);
+    expect(await refused({ cache: { assignmentsTtlSeconds: null } })).to.include('authz.rbac.cache.assignmentsTtlSeconds');
+    expect((await boot({ cache: { rolesCheckSeconds: 30 } })).get('authz.rbac.cache.assignmentsTtlSeconds')).to.equal(DEFAULT_ASSIGNMENTS_TTL_SECONDS);
+  });
+
   it('refuses at boot what the model refused at init', async function () {
     // Boots one Configuration per case.
     this.timeout(20000);
@@ -53,6 +59,7 @@ describe('authz-rbac model configuration through the schema', () => {
     expect(await refused({ cache: { maxSubjects: 1.5 } })).to.include('authz.rbac.cache.maxSubjects');
     expect(await refused({ cache: { rolesCheckSeconds: -1 } })).to.include('authz.rbac.cache.rolesCheckSeconds');
     expect(await refused({ cache: { rolesCheckSeconds: null } })).to.include('authz.rbac.cache.rolesCheckSeconds');
+    for (const ttl of ['soon', {}]) expect(await refused({ cache: { assignmentsTtlSeconds: ttl } }), JSON.stringify(ttl)).to.include('authz.rbac.cache.assignmentsTtlSeconds');
     expect(await refused({ groupPrincipal: { role: '' } })).to.include('authz.rbac.groupPrincipal.role');
     expect(await refused({ groupPrincipal: 'group.member' })).to.include('authz.rbac.groupPrincipal');
     expect(await refused({ groupPrincipal: { name: 'x' } })).to.include('authz.rbac.groupPrincipal.name');

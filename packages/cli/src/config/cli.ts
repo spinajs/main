@@ -5,6 +5,9 @@ const cli = {
     dirs: {
       cli: packageLibDirs('cli', 'cli'),
     },
+    cli: {
+      imports: [],
+    },
   },
 };
 

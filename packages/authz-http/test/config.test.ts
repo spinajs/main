@@ -32,7 +32,7 @@ describe('authz.http through @Config and its schema', () => {
       decisionsRoute: { enabled: false, permission: 'authz:replay' },
       links: { query: 'link', header: 'X-Authz-Link', cookie: null },
       access: { domain: 'root' },
-      admin: { domain: 'root' },
+      admin: { domain: 'root', basePath: 'authz' },
       events: { maxStreamsPerPrincipal: 5 },
       unguardedRoutes: 'warn',
       webhooks: [],

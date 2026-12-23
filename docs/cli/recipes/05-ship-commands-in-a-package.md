@@ -54,16 +54,16 @@ export class CloseMonthCommand extends BillingCommand {
 }
 ```
 
-2. Add the command folder to `system.dirs.cli` from the package's own config file. `packageLibDirs(pkg, sub)` gives the folder under the app's `node_modules`, and the same path one level up for a process started from an app or build folder.
+2. Add the command folder to `system.dirs.cli` from the package's own config file. `packageLibDirs(pkg, path)` of `@spinajs/util` takes the package name without the `@spinajs/` scope and gives the folder under the app's `node_modules`, and the same path one level up for a process started from an app or build folder.
 
 ```ts sample
-import { packageLibDirs } from '@spinajs/configuration';
+import { packageLibDirs } from '@spinajs/util';
 
 // src/config/billing.ts of a package published as @spinajs/billing, compiled to lib/config/billing.js
 const config = {
   system: {
     dirs: {
-      cli: packageLibDirs('@spinajs/billing', 'cli'),
+      cli: packageLibDirs('billing', 'cli'),
     },
   },
   billing: {
@@ -74,17 +74,16 @@ const config = {
 export default config;
 ```
 
-3. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` by itself. A package outside the `@spinajs` scope is not searched; the app adds its folder in its own config instead. `system.dirs.*` arrays concatenate, so the app's own folders and those of other packages stay.
+3. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` by itself. A package outside the `@spinajs` scope is not searched; the app adds its folder in its own config instead, with a full path, because `packageLibDirs()` covers only the `@spinajs` scope. `system.dirs.*` arrays concatenate, so the app's own folders and those of other packages stay.
 
 ```ts sample
-import { join, resolve } from 'path';
-import { packageLibDirs } from '@spinajs/configuration';
+import { resolve } from 'path';
 
 // src/config/cli.ts of an app that installs @acme/billing
 const config = {
   system: {
     dirs: {
-      cli: [resolve(join(process.cwd(), 'lib', 'cli')), ...packageLibDirs('@acme/billing', 'cli')],
+      cli: [resolve('lib', 'cli'), resolve('node_modules', '@acme', 'billing', 'lib', 'cli')],
     },
   },
 };
@@ -106,9 +105,9 @@ Package config files merge below the app's, and `system.dirs.cli` concatenates i
 
 ## Variations
 
-- **Replace a command of another package** without changing its name, arguments or options: register a subclass with `DI.register(Sub).as(Shipped)` in your own entry point ([Build your own CLI entry point](06-own-entry-point.md#variations)).
+- **Replace a command of another package** without changing its name, arguments or options: register a subclass with `DI.register(Sub).as(Shipped)` in a module listed in [`system.cli.imports`](../01-running-the-cli.md#configuration), or in your own entry point ([Build your own CLI entry point](06-own-entry-point.md#variations)).
 - **Add an option to all commands of all packages** with a [`CliCommandHook`](04-wrap-every-command.md) in the command folder.
-- **List the commands an app has without running one.** `DI.getRegisteredTypes('__cli_command__')` lists the `@Command` classes imported so far; `Cli.Commands` lists the discovered `@Command` classes, each once.
+- **List the commands an app has without running one.** `DI.getRegisteredTypes(CLI_COMMAND.key)` lists the `@Command` classes imported so far; `Cli.Commands` lists the discovered `@Command` classes, each once.
 
 ## Pitfalls
 

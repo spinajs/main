@@ -4,13 +4,11 @@
 
 ## Generate the hooks
 
-```ts
-import { generateClientFiles } from '@spinajs/client';
-
-const files = await generateClientFiles({ manifest, hooks: ['react-query', 'swr'] });
+```sh
+spinajs generate:client --hooks react-query,swr
 ```
 
-Pick one library or both. `spinajs generate:client` runs the same generator; its flags are in the [CLI command reference](../cli/08-command-reference.md#generateclient). The files, with the default name `client`:
+Pick one library or both. The files, with the default name `client`:
 
 | File | Imports | Holds |
 | --- | --- | --- |
@@ -21,7 +19,9 @@ Pick one library or both. `spinajs generate:client` runs the same generator; its
 | `client.react-query.ts` | `react`, `@tanstack/react-query` | the React Query hooks |
 | `client.swr.ts` | `react`, `swr` | the SWR hooks |
 
-`client.keys.ts` and `client.queries.ts` import no React, so a Server Component or a loader can use them. The other hook files start with `'use client'`. The option `keyPrefix` (default `spinajs`) is the first element of every key.
+`client.keys.ts` and `client.queries.ts` import no React, so a Server Component or a loader can use them. The other hook files start with `'use client'`. `--key-prefix` (default `spinajs`) sets the first element of every key.
+
+Hooks for socket events and streams are separate files: see [Sockets](sockets.md#socket-hooks). HEAD and `@File` routes get no hook.
 
 ## Setup
 
@@ -55,7 +55,8 @@ await create.mutateAsync({ body: dto });
 
 - **Variables.** One object keyed by argument name: `{ id }`, `{ query }`, `{ body }`. It may be left out when the route has no arguments or only optional ones. A mutation takes its variables in `mutate(vars)`.
 - **Disabled queries.** React Query: `{ enabled: false }` in the options. SWR: pass `null` as the variables, so `useUsersGet(id ? { id } : null)` fetches nothing.
-- **Options.** The second argument is the library's own options without the key and the query function (`QueryOpts<T>` for React Query), or SWR's `SWRConfiguration`.
+- **Options.** The second argument is the library's own options without the key and the query function (`QueryOpts<T>` for React Query), or SWR's `SWRConfiguration`. A mutation hook takes the library's mutation options plus `invalidate` (`MutationOpts` for React Query, `MutationConfig` for SWR).
+- **Cancelling.** The hooks do not pass on React Query's `signal`: a query that is cancelled or unmounted runs to its end ([Timeouts, cancelling and retries](calling-the-api.md#timeouts-cancelling-and-retries)).
 
 ### Choosing the data type with `select`
 
@@ -123,9 +124,9 @@ declare module '@tanstack/react-query' {
 
 ## Empty replies
 
-A GET answered with 204 or an empty body resolves to `null` in both libraries: React Query rejects `undefined` as query data, and SWR reads it as "not loaded". A GET that returns `void` is typed `null`.
+A GET answered with 204 resolves to `null` in both libraries: React Query rejects `undefined` as query data, and SWR reads it as "not loaded". A GET that returns `void` is typed `null`. A 200 with an empty body is different: it gives `''`, or fails with `SyntaxError` when its `content-type` is JSON.
 
-Any other GET keeps its reply type, so `data` is `UserDto` while a 204 gives `null` at runtime. Null-check `data` for a route that can answer empty. The same gap exists for the stream hooks of a socket: the generator refuses a payload type that allows `null`, because `null` turns the hook off, but its check does not see `{}` behind a `$ref`, `not`, `if`/`then`/`else`, or a `$ref` with a sibling `type: 'null'`. Keep `null` out of those payloads yourself.
+Any other GET keeps its reply type, so `data` is `UserDto` while a 204 gives `null` at runtime. Null-check `data` for a route that can answer empty.
 
 A mutation that answers 204 resolves to `undefined`, after its invalidation.
 
@@ -143,7 +144,7 @@ const fallback: Record<string, unknown> = { [key]: { id: 7 } };
 ```
 
 - **Credentials stay out of shared caches.** With a `cookie` or `authorization` header present, `createNextServerAppClient` sends the request with `cache: 'no-store'` and no tags. Never let a page rendered with credentials be stored by a shared cache, such as a CDN. For a mutation called from a route handler, forward the browser's `origin` so the CSRF guard can judge it ([details](ssr.md#mutations-from-route-handlers)).
-- **Next 16 and Turbopack.** The generated files import each other as `./client.js`, which Turbopack cannot resolve to `client.ts`. Build with `next build --webpack` until the import-extension option lands ([details](ssr.md#nextjs-app-router)).
+- **Next.js and Turbopack.** Generate with `--import-extension none`: Turbopack does not resolve the default `./client.js` to `client.ts` ([details](ssr.md#nextjs-cache-tags-and-revalidation)).
 
 ## Cache buster
 
@@ -192,4 +193,4 @@ await users.setSize(users.size + 1); // asks for no page past `total`, or past `
 A mutation revalidates the generated infinite hooks under its `invalidate` prefixes too, and every loaded page refetches. SWR's own `mutate(filter)` skips infinite entries, so the generated mutation drops the cached pages under the prefixes and then revalidates each infinite entry. As with plain keys, only mounted hooks refetch; an unmounted one loads its pages again when it mounts.
 
 - **Your own `useSWRInfinite`.** A hook you write yourself with page keys under the same prefix gets only SWR's own refresh of an infinite entry: its first page (none with `revalidateFirstPage: false`), so its later pages can miss or repeat items. Revalidate it with its own bound `mutate()`, or give its page keys `'infinite'` at index 3, as the generated keys have, so the mutation drops its pages too.
-- **SWR versions.** The invalidation relies on two things inside `swr/infinite`: each page is cached under its own key, and a page missing from the cache is fetched again when the infinite entry revalidates. Both are verified on swr 2.2.0 and 2.5.1. A newer swr is covered once the workspace lock is bumped and the e2e (`test/infinite.e2e.test.ts`) passes on it. If a release changes either, the fallback is a per-controller registry of the infinite hooks' own `mutate` functions.
+- **SWR versions.** The invalidation relies on two details of `swr/infinite`: each page is cached under its own key, and a page missing from the cache is fetched again when the infinite entry revalidates. Both hold in swr 2.2.0 and 2.5.1. After an upgrade of swr, check once that a mutation refreshes every loaded page.

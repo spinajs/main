@@ -48,7 +48,7 @@ sequenceDiagram
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@HandleException(exception)` | class (a `Response` subclass) | one exception class or an array | For each class: `DI.register(target).asMapValue('__http_error_map__', exception.name)`. |
-| `@OnError(on, handler, options?)` | controller class or action method | `on`: an error class or an array; `handler(err, ctx)`; `{ stages?: ErrorStage[] }` | Adds a route error handler; see [Route error handlers](#route-error-handlers). Stackable. |
+| `@OnError(on, handler, options?)` | controller class or action method | `on`: an error class or an array; `handler(err, ctx)` (`OnErrorHandler`); `{ stages?: ErrorStage[] }` (`OnErrorOptions`) | Adds a route error handler; see [Route error handlers](#route-error-handlers). Stackable. |
 
 ## Configuration
 
@@ -65,7 +65,7 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Error map | String token `'__http_error_map__'`, a `Map<string, Constructor<Response>>` filled with `asMapValue`, read with `DI.get` | entries from the response classes (see [Responses](10-responses.md#response-classes)) | `OrmNotFound` maps `OrmNotFoundException` (`@spinajs/orm-http`) | `@HandleException` on your response class. Re-registering a name replaces its entry. Register before `Controllers` resolves. |
+| Error map | Token `HTTP_ERROR_MAP` (`'__http_error_map__'`), a `Map<string, Constructor<Response>>` filled with `asMapValue`, read with `DI.get` | entries from the response classes (see [Responses](10-responses.md#response-classes)) | `OrmNotFound` maps `OrmNotFoundException` (`@spinajs/orm-http`) | `@HandleException` on your response class. Re-registering a name replaces its entry. Register before `Controllers` resolves. |
 | `NotFoundMiddleware` | Class, resolved by `HttpServer` when it resolves; singleton. Not a server middleware. | `NotFoundMiddleware` | | `DI.register(Mine).as(NotFoundMiddleware)` before `HttpServer` resolves; override `reply(req)`: return an error for the global error answer, or a `Response` to send. |
 | `ErrorHandlerMiddleware` | Class, resolved by `HttpServer` when it resolves; singleton. Not a server middleware. | `ErrorHandlerMiddleware` | | `DI.register(Mine).as(ErrorHandlerMiddleware)` before `HttpServer` resolves; override `reply(error, req)`, which returns the `Response` (the error map's by default, and logs the error). A throw there falls back to the fatal answer. A replacement that defines `after()` fails `HttpServer.resolve()`. |
 | `ErrorHandlerService` | Abstract class, resolved by class name from `http.errors.handlers` when each controller builds its router | none | | Extend it, register it as `ErrorHandlerService`, list it in `http.errors.handlers`; see [App-wide handlers](#app-wide-handlers). |
@@ -77,7 +77,9 @@ The building blocks of the route error handlers are exported for custom route ch
 | `markStage(res, stage)` | Records the `ErrorStage` the chain is in on `res.locals`; the policy gate, middleware wrappers and action handler call it. A `res` without `locals` is ignored. |
 | `stageOf(res)` | The stage last recorded on `res`; `'action'` when none was. |
 | `createOnErrorHandler(descriptors, route, controller, container, log)` | The Express error handler that runs the descriptors in order, as described in [Order](#order). With no descriptors, or once headers are sent, it passes the error on. |
-| `resolveConfigErrorHandlers(cfg, container)` | Resolves the `http.errors.handlers` entries into descriptors, in config order; `[]` when the list is empty. Throws `InvalidOption`, naming the key and the entry, for an entry that is not `{ service: '<name>' }` or names no `ErrorHandlerService` (a type registered as `ErrorHandlerService`, or a subclass registered under its own name). |
+| `resolveConfigErrorHandlers(cfg, container)` | Resolves the `http.errors.handlers` entries into descriptors, in config order; `[]` when the list is empty. Throws `InvalidOption`, naming the key and the entry, for an entry that names no `ErrorHandlerService` (a type registered as `ErrorHandlerService`, or a subclass registered under its own name). |
+| `runErrorHandlers(descriptors, err, ctx, log)` | Runs the handlers without Express and resolves to an `IHandledError`: the `response` when a handler answered, and the `error` that is left or that the response answers. |
+| `noteRouteError(res, err)`, `routeErrorOf(res)` | Store and read the error the reply of the route answers. An `onAround` middleware gets it from its `proceed()`. A stored error with `crash: true` is kept. |
 | `toErrorDescriptor(service)` | Turns an `ErrorHandlerService` into an `IOnErrorDescriptor` (`On`, `Handler`, `Stages`). |
 | `answeredAsServerError(err)` | `true` when the error handler answers `err` with the generic 500: no response is mapped for its class chain, or the mapped one is `ServerError` or a subclass. Outside production such a body carries the error's message, which can reveal internals; in production its `detail` is `Internal server error`. A body-parser failure that answers 400 gives `false`. Use it in an `@OnError` handler to replace the body of an unexpected error. |
 
@@ -148,7 +150,7 @@ An error that reaches the error handler answers `Content-Type: application/probl
 | `code` | `err.code` when it is a string and the error is a framework exception (`Exception` subclass) or its class lists `code` in `problemFields`. Never for a library error such as a Postgres SQLSTATE or `EACCES`, and never when `err.syscall` is set. |
 | `errors` | the Ajv errors of `ValidationFailed`; see [validation errors](#validation-errors) |
 
-Production and the generic server error: when `configuration.isProduction` is true and the answer is `ServerError` (an unmapped error, or a response derived from it), `detail` is `Internal server error` and `code` is left out. The full message stays in the `error` log line. Outside production the message is kept for debugging.
+Production and the generic server error: when `configuration.isProduction` is true and the answer is `ServerError` (an unmapped error, or a response derived from it), `detail` is `Internal server error`, `title` is `Internal Server Error`, `type` is `about:blank`, and `code` and the extension members are left out. The full message stays in the `error` log line. Outside production the message is kept for debugging.
 
 ### Validation errors
 
@@ -183,7 +185,7 @@ class QuotaExceeded extends Forbidden {
 
 For an error built on the spot, `withProblemFields(new Forbidden('no'), { error: 'quota' })` sets the properties and lists them the same way. `problemFields` lists own enumerable properties copied into the body; `http.errors.includeFields` does the same for every exception, so a name listed there leaks from any class that happens to have it. Names the body defines (`type`, `title`, `status`, `detail`, `instance`, `code`, `stack`, `message`) are never overwritten.
 
-`ProblemDetails`, `toProblem` and the JSON Schema `PROBLEM_DETAILS_SCHEMA` are exported from `@spinajs/http`. HTML clients still get the mapped template, which shows `detail`.
+`ProblemDetails`, `toProblem(err, status, options: ProblemOptions)`, `isProblem(value)` (`true` for a body `toProblem` built), `PROBLEM_CONTENT_TYPE`, `GENERIC_DETAIL` (the text of a redacted `detail`) and the JSON Schema `PROBLEM_DETAILS_SCHEMA` are exported from `@spinajs/http`. HTML clients still get the mapped template, which shows `detail`.
 
 ## Coded errors
 
@@ -338,7 +340,7 @@ export class CountInvalidInput extends ErrorHandlerService {
 // config: { http: { errors: { handlers: [{ service: 'CountInvalidInput' }] } } }
 ```
 
-A name in `http.errors.handlers` that no registered `ErrorHandlerService` has, or an entry of another shape, fails every controller at startup with `InvalidOption` naming the key and the entry.
+A name in `http.errors.handlers` that no registered `ErrorHandlerService` has fails every controller at startup with `InvalidOption` naming the key and the entry. An entry that is not `{ service: '<name>' }` fails the boot with `InvalidConfiguration`.
 
 ## Important behaviour
 
@@ -346,11 +348,12 @@ A name in `http.errors.handlers` that no registered `ErrorHandlerService` has, o
 - An exact registration wins over an inherited one, because the walk starts at the concrete class.
 - Only the problem members and the fields listed in `http.errors.includeFields` go into the body. Do not list fields that hold secrets, SQL or tokens.
 - Unmapped errors (a plain `Error`, a `TypeError`) answer 500 and log `Error type X dont have assigned http response`.
+- An error raised after the reply has started cannot be answered. It is logged at `error` and the connection is dropped, so the client does not take a cut reply for a whole one.
 - The body carries `stack` only when `http.errors.includeStack` is true and `configuration.isProduction` is not.
 - The map and the configuration are read when each handler is created (controller startup and `HttpServer.start()`). Register mappings before that.
 - A request to an unknown path answers 404 with `detail: "Route not found"`. The path is not echoed: the caller knows what it sent, and an echo would carry its input (markup, a token) into the body and the error log line.
 - A method the path is not served with answers 405 with an `Allow` header: the methods the routes of that path take, the list Express's automatic `OPTIONS` answer gives for it (`Allow: GET, HEAD, POST`; HEAD comes with GET). The body is a problem document: `title: "Method Not Allowed"`, `status: 405`, `detail: "Method not allowed"`, and the route's path as `instance` (`/reset/:token`). Route policies do not run for it, as they do not for `OPTIONS`: the 405 tells a caller without credentials only what `OPTIONS` already tells. A HEAD request is served by a GET route. `NotFoundMiddleware.reply()` sends it; a replacement of that class answers what it chooses.
-- The error map lives in the DI cache, not in the registry: `DI.clearCache()` (eg. in a test suite) empties it, and every error then answers 500. Uncache only the types you registered.
+- The error map lives in the DI registry: `DI.clearRegistry()` (eg. in a test suite) drops it, and every error then answers 500. `DI.clearCache()` keeps it. Unregister only the types you registered.
 
 ## Best practices
 

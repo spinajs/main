@@ -66,6 +66,7 @@ metrics.render().then((text) => console.log(text));
 | `@spinajs/telemetry` | none (prom-client) | `process_*`, `nodejs_*` through `collectDefault()`, when `telemetry.collectDefaultMetrics` is `true` |
 | `@spinajs/orm` | `orm` | Pool gauges, acquire histogram, connection state; see [ORM observability](../orm/13-observability-and-resilience.md) |
 | `@spinajs/http-socket` | `socket` | Commands, durations, connections, streams; see [Socket observability](../http-socket/16-observability.md) |
+| `@spinajs/scheduler` | `scheduler` | `scheduler_runs_total`, `scheduler_run_duration_seconds`, `scheduler_step_duration_seconds`, `scheduler_lag_seconds`, `scheduler_retries_total`, `scheduler_consecutive_failures` |
 
 Pick a prefix no other package uses: `defineMetrics()` replaces a metric with the same full name.
 

@@ -2,7 +2,7 @@ import { DI, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
-import { TENANCY_DEFAULTS, TenantResolver } from '@spinajs/tenancy';
+import { TenantResolver } from '@spinajs/tenancy';
 import type { TenantProposal } from '@spinajs/tenancy';
 import { asNonEmptyString } from '@spinajs/util';
 import { isTenantRequestSource } from './source.js';
@@ -35,7 +35,7 @@ export abstract class RequestTenantResolver extends TenantResolver {
 /** A host that is neither a base domain nor one label below one is a tenant's own domain. */
 @Injectable(TenantResolver)
 export class DomainTenantResolver extends RequestTenantResolver {
-  @Config('tenancy.http.baseDomains', { defaultValue: TENANCY_DEFAULTS.http.baseDomains })
+  @Config('tenancy.http.baseDomains')
   protected BaseDomains: readonly string[];
 
   protected propose({ host }: TenantRequestSource): TenantProposal | undefined {
@@ -48,7 +48,7 @@ export class DomainTenantResolver extends RequestTenantResolver {
 /** `<slug>.<base domain>`. */
 @Injectable(TenantResolver)
 export class SubdomainTenantResolver extends RequestTenantResolver {
-  @Config('tenancy.http.baseDomains', { defaultValue: TENANCY_DEFAULTS.http.baseDomains })
+  @Config('tenancy.http.baseDomains')
   protected BaseDomains: readonly string[];
 
   protected propose({ host }: TenantRequestSource): TenantProposal | undefined {
@@ -60,7 +60,7 @@ export class SubdomainTenantResolver extends RequestTenantResolver {
 /** The route parameter `tenancy.http.pathParam`, read as a slug. */
 @Injectable(TenantResolver)
 export class PathTenantResolver extends RequestTenantResolver {
-  @Config('tenancy.http.pathParam', { defaultValue: TENANCY_DEFAULTS.http.pathParam })
+  @Config('tenancy.http.pathParam')
   protected Param: string;
 
   protected propose({ params }: TenantRequestSource): TenantProposal | undefined {
@@ -74,7 +74,7 @@ export class PathTenantResolver extends RequestTenantResolver {
 export class HeaderTenantResolver extends RequestTenantResolver {
   public override readonly trusted: boolean = false;
 
-  @Config('tenancy.http.header', { defaultValue: TENANCY_DEFAULTS.http.header })
+  @Config('tenancy.http.header')
   protected Header: string;
 
   protected propose({ headers }: TenantRequestSource): TenantProposal | undefined {
@@ -86,7 +86,7 @@ export class HeaderTenantResolver extends RequestTenantResolver {
 /** The attribute `tenancy.http.principalAttribute` of an authenticated principal, read as a tenant id. */
 @Injectable(TenantResolver)
 export class PrincipalTenantResolver extends RequestTenantResolver {
-  @Config('tenancy.http.principalAttribute', { defaultValue: TENANCY_DEFAULTS.http.principalAttribute })
+  @Config('tenancy.http.principalAttribute')
   protected Attribute: string;
 
   protected propose({ principal }: TenantRequestSource): TenantProposal | undefined {
@@ -97,7 +97,7 @@ export class PrincipalTenantResolver extends RequestTenantResolver {
 /** The value under `tenancy.http.sessionKey` in the data of the session authn restored, read as a tenant id. */
 @Injectable(TenantResolver)
 export class SessionTenantResolver extends RequestTenantResolver {
-  @Config('tenancy.http.sessionKey', { defaultValue: TENANCY_DEFAULTS.http.sessionKey })
+  @Config('tenancy.http.sessionKey')
   protected Key: string;
 
   protected propose({ session }: TenantRequestSource): TenantProposal | undefined {

@@ -1,7 +1,17 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
-import { MIN_SEAL_SECRET_LENGTH } from './config.js';
 import { AUDIT_SEAL_KEY_ID_WIDTH } from './table.js';
+
+// A seal row holds the HMAC and every input to it, so a short secret can be guessed offline.
+export const MIN_SEAL_SECRET_LENGTH = 32;
+
+export interface AuditSealSection {
+  readonly settleSeconds: number;
+  readonly batchSize: number;
+  readonly maxSeals: number;
+  readonly keys: readonly { readonly id: string; readonly secret: string }[];
+  readonly keylessUpTo: Readonly<Record<string, number | Readonly<Record<string, number>>>>;
+}
 
 const properties = {
   // Must exceed the longest time an audited row sits between its insert and its commit (a transactional write in a long
@@ -14,6 +24,8 @@ const properties = {
   // The first key signs new seals, every listed key verifies the seals it signed: rotate by adding the new key first.
   keys: {
     type: 'array',
+    default: [],
+    uniqueItemProperties: ['id'],
     items: {
       type: 'object',
       required: ['id', 'secret'],
@@ -24,12 +36,13 @@ const properties = {
   // Per table, the end of the keyless seals sealed before the keys were set; with keys and no entry, none is lawful.
   keylessUpTo: {
     type: 'object',
+    default: {},
     additionalProperties: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'object', additionalProperties: { type: 'integer', minimum: 0 } }] },
   },
 };
 
 // propertyNames, not additionalProperties: the configuration's removeAdditional would drop a misspelt key silently.
-const AUDIT_SEAL_CONFIGURATION_SCHEMA = {
+export const AUDIT_SEAL_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/audit-seal.configuration.schema.json',
   $configurationModule: 'audit.seal',
   description: 'Audit sealing configuration (audit.seal.*)',

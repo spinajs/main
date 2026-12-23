@@ -1,6 +1,6 @@
 # `@spinajs/orm-cli`
 
-Migration commands for the `spinajs` bin: apply, seed, roll back, report, record the outcome of a failed run, and scaffold a new migration. Each command is a thin wrapper over `OrmMigrator` and its `Runner` ([`@spinajs/orm`](../orm/10-migrations.md#ormmigrator)); this package adds argument checks, operator-facing wording and exit codes.
+Migration commands for the `spinajs` bin: apply, seed, roll back, report, record the outcome of a failed run, scaffold a new migration, and generate one from the models. Each command is a thin wrapper over `OrmMigrator` and its `Runner` ([`@spinajs/orm`](../orm/10-migrations.md#ormmigrator)); this package adds argument checks, operator-facing wording and exit codes.
 
 `migrate-up` is the deploy step. The application never migrates: its `Orm.resolve()` checks the tracking tables and fails with `PendingMigrationsException` while a migration is pending or failed ([Migrations: boot check](../orm/10-migrations.md#boot-check-diresolveorm)). Run `npx spinajs migrate-up` before the application starts; see [Applying migrations: in a deploy](01-applying-migrations.md#in-a-deploy).
 
@@ -12,7 +12,7 @@ It does **not** decide what a migration run does: ordering, batching, locking, t
 npm install @spinajs/orm-cli
 ```
 
-The package ships a config file that appends its command directory to `system.dirs.cli`. Installing it is enough for `spinajs migrate-status` to work; see [Command discovery](07-command-discovery.md) for the one command that needs a workaround.
+The package ships a config file that appends its command directory to `system.dirs.cli`. Installing it is enough for `spinajs migrate-status` to work; see [Command discovery](07-command-discovery.md).
 
 ## Features
 
@@ -72,4 +72,4 @@ void migrateAndCheck();
 - [`@spinajs/orm`](../orm/README.md): the `MigrationRunner`, the migration service, the tracking table and the `@Migration` decorator. Read [Migrations](../orm/10-migrations.md) for what each command does to the database.
 - [`@spinajs/cli`](../cli/README.md): the `spinajs` bin, `CliCommand`, `@Command`, `@Option` and command discovery.
 - [`@spinajs/configuration`](../configuration/README.md): merges this package's `system.dirs.cli` entry and consumes `--env`.
-- `@spinajs/log-common`: every command except `migrate-status` reports through the `ORM-CLI` logger.
+- `@spinajs/log-common`: every command except `migrate-status` and `migrate-diff` reports through the `ORM-CLI` logger; those two write to stdout and stderr.

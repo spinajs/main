@@ -1,22 +1,24 @@
 # Replacing the logger
 
-`DI.resolve(Log, [name])` does not build `FrameworkLogger` directly. It calls a **factory** registered for `Log`, which caches loggers by name and resolves the **implementation** registered as `'__logImplementation__'`. Both registrations can be replaced: subclass `FrameworkLogger` to change dispatch, or replace the factory to change how loggers are created and cached.
+`DI.resolve(Log, [name])` does not build `FrameworkLogger` directly. It calls a **factory** registered for `Log`, which caches loggers by name and resolves the **implementation** registered under the token `LOG_IMPLEMENTATION`. Both registrations can be replaced: subclass `FrameworkLogger` to change dispatch, or replace the factory to change how loggers are created and cached.
 
 ## How it works
 
 At import, `log.ts` registers:
 
 ```ts
-DI.register(logFactoryFunction).as('__log__'); // string token for packages that cannot import Log
-DI.register(logFactoryFunction).as(Log);       // what DI.resolve(Log, [...]) calls
-DI.register(FrameworkLogger).as('__logImplementation__');
+DI.register(logFactoryFunction).asToken(LOG); // for packages that must not import @spinajs/log
+DI.register(logFactoryFunction).as(Log);      // what DI.resolve(Log, [...]) calls
+DI.register(FrameworkLogger).asToken(LOG_IMPLEMENTATION);
 ```
 
-`logFactoryFunction(container, name)`:
+`LOG` and `LOG_IMPLEMENTATION` are typed tokens of `@spinajs/log-common`, also exported by `@spinajs/log`. Their names are `'__log__'` and `'__logImplementation__'`; a registration under the plain string reaches the same service.
+
+`logFactoryFunction(container, name, variables, parent)`:
 
 1. returns `Log.Loggers.get(name)` when present;
 2. when no `Configuration` instance is resolved, returns (and caches in `Log.InternalLoggers`) an `InternalLoggerProxy`;
-3. otherwise returns `container.resolve('__logImplementation__', [name])`.
+3. otherwise returns `container.resolve(LOG_IMPLEMENTATION, [name, variables, parent])`.
 
 `FrameworkLogger` is `@NewInstance()`; its `resolve()` reads config, builds rules, targets and filters, and adds itself to `Log.Loggers`. Factories are called on every resolve and never cached by DI, which is why the factory caches in `Log.Loggers`.
 
@@ -24,8 +26,8 @@ DI.register(FrameworkLogger).as('__logImplementation__');
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Logger implementation | `'__logImplementation__'`, `@NewInstance()`; one per name via `Log.Loggers` | `FrameworkLogger` | `ElectronRendererLogger` (`@spinajs/electron`, renderer process) | Subclass `FrameworkLogger`, `DI.register(MyLogger).as('__logImplementation__')` after importing `@spinajs/log`, before the first logger resolves. |
-| Logger factory | `Log` and `'__log__'`, factory functions (run on every resolve) | `logFactoryFunction` | the `@spinajs/electron` renderer factory | `DI.register(myFactory).as(Log)` and `.as('__log__')`. Keep the `Log.Loggers` cache. |
+| Logger implementation | `LOG_IMPLEMENTATION`, `@NewInstance()`; one per name via `Log.Loggers` | `FrameworkLogger` | `ElectronRendererLogger` (`@spinajs/electron`, renderer process) | Subclass `FrameworkLogger`, `DI.register(MyLogger).asToken(LOG_IMPLEMENTATION)` after importing `@spinajs/log`, before the first logger resolves. |
+| Logger factory | `Log` and `LOG`, factory functions (run on every resolve) | `logFactoryFunction` | the `@spinajs/electron` renderer factory | `DI.register(myFactory).as(Log)` and `DI.register(myFactory).asToken(LOG)`. Keep the `Log.Loggers` cache. |
 | Logger base | abstract `Log` (`@spinajs/log-common`), a `SyncService` | | `FrameworkLogger`, `InternalLoggerProxy` | Extend `Log` directly only for a logger that does not use rules and targets (eg. an IPC bridge). |
 
 ### `FrameworkLogger` members meant for overriding
@@ -46,7 +48,7 @@ Protected state: `Options`, `Rules`, `Targets`, `Filters`, `Variables`, `MinLeve
 
 ```ts sample
 import { DI, NewInstance } from '@spinajs/di';
-import { FrameworkLogger, ILogEntry, LogLevel } from '@spinajs/log';
+import { FrameworkLogger, ILogEntry, LOG_IMPLEMENTATION, LogLevel } from '@spinajs/log';
 
 export const ErrorCounts = new Map<string, number>();
 
@@ -60,7 +62,7 @@ export class CountingLogger extends FrameworkLogger {
   }
 }
 
-DI.register(CountingLogger).as('__logImplementation__');
+DI.register(CountingLogger).asToken(LOG_IMPLEMENTATION);
 
 export function healthReport(): Record<string, number> {
   return Object.fromEntries(ErrorCounts);
@@ -71,13 +73,13 @@ Import this module after `@spinajs/log` and before the first `DI.resolve(Log, ..
 
 ### Replacing the factory
 
-Replace the factory to change creation or caching. This one also passes the `variables` argument through to the implementation, so `DI.resolve(Log, [name, variables])` and `@Logger(name, variables)` set them on first creation.
+Replace the factory to change creation or caching. Like the default, this one applies the `variables` argument, so `DI.resolve(Log, [name, variables])` and `@Logger(name, variables)` set them on first creation.
 
 ```ts sample
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { InternalLoggerProxy } from '@spinajs/internal-logger';
-import { Log } from '@spinajs/log';
+import { Log, LOG, LOG_IMPLEMENTATION } from '@spinajs/log';
 
 const variableAwareLogFactory = (container: IContainer, name: string, variables?: Record<string, unknown>) => {
   const existing = Log.Loggers.get(name);
@@ -91,7 +93,7 @@ const variableAwareLogFactory = (container: IContainer, name: string, variables?
     return proxy;
   }
 
-  const log = container.resolve<Log>('__logImplementation__', [name]);
+  const log = container.resolve(LOG_IMPLEMENTATION, [name]);
   for (const [key, value] of Object.entries(variables ?? {})) {
     log.addVariable(key, value);
   }
@@ -99,7 +101,7 @@ const variableAwareLogFactory = (container: IContainer, name: string, variables?
 };
 
 DI.register(variableAwareLogFactory).as(Log);
-DI.register(variableAwareLogFactory).as('__log__');
+DI.register(variableAwareLogFactory).asToken(LOG);
 ```
 
 `child(name, variables)` also passes the parent's variables merged with the new ones, so with this factory a child inherits them.
@@ -125,7 +127,7 @@ DI.register(variableAwareLogFactory).as('__log__');
 DI.register(CountingLogger).as(Log);
 
 // Do: replace the implementation token, keep the factory
-DI.register(CountingLogger).as('__logImplementation__');
+DI.register(CountingLogger).asToken(LOG_IMPLEMENTATION);
 ```
 
 ## Examples
@@ -134,7 +136,7 @@ DI.register(CountingLogger).as('__logImplementation__');
 
 ```ts sample
 import { DI, NewInstance } from '@spinajs/di';
-import { FrameworkLogger, ILogEntry } from '@spinajs/log';
+import { FrameworkLogger, ILogEntry, LOG_IMPLEMENTATION } from '@spinajs/log';
 
 // Worker process: write locally through targets, and forward to the parent over IPC.
 @NewInstance()
@@ -147,7 +149,7 @@ export class ForwardingLogger extends FrameworkLogger {
   }
 }
 
-DI.register(ForwardingLogger).as('__logImplementation__');
+DI.register(ForwardingLogger).asToken(LOG_IMPLEMENTATION);
 ```
 
 ## Related

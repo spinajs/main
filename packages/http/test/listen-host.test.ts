@@ -18,8 +18,8 @@ const PIPE_PATH = process.platform === 'win32' ? `\\\\.\\pipe\\spinajs-http-${pr
 abstract class ListenConfiguration extends TestConfiguration {
   protected abstract readonly http: Record<string, unknown>;
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     for (const [key, value] of Object.entries(this.http)) _.set(this.Config, ['http', key], value);
   }
 }

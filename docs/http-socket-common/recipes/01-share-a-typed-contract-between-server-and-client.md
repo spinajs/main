@@ -231,14 +231,14 @@ SPINAJS_MANIFEST_MODE=require npm start   # or system.manifest.mode in the app c
 
 ## How it works
 
-- `defineContract<ChatContract>()` returns `{ kind: 'socket-contract' }`. The type rides on it and nothing else exists at runtime, so the marker is free in a browser bundle. See [Typed contracts](../06-typed-contracts.md).
+- `defineContract<ChatContract>()` returns `{ kind: 'socket-contract' }`. The type rides on it and nothing but an explicit id exists at runtime, so the marker is free in a browser bundle. See [Typed contracts](../06-typed-contracts.md).
 - The helper types (`CommandPayload`, `EventName`, ...) resolve names and payloads from the contract type; the typed client of `@spinajs/http-socket-client` is built on the same helpers. See [Contract helper types](../07-contract-helper-types.md).
 - A thrown `RoomClosed` reaches the server's `SocketErrorMapper`, which finds no mapping for `RoomClosed` and falls back to `SocketException`, whose mapping calls `toWire()`. The client rebuilds a plain `SocketException` with `SocketException.fromWire()`, which is why it checks `code` and `details` and never `instanceof RoomClosed`. See [Custom socket exceptions](../05-custom-socket-exceptions.md).
 - Runtime enforcement comes from the manifest, not from the marker: `spinajs build` reads `defineContract<C>()`, writes the derived schemas to `manifest.socketContracts`, and `@SocketController(prefix, { contract })` binds the controller to that entry. See [Server-enforced contracts](../../http-socket/02-controllers.md#server-enforced-contracts).
 
 ## Variations
 
-- **Contract in its own package.** Put `contract.ts` in a package that both the server app and the client app depend on. Give the contract an explicit, unique id, `defineContract<ChatContract>('chat')`, unless that package ships a manifest fragment; otherwise `spinajs doctor` reports SOCK004 and the controller stays unbound. Without an id the compiler names it `<package>:<VARIABLE>`.
+- **Contract in its own package.** Put `contract.ts` in a package that both the server app and the client app depend on. Give the contract an explicit, unique id, `defineContract<ChatContract>('chat')`, unless that package ships a manifest fragment; otherwise `spinajs build` reports SOCK004 and the controller stays unbound. Without an id the compiler names it `<package>:<VARIABLE>`.
 - **`prefer` instead of `require`.** `SPINAJS_MANIFEST_MODE=prefer` logs a warning for what it cannot verify and keeps the server up, but enforces nothing it could not check, including when the manifest file is missing. Use `require` where the contract is a security boundary.
 - **Hide names from the rest of the client.** Wrap `chat` in a class with `join(room)` and `send(room, text)` methods, as shown in [Typed contracts of the client](../../http-socket-client/07-typed-contracts.md#typedsocketclient-wrap-it-in-a-domain-api).
 - **Test UI code without a server.** Build a fake client from the same contract with the helper types; [Contract helper types](../07-contract-helper-types.md#typed-wrapper-custom-implementation) has a complete one.
@@ -250,7 +250,7 @@ SPINAJS_MANIFEST_MODE=require npm start   # or system.manifest.mode in the app c
 - A contract without `clientEvents` makes `emit()` accept no name at all. Declare the client events you need.
 - With `system.manifest.mode` `off` (the default) the `{ contract }` option does nothing and payloads are not validated against the contract. Either turn the manifest on or give each `@Command` its own `schema`.
 - `spinajs build --no-schemas` writes contracts without payload schemas: `require` then fails the boot. Rebuild the manifest after every contract change: in `require` a stale manifest is a boot error, not a silent fallback.
-- Do not name a domain exception like a mapped spinajs exception (`Forbidden`, `ResourceNotFound`, ...): the server then maps it by that name and drops its `details`.
+- Extend `SocketException` for a domain error, not a spinajs exception (`Forbidden`, `ResourceNotFound`, ...): the mapping of that exception sends its code and message and drops your fields.
 - A plain `command()` on a stream command such as `chat.history` type-checks but is refused at runtime with `failed_precondition`; read stream commands with `stream()`.
 
 ## See also

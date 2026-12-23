@@ -7,15 +7,9 @@ import { tracked } from '../hook-runner.js';
 import { JobModel, JobStatus, JOB_TERMINAL_STATUSES } from '../models/JobModel.js';
 
 /**
- * How often ( ms ) to run the purge when `queue.retention.interval` is not set.
- */
-const DEFAULT_INTERVAL_MS = 60 * 60 * 1000;
-
-/**
  * Built-in {@link JobRetentionService}. Periodically deletes terminal jobs older than the
  * configured `maxAge` so the `queue_jobs` table doesn't grow unbounded. All timings / statuses
- * come from the injected `queue.retention` config block - nothing is hardcoded except the
- * fallback interval used when none is configured.
+ * come from the injected `queue.retention` config block.
  */
 @Injectable(JobRetentionService)
 export class DefaultJobRetentionService extends JobRetentionService {
@@ -50,7 +44,7 @@ export class DefaultJobRetentionService extends JobRetentionService {
       return;
     }
 
-    const interval = options.interval ?? DEFAULT_INTERVAL_MS;
+    const interval = options.interval;
     const maxAge = options.maxAge;
 
     this.RetentionTimer = setInterval(() => {

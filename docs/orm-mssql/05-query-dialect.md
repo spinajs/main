@@ -46,7 +46,7 @@ SELECT ... FROM [shop].[dbo].[orders] as [#orders#] WHERE ... = @p0 ORDER BY [Pa
 
 ## Services and extension points
 
-All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; none of the MSSQL classes is exported, so a replacement extends the shared class from `@spinajs/orm-sql` or the abstract token from `@spinajs/orm`.
+All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; only `MsSqlStartsWithStatement`, `MsSqlWhereStatement`, `MsSqlClockQueryCompiler` and `MsSqlSqlExpressions` are exported. A replacement of another class extends the shared class from `@spinajs/orm-sql` or the abstract token from `@spinajs/orm`.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
@@ -63,6 +63,7 @@ All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; no
 | Where conditions, `LikeLiteral` | `WhereStatement`, new instance | `MsSqlWhereStatement` | `SqlWhereStatement` (does not escape `[`) | Extend `MsSqlWhereStatement` (exported from `@spinajs/orm-mssql`), override `escapeLike(text)` calling `super.escapeLike(text)`, or `build()`; register `.as(WhereStatement)`. Keep the `(column, operator, value, builder)` constructor, which `clone()` calls. |
 | Text cast | `TextWrapper`, new instance | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` (`TEXT`) | Extend `SqlTextWrapper`, override `textType()`. |
 | `driver.clock()` | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | | Extend `MsSqlClockQueryCompiler`, override `now()`, `ago()` or `epochMillis()`, register it `.as(ClockQueryCompiler)` in `resolve()`. |
+| Cast, substring and comparison fragments | `SqlExpressions` | `MsSqlSqlExpressions`: `castText()` as `CAST(x AS NVARCHAR(n))` (`MAX` without a length), `datetimeText()` as `CONVERT(varchar(23), x, 121)`, `contains()` as `CHARINDEX`, `equalsExactly()` with a `BIN2` collation and a length check, `concat()` as `CONCAT`; `rowLock()` is empty, because the lock is a table hint | | Extend `MsSqlSqlExpressions`, register `.as(SqlExpressions)`. The full table is in [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions). |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `MsSqlSelectQueryCompiler.recursive()` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` (`WITH RECURSIVE`, not T-SQL) | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register `.as(SelectQueryCompiler)`. |
 
 ### Paging: custom implementation
@@ -148,7 +149,7 @@ export class OdbcDatesMsSqlDriver extends MsSqlOrmDriver {
 - **`whereInSet()` throws `InvalidArgument`** for a value containing the set delimiter `,`.
 - **The schema prefix applies to every table.** One connection has one `Options.Schema`; for a table in another schema, use a second connection or a `RawQuery`.
 - **Long `whereIn()` lists use `OPENJSON`.** More than 200 strings or numbers compile to `[col] IN (SELECT [value] FROM OPENJSON(?))` with the list as one JSON parameter, which needs database compatibility level 130 or later. `OPENJSON` returns `nvarchar`, so SQL Server converts per row instead of seeking an index. After value conversion, a list holding any other value (a `null`, a boolean, `NaN`) stays `IN (?, ...)`.
-- **The threshold is 200, not the shared 1000**, so two long lists and the rest of the query stay under SQL Server's 2100 parameters.
+- **The threshold is 200, not the shared 1000**, so two long lists and the rest of the query stay under SQL Server's 2100 parameters. A single query with more bindings than that is refused by the server; only multi-row inserts are split by `MaxBindings`.
 - **`Wrapper.Text()` casts to `NVARCHAR(4000)`.** A value longer than 4000 characters is cut by the cast.
 
 ### Recursive queries

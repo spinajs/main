@@ -6,7 +6,7 @@
 
 1. You resolve `SocketServer` (`await DI.resolve(SocketServer)`). Its `resolve()` runs once:
    1. Resolves the registered `RealIp` of `@spinajs/http` from its container and keeps it for the [client address](08-principal-sources.md#client-address). `RealIp` parses its trust setting here, so a bad entry throws `InvalidOption`.
-   2. Checks `http.socket.idempotency`, `drainMs` and `shutdownRetryAfterMs`; a bad value throws `RangeError`. Warns when `drainMs` + 3 s reaches `http.shutdownTimeout`.
+   2. Warns when `drainMs` + 3 s reaches `http.shutdownTimeout`. The configuration schema checked every `http.socket` key at boot.
    3. Awaits `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.socketControllers')`. Loading a file runs its `@SocketController` decorators.
    4. `SocketHandlerRegistry.build()` resolves every registered controller and indexes its handlers. A duplicate name, an orphan decorator or an invalid name throws `InvalidOperation` here, before socket.io attaches.
    5. Warns about `@SocketAccess` rules a booted authz domain did not check (see [boot checks](10-policies-and-access.md#boot-checks)).

@@ -2,7 +2,8 @@ import type { Configuration } from '@spinajs/configuration';
 
 export type RbacStoreKind = 'roles' | 'assignments' | 'rules' | 'links' | 'membership';
 
-// Kept in code, not in the config fragment: the membership default follows the assignment store the app names.
+// The schema defaults these too; this copy serves test hosts, whose configuration holds no schema defaults. Membership
+// has no schema default: it follows the assignment store the app names.
 export const RBAC_STORE_DEFAULTS: Readonly<Record<RbacStoreKind, readonly string[]>> = Object.freeze({
   roles: Object.freeze(['ConfigRoleStore']),
   assignments: Object.freeze(['DbAssignmentStore']),

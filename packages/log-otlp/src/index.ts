@@ -8,6 +8,8 @@ import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan, l
 
 import { loggableExportError } from "./export-error.js";
 
+export * from "./schemas/log-otlp.configuration.js";
+
 /**
  * Decide whether a failed OTLP export is worth retrying.
  *
@@ -333,7 +335,7 @@ export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> implements IIns
     this.Queue = new BatchQueue<IOtlpRecord>({
       maxBatch: this.Options.bufferSize,
       maxQueue: this.Options.maxBufferSize,
-      flushIntervalMs: this.Options.interval ?? 3000,
+      flushIntervalMs: this.Options.interval,
       onFlush: (batch) => this.send(batch),
       onOverflow: (droppedItems) => {
         // emit the drop warning ONCE per overflow episode; reset on the next

@@ -23,7 +23,7 @@ npx spinajs build
 ```
 
 ```text
-warning CMP006 src/legacy/reports.ts:9 ReportsController (src/legacy/reports.ts) is not loaded from the manifest: no file under src/controllers (system.dirs.controllers) imports it, so a directory scan does not bring it in. It runs only if something registers it; otherwise move it there or declare its folder
+warning CMP006 src/legacy/reports.ts:9 ReportsController (src/legacy/reports.ts) is not loaded from the manifest: no file under src/controllers (system.dirs.controllers) exports it, so a directory scan does not bring it in. It runs only if something registers it; otherwise move it there or declare its folder
 services    14
 controllers 3
 routes      11
@@ -141,7 +141,7 @@ npx spinajs doctor --config --env production
 
 `spinajs build` calls `buildAppManifest`: it reads the app's TypeScript through its `tsconfig` with the TypeScript 5.9 compiler API, never runs your code, merges the manifest fragments your `@spinajs/*` dependencies ship, and writes `app.manifest.json`. `spinajs doctor` reads that file and runs `runDoctor` with the default rules. Each rule is a pure function of the manifest (and the configuration with `--config`), so the doctor checks the build, not the source: an edit is seen after the next `spinajs build`.
 
-The doctor exits with `1` when a finding reaches the `--fail-on` severity (`error` by default), else `0`. A manifest it cannot read is the finding `DOCTOR`. Every rule and its severity is listed in [spinajs doctor](../doctor.md#rules); the build diagnostics are in [Diagnostics](../README.md#diagnostics).
+The doctor exits with `1` when a finding reaches the `--fail-on` severity (`error` by default), else `0`. A warning in an installed package never counts. A manifest it cannot read is the finding `DOCTOR`. Every rule and its severity is listed in [spinajs doctor](../doctor.md#rules); the build diagnostics are in [Diagnostic codes](../diagnostics/README.md).
 
 ## Variations
 
@@ -154,7 +154,7 @@ The doctor exits with `1` when a finding reaches the `--fail-on` severity (`erro
 { "spinajs": { "doctor": { "ownPackages": ["@acme/*"] } } }
 ```
 
-- **Accepted findings.** Some rule families take a comment with a required reason on the reported line or the line above it: `// spinajs-authz-ignore <code>: <reason>`, `// spinajs-tenancy-ignore <code>: <reason>`, `// spinajs-orm-ignore ORM102: <reason>`, and `-- spinajs-sql-ignore` inside an `sql` template. The `DI`, `HTTP` and `CFG` rules have no ignore comment: fix the code, or for an open route add `@Public(reason)`.
+- **Accepted findings.** Some rule families take a comment with a required reason on the reported line or the line above it: `// spinajs-authz-ignore <code>: <reason>`, `// spinajs-tenancy-ignore <code>: <reason>`, `// spinajs-orm-ignore <code>: <reason>`, and `-- spinajs-sql-ignore` inside an `sql` template. The `DI`, `HTTP` and `CFG` rules have no ignore comment: fix the code, or for an open route add `@Public(reason)`.
 
 ## Pitfalls
 

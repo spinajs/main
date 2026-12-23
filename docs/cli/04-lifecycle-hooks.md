@@ -48,7 +48,7 @@ sequenceDiagram
 | `CliCommand.onCreation(command: CommanderCommand): void \| Promise<void>` | method on the command instance | no-op | none | Override; may be async, `Cli` awaits it before the command parses |
 | `CliCommand.onPreAction(thisCommand, actionCommand): void \| Promise<void>` | method on the command instance | no-op | none | Override; may be async, commander awaits it |
 | `CliCommand.onPostAction(thisCommand, actionCommand): void \| Promise<void>` | method on the command instance | no-op | none | Override; may be async, commander awaits it |
-| `CliCommandHook` (`order`, `options()`, `aroundExecute(command, next)`) | `DI.resolve(Array.ofType(CliCommandHook))`, once per run before the program is built | none registered | `TenantCliHook` of `@spinajs/tenancy/cli` | Register a subclass with `@Injectable(CliCommandHook)` in a file of `system.dirs.cli`; the lowest `order` runs outermost |
+| `CliCommandHook` (`order`, `options()`, `aroundExecute(command, next)`) | `DI.resolve(Array.ofType(CliCommandHook))`, once per run before the program is built | none registered | `TenantCliHook` of `@spinajs/tenancy/cli` (`order` `-100`), `AuthzRebuildTenantGuard` of `@spinajs/tenancy-orm` | Register a subclass with `@Injectable(CliCommandHook)` in a file of `system.dirs.cli`; the lowest `order` runs outermost |
 
 ### Re-exported commander API
 
@@ -156,7 +156,7 @@ export class ImportProductsCommand extends CliCommand {
 
 A hook wraps `execute()` of every command, of every package, with one function, and may add options that every command accepts. It is the only place where code can run *around* an action: `onPreAction` and `onPostAction` run before and after it, so an `AsyncLocalStorage` scope set there does not reach `execute()`. `@spinajs/tenancy/cli` uses it for `--tenant` and `--all-tenants`.
 
-```ts
+```ts sample
 import { Injectable } from '@spinajs/di';
 import { CliCommandHook } from '@spinajs/cli';
 import type { CliHookCommand, IOption } from '@spinajs/cli';

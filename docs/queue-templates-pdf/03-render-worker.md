@@ -26,6 +26,7 @@ Importing the package's `render.js` imports `@spinajs/templates-pdf` and `@spina
 | `IRenderRequest` | interface | `input`, `template?`, `model?`, `lang?`, `output`, `pdfOptions?`, `assetBasePath?`, `config?` |
 | `IRenderOutput` | interface | `{ provider: string; path: string }` |
 | `WorkerMessage` | union type | The messages a worker sends to its parent; see [Job supervision](02-job-supervision.md#the-ipc-protocol) |
+| `activeTempFiles` | `Set<string>` | Temp PDFs of the renders running in this process. A worker deletes them in its `SIGTERM` handler; see [Custom worker entry](06-custom-worker-entry.md) |
 
 ## Configuration
 
@@ -48,13 +49,9 @@ The keys the worker uses:
 | `fs.providers` | `IProviderConfiguration[]` | none | `{ service, name, ... }` | All are created in the worker; `output.provider` must be one of the names |
 | `templates.pdf.args` | Puppeteer `LaunchOptions` | `{ headless: true }` | | Chromium launch options |
 | `templates.pdf.executablePath` | `string` | none | path | Chromium binary, overrides `args.executablePath` |
-| `templates.pdf.static.portRange` | `number[]` | `[3000, 4000]` | `[from, to]` | Ports for the local asset server |
-| `templates.pdf.renderTimeout` | `number` (ms) | `30000` | | Page operation timeout |
-| `templates.pdf.navigationTimeout` | `number` (ms) | `30000` | | Page navigation timeout |
-| `templates.pdf.renderDurationWarning` | `number` (ms) | none | | Logs a warning when a render takes longer |
-| `templates.pdf.debug.close` | `boolean` | `true` (close) | `false` | Keeps the page open for inspection and disables the page timeouts |
+| `templates.pdf.options` | Puppeteer `PDFOptions` | `{}` | | Defaults under the job's `pdfOptions` |
 
-See [`@spinajs/templates-pdf`](../templates-pdf/README.md) and [`@spinajs/fs`](../fs/01-providers-and-configuration.md) for the full keys.
+Ports, timeouts and the other `templates.pdf` keys are in [Renderer configuration](../templates-pdf/02-renderer-configuration.md#configuration), the provider keys in [`@spinajs/fs`](../fs/01-providers-and-configuration.md).
 
 ```ts
 // config/pdf.ts, read by the worker as well as by the app
@@ -83,7 +80,9 @@ export default {
 
 ## Important behaviour
 
-- `assetBasePath` defaults to the temp file's directory, the OS temp directory, in both modes. Relative URLs (`<img src="logo.png">`) resolve only when you set `assetBasePath` to the folder that holds them.
+- Set `assetBasePath` in every request, also for HTML without assets: it is the directory the page may read, and it defaults to the OS temp directory. Relative URLs (`<img src="logo.png">`) resolve against it.
+- The page may load any `http(s)` address the worker reaches. For HTML that users write, fork a worker with a restricted renderer; see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
+- `output.path` cannot leave the provider: a path that climbs above its root (`../`) fails the job.
 - In template mode the template is compiled to an HTML string and then rendered like raw HTML. The model does **not** get the `__http_template_port__` and `__http_template_address__` values that `PdfRenderer.renderToFile()` adds; use relative URLs with `assetBasePath` instead.
 - The template is compiled before the renderer starts, so the job shows no progress during compilation.
 - Only engines registered in the worker can compile templates. The shipped worker has Pug (`.pug`); any other extension fails with an error from `Templates`.
@@ -94,7 +93,7 @@ export default {
 
 ## Best practices
 
-- Always set `assetBasePath` for a document with images, fonts or stylesheets.
+- Point `assetBasePath` at a folder that holds only the document's images, fonts and stylesheets.
 - Keep the worker's configuration in config files the app and the worker both load; use `config` only for values that differ per job.
 - Run the worker from the same working directory as the app: `fork()` inherits it, and config files are found relative to it.
 

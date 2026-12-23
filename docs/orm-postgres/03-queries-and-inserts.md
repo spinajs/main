@@ -23,6 +23,8 @@ The SQL a select, insert or upsert compiles to on a PostgreSQL connection, and h
 | `whereIn('id', ids)`, more than 1000 strings or numbers | `"id" = ANY(?)`, the list bound as one array (`PostgresInStatement`) |
 | `whereNotIn('id', ids)`, more than 1000 strings or numbers | `"id" <> ALL(?)` |
 | `where('expires_at', '<=', driver.clock().now())` | `"expires_at" <= CURRENT_TIMESTAMP`, no binding (`PostgresClockQueryCompiler`) |
+| `where('created_at', '<', driver.clock().ago(5, 'minute'))` | `"created_at" < (CURRENT_TIMESTAMP - make_interval(mins => 5))` |
+| `.forUpdate()` / `.forShare()` | `... FOR UPDATE` / `... FOR SHARE`; see [Locks](08-row-security-session-settings-and-locks.md#locks) |
 | `where(Wrapper.Text('Id'), '=', '2')` | `CAST("Id" AS TEXT) = ?` (shared `SqlTextWrapper`) |
 
 `whereColumn()`, `outer()`, `whereNot()`, `selectCondition()`, `where(true)` / `where(false)` and the other shared statements compile as described in [Statements](../orm-sql/03-statements.md); with this driver's quoter their identifiers are double-quoted.
@@ -40,6 +42,7 @@ The SQL a select, insert or upsert compiles to on a PostgreSQL connection, and h
 | `.returning(['id'])` | `... RETURNING "id"` |
 | `.returning(['*'])` | `... RETURNING *` |
 | `.onDuplicate('id').update(['email'])` | `... ON CONFLICT ("id") DO UPDATE SET "email" = EXCLUDED."email" RETURNING *` |
+| `.onDuplicate('id').whenSame('owner_id').update(['email'])` | `... DO UPDATE SET "email" = CASE WHEN "users"."owner_id" = EXCLUDED."owner_id" THEN EXCLUDED."email" ELSE "users"."email" END RETURNING *`; see [Guarded upserts](../orm/05-query-builder.md#guarded-upserts) |
 | `.onDuplicate('id').update([])` (or `insert(InsertBehaviour.InsertOrUpdate)` of a model with only key columns) | `... ON CONFLICT ("id") DO NOTHING RETURNING *`: a conflicting row is kept as it is and returns no row |
 
 `ON CONFLICT DO NOTHING` and the plain-insert `RETURNING` are skipped when an upsert clause is present, because the upsert compiler emits its own conflict handling and `RETURNING`.
@@ -75,7 +78,7 @@ When `onDuplicate()` is called without columns on a model query, the conflict ta
 driver.select().from('invoice').database('archive'); // NotSupported when it compiles
 ```
 
-`PostgresJoinStatement` replaces the shared `SqlJoinStatement`. A join from a `joinTable` or a model qualifies both tables with `Options.Schema` when it is set (`LEFT JOIN "app"."addresses" as "addresses"`), and otherwise writes them bare (`LEFT JOIN "addresses" as "addresses"`). It never uses `Options.Database`, which PostgreSQL would read as a schema.
+`PostgresJoinStatement` replaces the shared `SqlJoinStatement`. A join from a `joinTable` or a model qualifies both tables with `Options.Schema` when it is one name (`LEFT JOIN "app"."addresses" as "addresses"`), and otherwise, also with a list of schemas, writes them bare (`LEFT JOIN "addresses" as "addresses"`). It never uses `Options.Database`, which PostgreSQL would read as a schema.
 
 ### Response types
 
@@ -106,12 +109,13 @@ On the request side these stay numbers; only response schemas change. `selectCou
 | Limit compiler | `LimitQueryCompiler`, `@NewInstance()`, resolved per select with `[builder]` | `PostgresLimitQueryCompiler` | | Subclass and override `compile()`. |
 | Table reference compiler | `TableAliasCompiler`, `@NewInstance()`, resolved by every compiler that writes a table name | `PostgresTableAliasCompiler` | `SqlTableAliasCompiler` (database prefix) | Implement `compile(builder, tbl?)`. |
 | Insert response mapper | `ServerResponseMapper`, registered as a class in the driver container, resolved by the model layer after an insert | `PostgresServerResponseMapper` | | Subclass and override `read(data, pkNames?)`; register in a driver subclass. |
-| Response type overrides | `ResponseSchemaTypes`, public readonly field of the driver | `decimal`, `numeric`, `bigint` → `string` | | Redeclare the field in a driver subclass. |
-| Join statement | `JoinStatement`, `@NewInstance()`, resolved per join | `PostgresJoinStatement` (schema or no prefix) | `SqlJoinStatement` (database prefix) | Subclass and override `tableQualifier(driver)`. |
+| Response type overrides | `ResponseSchemaTypes`, public readonly field of the driver | `decimal`, `numeric`, `bigint` → `string`; `timestamptz` → `string` in `date-time` format | | Redeclare the field in a driver subclass. |
+| Join statement | `JoinStatement`, `@NewInstance()`, resolved per join | `PostgresJoinStatement` (schema or no prefix) | `SqlJoinStatement` (database prefix) | Subclass and override `tableQualifier(driver, executing?)`; `executing` is the connection the statement runs on, when it is known. |
 | Date wrappers | `DateWrapper` (registered by `SqlDriver`), `DateTimeWrapper` | `SqlDateWrapper` (`DATE(col)`), `PostgresDateTimeWrapper` (`CAST(col AS TIMESTAMP)`) | `SqlDateTimeWrapper` (`DATETIME(col)`) | Subclass, implement `wrap()`, register in a driver subclass. See the [example](#compare-with-a-time-zone-aware-datetime-wrapper). |
 | Text wrapper | `TextWrapper` (registered by `SqlDriver`) | `SqlTextWrapper` (`CAST(col AS TEXT)`) | | Subclass and override `textType()`. |
 | `IN` list statement | `InStatement`, `@NewInstance()`, resolved per `whereIn()` | `PostgresInStatement` | `SqlInStatement` (always `IN (?,...)`) | Subclass; override `listExpression(column)`, `listBinding(values)` or the `listThreshold` field (`1000`). |
-| Database clock | `ClockQueryCompiler`, the SQL of `driver.clock()` | `PostgresClockQueryCompiler` (`now()`: `CURRENT_TIMESTAMP`) | | Subclass and override `now()` and `ago()`, e.g. `clock_timestamp()` for the wall clock instead of the transaction start; register it `.as(ClockQueryCompiler)` in `resolve()`. Column defaults (`default().dateTime()`) do not use the clock and keep `CURRENT_TIMESTAMP`. |
+| Database clock | `ClockQueryCompiler`, the SQL of `driver.clock()` | `PostgresClockQueryCompiler` (`now()`: `CURRENT_TIMESTAMP`; `epochMillis()`: a select of `clock_timestamp()` in milliseconds, which moves inside a transaction) | | Subclass and override `now()`, `ago()` or `epochMillis()`, e.g. `clock_timestamp()` for the wall clock instead of the transaction start; register it `.as(ClockQueryCompiler)` in `resolve()`. Column defaults (`default().dateTime()`) do not use the clock and keep `CURRENT_TIMESTAMP`. |
+| Cast, substring and comparison fragments | `SqlExpressions` | `PostgresSqlExpressions`: `castText()` and `datetimeText()` as `CAST(x AS TEXT)`, `contains()` as `strpos()`, `equalsExactly()` as `=`, `readableDatetime()` with `isfinite()`, `concat()` as `\|\|`, `rowLock()` as `FOR UPDATE` / `FOR SHARE` | | Extend it, register `.as(SqlExpressions)`. The full table is in [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions). |
 | Datetime converter | `DatetimeValueConverter`, resolved per value | `PostgresDatetimeValueConverter` (extends `IsoDatetimeValueConverter` from `@spinajs/orm-sql`) | `SqlDatetimeValueConverter` (`yyyy-MM-dd HH:mm:ss.SSS`) | See [Value converters and default values](../orm-sql/05-value-converters-and-defaults.md). |
 
 ### `PostgresServerResponseMapper`: custom implementation
@@ -159,28 +163,29 @@ export class BigintKeysPostgresDriver extends PostgresOrmDriver {
 
 ## Important behaviour
 
-- `supportedFeatures()` returns `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, sessionSettings: true, tableIndexes: true, tableForeignKeys: true }` (`streaming` is `true` on a `pg` pool), and `MaxBindings` is `65535`. The model layer therefore asks for the primary key with `RETURNING` on every insert of a model with an `auto` key, and reads keys from the returned rows, one per inserted row, in order.
+- `supportedFeatures()` returns `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, upsertGuard: true, sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` (`streaming` is `true` on a `pg` pool), and `MaxBindings` is `65535`. The model layer therefore asks for the primary key with `RETURNING` on every insert of a model with an `auto` key, and reads keys from the returned rows, one per inserted row, in order.
 - `LastInsertId` is always `0` for a plain insert: PostgreSQL has no `LAST_INSERT_ID()`. Read keys from `Returning`, or let the model layer assign them.
 - A `BIGINT` primary key read back from `RETURNING` is a string, and the model receives it as a string.
 - A multi-row insert where only some rows supply an auto-increment key keeps the column and writes `DEFAULT` for the rows that do not. The identity column is `GENERATED BY DEFAULT`, so both are accepted.
 - `orIgnore()` without a conflict target skips a row that violates any unique constraint, primary key included.
-- `onDuplicate().update([...])` takes either column names or `RawQuery` entries, not a mix. A `RawQuery` entry is copied into `DO UPDATE SET` verbatim; quote identifiers yourself.
-- An insert whose columns include a `RawQuery` column is written with backticks by the shared `SqlInsertQueryCompiler.columns()`, which PostgreSQL rejects.
-- Joins from a table name or model qualify both tables with `Options.Schema` when it is set, and are unqualified otherwise. The `FROM` table is always unqualified and resolves through `search_path`, which `connect()` sets to the same schema. A join built from a raw query (`options.query`) is not prefixed.
+- `onDuplicate().update([...])` takes column names, `RawQuery` entries, or both. A `RawQuery` entry is copied into `DO UPDATE SET` verbatim; quote identifiers yourself.
+- A `RawQuery` in the column list of an insert is written as it is; quote its identifiers yourself.
+- Joins from a table name or model qualify both tables with `Options.Schema` when it is one name, and are unqualified otherwise. The `FROM` table is always unqualified and resolves through `search_path`, which every pooled client sets to the same schema. A join built from a raw query (`options.query`) is not prefixed.
 - `Wrapper.DateTime()` renders `CAST("col" AS TIMESTAMP)`. `Wrapper.Date()` renders `DATE("col")`, which PostgreSQL accepts as a cast.
 - `Wrapper.Text(col)` renders `CAST("col" AS TEXT)`. PostgreSQL refuses to compare an integer column with a text value; the cast makes `where(Wrapper.Text('Id'), '=', '2')` and `whereIn(Wrapper.Text('Id'), ['1', '3'])` valid. A list of more than 1000 values is still bound as one array.
 - `driver.clock().now()` is `CURRENT_TIMESTAMP`: the start of the current transaction, read from the server clock in UTC. Use `driver.clock().now().Query` inside raw SQL.
 - The ISO text the datetime converter writes into a `timestamp` (without time zone) column is stored as its UTC wall clock, and the pool reads it back as UTC. Compare and cast such columns knowing they hold UTC.
 - `IN SET` conditions (`whereInSet`) use the shared, portable `LIKE` statement, matching the comma-joined `TEXT` that `SET` columns are stored as.
 - `whereStartsWith(col, prefix)` uses the shared `SqlStartsWithStatement`: `"col" LIKE ? ESCAPE '~'`, the prefix's `%`, `_` and `~` escaped. PostgreSQL's `LIKE` compares case-sensitively under every deterministic collation.
-- A failed statement with SQLSTATE `23505` throws `UniqueViolation` (extends `ResourceDuplicated`) with the pg error's `table` and `constraint` and the key columns from its `detail`. Any other class `23` SQLSTATE throws `ConstraintViolation`: `23502` is `not_null`, `23503` `foreign_key`, `23514` `check`, the rest `other`. Every other error stays `OrmException`. The pg error is `inner` in all three; see [Errors](01-connection-and-pooling.md#errors).
+- A failed statement with SQLSTATE `23505` throws `UniqueViolation` (extends `ResourceDuplicated`) with the pg error's `table` and `constraint` and the key columns from its `detail`. Any other class `23` SQLSTATE throws `ConstraintViolation`: `23502` is `not_null`, `23503` `foreign_key`, `23514` `check`, the rest `other`. Class `22` (a value the column cannot take) throws `DataException`. Every other error stays `OrmException`. The pg error is `inner` in all four; see [Errors](01-connection-and-pooling.md#errors).
 - `whereIn()` with more than 1000 strings or numbers emits `"col" = ANY(?)` (`"col" <> ALL(?)` for `whereNotIn()`) and binds the list as one array parameter; PostgreSQL infers its element type from the column.
 
 ## Best practices
 
 - Convert raw `COUNT(*)`, `BIGINT` and `NUMERIC` results explicitly (`Number(total)`, a decimal library) at the edge of your code.
 - Upsert with an explicit conflict target (`onDuplicate('email')`) that matches a unique index; PostgreSQL requires the target to match one.
-- Prefer `orIgnore()` to `onDuplicate().update([])` for "insert if absent": the upsert compiler needs at least one column to update.
+- Prefer `orIgnore()` to `onDuplicate().update([])` for "insert if absent": it needs no conflict target.
+- Read a `BIGINT` past 2^53 as text or with `@Int64()`; `Number()` rounds it.
 - Use `returning(['*'])` on a plain insert to read server-side defaults (`created_at DEFAULT now()`) without a second query.
 
 ## Patterns and antipatterns

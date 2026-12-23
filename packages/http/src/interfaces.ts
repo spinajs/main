@@ -102,23 +102,23 @@ export interface IHttpServerConfiguration {
    * Per-path body size limits, applied just before the body parsers. The first prefix match wins; other paths keep the
    * limits of `bodyParsers` ( 5mb JSON by default ).
    */
-  bodyLimits?: IBodyLimitRule[];
+  bodyLimits: IBodyLimitRule[];
 
   /**
    * Options of the built-in body and cookie parser server middlewares
    */
-  bodyParsers?: IBodyParsersConfiguration;
+  bodyParsers: IBodyParsersConfiguration;
 
   /**
    * Static files folder. Feel free to override this per app
    */
   Static: IHttpStaticFileConfiguration[];
 
-  static?: {
+  static: {
     /** false: the StaticFiles middleware serves no `Static` entry. Default true. */
-    enabled?: boolean;
+    enabled: boolean;
     /** The `Order` of the StaticFiles server middleware. Default 4.5; `Infinity` mounts it after all of them. */
-    order?: number;
+    order: number;
   };
 
   /**
@@ -133,10 +133,10 @@ export interface IHttpServerConfiguration {
    * are force-closed. Idle keep-alive sockets are released immediately; only
    * genuinely in-flight requests use this window. Default 10000.
    */
-  shutdownTimeout?: number;
+  shutdownTimeout: number;
 
   /** ETags Express puts on the replies it sends; default `'express'`. */
-  etag?: HttpEtag;
+  etag: HttpEtag;
 }
 
 /**
@@ -146,7 +146,7 @@ export interface IHttpStaticFileConfiguration {
   /**
    * virtual prefix in url eg. http://localhost:3000/static/images/kitten.jpg; default `/static`
    */
-  Route?: string;
+  Route: string;
 
   /**
    * full path to folder with static content

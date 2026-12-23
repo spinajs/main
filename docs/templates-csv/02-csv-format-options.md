@@ -4,7 +4,7 @@ The `templates.csv` config section sets the CSV format for every render: delimit
 
 ## How it works
 
-1. `Csv.Options` is a `@Config('templates.csv')` property. It has no default, so with no section it is `undefined`.
+1. `Csv.Options` is a `@Config('templates.csv')` property. At boot `CSV_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of the keys below and fails the boot with `InvalidConfiguration` on a wrong one; with no section `Options` is `{}`. Keys the schema does not list pass unchecked.
 2. Each `Csv.render()` reads `Options` again; the getter asks the current `Configuration`, so a changed value applies from the next render.
 3. `Csv.render()` builds the parser options as `{ ...Options, fields: model.fields }`. The model's `fields` are applied **after** the config keys, so they always win.
 4. json2csv fills the unset options with its defaults (table below) and converts the rows.
@@ -13,7 +13,7 @@ The `templates.csv` config section sets the CSV format for every render: delimit
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.csv` | object | unset | the keys below | json2csv parser options for every CSV render |
+| `templates.csv` | object | `{}` | the keys below | json2csv parser options for every CSV render |
 | `templates.csv.delimiter` | `string` | `,` | any string | Separator between cells |
 | `templates.csv.eol` | `string` | `os.EOL` (`\r\n` on Windows, `\n` elsewhere) | any string | Separator between lines; no line break follows the last row |
 | `templates.csv.header` | `boolean` | `true` | `true`, `false` | Write the header row of `fields` labels |
@@ -83,6 +83,7 @@ transforms: [(order: { id: number; lines: { sku: string; qty: number }[] }) =>
 - `templates.csv.fields` is ignored, because the model's `fields` are applied after the config.
 - A changed `templates.csv` value takes effect on the next render; no restart is needed.
 - `eol` defaults to the host's line ending, so the same code gives different bytes on Windows and Linux.
+- With `ndjson: true`, `eol` also separates the input rows. Set `eol: '\n'` when the data uses `\n`, or it fails to parse on Windows.
 - `defaultValue` replaces `undefined` and missing values; a `null` value goes to the `object` formatter and becomes an empty cell.
 
 ## Best practices

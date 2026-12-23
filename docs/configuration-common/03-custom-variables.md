@@ -43,7 +43,7 @@ sequenceDiagram
 ### Registration rules that bite
 
 - **Pass the base type.** `@Injectable()` without an argument registers the class only as itself; `${name}` then expands to `''`.
-- **Use a unique class name.** The DI registry deduplicates by class name. A class named `HostnameVariable` that overrides `hostname` is silently dropped, because the built-in `HostnameVariable` is already registered. Name it `PodHostnameVariable`.
+- **Use a unique class name.** DI refuses two different classes of one name under one token. Your own class named `HostnameVariable` throws `BindException` when its module is imported, because the built-in has that name. Name it `PodHostnameVariable`.
 - **Later registration wins for the same `Name`.** Your module imports `@spinajs/configuration-common` first, so your class always registers after the built-ins and wins.
 
 ### Custom variable: add one
@@ -79,7 +79,7 @@ In Kubernetes, `os.hostname()` is the pod name only when `hostNetwork` is off. R
 import { Injectable } from '@spinajs/di';
 import { ConfigVariable, format } from '@spinajs/configuration-common';
 
-// Not named `HostnameVariable`: the registry deduplicates by class name.
+// Not named `HostnameVariable`: DI refuses a second class of that name.
 @Injectable(ConfigVariable)
 export class NodeNameHostnameVariable extends ConfigVariable {
   public get Name(): string {

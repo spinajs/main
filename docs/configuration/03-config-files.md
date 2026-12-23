@@ -6,14 +6,16 @@
 
 1. **Construction.** `FrameworkConfiguration.loadSources()` resolves each source with `[RunApp, CustomConfigPaths, AppBaseDir, Env]`. The `BaseFileSource` constructor:
    1. sets `process.env.WORKSPACE_ROOT_PATH` to the nearest ancestor of the working directory whose `node_modules/@spinajs` is not empty, up to the workspace root, when the variable is unset;
-   2. builds `CommonDirs`, the search list below;
+   2. builds `ProjectDirs`, the app's own directories of the search list below; the package directories join it in `CommonDirs` on first use, and never with a manifest;
    3. sets `BasePath` to the nearest ancestor of the working directory that has a `node_modules` folder, or the working directory itself.
 2. **`LoadLayers(configuration)`** reads the environment with `getEnvironment(configuration)` (see [Environments](02-environments.md)), then calls `loadFileLayers()` with two passes:
    1. common files: `**/!(*.*).{cjs,js}` or `**/!(*.*).json`, file names with no dot before the extension;
    2. environment files: `**/*.<env>.{cjs,js}` or `**/*.<env>.json`.
+
+   The files of [branch folders](#branch-folders) follow, in the same two passes.
 3. **`loadFileLayers(extensions, callback)`** resolves relative directories against `BasePath`, globs each directory recursively, removes duplicate paths, runs `callback` on each file in parallel and deep-merges the results in directory order. A module's `default` export is used when present. `configFiles()` tags each file: a package config file goes to the `packages` layer and concatenates its arrays, any other file goes to the `app` layer and replaces them (see [Arrays](01-configuration-service.md#arrays)).
-4. **Per file.** `JsFileSource` imports the module with `DI.__spinajs_require__()`, calls its `onConfigLoad(cfg)` when it exports one and uses the returned object. `JsonFileSource` reads and parses the file. Neither adds keys to the loaded objects.
-5. The configuration joins the `packages` layers of the file sources next to each other, whatever the format, merges that over the tree, then merges each `app` layer on top. `Load(configuration)` gives one source's layers merged, for `mergeSource()`.
+4. **Per file.** `JsFileSource` imports the module with `DI.__spinajs_require__()`, calls `onConfigLoad(cfg)` when the exported object has one and uses the returned object. `JsonFileSource` reads and parses the file. Neither adds keys to the loaded objects.
+5. The configuration joins the `packages` layers of the file sources next to each other, whatever the format, merges that over the tree, then merges each `app` layer on top: the JS files, then the JSON files. `Load(configuration)` gives one source's layers merged, for `mergeSource()`.
 
 A file that fails to import or parse fails the load. `Load()` rejects with an `InvalidConfiguration` whose message names the file and the original error; the original error is its `cause`. `DI.resolve(Configuration)` rejects with it, so the application does not start on a half-loaded configuration. A reload (`configuration.load()`) throws the same error and keeps the tree it had.
 
@@ -71,7 +73,7 @@ The compiler lists every package of the app's installed dependency closure, tran
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `WORKSPACE_ROOT_PATH` (environment variable) | `string` | detected hoisting root | absolute path | Root of an npm / yarn workspace. Package configs build their own paths from it (`${WORKSPACE_ROOT_PATH ?? cwd}/node_modules/@spinajs/<pkg>/...`), with `packageLibDirs()` of `@spinajs/util`. An explicit value is never overwritten. |
-| `--app`, `--apppath`, `cfgCustomPaths` | see [Configuration service](01-configuration-service.md#configuration) | | | Add directories 5 to 7. |
+| `--app`, `--apppath`, `--config-path`, `cfgCustomPaths` | see [Configuration service](01-configuration-service.md#configuration) | | | Add directories 5 to 7. |
 
 A config module is a plain object, as a default export or as CommonJS exports:
 
@@ -90,7 +92,7 @@ export default {
 module.exports.http = { port: 8080 };
 ```
 
-A module may export `onConfigLoad`. It runs before the merge and returns the object to merge:
+The exported object may have an `onConfigLoad` function. It runs before the merge and returns the object to merge. Put it on the default export: an `export function onConfigLoad` next to a default export is not called.
 
 ```js
 // config/build.js
@@ -133,12 +135,15 @@ Subclass `BaseFileSource` to load a format the framework does not read: YAML, TO
 | Member | Kind | Use |
 | --- | --- | --- |
 | `Load(configuration)` | abstract, from `ConfigurationSource` | Call `this.load()` for the common and the environment pattern, merge the two. |
-| `LoadLayers(configuration)` | optional | Return `this.loadFileLayers([common, env], callback)` to join the file sources' layers, so the package files of your format stay below the app. A source without it merges as a plain source, in `Order`. |
+| `LoadLayers(configuration)` | optional | Return `this.loadFileLayers([common, env], callback)` to join the file sources' layers, so the package files of your format stay below the app. It returns `ConfigLayers`, `{ packages, app }`; `flattenLayers(layers)` merges the two for `Load()`. A source without it merges as a plain source, in `Order`. |
 | `load(extension, callback)` | protected | Globs `extension` under every search directory into one tree; `callback(file)` returns a promise of the parsed object. A rejected promise fails the load, and with it the boot. |
 | `loadFileLayers(extensions, callback)` | protected | The same for several passes, keeping the `packages` and `app` layers apart. |
 | `getEnvironment(configuration)` | protected | Returns the normalized environment name. |
 | `Order` | getter, `1` | Override to load before or after the other sources. |
 | `CommonDirs`, `BasePath` | protected fields | Read or extend the search list in your constructor, or override the `CommonDirs` getter. Without a manifest, a directory that is a package config dir counts as a package, any other as the app. |
+| `BaseFileSource.ensureWorkspaceRoot()` | public, static | Sets `WORKSPACE_ROOT_PATH` as step 1.1 does. The configuration calls it for you; a tool that imports package config files on its own calls it first. |
+
+The boot calls `LoadLayers()` of a file source, not `Load()`. A subclass of `JsFileSource` or `JsonFileSource` that overrides `Load()` alone changes nothing at boot, and a warning names it. Override `LoadLayers()`.
 
 Register the subclass under `ConfigurationSource` before the configuration resolves. A constructor you add must accept the four source arguments (`RunApp`, `CustomConfigPaths`, `appBaseDir`, `Env`) and pass them to `super`.
 
@@ -192,6 +197,7 @@ void main();
 ## Important behaviour
 
 - Files load in two passes: every common file, then every environment file, once for the package layer and once for the app layer. A common file in your project wins over an environment file in a package directory.
+- The JSON files of the app merge after all its JS files, so `config/db.json` wins over `config/db.prod.js`. Keep one section in one format.
 - A file whose name has a dot before the extension (`my.settings.js`) is not a common file. It loads only when the environment is named after its second part (`settings`).
 - Directories are globbed recursively: `config/nested/db.js` loads like `config/db.js`. The directory structure does not change the config keys; only the exported object does.
 - A config module that throws on import or in `onConfigLoad`, or a JSON file with a syntax error, stops the boot with `InvalidConfiguration`, for example `Cannot load configuration file /app/dist/config/http.js: Unexpected token`. Every file found in a search directory must load; there is no option to skip a broken one. Remove a file you do not want loaded.
@@ -242,3 +248,4 @@ void main();
 - [Environments](02-environments.md): what `<env>` is.
 - [Custom configuration sources](04-custom-configuration-sources.md): sources that do not read files.
 - [Configuration service](01-configuration-service.md): merge rules and the boot order.
+- [Manifest settings](12-manifest-settings.md): how the manifest is chosen, and `projectConfigDirs()`.
