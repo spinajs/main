@@ -26,7 +26,7 @@ part is missing, add it to the file that owns it:
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
-| `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` means that 4.0 is on npm |
+| `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0 |
 | `src/components/ui/` | The parts that pages are built from, see below |
 | `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
