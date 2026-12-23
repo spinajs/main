@@ -67,7 +67,7 @@ For a container image, probes and shutdown, go on to [Deploying a manifest-built
 | Build without decorator metadata | arguments have no type; errors in the log | works; errors in the log for a type the manifest lacks | works; a type the manifest lacks stops the boot |
 | Needs `typescript` at run time | yes, unless the controller cache is built before | not for controllers in the manifest | no |
 
-The two rows on arguments apply to `prefer` only while a manifest is in use. A class that your code registers itself, with `DI.register()` for example, does not come from these lists and is loaded in every mode.
+The two rows on arguments apply to `prefer` only while a manifest is in use. A controller that your code registers itself, with `DI.register()` for example, does not come from these lists; in `require` the manifest must still describe it.
 
 - **`off`** is the framework default. Use it while you add the build step, or for an app that must scan.
 - **`prefer`** is for development. Without a manifest the app scans its folders and starts, but it checks nothing against your types. Do not rely on it for security.
@@ -86,7 +86,7 @@ The manifest is a snapshot of the code. Build again after you:
 > [!WARNING]
 > No mode compares the manifest with your source code. The hash check finds a manifest that somebody edited, not one that is older than the code. A new controller in a scanned folder is then not loaded, and a changed DTO is checked against its old schema, without an error.
 
-Some differences do stop the boot, because the manifest names something the app no longer has:
+Some differences between the manifest and the app do show at boot:
 
 | What differs | `prefer` | `require` |
 | --- | --- | --- |
