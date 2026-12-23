@@ -11,8 +11,6 @@ name: docs-deploy
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; repository variables DOCS_SITE_ORIGIN and
 # DOCS_WORKERS_PLAN (free | paid).
 #
-# packages/*/package.json is in the paths because the site shows versions and dependencies from those files.
-#
 # Node 22.x everywhere: astro needs >= 22.23.4 and eslint-plugin-astro ^22.22.3 || ^24.16.0, so the
 # latest 22 satisfies both while an early 24 (< 24.16) breaks the site lint.
 

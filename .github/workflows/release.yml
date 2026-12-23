@@ -3,10 +3,6 @@ name: release
 # Secrets: NPM_TOKEN, an npm token that may publish and create packages; RELEASE_TOKEN, a fine-grained PAT with
 # read and write access to contents and pull requests of this repository.
 on:
-  push:
-    branches: [master]
-  schedule:
-    - cron: '0 9 * * 1' # weekly train, Monday 09:00 UTC
   workflow_dispatch:
     inputs:
       confirm:
@@ -33,7 +29,7 @@ jobs:
       - run: node scripts/test-all.mjs --ci
       # The only step that versions or publishes. With pending changesets it opens or updates the version pull request;
       # without any it publishes what npm does not have yet.
-      - if: github.event_name == 'workflow_dispatch' && inputs.confirm == 'publish'
+      - if: inputs.confirm == 'publish' && github.ref == 'refs/heads/master'
         id: changesets
         uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
