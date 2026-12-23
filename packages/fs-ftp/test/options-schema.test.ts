@@ -47,13 +47,13 @@ describe('fsFTP – options schema', () => {
   });
 
   it('accepts a login without user and password, for an anonymous server', () => {
-    expect(check({ host: 'h', user: undefined, password: undefined })).to.include({ user: undefined, password: undefined });
+    expect(check({ host: 'h', user: undefined, password: null })).to.not.have.any.keys('user', 'password');
   });
 
   it('keeps the port inside 1 to 65535', () => {
     expect(check({ host: 'h', port: 1 }).port).to.equal(1);
     expect(check({ host: 'h', port: 65535 }).port).to.equal(65535);
-    for (const port of [0, 65536, 21.5, 'ftp', null]) {
+    for (const port of [0, 65536, 21.5, 'ftp']) {
       expect(refusedPaths({ host: 'h', port }), String(port)).to.deep.equal(['fs.providers.0.port']);
     }
   });
@@ -66,9 +66,7 @@ describe('fsFTP – options schema', () => {
     for (const secure of [true, false, 'implicit']) {
       expect(check({ host: 'h', secure }).secure).to.equal(secure);
     }
-    for (const secure of ['explicit', null]) {
-      expect(refusedPaths({ host: 'h', secure }), String(secure)).to.deep.equal(['fs.providers.0.secure']);
-    }
+    expect(refusedPaths({ host: 'h', secure: 'explicit' })).to.deep.equal(['fs.providers.0.secure']);
   });
 
   it('never repeats the password in an error', () => {

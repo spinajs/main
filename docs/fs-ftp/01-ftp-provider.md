@@ -50,7 +50,7 @@ Each FTP provider is one entry in `fs.providers`.
 | `fs.providers[].provider` | `string` | none | another provider's `name` | `fsService` creates that provider first; `fsFTP` does not use it |
 | `fs.defaultProvider` | `string` | none | a provider `name` | Set it to the FTP provider's name to make the `@spinajs/fs` helpers use FTP when no provider is passed |
 
-A string from an environment variable is converted: `port: '2121'` and `secure: 'true'` work. `null` is refused for every key; leave the key out or `undefined` for its default. A key the table does not list is logged as a warning and passed on.
+A string from an environment variable is converted: `port: '2121'` and `secure: 'true'` work. A key that is left out, `undefined` or `null` gets its default. A key the table does not list is logged as a warning and passed on.
 
 `fsFTP` also needs a provider named **`fs-temp`**. Every download, `read()`, `copy()`, cross-provider `move()`, `zip()` and `unzip()` goes through a local temp file on it. `zip()` and `unzip()` without `dstFs` default to this `TempFs`. `@spinajs/fs` ships no default `fs-temp` entry; configure it yourself.
 
