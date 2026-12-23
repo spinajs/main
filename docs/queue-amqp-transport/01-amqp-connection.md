@@ -4,12 +4,12 @@ Each `queue.connections` entry with `service: 'AmqpQueueClient'` becomes one `Am
 
 ## How it works
 
-1. **Selection.** `DefaultQueueService` (`@spinajs/queue`) injects `queue.connections` with `@AutoinjectService('queue.connections', QueueClient)`. For each entry DI finds the `QueueClient` registration whose class name equals `service`, here `AmqpQueueClient`.
+1. **Selection.** `DefaultQueueService` (`@spinajs/queue`) injects `queue.connections` with `@AutoinjectService('queue.connections', QueueClient)`. For each entry DI finds the `QueueClient` registration whose class name equals `service`, here `AmqpQueueClient`, and checks the entry against the [options schema](../configuration/06-schema-validation.md#options-schemas) of that class: the client gets a copy with the defaults below filled in.
 2. **Factory.** DI resolves `AmqpQueueClient` with the entry as the option. The [client factory](06-client-factory.md) runs: it sets `clientId` to `<app.name>-<APP_ENV>-<name>` unless the entry has one, calls `new AmqpQueueClient(...)`, then `resolve()`.
 3. **Target.** `connect()` clears the per-connection assert caches and calls `buildConnectionTarget()`, which turns `host`, `port`, `login`, `password` and the vhost into an amqplib `Options.Connect` object, or rejects a `host` URL it cannot dial with `InvalidArgument`. See [Connect target](#connect-target).
 4. **Connect.** `createConnection(target, socketOptions)` calls `amqp.connect()`. `socketOptions` is `{ clientProperties: { connection_name: ClientId }, ...options }`. Any failure becomes `UnexpectedServerError('Cannot connect to AMQP queue server at <broker>')`, `<broker>` as in [Logged broker address](#logged-broker-address); its cause holds only the client error's `name`, `code` and redacted message.
 5. **Listeners.** The client logs connection `error` events and calls `onConnectionLost()` on `close`.
-6. **Channels.** It opens a confirm channel for publishing (`PublishChannel`) and a plain channel for consuming (`ConsumeChannel`), gives both `error` and `close` listeners (`watchChannel()`), then sets `prefetch(options.prefetch ?? 1)` on the consume channel.
+6. **Channels.** It opens a confirm channel for publishing (`PublishChannel`) and a plain channel for consuming (`ConsumeChannel`), gives both `error` and `close` listeners (`watchChannel()`), then sets `prefetch(options.prefetch)` on the consume channel.
 7. **Ready.** `IsConnected` turns `true`. `replaySubscriptions()` restarts every known consumer and `flushPendingEmits()` publishes messages buffered while disconnected. When opening the channels or replaying a consumer fails, `IsConnected` turns `false` again and the connection is closed before the error is rethrown.
 8. **Store.** `DefaultQueueService` keeps the client in its `Connections` map under the entry `name`.
 
@@ -64,7 +64,7 @@ A `host` with `://` that `new URL()` rejects, or whose URL has an `@` after the 
 
 A `host` without `://` that is not a host name or an IP address is refused the same way with `InvalidArgument('Queue connection <name> has a host that is not a host name: <not a URL>; <hint>')`: dialled, the whole value would have gone to the resolver as the host name. One with an `@` (`user:password@broker`) gets the hint to write it as `amqp://user:password@broker/vhost` or to set `login` / `password`; one with a `:`, `/`, `\`, `?`, `#` or whitespace (`broker:5672`, `[::1]`, `broker/prod`) the hint to put the port in `port`, the vhost in `options.vhost`, or to write an `amqp://` URL. An IPv6 address is written without brackets (`::1`).
 
-When neither `username` nor `password` reaches amqplib, amqplib logs in as `guest` / `guest`.
+When neither `username` nor `password` reaches amqplib, amqplib logs in as `guest` / `guest`. When only one does, the other is sent empty: a `login` without a `password` does not fall back to `guest`.
 
 ### Logged broker address
 
@@ -72,23 +72,25 @@ The `Connecting to AMQP queue at ...` line (`info`, on every connect and reconne
 
 ## Configuration
 
-Keys of one entry in `queue.connections`. Keys not listed here (`queue`, `credentialProvider`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout`, `debug`) are ignored by this transport.
+Keys of one entry in `queue.connections`. `queue`, `credentialProvider`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout` and `debug` are accepted and ignored by this transport.
+
+An entry with a missing `name`, or a value of the wrong type or out of range, is refused before anything connects: `InvalidConfiguration` names the path, the connection and the key, never the value. Text from an environment variable is converted (`port: process.env.RABBIT_PORT`), and an unset variable or `null` counts as an absent key. Any other key directly on the entry is passed on with a warning and the nearest known key as a hint; the client factory checks the entry again, so the warning appears twice. A key inside `options` gets no such warning, because every Node socket option is legal there: check the spelling of `options.prefetch` yourself.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `queue.connections[].service` | `string` | none, required | `AmqpQueueClient` or the class name of a subclass | Selects the transport class. |
-| `queue.connections[].name` | `string` | none, required | unique per app | Connection name used by `queue.default`, routing `connection` and `QueueService.get()`. Also the last part of the broker connection name. |
+| `queue.connections[].name` | `string` | none, required | not empty, unique per app | Connection name used by `queue.default`, routing `connection` and `QueueService.get()`. Also the last part of the broker connection name. |
 | `queue.connections[].host` | `string` | `localhost` | host name, or `amqp://` / `amqps://` URL | Broker address; see [Connect target](#connect-target). |
-| `queue.connections[].port` | `number` | `5672` (`5671` for an `amqps` URL) | TCP port | Used when the `host` URL has no port, or `host` is not a URL. |
+| `queue.connections[].port` | `number` | `5672` (`5671` for an `amqps` URL) | integer `1`..`65535` | Used when the `host` URL has no port, or `host` is not a URL. |
 | `queue.connections[].login` | `string` | none (amqplib uses `guest`) | | User name, unless the `host` URL carries credentials. |
 | `queue.connections[].password` | `string` | none (amqplib uses `guest`) | | Password, unless the `host` URL carries credentials. |
 | `queue.connections[].clientId` | `string` | `<app.name>-<APP_ENV>-<name>` | | Broker connection name. When unset, the [client factory](06-client-factory.md) builds the default; a subclass resolved without the factory falls back to `name`. |
-| `queue.connections[].reconnectDelay` | `number` (ms) | `5000` | `>= 0` | Fixed delay before each reconnect attempt. |
+| `queue.connections[].reconnectDelay` | `number` (ms) | `5000` | integer `0`..`2147483647` | Fixed delay before each reconnect attempt. |
 | `queue.connections[].options` | `object` | `{}` | | Spread into the amqplib socket options; also holds the transport keys below. |
 | `queue.connections[].options.vhost` | `string` | `/` | vhost name | Virtual host when `host` is not a URL. Ignored for a URL host. |
-| `queue.connections[].options.heartbeat` | `number` (s) | none (heartbeats off) | `>= 0` | Heartbeat interval negotiated with the broker. A `?heartbeat=` in a URL `host` wins. `options.frameMax` and `options.locale` work the same way. |
+| `queue.connections[].options.heartbeat` | `number` (s) | none (heartbeats off) | integer `0`..`65535` | Heartbeat interval negotiated with the broker. A `?heartbeat=` in a URL `host` wins. `options.frameMax` and `options.locale` work the same way. |
 | `queue.connections[].options.ca`, `.cert`, `.key`, `.passphrase`, `.servername`, `.rejectUnauthorized` | Node TLS options | | | Passed to `tls.connect()` for an `amqps` URL. |
-| `queue.connections[].options.timeout` | `number` (ms) | none | | Socket connect timeout, applied by amqplib. |
+| `queue.connections[].options.timeout` | `number` (ms) | none | integer `>= 0` | Socket connect timeout, applied by amqplib. |
 | `queue.connections[].options.noDelay`, `.keepAlive`, `.keepAliveDelay` | `boolean` / `number` | `false` / `false` / `0` | | TCP socket settings, applied by amqplib. |
 | `queue.connections[].options.credentials` | amqplib credentials | `PLAIN` from username / password | `credentials.external()`, `credentials.amqplain(...)` | SASL mechanism; overrides `login` / `password`. Use `external()` for client-certificate login. |
 | `queue.connections[].options.clientProperties` | `object` | `{ connection_name: ClientId }` | | Replaces the whole default, so set `connection_name` yourself when you set this. |
@@ -128,7 +130,7 @@ export default {
 | Connect target | `protected buildConnectionTarget(): Options.Connect` | the table in [Connect target](#connect-target) | | Override; call `super.buildConnectionTarget()` and change fields |
 | Target from discrete fields | `protected connectOptionsFromFields(hostname): Options.Connect` | `protocol`, `hostname`, `port`, `username`, `password`, `vhost`, plus `heartbeat`, `frameMax`, `locale` from `options` | | Override to add a secret lookup |
 | Channel listeners | `protected watchChannel(channel)`, `protected onChannelLost(channel)` | log `error`; reconnect on an unexpected `close` | | Override, eg. to reopen only the lost channel |
-| Reconnect delay | `protected get ReconnectDelay(): number` | `reconnectDelay ?? 5000` | | Override the getter |
+| Reconnect delay | `protected get ReconnectDelay(): number` | `reconnectDelay` | | Override the getter |
 | Reconnect policy | `protected onConnectionLost()`, `protected scheduleReconnect()` | fixed-delay retry forever | | Override, eg. to stop after N attempts or add backoff |
 | Connect sequence | `protected connect()` | steps 3 to 7 above | | Override and call `super.connect()`, eg. to declare extra topology after each (re)connect |
 
@@ -137,6 +139,7 @@ export default {
 Override `createConnection()` to change how the socket is opened. The sample connects to the first reachable node of a RabbitMQ cluster, read from a custom `options.nodes` key.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { QueueClient } from '@spinajs/queue';
 import { AmqpQueueClient } from '@spinajs/queue-amqp-transport';
@@ -144,9 +147,13 @@ import { connect, ChannelModel, Options } from 'amqplib';
 
 @NewInstance()
 @Injectable(QueueClient)
+@OptionsSchema({
+  type: 'object',
+  properties: { options: { type: 'object', default: {}, properties: { nodes: { type: 'array', items: { type: 'string' }, default: [] } } } },
+})
 export class ClusterAmqpQueueClient extends AmqpQueueClient {
   protected async createConnection(target: string | Options.Connect, socketOptions: Record<string, unknown>): Promise<ChannelModel> {
-    const nodes: string[] = this.Options.options?.nodes ?? [];
+    const nodes = this.Options.options.nodes as string[];
     if (typeof target === 'string' || nodes.length === 0) {
       return super.createConnection(target, socketOptions);
     }

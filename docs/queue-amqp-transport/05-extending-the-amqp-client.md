@@ -8,7 +8,7 @@
 2. **Your subclass.** Decorate it `@Injectable(QueueClient)`; `@Injectable()` does not carry over from the parent. Decorate it `@NewInstance()` as well; see [Important behaviour](#important-behaviour).
 3. **Import.** The decorators run when the module is imported. Import it from the app entry or a bootstrapper before `QueueService` resolves.
 4. **Select.** Set `service: '<ClassName>'` on the `queue.connections` entries that should use it. `@AutoinjectService` compares `service` with the class name of each `QueueClient` registration and throws `ServiceNotFound('Service <name> is not registered in DI container')` when none matches.
-5. **Build.** DI calls `new Subclass(entry)` and then `resolve()`, which connects. The factory of `AmqpQueueClient` does not run for a subclass.
+5. **Build.** `@AutoinjectService` checks the entry against the options schema of `AmqpQueueClient` and of the subclass, when it has one. DI calls `new Subclass(entry)` with the checked copy and then `resolve()`, which connects. The factory of `AmqpQueueClient` does not run for a subclass.
 6. **Use.** `DefaultQueueService` keeps the instance in its `Connections` map under the entry `name` and calls `emit()`, `subscribe()`, `unsubscribe()` and `dispose()` on it.
 
 ```mermaid
@@ -39,8 +39,8 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `queue.connections[].service` | `string` | none, required | class name of a `QueueClient` registration | Selects the class for the entry. |
-| `queue.connections[].options.<custom key>` | any | none | any | Reaches the instance as `this.Options.options.<key>`. Also passed to amqplib as a socket option. |
-| `queue.connections[].<custom key>` | any | none | any | Reaches the instance as `this.Options.<key>` (cast `this.Options`, its type is `IQueueConnectionOptions`). |
+| `queue.connections[].options.<custom key>` | any | none | any, or what your `@OptionsSchema` allows | Reaches the instance as `this.Options.options.<key>`. Also passed to amqplib as a socket option. |
+| `queue.connections[].<custom key>` | any | none | any, or what your `@OptionsSchema` allows | Reaches the instance as `this.Options.<key>`; redeclare `Options` with your own type, as below. A key no `@OptionsSchema` declares is logged as a warning. |
 
 ## Services and extension points
 
@@ -62,7 +62,7 @@ Protected state a subclass can read:
 
 | Member | Type | Holds |
 | --- | --- | --- |
-| `Options` (public) | `IQueueConnectionOptions` | The connection entry, custom keys included |
+| `Options` (public) | `IAmqpConnectionOptions` | The checked connection entry, defaults and custom keys included |
 | `ClientId` (public getter) | `string` | `Options.clientId ?? Options.name` |
 | `IsConnected` (public getter) | `boolean` | `true` between a successful connect and a drop or dispose |
 | `Connection` | amqplib `ChannelModel` | The current connection |
@@ -76,27 +76,35 @@ Protected state a subclass can read:
 
 ### Queue transport: custom implementation
 
-The sample stamps every published message with the sending service and tenant in AMQP headers, logs how long each handler took, and reads a custom `serviceName` key from the connection entry.
+The sample stamps every published message with the sending service and tenant in AMQP headers, logs how long each handler took, and reads a custom `serviceName` key from the connection entry. `@OptionsSchema` declares that key; the keys of `AmqpQueueClient` stay checked and defaulted.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Constructor, Injectable, NewInstance } from '@spinajs/di';
 import { IQueueMessage, QueueClient, QueueMessage } from '@spinajs/queue';
-import { AmqpQueueClient } from '@spinajs/queue-amqp-transport';
+import { AmqpQueueClient, IAmqpConnectionOptions } from '@spinajs/queue-amqp-transport';
 import { Options } from 'amqplib';
+
+interface AuditedConnectionOptions extends IAmqpConnectionOptions {
+  serviceName: string;
+}
 
 @NewInstance()
 @Injectable(QueueClient)
+@OptionsSchema({
+  type: 'object',
+  required: ['serviceName'],
+  properties: { serviceName: { type: 'string', minLength: 1 } },
+})
 export class AuditedAmqpQueueClient extends AmqpQueueClient {
-  protected get ServiceTag(): string {
-    return (this.Options.options?.serviceName as string | undefined) ?? this.ClientId;
-  }
+  declare public Options: AuditedConnectionOptions;
 
   protected async publishToChannel(channel: string, buffer: Buffer, options: Options.Publish): Promise<void> {
     const message = JSON.parse(buffer.toString()) as IQueueMessage & { TenantId?: string };
 
     await super.publishToChannel(channel, buffer, {
       ...options,
-      appId: this.ServiceTag,
+      appId: this.Options.serviceName,
       headers: { ...options.headers, 'x-tenant-id': message.TenantId ?? 'none' },
     });
   }
@@ -131,7 +139,7 @@ export const config = {
         host: 'amqp://rabbitmq.internal',
         defaultTopicChannel: '/topic/default',
         defaultQueueChannel: '/queue/default',
-        options: { serviceName: 'billing-api' },
+        serviceName: 'billing-api',
       },
     ],
   },
@@ -192,6 +200,8 @@ DI.register(SlowReconnectAmqpQueueClient).as(AmqpQueueClient);
 - `service` is matched against `class.name`. A minifier that renames classes breaks the lookup; keep class names in production builds.
 - The `@PerInstanceCheck()` lifetime is inherited: two `queue.connections` entries naming the same subclass get one instance each, matched by `name`.
 - A subclass resolved by DI skips the [client factory](06-client-factory.md), so `ClientId` is `clientId` from config, else `name`, not `<app>-<env>-<name>`.
+- The class holds no defaults of its own. A subclass built outside `queue.connections`, with `new` or `DI.resolve(MySubclass, [entry])`, needs `checkOptions(MySubclass, entry)` from `@spinajs/configuration` around the entry; `DI.resolve(AmqpQueueClient, [entry])` does that in the client factory.
+- A subclass schema adds keys and may change a default. It cannot relax a rule of `AmqpQueueClient`.
 - `buildEmitPipeline()` runs from a field initializer of `AmqpQueueClient`, before the subclass's own fields are set. Read only `this.Options` in it.
 - `ISubscriptionDescriptor`, the type of `Subscriptions` values and of the `startConsumer()` argument, is not exported. Use `Parameters<AmqpQueueClient['startConsumer']>[0]` to name it.
 - Overrides of the `assert*` methods must keep adding names to the `Asserted*` sets, or every publish declares again (one broker round trip each). The exception is `assertRetryQueue()` for a non-durable queue, which declares again on purpose to renew the queue's `x-expires`.
@@ -202,7 +212,7 @@ DI.register(SlowReconnectAmqpQueueClient).as(AmqpQueueClient);
 - Override the narrowest hook: the route's `backoff` rather than `retryJob()`, `executeDecision()` rather than `handleFailedMessage()`, `assertQueue()` rather than `startConsumer()`.
 - Call `super` and add to it, so fixes in `AmqpQueueClient` still reach your subclass.
 - Put custom keys under `options` only when amqplib does not know them as socket options; `this.Options.<key>` keeps them out of the socket call.
-- Test a subclass without a broker by overriding `createConnection()` to return a fake, as `test/amqp-transport.unit.test.ts` does.
+- Test a subclass without a broker by overriding `createConnection()` to return a fake, as `test/amqp-transport.unit.test.ts` does, and build it with `checkOptions()`.
 
 ## Patterns and antipatterns
 

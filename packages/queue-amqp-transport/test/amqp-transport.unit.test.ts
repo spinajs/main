@@ -12,6 +12,7 @@ import * as sinon from 'sinon';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { EventEmitter } from 'events';
 import { AmqpQueueClient, forcedDelayBucket } from '../src/connection.js';
+import { clientOptions } from './support/client-options.js';
 
 chai.use(chaiAsPromised);
 
@@ -169,7 +170,7 @@ function options(extra: Record<string, unknown> = {}) {
 }
 
 async function connected(extra: Record<string, unknown> = {}) {
-  const c = new TestableAmqpClient(options(extra));
+  const c = new TestableAmqpClient(clientOptions(options(extra)));
   await c.resolve();
   return c;
 }

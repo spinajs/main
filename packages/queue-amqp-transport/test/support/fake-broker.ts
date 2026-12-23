@@ -12,6 +12,8 @@ export type BrokerScript = 'open' | 'close-at-once' | 'refuse-login' | 'no-vhost
 
 export interface FakeBroker {
   port: number;
+  /** Every byte the clients sent, in order. */
+  received: () => Buffer;
   close(): Promise<void>;
 }
 
@@ -71,7 +73,7 @@ function reply(script: BrokerScript, socket: Socket, channel: number, classId: n
   if (answer !== undefined) socket.write(answer);
 }
 
-function serve(script: BrokerScript, socket: Socket): void {
+function serve(script: BrokerScript, socket: Socket, received: Buffer[]): void {
   socket.on('error', () => {
     // the client tears its socket down after every failure
   });
@@ -84,6 +86,7 @@ function serve(script: BrokerScript, socket: Socket): void {
   let pending = Buffer.alloc(0);
   let greeted = false;
   socket.on('data', (chunk: Buffer) => {
+    received.push(chunk);
     pending = Buffer.concat([pending, chunk]);
     if (!greeted && pending.length >= PROTOCOL_HEADER_LENGTH) {
       greeted = true;
@@ -108,14 +111,16 @@ function portOf(server: Server): number {
 export async function fakeBroker(scripts: BrokerScript[]): Promise<FakeBroker> {
   let accepted = 0;
   const sockets = new Set<Socket>();
+  const received: Buffer[] = [];
   const server: Server = createServer((socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
-    serve(scripts[Math.min(accepted++, scripts.length - 1)], socket);
+    serve(scripts[Math.min(accepted++, scripts.length - 1)], socket, received);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     port: portOf(server),
+    received: () => Buffer.concat(received),
     close: () =>
       new Promise<void>((resolve) => {
         for (const socket of sockets) socket.destroy();

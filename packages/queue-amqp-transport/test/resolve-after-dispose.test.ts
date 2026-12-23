@@ -7,6 +7,7 @@ import { UnexpectedServerError } from '@spinajs/exceptions';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 
 import { AmqpQueueClient } from '../src/connection.js';
+import { clientOptions } from './support/client-options.js';
 
 const NAME = 'amqp-resolve-after-dispose';
 const DISPOSED = `Queue connection ${NAME} is disposed`;
@@ -18,7 +19,7 @@ class ProbeClient extends AmqpQueueClient {
   public readonly calls: Call[] = [];
 
   constructor(options: IQueueConnectionOptions) {
-    super(options);
+    super(clientOptions(options));
     const at =
       (level: string) =>
       (...args: unknown[]): void => {

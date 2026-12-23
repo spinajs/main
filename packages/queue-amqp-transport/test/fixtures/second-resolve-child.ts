@@ -6,6 +6,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
 import { AmqpQueueClient } from '../../src/connection.js';
+import { clientOptions } from '../support/client-options.js';
 
 class QuietConf extends FrameworkConfiguration {
   protected onLoad(): unknown {
@@ -34,7 +35,7 @@ function fakeModel(): Record<string, unknown> {
   return model;
 }
 
-const client = new AmqpQueueClient({ name: 'second-resolve-child', service: 'AmqpQueueClient', host: '127.0.0.1', port: 1, login: 'made-up-user', password: 'made-up-passcode', reconnectDelay: 50 });
+const client = new AmqpQueueClient(clientOptions({ name: 'second-resolve-child', service: 'AmqpQueueClient', host: '127.0.0.1', port: 1, login: 'made-up-user', password: 'made-up-passcode', reconnectDelay: 50 }));
 const quiet = (): void => undefined;
 // @Logger injection does not run for a direct `new`.
 Object.defineProperty(client, 'Log', { configurable: true, value: { trace: quiet, debug: quiet, info: quiet, success: quiet, warn: quiet, error: quiet, fatal: quiet, security: quiet } });

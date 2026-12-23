@@ -1,6 +1,7 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { AmqpQueueClient } from '../../src/connection.js';
+import { clientOptions } from '../support/client-options.js';
 import _ from 'lodash';
 import { join, normalize, resolve } from 'path';
 import * as chai from 'chai';
@@ -71,7 +72,8 @@ const qList: AmqpQueueClient[] = [];
 
 async function q() {
   const q = await DI.resolve(AmqpQueueClient, [
-    {
+    clientOptions({
+      service: 'AmqpQueueClient',
       host: AMQP_HOST,
       port: AMQP_PORT,
       name: `test-id-${DateTime.now().toMillis()}`,
@@ -79,7 +81,7 @@ async function q() {
       defaultTopicChannel: TestEventChannelName,
       // raise prefetch so the high-volume throughput tests finish within the mocha timeout
       options: { prefetch: 50 },
-    },
+    }),
   ]);
 
   qList.push(q);
@@ -114,11 +116,12 @@ describe('amqp queue transport test', function () {
 
   it('Should throw when cannot connect to server', async () => {
     const p = DI.resolve(AmqpQueueClient, [
-      {
+      clientOptions({
+        service: 'AmqpQueueClient',
         host: AMQP_HOST,
         port: 1, // nothing listening here
         name: 'test-id-bad',
-      },
+      }),
     ]);
 
     await expect(p).to.be.rejected;

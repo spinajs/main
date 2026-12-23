@@ -1,7 +1,8 @@
 import { DI } from '@spinajs/di';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 import { AmqpQueueClient } from './connection.js';
-import { Configuration } from '@spinajs/configuration';
+import { checkOptions, Configuration } from '@spinajs/configuration';
+import type { IAmqpConnectionOptions } from './options.js';
 
 /**
  * Create factory func that sets client-id to connection by app name.
@@ -15,9 +16,11 @@ DI.register(async (container, options: IQueueConnectionOptions) => {
   const appName = cfg.get<string>('app.name', 'no-app');
   const env = cfg.get<string>('process.env.APP_ENV', 'development');
 
+  // an entry of queue.connections is checked already, one given to DI.resolve() is not
+  const checked = checkOptions(AmqpQueueClient, options) as IAmqpConnectionOptions;
   const c = new AmqpQueueClient({
-    ...options,
-    clientId: options.clientId ?? `${appName}-${env}-${options.name}`,
+    ...checked,
+    clientId: checked.clientId ?? `${appName}-${env}-${checked.name}`,
   });
   await c.resolve();
 
