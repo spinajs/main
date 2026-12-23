@@ -9,5 +9,9 @@ export class UsersAddressVerified_2026_10_21_00_00_00 extends OrmMigration {
     });
   }
 
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().alterTable('users', (table) => {
+      table.dropColumn('EmailVerifiedAt');
+    });
+  }
 }

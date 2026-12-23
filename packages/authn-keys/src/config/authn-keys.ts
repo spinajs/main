@@ -1,13 +1,4 @@
-import { join, normalize, resolve } from 'path';
-
-function dir(path: string) {
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'authn-keys', 'lib', path))),
-
-    // one up if we run from app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), '../', 'node_modules', '@spinajs', 'authn-keys', 'lib', path))),
-  ];
-}
+import { packageLibDirs } from '@spinajs/util';
 
 // Only the CLI scan dir. A non-empty system.dirs.migrations would replace the orm's defaults in every app (see
 // authn-token's config); the migration and the models register through their decorators. The authn.keys defaults
@@ -15,7 +6,7 @@ function dir(path: string) {
 const authnKeys = {
   system: {
     dirs: {
-      cli: [...dir('cli')],
+      cli: packageLibDirs('authn-keys', 'cli'),
     },
   },
 };

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import { OrmMigration, OrmDriver, Migration } from '@spinajs/orm';
 
 @Migration('queue')
@@ -33,7 +32,7 @@ export class Queue_2022_10_18_01_13_00 extends OrmMigration {
     await connection.index().unique().table('queue_jobs').name('queue_jobs_job_id').columns(['JobId']);
   }
 
-  // tslint:disable-next-line: no-empty
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('queue_jobs');
+  }
 }

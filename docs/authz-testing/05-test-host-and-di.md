@@ -26,7 +26,7 @@ Helpers that boot the authz host over an in-memory configuration and give each t
 | `instance(value)` | A factory for one instance: `container.register(testHost.instance(x)).as(Token)`. |
 | `named(name, factory)` | Sets the factory's function name, which a `models` list activates it by: `container.register(testHost.named('A', testHost.instance(m))).as(AuthorizationModel)`. |
 | `activate(container, domain, model)` | Registers `named(model.name, instance(model))` under `AuthorizationModel` in `container` (through `registerInRoot` in root, so `resetHost()` removes it) and appends `model.name` to the domain's models list: `authz.models` for `'root'`, else `authz.domains.<domain>.models`. |
-| `TestConfiguration` | In-memory `Configuration`: `get`, `set`, `merge`, `unset`, `reset`; paths are dotted strings or segment arrays. |
+| `TestConfiguration` | In-memory `Configuration`: `get`, `set`, `merge`, `unset`, `reset`; paths are dotted strings or segment arrays. A key it does not hold reads as the `default` that a schema registered in root declares for it (walking `properties` only), as the real configuration holds it after validation, then as the `defaultValue` passed to `get`. An unset section or object reads with the defaults of its keys; one a test set, even in part, reads as only what was set. It does not validate. |
 
 ## DI helpers
 

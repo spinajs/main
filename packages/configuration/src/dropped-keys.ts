@@ -40,7 +40,8 @@ export function keysAt(value: unknown, path: readonly string[], unwrap: Unwrap):
   return isRecord(node) ? Object.keys(node) : [];
 }
 
-function subSchemaOf(node: Record<string, unknown>, segment: string): unknown {
+/** The sub-schema of the key `segment`, reached through `properties`, `items` and `additionalProperties` only. */
+export function subSchemaOf(node: Record<string, unknown>, segment: string): unknown {
   const properties = node.properties;
   if (isRecord(properties) && Object.hasOwn(properties, segment)) return properties[segment];
   return isRecord(node.items) ? node.items : node.additionalProperties;
