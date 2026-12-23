@@ -140,7 +140,7 @@ export class TenantProtocol extends ConfigVarProtocol {
 - All protocol calls run in parallel. `getVar()` receives the tree as it is at that moment: another key's protocol string may still be unresolved. Read only plain values from it.
 - `getVar()` errors do not stop the boot: the raw `proto://...` string stays in the config, and a schema with a `format` or `pattern` is the place to catch it.
 - A child container that registers any `ConfigVarProtocol` uses only its own protocols; one that registers none uses those of the nearest ancestor that does.
-- A `ConfigVar` is read through a proxy, so `get('db.Password')` returns its value. Copying the section with `{ ...section }` or `JSON.stringify` reads every var. A `ConfigVar` directly under `system`, or as an array element, is returned as the `ConfigVar` object.
+- A `ConfigVar` is read through a proxy, so `get('db.Password')` returns its value. Copying the section with `{ ...section }` or `JSON.stringify` reads every var. A `ConfigVar` anywhere under `system`, or as an array element, is returned as the `ConfigVar` object.
 - Schema validation reads only the vars whose keys the schema names; other vars stay lazy (see [Schema validation](06-schema-validation.md)).
 - The match needs a letter, digit or `-` name: `my_proto://x` is not a protocol string.
 

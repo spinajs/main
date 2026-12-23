@@ -5,7 +5,7 @@ import * as chai from 'chai';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
-import { AUTHZ_CONFIGURATION_SCHEMA, AuthzConfigError, GLOBAL, SYSTEM } from '@spinajs/authz';
+import { AUTHZ_CONFIGURATION_SCHEMA, GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, Principal, ResourceRef } from '@spinajs/authz';
 import { CredentialAdminRule, credentialAdminRuleRegistered, runCredentialAdmin } from '@spinajs/authn/hooks';
 import { ActionRefused, Hooks } from '@spinajs/hooks';
@@ -15,7 +15,6 @@ import { AuthzCredentialAdminRule, AuthzTargetGuard, CREDENTIAL_ADMIN_PERMISSION
 import { rootAdmin } from './support/authz-host.js';
 import { bootChild, disposeChildren, violationPaths } from './support/child-config.js';
 import { bootUsersDb, registerUsersTestHost, seedUser, setIdentityFlags } from './support/users-db.js';
-import { setPastSchema } from './support/set-past-schema.js';
 
 chai.use(chaiAsPromised);
 
@@ -257,16 +256,6 @@ describe('AuthzCredentialAdminRule (users DB, root authz host)', function () {
       const actor = await signedIn(await user('useradmin'));
 
       await expect(new AuthzCredentialAdminRule({ targets }).allowed(actor, await user('member'), 'password-reset')).to.be.rejectedWith('identity store down');
-    });
-
-    it('rejects an authz.credentials.permission that is not a permission name, set past the schema', async () => {
-      const actor = await signedIn(await user('useradmin'));
-      const target = await user('member');
-
-      for (const bad of ['', 5, ['users:credentials'], null]) {
-        setPastSchema(await DI.resolve(Configuration), 'authz.credentials.permission', bad);
-        await expect(new AuthzCredentialAdminRule().allowed(actor, target, 'password-reset'), JSON.stringify(bad)).to.be.rejectedWith(AuthzConfigError, /authz\.credentials\.permission/);
-      }
     });
   });
 

@@ -59,9 +59,7 @@ class CoreConnectionConf extends FrameworkConfiguration {
         routing: {
           RoutedRetryJob: { channel: '/queue/retry', maxRetries: 2 },
           RoutedArrayJob: ['/queue/a', { channel: '/queue/b', maxRetries: 4 }],
-          RoutedBadJob: { channel: '/queue/bad', maxRetries: -1 },
           RoutedZeroJob: { channel: '/queue/zero', maxRetries: 0 },
-          RoutedFractionJob: { channel: '/queue/fraction', maxRetries: 1.5 },
           SplitEvent: [
             { connection: 'memory', channel: '/topic/a' },
             { connection: 'other', channel: '/topic/b' },
@@ -124,21 +122,7 @@ class RoutedArrayJob extends QueueJob {
 }
 
 @Job()
-class RoutedBadJob extends QueueJob {
-  public async execute() {
-    return 'ok';
-  }
-}
-
-@Job()
 class RoutedZeroJob extends QueueJob {
-  public async execute() {
-    return 'ok';
-  }
-}
-
-@Job()
-class RoutedFractionJob extends QueueJob {
   public async execute() {
     return 'ok';
   }
@@ -389,34 +373,11 @@ describe('queue core - routing maxRetries', function () {
     expect(warn.called).to.be.false;
   });
 
-  it('ignores a negative maxRetries with one warning', async () => {
-    const client = (await q()).get('memory');
-    const warn = sinon.stub(client['Log'], 'warn');
-    expect(client.getMaxRetriesForMessage(RoutedBadJob)).to.be.undefined;
-    expect(warn.calledOnce).to.be.true;
-  });
-
-  it('warns once per message name across repeated lookups', async () => {
-    const client = (await q()).get('memory');
-    const warn = sinon.stub(client['Log'], 'warn');
-    for (let i = 0; i < 3; i++) {
-      expect(client.getMaxRetriesForMessage(RoutedBadJob)).to.be.undefined;
-    }
-    expect(warn.calledOnce).to.be.true;
-  });
-
   it('accepts maxRetries 0', async () => {
     const client = (await q()).get('memory');
     const warn = sinon.stub(client['Log'], 'warn');
     expect(client.getMaxRetriesForMessage(RoutedZeroJob)).to.eq(0);
     expect(warn.called).to.be.false;
-  });
-
-  it('ignores a fractional maxRetries with one warning', async () => {
-    const client = (await q()).get('memory');
-    const warn = sinon.stub(client['Log'], 'warn');
-    expect(client.getMaxRetriesForMessage(RoutedFractionJob)).to.be.undefined;
-    expect(warn.calledOnce).to.be.true;
   });
 
   it('defaults RetryCount from routing when the message carries none ( MaxAttempts = maxRetries + 1 )', async () => {

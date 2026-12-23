@@ -14,7 +14,7 @@ import { RLS_SETTINGS } from './sql.js';
 const SESSION_MEMO = 'authz-orm:rls-session';
 
 /** `authz.orm.rls.session: true` turns the session on; generated policies show no row without it. */
-export const rlsSessionEnabled = (): boolean => DI.get(Configuration)?.get<unknown>(['authz', 'orm', 'rls', 'session']) === true;
+export const rlsSessionEnabled = (): boolean | undefined => DI.get(Configuration)?.get<boolean>(['authz', 'orm', 'rls', 'session']);
 
 const isSystem = (p: Principal): boolean => p.type === SYSTEM.type && p.id === SYSTEM.id;
 

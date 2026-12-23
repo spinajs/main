@@ -4,10 +4,11 @@ A `PolicyStore` is where `AbacModel` reads its policies. The package ships three
 
 ## How it works
 
-1. `new AbacModel({ stores })` takes the stores in order. Without `stores`, `AbacModel.init` calls `storesFromConfig(name, ctx)`, which builds one store per name in `authz.<name>.stores`:
+1. `new AbacModel({ stores })` takes the stores in order. Without `stores`, `AbacModel.init` calls `storesFromConfig(ctx)`, which builds one store per name in `authz.<name>.stores`:
    - `'ConfigPolicyStore'`: `new ConfigPolicyStore(authz.<name>.policies)`;
-   - `'DbPolicyStore'`: `new DbPolicyStore()`;
-   - any other name, or a value that is not a list: `AuthzConfigError`.
+   - `'DbPolicyStore'`: `new DbPolicyStore()`.
+
+   The configuration schema refuses any other name, and a value that is not a list (`InvalidConfiguration`).
 2. A load calls `load()` on every store at once, then checks each policy in store order, its `source` defaulting to the store's `name`.
 3. A store that does not return a list fails the load with `AuthzConfigError` naming the store. A policy that fails its check fails the whole load.
 4. The model reloads every store on an invalidation of `*`, `policy`, `policy:<id>` or `model:<name>`, unless every store is a `ConfigPolicyStore` ([The ABAC model](01-abac-model.md#important-behaviour)).
@@ -21,7 +22,11 @@ A `PolicyStore` is where `AbacModel` reads its policies. The package ships three
 | `authz.abac.cache.policiesCheckSeconds` | `number` | `60` | 0 or more, not `null` | How often the model compares its stores' `version()` with the versions read before its last load and reloads when one moved ([the store check](01-abac-model.md#important-behaviour)); `0`: never. |
 | `authz.abac.connection` | none | none | none | Removed: `AbacModel.init` fails with an `AuthzConfigError` naming `db.Aliases.authz`. |
 
-A model with another `name` reads `authz.<name>.*`. The schema `AUTHZ_ABAC_CONFIGURATION_SCHEMA` checks `authz.abac` only; it is registered at import and again by `AbacConfigBootstrapper`. `ABAC_STORE_NAMES` and `ABAC_DEFAULT_STORES` hold the allowed and default store names.
+The schema `AUTHZ_ABAC_CONFIGURATION_SCHEMA` checks `authz.abac`; it is registered at import and again by `AbacConfigBootstrapper`.
+
+A model with another `name` reads `authz.<name>.*`, with the same keys and defaults. Its `init` registers `abacConfigurationSchema(name)` for that section, so a missing section gets the defaults and a bad value fails the domain's boot with an `AuthzConfigError` that names the key and has the `InvalidConfiguration` as its `cause`. A dot in the name does not nest: `new AbacModel({ name: 'billing.eu' })` reads the key `'billing.eu'` of `authz`. A name whose section another schema covers (`fields`, `admin`, `rbac`, `token`) is refused with `AuthzConfigError`.
+
+`ABAC_STORE_NAMES` and `ABAC_DEFAULT_STORES` hold the allowed and default store names.
 
 ```ts
 export default {

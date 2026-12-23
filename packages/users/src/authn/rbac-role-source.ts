@@ -1,11 +1,9 @@
-import { AuthzConfigError } from '@spinajs/authz';
 import { RoleSource } from '@spinajs/authn/contracts';
 import type { Principal } from '@spinajs/authn/contracts';
 import { RbacService } from '@spinajs/authz-rbac';
 import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 
-import { DEFAULT_ACCESS_DOMAIN } from './access-schema.js';
 import { ACCESS_DOMAIN_KEY, accessDomain, heldRoles, registeredInDomain, signedInInteractively } from './target-guard.js';
 
 /** Roles a role switch may only activate after a fresh password (A26). */
@@ -23,11 +21,11 @@ type RoleOffer = Awaited<ReturnType<RoleSource['rolesOf']>>[number];
  * Empty for a sign-in that is not interactive (`authn` not an object, or a method other than password, oidc, ldap,
  * saml), an agent or delegate, and any principal that is not a user. A principal without authn facts (authn-token's
  * owner check) gets all its roles. An impersonation session gets the target's roles, which are the session's.
- * @throws AuthzConfigError when the access domain has no RbacService of its own, or the 3.0 key is malformed
+ * @throws AuthzConfigError when the access domain has no RbacService of its own
  */
 @Injectable(RoleSource)
 export class RbacRoleSource extends RoleSource {
-  @Config(ACCESS_DOMAIN_KEY, { defaultValue: DEFAULT_ACCESS_DOMAIN })
+  @Config(ACCESS_DOMAIN_KEY)
   protected AccessDomain: string;
 
   @Config(ROLE_SWITCH_PASSWORD_KEY)
@@ -46,14 +44,10 @@ export class RbacRoleSource extends RoleSource {
   }
 
   private passwordRule(): (role: string) => boolean {
-    const listed: unknown = this.RequirePassword;
-    // The schema is the gate; this floor is for values set at runtime that never went through it (a bare string would spread into characters and fail open).
-    if (listed !== undefined && listed !== null && (!Array.isArray(listed) || !listed.every((r) => typeof r === 'string'))) {
-      throw new AuthzConfigError(`${ROLE_SWITCH_PASSWORD_KEY} must be a list of role names, got ${JSON.stringify(listed)}`);
-    }
+    const listed = this.RequirePassword;
     // Fail safe: no list configured means every switch re-verifies the password.
     if (listed === undefined || listed === null) return () => true;
-    const set = new Set<string>(listed as string[]);
+    const set = new Set(listed);
     return (role) => set.has(role);
   }
 }

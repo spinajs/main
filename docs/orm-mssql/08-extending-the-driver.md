@@ -1,6 +1,8 @@
 # Extending the driver
 
-Every T-SQL behaviour of `@spinajs/orm-mssql` is a class registered in the connection's own DI container, or a method of `MsSqlOrmDriver`. Subclass the driver, override a method or register a different class after `super.resolve()`, and select the subclass per connection or for every MSSQL connection. Only `MsSqlOrmDriver`, `MsSqlServerResponseMapper`, `MsSqlSqlExpressions`, `IMsSqlTransactionContext`, `toNamedParameters` and `mapMsSqlError` are exported; a replacement extends the shared class from `@spinajs/orm-sql` or the abstract token from `@spinajs/orm`.
+Every T-SQL behaviour of `@spinajs/orm-mssql` is a class registered in the connection's own DI container, or a method of `MsSqlOrmDriver`. Subclass the driver, override a method or register a different class after `super.resolve()`, and select the subclass per connection or for every MSSQL connection. A replacement extends the exported MSSQL class where there is one, else the shared class from `@spinajs/orm-sql` or the abstract token from `@spinajs/orm`.
+
+Exported classes to extend: `MsSqlOrmDriver`, `MsSqlServerResponseMapper`, `MsSqlSqlExpressions`, `MsSqlClockQueryCompiler`, `MsSqlStartsWithStatement`, `MsSqlWhereStatement`, `MsSqlCatalogReader`, `MsSqlTableKeyOperations`, `MsSqlTransactions`, `MsSqlMigrationLock` and `MsSqlMigrationService`. The compilers and quoters are not exported.
 
 ## How it works
 
@@ -57,10 +59,13 @@ Methods a subclass overrides:
 | `connect()`, `disconnect()`, `ping()` | public | one `mssql.ConnectionPool` per connection; `SELECT 1` | [Connection and configuration](01-configuration.md) |
 | `connectionConfig()` | protected | the `mssql.config` `connect()` passes, with `useUTC: true` | [Connection and configuration](01-configuration.md) |
 | `executeOnDb(stmt, params, context)` | public | backticks stripped, `@p<n>` parameters, result shaped by context | [Executing statements](02-executing-statements.md) |
+| `executeStreamOnDb(stmt, params, { batchSize })` | public | rows in `mssql` stream mode on a pooled connection of its own | [Executing statements](02-executing-statements.md#streaming-rows) |
+| `openDedicatedPool(appName?)`, `dedicatedPoolConfig(appName?)` | public, protected | a pool of one connection the caller closes | [Connection and configuration](01-configuration.md#services-and-extension-points) |
+| `tableSchemaName()` | public | `Options.Schema`, else `dbo` | [Schema dialect](06-schema-dialect.md) |
 | `isRetryableError(err)` | public | not used: `executeOnDb()` does not retry | [Executing statements](02-executing-statements.md#retry-statements-after-a-dropped-connection) |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | protected | `mssql.Transaction`, `SAVE TRANSACTION` | [Transactions](03-transactions.md) |
 | `SupportedIsolationLevels` | public property | all four | [Transactions](03-transactions.md) |
-| `supportedFeatures()` | public | `{ events: false, insertReturning: false, concurrentTransactions: true, nativeJson: false, streaming: true, tableIndexes: true, tableForeignKeys: true }` | [Inserts and upserts](04-inserts-and-upserts.md) |
+| `supportedFeatures()` | public | `{ events: false, insertReturning: false, concurrentTransactions: true, nativeJson: false, streaming: true, upsertGuard: true, tableIndexes: true, tableForeignKeys: true }` | [Inserts and upserts](04-inserts-and-upserts.md) |
 | `MsSqlTransactions.lockTableShared(table)`, on `driver.Transactions`; extend `MsSqlTransactions` and register it `.as(Transactions)` after `super.resolve()` | public | `SELECT COUNT(*) FROM <table> WITH (TABLOCK, HOLDLOCK)` inside the transaction | [Transactions](../orm/08-transactions.md#shared-table-lock) |
 | `MaxBindings`, `MaxInsertRows` | public property | `2000` parameters per statement (the server allows 2100), `1000` rows per `VALUES` list | [SQL helpers](../orm/17-sql-helpers.md#batches) |
 | `resolve()` | public | registers the tokens below | this page |
@@ -77,6 +82,8 @@ Methods a subclass overrides:
 | `TableAliasCompiler` | `MsSqlTableAliasCompiler` | `SqlTableAliasCompiler` | [Query dialect](05-query-dialect.md) |
 | `LimitQueryCompiler` | `MsSqlLimitCompiler` | nothing | [Query dialect](05-query-dialect.md#paging-custom-implementation) |
 | `OrderByQueryCompiler` | `MsSqlOrderByCompiler` | `SqlOrderByQueryCompiler` | [Query dialect](05-query-dialect.md) |
+| `SelectQueryCompiler` | `MsSqlSelectQueryCompiler` (row locks as table hints, recursive CTE) | `SqlSelectQueryCompiler` | [Query dialect](05-query-dialect.md) |
+| `JoinStatement` | `MsSqlJoinStatement` (joined tables named with database and schema) | `SqlJoinStatement` | [Query dialect](05-query-dialect.md) |
 | `DeleteQueryCompiler` | `MsSqlDeleteQueryCompiler` | `SqlDeleteQueryCompiler` | [Query dialect](05-query-dialect.md) |
 | `InSetStatement` | `MsSqlInSetStatement` | `SqlInSetStatement` | [Query dialect](05-query-dialect.md) |
 | `InStatement` | `MsSqlInStatement` (`OPENJSON` above 200 values) | `SqlInStatement` | [Query dialect](05-query-dialect.md) |
@@ -86,6 +93,9 @@ Methods a subclass overrides:
 | `InsertQueryCompiler` | `MsSqlInsertQueryCompiler` | `SqlInsertQueryCompiler` | [Inserts and upserts](04-inserts-and-upserts.md) |
 | `OnDuplicateQueryCompiler` | `MsSqlOnDuplicateQueryCompiler` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#upsert-compiler-custom-implementation) |
 | `TableExistsCompiler` | `MsSqlTableExistsCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
+| `SchemaExistsCompiler`, `TablesInCompiler` | `MsSqlSchemaExistsCompiler`, `MsSqlTablesInCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
+| `IndexQueryCompiler` | `MsSqlIndexQueryCompiler` | `SqlIndexQueryCompiler` | [Schema dialect](06-schema-dialect.md) |
+| `TableKeyOperations` | `MsSqlTableKeyOperations` (exported) | the base class | [Schema dialect](06-schema-dialect.md#services-and-extension-points) |
 | `TableQueryCompiler` | `MsSqlTableQueryCompiler` | `SqlTableQueryCompiler` | [Schema dialect](06-schema-dialect.md) |
 | `ColumnQueryCompiler` | `MsSqlColumnQueryCompiler` | nothing | [Schema dialect](06-schema-dialect.md#column-definition-custom-implementation) |
 | `AlterTableQueryCompiler` | `MsSqlAlterTableQueryCompiler` | nothing | [Schema dialect](06-schema-dialect.md#altering-tables) |
@@ -101,6 +111,8 @@ Methods a subclass overrides:
 | `ServerResponseMapper` | `MsSqlServerResponseMapper` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#insert-response-mapper-custom-implementation) |
 | `DefaultValueBuilder` | `MsSqlDefaultValueBuilder` | nothing | [Schema dialect](06-schema-dialect.md#column-defaults-custom-implementation) |
 | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | the base `ClockQueryCompiler`, which refuses `now()`, `ago()` and `epochMillis()` | [Query dialect](05-query-dialect.md) |
+| `Transactions` | `MsSqlTransactions` (exported): `lockTableShared()` | `Transactions` | [Transactions](03-transactions.md) |
+| `MigrationLock` | `MsSqlMigrationLock` (exported): `sp_getapplock` | `MigrationLock`, the lock table alone | [Connection and configuration](01-configuration.md#migration-lock) |
 | `DefaultMigrationService` | `MsSqlMigrationService` (exported; refuses a migration table outside `Options.Schema`). A connection's own `Migration.Service` is not replaced; extend `MsSqlMigrationService` instead of `DefaultMigrationService` to keep the refusal | `DefaultMigrationService` | [Connection and configuration](01-configuration.md) |
 
 ### A driver for tests: custom implementation
@@ -173,13 +185,13 @@ public resolve() {
 
 ### One production driver with several changes
 
-Unicode string columns and a strict insert mapper, for every MSSQL connection. It keeps the driver's own column defaults (`MsSqlDefaultValueBuilder`): a `SqlDefaultValueBuilder` in their place would write `CURRENT_TIMESTAMP`, the server's local time, into DATETIMEOFFSET columns:
+A strict insert mapper, an application name in the server's session list and no `READ UNCOMMITTED`, for every MSSQL connection:
 
 ```ts sample
 import { DI, Injectable, NewInstance } from '@spinajs/di';
-import { ColumnQueryBuilder, ColumnQueryCompiler, DbServerResponse, OrmException, ServerResponseMapper } from '@spinajs/orm';
-import { SqlColumnQueryCompiler } from '@spinajs/orm-sql';
+import { DbServerResponse, IsolationLevel, OrmException, ServerResponseMapper } from '@spinajs/orm';
 import { MsSqlOrmDriver, MsSqlServerResponseMapper } from '@spinajs/orm-mssql';
+import mssql from 'mssql';
 
 export class StrictResponseMapper extends MsSqlServerResponseMapper {
   public read(data: any): DbServerResponse {
@@ -193,27 +205,19 @@ export class StrictResponseMapper extends MsSqlServerResponseMapper {
   }
 }
 
-@NewInstance()
-export class UnicodeColumnCompiler extends SqlColumnQueryCompiler {
-  constructor(builder: ColumnQueryBuilder) {
-    super(builder);
-    this._statementsMappings.autoincrement = () => 'IDENTITY(1,1)';
-    this._statementsMappings.string = (column: ColumnQueryBuilder) => `NVARCHAR(${column.Args[0] ?? 255})`;
-    this._statementsMappings.boolean = () => 'BIT';
-    // as the driver's own column compiler: instants keep their offset
-    this._statementsMappings.dateTime = () => 'DATETIMEOFFSET(3)';
-    this._statementsMappings.timestamp = () => 'DATETIMEOFFSET(3)';
-  }
-}
-
 @Injectable('orm-driver-mssql-production')
 @NewInstance()
 export class ProductionMsSqlDriver extends MsSqlOrmDriver {
+  public readonly SupportedIsolationLevels: IsolationLevel[] = ['READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
+
   public resolve() {
     super.resolve();
-
     this.Container.register(StrictResponseMapper).as(ServerResponseMapper);
-    this.Container.register(UnicodeColumnCompiler).as(ColumnQueryCompiler);
+  }
+
+  protected connectionConfig(): mssql.config {
+    const config = super.connectionConfig();
+    return { ...config, options: { ...config.options, appName: 'shop-api' } };
   }
 }
 

@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { AUTHZ_CONFIGURATION_SCHEMA } from '@spinajs/authz';
 import { CONFIGURATION_CONTAINER_KEY } from '@spinajs/configuration';
 
-import { AccessResponseExtension, AuthzImpersonationGuard, AuthzTargetGuard, DEFAULT_ACCESS_DOMAIN, DEFAULT_IMPERSONATION_PERMISSION, DEFAULT_PROTECTED_ROLES, RbacRoleSource, USERS_ACCESS_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { AccessResponseExtension, AuthzImpersonationGuard, AuthzTargetGuard, RbacRoleSource, USERS_ACCESS_CONFIGURATION_SCHEMA } from '../src/index.js';
 import { bootChild, disposeChildren, violationPaths } from './support/child-config.js';
 
 const SCHEMAS = [AUTHZ_CONFIGURATION_SCHEMA, USERS_ACCESS_CONFIGURATION_SCHEMA];
@@ -17,8 +17,8 @@ describe('users access domain and impersonation configuration', () => {
     it('gives an unconfigured app the values the code defaults used to give', async () => {
       const { config } = await bootChild({}, ...SCHEMAS);
 
-      expect(config.get('authz.impersonation')).to.deep.equal({ permission: DEFAULT_IMPERSONATION_PERMISSION, protectedRoles: [...DEFAULT_PROTECTED_ROLES] });
-      expect(config.get('authz.http.access.domain')).to.equal(DEFAULT_ACCESS_DOMAIN);
+      expect(config.get('authz.impersonation')).to.deep.equal({ permission: 'user:impersonate', protectedRoles: ['admin'] });
+      expect(config.get('authz.http.access.domain')).to.equal('root');
     });
 
     it('keeps an empty protectedRoles list, which turns the protected-role rule off', async () => {

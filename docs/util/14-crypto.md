@@ -1,8 +1,8 @@
 # Crypto helpers
 
-Hashing, constant-time comparison, strict base64/base64url/base32 codecs, random tokens and key parsing, shared by the authn packages.
+Hashing, constant-time comparison, strict base64/base64url/base32 codecs, random tokens, key parsing and webhook signatures.
 
-They live in the Node-only subpath `@spinajs/util/crypto`, not in the package root, so the root stays importable where `node:crypto` is not available:
+They live in the Node-only subpath `@spinajs/util/crypto`, not in the package root, so the root never loads `node:crypto`:
 
 ```ts
 import { sha256, randomToken, timingSafeEqualDigest } from '@spinajs/util/crypto';
@@ -10,7 +10,7 @@ import { sha256, randomToken, timingSafeEqualDigest } from '@spinajs/util/crypto
 
 ## How it works
 
-Strings passed as data are taken as their UTF-8 bytes. Digests are hex unless `enc` says `'base64url'` or `'buffer'`. A bad argument (wrong type, unknown encoding, size out of range) throws `InvalidArgument`. The decoders never throw: they return `null` for anything but the one form they accept.
+Data is a `BinaryInput`: a `Uint8Array`, or a string taken as its UTF-8 bytes. Digests are hex unless `enc` (`DigestEncoding`) says `'base64url'` or `'buffer'`. A bad argument (wrong type, unknown encoding, size out of range) throws `InvalidArgument`; the two encoders, `encodeB64url` and `base32Encode`, do not check theirs. The decoders never throw: they return `null` for anything but the one form they accept.
 
 ### Hashing and comparison
 
@@ -37,6 +37,30 @@ Strings passed as data are taken as their UTF-8 bytes. Digests are hex unless `e
 | `randomToken(bytes = 32, enc = 'base64url')` | `bytes` random bytes as unpadded base64url or hex |
 | `processSecret()` | A 32-byte random key made on first use and kept for the life of the process, for keying in-process HMACs (throttle keys, audit fingerprints) when no secret is configured. Each call returns a copy |
 | `parseKeyMaterial(text, bytes = 32)` | A key of exactly `bytes` bytes given as hex (either case), standard base64 (padded or not) or unpadded base64url; `null` for anything else, including a mix of the two base64 alphabets and non-zero unused bits |
+
+### Sign a webhook
+
+`signWebhook(secret, body, now = Date.now())` returns the value of the signature header SpinaJS webhooks carry: `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`. `WEBHOOK_SIGNATURE_HEADER` is the header's name, `Spinajs-Signature`. `now` is a `Date` or milliseconds. An empty or non-string `secret` throws `InvalidArgument`.
+
+`@spinajs/authn-http` and `@spinajs/authz-http` sign their [webhooks](../authn-http/20-webhooks.md) with it. Use it for your own, so a receiver checks them all with one function:
+
+```ts sample
+import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
+
+export async function sendWebhook(url: string, secret: string, event: object): Promise<boolean> {
+  const body = JSON.stringify(event);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', [WEBHOOK_SIGNATURE_HEADER]: signWebhook(secret, body) },
+    body, // the exact string that was signed
+    redirect: 'manual',
+    signal: AbortSignal.timeout(5_000),
+  });
+  return response.ok;
+}
+```
+
+util has no verifying function. The receiver recomputes the HMAC over the raw body, compares it in constant time and refuses an old `t`, so a captured request cannot be replayed later: see [Check the signature in the receiver](../authn-http/20-webhooks.md#check-the-signature-in-the-receiver).
 
 ### Compare a presented token with configured ones
 

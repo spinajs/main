@@ -71,7 +71,7 @@ export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels
 @Singleton()
 @Injectable(PrivacyService)
 export class DefaultPrivacyService extends PrivacyService {
-  @Config('privacy.erase.chunk', { defaultValue: 500 })
+  @Config('privacy.erase.chunk')
   protected chunk: number;
 
   private logger: Log | undefined;

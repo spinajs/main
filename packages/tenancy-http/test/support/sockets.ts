@@ -61,6 +61,7 @@ const SOCKET_CONFIG = {
   path: '/socket.io',
   cors: { origins: [] },
   auth: { required: false, revalidateMs: 60_000 },
+  recovery: { maxDisconnectionMs: 0 },
   rate: { perSecond: 1000, burst: 1000 },
   maxPayloadBytes: 65_536,
   maxInFlightPerConnection: 32,

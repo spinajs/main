@@ -17,25 +17,11 @@ type TestHttp = { swagger: Record<string, unknown> & { ui?: Record<string, unkno
 export async function bootWithPackageConfig(http: (pkg: PackageHttp, test: TestHttp) => object, register?: () => void): Promise<void> {
   const { default: packageConfig } = await import('../../src/config/http-swagger.js');
 
-  // Reloaded through `load()` so the ConfigVars of both configs are wrapped as in an app.
+  // Through onLoad(), so the ConfigVars of both configs are wrapped as in an app.
   class PackageConfiguration extends TestConfiguration {
-    private loaded: IConfigLike = {};
-
-    public async resolve(): Promise<void> {
-      await super.resolve();
-      const testHttp = this.get<TestHttp>('http');
-      this.loaded = {
-        ...this.Config,
-        system: { dirs: { controllers: [srcDir('./controllers')] } },
-        http: http(packageConfig.http, testHttp),
-      };
-      // Only onLoad(): the file sources would bring in the config of every installed package.
-      this.Sources = [];
-      await this.load();
-    }
-
     protected onLoad(): IConfigLike {
-      return this.loaded;
+      const base = super.onLoad();
+      return { ...base, system: { dirs: { controllers: [srcDir('./controllers')] } }, http: http(packageConfig.http, base.http as TestHttp) };
     }
   }
 

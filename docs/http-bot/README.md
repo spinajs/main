@@ -5,7 +5,7 @@ Bot verification adapters for the [`@BotCheck`](../http/23-bot-check.md) route g
 - `RecaptchaV3Verifier`: reCAPTCHA v3, the invisible score check. A token passes at `score >= minScore` for the check's action.
 - `RecaptchaV2Verifier`: reCAPTCHA v2, the challenge captcha ("I'm not a robot" or invisible v2). It has no score or action.
 
-Both call the legacy `siteverify` endpoint, which keeps working for keys migrated to Google Cloud projects. The free tier is 10,000 assessments a month; above that, billing must be enabled. Cloudflare Turnstile and hCaptcha adapters are planned.
+Both call the legacy `siteverify` endpoint, which keeps working for keys migrated to Google Cloud projects. The free tier is 10,000 assessments a month; above that, billing must be enabled. For another provider, extend `BotVerifier` ([custom implementation](../http/23-bot-check.md#services-and-extension-points)).
 
 It does **not** render the captcha: the page loads Google's script and sends the token. It does **not** turn a check on: see `http.bot` in [bot checks](../http/23-bot-check.md).
 
@@ -41,6 +41,8 @@ export default {
 };
 ```
 
+   A verifier is built at startup only when `http.bot.enabled` and at least one check are on. Until then a wrong option goes unnoticed, and every request passes. Set `expectedHostnames` in production, and give `minScore`, `maxAgeSeconds` and `timeoutMs` as numbers: parse a value that comes from the environment.
+
 4. On the page, get a token with the check's action and send it in `x-bot-token`:
 
 ```js
@@ -71,6 +73,8 @@ Each verifier class carries these rules as an [options schema](../configuration/
 - An option no schema declares, eg. a misspelt one or `minScore` on a v2 entry, is logged as a warning.
 - Verifiers are created only once `http.bot.enabled` and at least one check are on. **While the checks are off, a bad entry goes unnoticed**: it fails the first start with a check on. Start the app once with the check on before you rely on the configuration.
 
+`IRecaptchaOptions` types the common options, `IRecaptchaV3Options` adds `minScore`, and `RECAPTCHA_SITEVERIFY_URL` is the default `endpoint`.
+
 ## Verdicts
 
 The verifier POSTs `secret`, `response` (the token) and `remoteip` (the client address, when known) as a form. The call follows no redirect, has a timeout, and reads at most 64 KiB of a 2xx JSON answer.
@@ -87,7 +91,9 @@ The verifier POSTs `secret`, `response` (the token) and `remoteip` (the client a
 | `invalid-input-secret` or `missing-input-secret` | `unavailable` | `misconfigured`, logged at error level |
 | Non-2xx answer, redirect, timeout, network error, non-JSON or over 64 KiB, no `success` | `unavailable` | `status`, `redirect`, `timeout`, `network`, `not_json`, `too_large`, `invalid_answer` |
 
-v2 ignores `score` and `action`. What `unavailable` does is the check's `onUnavailable`: 503 by default.
+v2 ignores `score` and `action`.
+
+A bot is a request with a `failed` token or without one: the route answers 400. `unavailable` means that the verifier cannot tell. The check's `onUnavailable` then decides: `refuse`, the default, answers 503, and `allow` runs the route with a warning in the log. A wrong secret is `unavailable` as well, so with `allow` it lets every request through: alert on the error line ([outages](recipes/03-handle-recaptcha-outages.md)).
 
 ## Services and extension points
 

@@ -32,6 +32,12 @@ sequenceDiagram
   D->>W: BEGIN, then all(sql) on the writer
 ```
 
+### Streams
+
+`stream()` steps one prepared statement on a read handle when `supportedFeatures().streaming` is `true`: at least one read handle is open, and the file was in WAL mode when `connect()` read `PRAGMA journal_mode`. The loop body can write through the writer meanwhile. The statement holds its read handle's snapshot until the loop ends or breaks.
+
+Without WAL, or without read handles (`:memory:`, `Pool.Max: 1`), `stream()` pages by keyset instead, which needs `order()` on a model with a primary key. A model-less builder fails with `StreamNotSupported` there, and so does `driver.executeStreamOnDb()` whenever the read would go to the writer. See [Streams](../orm/20-streams.md) for the API and [Serve reads in parallel](recipes/03-serve-reads-in-parallel.md) for switching a file to WAL.
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |

@@ -48,11 +48,11 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.session.service` | `string` | `'MemorySessionStore'` | a registered `SessionProvider` class name | Set to `'DynamoDbSessionProvider'` (or your subclass name) to use this store. |
-| `authn.session.aws.table` | `string` | none | any DynamoDB table name | Table that holds the sessions. Required: `resolve()` throws when it is missing or empty. |
+| `authn.session.aws.table` | `string` | none | a non-empty DynamoDB table name | Table that holds the sessions. Required: `resolve()` throws when it is missing, and the schema refuses an empty one at boot. |
 | `authn.session.aws.config` | `DynamoDBClientConfig` | none | any `@aws-sdk/client-dynamodb` client config | Passed to `new DynamoDBClient()`: `region`, `endpoint`, `credentials`, `maxAttempts` and so on. Merged with the `configPath` file; the file wins on a clash. |
 | `authn.session.aws.configPath` | `string` | none | path to a JSON file | File read with `readFileSync` and `JSON.parse` on boot; its object is the client config. A top-level `accessKeyId` and `secretAccessKey` (and `sessionToken`) become `credentials` when no `credentials` is set. |
-| `authn.session.aws.readCapacityUnits` | `number` | `10` | positive integer | Provisioned read capacity, used only when the store creates the table. |
-| `authn.session.aws.writeCapacityUnits` | `number` | `10` | positive integer | Provisioned write capacity, used only when the store creates the table. |
+| `authn.session.aws.readCapacityUnits` | `integer` | `10` | positive integer | Provisioned read capacity, used only when the store creates the table. |
+| `authn.session.aws.writeCapacityUnits` | `integer` | `10` | positive integer | Provisioned write capacity, used only when the store creates the table. |
 | `authn.session.expiration.service` | `string` | `'SlidingCappedExpiration'` | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration` | Strategy the store asks for initial and renewed expirations. See [`@spinajs/authn`](../authn-session/README.md). |
 | `authn.session.expiration.ttl` | `number` | `30` | minutes, `>= 1` | Idle or absolute lifetime, per strategy. |
 | `authn.session.expiration.maxLifetime` | `number` | `480` | minutes, `>= 1` | Cap for `SlidingCappedExpiration`. |

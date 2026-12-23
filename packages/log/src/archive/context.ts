@@ -1,6 +1,13 @@
 import { fs } from "@spinajs/fs";
 import { Log, IFileTargetOptions } from "@spinajs/log-common";
 
+type FileOptions = IFileTargetOptions["options"];
+
+/** The `logger.file` defaults, which FileTarget merges under a target's own options. */
+export type FileTargetDefaults = Required<Pick<FileOptions, "fs" | "archiveStrategy" | "retentionStrategies" | "maxAge" | "flushInterval">>;
+
+export type ResolvedFileTargetOptions = FileOptions & FileTargetDefaults;
+
 /**
  * Shared context handed to every archive / retention strategy.
  *
@@ -36,7 +43,7 @@ export interface ILogArchiveContext {
   /**
    * Resolved file target options ( maxSize, maxAge, compress, ... ).
    */
-  options: IFileTargetOptions["options"];
+  options: ResolvedFileTargetOptions;
 
   /**
    * Target logger, used for diagnostics.

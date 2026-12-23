@@ -88,9 +88,8 @@ export class FrameworkLogger extends Log {
       throw new Error(`Configuration module is not avaible. Please resolve configuration module before any logging can occur`);
     }
 
-    // read the logger config and default per-subkey - the `logger` key always
-    // exists now ( the package ships logger.file defaults ), so a whole-object
-    // fallback would never apply. targets / rules still fall back individually.
+    // The schema defaults targets, rules and filters too. These fallbacks stay for test configurations of other
+    // packages that assign the tree after the schema check.
     const configured = config.get<Partial<ILogOptions>>("logger", {});
     this.Options = {
       ...configured,

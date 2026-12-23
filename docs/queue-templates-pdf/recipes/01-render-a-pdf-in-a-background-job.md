@@ -130,8 +130,8 @@ sequenceDiagram
 
 ## Variations
 
-- **Retry failed renders.** `scheduleRenderPdf()` sends no `RetryCount`, so the first failure is final. Use `RenderPdfJob.emit({ ...payload, RetryCount: 2 })` instead; it returns the `JobId` too.
-- **Render later or on a schedule.** Pass `{ delay }`, `{ cron: '0 6 * * *' }` or `{ period, repeat }` as the second argument of `scheduleRenderPdf()`. Whether the broker honours them depends on the transport.
+- **Retry failed renders.** `scheduleRenderPdf()` sends no `RetryCount`, so the first failure is final unless the routing sets `maxRetries`: `RenderPdfJob: { channel: '/queue/pdf', maxRetries: 2 }`. For one call, use `RenderPdfJob.emit({ ...payload, RetryCount: 2 })`; it returns the `JobId` too.
+- **Render later or on a schedule.** Pass `{ delay }` as the second argument of `scheduleRenderPdf()` on a transport that supports it. For a recurring document, enqueue a new job per run; see [Render a monthly statement](../01-scheduling-render-jobs.md#render-a-monthly-statement-for-every-customer-at-0600-on-the-1st).
 - **Raw HTML instead of a template.** Leave `template` out and pass the HTML string as `input`. Set `assetBasePath` when the HTML has relative URLs.
 - **Serve the status over HTTP.** [`@spinajs/queue-http-progress`](../../queue-http-progress/README.md) mounts `GET jobs/v1/:jobId/status` over the same row, with a `job:read` check.
 - **Write to S3.** The shipped worker loads only `fsNative` and `fsTemp`. Fork your own worker that imports `@spinajs/fs-s3`; see [Custom worker entry](../06-custom-worker-entry.md).
@@ -143,7 +143,7 @@ sequenceDiagram
 - **No `fs.defaultProvider`, no render.** The worker's `fsService` throws `fs default provider is not set`, and the job goes to `dead` with that text in `LastError`. Set it even when every job names its own provider.
 - **Every provider in `fs.providers` must load in the worker.** An `fsS3` entry fails the shipped worker with `Type fsS3 not registered`, even for jobs that write to `documents`.
 - **Relative paths resolve against the working directory.** A relative `basePath` or `assetBasePath` points into the folder the consumer was started in; the worker inherits it. Start the consumer from the app root.
-- **No `assetBasePath`, no images.** It defaults to the OS temp directory, so `logo.png` is not found and the image is blank.
+- **No `assetBasePath`, no images.** It defaults to the OS temp directory, so `logo.png` is not found, the image is blank and the page can read that directory. Always set it.
 - **`progress` 100 is not "ready".** The renderer reports `done` before the upload. Wait for `Status` `success`.
 - **One path, one document.** The upload overwrites an existing file. Put a unique key (the invoice number, a date) into `output.path`.
 - **No output folder to create.** Unlike `Templates.renderToFile()` in [templates recipe 05](../../templates/recipes/05-render-in-background-jobs.md), the worker writes to the OS temp directory, and `fsNative` creates the missing folders of `output.path` on upload.

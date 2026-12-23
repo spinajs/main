@@ -1,0 +1,16 @@
+export const SESSION_REDIS_CONFIGURATION_SCHEMA = {
+  $id: 'spinajs/session-provider-redis.configuration.schema.json',
+  $configurationModule: 'authn.session.redis',
+  description: 'RedisSessionStore configuration (authn.session.redis): the ioredis options, passed to new Redis() as they are. Unset keys take the ioredis defaults.',
+  type: 'object',
+  properties: {
+    host: { type: 'string', minLength: 1 },
+    port: { type: 'integer', minimum: 1, maximum: 65535 },
+    path: { type: 'string', minLength: 1, description: 'Unix socket; replaces host and port.' },
+    username: { type: 'string' },
+    password: { type: 'string' },
+    db: { type: 'integer', minimum: 0 },
+    keyPrefix: { type: 'string' },
+    tls: { type: 'object' },
+  },
+};

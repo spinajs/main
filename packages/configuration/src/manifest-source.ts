@@ -8,6 +8,7 @@ import { effectiveManifestOf, MANIFEST, MANIFEST_SETTINGS, projectConfigDirs, re
 import { findBasePath } from './util.js';
 import { listConfigFiles } from './config-files.js';
 import { BaseFileSource } from './sources.js';
+import { SYSTEM_CONFIGURATION_SCHEMA } from './schemas/system.js';
 
 // Settings this source decided itself, to tell them from ones a host or `withManifest` registered beforehand.
 const decided = new WeakSet<object>();
@@ -97,10 +98,12 @@ export class ManifestConfigurationSource extends ConfigurationSource {
     this.warnUnknownKeys(project);
     const defaults = config.get<ManifestSection | undefined>('system.manifest', undefined) ?? {};
 
-    const pick = (envKey: string, key: string, fallback: string): string =>
-      config.get<string | undefined>(`process.env.${envKey}`, undefined) ?? (project[key] as string | undefined) ?? (defaults[key] as string | undefined) ?? fallback;
+    // Read before the schema check fills system.manifest, so its defaults are taken from the schema here.
+    const schema = SYSTEM_CONFIGURATION_SCHEMA.properties.manifest.properties;
+    const pick = (envKey: string, key: 'mode' | 'path'): string =>
+      config.get<string | undefined>(`process.env.${envKey}`, undefined) ?? (project[key] as string | undefined) ?? (defaults[key] as string | undefined) ?? schema[key].default;
 
-    return { mode: pick('SPINAJS_MANIFEST_MODE', 'mode', 'off') as ManifestMode, path: pick('SPINAJS_MANIFEST', 'path', 'app.manifest.json') };
+    return { mode: pick('SPINAJS_MANIFEST_MODE', 'mode') as ManifestMode, path: pick('SPINAJS_MANIFEST', 'path') };
   }
 
   /**

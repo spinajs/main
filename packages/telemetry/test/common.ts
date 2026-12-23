@@ -34,8 +34,8 @@ export const TEST_TOKEN = 'test-token-123';
  * checks are active: `telemetry.auth.skipInDevelopment` is false.
  */
 export class TelemetryTestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
 
     this.Config = testConfig();
   }
@@ -96,6 +96,7 @@ export function testConfig(): Record<string, any> {
         enabled: true,
         title: 'Telemetry API',
         version: '1.0.0',
+        ui: { cssUrl: '/docs/ui/swagger-ui.css', bundleUrl: '/docs/ui/swagger-ui-bundle.js', presetUrl: '/docs/ui/swagger-ui-standalone-preset.js', pageTitle: 'Telemetry API' },
       },
     },
     // As an app merges the telemetry and authz-http config fragments; this in-memory configuration applies no schema defaults.

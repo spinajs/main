@@ -6,7 +6,7 @@
 
 1. Importing the package registers `RedisEmailVerificationStore` under the `EmailVerificationStore` token.
 2. Set `emailVerification.store` to `'RedisEmailVerificationStore'`.
-3. On `resolve()` the store creates `new Redis({ keyPrefix: 'ev:', ...emailVerification.redis })` and logs connection errors to the `email-verification` logger. Your `keyPrefix` replaces the default.
+3. On `resolve()` the store creates `new Redis({ ...emailVerification.redis })` and logs connection errors to the `email-verification` logger. The schema fills `keyPrefix` with `ev:` when you do not set it.
 4. `setVerdict()` writes JSON with a `PX` expiry; Redis removes it. A stored value that is not valid JSON, or has an unknown `result`, reads as a miss.
 5. Every list write runs in a `MULTI` transaction that also does `INCR` on the version key. A transaction that is aborted, or has a failed command, throws.
 6. `replaceSource()` builds the new set under a temporary key, in batches of 1000 domains, then runs one transaction: `RENAME` over the live key, `PERSIST`, `SADD` to the index, `INCR` the version. Readers see the old set or the new set. With no domains it deletes the key and the index member.
@@ -30,7 +30,7 @@ All keys sit under `keyPrefix` (default `ev:`).
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `emailVerification.store` | `string` | `'MemoryEmailVerificationStore'` | `'RedisEmailVerificationStore'` | Selects this store |
-| `emailVerification.redis` | `RedisOptions` | `{}` | Any ioredis option | Passed to `new Redis()`; `keyPrefix` defaults to `ev:` |
+| `emailVerification.redis` | `RedisOptions` | `{ keyPrefix: 'ev:' }` | Any ioredis option | Passed to `new Redis()`; the schema defaults `keyPrefix` to `ev:` |
 
 ```ts
 export default {

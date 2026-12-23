@@ -36,9 +36,8 @@ describe('invitation tokens', () => {
     expect(timingSafeEqualStr('abc', 'abcd')).to.equal(false);
   });
 
-  it('needs a secret of at least 32 characters', () => {
+  it('needs a secret; the schema checks its length', () => {
     expect(readInvitationSecret(SECRET)).to.equal(SECRET);
     expect(() => readInvitationSecret(undefined)).to.throw(AuthzConfigError, /teams\.invitations\.secret/);
-    expect(() => readInvitationSecret('short')).to.throw(AuthzConfigError);
   });
 });

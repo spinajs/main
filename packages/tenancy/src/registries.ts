@@ -1,9 +1,9 @@
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
-import { asNonEmptyString, isPlainObject, stringItems } from '@spinajs/util';
-import { TENANT_STATES, TenantRegistry } from './contracts.js';
-import type { TenantPlacement, TenantRecord, TenantRef, TenantState } from './contracts.js';
+import { TenantRegistry } from './contracts.js';
+import type { TenantRecord, TenantRef, TenantState } from './contracts.js';
+import './schema.js';
 import { tenantRef } from './scope.js';
 
 /** A complete, frozen record: the slug and the name default to the id, the state to 'active'; domains are lower-cased. */
@@ -63,36 +63,12 @@ export abstract class ListedTenantRegistry extends TenantRegistry {
   }
 }
 
-const stateOf = (value: unknown): TenantState | undefined => TENANT_STATES.find((state) => state === value);
+type ListedTenant = Partial<TenantRecord> & TenantRef;
 
-function placementOf(value: unknown): TenantPlacement | undefined {
-  return isPlainObject(value) && value.kind === 'schema' && typeof value.schema === 'string' ? { kind: 'schema', schema: value.schema } : undefined;
-}
-
-// The configuration schema checks the shape at boot; this narrows what it let through, entry by entry.
-function listedTenant(entry: unknown, index: number): TenantRecord {
-  if (!isPlainObject(entry) || typeof entry.id !== 'string') {
-    throw new InvalidOption(`tenancy.tenants[${index}] needs an id`);
-  }
-  const state = stateOf(entry.state);
-  if (entry.state !== undefined && state === undefined) {
-    throw new InvalidOption(`tenancy.tenants[${index}].state ${JSON.stringify(entry.state)} is not a tenant state`);
-  }
-  return tenantRecord({
-    id: entry.id,
-    slug: asNonEmptyString(entry.slug),
-    name: asNonEmptyString(entry.name),
-    state,
-    domains: stringItems(entry.domains),
-    placement: placementOf(entry.placement),
-    settings: isPlainObject(entry.settings) ? entry.settings : undefined,
-  });
-}
-
-function listedTenants(listed: readonly unknown[]): TenantRecord[] {
+function listedTenants(listed: readonly ListedTenant[]): TenantRecord[] {
   const owners = new Map<string, number>();
-  return listed.map((entry: unknown, index) => {
-    const record = listedTenant(entry, index);
+  return listed.map((entry, index) => {
+    const record = tenantRecord(entry);
     const keys = [`id ${JSON.stringify(record.id)}`, `slug ${JSON.stringify(record.slug)}`, ...record.domains.map((domain) => `domains ${JSON.stringify(domain)}`)];
     for (const key of keys) {
       const owner = owners.get(key) ?? index;
@@ -106,17 +82,17 @@ function listedTenants(listed: readonly unknown[]): TenantRecord[] {
 /** The tenants listed under `tenancy.tenants`, parsed again whenever the configured list is replaced. */
 @Injectable(TenantRegistry)
 export class ConfigTenantRegistry extends ListedTenantRegistry {
-  @Config('tenancy.tenants', { defaultValue: [] })
-  protected Listed: unknown;
+  @Config('tenancy.tenants')
+  protected Listed!: readonly ListedTenant[];
 
-  private parsedFrom: unknown;
+  private parsedFrom: readonly ListedTenant[] | undefined;
 
   private parsed: readonly TenantRecord[] = [];
 
   protected records(): readonly TenantRecord[] {
     const listed = this.Listed;
     if (listed !== this.parsedFrom) {
-      this.parsed = Array.isArray(listed) ? listedTenants(listed) : [];
+      this.parsed = listedTenants(listed);
       this.parsedFrom = listed;
     }
     return this.parsed;

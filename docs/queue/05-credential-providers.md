@@ -2,7 +2,7 @@
 
 An `IQueueCredentialsProvider` hands a transport its broker login right before each connect and reconnect. Use it for rotating secrets and short-lived tokens, instead of a fixed `login` and `password` in `queue.connections`.
 
-`@spinajs/queue` only declares the contract; the transport calls it. `StompQueueClient` (`@spinajs/queue-stomp-transport`) does. `AmqpQueueClient` and `SqsQueueClient` do **not** read `credentialProvider`.
+`@spinajs/queue` only declares the contract; the transport calls it. `StompQueueClient` (`@spinajs/queue-stomp-transport`) does. `AmqpQueueClient` and `SqsQueueClient` do **not** read `credentialProvider`: AMQP takes `login` and `password`, SQS takes `options.credentials` or the AWS SDK's own provider chain.
 
 ## How it works
 
@@ -12,7 +12,7 @@ In `StompQueueClient`:
 2. Before every connect and reconnect, the callback runs `DI.resolve<IQueueCredentialsProvider>(credentialProvider)`.
 3. It awaits `provider.getCredentials(options)`, where `options` is the connection entry.
 4. It sends `login` and `passcode` from the result as STOMP connect headers, with `client-id`. A missing field is left out.
-5. An unregistered name or an error from `getCredentials()` rejects `beforeConnect`, and that connect attempt fails. <!-- TODO(docs-hook): verify whether the STOMP client then retries after `reconnectDelay` or stops -->
+5. An unregistered name or an error from `getCredentials()` on the first connect rejects the client's `resolve()`, so resolving `QueueService` fails. On a reconnect the client logs the error and connects with the credentials it had last. When the broker refuses them, it tries again after the reconnect delay and asks the provider again.
 
 ## API
 
@@ -84,7 +84,8 @@ export const config = {
 
 - **The provider runs on every reconnect**, so keep it fast and let it cache when the secret store is slow.
 - **A singleton provider is shared** by every connection that names it; key any state by `options.name`.
-- **The name is resolved at connect time**, not at boot: a typo in `credentialProvider` shows up only when the transport connects.
+- **The name is resolved when the transport connects**, so register the provider before `QueueService` is resolved. A typo in `credentialProvider` fails that first resolve.
+- **The provider's error is redacted.** The log and the boot error carry its reason without the login and the passcode.
 
 ## Best practices
 
@@ -95,4 +96,5 @@ export const config = {
 
 - [Transports](04-transports.md): who calls the provider.
 - [Connections and routing](02-connections-and-routing.md): the connection entry the provider receives.
+- [STOMP credential providers](../queue-stomp-transport/04-credential-providers.md): the transport's side, with more examples.
 - [Named services](../di/07-named-services.md): registering a service under a string name.

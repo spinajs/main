@@ -1,0 +1,56 @@
+import 'mocha';
+import { expect } from 'chai';
+import { CONFIGURATION_SCHEMA, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+
+import { RedisSessionStoreConfigBootstrapper, SESSION_REDIS_CONFIGURATION_SCHEMA } from '../src/index.js';
+
+/** The configuration of `values` alone, validated by the authn.session.redis schema. */
+async function configured(values: Record<string, unknown>): Promise<Configuration> {
+  const json = JSON.stringify(values);
+  class OnlyValues extends FrameworkConfiguration {
+    protected loadSources(): void {
+      this.Sources = [];
+    }
+
+    protected onLoad(): unknown {
+      return JSON.parse(json) as unknown;
+    }
+  }
+  const child = DI.RootContainer.child();
+  child.register(SESSION_REDIS_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
+  child.register(OnlyValues).as(Configuration);
+  try {
+    return await child.resolve(Configuration);
+  } finally {
+    await child.dispose();
+  }
+}
+
+describe('authn.session.redis schema', function () {
+  this.timeout(30000);
+
+  it('RedisSessionStoreConfigBootstrapper registers it', () => {
+    new RedisSessionStoreConfigBootstrapper().bootstrap();
+    expect(DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false)).to.include(SESSION_REDIS_CONFIGURATION_SCHEMA);
+  });
+
+  it('is an empty object when unset, so ioredis applies its own defaults', async () => {
+    expect((await configured({})).get('authn.session.redis')).to.deep.eq({});
+  });
+
+  it('keeps options it does not type, and coerces a port given as text', async () => {
+    const redis = (await configured({ authn: { session: { redis: { port: '6380', sentinels: [{ host: 'a', port: 26379 }] } } } })).get('authn.session.redis');
+    expect(redis).to.deep.eq({ port: 6380, sentinels: [{ host: 'a', port: 26379 }] });
+  });
+
+  it('refuses a port outside 1..65535, a negative db and an empty host', async () => {
+    for (const redis of [{ port: 0 }, { port: 65536 }, { db: -1 }, { host: '' }]) {
+      const err = await configured({ authn: { session: { redis } } }).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(err, JSON.stringify(redis)).to.be.instanceOf(InvalidConfiguration);
+    }
+  });
+});

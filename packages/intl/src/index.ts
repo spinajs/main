@@ -114,7 +114,7 @@ export class SpineJsInternationalizationFromJson extends Intl {
 
     await super.resolve();
 
-    this.CurrentLocale = this.Configuration.get('intl.defaultLocale', 'en');
+    this.CurrentLocale = this.Configuration.get<string>('intl.defaultLocale');
 
     const sources = await DI.resolve(Array.ofType(TranslationSource));
 
@@ -386,9 +386,9 @@ export function guessLanguage(lang?: string) {
 
   }
 
-  return lang ?? DI.get(Configuration)!.get<string>('intl.defaultLocale', 'en');
+  return lang ?? DI.get(Configuration)!.get<string>('intl.defaultLocale');
 }
 
 export function defaultLanguage() {
-  return DI.get(Configuration)!.get<string>('intl.defaultLocale', 'en');
+  return DI.get(Configuration)!.get<string>('intl.defaultLocale');
 }

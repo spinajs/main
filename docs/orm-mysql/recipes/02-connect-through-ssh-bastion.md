@@ -106,7 +106,7 @@ Details: [SSH tunnel](../02-ssh-tunnel.md).
 
 ## Variations
 
-- **An encrypted key or a different SSH login.** Only an unencrypted key file is wired. Subclass `MySqlSSHOrmDriver` and override `connect()`; see [Tunnelled MySQL driver: custom implementation](../02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation), which reads a passphrase from the environment.
+- **Pin the bastion's host key, or use an encrypted private key.** Do the first in production. The `SSH` block has no key for either: subclass `MySqlSSHOrmDriver` and override `connect()`; see [Tunnelled MySQL driver: custom implementation](../02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation), which reads the fingerprint and the passphrase from the environment.
 - **Tunnel only on developer machines.** Keep the connection `Name` and set `Driver` to `orm-driver-mysql` where the database is reachable directly, leaving the `SSH` block out; the models do not change.
 
 ## Pitfalls

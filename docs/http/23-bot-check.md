@@ -137,5 +137,6 @@ Members:
 
 - `BotVerifier.Name`: the config entry's `name`; `ServiceName` returns it, which keys the map.
 - `BotVerdict`: `{ result: 'passed', score? }`, `{ result: 'failed', reason, score? }` or `{ result: 'unavailable', reason }`.
-- `BotCheckFailed(check, reason, next?)`: `reason` is `'missing'`, `'failed'` or `'unavailable'`.
-- `BOT_TOKEN_MAX_LENGTH` (2048), `BOT_UNAVAILABLE_RETRY_AFTER_SECONDS` (30), `BOT_CONFIGURATION_SCHEMA`.
+- `BotCheckFailed(check, reason, next?)`: `reason` (`BotCheckFailureReason`) is `'missing'`, `'failed'` or `'unavailable'`.
+- `BOT_TOKEN_MAX_LENGTH` (2048) and `BOT_UNAVAILABLE_RETRY_AFTER_SECONDS` (30).
+- `IBotConfiguration` types `http.bot`, `IBotCheckConfiguration` one entry of `checks`, and `BotUnavailableMode` its `onUnavailable`. `BOT_CONFIGURATION_SCHEMA` is the JSON schema of `http.bot`.

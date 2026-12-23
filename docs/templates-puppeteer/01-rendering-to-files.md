@@ -67,19 +67,19 @@ The asset server serves the template's own directory. A model key with the same 
 
 ## Configuration
 
-`PuppeteerRenderer` has no configuration path of its own. Each subclass reads an `IPuppeteerRendererOptions` object from its own key with `@Config()`: `templates.pdf` for `PdfRenderer`, `templates.image` for `ImageRenderer`. Below, `<key>` stands for that path.
+`PuppeteerRenderer` has no configuration path of its own. Each subclass reads an `IPuppeteerRendererOptions` object from its own key with `@Config()`: `templates.pdf` for `PdfRenderer`, `templates.image` for `ImageRenderer`. Below, `<key>` stands for that path. The schema `puppeteerRendererSchema('<key>')` checks the section and fills the defaults below; each renderer package registers it for its key (see [Custom Puppeteer renderers](03-custom-renderers.md)), and the boot fails with `InvalidConfiguration` on a value outside the allowed ones.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[3000, 4000]` for `templates.pdf` and `templates.image` | `[min, max]`; unset or `[]` for an OS-assigned port | Ports the asset server picks from at random; the last two elements are read |
+| `<key>.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random; the last two elements are read |
 | `<key>.args` | `LaunchOptions` (puppeteer) | `{ headless: true }` | Any puppeteer launch options | Passed to `puppeteer.launch()` |
 | `<key>.executablePath` | `string` | none | Path to Chrome or Chromium | Overrides `args.executablePath` |
-| `<key>.navigationTimeout` | `number` (ms) | `30000` when unset | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
-| `<key>.renderTimeout` | `number` (ms) | `30000` when unset | `>= 0`; `0` disables both | `page.setDefaultTimeout()` and the watchdog that closes the page |
-| `<key>.renderDurationWarning` | `number` (ms) | `5000` when unset | `> 0` | Logs a warning when a render takes longer |
-| `<key>.debug.close` | `boolean` | closes the page | `false` keeps it open | `false` keeps the page and its asset server open and disarms all timeouts |
+| `<key>.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
+| `<key>.renderTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables both | `page.setDefaultTimeout()` and the watchdog that closes the page |
+| `<key>.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | Logs a warning when a render takes longer |
+| `<key>.debug.close` | `boolean` | `true` | `false` keeps it open | `false` keeps the page and its asset server open and disarms all timeouts |
 
-This package ships the `templates.pdf` defaults (`static.portRange`, `args`, and an `options: {}` key that no renderer reads). `@spinajs/templates-pdf` and `@spinajs/templates-image` ship their own.
+This package ships no config file: `@spinajs/templates-pdf` and `@spinajs/templates-image` ship the values of their keys.
 
 ```ts
 // config/templates.ts in your app
@@ -113,6 +113,7 @@ export default {
 
 - `renderToFile()` maps an output path to its **`.pug`** source: `reports/invoice.pdf` compiles `reports/invoice.pug`. A path ending in a string engine's extension, eg. `invoice.pug`, is compiled as is, so `Templates.compileToFile('invoice.pug', 'pdf', ...)` works. A path with an extension no engine owns gets `.pug` appended: `invoice.v2` compiles `invoice.v2.pug`.
 - `render()` throws `NotSupported`: a Puppeteer renderer cannot render to a string. `Templates.render('invoice.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` fail; use `renderToFile()` or `compileToFile()`.
+- When the model carries a secret, compile first and render the HTML: `Templates.render(source, model, language, { redact })`, then `renderHtmlToFile(html, filePath, { assetBasePath })`. On `renderToFile()` and `compileToFile()` the `redact` list covers only the error the `Templates` call rejects with.
 - The asset server for `renderToFile()` serves the **template's directory**. For `renderHtmlToFile()` it serves `assetBasePath`, or the **output file's directory** when you omit it.
 - `renderToFile()` does **not** add a `<base>` tag. The page has no URL of its own, so a relative `img(src='logo.png')` in a template does not load. Use `__http_template_address__` or declare the `<base>` yourself.
 - `injectBaseHref()` (raw HTML only) leaves HTML that already has a `<base ...>` tag untouched. Without a `<head>` it adds one inside `<html>`; without `<html>` it prepends the tag.
@@ -122,7 +123,7 @@ export default {
 - With `debug.close: false` the page and its asset server stay open after the render, so the page can be reloaded. The server is never closed and the page only by `dispose()`; use it only while debugging. Combine it with `args.headless: false` to see the window.
 - Concurrent renders on one renderer share one Chromium. Each render gets its own page and its own asset server on its own port.
 - The browser stays alive between renders. A one-shot script must call `dispose()` on the renderer, or `DI.dispose()`, or the process does not exit.
-- An array in your app config replaces the package default, also `static.portRange` and `args.args` (see [Arrays](../configuration/01-configuration-service.md#arrays)). Package configs concatenate among themselves, so `templates.pdf.static.portRange`, which this package and `@spinajs/templates-pdf` both ship, holds four numbers unless your app sets it; the asset server reads the **last** two elements.
+- An array in your app config replaces the package default, also `static.portRange` and `args.args` (see [Arrays](../configuration/01-configuration-service.md#arrays)). Package configs concatenate among themselves, so a range that a second package adds to a shipped one makes the list longer; the asset server reads the **last** two elements.
 
 ## Best practices
 
@@ -133,20 +134,16 @@ export default {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: resolves a new renderer (and a new Chromium) per invoice and never closes it
+// Don't: options that differ per invoice give each invoice its own renderer and its own Chromium
 for (const invoice of invoices) {
-  const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4' }]);
+  const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4', footerTemplate: `<span>${invoice.no}</span>` }]);
   await renderer.renderHtmlToFile(invoice.html, `out/${invoice.no}.pdf`);
 }
 
-// Do: one renderer, one browser, disposed at the end
+// Do: constant options, one browser, closed by DI.dispose() at the end
 const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4' }]);
-try {
-  for (const invoice of invoices) {
-    await renderer.renderHtmlToFile(invoice.html, `out/${invoice.no}.pdf`);
-  }
-} finally {
-  await renderer.dispose();
+for (const invoice of invoices) {
+  await renderer.renderHtmlToFile(invoice.html, `out/${invoice.no}.pdf`);
 }
 ```
 

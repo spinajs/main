@@ -40,6 +40,8 @@ Members you use or override:
 | `filterInput(arg, param, route?)` | Protected. Runs the `ArgInputFilter` chain only. |
 | `Validator` | Protected, autoinjected `DataValidator`. |
 
+`extractSchemaFromRuntimeType(type, validator)` returns the schema a class declares with `@Schema`, or an array schema for `Array.ofType(X)`, or `null`. Use it in a handler that validates without `tryHydrateParam()`.
+
 ### A new route argument: custom implementation
 
 The handler is a singleton shared by all requests: keep request data in local variables, never in fields, unless the class is `@NewInstance()`.
@@ -130,7 +132,7 @@ DI.register(TrimmingFromQuery).as(FromQuery);
 - `Priority` sorts all parameters of the route, not only yours. A handler that reads what another handler stored in `callData.Payload` needs a lower `Priority` than that handler.
 - `FromQuery`, `FromParams` and the form handlers keep the incoming `Payload` and add their own entry (`Query.Args`, `Param.Args`, `Form`); `Query.Args` and `Param.Args` collect the values of every `@Query()` and `@Param()` that ran before. Do the same in your handler.
 - A handler that throws stops the request; the exception goes to the [error handler](11-error-handling.md). Throw `BadRequest`, `Forbidden` or `ValidationFailed` to get 400 or 403.
-- `tryHydrateParam()` expects `param.Name` to be set; it is set at startup from the controller cache.
+- `tryHydrateParam()` expects `param.Name` to be set; it is set at startup from the manifest or the controller cache.
 - `Array.ofType` lists drop `@NewInstance()` registrations, but route argument handlers are resolved one by one by name, so `@NewInstance()` handlers work.
 
 ## Best practices

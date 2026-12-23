@@ -74,6 +74,7 @@ In `pl`, `few` is missing here, so `3` gives `'3 nowe wiadomości'`; `0` and `5`
 ## Important behaviour
 
 - **A missing plural phrase falls back to `__()`.** When the table lacks the phrase, `__n('%d dogs', 2)` is `__('%d dogs', 2)`: `'2 dogs'`.
+- **A locale without a table prints the raw object.** `__n({ phrase, locale: 'fr' }, 2)` with no `fr` table falls back to `__()` with the `CurrentLocale` table, where the plural phrase is an object: the result is `{ one: '%d cat', other: '%d cats' } 2`. Check the locale against `Intl.Locales` before you pass a language that came from a request.
 - **Region locales use the language rule.** `make-plural` exports language codes (`en`, `pl`) and a few regions (`pt_PT`), not `en-US`. A table named `en-US` uses the `en` rule.
 - **`count` is the only format argument.** A form or segment with a placeholder (`%d`, `%s`, ...) is formatted with `count`; one without is returned as written: `"[1] one dir"` gives `'one dir'`.
 - A phrase without `%` is never treated as plural: `__n('cats', 2)` is `__('cats', 2)`.

@@ -26,6 +26,9 @@ function mountedRoutes(controller: OidcController): RouteIndex {
   return index;
 }
 
+// The fake container applies no schema defaults, so the http.csrf ones are listed.
+const HTTP_CSRF_DEFAULTS = { 'http.csrf.enabled': true, 'http.csrf.allowedOrigins': [], 'http.csrf.exempt': [], 'http.csrf.ambientCookies': [], 'http.controllers.route.prefix': '' };
+
 class MountedGuard extends CsrfGuard {
   constructor() {
     super();
@@ -34,7 +37,7 @@ class MountedGuard extends CsrfGuard {
 }
 
 function post(path: string, method = 'POST'): number {
-  const guard = bindConfigurationContainer(new MountedGuard(), fakeContainer({ 'http.controllers.route.prefix': '' }));
+  const guard = bindConfigurationContainer(new MountedGuard(), fakeContainer(HTTP_CSRF_DEFAULTS));
   Object.defineProperty(guard, 'Log', { value: { debug: () => undefined } });
   const req = { method, path, url: path, headers: { host: 'app.example.test', origin: EVIL }, socket: { remoteAddress: '127.0.0.1' }, storage: {} };
   expect(guard.isEnabled()).to.eq(true);

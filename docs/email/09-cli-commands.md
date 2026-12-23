@@ -19,7 +19,7 @@ spinajs email-server
 1. `SendEmailCommand.execute(options)` reads `--model` as a JSON file when the path exists.
 2. It builds an `IEmail` from the options; `--to` is split on commas.
 3. With `--deferred` it calls `sendDeferred()`, else `send()`.
-4. Success logs `Email send succesyfully to: ...` at `success` level. A failure is logged as `Cannot send email`; the command does **not** rethrow it.
+4. Success logs `Email send succesyfully to: ...` at `success` level. A failure is logged as `Cannot send email` and rethrown, so the CLI exits with an error code.
 
 ```sh
 spinajs email-send -c main -f billing@acme.com -t anna@client.com,bob@client.com -s "Invoice INV-104" -ct "Your invoice is ready."

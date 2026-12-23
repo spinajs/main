@@ -14,6 +14,9 @@ import { sameInstant } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
+export * from './bootstrap.js';
+export * from './schemas/session-dynamodb.configuration.js';
+
 type AttributeMap = Record<string, AttributeValue>;
 
 interface IScanInput {
@@ -71,30 +74,27 @@ export class DynamoDbSessionProvider extends SessionProvider {
   protected Log: Log;
 
   @Config('authn.session.aws.table')
-  protected Table: string;
+  protected Table: string | undefined;
 
   @Config('authn.session.aws.config')
-  protected AwsConfig: any;
+  protected AwsConfig: DynamoDBClientConfig | undefined;
 
   @Config('authn.session.aws.configPath')
-  protected ConfigPath: any;
+  protected ConfigPath: string | undefined;
 
-  @Config('authn.session.aws.readCapacityUnits', {
-    defaultValue: 10,
-  })
-  protected ReadCapacityUnits: any;
+  @Config('authn.session.aws.readCapacityUnits')
+  protected ReadCapacityUnits: number;
 
-  @Config('authn.session.aws.writeCapacityUnits', {
-    defaultValue: 10,
-  })
-  protected WriteCapacityUnits: any;
+  @Config('authn.session.aws.writeCapacityUnits')
+  protected WriteCapacityUnits: number;
 
   protected DynamoDb: DynamoDBClient;
 
   public async resolve() {
     // v3 has no global `AWS.config` / `loadFromPath`: region, endpoint and
     // credentials all go to the client constructor.
-    if (typeof this.Table !== 'string' || this.Table.length === 0) {
+    // The schema types the table name but cannot require it: the shipped config file sets authn.session.aws for every app.
+    if (!this.Table) {
       throw new Error('DynamoDbSessionProvider: config key authn.session.aws.table is required');
     }
 

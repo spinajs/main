@@ -14,7 +14,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| CSV renderer | `TemplateRenderer` (list element) and `Csv`; singleton; registered by `@Injectable(TemplateRenderer)` at import | `Csv` (`Type` `csv`, `Extension` `.csv`) | none shipped | Replace: `DI.unregister(Csv)`, then register your `TemplateRenderer` with `Extension` `.csv`, before `Templates` is first resolved. Extend: subclass `Csv` |
+| CSV renderer | `TemplateRenderer` (list element) and `Csv`; singleton; registered by `@Injectable(TemplateRenderer)` at import | `Csv` (`Type` `csv`, `Extension` `.csv`) | none shipped | Replace: `DI.unregister(Csv)`, then register your `TemplateRenderer` with `Extension` `.csv`, before `Templates` is first resolved; or `DI.register(MyCsv).as(Csv)`, which puts your class in the place of `Csv`. Extend: subclass `Csv` |
 | Another delimited format | `TemplateRenderer`, your class, singleton | none | TSV, Excel CSV, pipe-separated | `@Injectable(TemplateRenderer)` on a `Csv` subclass with its own `Type`, `Extension` and `@Config` path |
 | Format options | `Csv.Options`, `@Config('templates.csv')` getter | `templates.csv` | another config path | Redeclare `Options` in a subclass with your own `@Config(path, { defaultValue })` |
 
@@ -244,9 +244,9 @@ void nightlyLedger([{ date: '2026-10-16', account: '700-01', amount: -120 }]);
 
 ## Important behaviour
 
-- With two renderers for one extension or type, `Templates` takes the first in the injected list, and the order of an async list is not something to rely on. Unregister the one you replace.
+- With two renderers for one extension or type, `Templates` takes the first registered, which is `Csv`. Unregister the one you replace.
 - `DI.unregister(Csv)` removes `Csv` from every key it is registered under, `TemplateRenderer` and `Csv`. It does not drop an instance already built, nor the list `Templates` already holds: do it before `Templates` is first resolved.
-- The registry skips a second class with the **same name** under one key. A replacement class named `Csv` is ignored while the original `Csv` is registered; give your class another name.
+- Give a replacement class another name. Registering a different class named `Csv` while the original is registered throws `BindException`.
 - A subclass inherits the `@Config` and `@Logger` getters of `Csv`. Redeclaring `Options` with a new `@Config` path gives the subclass its own section; `Csv` keeps `templates.csv`.
 - `Extension` doubles as `ServiceName` (`IMappableService`); keep it unique among renderers.
 - A subclass decorated with `@Injectable(TemplateRenderer)` adds a renderer; it does not replace `Csv`. Only `DI.unregister(Csv)` removes the original.
@@ -261,7 +261,7 @@ void nightlyLedger([{ date: '2026-10-16', account: '700-01', amount: -120 }]);
 ## Patterns and antipatterns
 
 ```ts
-// Don't: both answer '.csv'; which one runs depends on list order
+// Don't: both answer '.csv'; Csv is registered first, so MyCsv never runs
 @Injectable(TemplateRenderer)
 class MyCsv extends Csv {}
 
@@ -272,7 +272,7 @@ DI.unregister(Csv);
 ```
 
 ```ts
-// Don't: same class name as the original; the registry ignores it while Csv is registered
+// Don't: same class name as the original; the decorator throws BindException while Csv is registered
 @Injectable(TemplateRenderer)
 class Csv extends TemplateRenderer { /* ... */ }
 

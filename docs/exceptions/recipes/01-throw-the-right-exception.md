@@ -100,14 +100,14 @@ export function approveBatch(service: InvoiceService, ids: number[]): string[] {
 A `GET /invoices/42` answers 404 with a problem document:
 
 ```json
-{ "type": "about:blank", "title": "Resource Not Found", "status": 404, "detail": "invoice 42 does not exist", "instance": "/invoices/42" }
+{ "type": "about:blank", "title": "Resource Not Found", "status": 404, "detail": "invoice 42 does not exist", "instance": "/invoices/:id" }
 ```
 
 ## How it works
 
 - Every class extends `Exception`, which extends `Error`. `Exception` sets `name` to the class name, so logs print `ResourceNotFound: invoice 42 does not exist`.
 - The `@spinajs/http` error handler looks up the class **name** in the `__http_error_map__` DI map and walks up the class chain until it finds a mapped name. No match answers 500.
-- The body is an RFC 9457 problem document: `type`, `title` (the class name in words), `status`, `detail` (the message), `instance` (the request path). Other fields of the exception are left out unless you list them; see [Name your failures with domain exceptions](02-domain-exceptions.md).
+- The body is an RFC 9457 problem document: `type`, `title` (the class name in words), `status`, `detail` (the message), `instance` (the path of the matched route, with its parameters as declared). Other fields of the exception are left out unless you list them; see [Name your failures with domain exceptions](02-domain-exceptions.md).
 
 See [Exception classes](../01-exception-classes.md) for every class and its status, and [Error handling](../../http/11-error-handling.md) for the handler.
 

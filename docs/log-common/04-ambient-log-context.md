@@ -19,7 +19,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Log context provider | Not in DI; one module-level function, process-wide | `() => ({})` | `@spinajs/log` (Node): `LogBotstrapper.bootstrap()` installs `() => scalarContext(LogContext.active())`, reading the `AsyncLocalStorage` store the HTTP module runs each action in. `@spinajs/log` (browser entry): the same, installed on import, with a synchronous store. | Call `setLogContextProvider()` again. The last call wins. There is no getter, so a new provider cannot wrap the previous one. |
+| Log context provider | Not in DI; one module-level function, process-wide | `() => ({})` | `@spinajs/log` (Node): `LogBotstrapper.bootstrap()` installs a provider that returns `scalarContext(LogContext.active())`, read from the `AsyncLocalStorage` store the HTTP module runs each action in, plus `traceId` and `spanId` of the active OpenTelemetry span. `@spinajs/log` (browser entry): `scalarContext(LogContext.active())` only, installed on import, with a synchronous store. | Call `setLogContextProvider()` again. The last call wins. There is no getter, so a new provider cannot wrap the previous one. |
 
 ### Custom provider
 

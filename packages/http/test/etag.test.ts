@@ -66,8 +66,8 @@ class ValidatedController extends BaseController {
 
 function configurationWith(etag: HttpEtag | undefined) {
   return class extends TestConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
+    public async load(): Promise<void> {
+      await super.load();
       const http = (this.Config as { http: Record<string, unknown> }).http;
       if (etag !== undefined) http.etag = etag;
       http.Static = [

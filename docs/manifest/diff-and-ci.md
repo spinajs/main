@@ -61,9 +61,28 @@ Result: **BREAKING** (5 breaking of 6 changes)
 
 This is the snapshot `packages/manifest/test/__snapshots__/breaking.md`, rendered from the `app-basic` fixture and an edited copy of it.
 
-The verdict line is one of `no changes`, `non-breaking (<n> changes)` or `**BREAKING** (<b> breaking of <n> changes)`. The sections appear in this order, and only when they have changes: `routes`, `permissions`, `schemas`, `config`, `migrations`, `models`, `services`, `commands`, `socket`, `workflows`, `tenancy`, `cache`. Rows are sorted by id, then by change kind, by code unit, so two runs over the same pair of manifests give the same text. A `|` in a detail is escaped.
+The verdict line is one of `no changes`, `non-breaking (<n> changes)` or `**BREAKING** (<b> breaking of <n> changes)`. The sections appear in this order, and only when they have changes: `routes`, `permissions`, `authz`, `schemas`, `config`, `migrations`, `models`, `services`, `commands`, `socket`, `workflows`, `tenancy`, `cache`, `personalData`. The [`authz permissions`](#authz-permissions) table comes last. Rows are sorted by id, then by change kind, by code unit, so two runs over the same pair of manifests give the same text. A `|` in a detail is escaped.
 
-`--format json` prints `{ "base": "<hash>", "head": "<hash>", "changes": [...], "breaking": <boolean> }` with two-space indentation. A change is `{ "section", "kind", "id", "breaking", "detail"? }`; `kind` is `added`, `removed` or `changed`.
+Between the verdict and the hashes the report can hold three more lines:
+
+| Line | When |
+| --- | --- |
+| `Access: widened, or a widening could not be ruled out (see authz)` | A row of `authz` or of the permission table widens access, or that table is incomplete |
+| `Personal data: a declaration was removed or loosened (see personalData)` | A row of `personalData` widens |
+| `> **Warning:** base and head were built by different compilers ...` | The two manifests record a different `compilerVersion`, or only one records it |
+
+`--format json` prints the `ManifestDiff` object with two-space indentation:
+
+| Member | Content |
+| --- | --- |
+| `base`, `head` | The two hashes in full |
+| `changes` | `{ "section", "kind", "id", "breaking", "widening"?, "detail"? }` each; `kind` is `added`, `removed` or `changed` |
+| `breaking` | Whether anything in the diff is breaking |
+| `widening` | `true` when a change widens access or loosens personal-data protection, or that cannot be ruled out; absent otherwise |
+| `authz` | The rows, note and gap of the permission table; absent when both sides have the same policy IR, or neither has one |
+| `warnings` | The warnings above; absent when there are none |
+
+The same object comes from `diffManifest()` in a script ([Compare two manifests](03-tools-over-a-manifest.md#compare-two-manifests)).
 
 The hashes are each manifest's `hash` field, the value `hashManifest` computes and `spinajs build` prints. Once the pull request is deployed, `GET /telemetry/health` reports the hash of the manifest the app booted from in `manifest.hash`: it starts with the 12 characters after `->`, or equals `head` in JSON, when production runs what was reviewed. See [Check what runs](deploying.md#check-what-runs).
 
@@ -163,6 +182,7 @@ A route that is served only by a registration (an entry with `mountedBy`) is com
 | --- | --- | --- |
 | `config` | A configuration module removed | A changed configuration schema is `config schema changed`, non-breaking |
 | `migrations` | A migration removed | A changed connection, environment or file is non-breaking |
+| `models` | A table or column removed; a column made NOT NULL; an explicit column family changed; a smaller length, precision or scale | A row is one table, `<connection>:<table>`, with the columns of every model on it. An added column, or one made nullable, is non-breaking |
 | `schemas` | never | Informational. A schema that changed shows as `schema changed`; the route or socket entry that uses it carries the verdict |
 | `services` | never | Registration, lifetime or `async` changed |
 | `commands` | never | CLI command options or arguments changed |

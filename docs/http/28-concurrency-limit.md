@@ -13,7 +13,7 @@ Per request (`onBefore`, synchronous):
 
 A counted request frees its slot in `onFinish`: when its response finished, or when its client went away (`aborted`). The 503 goes through the reply pipeline like every early answer.
 
-The count covers every request the server middlewares see: routes, 404s and static files.
+The count covers every request that reaches this middleware: routes, 404s and static files. A request answered earlier, such as a CORS preflight or a maintenance 503, is not counted.
 
 ## Configuration
 
@@ -22,6 +22,8 @@ The count covers every request the server middlewares see: routes, 404s and stat
 | `http.concurrency.enabled` | `boolean` | `false` | | Turns the middleware on; read once at mount. |
 | `http.concurrency.max` | `integer` | `500` | ≥ 1 | Requests served at once by this process. |
 | `http.concurrency.retryAfter` | `integer` | `1` | ≥ 0 | Seconds sent in `Retry-After`. |
+
+The section's type is `IConcurrencyConfiguration`.
 
 ```ts
 export default {
@@ -43,7 +45,7 @@ export default {
 
 - The limit is per process. With several instances behind a load balancer, the cluster serves up to `max` times the instance count.
 - A client that goes away frees its slot at once, even while its action still runs: the action is not stopped. With actions that ignore that, the cap bounds the requests being answered, not the work in progress. Pass `req.storage.signal` from [`RequestDeadline`](29-request-deadlines.md) to its I/O to stop that work too.
-- Raw `http.middlewares` handlers (the body and cookie parsers, unless your version mounts them as server middlewares) run before every server middleware: a refused request's body has been read already.
+- The body parsers run later (Order 3.5), so the body of a refused request is not read. A parser you list in `http.middlewares` runs before every server middleware and has read it already.
 - A long-lived response (a server-sent event stream, a large download) holds a slot until it ends; size `max` for them or keep them on another instance.
 
 ## Related

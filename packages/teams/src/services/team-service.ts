@@ -28,10 +28,10 @@ import { assertMayNest } from './nesting.js';
 @Singleton()
 @Injectable(TeamService)
 export class DefaultTeamService extends TeamService {
-  @Config('teams.membership.subTeamsInParent', { defaultValue: true })
+  @Config('teams.membership.subTeamsInParent')
   protected SubTeamsInParent: boolean;
 
-  @Config('teams.deletion.graceDays', { defaultValue: 30 })
+  @Config('teams.deletion.graceDays')
   protected GraceDays: number;
 
   @Logger('teams')
