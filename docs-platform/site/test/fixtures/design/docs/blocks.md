@@ -60,6 +60,9 @@ A paragraph with `inline code`, **strong**, *emphasis*, ~~removed~~ text, a [pag
    - one,
    - two.
 
+- [ ] An open check.
+- [x] A done check.
+
 ## Tables
 
 | Template | Starts with |

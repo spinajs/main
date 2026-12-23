@@ -5,7 +5,7 @@ export const SITE_TITLE = 'SpinaJS';
 
 export const themeLogo = { dark: './src/assets/logo-dark.svg', light: './src/assets/logo-light.svg', alt: SITE_TITLE, replacesTitle: true };
 
-export const themeCss = ['./src/theme/theme.css', './src/styles/content.css', './src/styles/mermaid.css', './src/styles/blocks.css'];
+export const themeCss = ['./src/theme/theme.css', './src/styles/mermaid.css', './src/styles/blocks.css'];
 
 export const themeComponents = {
   Head: './src/components/overrides/Head.astro',

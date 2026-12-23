@@ -100,6 +100,7 @@ describe('site build over a fixture repository', () => {
     expect(html).toContain('role="tab"');
     expect(html).toContain('class="dp-steps"');
     expect(html).toContain('dp-file-tree');
+    expect(await readDist(fixture, 'index.html')).toMatch(/<div class="dp-table"><div class="dp-table-scroll"><table>/);
     // Starlight and the Markdown actions bring module scripts of their own; only the tabs script names .dp-code-tabs.
     const inline = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '');
     const bundled = await Promise.all([...html.matchAll(/<script[^>]*src="\/([^"]+)"/g)].map((match) => readDist(fixture, match[1] ?? '')));

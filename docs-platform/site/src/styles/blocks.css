@@ -1,13 +1,169 @@
-/* Content blocks of the docs design (D8): callouts from GitHub alerts and status badges. */
+/* The Markdown blocks. Starlight's own rules sit in cascade layers, so a plain selector here wins. */
 
+/* Headings and text */
+.dp-page-title {
+  --sl-line-height-headings: var(--docs-leading-h1);
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  letter-spacing: var(--docs-tracking-h1);
+}
+
+.sl-markdown-content .level-h2 {
+  --sl-line-height-headings: var(--docs-leading-h2);
+
+  letter-spacing: var(--docs-tracking-h2);
+}
+
+.sl-markdown-content :is(.level-h3, .level-h4) {
+  --sl-line-height-headings: var(--docs-leading-h3);
+}
+
+.sl-markdown-content :not(.sl-heading-wrapper) + .level-h2 {
+  margin-top: 2.25rem;
+}
+
+.sl-markdown-content :not(.sl-heading-wrapper) + :is(.level-h3, .level-h4) {
+  margin-top: 1.75rem;
+}
+
+@media (min-width: 50rem) {
+  .sl-markdown-content :not(.sl-heading-wrapper) + .level-h2 {
+    margin-top: 3rem;
+  }
+}
+
+.sl-markdown-content strong {
+  color: var(--docs-text);
+}
+
+.sl-markdown-content :not(pre) > code {
+  padding: 0;
+  background: none;
+  color: var(--docs-text);
+}
+
+.sl-markdown-content a > code {
+  color: inherit;
+}
+
+.sl-markdown-content a:not(.sl-anchor-link):hover {
+  color: var(--docs-link);
+  text-decoration-thickness: 2px;
+}
+
+/* Lists */
+@counter-style dp-two-digits {
+  system: extends decimal-leading-zero;
+  suffix: '\a0\a0';
+}
+
+.sl-markdown-content :where(ol:not(.dp-steps)) {
+  padding-inline-start: 2.25rem;
+  list-style: dp-two-digits;
+}
+
+.sl-markdown-content :where(ol:not(.dp-steps)) > li::marker {
+  color: var(--docs-link);
+  font: var(--docs-type-chip);
+}
+
+/* An empty string and not `none`, with which Safari stops announcing the list. */
+.sl-markdown-content :is(ul, .dp-steps) {
+  list-style-type: '';
+}
+
+.sl-markdown-content :where(ul) {
+  padding-inline-start: 1.625rem;
+}
+
+.sl-markdown-content .task-list-item > input {
+  position: absolute;
+  inset-inline-start: -1.625rem;
+  top: calc(0.5lh - 0.5rem);
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}
+
+.sl-markdown-content li {
+  position: relative;
+}
+
+.sl-markdown-content :where(li + li, li > :is(ul, ol)) {
+  margin-top: 0.625rem;
+}
+
+.sl-markdown-content li > :last-child {
+  margin-bottom: 0;
+}
+
+.sl-markdown-content :where(ul:not(.contains-task-list)) > :where(li)::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -1.5rem;
+  top: calc(0.5lh - 3.5px);
+  width: 7px;
+  height: 7px;
+  background-color: var(--docs-accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7'%3E%3Cpath d='M0 0h2.8A4.2 4.2 0 0 1 7 4.2V7H0z'/%3E%3C/svg%3E");
+}
+
+.sl-markdown-content :where(li ul:not(.contains-task-list)) > :where(li)::before {
+  background-color: var(--docs-text-soft);
+}
+
+/* Boxes that scroll sideways; scripts/scroll-boxes.ts sets the two attributes. */
+:is(.dp-table-scroll, .dp-file-tree, .mermaid-diagram > div, .dp-code-tabs [role='tablist'], .expressive-code pre) {
+  overflow-x: auto;
+  scrollbar-color: var(--docs-text-soft) transparent;
+  scrollbar-width: thin;
+}
+
+.sl-markdown-content :is(.expressive-code pre, .dp-code-tabs [role='tablist']) {
+  scrollbar-color: var(--docs-code-soft) transparent;
+}
+
+@media screen {
+  /* The second layer keeps the scrollbar out of the fade. */
+  .sl-markdown-content [data-more]:not(:focus-visible) {
+    mask:
+      linear-gradient(to right, #000 calc(100% - 3rem), transparent) top / 100% calc(100% - 0.75rem) no-repeat,
+      linear-gradient(#000 0 0) bottom / 100% 0.75rem no-repeat;
+  }
+
+  .sl-markdown-content .dp-table:has(> [data-scrolls])::after {
+    content: 'Scroll for more columns';
+    display: block;
+    margin-top: 0.25rem;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+    text-align: end;
+  }
+
+  /* Not on paper, where nothing scrolls and a narrow table loses fewer columns. */
+  .dp-table-scroll th {
+    white-space: nowrap;
+  }
+}
+
+.sl-markdown-content [data-scrolls]:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Callouts */
 .sl-markdown-content .starlight-aside {
+  padding: 1rem 1.25rem;
   border-inline-start-width: 2px;
+  border-radius: var(--docs-radius);
+  font: var(--docs-type-small);
 }
 
 .sl-markdown-content .starlight-aside__title {
-  font-family: var(--sl-font-mono);
-  font-size: var(--sl-text-xs);
-  letter-spacing: 0.06em;
+  font: var(--docs-type-label);
+  letter-spacing: var(--docs-tracking-label);
   text-transform: uppercase;
 }
 
@@ -15,191 +171,443 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 1rem;
+  height: 1rem;
   border: 1px solid currentColor;
-  border-radius: 50%;
-  font-size: 0.6875rem;
-  font-style: normal;
+  border-radius: var(--docs-radius);
+  letter-spacing: 0;
   line-height: 1;
+  text-transform: none;
 }
 
+.sl-markdown-content .starlight-aside__content {
+  --sl-content-gap-y: 0.75rem;
+}
+
+.sl-markdown-content .starlight-aside__content a {
+  color: var(--docs-link);
+}
+
+.sl-markdown-content .starlight-aside :not(pre) > code {
+  background: none;
+}
+
+/* Badges */
 .dp-badge {
-  --dp-badge-text: var(--sl-color-accent-high);
-  --dp-badge-background: var(--sl-color-accent-low);
-  display: inline-block;
-  margin-inline-start: 0.5rem;
-  padding: 0.125rem 0.5rem;
+  --dp-badge-text: var(--docs-link);
+
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 1.5rem;
+  margin-inline-start: 0.75rem;
+  padding-inline: 0.5rem;
   border: 1px solid var(--dp-badge-text);
-  border-radius: 999px;
-  background-color: var(--dp-badge-background);
+  border-radius: var(--docs-radius);
+  background-color: var(--docs-note-bg);
   color: var(--dp-badge-text);
-  font-family: var(--sl-font-mono);
-  font-size: var(--sl-text-xs);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  line-height: 1.4;
+  font: var(--docs-type-label);
+  letter-spacing: var(--docs-tracking-label);
+  text-transform: uppercase;
   vertical-align: middle;
   white-space: nowrap;
 }
 
+.dp-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background-color: currentColor;
+}
+
+.dp-page-title .dp-badge {
+  margin-inline-start: 0;
+}
+
 .dp-badge--experimental {
-  --dp-badge-text: var(--sl-color-orange-high);
-  --dp-badge-background: var(--sl-color-orange-low);
+  --dp-badge-text: var(--docs-caution);
+
+  background-color: var(--docs-caution-bg);
 }
 
 .dp-badge--deprecated {
-  --dp-badge-text: var(--sl-color-red-high);
-  --dp-badge-background: var(--sl-color-red-low);
+  --dp-badge-text: var(--docs-danger);
+
+  background-color: var(--docs-danger-bg);
 }
 
 /* Package kind chip next to a package overview title. */
 .dp-kind {
-  display: inline-block;
-  padding: 0.125rem 0.5rem;
-  border: 1px solid var(--sl-color-hairline-light);
-  border-radius: 4px;
-  color: var(--sl-color-gray-2);
-  font-family: var(--sl-font-mono);
-  font-size: var(--sl-text-xs);
-  letter-spacing: 0.06em;
+  padding: 0.1875rem 0.5rem;
+  border: var(--docs-border);
+  border-radius: var(--docs-radius);
+  color: var(--docs-text-muted);
+  font: var(--docs-type-chip);
+  letter-spacing: 0;
+}
+
+/* Code: the copy button is a word in the bar. Without a bar it shows on hover, on focus and on touch screens. */
+.sl-markdown-content .expressive-code .frame {
+  /* What the fade of a long line shows; the page behind it is white in the light theme. */
+  background: var(--docs-code-bg);
+}
+
+.sl-markdown-content .expressive-code .has-title:not(.is-terminal) {
+  --button-spacing: 0rem;
+}
+
+.sl-markdown-content .expressive-code .copy {
+  align-items: center;
+  inset-inline-end: 0.5rem;
+}
+
+.sl-markdown-content .expressive-code .copy button {
+  width: auto;
+  height: 2.5rem;
+  padding-inline: 0.75rem;
+  border-radius: var(--docs-radius);
+  color: var(--docs-code-muted);
+  font: var(--docs-type-label);
+  letter-spacing: var(--docs-tracking-label);
   text-transform: uppercase;
 }
 
-/* Code tabs (D8 8:14173). Without JavaScript every panel shows below its tab row. */
+.sl-markdown-content .expressive-code .copy button :is(div),
+.sl-markdown-content .expressive-code .copy button::before {
+  display: none;
+}
+
+.sl-markdown-content .expressive-code .copy button::after {
+  content: 'Copy';
+  position: static;
+  margin: 0;
+  background: none;
+  mask: none;
+}
+
+.sl-markdown-content :is(.has-title, .dp-code-tabs) .copy button:is(button, :hover, :not(:hover)) {
+  background: none;
+  opacity: 1;
+}
+
+.sl-markdown-content .expressive-code .copy button:hover {
+  color: var(--docs-code-text);
+}
+
+.sl-markdown-content .expressive-code .copy .feedback {
+  border-radius: var(--docs-radius);
+}
+
+/* Code tabs: the tab row is the bar of the block. Without JavaScript every panel shows below it. */
+.dp-code-tabs {
+  border-radius: var(--docs-radius);
+  background-color: var(--docs-code-bg);
+}
+
 .dp-code-tabs [role='tablist'] {
   display: flex;
-  gap: 1rem;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--sl-color-hairline);
+  gap: 1.25rem;
+  height: 2.5rem;
+  margin-inline-end: 4.5rem;
+  padding-inline-start: 1.25rem;
+  scrollbar-width: none;
+}
+
+/* The bar is wider than the scrolling row, which leaves room for the copy button. */
+.sl-markdown-content .dp-code-tabs {
+  position: relative;
+  background-image: linear-gradient(var(--docs-code-line) 0 0), linear-gradient(var(--docs-code-bar) 0 0);
+  background-position: 0 calc(2.5rem - 1px), 0 0;
+  background-repeat: no-repeat;
+  background-size: 100% 1px, 100% 2.5rem;
 }
 
 .sl-markdown-content .dp-code-tabs [role='tab'] {
   flex: none;
-  margin: 0 0 -1px;
-  padding: 0.5rem 0;
+  margin: 0;
+  padding: 0;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-block: 2px solid transparent;
   background: none;
-  color: var(--sl-color-gray-3);
-  font-family: var(--sl-font-mono);
-  font-size: var(--sl-text-xs);
+  color: var(--docs-code-soft);
+  font: var(--docs-type-chip);
   cursor: pointer;
   white-space: nowrap;
 }
 
+.sl-markdown-content .dp-code-tabs [role='tab']:hover {
+  color: var(--docs-code-text);
+}
+
 .sl-markdown-content .dp-code-tabs [role='tab'][aria-selected='true'] {
-  border-bottom-color: var(--sl-color-accent);
-  color: var(--sl-color-white);
+  border-block-end-color: var(--docs-code-accent);
+  color: var(--docs-code-text);
 }
 
 .dp-code-tabs [role='tab']:focus-visible {
-  outline: 2px solid var(--sl-color-accent);
-  outline-offset: 2px;
+  outline-color: var(--docs-code-accent);
+  outline-offset: -2px;
 }
 
 .sl-markdown-content .dp-code-tabs [role='tabpanel'] {
-  margin-top: 0.75rem;
+  margin-top: 0;
 }
 
-/* Steps (D8 8:14020): a numbered rail, 01, 02, ... */
-.sl-markdown-content ol.dp-steps {
+.sl-markdown-content .dp-code-tabs .frame {
+  --button-spacing: -2.5rem;
+}
+
+/* Tables */
+.dp-table-scroll table {
+  display: table;
+  width: 100%;
+  border: var(--docs-border);
+  border-radius: var(--docs-radius);
+}
+
+.dp-table-scroll[data-scrolls] {
+  padding-bottom: 0.5rem;
+}
+
+.sl-markdown-content .dp-table-scroll :is(th, td):is(*, :first-child, :last-child) {
+  padding: 0.75rem 1rem;
+  border-color: var(--docs-line);
+}
+
+.sl-markdown-content .dp-table-scroll tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.sl-markdown-content .dp-table-scroll th {
+  background-color: var(--docs-surface);
+  color: var(--docs-text-muted);
+  font: var(--docs-type-label);
+  letter-spacing: var(--docs-tracking-label);
+  text-transform: uppercase;
+}
+
+/* Upper case would change a name that a reader has to type. */
+.sl-markdown-content .dp-table-scroll th code {
+  text-transform: none;
+}
+
+.dp-table-scroll td {
+  color: var(--docs-text-muted);
+  font: var(--docs-type-small);
+}
+
+.dp-table-scroll td:first-child {
+  color: var(--docs-text);
+  font-weight: 500;
+}
+
+.sl-markdown-content .dp-table-scroll code {
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+/* Steps */
+.sl-markdown-content .dp-steps {
   counter-reset: dp-step;
   padding-inline-start: 0;
-  list-style: none;
 }
 
-.sl-markdown-content ol.dp-steps > li {
-  position: relative;
-  margin: 0 0 0 1rem;
-  padding: 0 0 1.5rem 2rem;
-  border-inline-start: 1px solid var(--sl-color-hairline);
+.sl-markdown-content .dp-steps > li {
+  min-height: 1.75rem;
+  margin: 0;
+  padding: 0 0 2rem 3rem;
   counter-increment: dp-step;
 }
 
-.sl-markdown-content ol.dp-steps > li:last-child {
-  border-inline-start-color: transparent;
+.sl-markdown-content .dp-steps > li:last-child {
+  padding-bottom: 0;
 }
 
-.sl-markdown-content ol.dp-steps > li::before {
+.sl-markdown-content .dp-steps > li::before {
   content: counter(dp-step, decimal-leading-zero);
   position: absolute;
-  inset-inline-start: -1rem;
+  inset-inline-start: 0;
   top: 0;
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border: 1px solid var(--sl-color-hairline-light);
-  border-radius: 50%;
-  background-color: var(--sl-color-bg);
-  color: var(--sl-color-white);
-  font-family: var(--sl-font-mono);
-  font-size: var(--sl-text-xs);
+  box-sizing: border-box;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--docs-accent-ui);
+  border-radius: var(--docs-radius);
+  color: var(--docs-link);
+  font: var(--docs-type-step-no);
 }
 
-/* File tree (D8 8:14069) */
+.sl-markdown-content .dp-steps > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-block: 2.125rem 0.375rem;
+  inset-inline-start: calc(0.875rem - 0.5px);
+  width: 1px;
+  background-color: var(--docs-line);
+}
+
+.sl-markdown-content .dp-steps > li > p:first-child {
+  padding-top: 1px;
+  color: var(--docs-text);
+}
+
+/* File tree */
 .dp-file-tree {
-  padding: 1rem;
-  border: 1px solid var(--sl-color-hairline);
-  background-color: var(--sl-color-gray-6);
-  font-family: var(--sl-font-mono);
-  font-size: var(--sl-text-code);
-  overflow-x: auto;
+  padding-block: 0.75rem;
+  border: var(--docs-border);
+  border-radius: var(--docs-radius);
+  background-color: var(--docs-surface);
+  color: var(--docs-text-muted);
+  font: var(--docs-type-cell);
+  line-height: 1.625rem;
 }
 
 .sl-markdown-content .dp-file-tree ul {
   margin: 0;
-  padding-inline-start: 0;
-  list-style: none;
+  padding: 0;
 }
 
-.sl-markdown-content .dp-file-tree ul ul {
-  margin-inline-start: 0.45rem;
-  padding-inline-start: 1rem;
-  border-inline-start: 1px solid var(--sl-color-hairline);
+.dp-file-tree > ul {
+  min-width: max-content;
 }
 
 .sl-markdown-content .dp-file-tree li {
+  display: grid;
+  grid-template-columns: auto 1fr;
   margin: 0;
+  padding-inline-start: 1.375rem;
   white-space: nowrap;
+}
+
+.sl-markdown-content .dp-file-tree > ul > li {
+  padding-inline-start: 1.25rem;
+}
+
+.dp-file-tree li > ul {
+  grid-column: 1 / -1;
+}
+
+.dp-file-tree .dp-folder > span:first-child {
+  color: var(--docs-text);
+}
+
+/* The guides: down from the folder, then across to the name. */
+.sl-markdown-content .dp-file-tree li::before {
+  content: none;
+}
+
+.sl-markdown-content .dp-file-tree li li:is(li)::before,
+.dp-file-tree li li::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0.375rem;
+  top: 0;
+  width: 1px;
+  height: 100%;
+  background-color: var(--docs-text-soft);
+  mask: none;
+}
+
+.sl-markdown-content .dp-file-tree li li:last-child:is(li)::before {
+  height: 0.8125rem;
+}
+
+.dp-file-tree li li::after {
+  top: 0.8125rem;
+  width: 0.625rem;
+  height: 1px;
 }
 
 .dp-file-tree li > span:first-child::before {
   content: '';
   display: inline-block;
-  margin-inline-end: 0.5em;
-  vertical-align: -0.1em;
+  width: 14px;
+  height: 12px;
+  margin-inline-end: 0.5rem;
+  background-color: var(--docs-text-muted);
+  mask: var(--dp-icon) no-repeat;
+  vertical-align: -1px;
 }
 
-.dp-folder > span:first-child::before {
-  width: 0.9em;
-  height: 0.7em;
-  border: 1.5px solid var(--sl-color-accent);
-  border-radius: 2px;
-  background-color: var(--sl-color-accent-low);
+.dp-folder {
+  --dp-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 12' fill='none' stroke='%23000' stroke-width='1.5'%3E%3Cpath d='M.75 11.25V.75h4l1.5 2h7v8.5z'/%3E%3C/svg%3E");
 }
 
-.dp-file > span:first-child::before {
-  width: 0.6em;
-  height: 0.8em;
-  border: 1.5px solid var(--sl-color-gray-3);
-  border-radius: 1px;
+.dp-file {
+  --dp-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 12' fill='none' stroke='%23000'%3E%3Cpath d='M2.5.5h9v11h-9zM5 4h4M5 7h4'/%3E%3C/svg%3E");
 }
 
 .dp-file-tree .dp-comment {
-  margin-inline-start: 1.5rem;
-  color: var(--sl-color-gray-3);
+  justify-self: end;
+  padding-inline: 1.5rem 1.25rem;
+  color: var(--docs-text-soft);
 }
 
 .dp-file-tree .dp-comment::before {
-  content: '# ';
+  content: '// ';
 }
 
-/* The kind chip and the page status badge sit on the title line. */
-.dp-page-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
+/* Previous and next */
+.pagination-links {
+  margin-top: 1.5rem;
+}
+
+.pagination-links a {
+  position: relative;
+  display: block;
+  padding: 1rem 1.25rem;
+  border-color: var(--docs-line);
+  border-radius: var(--docs-radius);
+  color: var(--docs-text-soft);
+  font: var(--docs-type-label);
+  letter-spacing: var(--docs-tracking-label);
+  text-transform: uppercase;
+}
+
+.pagination-links a:hover {
+  border-color: var(--docs-control-line);
+  background-color: var(--docs-surface);
+}
+
+.pagination-links .link-title {
+  display: block;
+  margin-top: 0.375rem;
+  padding-inline-start: 1.75rem;
+  color: var(--docs-text);
+  font: var(--docs-type-item);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.pagination-links br {
+  display: none;
+}
+
+.pagination-links svg {
+  position: absolute;
+  inset-inline-start: 1.125rem;
+  top: 2.5rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--docs-text);
+}
+
+.pagination-links [rel='next'] .link-title {
+  padding-inline: 0 1.75rem;
+}
+
+.pagination-links [rel='next'] svg {
+  inset-inline: auto 1.125rem;
+}
+
+@media (min-width: 50rem) {
+  .pagination-links {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pagination-links [rel='next'] {
+    grid-column: 2;
+  }
 }
