@@ -34,15 +34,18 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
     return page;
   }
 
-  it.each([800, 1152])('keeps tabs, search and buttons apart at %i px', async (width) => {
+  it.each([
+    { width: 800, parts: 4 },
+    { width: 1152, parts: 5 }, // The version label joins at 72rem.
+  ])('keeps tabs, search and buttons apart at $width px', async ({ width, parts }) => {
     const page = await open('/tooling/', { viewport: { width, height: 800 } });
-    const boxes = await page.locator('.tabs, site-search > button, .buttons > :is(a, button)').evaluateAll((elements) =>
+    const boxes = await page.locator('.tabs, site-search > button, .buttons > :is(a, button):visible').evaluateAll((elements) =>
       elements.map((element) => {
         const { left, right } = element.getBoundingClientRect();
         return { left, right };
       }),
     );
-    expect(boxes).toHaveLength(4);
+    expect(boxes).toHaveLength(parts);
     boxes.reduce((left, right) => {
       expect(right.left).toBeGreaterThanOrEqual(left.right + 12);
       return right;

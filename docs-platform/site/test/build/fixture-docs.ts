@@ -93,6 +93,7 @@ export const FIXTURE_TRACKED: Record<string, string> = {
       return [`packages/${name}/package.json`, `{ "name": "@spinajs/${name}", "version": "1.2.3", "dependencies": { "@spinajs/gamma": "1.2.3" } }\n`];
     }),
   ),
+  '.changeset/config.json': '{}\n',
   'packages/alpha/src/index.ts': 'export const alpha = 1;\n',
 };
 

@@ -247,6 +247,12 @@ describe('site build over a fixture repository', () => {
     expect(await tabs('alpha/index.html')).toEqual(['<a href="/whats-new-4.0/">']);
   });
 
+  it('names the version in the header and in the phone menu, before its release', async () => {
+    for (const page of ['alpha/index.html', '404.html']) {
+      expect((await readDist(fixture, page)).match(/<a class="version" href="\/whats-new-4\.0\/"[^>]*><span[^>]*>Version <\/span>v4 \(next\)<\/a>/g), page).toHaveLength(2);
+    }
+  });
+
   it('has the icon that every page names', async () => {
     expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<link rel="shortcut icon" href="\/favicon\.svg"/);
     expect(await listDist(fixture)).toContain('favicon.svg');
