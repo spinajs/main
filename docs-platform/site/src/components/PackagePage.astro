@@ -13,8 +13,6 @@ interface Props {
   facts: PackageFacts | undefined;
 }
 
-const MAX_CHIPS = 12;
-
 const { html, facts } = Astro.props;
 const { before, after } = splitAtFacts(html);
 const cells: [label: string, value: string | undefined][] = facts
@@ -27,9 +25,9 @@ const cells: [label: string, value: string | undefined][] = facts
     ]
   : [];
 const pageIds = new Set((await getCollection('docs')).map(({ id }) => id));
-const sections = (facts ? refSections(facts) : []).map(({ id, label, refs }) => {
+const sections = (facts ? refSections(facts) : []).map(({ id, label, refs, visible }) => {
   const chips = refs.map(({ folder, name }) => ({ label: name.replace('@spinajs/', ''), href: pageIds.has(folder) ? `/${folder}/` : undefined }));
-  return { id, label, chips: chips.slice(0, MAX_CHIPS), more: chips.slice(MAX_CHIPS) };
+  return { id, label, chips: chips.slice(0, visible), more: chips.slice(visible) };
 });
 ---
 

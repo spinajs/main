@@ -27,7 +27,7 @@ part is missing, add it to the file that owns it:
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
 | `src/components/ui/` | The parts that pages are built from, see below |
-| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions |
+| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `public/` | The favicon |
@@ -66,10 +66,15 @@ stays in the Markdown of the page. A template places it and adds computed facts.
    side columns, page actions, previous and next links or padding, so its component must print the H1 with `Hero`.
 4. Choose the component in `src/components/overrides/MarkdownContent.astro`. A landing page goes into the `isLanding` branch. The
    branch of the other pages shows the first paragraph as the lead, then the package chip and the contents box. The default slot is
-   the rendered Markdown; `Astro.slots.render('default')` gives it as a string. To place the sections one by one, cut it before each
-   `<div class="sl-heading-wrapper level-h2">`, never at `<h2`, which stands inside that box. The first landing page adds one function
-   for this; the others use it.
+   the rendered Markdown; `Astro.slots.render('default')` gives it as a string. To place the sections one by one, cut it with
+   `splitSections` in `src/content/sections.ts`. `PackagePage.astro` shows how.
 5. Add a page to `test/fixtures/design/docs/`. Raise `ENTRY_FORMAT` only when a plugin in `src/markdown/` changes too.
+
+A heading that a component prints is not in "On this page". Add it in `src/route-middleware.ts`, with an id that no Markdown
+heading gets.
+
+The package page: `src/markdown/remark-package-sections.ts` titles the command under `## Install` and makes the green box from
+`## Not in this package`. The facts go after `## Install`, or above the first section of a README without it.
 
 Cards come from tables in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
 `Feature | What it does`. The first cell is the title with the link, the second the text. A table with other columns stays a table. The

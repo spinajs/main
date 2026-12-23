@@ -12,12 +12,14 @@ export interface RefSection {
   id: string;
   label: string;
   refs: PackageRef[];
+  /** The rest is behind "N more". */
+  visible: number;
 }
 
 /** The computed sections at the end of a package page. The ids differ from what a "Used by" heading in the README gets. */
 export function refSections({ dependsOn, usedBy }: PackageFacts): RefSection[] {
   return [
-    { id: 'package-depends-on', label: 'Depends on', refs: dependsOn },
-    { id: 'package-used-by', label: 'Used by', refs: usedBy },
+    { id: 'package-depends-on', label: 'Depends on', refs: dependsOn, visible: Infinity },
+    { id: 'package-used-by', label: 'Used by', refs: usedBy, visible: 12 },
   ].filter(({ refs }) => refs.length > 0);
 }

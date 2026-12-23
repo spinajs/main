@@ -48,4 +48,11 @@ const hasBreadcrumb = !isLanding && entry.id !== '' && tab?.url !== `/${entry.id
   .package > span {
     color: var(--docs-headline-soft);
   }
+
+  /* The design has less space above a package name than above other titles. */
+  @media (min-width: 50rem) {
+    :global(nav) + .dp-page-title:has(> .package) {
+      margin-top: 1.5rem;
+    }
+  }
 </style>
