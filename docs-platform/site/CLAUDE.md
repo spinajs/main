@@ -25,8 +25,11 @@ part is missing, add it to the file that owns it:
 | `src/styles/mermaid.css` | The box around a diagram |
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
+| `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
 | `src/components/ui/` | The parts that pages are built from, see below |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
+| `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
+| `public/` | The favicon |
 | `../model/src/markdown-conventions.ts` | The syntax of callouts, status lines, tabs and file trees, and their checks |
 
 ## Parts for pages
@@ -45,6 +48,7 @@ part is missing, add it to the file that owns it:
 - The page `/parts/` shows all of them: `npm run preview:fixture -w @docs-platform/site`, or the screenshots with `-- --page parts`. It is
   `test/fixtures/parts.astro` and never gets into the published site. Add a new part or variant there.
 - The text of a `Card` and the `lead` slots take inline content only; they stand in a `<p>`.
+- A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id in `src/navigation/shell.ts`.
 - `SearchButton` clicks `site-search button[data-open-modal]` in the header. Who replaces the header search keeps that element or changes
   `SearchButton.astro`; without it the button stays disabled.
 
@@ -91,7 +95,7 @@ Blocks and facts
 | A colour | `npx vitest run test/theme.test.ts` in `site/`. It checks contrast and the repeated colours. A new pair goes into its `TEXT` or `LARGE` table |
 | A style or component | `npm run screenshots -w @docs-platform/site`, about 30 s, then look at `.cache/preview/screenshots/`. Less: `-- --page blocks --theme dark`. It fails on sideways scroll, a wrong header height and console errors |
 | A plugin in `src/markdown/` | Its own test, for example `npx vitest run test/remark-steps.test.ts` in `site/`, and an example in `blocks.md`. Raise `ENTRY_FORMAT` |
-| Header, sidebar or page markup | `npm run test:build -w @docs-platform/site` |
+| Header, sidebar, footer or page markup | `npm run test:build -w @docs-platform/site`, with `DOCS_TEST_PLAYWRIGHT=1` for the tests in the browser |
 | Text in `docs/` | `npm run check:docs -w @docs-platform/site`, about 1 minute |
 | Anything, once at the end | `npm run typecheck -w @docs-platform/site`, `npx eslint site`, `npm test -w @docs-platform/site` |
 

@@ -51,7 +51,6 @@ export default defineConfig({
       customCss: themeCss,
       components: themeComponents,
       expressiveCode: codeBlocks,
-      social: [{ icon: 'github', label: 'GitHub', href: settings.repoUrl }],
       sidebar: buildSidebar(pages, indexGroups, packageFolders),
       routeMiddleware: './src/route-middleware.ts',
       markdown: { processedDirs: [processedDocsDir] },

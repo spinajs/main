@@ -218,7 +218,9 @@
   --sl-text-code: 0.8125rem;
   --sl-text-code-sm: 0.875em;
   --sl-nav-pad-x: 1.25rem;
+  --sl-menu-button-size: 2.75rem;
   --sl-sidebar-width: 18rem;
+  --sl-sidebar-pad-x: 1.25rem;
   --sl-content-width: 48.5rem;
   --sl-content-pad-x: 1.25rem;
   --sl-content-gap-y: var(--docs-article-gap);
@@ -230,6 +232,7 @@
     --sl-text-h2: 1.75rem;
     --sl-nav-pad-x: 2rem;
     --sl-nav-pad-y: 1rem;
+    --sl-sidebar-pad-x: 1rem;
     --sl-content-pad-x: 2.5rem;
   }
 }

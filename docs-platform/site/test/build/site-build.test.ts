@@ -156,6 +156,18 @@ describe('site build over a fixture repository', () => {
     }
   });
 
+  it('shows the tabs that have a landing page and marks the one of the page', async () => {
+    const tabs = async (page: string): Promise<string[]> =>
+      [...(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(await readDist(fixture, page))?.[1] ?? '').matchAll(/<a [^>]*>/g)].map(([tag]) => tag.replace(/ data-astro-[^\s>]*/g, ''));
+    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/whats-new-4.0/" aria-current="true">']);
+    expect(await tabs('alpha/index.html')).toEqual(['<a href="/whats-new-4.0/">']);
+  });
+
+  it('has the icon that every page names', async () => {
+    expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<link rel="shortcut icon" href="\/favicon\.svg"/);
+    expect(await listDist(fixture)).toContain('favicon.svg');
+  });
+
   it('sets the stored theme before the page can paint', async () => {
     const html = await readDist(fixture, 'alpha/index.html');
     expect(html).toMatch(/<html[^>]*data-theme="dark"/);
