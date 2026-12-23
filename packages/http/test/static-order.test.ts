@@ -168,8 +168,8 @@ describe('Static files at http.static.order', function () {
       const cached = await req().get('assets/index.html');
 
       expect([plain.status, cached.status]).to.deep.eq([200, 200]);
-      expect(plain.headers['cache-control']).to.eq('public, max-age=0');
-      expect(cached.headers['cache-control']).to.eq('public, max-age=3600, immutable');
+      expect(plain.get('cache-control')).to.eq('public, max-age=0');
+      expect(cached.get('cache-control')).to.eq('public, max-age=3600, immutable');
     });
 
     it('answers a missing file itself with Options.fallthrough: false, before the later middlewares', async () => {

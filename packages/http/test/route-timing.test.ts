@@ -51,13 +51,13 @@ describe('RouteTiming middleware', function () {
   it('adds the route execution time to Server-Timing', async () => {
     const res = await req().get('route-timing/slow');
     expect(res.status).to.eq(200);
-    expect(routeDuration(res.header['server-timing'])).to.be.at.least(20);
+    expect(routeDuration(res.get('server-timing'))).to.be.at.least(20);
   });
 
   it('times an error reply too', async () => {
     const res = await req().get('route-timing/failing');
     expect(res.status).to.eq(500);
-    expect(routeDuration(res.header['server-timing'])).to.be.a('number');
+    expect(routeDuration(res.get('server-timing'))).to.be.a('number');
   });
 
   it('appends its own header when ServerTiming collects no entries', async () => {

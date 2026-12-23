@@ -4390,11 +4390,6 @@
       "count": 3
     }
   },
-  "packages/http/test/cors.test.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 23
-    }
-  },
   "packages/http/test/dto/index.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
@@ -5198,14 +5193,8 @@
     "@typescript-eslint/no-floating-promises": {
       "count": 2
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 39
+      "count": 7
     },
     "@typescript-eslint/unbound-method": {
       "count": 10
@@ -7787,12 +7776,6 @@
   "packages/templates/test/templates.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 11
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

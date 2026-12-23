@@ -125,26 +125,26 @@ describe('RouteIndex through the real server: overlapping controllers', function
     const res = await req().get('overlap/public').set('Origin', EVIL).set('Accept', 'application/json');
     expect(res.status).to.eq(200);
     if (byOf(res) === 'first-getById') {
-      expect(res.header['access-control-allow-origin']).to.eq(undefined);
+      expect(res.get('access-control-allow-origin')).to.eq(undefined);
     } else {
-      expect(res.header['access-control-allow-origin']).to.eq(EVIL);
+      expect(res.get('access-control-allow-origin')).to.eq(EVIL);
     }
     const preflight = await req().options('overlap/public').set('Origin', EVIL).set('Access-Control-Request-Method', 'GET');
-    expect(preflight.header['access-control-allow-origin']).to.eq(undefined);
+    expect(preflight.get('access-control-allow-origin')).to.eq(undefined);
   });
 
   it('answers a @Cors route by its policy: preflight, reply and Vary', async () => {
     const preflight = await req().options('shop-api/orders').set('Origin', SHOP).set('Access-Control-Request-Method', 'POST');
     expect(preflight.status).to.eq(204);
-    expect(preflight.header['access-control-allow-origin']).to.eq(SHOP);
-    expect(preflight.header['access-control-max-age']).to.eq('300');
+    expect(preflight.get('access-control-allow-origin')).to.eq(SHOP);
+    expect(preflight.get('access-control-max-age')).to.eq('300');
 
     const shop = await req().get('shop-api/orders').set('Origin', SHOP).set('Accept', 'application/json');
     expect(shop.status).to.eq(200);
-    expect(shop.header['access-control-allow-origin']).to.eq(SHOP);
-    expect(shop.header['vary']).to.match(/origin/i);
+    expect(shop.get('access-control-allow-origin')).to.eq(SHOP);
+    expect(shop.get('vary')).to.match(/origin/i);
 
     const partner = await req().get('shop-api/orders').set('Origin', PARTNER).set('Accept', 'application/json');
-    expect(partner.header['access-control-allow-origin']).to.eq(undefined);
+    expect(partner.get('access-control-allow-origin')).to.eq(undefined);
   });
 });
