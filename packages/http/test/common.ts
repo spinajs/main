@@ -3,6 +3,7 @@ import { DI } from '@spinajs/di';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { fsService } from '@spinajs/fs';
 import { createTestApp } from '@spinajs/testing';
+import { DEFAULT_TRACING_OPTIONS } from '@spinajs/tracing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
 import { Forbidden } from '@spinajs/exceptions';
 import chai from 'chai';
@@ -50,6 +51,8 @@ export class TestConfiguration extends FrameworkConfiguration {
     await super.resolve();
 
     this.Config = {
+      // Replacing Config drops the schema defaults that turn tracing on.
+      tracing: structuredClone(DEFAULT_TRACING_OPTIONS),
       system: {
         dirs: {
           locales: [dir('./../src/locales'), dir('./locales')],
