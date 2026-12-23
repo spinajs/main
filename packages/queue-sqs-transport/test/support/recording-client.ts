@@ -3,6 +3,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IQueueMessage } from '@spinajs/queue';
 import { SqsQueueClient } from '../../src/index.js';
+import { resolveSqsClient } from './client.js';
 
 export const STANDARD = 'https://sqs.eu-central-1.amazonaws.com/1/orders';
 export const FIFO = 'https://sqs.eu-central-1.amazonaws.com/1/orders.fifo';
@@ -86,19 +87,16 @@ function conf(routing: Record<string, unknown>) {
   };
 }
 
-/** `options` and `routing` are untyped, as a configuration file gives them when no schema has run. */
+/** `options` and `routing` are untyped, as a configuration file gives them. */
 export async function recordingClient(o: { queue: string; dlq?: string; options?: Record<string, unknown>; routing?: Record<string, unknown> }): Promise<RecordingSqsClient> {
   DI.clearCache();
   DI.register(conf(o.routing ?? {})).as(Configuration);
   await DI.resolve(Configuration);
-  const client = new RecordingSqsClient({
+  return resolveSqsClient(RecordingSqsClient, {
     name: 'sqs',
-    service: 'SqsQueueClient',
     defaultQueueChannel: o.queue,
     defaultTopicChannel: o.queue,
     defaultQueueDeadLetterChannel: o.dlq,
     options: { region: 'eu-central-1', ...o.options },
   });
-  await client.resolve();
-  return client;
 }
