@@ -6,7 +6,7 @@
 
 1. `provider.hash(path, algo?)` resolves `DI.resolve(FileHasher, [algo])` and calls `hasher.hash(provider.resolvePath(path))`.
 2. `fileHash(path)` resolves `FileHasher` with no arguments and hashes an absolute local path.
-3. The default `DefaultFileHasher` takes the algorithm from its first constructor argument, else `fs.hasher.defaultAlgorithm`, else `sha256`.
+3. The default `DefaultFileHasher` takes the algorithm from its first constructor argument, else `fs.hasher.defaultAlgorithm` (`sha256` unless set).
 4. `PerInstanceCheck` keeps one instance per algorithm and `HashOptions`: `__checkInstance__` compares the requested algorithm (or the configured default) with the instance's `Algorithm`, and the requested `HashOptions` with the instance's.
 5. Each call checks the algorithm against `crypto.getHashes()` and throws `IOFail` (`Unsupported hash algorithm`) when it is not there.
 6. `hash()` throws `IOFail` when the file does not exist, then streams the file through the hash. Read errors become `IOFail`.
@@ -35,7 +35,7 @@
 | `hashData(data, encoding = 'hex')` | `Promise<string>` | Digest of a string or `Uint8Array`. |
 | `hashStream(stream, encoding = 'hex')` | `Promise<string>` | Digest of a stream, consumed to the end. Rejects with `IOFail` when the stream fails, closes before its end, or was already read. |
 
-`encoding` is a node `BinaryToTextEncoding`: `hex`, `base64`, `base64url` or `latin1`.
+`encoding` is a node `BinaryToTextEncoding`: `hex`, `base64`, `base64url` or `binary`.
 
 `DefaultFileHasher` also takes `HashOptions` (node `crypto.HashOptions`, eg. `outputLength` for `shake256`) as its second constructor argument.
 
@@ -130,7 +130,7 @@ export class StrongFileHasher extends DefaultFileHasher {
 ## Important behaviour
 
 - A replacement without `PerInstanceCheck` is a singleton: the algorithm of the first `fs.hash(path, algo)` call then applies to every later call.
-- The inherited `hash()` of a provider hashes `resolvePath(path)`, a local path. Providers without local paths override `hash()` (see [Custom providers](06-custom-providers.md)).
+- The inherited `doHash()` of a provider hashes `resolvePath(path)`, a local path. Providers without local paths override `doHash()` (see [Custom providers](06-custom-providers.md)).
 - `fsTemp.hash()` forwards to its backend's `hash()`.
 
 ## Best practices

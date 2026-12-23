@@ -50,8 +50,8 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `otel.longSpan.maxAgeMs` | `number` | `1800000` (30 min) | Milliseconds; `0` makes every span orphaned on the next sweep | Age at which `sweep()` force-closes a span |
-| `otel.longSpan.sweepIntervalMs` | `number` | `60000` | Milliseconds | How often the timer calls `sweep()` |
+| `otel.longSpan.maxAgeMs` | `integer` | `1800000` (30 min) | Milliseconds, at least `0`; `0` makes every span orphaned on the next sweep | Age at which `sweep()` force-closes a span |
+| `otel.longSpan.sweepIntervalMs` | `integer` | `60000` | Milliseconds, at least `1` | How often the timer calls `sweep()` |
 
 Spans are exported only when `OtelTracing` is started; see [Tracing service](01-tracing-service.md#configuration) for `otel.enabled` and the exporter keys.
 

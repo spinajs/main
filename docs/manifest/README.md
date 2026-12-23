@@ -1,19 +1,47 @@
-# @spinajs/manifest
+# `@spinajs/manifest`
 
-Versioned types, JSON Schema and helpers for the application manifest (`manifestVersion: 2`; version 1 fragments, whose `fullPath` and parameter `kind` values mean something else, are refused). See the package README for the reader, hash and merge helpers. To compare two manifests and gate a pull request, read [Manifest diff and CI](diff-and-ci.md); to ship an app that runs from one, read [Deploying a manifest-built app](deploying.md).
+The application manifest is a JSON file that lists what a build found in an app: controllers, routes, schemas, models, commands and more. `spinajs build` writes it, and an app that boots from it reads lists instead of scanning directories. This package holds its types, its JSON Schema, the readers and the functions that compare two manifests.
 
-## Recipes
+It does not analyse code. `@spinajs/compiler` builds the manifest, and `@spinajs/cli` has the commands.
 
-Step-by-step guides for common tasks, from a first manifest build to modes per environment, CI gates, container images and bundles: [manifest recipes](recipes/README.md).
+## Install
+
+`@spinajs/manifest` comes with `@spinajs/configuration`. Install it yourself only for a tool that reads manifests:
+
+```sh
+npm install @spinajs/manifest
+```
+
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| [Runtime](#runtime) | How an app boots from a manifest: modes, the switch, package roots, bundles |
+| [Manifest format](01-manifest-format.md) | Every section and type, and the rules for version, schema and hash |
+| [Reading a manifest](02-reading-a-manifest.md) | Load and validate a manifest, find the files and packages it names |
+| [Tools over a manifest](03-tools-over-a-manifest.md) | Merge, hash, route paths, contract checks, open entry points, the diff API |
+| [Manifest diff and CI](diff-and-ci.md) | Compare two builds and fail a pull request on a breaking change |
+| [Deploying a manifest-built app](deploying.md) | Image build, environment variables, probes, shutdown, troubleshooting |
+| [Production checklist](production-checklist.md) | Ten checks before the first deploy |
+| [Recipes](recipes/README.md) | Step-by-step guides, from a first build to a one-file bundle |
+
+## Quick start
+
+```sh
+npx spinajs build                                  # writes app.manifest.json
+SPINAJS_MANIFEST_MODE=prefer node lib/index.js     # boots from it
+```
+
+[Build a manifest and boot from it](recipes/01-build-and-boot-from-a-manifest.md) explains each step.
 
 ## Runtime
 
-`@spinajs/manifest` exports a runtime that boots read from instead of scanning directories. It adds no dependency: it uses `node:fs`, `node:path`, `node:module` and the package own validator.
+`@spinajs/manifest` exports the runtime that a boot reads from instead of scanning directories. These are its main functions; [Reading a manifest](02-reading-a-manifest.md) describes them all.
 
 | Export | Purpose |
 | --- | --- |
 | `MANIFEST_TOKEN` | `'__manifest__'`, the DI key the loaded manifest is registered under. |
-| `loadRuntimeManifest({ path, mode, validate? }, cwd?)` | Reads the manifest and checks its version and hash. `off` never reads; `prefer` returns `undefined` when the file is missing; `require` throws `ManifestMissing`. Relative paths resolve against `cwd`. A file whose hash matches is not checked against the JSON Schema again: `spinajs build` checks the file it wrote and removes one that fails, and the hash proves it is unchanged. `buildAppManifest` called directly does not check it; `app.root`, which the hash leaves out, is checked whenever it is not a string. An edited or stale file is checked first, so a broken one still throws `ManifestValidationError`. `validate: true`, or `SPINAJS_MANIFEST_VALIDATE=1`, checks every file. |
+| `loadRuntimeManifest({ path, mode, validate?, warn? }, cwd?)` | Reads the manifest and checks its version and hash. `off` never reads; `prefer` returns `undefined` when the file is missing, and warns and returns `undefined` when its hash does not match; `require` throws in both cases. A file with another `manifestVersion` throws in both modes. Relative paths resolve against `cwd`. A file whose hash matches is not checked against the JSON Schema again: `spinajs build` checks the file it wrote and removes one that fails, and the hash proves it is unchanged. `buildAppManifest` called directly does not check it; `app.root`, which the hash leaves out, is checked whenever it is not a string. An edited or stale file is checked first, so a broken one still throws `ManifestValidationError`. `validate: true`, or `SPINAJS_MANIFEST_VALIDATE=1` or `true`, checks every file. |
 | `manifestFileFor(entry, manifest, cwd)` | Built `.js` file of an entry: `src/x/y.ts` of package P becomes `<root of P>/<outDir>/x/y.js`. |
 | `packageRootOf(name, manifest, cwd)` | Install root (real path) of a package listed in `manifest.packages`: `node_modules/<name>` of the nearest ancestor of the app root that has it, as node resolves it, also for an ESM-only package whose `exports` hide `package.json`; Node resolution is the fallback. |
 | `appRootOf(manifest, cwd)` | App root: `SPINAJS_MANIFEST_ROOT` if set (even when `app.root` exists), else `app.root` when it exists on this machine, else `cwd`. |
@@ -47,7 +75,7 @@ The `system.manifest` configuration section (`path`, default `app.manifest.json`
 `ManifestConfigurationSource` (`@spinajs/configuration`, Order 0) decides the effective `system.manifest` once per configuration load, before any package config file loads:
 
 1. `SPINAJS_MANIFEST_MODE` and `SPINAJS_MANIFEST` (environment) win;
-2. then `system.manifest` from the app's own config dirs (`src/config`, `lib/config`, `config`, the app and custom dirs; common file, then the `APP_ENV` file). These are read before anything else, without the `node_modules` walk; a JS file is imported without running its `onConfigLoad`;
+2. then `system.manifest` from the app's own config dirs (`src/config`, `lib/config`, `dist/config`, `build/config`, `config`, the app and custom dirs; common file, then the `APP_ENV` file). These are read before anything else, without the `node_modules` walk; a JS file is imported without running its `onConfigLoad`;
 3. then the defaults.
 
 It registers the result under `MANIFEST_SETTINGS` and the loaded manifest under `MANIFEST` (`MANIFEST_TOKEN`), and the final configuration's `system.manifest` is set to the result, whatever a later source or `onLoad` merged there. The file sources, `ListFromFiles` / `ResolveFromFiles` (`@spinajs/reflection`) and the http and orm sources read `manifestSettingsOf(container)` / `activeManifestOf(container)`; socket contract enforcement (`@spinajs/http-socket`) and `SwaggerService` (`@spinajs/http-swagger`) read `effectiveManifestOf(container)`, which falls back to the `system.manifest` key and the file it names only in an app whose container holds no decision (built without the configuration source); contract testing (`@spinajs/testing`) defaults to the manifest the app container registered; `bootedManifestOf(container)` returns `{ mode, hash }` of the manifest the app booted from, with `hash: null` when it booted without one, and never throws; the hash was checked only when `ManifestConfigurationSource` loaded the file, not for a manifest a host or `withManifest` registered (`/telemetry/health` reports it, see [Check what runs](deploying.md#check-what-runs)); a `system.manifest` key that reaches the configuration any other way switches nothing. An unknown key in the app's `system.manifest` is logged as a warning (the schema then drops it). Only the environment and the app's config files set the switch; a `system.manifest` from another source (a static or remote source, `onLoad`) is replaced by the effective value.
@@ -76,8 +104,8 @@ Check these before you set `prefer` or `require` (`off` changes none of them):
 | `system.manifest.mode` | Behaviour |
 | --- | --- |
 | `off` (default) | Directory scans and the `node_modules/@spinajs/*` config walk, as before. The manifest is never read. |
-| `prefer` | Uses the manifest when the file exists, falls back to discovery for everything it lacks. |
-| `require` | The manifest is the only source of controllers, migrations, schedules, socket controllers and CLI commands. A missing manifest or section fails the boot with `ManifestMissing`. |
+| `prefer` | Uses the manifest when the file exists and its hash matches, else discovery. With a manifest in use, a class it does not list is not loaded. |
+| `require` | The manifest is the only source of controllers, migrations, schedules, socket controllers and CLI commands. A missing manifest fails the boot with `ManifestMissing`, a stale or edited one with a hash error. |
 
 Environment overrides: `SPINAJS_MANIFEST_MODE` and `SPINAJS_MANIFEST` (the file) beat the app's config; `SPINAJS_MANIFEST_ROOT` names the deployed app directory when `app.root` does not exist on the machine that runs it.
 
@@ -182,7 +210,8 @@ The `tenancy` section holds what a build can read about tenants. A fragment has 
 | --- | --- |
 | `models` | Each tenant model by `ModelEntry.id`, with what `@Tenant(options)` or `registerTenantModel(Model, options)` states: `isolation` (`row` or `schema`), `column` (the name of the model's tenant column, or `false` for none) and `rls`. An absent member is the `tenancy.orm.*` default of the application. The same object is `ModelEntry.tenant`. The column itself is a property of the model and is listed with its other columns |
 | `entryPoints` | Every route, socket command and event, queue handler, schedule and CLI command, under the `id` it has in `authz.entryPoints`, with its `tenancy`, what it `declared` and, for `@AllTenants(reason)`, the `reason` |
-| `escapes` | Every `.acrossTenants(reason)` on a query builder and every `runAcrossTenants(reason, fn)` call, with the `reason` and, for a builder, the class name of its `model` when the function shows which model the builder is rooted at |
+| `escapes` | Every `.acrossTenants(reason)` on a query builder and every `runAcrossTenants(reason, fn)` call, with the `reason` and, for a builder, the class name of its `model` when the function shows which model the builder is rooted at. The kind `mark` is code outside `@spinajs/tenancy-orm` that writes the across-tenants mark of a query itself, without a reason (`TEN008`) |
+| `reaches` | What the handler of an entry point reaches, by the compiler's flow pass: a `query` on a tenant model outside every tenant scope, or an `escape`. Each names the `entry`, the call `path` and the `model` when it is known. `spinajs doctor` judges them by the tenancy of the entry point (`TEN010`, `TEN011`). Omitted when empty |
 | `ignores` | Every `// spinajs-tenancy-ignore TENxxx: <reason>` comment that starts a `//` comment (the same text in a string, a template literal, a block or JSDoc comment or JSX text is none, and so is one after other words of the comment or in a `///` comment) |
 
 `tenancy` is the tenant scope the handler starts in:
@@ -222,11 +251,15 @@ A tool that reads the section uses the same rules the merge does: `entryTenancie
 
 `dataMap(manifest)` turns the section into the data map a compliance report or Studio shows: `subjects` (each `@DataSubject` model with its type, the declared `subjectType` or else the table name) and `models`, every model with a personal column or a `@PersonalData.Model` declaration, sorted by model id. A model has its `table`, `connection`, `accessResource` and `tenant` (a tenant model) from its `ModelEntry`, its `erase` (`blank` unless declared `delete`), `retention` and `purpose`, and its `columns` sorted by name with `category`, `retention` and `purpose`. A category the build could not read is `?`. When two packages declare the same key (the subject, the model or one column), the later fragment wins, which is the app over its dependencies. `manifestHash` names the manifest the map was made from. `dataMapMarkdown(map)` renders it as Markdown: the data subjects, then one section per model with its facts and a column table.
 
-```ts
+```ts sample title="src/checks/data-map.ts"
 import { dataMap, dataMapMarkdown, readManifest } from '@spinajs/manifest';
 
-const map = dataMap(await readManifest('.spinajs/manifest.json'));
-console.log(dataMapMarkdown(map));
+async function main(): Promise<void> {
+  const map = dataMap(await readManifest('app.manifest.json'));
+  console.log(dataMapMarkdown(map));
+}
+
+void main();
 ```
 
 An option is recorded only when the source states it as a literal. `mergeFragments` lists the entries of the dependencies first, then the app's. A fragment has the section only when its package declares personal data, so the manifest of an app without `@spinajs/privacy` is unchanged, hash included, and `manifestVersion` stays 2.

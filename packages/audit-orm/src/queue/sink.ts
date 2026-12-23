@@ -1,22 +1,17 @@
 import { AuditConfigError, AuditEventSink } from '@spinajs/audit';
 import type { AuditBatch } from '@spinajs/audit';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, cfg as configured } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { BlackHoleQueueClient, QueueService } from '@spinajs/queue';
 
 import { AuditBatchRecorded } from './event.js';
 import type { WireAuditEvent } from './event.js';
+import type { AuditQueueSection } from './schema.js';
 import { batchSignature, signingKey } from './signing.js';
 
-const DEFAULT_MAX_BYTES = 200000;
 // Room for the message envelope (name, type, ids, headers, trail, source) around the events.
 const ENVELOPE_BYTES = 512;
-
-function maxMessageBytes(): number {
-  const v = DI.get(Configuration)?.get<unknown>(['audit', 'queue', 'maxMessageBytes']);
-  return typeof v === 'number' && Number.isInteger(v) && v >= 1024 ? v : DEFAULT_MAX_BYTES;
-}
 
 function connectionOf(route: unknown): string | undefined {
   if (typeof route !== 'object' || route === null || !('connection' in route)) return undefined;
@@ -74,7 +69,7 @@ export class QueueAuditSink extends AuditEventSink {
     const signature = (events: WireAuditEvent[]) => (key === undefined ? {} : { KeyId: key.id, Sig: batchSignature(key.secret, batch.trail, batch.source, events) });
     // The members join the envelope: its braces go, one comma comes. A signature has the same length for every part.
     const reserved = key === undefined ? 0 : Buffer.byteLength(JSON.stringify(signature([]))) - 1;
-    for (const part of splitBySize(batch.trail, wire, maxMessageBytes(), reserved)) {
+    for (const part of splitBySize(batch.trail, wire, configured<AuditQueueSection>('audit.queue').maxMessageBytes, reserved)) {
       // Persistent: a broker that keeps messages on disk (AMQP) does so only for persistent ones.
       await queue.emit(new AuditBatchRecorded({ Trail: batch.trail, Source: batch.source, Events: part, Persistent: true, ...signature(part) }));
     }

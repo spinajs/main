@@ -8,11 +8,11 @@ for await (const order of Order.where('Status', 'open').order('Id').populate('It
 }
 ```
 
-- `batchSize` (default 500) is the number of rows hydrated and populated per round.
+- `batchSize` (`IStreamOptions`, default 500) is the number of rows hydrated and populated per round.
 - Leaving the loop early (`break`, `return`, a throw) releases the cursor and the pooled connection.
 - An error from the database or from hydration rejects the loop at the row where it happened.
 - Inside `transaction()` the stream sees the transaction's own writes, but it never uses a server cursor there: it pages by keyset (below), so it needs an `order()` and a model with a primary key. A cursor would hold the transaction's connection, and the per-batch relation load or any statement in the loop body would wait for it for ever.
-- Under session settings (`ConnectionSessionSettings`, e.g. postgres row-level security) it pages by keyset too: the settings are transaction-local, and each page applies them in a transaction of its own.
+- Under [session settings](34-session-settings.md) (`ConnectionSessionSettings`, e.g. postgres row-level security) it pages by keyset too: the settings are transaction-local, and each page applies them in a transaction of its own.
 - A query middleware that asks for a transaction (`QueryMiddleware.transactional()`) also pages by keyset; each page runs in its own short transaction. Open the transaction around the loop when the whole stream must be one.
 - `stream()` cannot follow `first()`.
 
@@ -31,7 +31,7 @@ for await (const order of Order.where('Status', 'open').order('Id').populate('It
 
 A stream on a cursor holds one pooled connection until the loop ends, so a loop body that runs a statement on the same connection name needs a second pool slot: with `Pool.Max` 1 it waits for ever. PGlite is the exception: its cursor is held by the session, not by a statement in progress, so its one session is free between batches. On postgres the open cursor also holds its snapshot and an `ACCESS SHARE` lock on the tables it reads.
 
-A driver that has a cursor sets `supportedFeatures().streaming` and implements `executeStreamOnDb(stmt, params, { batchSize })`. A driver whose client pushes rows as events can buffer them in `RowQueue` (`@spinajs/orm-sql`), which pauses the source while `batchSize` rows wait.
+A driver that has a cursor sets `supportedFeatures().streaming` and implements `executeStreamOnDb(stmt, params, { batchSize })`. A driver whose client pushes rows as events can buffer them in [`RowQueue`](../orm-sql/01-sql-driver.md#streaming) (`@spinajs/orm-sql`), which pauses the source while `batchSize` rows wait.
 
 ## Without a cursor: keyset pages
 

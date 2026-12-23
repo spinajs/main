@@ -110,6 +110,7 @@ See [Environments](../02-environments.md) and [Config files](../03-config-files.
 - **An empty `APP_ENV`.** `APP_ENV=` means production for the files and the flags.
 - **Case.** `Local` and `local` are different environments and load different files.
 - **Arrays replace.** An environment file's array replaces the shared file's array; list every entry again.
+- **Two formats for one section.** The app's JSON files merge after its JS files, so `mailer.json` wins over `mailer.prod.js`. Use one format per section.
 - **A dot in a shared file name.** `mailer.settings.js` is not a shared file: it loads only in an environment named `settings`.
 
 ## See also

@@ -10,9 +10,9 @@ import { loggableUrl, replyStarted, sendReplyInPlace } from '../reply-pipeline.j
 import { RawJsonResponse } from '../response-methods/rawJson.js';
 
 export interface IDeadlineConfiguration {
-  enabled?: boolean;
+  enabled: boolean;
   /** Milliseconds a request may take. */
-  ms?: number;
+  ms: number;
 }
 
 const DEADLINE_BODY = Object.freeze({ error: Object.freeze({ code: 'deadline_exceeded', message: 'The request took too long' }) });
@@ -94,7 +94,7 @@ function disarmDeadline(ctx: IFinishContext): void {
 @Injectable(ServerMiddleware)
 export class RequestDeadline extends ServerMiddleware {
   @Config('http.deadline')
-  protected Deadline: IDeadlineConfiguration | undefined;
+  protected Deadline: IDeadlineConfiguration;
 
   @Logger('http')
   protected Log!: Log;
@@ -107,11 +107,11 @@ export class RequestDeadline extends ServerMiddleware {
   }
 
   public isEnabled(): boolean {
-    return this.Deadline?.enabled === true;
+    return this.Deadline.enabled;
   }
 
   public onBefore(ctx: IMiddlewareContext): void {
-    armDeadline(ctx, (this.ms ??= this.Deadline?.ms ?? 30_000), this.Log);
+    armDeadline(ctx, (this.ms ??= this.Deadline.ms), this.Log);
   }
 
   public onFinish(ctx: IFinishContext): void {

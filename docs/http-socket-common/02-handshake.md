@@ -6,17 +6,18 @@ The `Handshake` is the socket.io `auth` object a client sends when it connects: 
 
 1. The client builds `{ ...appFields, protocol: PROTOCOL_VERSION, clientId }`. `@spinajs/http-socket-client` takes `appFields` from its `auth` callback and sets `protocol` and `clientId` last, so app fields cannot override them.
 2. socket.io sends it as `io(url, { auth })`.
-3. `@spinajs/http-socket` checks it, in this order:
+3. `@spinajs/http-socket` checks it, in this order. A server that is shutting down refuses every handshake with `unavailable` and `retryAfterMs` first.
    1. The request origin against the CORS origins: `forbidden`.
    2. `protocol === PROTOCOL_VERSION`: `version_mismatch` with `details: { server: PROTOCOL_VERSION }`.
    3. `clientId` is a non-empty string of at most `MAX_ID_LENGTH` (128) printable ASCII characters (`isId`): `invalid_argument`.
-   4. The principal sources identify the caller from the handshake (token, cookies, app fields): `unauthenticated` when they refuse.
+   4. The principal sources identify the caller from the handshake (token, headers, app fields): `unauthenticated` when one refuses, or when none answers and `http.socket.auth.required` is on.
+   5. The app's `SocketConnectionContext` classes add their values, such as a tenant. An error they throw refuses the handshake with its own code.
 4. A refused handshake rejects the connection with a socket.io `connect_error` whose `data` is the `SocketError`.
 5. The client reads `data` with `isSocketError()`:
    - `unauthenticated`: it stops and emits `auth_required`.
    - `version_mismatch`: it stops and emits `incompatible`.
    - Any other non-retryable code except `internal`: it stops and emits `refused`.
-   - Anything else: it retries, waiting `retryAfterMs` when the error carries one.
+   - Anything else: it retries, waiting at least `retryAfterMs` when the error carries one.
 
 ## `Handshake` fields
 
@@ -72,14 +73,14 @@ const client = new SocketClient({ url, clientId, auth: tenantAuth(token, 'acme')
 ## Important behaviour
 
 - `protocol` and `clientId` always come from the client itself; an app field named `protocol` or `clientId` is overwritten.
-- The `auth` callback runs on every connect attempt, so it can return a fresh token after a refresh.
+- The `auth` callback runs on every connect attempt, so it can return a fresh token after a refresh. When it throws, the client stops and emits `auth_required`.
 - The origin check runs first: no principal source sees the credentials of a cross-site socket.
 - App fields are untrusted client input. The server copies them as sent; validate each one where you read it.
 
 ## Best practices
 
 - Keep `clientId` stable per install, e.g. persisted in storage. Durable command keys and ordering are built from it.
-- Put credentials in `token` and use app fields for routing data (tenant, build). The authn principal source of `@spinajs/http-socket` turns `auth.token` into `Authorization: Bearer <token>` when the request has no `Authorization` header, since browsers cannot set WebSocket headers.
+- Put credentials in `token` and use app fields for routing data (tenant, build). The authn principal source of `@spinajs/http-socket` turns `auth.token` into `Authorization: Bearer <token>` when the request has no `Authorization` header, since browsers cannot set WebSocket headers. It never reads cookies: a browser sends them with a socket opened from any site.
 - Handle `version_mismatch` in the UI as "update the app": the client does not retry it.
 
 ## Patterns and antipatterns

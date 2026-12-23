@@ -89,27 +89,16 @@ describe('DefaultKeyRegistry key cache', () => {
     assert.strictEqual((await w.byId(key.kid)).reads, 1);
   });
 
-  for (const [ttlSeconds, warned] of [
-    [3600, [{ fields: { configured: 3600, max: 300 }, setting: true }]],
-    [300, []],
-  ] as const) {
-    it(`keeps a key at most 300 s with ttlSeconds ${ttlSeconds}, and warns ${warned.length === 0 ? 'nothing' : 'once, naming the setting'}`, async () => {
-      const w = world({ ttlSeconds, maxEntries: 10_000 });
-      const warnings: { fields: unknown; message: string }[] = [];
-      Object.defineProperty(w.registry, 'Log', { value: { warn: (fields: unknown, message: string) => void warnings.push({ fields, message }) } });
-      const key = await w.register();
-      await w.byId(key.kid);
+  it('keeps a key 300 s with ttlSeconds 300, the schema maximum', async () => {
+    const w = world({ ttlSeconds: 300, maxEntries: 10_000 });
+    const key = await w.register();
+    await w.byId(key.kid);
 
-      clock.tick(300 * SECOND - 1);
-      assert.strictEqual((await w.byId(key.kid)).reads, 0, 'still cached just before the cap');
-      clock.tick(1);
-      assert.strictEqual((await w.byId(key.kid)).reads, 1, 'read again at the cap');
-      assert.deepStrictEqual(
-        warnings.map((w) => ({ fields: w.fields, setting: w.message.includes('authn.keys.cache.ttlSeconds') })),
-        warned,
-      );
-    });
-  }
+    clock.tick(300 * SECOND - 1);
+    assert.strictEqual((await w.byId(key.kid)).reads, 0, 'still cached just before the ttl');
+    clock.tick(1);
+    assert.strictEqual((await w.byId(key.kid)).reads, 1, 'read again at the ttl');
+  });
 
   it('serves a revoked key with its revokedAt right after revoke, and publishes the revoke', async () => {
     const w = world();
@@ -167,12 +156,6 @@ describe('DefaultKeyRegistry key cache', () => {
     const key = await w.register();
     for (let i = 0; i < 3; i++) {
       assert.strictEqual((await w.byId(key.kid)).reads, 1);
-    }
-  });
-
-  it('refuses a cache config outside its range', () => {
-    for (const cache of [{ ttlSeconds: -1, maxEntries: 10 }, { ttlSeconds: 1.5, maxEntries: 10 }, { ttlSeconds: 10, maxEntries: 0 }, { ttlSeconds: Number.NaN, maxEntries: 10 }]) {
-      assert.throws(() => keysOptionsFor({ cache }), /authn\.keys\.cache/, JSON.stringify(cache));
     }
   });
 });

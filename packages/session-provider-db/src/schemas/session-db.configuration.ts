@@ -1,0 +1,11 @@
+export const SESSION_DB_CONFIGURATION_SCHEMA = {
+  $id: 'spinajs/session-provider-db.configuration.schema.json',
+  $configurationModule: 'authn.session.db',
+  description: 'DbSessionStore configuration (authn.session.db)',
+  type: 'object',
+  properties: {
+    // setInterval runs a delay outside 1..2^31-1 every millisecond.
+    cleanupInterval: { type: 'integer', minimum: 1, maximum: 2147483647, default: 600000, description: 'Milliseconds between two sweeps of expired sessions.' },
+    cleanupBatch: { type: 'integer', minimum: 1, default: 500, description: 'Rows a sweep selects and deletes per statement.' },
+  },
+};

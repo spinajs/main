@@ -3,6 +3,7 @@ import 'mocha';
 
 import { bootConfiguration, violationPaths } from '@spinajs/authz-testing';
 
+import teamsConfig from '../src/config/teams.js';
 import { TEAMS_CONFIGURATION_SCHEMA, TEAMS_DEFAULTS } from '../src/index.js';
 
 const expect = chai.expect;
@@ -21,10 +22,25 @@ describe('teams configuration schema', () => {
     expect(TEAMS_DEFAULTS).to.deep.equal({ subTeamsInParent: true, graceDays: 30, defaultTtlHours: 168, subject: 'You are invited to join a team' });
   });
 
+  it('ships a config file equal to the schema defaults', async () => {
+    const { child, configuration } = await bootConfiguration({}, [TEAMS_CONFIGURATION_SCHEMA]);
+    try {
+      expect(configuration.get('teams')).to.deep.equal(teamsConfig.teams);
+    } finally {
+      await child.dispose();
+    }
+  });
+
   it('refuses a short secret, a negative grace and an unknown key', async () => {
     const paths = await violationPaths(bootConfiguration({ teams: { invitations: { secret: 'short' }, deletion: { graceDays: -1 }, membership: { subTeamsInParent: 'yes' } } }, [TEAMS_CONFIGURATION_SCHEMA]));
     expect(paths).to.include('teams.invitations.secret');
     expect(paths).to.include('teams.deletion.graceDays');
     expect(paths).to.include('teams.membership.subTeamsInParent');
+  });
+
+  it('refuses a default invitation lifetime past a year, and a teams.tenancy that is not a boolean', async () => {
+    const paths = await violationPaths(bootConfiguration({ teams: { invitations: { defaultTtlHours: 24 * 365 + 1 }, tenancy: 'yes' } }, [TEAMS_CONFIGURATION_SCHEMA]));
+    expect(paths).to.include('teams.invitations.defaultTtlHours');
+    expect(paths).to.include('teams.tenancy');
   });
 });

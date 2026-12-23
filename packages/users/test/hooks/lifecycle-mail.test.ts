@@ -11,6 +11,7 @@ import type { ActionName, AfterContext } from '@spinajs/hooks';
 
 import { User, UserLifecycleMailHook } from '../../src/index.js';
 import { activate, ban, create, deactivate, deleteUser, expirePassword, notifyPasswordWillExpire, requestEmailChange, restoreUser, unban, updateUser } from '../../src/actions.js';
+import { setPastSchema } from '../support/set-past-schema.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, storedUser } from '../support/users-db.js';
 import { freshHooks } from './support.js';
 
@@ -202,7 +203,7 @@ describe('UserLifecycleMailHook (HOOK-4, R1)', function () {
 
   it('with users.email.banned unset, ban succeeds and the failure is logged by its class', async () => {
     const u = await made('mail-unset');
-    DI.get(Configuration)!.set('users.email.banned', undefined);
+    setPastSchema(DI.get(Configuration)!, 'users.email.banned', undefined);
     const hook = (await DI.resolve(UserLifecycleMailHook)) as unknown as { Log: { warn: (fields: Record<string, unknown>, template: string) => void } };
     const warn = sinon.stub(hook.Log, 'warn');
 

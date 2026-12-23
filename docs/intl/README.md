@@ -63,8 +63,8 @@ main();
 
 - [`@spinajs/configuration`](../configuration/README.md): supplies `intl.*` and `system.dirs.locales`; this package ships its own `config/locales` file with the `intl` defaults.
 - [`@spinajs/di`](../di/README.md): `Intl` is an `AsyncService` registered under the `Intl` key; sources are a [multi-implementation list](../di/06-multiple-implementations.md).
-- `@spinajs/intl-http` (no docs folder yet): `IntlHttpMiddleware` sets `req.storage.language` from the `lang` query parameter, cookie or `x-lang` header; `@Lang()` injects it into an action.
-- `@spinajs/intl-orm` (no docs folder yet): `DbTranslationSource` adds phrases from the `IntlTranslation` model; `IntlQueryMiddleware` translates model queries to `guessLanguage()`.
-- `@spinajs/templates`, `@spinajs/templates-pug`, `@spinajs/templates-handlebars` (no docs folders yet): render with `guessLanguage()` and expose `__`, `__n`, `__l`, `__h` built from the `__translate*` helpers.
+- [`@spinajs/intl-http`](../intl-http/README.md): `IntlHttpMiddleware` sets `req.storage.language` from the `lang` query parameter, cookie or `x-lang` header; `@Lang()` injects it into an action.
+- [`@spinajs/intl-orm`](../intl-orm/README.md): `DbTranslationSource` adds phrases from the `IntlTranslation` model; `IntlQueryMiddleware` translates model queries to `guessLanguage()`.
+- [`@spinajs/templates`](../templates/README.md), [`@spinajs/templates-pug`](../templates-pug/README.md), [`@spinajs/templates-handlebars`](../templates-handlebars/README.md): render with `guessLanguage()` and expose `__`, `__n`, `__l`, `__h` built from the `__translate*` helpers.
 - [`@spinajs/electron`](../electron/03-renderer-services.md#intl-and-electronrendererintl): `ElectronRendererIntl`, a renderer-side `Intl` that forwards `__()` to main over IPC.
 - [`@spinajs/cli`](../cli/07-cli-service.md): `Cli.translate()` uses the global `__` when it exists.

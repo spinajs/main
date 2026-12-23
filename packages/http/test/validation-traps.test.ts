@@ -9,8 +9,8 @@ import { ValidationTraps } from './controllers-validation/ValidationTraps.js';
 
 // TestConfiguration leaves out the validation section, so Ajv would not coerce; these are the shipped defaults.
 class CoercingConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config.validation = { allErrors: true, removeAdditional: false, useDefaults: true, coerceTypes: true, messages: false };
   }
 }

@@ -7,7 +7,7 @@ A logger is a named `Log` resolved from DI. Call one of its eight level methods 
 1. `DI.resolve(Log, ['checkout'])` calls the factory registered for `Log` in `log.ts`.
 2. The factory returns the cached logger from `Log.Loggers` when one with that name exists.
 3. When no `Configuration` is registered yet, it returns an `InternalLoggerProxy` from `@spinajs/internal-logger` and caches it in `Log.InternalLoggers`. See [Bootstrap, flushing and shutdown](14-bootstrap-flushing-and-shutdown.md#logging-before-configuration).
-4. Otherwise it resolves `'__logImplementation__'` (by default `FrameworkLogger`) with the name, the variables and the parent. `FrameworkLogger.resolve()` reads `logger` config, matches rules, resolves targets and filters, and stores itself in `Log.Loggers`.
+4. Otherwise it resolves the token `LOG_IMPLEMENTATION` (`'__logImplementation__'`, by default `FrameworkLogger`) with the name, the variables and the parent. `FrameworkLogger.resolve()` reads `logger` config, matches rules, resolves targets and filters, and stores itself in `Log.Loggers`.
 5. A level method, eg. `info()`, first checks `isEnabled(level)` against the effective level. A disabled call returns before any entry is built.
 6. `wrapWrite()` picks the call shape from the first argument and calls `createLogMessageObject()`, which merges ambient context, the core fields (`logger`, `level`, `message`, `error`) and the logger variables, then runs the [serializers](11-structured-logging-and-serializers.md).
 7. `FrameworkLogger.write()` runs the logger [filters](09-filters.md), then writes the entry to every target whose level window holds its level. The result is `Promise.allSettled()` of the target writes, so one failing target never fails the call.
@@ -20,7 +20,7 @@ sequenceDiagram
   participant Filters
   participant Target
   App->>DI: resolve(Log, ['checkout'])
-  DI->>Logger: '__logImplementation__' (first time only)
+  DI->>Logger: LOG_IMPLEMENTATION (first time only)
   Logger->>Logger: resolve(): rules, targets, filters
   App->>Logger: info({ orderId }, 'order ${orderId} placed')
   Logger->>Logger: isEnabled(Info), createLogMessageObject()
@@ -53,7 +53,7 @@ sequenceDiagram
 | Resolve by name | `DI.resolve(Log, ['orders'])` | Same name returns the same instance. Synchronous: `Log` is a `SyncService`. |
 | Property decorator | `@Logger('orders') protected Log: Log;` | Lazy getter. Looks for a resolved logger with that name first, then resolves one. |
 | Child logger | `log.child('db')` | Resolves a logger named `<parent>.db`. It matches rules under that dotted name. |
-| String token | `DI.resolve<Log>('__log__', ['orders'])` | Same factory under a string, for packages that cannot import `Log`. Not for application code. |
+| `LOG` token | `DI.resolve(LOG, ['orders'])` | Same factory under the typed token `LOG` (name `'__log__'`) of `@spinajs/log-common`, for packages that must not import `@spinajs/log`. Not for application code. |
 
 ## Decorators
 
@@ -67,7 +67,7 @@ Every level method (`trace`, `debug`, `info`, `success`, `warn`, `error`, `fatal
 
 | First argument | Example | Result |
 | --- | --- | --- |
-| `string` | `log.info('user %s logged in', userId)` | Message is a printf format; arguments fill it. An `Error` after them becomes the `error` field. |
+| `string` | `log.info('order %d placed', orderId)` | Message is a printf format; arguments fill it. An `Error` after them becomes the `error` field. |
 | `Error` | `log.error(err, 'cannot save order %d', id)` | `error` field holds the serialized error. With no message, the message is `err.message`. |
 | plain object | `log.info({ orderId, total }, 'order ${orderId} placed')` | Fields merge into the entry. The message is a template over **these fields only**, then printf arguments apply. |
 
@@ -84,7 +84,7 @@ Every level method (`trace`, `debug`, `info`, `success`, `warn`, `error`, `fatal
 | `%j`, `%o`, `%O` | JSON, `String()` when it cannot stringify |
 | `%%` | `%`, consumes no argument |
 
-A specifier with no argument left stays as written. Arguments left after the format are appended, space-separated, objects as JSON. When the call has no error of its own (no `Error` first, no `error` field), the first `Error` among them becomes the entry's `error`, as in the error-first shape, so `log.warn('read of %s failed', file, err)` prints `err.message` through `${error:message}`. It is still appended when its JSON form is not `{}` (enumerable fields such as `InvalidArgument`'s `fieldName`, or a `toJSON()`), so nothing printed before is lost, and a text layout then shows both: `log.warn('read failed', new NotFound())` with `status = 404` prints `WARN read failed {"status":404} Exception: not found (lg)`. Only a value that passes `instanceof Error` is taken: an error from another realm or a plain object that looks like one stays an appended argument, the same rule the `error` serializer uses. An `Error` that a specifier fills stays in the message, as `{}` when it has no enumerable fields; pass it after the format arguments or first.
+A specifier with no argument left stays as written. Arguments left after the format are appended, space-separated, objects as JSON. When the call has no error of its own (no `Error` first, no `error` field), the first `Error` among them becomes the entry's `error`, as in the error-first shape, so `log.warn('attempt %d failed', attempt, err)` prints `err.message` through `${error:message}`. It is still appended when its JSON form is not `{}` (enumerable fields such as `InvalidArgument`'s `fieldName`, or a `toJSON()`), so nothing printed before is lost, and a text layout then shows both: `log.warn('read failed', new NotFound())` with `status = 404` prints `WARN read failed {"status":404} Exception: not found (lg)`. Only a value that passes `instanceof Error` is taken: an error from another realm or a plain object that looks like one stays an appended argument, the same rule the `error` serializer uses. An `Error` that a specifier fills stays in the message, as `{}` when it has no enumerable fields; pass it after the format arguments or first.
 
 ### Field templates
 
@@ -114,7 +114,7 @@ In the object shape, the message is rendered by `renderTemplate()`:
 
 - **Variables apply when the logger is created.** The `variables` of `DI.resolve(Log, [name, variables])`, `@Logger(name, variables)` and `child(name, variables)` become the new logger's variables. A child starts with a copy of its parent's variables, overridden by its own. A later resolve of an existing name returns the cached logger and ignores the variables; call `addVariable()` on it instead.
 - **Reserved field names.** Object fields named `logger`, `level` or `message` are ignored: the entry keeps its own logger name, level and message. A `${message}` placeholder in the template still renders the field.
-- **Text layouts expand `${...}` inside the message.** The console and file targets render `message` through `format()` again, so a printf argument like `'${env:DB_PASSWORD}'` prints the environment variable. Field templates escape `$`, so untrusted values are safe only in the object shape.
+- **Untrusted text goes into a field, never into the message or its arguments.** Text from a client, a file or another system is logged with the object shape: `log.warn({ email }, 'login failed for ${email}')`. Only that shape escapes the values it puts into the message. The string shape and printf arguments are for constant text, numbers and ids your code creates.
 - A logger resolves its rules and targets once, on first resolve. Changing `logger` config later does not affect existing loggers; `Log.clearLoggers()` and a new resolve do.
 - Until an instance of `Configuration` is resolved (`DI.has(Configuration)`), `DI.resolve(Log, ...)` returns an `InternalLoggerProxy`. A reference taken then stays a proxy: its calls replay into the real logger, but `setLevel()`, `addTarget()` and `flush()` on it do nothing.
 - `@Logger` defines the property on the class prototype, so assigning to it in a subclass or a test throws in strict mode.
@@ -122,14 +122,14 @@ In the object shape, the message is rendered by `renderTemplate()`:
 ## Best practices
 
 - Name loggers after a module or a dotted namespace (`orders`, `orders.payments`) so rules can route them with `orders*` or `orders.*`.
-- Put untrusted input into fields, never into the message string: `log.warn({ email }, 'login failed for ${email}')`.
+- Give an error call its own message: `log.error(err, 'import failed')`. With no message the entry takes `err.message`, which can hold text from outside.
 - Pass the `Error` as the first argument; the `error` serializer then keeps its stack, `cause` chain and `code`.
 - Resolve the logger once (a property, a module constant) instead of on every call; the factory is cheap but the decorator is cheaper.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: user input in a printf argument is re-expanded by text layouts
+// Don't: text from a client as a printf argument is not escaped
 log.warn('login failed for %s', req.body.email);
 
 // Do: fields are escaped and stay structured in JSON targets
@@ -201,4 +201,4 @@ export async function chargeCard(orderId: number, charge: () => Promise<void>): 
 
 - [Configuration and rules](02-configuration-and-rules.md): which targets a logger name reaches.
 - [Structured logging and serializers](11-structured-logging-and-serializers.md): what the object shape produces in JSON targets.
-- [Replacing the logger](17-replacing-the-logger.md): the factory and `'__logImplementation__'` behind `DI.resolve(Log, ...)`.
+- [Replacing the logger](17-replacing-the-logger.md): the factory and `LOG_IMPLEMENTATION` behind `DI.resolve(Log, ...)`.

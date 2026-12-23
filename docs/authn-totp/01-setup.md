@@ -14,7 +14,7 @@ What happens on first use:
 
 1. Importing the root entry registers `TotpMfaStep` as an `MfaStep` and `TotpService` as the `MfaEnrolmentService` of `@spinajs/authn/contracts`. Nothing is read yet.
 2. The first call on `TotpMfaStep` resolves its dependencies once and keeps them: the `MfaSecretStore`, the key ring built by `mfaKeyRingFrom(authn.mfa.encryptionKey)`, the options of `authn.mfa.totp` and the optional `IdentityStore`.
-3. It fails with `InvalidOperation` when no `MfaSecretStore` is registered (the message names `@spinajs/authn-totp/db`), and with `InvalidOption` when `authn.mfa.encryptionKey.secret` is not set or a `authn.mfa.totp` value is out of range.
+3. It fails with `InvalidOperation` when no `MfaSecretStore` is registered (the message names `@spinajs/authn-totp/db`), and with `InvalidOption` when `authn.mfa.encryptionKey.secret` is not set. An `authn.mfa.totp` value out of range fails the boot with `InvalidConfiguration`.
 
 `@spinajs/authn` checks the key earlier: `TotpMfaStep` declares `storesSecrets: true`, so outside development and test a missing `authn.mfa.encryptionKey` fails boot; in development and test it only warns. See [`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md).
 
@@ -71,7 +71,7 @@ The package ships no table and no migration. `DbMfaSecretStore` writes `authn_mf
 - `import '@spinajs/authn-totp/db'` loads all of `@spinajs/authn-orm`: its migration, `DbAuthnThrottle`, `DbMfaEnrolments` and its other stores register too. The root entry loads none of them.
 - With `DbMfaEnrolments` registered, `DefaultMfaPolicy` refuses the password login of a user with a confirmed `totp` row once `totp` is no longer in `authn.mfa.steps`. Remove the enrolments before you remove the step. See [`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md).
 - The step reads its options, key ring and store on first use and keeps them for its lifetime. A config change at runtime, such as a new key, takes effect after a restart.
-- A `authn.mfa.totp` value out of range fails on first use with `InvalidOption`, also when it never went through the schema (constructor options, `Configuration.set` at runtime).
+- An `authn.mfa.totp` value out of range fails the boot with `InvalidConfiguration` naming the key. Constructor `options` are not checked: pass values within the schema ranges.
 
 ## Best practices
 

@@ -203,24 +203,24 @@ export interface EmailConfiguration {
   /**
    * Default queue-level retry policy for deferred emails.
    */
-  retry?: {
+  retry: {
     /**
      * How many times a deferred email job is retried on failure. Defaults to 3.
      */
-    count?: number;
+    count: number;
   };
 
   /**
    * Reset and invite mails sent by `EmailPasswordMailer`.
    */
-  password?: PasswordMailConfiguration;
+  password: PasswordMailConfiguration;
 
-  attachments?: {
+  attachments: {
     /**
      * Default true: `send` reads every attachment through its filesystem as the sending principal, before the
      * transport. False leaves the reading to the transport, which reads as whoever runs it.
      */
-    check?: boolean;
+    check: boolean;
   };
 }
 

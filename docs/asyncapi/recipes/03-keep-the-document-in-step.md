@@ -94,6 +94,7 @@ Equal values mean the server runs the build the document describes. `null` from 
 
 - **Review the change, not only the file.** `spinajs manifest:diff base.manifest.json head.manifest.json` lists socket commands and events that were added, removed or changed their schemas. Socket changes are reported, not classified as breaking: review them by hand ([Manifest diff and CI](../../manifest/diff-and-ci.md)).
 - **TypeScript clients.** A TypeScript client does not need the AsyncAPI file: `spinajs generate:client` writes typed socket calls from the same manifest ([Typed contracts](../../http-socket-client/07-typed-contracts.md)).
+
 ## Pitfalls
 
 - **Channel addresses are not socket.io event names.** `socket/notes/add` names the command in the document. On the wire, the client emits `cmd` with the name `notes.add`, and a stream reply arrives as `chunk`, `end` and `fail` frames ([Wire protocol](../../http-socket-common/01-wire-protocol.md)).

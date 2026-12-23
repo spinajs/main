@@ -134,7 +134,7 @@ Exported types for overrides:
 
 Subclass `SqsQueueClient` when the transport still talks to SQS and you change one step. Rules that keep the subclass working:
 
-- Decorate it `@PerInstanceCheck()` **and** `@Injectable(QueueClient)`. `@Injectable()` registers only the class it decorates. Any DI decorator on the subclass (`@Autoinject`, `@Config`) gives it its own descriptor with the default `Singleton` lifetime, so restate `@PerInstanceCheck()` or two connections share one instance.
+- Decorate it `@Injectable(QueueClient)`: `@Injectable()` registers only the class it decorates. The `@PerInstanceCheck()` lifetime is inherited, also when the subclass has its own `@Autoinject` or `@Config` members.
 - Import the module before `QueueService` resolves, for example from your bootstrap code.
 - `@Autoinject` properties are filled only when DI builds the class. A factory that calls `new` skips them.
 - Keep `pollLoop()` and `handleMessage()` free of unhandled rejections. They run detached; a throw that escapes is lost or crashes the process.

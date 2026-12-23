@@ -50,7 +50,8 @@
 | Member | Behaviour |
 | --- | --- |
 | `add(ts)`, `subtract(ts)` | Take a `TimeSpan`, not a `TimeSpanLike` |
-| `addDays`, `addHours`, `addMinutes`, `addSeconds`, `addMilliseconds` and the `subtract*` pairs | Take a number of units |
+| `addDays`, `addHours`, `addMinutes`, `addSeconds`, `addMilliseconds` | Add a number of units |
+| `subtractDays`, `subtractHours`, `subtractMinutes`, `subtractSeconds`, `subtractMilliseconds` | Subtract a number of units |
 | `multiply(factor)`, `divide(divisor)` | `InvalidArgument` for a non-number or `NaN`; `divide(0)` throws `Error('Cannot divide TimeSpan by zero')` |
 | `negate()`, `abs()`, `duration()` | Sign change; `duration()` is `abs()` |
 | `equals(other)` | `true` only for a `TimeSpan` with the same milliseconds |
@@ -117,7 +118,7 @@ console.log(fromConfig.get('greeting'), fromMs, fromParts);
 
 - `fromTime` has two overloads only. A call with four numbers does not compile; at runtime the fourth number is ignored.
 - `parse` throws on a string without `:` (`Error('Invalid TimeSpan format...')`) and on non-numeric parts (`InvalidArgument`, code `NAN_VALUE`). It returns `null` only for empty input.
-- Factories and `parse` throw `Error('TimeSpanTooLong')` beyond `Number.MAX_SAFE_INTEGER` milliseconds.
+- The `from<Unit>` factories, `fromTime`, and `parse` of a string or a `TimeLike` object throw `Error('TimeSpanTooLong')` beyond `Number.MAX_SAFE_INTEGER` milliseconds. The constructor and `parse(number)` take the number as it is, `NaN` included.
 - `parse('1.5')`, a decimal without `:`, throws: one token is not a span.
 - Fractional seconds are padded or truncated to three digits: `'00:00:01.1'` is 1100 ms, `'00:00:01.1234'` is 1123 ms.
 - A leading `-` negates the whole span: `'-01:30:00'` is minus 90 minutes, so negative spans round-trip through `toString()` and `parse()` like positive ones.

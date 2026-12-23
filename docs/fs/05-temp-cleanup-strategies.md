@@ -62,6 +62,7 @@ export class QuotaTempCleanupStrategy extends TempCleanupStrategy {
   public start(backend: fs, options: IFsTempOptions): void {
     this.stop();
     this.timer = setInterval(() => void this.safeCleanup(backend, options), options.cleanupInterval ?? 60_000);
+    this.timer.unref();
   }
 
   public stop(): void {
@@ -122,13 +123,14 @@ export class SweepOnStartTempCleanupStrategy extends MaxAgeTempCleanupStrategy {
 - A strategy registered without `@NewInstance()` is a singleton: two temp providers would share one schedule, and the second `start()` would stop the first.
 - `start()` runs inside `fsTemp.resolve()`, so an exception there fails the whole `fsService` boot.
 - Both shipped strategies sweep the backend root only, not subdirectories.
-- Give an `fsNative` backend a `basePath`. Without one, the sweep lists the host root `/`, while `stat()` and `rm()` resolve those names against the current working directory.
+- Give an `fsNative` backend a `basePath`. Without one, listing its root fails, so every sweep only logs a warning and deletes nothing.
+- The timers of both shipped strategies do not keep the process alive, so a CLI command or a script can still end while cleanup is on.
 - `CronTempCleanupStrategy` logs a warning when `cleanupInterval` is also set, and ignores it.
 
 ## Best practices
 
 - Call `safeCleanup()`, not `cleanup()`, from your schedule: a remote backend that fails must not crash a timer callback.
-- Call `this.stop()` at the start of `start()`.
+- Call `this.stop()` at the start of `start()`, and `unref()` your timer so it does not hold the process open.
 - Put custom keys of your strategy in the temp provider entry and type them with an interface extending `IFsTempOptions`.
 
 ## Patterns and antipatterns

@@ -8,7 +8,7 @@ Renderers that compile templates (handlebars, pug and your own `CompiledTemplate
 
 1. `CacheMode` picks the mode: `templates.cache.mode` when set; otherwise `always` when `configuration.isDevelopment` is `true`, else `cache`.
 2. `always`: `compile()` runs and nothing is stored.
-3. The key is `normalizeTemplate(template)`; the entry is read from the renderer's `Cache` map.
+3. The key is `normalizeTemplate(template)`; the entry (`ITemplateCacheEntry`: `compiled` and `token`) is read from the renderer's `Cache` map.
 4. `cache`: an existing entry is returned. A miss runs `compile()` and stores `{ compiled, token: null }`.
 5. `revalidate`: `changeToken(template)` reads the source's change token ([Template sources](02-template-sources.md#how-it-works)).
    - Entry exists and the token equals the stored one: the entry is returned.
@@ -93,8 +93,9 @@ void main();
 ## Important behaviour
 
 - Each renderer instance has its own `Cache`. Entries are never evicted; memory grows with the number of distinct template keys.
-- Concurrent first renders of one template share a single `compile()` call. Entries are never evicted.
-- `revalidate` prefers a stale entry over a failed render when `stat()` fails, and logs `Cannot stat template ...`.
+- Concurrent first renders of one template share a single `compile()` call.
+- `revalidate` prefers a stale entry over a failed render when `stat()` fails, and logs `Cannot stat template ...`. A deleted template is therefore still rendered until restart.
+- The token covers the named file only. An edit of a pug `include` or an MJML `mj-include` partial does not change it.
 - A miss in `revalidate` whose `stat()` failed stores the token `null`; the next successful `stat()` recompiles.
 - Renderers that do not call `withCache()` do not cache: csv, xlsx, mjml (its handlebars step is cached by the handlebars renderer) and the puppeteer renderers (their pug step is cached by the pug renderer).
 - `configuration.isDevelopment` and `templates.cache.mode` are read on every render, so changing them with `Configuration.set()` takes effect on the next render.

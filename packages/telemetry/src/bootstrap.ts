@@ -20,7 +20,7 @@ export class TelemetryBootstrapper extends Bootstrapper {
     const cfg = await DI.resolve(Configuration);
     const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
 
-    if (cfg.get<boolean>('telemetry.collectDefaultMetrics', true)) {
+    if (cfg.get<boolean>('telemetry.collectDefaultMetrics')) {
       metrics.collectDefault();
     }
 

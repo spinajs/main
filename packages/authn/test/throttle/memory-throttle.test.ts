@@ -14,7 +14,6 @@ import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '..
 import { configuredChild, configurationOf, pinConfiguration, violationPaths } from '../behaviour/harness.js';
 import { Lockout } from '../mutation/throttle-mutants.js';
 import { TestLog, useTestLog } from '../audit/test-log.js';
-import { setPastSchema } from '../support/set-past-schema.js';
 
 type Make = (p: ThrottleParams) => AuthnThrottle;
 
@@ -747,16 +746,6 @@ describe('MemoryAuthnThrottle', function () {
     it('refuses an explicit maxRows that is not a positive integer', () => {
       for (const maxRows of [Number.NaN, Infinity, 0, 1.5, '10' as unknown as number]) {
         assert.throws(() => new MemoryAuthnThrottle(DEFAULT_THROTTLE, { maxRows }), (e: Error) => e instanceof InvalidOption && e.message.includes('maxRows'), String(maxRows));
-      }
-    });
-
-    it('refuses limits set past the schema before the first use', async () => {
-      for (const [path, bad] of [['authn.throttle.mfa.account.maxDelayMs', 0], ['authn.throttle.maxRows', Infinity]] as const) {
-        const child = await configuredChild({ authn: { throttle: {} } });
-        kids.push(child);
-        setPastSchema(child.get(Configuration)!, path, bad);
-        const t = pinConfiguration(new MemoryAuthnThrottle(), child);
-        await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'mfa', ctx()), (e: Error) => e instanceof InvalidOption && e.message.includes(path.slice('authn.throttle.'.length)), path);
       }
     });
 

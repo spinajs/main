@@ -7,7 +7,7 @@
 `render(templateName, model, language?)`:
 
 1. An empty `templateName` throws `InvalidArgument` `template parameter cannot be null or empty`.
-2. `Log.trace` and `Log.timeStart('<ClassName>.render.<templateName>')` start the timing.
+2. `Log.trace` and `Log.timeStart('<ClassName>.render.<templateName>.<n>')` start the timing.
 3. `withCache(templateName, () => this.compile(templateName))` returns the cached delegate or compiles one ([Compiled-template cache](03-compiled-template-cache.md)).
 4. `resolveLanguage(language)` picks the language: the argument, else `guessLanguage()` (the language of the current request), else `defaultLanguage()` (`intl.defaultLocale`).
 5. `buildContext(model, language)` builds the locals; the delegate is called with them.

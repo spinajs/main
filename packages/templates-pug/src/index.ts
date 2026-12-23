@@ -8,6 +8,8 @@ import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { onceAsync } from '@spinajs/util';
 
+export * from './schemas/pug.configuration.js';
+
 const loadPug = onceAsync(() => import('pug'));
 
 @Injectable(TemplateRenderer)

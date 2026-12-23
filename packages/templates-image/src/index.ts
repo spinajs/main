@@ -4,6 +4,8 @@ import { TemplateRenderer } from '@spinajs/templates';
 import { Config } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 
+export * from './schemas/image.configuration.js';
+
 @Injectable(TemplateRenderer)
 @PerInstanceCheck()
 export class ImageRenderer extends PuppeteerRenderer {

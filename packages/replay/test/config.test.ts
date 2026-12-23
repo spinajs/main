@@ -1,9 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import { InvalidOperation } from '@spinajs/exceptions';
 import '@spinajs/log';
-import { configurationViolations, createTestApp, setPastSchema } from '@spinajs/testing';
+import { configurationViolations, createTestApp } from '@spinajs/testing';
 
+import shipped from '../src/config/replay.js';
+import { REPLAY_CONFIGURATION_SCHEMA } from '../src/config.js';
 import { REPLAY_DEFAULTS, replayLimits, replayWindow } from '../src/index.js';
 
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
@@ -16,6 +17,16 @@ describe('replay configuration', function () {
   it('answers the defaults while no configuration is resolved', () => {
     expect(replayLimits()).to.deep.equal({ maxChanges: 50_000, maxKeys: 5_000, maxDepth: 8, maxCalls: 10_000, timeoutMs: 15_000, concurrency: 2, clockSkewMs: 1_000, commitLagMs: 5_000 });
     expect(replayLimits('authz')).to.deep.equal(REPLAY_DEFAULTS);
+  });
+
+  it('ships the schema defaults as the package config', async () => {
+    const app = await createTestApp({ config: { logger: SILENT }, schemas: [REPLAY_CONFIGURATION_SCHEMA], scope: 'child', bootstrap: false });
+    try {
+      expect(app.config.get('replay')).to.deep.equal(shipped.replay);
+      expect(shipped.replay).to.deep.equal(REPLAY_DEFAULTS);
+    } finally {
+      await app.dispose();
+    }
   });
 
   it('fills the defaults into replay and lays replay.domains.<domain> over replay', async () => {
@@ -58,36 +69,6 @@ describe('replay configuration', function () {
         expect(await bad({ [key]: value }), `${key} ${String(value)}`).to.include(`replay.${key}`);
         expect(await bad({ domains: { authz: { [key]: value } } }), `authz ${key} ${String(value)}`).to.include(`replay.domains.authz.${key}`);
       }
-    }
-  });
-
-  it('refuses a key or a value that got past the schema, each time it is read', async () => {
-    const app = await createTestApp({ config: { logger: SILENT } });
-    const reading = (domain?: string): string => {
-      try {
-        replayLimits(domain);
-        return 'read';
-      } catch (e) {
-        return e instanceof InvalidOperation ? e.message : 'another error';
-      }
-    };
-    try {
-      setPastSchema(app.config, 'replay.__file__', ['config/replay.js']);
-      setPastSchema(app.config, 'replay.domains.authz.maxKeys', '7');
-      expect(reading()).to.equal('read');
-      expect(reading('authz')).to.equal(`replay.domains.authz.maxKeys must be an integer of at least 1 and at most ${SAFE}`);
-      setPastSchema(app.config, 'replay.domains.authz.maxKeys', 7);
-      setPastSchema(app.config, 'replay.domains.authz.maxKey', 7);
-      expect(reading('authz')).to.equal('replay.domains.authz.maxKey is not a replay setting');
-      setPastSchema(app.config, 'replay.maxChanges', 900_000);
-      expect(reading()).to.equal('replay.maxChanges must be an integer of at least 1 and at most 500000');
-      setPastSchema(app.config, 'replay.maxChanges', 50_000);
-      setPastSchema(app.config, 'replay.timeoutMs', 2.5);
-      expect(reading('pricing')).to.equal('replay.timeoutMs must be an integer of at least 1 and at most 2147483647');
-      setPastSchema(app.config, 'replay.timeoutMs', Number.NaN);
-      expect(reading()).to.equal('replay.timeoutMs must be an integer of at least 1 and at most 2147483647');
-    } finally {
-      await app.dispose();
     }
   });
 

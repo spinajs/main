@@ -1,6 +1,6 @@
-import { Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
-import { asPlainObject } from '@spinajs/util';
+import { Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Bootstrapper, DI, Injectable } from '@spinajs/di';
+import shipped from './config/cache-orm.js';
 
 export type OpaquePolicy = 'throw' | 'skip';
 
@@ -21,13 +21,6 @@ export interface CacheOrmSettings {
   readonly tagLog: TagLogSettings;
 }
 
-export const CACHE_ORM_DEFAULTS: CacheOrmSettings = {
-  replicaGuardMs: 5000,
-  onOpaque: 'throw',
-  bulkWrites: 'table',
-  tagLog: { pollMs: 1000, retentionHours: 24, lagWindowMs: 30_000, batch: 1000, connection: 'default' },
-};
-
 /** The `cache.orm` section; the `cache` schema of `@spinajs/cache` is open at its root and leaves it to this package. */
 export const CACHE_ORM_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/cache-orm.configuration.schema.json',
@@ -40,6 +33,7 @@ export const CACHE_ORM_CONFIGURATION_SCHEMA = {
     bulkWrites: { enum: ['table', 'capture'], default: 'table', description: "An update or delete whose rows are not known invalidates the whole table ('table') or the rows the ORM write capture reads ('capture')" },
     tagLog: {
       type: 'object',
+      default: {},
       properties: {
         pollMs: { type: 'integer', minimum: 10, default: 1000, description: 'How often each process reads the tag log of every open connection' },
         retentionHours: { type: 'integer', minimum: 1, default: 24, description: 'Rows of the tag log older than this are deleted' },
@@ -53,25 +47,16 @@ export const CACHE_ORM_CONFIGURATION_SCHEMA = {
 
 registerConfigurationSchemaAtImport(CACHE_ORM_CONFIGURATION_SCHEMA);
 
-const section = (value: unknown): object => asPlainObject(value) ?? {};
-const integer = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) ? value : fallback);
+// Registered again at boot: uncaching '__configurationSchema__' drops the registration made at import.
+@Injectable(Bootstrapper)
+export class CacheOrmConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerConfigurationSchema(CACHE_ORM_CONFIGURATION_SCHEMA);
+  }
+}
 
-/** `cache.orm` over CACHE_ORM_DEFAULTS, read on every call, so a test application or a reload sees its own values. */
+/** `cache.orm`, read on every call, so a test application or a reload sees its own values. */
 export function cacheOrmSettings(): CacheOrmSettings {
-  const own = section(DI.get(Configuration)?.get<unknown>(['cache', 'orm']));
-  const log = section(Reflect.get(own, 'tagLog'));
-  const defaults = CACHE_ORM_DEFAULTS.tagLog;
-  const connection: unknown = Reflect.get(log, 'connection');
-  return {
-    replicaGuardMs: integer(Reflect.get(own, 'replicaGuardMs'), CACHE_ORM_DEFAULTS.replicaGuardMs),
-    onOpaque: Reflect.get(own, 'onOpaque') === 'skip' ? 'skip' : 'throw',
-    bulkWrites: Reflect.get(own, 'bulkWrites') === 'capture' ? 'capture' : 'table',
-    tagLog: {
-      pollMs: integer(Reflect.get(log, 'pollMs'), defaults.pollMs),
-      retentionHours: integer(Reflect.get(log, 'retentionHours'), defaults.retentionHours),
-      lagWindowMs: integer(Reflect.get(log, 'lagWindowMs'), defaults.lagWindowMs),
-      batch: integer(Reflect.get(log, 'batch'), defaults.batch),
-      connection: typeof connection === 'string' && connection !== '' ? connection : defaults.connection,
-    },
-  };
+  // No application has booted: the values the package ships apply.
+  return DI.get(Configuration)?.get<CacheOrmSettings>(['cache', 'orm']) ?? shipped.cache.orm;
 }

@@ -85,7 +85,7 @@ export class IntlHttpMiddleware extends ServerMiddleware {
   @Config('intl.defaultLocale')
   protected defaultLocale!: string;
 
-  @Config('intl.http.vary', { defaultValue: true })
+  @Config('intl.http.vary')
   protected Vary!: boolean;
 
   protected varyFields?: string[];

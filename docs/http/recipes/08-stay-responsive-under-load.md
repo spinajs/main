@@ -136,7 +136,7 @@ curl -i -X POST -H "authorization: Bearer $OPS_TOKEN" localhost:3000/admin/maint
 
 ## How it works
 
-Each guard is a server middleware with a fixed `Order`, so it runs before throttling (3), CSRF (4), authentication (5) and routing, and after the request id and the access log, so its refusals are logged and carry `x-request-id`:
+Each guard is a server middleware with a fixed `Order`, before throttling (3), CSRF (4), authentication (5) and routing. The request id (1) and the access log (2) have run when any of them answers, so the refusals are logged and carry `x-request-id`:
 
 | Order | Middleware | Answers |
 | --- | --- | --- |

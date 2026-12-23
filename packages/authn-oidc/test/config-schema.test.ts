@@ -265,25 +265,6 @@ describe('authn.oidc through its own schema', function () {
       expect(buildOidcOptions(unchecked({ requiredClaims: { tier: 2 } }), 'production').providers.get('corp')!.requiredClaims).to.deep.eq({ tier: 2 });
     });
 
-    it('refuses a redirect that is not an app-relative path', () => {
-      for (const value of ['//evil.example', '/\\evil.example', 'https://evil.example', '/\t/evil.example', undefined, 42]) {
-        expect(() => buildOidcOptions(unchecked({}, { success: value }), 'production'), JSON.stringify(value)).to.throw(InvalidOption, 'authn.oidc.redirects.success');
-        expect(() => buildOidcOptions(unchecked({}, { failure: value }), 'production'), JSON.stringify(value)).to.throw(InvalidOption, 'authn.oidc.redirects.failure');
-      }
-    });
-
-    it('refuses a clock skew that would switch the exp, iat and nbf checks off', () => {
-      for (const clockSkewSeconds of [undefined, Number.NaN, '30', 1e9, -1, 1.5]) {
-        expect(() => buildOidcOptions(unchecked({ clockSkewSeconds }), 'production'), String(clockSkewSeconds)).to.throw(InvalidOption, 'authn.oidc.providers.corp.clockSkewSeconds');
-      }
-    });
-
-    it('turns a provider linking switch on only for true', () => {
-      const p = buildOidcOptions(unchecked({ linking: { jit: 'false', byVerifiedEmail: 1 } }), 'production').providers.get('corp')!;
-      expect(p.linking).to.deep.eq({ jit: false, byVerifiedEmail: false });
-      expect(buildOidcOptions(unchecked({ linking: undefined }), 'production').providers.get('corp')!.linking).to.deep.eq({ jit: false, byVerifiedEmail: false });
-    });
-
     it('turns a global linking switch on only for true', async () => {
       for (const linking of [{ jit: 'yes', byVerifiedEmail: 1 }, undefined]) {
         const values: Record<string, unknown> = { 'authn.oidc': { providers: {}, redirects: { success: '/', failure: '/' } }, 'authn.linking': linking };

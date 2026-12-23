@@ -2,7 +2,12 @@
 
 Every provider exposes the same API, defined by the abstract `fs` class. Paths are relative to the provider's root, so code that writes `invoices/42.pdf` works the same on local disk, S3 or FTP.
 
-You reach the API in four ways: methods on a provider instance, static methods on `fs` taking `URI`s, helper functions taking a provider name, and `_`-prefixed functional wrappers.
+You reach the API in four ways:
+
+- [methods on a provider](#instance-api): the full API, use it by default;
+- [static methods on `fs`](#static-api-on-fs) that take `URI`s: for paths stored as `fs://name/path`;
+- [helper functions](#helper-functions) that take a provider name: for a single call on a provider named in a variable;
+- [`_`-prefixed wrappers](#functional-wrappers): steps for `_chain()` and `_pipe()` of `@spinajs/util`.
 
 ## How it works
 
@@ -10,7 +15,7 @@ You reach the API in four ways: methods on a provider instance, static methods o
 2. You call an instance method, eg. `documents.write('a.txt', 'hello')`.
 3. The base `fs` class normalises every path (see [Important behaviour](#important-behaviour)) and runs the registered [middlewares](07-middlewares.md) before the provider touches anything.
 4. The provider runs its protected `doX` hook against its backend. `fsNative` resolves the path inside its `basePath` first and wraps failures in `IOFail`. See [Local provider](03-local-provider.md).
-5. Cross-provider calls (`copy`, `move`, `zip`, `unzip` with a destination `fs`) end in `dstFs.upload(localPath, dest)` or `dstFs.writeStream(...)` on the destination.
+5. A call with a destination `fs` writes there through that provider: `fsNative` uses `dstFs.upload(localPath, dest)` for `copy` and `move`, and `dstFs.writeStream()` for `zip`. `unzip` writes to the local path `dstFs.resolvePath(dest)` returns, so its destination needs local paths.
 
 ## Instance API
 
@@ -21,7 +26,7 @@ You reach the API in four ways: methods on a provider instance, static methods o
 | `write(path, data, encoding?)` | `Promise<void>` | Creates or overwrites a file. |
 | `writeStream(path, options?)` | `Promise<WriteStream \| PassThrough>` | Write stream to a file. `options` is an `IWriteStreamOptions` object or an encoding; see [Write stream options](#write-stream-options). |
 | `writeStream(path, readStream, options?)` | same | Pipes `readStream` into the file. |
-| `append(path, data, encoding?)` | `Promise<void>` | Appends to a file. |
+| `append(path, data, encoding?)` | `Promise<void>` | Appends to a file; creates it when it is missing. |
 | `exists(path)` | `Promise<boolean>` | File or directory exists. |
 | `dirExists(path)` / `isDir(path)` | `Promise<boolean>` | Path is an existing directory. |
 | `stat(path)` | `Promise<IStat>` | `IsDirectory`, `IsFile`, `Size`, `CreationTime`, `ModifiedTime`, `AccessTime`, `Version`, `AdditionalData`. Fields a provider cannot supply stay `undefined`. |
@@ -29,9 +34,9 @@ You reach the API in four ways: methods on a provider instance, static methods o
 | `mkdir(path)` | `Promise<void>` | Creates a directory with its parents. |
 | `rm(path)` | `Promise<void>` | Deletes a file, or a directory with its content. |
 | `copy(path, dest, dstFs?)` | `Promise<void>` | Copies a file or directory, into `dstFs` when given. |
-| `move(oldPath, newPath, dstFs?)` | `Promise<void>` | Copies, then deletes the source. |
+| `move(oldPath, newPath, dstFs?)` | `Promise<void>` | Moves a file or directory. With `dstFs` it uploads there, then deletes the source. |
 | `rename(oldPath, newPath)` | `Promise<void>` | Renames within the provider. |
-| `upload(srcPath, destPath?, options?)` | `Promise<void>` | Copies a **local** file or directory into the provider. `destPath` defaults to the source base name. With `{ exclusive: true }` an existing `destPath` throws `ResourceDuplicated` instead of being overwritten. Middlewares see `options` as `ctx.args[1]` and run before the provider's existence test: [Middlewares](07-middlewares.md#important-behaviour). |
+| `upload(srcPath, destPath?, options?)` | `Promise<void>` | Copies a **local** file or directory into the provider. `destPath` defaults to the source base name. With `{ exclusive: true }` (`IFsUploadOptions`, single files only) an existing `destPath` throws `ResourceDuplicated` instead of being overwritten. Middlewares see `options` as `ctx.args[1]` and run before the provider's existence test: [Middlewares](07-middlewares.md#important-behaviour). |
 | `download(path)` | `Promise<string>` | Local path to the file. Local providers return the resolved path; remote ones download a copy first. |
 | `resolvePath(path)` | `string` | Full local path. |
 | `hash(path, algo?)` | `Promise<string>` | Hex digest from [`FileHasher`](09-file-hashing.md). Algorithm defaults to `fs.hasher.defaultAlgorithm` (`sha256`). |
@@ -40,10 +45,11 @@ You reach the API in four ways: methods on a provider instance, static methods o
 | `unzip(srcPath, destPath?, dstFs?)` | `Promise<string>` | Extracts an archive, returns the destination path. |
 | `tmpname(ext?)` | `string` | A UUID, with `ext` appended (`ext` includes the dot: `.pdf`). |
 | `tmppath(ext?)` | `string` | `tmpname(ext)` inside the provider's root. |
-| `signedUrl(path, { until?, disposition? })` | `Promise<string>` | Time-limited public URL. A base method that throws `MethodNotImplemented` on providers without signed URLs (`fsNative`, `fsTemp`). |
+| `signedUrl(path, { until?, disposition? })` | `Promise<string>` | Time-limited public URL. Throws `MethodNotImplemented` on a provider without signed URLs, such as `fsNative`; a wrapper such as `fsTemp` asks its backend. |
 | `getSignedUrl(path, until?)` | `Promise<string>` | Alias of `signedUrl(path, { until })`. |
 | `hasEntries(path)` | `Promise<boolean>` | Something lives under `path`: a non-empty directory, or on a key store such as S3 any key with that prefix. |
 | `BasePath` | `string \| undefined` | The root that absolute paths are made relative to. `undefined` when the provider has none. |
+| `ReadOnly` / `ScopedPaths` | `boolean` | What the provider allows: see [Capabilities](13-wrapping-providers.md#capabilities-readonly-and-scopedpaths). |
 | `Name` / `ServiceName` | `string` | The provider `name`. |
 
 ## Write stream options
@@ -76,13 +82,13 @@ await new Promise<void>((resolve, reject) => {
 
 ## Static API on `fs`
 
-Static methods take `URI` objects and call the instance method on `uri.Fs` with `uri.Path`. They exist for every instance method except `metadata`, `tmpname` and `signedUrl`.
+Static methods take `URI` objects and call the instance method on `uri.Fs` with `uri.Path`. They exist for every instance method except `metadata`, `hasEntries`, `tmpname`, `signedUrl` and `getSignedUrl`.
 
 | Method | Note |
 | --- | --- |
-| `fs.copy(src, dest)`, `fs.move(src, dest)` | `dest.Fs` is passed as `dstFs`, so the URIs may name different providers. |
-| `fs.rename(src, dest)` | `dest` is a `URI` or a plain path. |
-| `fs.upload(srcPath, destPath)` | `srcPath` is a local path, `destPath` a `URI`. |
+| `fs.copy(src, dest)`, `fs.move(src, dest)` | `dest.Fs` is always passed as `dstFs`, so the URIs may name different providers. Inside one provider `fs.move()` therefore uploads and deletes; `fs.rename()` renames in place. |
+| `fs.rename(src, dest)` | `dest` is a `URI` or a plain path. Only its path counts: the file stays on `src.Fs`. |
+| `fs.upload(srcPath, destPath)` | `srcPath` is a local path, `destPath` a `URI`. Always pass `destPath`: without it the call throws a `TypeError`. There is no `exclusive` option; use the instance method for that. |
 | `fs.zip(path, dstFile)` | `path` is one `URI` or an array; the first one's provider does the zipping. |
 | `fs.unzip(srcPath, destPath)` | Extracts into `destPath.Fs`. |
 | `fs.tmppath(fsName, ext?)` | Takes a provider name, not a `URI`. |
@@ -105,7 +111,7 @@ Each helper resolves a provider with `provider(fileSystem)` and calls the instan
 | `stat(path, fileSystem?)` | `stat` |
 | `dirExists(path, fileSystem?)` / `isDir(path, fileSystem?)` | `dirExists` / `isDir` |
 | `download(path, fileSystem?)` | `download` |
-| `upload(srcPath, dstPath?, fileSystem?)` | `upload` |
+| `upload(srcPath, dstPath?, fileSystem?)` | `upload`, without its options |
 | `hash(path, algo?, fileSystem?)` | `hash` |
 | `exists(path, fileSystem?)` | `exists`; **without** `fileSystem` it checks an absolute local path with node `access()`, not the default provider |
 | `zip(srcPath[], dstName, srcFs?, dstFs?)` | `zip`; `srcFs` defaults to `fs-temp`, `dstFs` to `srcFs` |
@@ -117,7 +123,9 @@ Each helper resolves a provider with `provider(fileSystem)` and calls the instan
 
 ### Functional wrappers
 
-`fp.ts` exports a `_`-prefixed wrapper for every helper: `_read`, `_write`, `_copy`, `_zip`, and so on. Most return the same promise as the helper. Five return a **function** you call later:
+Every helper except `provider()` has a `_`-prefixed twin with the same arguments. Use them to compose file steps with the [async combinators](../util/04-async-combinators.md) of `@spinajs/util`; elsewhere call the helper or the provider.
+
+Five return a **function**, a step you pass to `_chain()` as it is:
 
 | Wrapper | Returns |
 | --- | --- |
@@ -127,16 +135,46 @@ Each helper resolves a provider with `provider(fileSystem)` and calls the instan
 | `_isOfMimetype(path, mimetype)` | `() => Promise<void>` |
 | `_readFile(path, options?)` | `() => Promise<Buffer>` |
 
+The others start the work at once and return the helper's promise, so inside a chain wrap the call in a function:
+
+| Wrapper | Work |
+| --- | --- |
+| `_read`, `_write`, `_append` | Content of a file on a provider. |
+| `_copy`, `_move`, `_rename`, `_rm`, `_mkdir` | Files and directories on a provider; `_copy` and `_move` take a source and a destination provider. |
+| `_list`, `_stat`, `_dirExists`, `_isDir` | What is under a path. |
+| `_upload`, `_download` | Between the local disk and a provider. |
+| `_zip`, `_unzip` | Archives; the source provider defaults to `fs-temp`. |
+| `_hash` | Digest of a file on a provider. |
+| `_fileHash`, `_fileInfo` | Digest and metadata of an absolute **local** path; no provider involved. |
+
+`@spinajs/util` exports a different `_zip` (it calls functions in parallel): alias one of them when a module needs both.
+
+```ts sample
+import { _append, _isOfMimetype, _list, _move } from '@spinajs/fs';
+import { _chain } from '@spinajs/util';
+
+export async function acceptScan(localPath: string, name: string): Promise<string[]> {
+  return _chain<string[]>(
+    _isOfMimetype(localPath, 'application/pdf'),
+    () => _move(`incoming/${name}`, `accepted/${name}`, 'scans'),
+    () => _append('accepted/log.txt', `${name}\n`, 'utf-8', 'scans'),
+    () => _list('accepted', 'scans'),
+  );
+}
+```
+
 ## Zip and unzip
 
 - `paths` is a path, or an array of paths and `[sourcePath, entryName]` tuples.
-- A plain path to a directory is added recursively; anything else is added as one file named after the **base name** of its path, or after `entryName` as given (folders included).
+- A plain path to a directory adds its **content** recursively at the root of the archive, without the directory's own name. A plain path to a file is added under its **base name**.
+- A tuple adds one file under `entryName` as given (folders included). It is for files only: with a directory as source, the archive gets an empty folder of that name.
+- Two sources that end up under one entry name are both stored; an extractor then writes one over the other. Give them different names with tuples.
 - Every source must exist. Otherwise `zip()` throws one `IOFail` listing all missing paths.
-- `fsNative.zip()` writes to `dstFs`, or to the provider named `fs-temp` when you pass none. `fsTemp.zip()` writes to itself; `fsS3` and `fsFTP` write to their temp fs.
+- `fsNative.zip()` writes to `dstFs`, or to the provider named `fs-temp` when you pass none. `fsTemp.zip()` writes to itself; `fsS3`, `fsFTP` and `fsOneDrive` write to their temp fs.
 - `dstFile` defaults to `<uuid>.zip`.
 - `IZipResult` gives `fs` (the destination), `asFilePath()`, `asStream(encoding?)`, `asBase64()` and `unlink()`. The first three read the local path, so they need a destination with local paths.
 - `unlink()` returns a promise: `await` it.
-- `unzip()` extracts into `dstFs` (or the same provider; `fsS3` and `fsFTP` use their temp fs) at `destPath`, or a new UUID directory, and returns its resolved path.
+- `unzip()` extracts into `dstFs` (or the same provider; `fsS3`, `fsFTP` and `fsOneDrive` use their temp fs) at `destPath`, or a new UUID directory, and returns its resolved path. `dstFs` must have local paths: extract to a local provider first when the files belong on a remote one.
 - `unzip()` checks every entry of the archive's central directory before it writes the first one. It rejects with `IOFail` naming the entry, and writes nothing, when the archive holds:
   - an entry whose path resolves outside the destination (`../x`, `a/../../x`, `..\x`);
   - an absolute name (`/x`, `C:\x`, `C:x`, `\\server\share\x`);
@@ -166,7 +204,7 @@ try {
 ## Important behaviour
 
 - Every action normalises its paths with `normalizeFsPath` against `fs.BasePath`, with or without middlewares. `..` above the root, a NUL byte and a drive or UNC path outside the base path throw `InvalidArgument`. See [Path normalisation](07-middlewares.md#path-normalisation).
-- `fsNative.write()` and a non-exclusive `writeStream()` do **not** create missing parent directories; `write()` throws `IOFail`. An exclusive `writeStream()`, `copy()`, `move()` and `upload()` create them.
+- `fsNative.write()`, `append()`, `rename()` and a non-exclusive `writeStream()` do **not** create missing parent directories: the first three reject with `IOFail`, the stream emits `error`. An exclusive `writeStream()`, `copy()`, `move()` and `upload()` create them.
 - `write()` flushes to disk (`fsync`) before it resolves.
 - `rm()` does not fail on a missing path.
 - `move()` across devices (`EXDEV`) falls back to copy and delete.

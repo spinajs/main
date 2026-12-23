@@ -53,7 +53,7 @@ How the monorepo resolves it:
 | `TelemetryBootstrapper` (`@spinajs/telemetry`) | `DI.get(Metrics) ?? DI.resolve(Metrics)` | At bootstrap, to call `collectDefault()` |
 | `MetricsController` (`@spinajs/telemetry`) | `@Autoinject(Metrics)` | When the controller is built |
 | `PromMetricSink`, telemetry HTTP middleware | `DI.get(Metrics) ?? DI.resolve(Metrics)` | Lazily, on the first measurement or request |
-| `ormMetrics()` (`@spinajs/orm`), `socketMetrics()` (`@spinajs/http-socket`) | `DI.get(Metrics) ?? DI.resolve(Metrics)`, inside `try`/`catch` returning `null` | Lazily, on the first probe tick or command |
+| `ormMetrics()` (`@spinajs/orm`), `socketMetrics()` (`@spinajs/http-socket`), `schedulerMetrics()` (`@spinajs/scheduler`) | `DI.get(Metrics) ?? DI.resolve(Metrics)`, inside `try`/`catch` returning `null` | Lazily, on the first probe tick, command or run |
 
 ## Important behaviour
 

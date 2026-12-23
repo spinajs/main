@@ -4,7 +4,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { MODELS, Orm, extractModelDescriptor } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 
-import { TENANCY_ORM_DEFAULTS } from './schema.js';
+import './schema.js';
 
 export type TenantIsolation = 'row' | 'schema';
 
@@ -81,13 +81,13 @@ interface ModelIndex {
 @Singleton()
 @Injectable()
 export class TenantModels {
-  @Config('tenancy.orm.isolation', { defaultValue: TENANCY_ORM_DEFAULTS.isolation })
+  @Config('tenancy.orm.isolation')
   protected Isolation: TenantIsolation;
 
-  @Config('tenancy.orm.column', { defaultValue: TENANCY_ORM_DEFAULTS.column })
+  @Config('tenancy.orm.column')
   protected Column: string | false;
 
-  @Config('tenancy.orm.rls', { defaultValue: TENANCY_ORM_DEFAULTS.rls })
+  @Config('tenancy.orm.rls')
   protected Rls: boolean;
 
   // Orm.Models is fixed once the Orm resolved, and @Tenant() / registerTenantModel() refuse every new declaration from then on.

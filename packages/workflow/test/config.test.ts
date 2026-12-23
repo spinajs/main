@@ -1,13 +1,41 @@
 import 'mocha';
 import { expect } from 'chai';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { Configuration, FrameworkConfiguration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
+import { DI, type ContainerSnapshot } from '@spinajs/di';
 import packageConfig from '../src/config/workflow.js';
-import { resolveWorkflowConfig, WORKFLOW_CONFIGURATION_SCHEMA, WORKFLOW_CONNECTION, WORKFLOW_DEFAULTS } from '../src/index.js';
+import { resolveWorkflowConfig, WORKFLOW_CONFIGURATION_SCHEMA, WORKFLOW_CONNECTION, type WorkflowSection } from '../src/index.js';
+import { rejects } from './support/rows.js';
+
+let workflow: Record<string, unknown> | undefined;
+
+class SectionConf extends FrameworkConfiguration {
+  protected onLoad() {
+    return workflow === undefined ? {} : { workflow };
+  }
+}
+
+/** The `workflow` section after the schema checked and defaulted `section`; no package config file is loaded. */
+async function validated(section?: Record<string, unknown>): Promise<WorkflowSection> {
+  await DI.dispose();
+  workflow = section;
+  registerConfigurationSchema(WORKFLOW_CONFIGURATION_SCHEMA);
+  DI.register(SectionConf).as(Configuration);
+  return (await DI.resolve(Configuration)).get<WorkflowSection>('workflow');
+}
 
 describe('workflow configuration', () => {
-  it('fills every key from WORKFLOW_DEFAULTS', () => {
-    expect(resolveWorkflowConfig(undefined)).to.deep.equal({ ...WORKFLOW_DEFAULTS, compensationTimeout: 180_000 });
-    expect(WORKFLOW_DEFAULTS).to.deep.equal({
+  let clean: ContainerSnapshot;
+  before(() => {
+    clean = DI.snapshot();
+  });
+  afterEach(async () => {
+    await DI.dispose();
+    await DI.restore(clean);
+  });
+
+  it('ships the schema defaults as the package config', async () => {
+    expect(await validated()).to.deep.equal(packageConfig.workflow);
+    expect(packageConfig.workflow).to.deep.equal({
       enabled: true,
       tick: 1000,
       concurrency: 10,
@@ -20,31 +48,27 @@ describe('workflow configuration', () => {
     });
   });
 
-  it('ships WORKFLOW_DEFAULTS as the package config', () => {
-    expect(packageConfig.workflow).to.deep.equal(WORKFLOW_DEFAULTS);
+  it('fills a partial workflow.retry from the schema defaults', async () => {
+    expect((await validated({ retry: { attempts: 5 } })).retry).to.deep.equal({ attempts: 5, backoff: 'exponential', delay: '1s', maxDelay: '5m' });
   });
 
-  it('merges a partial retry policy over the default one', () => {
-    expect(resolveWorkflowConfig({ retry: { attempts: 5 } }).retry).to.deep.equal({ attempts: 5, backoff: 'exponential', delay: '1s', maxDelay: '5m' });
-    expect(resolveWorkflowConfig({ concurrency: 2 }).concurrency).to.equal(2);
-  });
+  for (const section of [{ retry: { attempts: 0 } }, { retry: { attempts: 1.5 } }, { compensationTimeout: 0 }, { compensationTimeout: 1.5 }]) {
+    it(`refuses ${JSON.stringify(section)} when the configuration loads`, async () => {
+      const err = await rejects(validated(section));
+      expect(err).to.be.instanceOf(InvalidConfiguration);
+      expect(err.message).to.contain(section.retry ? 'workflow.retry.attempts' : 'workflow.compensationTimeout');
+    });
+  }
 
-  it('workflow.compensationTimeout follows leaseTtl unless set, and must be a positive integer', () => {
-    expect(resolveWorkflowConfig({ leaseTtl: 10_000 }).compensationTimeout).to.equal(30_000);
-    expect(resolveWorkflowConfig({ compensationTimeout: 5_000 }).compensationTimeout).to.equal(5_000);
-    expect(() => resolveWorkflowConfig({ compensationTimeout: 0 })).to.throw(InvalidArgument, 'workflow.compensationTimeout');
-    expect(() => resolveWorkflowConfig({ compensationTimeout: 1.5 })).to.throw(InvalidArgument);
-  });
-
-  it('refuses an invalid workflow.retry', () => {
-    expect(() => resolveWorkflowConfig({ retry: { attempts: 0 } })).to.throw(InvalidArgument, 'workflow.retry: retry.attempts must be an integer >= 1');
-    expect(() => resolveWorkflowConfig({ retry: { attempts: 2, delay: 'soon' } })).to.throw(InvalidArgument);
+  it('workflow.compensationTimeout follows leaseTtl unless set', () => {
+    expect(resolveWorkflowConfig(packageConfig.workflow).compensationTimeout).to.equal(180_000);
+    expect(resolveWorkflowConfig({ ...packageConfig.workflow, leaseTtl: 10_000 }).compensationTimeout).to.equal(30_000);
+    expect(resolveWorkflowConfig({ ...packageConfig.workflow, compensationTimeout: 5_000 }).compensationTimeout).to.equal(5_000);
   });
 
   it('the schema validates the workflow module on the workflow connection', () => {
     expect(WORKFLOW_CONNECTION).to.equal('workflow');
     expect(WORKFLOW_CONFIGURATION_SCHEMA.$configurationModule).to.equal('workflow');
-    expect(WORKFLOW_CONFIGURATION_SCHEMA.properties.leaseTtl).to.deep.equal({ type: 'integer', minimum: 3000 });
-    expect(WORKFLOW_CONFIGURATION_SCHEMA.properties.retry.required).to.deep.equal(['attempts']);
+    expect(WORKFLOW_CONFIGURATION_SCHEMA.properties.compensationTimeout).to.deep.equal({ type: 'integer', minimum: 1 });
   });
 });

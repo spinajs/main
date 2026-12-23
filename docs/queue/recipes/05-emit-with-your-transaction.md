@@ -10,7 +10,7 @@ An order is saved and an `OrderPlaced` event is emitted. If the transaction roll
 
 ## What you need
 
-- Packages: `@spinajs/queue`, `@spinajs/orm` with a SQLite, PostgreSQL or MySQL driver. SQL Server is not supported yet.
+- Packages: `@spinajs/queue`, `@spinajs/orm` with a SQLite, PostgreSQL, MySQL or SQL Server driver ([Supported databases](../10-outbox.md#supported-databases)).
 - `db.DefaultConnection` set: outbox times are read from that database's clock.
 - The queue migrations applied; with the outbox on, the `queue_outbox` table is created on every connection in `queue.outbox.connections`.
 

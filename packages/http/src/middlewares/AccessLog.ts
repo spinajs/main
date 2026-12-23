@@ -18,11 +18,10 @@ const STARTED = Symbol('accessLogStarted');
  *
  * Config:
  *   http.accessLog.enabled  (default true)
- *   http.accessLog.logger   (default 'http.access')
  */
 @Injectable(ServerMiddleware)
 export class AccessLog extends ServerMiddleware {
-  @Config('http.accessLog.enabled', { defaultValue: true })
+  @Config('http.accessLog.enabled')
   protected Enabled!: boolean;
 
   @Logger('http.access')

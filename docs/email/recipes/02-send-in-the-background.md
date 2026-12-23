@@ -118,7 +118,7 @@ Details: [Deferred sending](../04-deferred-sending.md) and [CLI commands](../09-
 
 ## Variations
 
-- **Send later or repeatedly** with `schedule`. Whether a schedule is honoured depends on the queue transport, see [`@spinajs/queue`](../../queue/README.md).
+- **Send later** with `schedule: { delay }`. Whether a schedule is honoured depends on the queue transport, see [`@spinajs/queue`](../../queue/README.md).
 
 ```ts sample
 import { EmailSend, emailDeferred } from '@spinajs/email';
@@ -137,7 +137,7 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 }
 ```
 
-- **A monthly report**: `schedule: { cron: '0 7 1 * *' }`.
+- **A monthly report**: queue a new mail from a [scheduled task](../04-deferred-sending.md#send-a-monthly-usage-report). `schedule: { cron }` sends only the first one.
 - **Fewer retries for mail that is worthless late**, eg. a sign-in code: set `retryCount` per mail, or send it with `send()`.
 - **Queue from the shell**: `spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report" -e usage-report.mjml -m ./report-model.json --deferred`.
 - **Run the worker in code** instead of the CLI: `await (await DI.resolve(EmailService)).processDeferredEmails()`.

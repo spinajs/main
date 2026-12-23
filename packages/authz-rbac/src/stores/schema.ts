@@ -5,6 +5,7 @@ import { DEFAULT_MAX_SET_DEPTH, MAX_SET_DEPTH_LIMIT } from '../membership/closur
 import { DEFAULT_GROUP_PRINCIPAL } from '../model/sets/resolver.js';
 import { SERVICE_ROLES_KEY } from '../model/service-roles-key.js';
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { RBAC_STORE_DEFAULTS } from './defaults.js';
 import { TAG_SEPARATOR } from './tag-separator.js';
 
 /** The shortest authz.rbac.links.secret, the HMAC key of share link tokens. */
@@ -136,16 +137,16 @@ const rule = {
 
 // Validates the `authz.rbac` subtree: the configuration reads `$configurationModule` with lodash get, so a dotted path
 // works and this schema runs next to the core one (`authz`), which leaves `rbac` open. The root stays open for keys of
-// other lanes. Store names and migration columns have no default here: they live in code (RBAC_STORE_DEFAULTS, the migrations).
+// other lanes. Migration columns have no default here: they live in the migrations.
 export const AUTHZ_RBAC_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/authz-rbac.configuration.schema.json',
   $configurationModule: 'authz.rbac',
   description: 'RBAC configuration (authz.rbac.*)',
   type: 'object',
   properties: {
-    roles: { type: 'object', propertyNames: roleName, additionalProperties: role },
-    ladders: { type: 'object', propertyNames: name, additionalProperties: closed({ roles: roleList, resourceTypes: stringList }, ['roles']) },
-    rules: { type: 'array', items: rule, uniqueItemProperties: ['id'] },
+    roles: { type: 'object', propertyNames: roleName, additionalProperties: role, default: {} },
+    ladders: { type: 'object', propertyNames: name, additionalProperties: closed({ roles: roleList, resourceTypes: stringList }, ['roles']), default: {} },
+    rules: { type: 'array', items: rule, uniqueItemProperties: ['id'], default: [] },
     // null turns the group member set off; a key left out keeps its default.
     groupPrincipal: {
       type: ['object', 'null'],
@@ -154,11 +155,22 @@ export const AUTHZ_RBAC_CONFIGURATION_SCHEMA = {
       propertyNames: { enum: ['role', 'scopeType'] },
     },
     // create() used to trim; a padded name now fails the boot instead.
-    defaultRoles: roleList,
+    defaultRoles: { ...roleList, default: [] },
     anonymousRoles: { ...roleList, default: [] },
     // A bare id or a wildcard would match no principal and grant nothing, silently.
     serviceRoles: { type: 'object', propertyNames: { type: 'string', pattern: SERVICE_ROLES_KEY.source }, additionalProperties: roleList, default: {} },
-    stores: { type: 'object', properties: { roles: stringList, assignments: stringList, rules: stringList, links: stringList, membership: stringList } },
+    // membership has no default: it follows the assignment store (rbacStoreNames).
+    stores: {
+      type: 'object',
+      default: {},
+      properties: {
+        roles: { ...stringList, default: [...RBAC_STORE_DEFAULTS.roles] },
+        assignments: { ...stringList, default: [...RBAC_STORE_DEFAULTS.assignments] },
+        rules: { ...stringList, default: [...RBAC_STORE_DEFAULTS.rules] },
+        links: { ...stringList, default: [...RBAC_STORE_DEFAULTS.links] },
+        membership: stringList,
+      },
+    },
     cache: {
       type: 'object',
       default: {},
@@ -167,16 +179,18 @@ export const AUTHZ_RBAC_CONFIGURATION_SCHEMA = {
         maxSubjects: { type: 'integer', minimum: 0, default: DEFAULT_MAX_CACHED_SUBJECTS },
         rolesCheckSeconds: { type: 'number', minimum: 0, default: DEFAULT_ROLES_CHECK_SECONDS },
       },
-      // coerceTypes would read a null as 0, which turns the role version check off. `if` sees the raw value; `const`, unlike
-      // `type: 'null'`, coerces nothing (that would turn a 0 into null).
-      if: { properties: { rolesCheckSeconds: { const: null } }, required: ['rolesCheckSeconds'] },
-      then: { properties: { rolesCheckSeconds: false } },
+      // coerceTypes would read a null as 0, which turns the cache or the role version check off. `if` sees the raw value;
+      // `const`, unlike `type: 'null'`, coerces nothing (that would turn a 0 into null).
+      allOf: ['assignmentsTtlSeconds', 'rolesCheckSeconds'].map((key) => ({
+        if: { properties: { [key]: { const: null } }, required: [key] },
+        then: { properties: { [key]: false } },
+      })),
     },
     links: { type: 'object', properties: { secret: { type: 'string', minLength: LINK_SECRET_MIN_LENGTH } } },
     // Levels a membership walk may climb; a deeper nesting is refused when written (set_too_deep).
     maxSetDepth: { type: 'integer', minimum: 1, maximum: MAX_SET_DEPTH_LIMIT, default: DEFAULT_MAX_SET_DEPTH },
     // Resource types whose objects keep the subject sets under them: a set is granted only at that object or below it.
-    setsWithin: { type: 'array', uniqueItems: true, items: name },
+    setsWithin: { type: 'array', uniqueItems: true, items: name, default: [] },
     // The principal and companion types the policy IR lists on role relations (toIR); the engine reads every type.
     principalTypes: { type: 'array', minItems: 1, uniqueItems: true, items: { ...name, pattern: '^[^:#*]+$' } },
   },
@@ -192,6 +206,7 @@ export const AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA = {
   description: 'DefaultAdminGuard rules of authz-rbac (authz.admin.guard.keepHolders)',
   type: 'object',
   properties: {
+    // No default: it would create an unset authz.admin.guard, which the authz schema then refuses without privilegedPermission.
     keepHolders: { type: 'array', items: closed({ role: roleName, scopeType: name }, ['role', 'scopeType']) },
   },
 };
