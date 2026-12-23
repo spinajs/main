@@ -10,7 +10,6 @@ const packageFactsSchema = z.object({
   version: z.string(),
   license: z.string().optional(),
   node: z.string().optional(),
-  moduleType: z.enum(['module', 'commonjs']),
   private: z.boolean(),
   dependsOn: packageRefs,
   usedBy: packageRefs,

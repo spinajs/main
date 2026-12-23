@@ -3,7 +3,7 @@ import { readPackageFacts, type PackageFacts } from '../src/package-facts.ts';
 import { createTempRepo, type TempRepo } from './support/temp-repo.ts';
 
 const SOURCE = { repoUrl: 'https://github.com/acme/app', ref: 'v4' };
-const COMMON = { version: '3.0.23', license: 'MIT', type: 'module', engines: { node: '>=22.0.0' } };
+const COMMON = { version: '3.0.23', license: 'MIT', engines: { node: '>=22.0.0' } };
 
 let repo: TempRepo;
 
@@ -40,7 +40,6 @@ describe('readPackageFacts', () => {
       version: '3.0.23',
       license: 'MIT',
       node: '>=22.0.0',
-      moduleType: 'module',
       private: false,
       dependsOn: [{ folder: 'di', name: '@acme/di' }],
       usedBy: [],

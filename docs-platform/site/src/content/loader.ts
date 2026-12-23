@@ -15,7 +15,7 @@ import { removeTitle } from './title.ts';
 import { loadDocsTree, type DocSource } from './tree.ts';
 
 /** Bump when the stored entry shape or the rendering pipeline changes, so cached entries are rendered again. */
-const ENTRY_FORMAT = 4;
+const ENTRY_FORMAT = 3;
 
 interface PreparedPage {
   page: DocSource;

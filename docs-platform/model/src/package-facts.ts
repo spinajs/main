@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { listPackageFolders } from './files.ts';
 
-/** The folder names the docs page, the name is what a reader installs; they differ for some packages. */
+/** `name` can differ from `folder`, and `docs/<folder>/` may not exist: check for the page before linking to it. */
 export interface PackageRef {
   folder: string;
   name: string;
@@ -12,7 +12,6 @@ export interface PackageFacts extends PackageRef {
   version: string;
   license?: string | undefined;
   node?: string | undefined;
-  moduleType: 'module' | 'commonjs';
   private: boolean;
   /** Workspace packages in `dependencies`, by name. */
   dependsOn: PackageRef[];
@@ -70,7 +69,6 @@ async function readManifest(repoRoot: string, folder: string): Promise<Manifest>
       version,
       license: text(manifest.license),
       node: isRecord(manifest.engines) ? text(manifest.engines.node) : undefined,
-      moduleType: manifest.type === 'module' ? 'module' : 'commonjs',
       private: manifest.private === true,
     },
     dependencies: keys(manifest.dependencies),

@@ -8,6 +8,8 @@ describe('releaseLine', () => {
   it.each([
     ['3.0.23', FIRST, 'next', 'v4 (next)', 'whats-new-4.0.md'],
     ['3.0.23', WITH_4_1, 'next', 'v4 (next)', 'whats-new-4.0.md'],
+    ['4.0.0-rc.1', FIRST, 'next', 'v4 (next)', 'whats-new-4.0.md'],
+    ['4.1.0-rc.1', WITH_4_1, 'released', 'v4.0', 'whats-new-4.0.md'],
     ['4.0.0', FIRST, 'released', 'v4.0', 'whats-new-4.0.md'],
     ['4.0.3', FIRST, 'released', 'v4.0', 'whats-new-4.0.md'],
     ['4.0.3', WITH_4_1, 'released', 'v4.0', 'whats-new-4.0.md'],
