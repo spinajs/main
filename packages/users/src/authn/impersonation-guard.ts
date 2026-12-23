@@ -6,8 +6,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
 
 import { UserIsBanned, UserNotActive } from '../exceptions.js';
-import { DEFAULT_ACCESS_DOMAIN } from './access-schema.js';
-import { ACCESS_DOMAIN_KEY, AuthzTargetGuard, DEFAULT_IMPERSONATION_PERMISSION, IMPERSONATION_PERMISSION_KEY, accessDomain, actingFacts, signedInInteractively } from './target-guard.js';
+import { ACCESS_DOMAIN_KEY, AuthzTargetGuard, IMPERSONATION_PERMISSION_KEY, accessDomain, actingFacts, signedInInteractively } from './target-guard.js';
 
 type Answer = Awaited<ReturnType<ImpersonationGuard['allowed']>>;
 
@@ -27,10 +26,10 @@ export interface AuthzImpersonationGuardOptions {
  */
 @Injectable(ImpersonationGuard)
 export class AuthzImpersonationGuard extends ImpersonationGuard {
-  @Config(ACCESS_DOMAIN_KEY, { defaultValue: DEFAULT_ACCESS_DOMAIN })
+  @Config(ACCESS_DOMAIN_KEY)
   protected AccessDomain: string;
 
-  @Config(IMPERSONATION_PERMISSION_KEY, { defaultValue: DEFAULT_IMPERSONATION_PERMISSION })
+  @Config(IMPERSONATION_PERMISSION_KEY)
   protected Permission: string;
 
   @Autoinject(PrincipalFactory)

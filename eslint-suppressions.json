@@ -8065,11 +8065,6 @@
       "count": 1
     }
   },
-  "packages/users/src/authn/rbac-role-source.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/users/src/authn/target-guard.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 5
