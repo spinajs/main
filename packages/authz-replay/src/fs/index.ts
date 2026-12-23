@@ -5,5 +5,5 @@ import { registerReplayState } from '@spinajs/replay-orm';
 
 registerReplayState(FsAclRecord, AUTHZ_STATE_HISTORY);
 
-export { FsAclStateCoverage_2026_11_25_02_00_01, FsAclStateTrail_2026_11_25_02_00_00 } from './migrations.js';
+export * from '../migrations/fs/index.js';
 export { FsAclRowContributor } from './contributor.js';
