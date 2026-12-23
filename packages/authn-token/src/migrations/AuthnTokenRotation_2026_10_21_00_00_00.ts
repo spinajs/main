@@ -14,5 +14,12 @@ export class AuthnTokenRotation_2026_10_21_00_00_00 extends OrmMigration {
     await connection.index().unique().table(TABLE).name('access_token_previous_hash_idx').columns(['PreviousToken']);
   }
 
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    // SQLite refuses to drop an indexed column
+    await connection.index().table(TABLE).name('access_token_previous_hash_idx').drop();
+    await connection.schema().alterTable(TABLE, (table) => {
+      table.dropColumn('PreviousToken');
+      table.dropColumn('PreviousValidUntil');
+    });
+  }
 }

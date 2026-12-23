@@ -39,7 +39,7 @@ export class TenantScope extends QueryMiddleware {
 
 ### `JsonApiIncomingObject`
 
-A JSON:API request body. It is exported and annotated with `@Schema('http://json-schema.org/draft-07/schema#')`; the package also ships `src/schemas/json-api.json`. Nothing in the package reads it.
+A JSON:API request body. It is exported and annotated with `@Schema('http://json-schema.org/draft-07/schema#')`. Nothing in the package reads it.
 
 ```ts
 export class JsonApiIncomingObject {
