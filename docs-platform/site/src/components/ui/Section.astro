@@ -3,6 +3,7 @@
 import SectionHead from './SectionHead.astro';
 
 interface Props {
+  /** The heading gets it, so that search finds the section. */
   id?: string;
   label?: string;
   title: string;
@@ -15,9 +16,9 @@ const { id, label, title, soft, surface = false } = Astro.props;
 const hasCode = Astro.slots.has('code');
 ---
 
-<section id={id} class:list={{ surface, 'with-code': hasCode }}>
+<section class:list={{ surface, 'with-code': hasCode }}>
   <div class="text">
-    <SectionHead size={hasCode ? 'headline-sm' : 'headline'} label={label} title={title} soft={soft}>
+    <SectionHead id={id} size={hasCode ? 'headline-sm' : 'headline'} label={label} title={title} soft={soft}>
       <slot name="lead" slot="lead" />
     </SectionHead>
     <slot />
@@ -38,6 +39,12 @@ const hasCode = Astro.slots.has('code');
     --dp-card-bg: var(--docs-bg);
 
     background-color: var(--docs-surface);
+  }
+
+  /* In the dark theme the band has the colour of the code. In a card the code stands on the page colour. */
+  .surface :global(.expressive-code:not(.dp-card *) .frame) {
+    outline: 1px solid var(--docs-code-line);
+    outline-offset: -1px;
   }
 
   .text {

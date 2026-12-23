@@ -7,10 +7,13 @@ One folder per package under `docs/`. Each package page lists its features and l
 | Page | What it covers |
 | --- | --- |
 | [Getting started](getting-started.md) | `npm create spinajs`, the build and doctor loop, your first route |
-| [What is new in 4.x](whats-new-4.0.md) | The manifest build, doctor, validation from types |
 | [Tooling](tooling.md) | The command line, the checks and the generators |
 | [Integrations](integrations/README.md) | Tools a SaaS team already runs: packages and recipes |
 | [Examples](examples/README.md) | One short sample per part |
+
+## What's new
+
+- [What is new in 4.0](whats-new-4.0.md): the manifest build and validation from types
 
 ## Core
 

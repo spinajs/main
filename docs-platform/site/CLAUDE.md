@@ -28,7 +28,7 @@ part is missing, add it to the file that owns it:
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
 | `src/components/ui/` | The parts that pages are built from, see below |
-| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead |
+| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `WhatsNewPage.astro` the whole What's new page |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `src/components/VersionLabel.astro` | The version in the header and the phone menu |
@@ -74,6 +74,9 @@ stays in the Markdown of the page. A template places it and adds computed facts.
 
 A heading that a component prints is not in "On this page". Add it in `src/route-middleware.ts`, with an id that no Markdown
 heading gets.
+
+The What's new page: `WhatsNewPage.astro` makes a tour of each H2 with H3 topics and a band of any other H2. A topic is one piece of
+HTML; CSS puts its code block right of the text. `docs/README.md` lists the pages in the order of `whatsNew` in `src/navigation/shell.ts`.
 
 The package page: `src/markdown/remark-package-sections.ts` titles the command under `## Install` and makes the green box from
 `## Not in this package`. The facts go after `## Install`, or above the first section of a README without it. The version is the label

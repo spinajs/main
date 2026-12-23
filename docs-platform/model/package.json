@@ -14,7 +14,8 @@
     "./index-groups": "./src/index-groups.ts",
     "./package-facts": "./src/package-facts.ts",
     "./release-line": "./src/release-line.ts",
-    "./framework-version": "./src/framework-version.ts"
+    "./framework-version": "./src/framework-version.ts",
+    "./whats-new-page": "./src/whats-new-page.ts"
   },
   "bin": {
     "docs-build-index": "./bin/build-index.mjs"
