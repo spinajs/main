@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. **Resolve.** `FileTarget.resolve()` merges options, lowest first: `LOG_FILE_DEFAULTS`, the `logger.file` config, the target's `options`. It throws `InvalidOption` when `path` is missing.
+1. **Resolve.** `FileTarget.resolve()` merges the target's `options` over the `logger.file` config, whose defaults the schema fills. It throws `InvalidOption` when `path` is missing.
 2. **Async init.** It starts `init()` and keeps the promise in `Ready`:
    1. `getFs(options.fs)` and `getFs(options.archiveFs)` (default: the same provider); a provider that does not resolve fails init;
    2. `mkdir` of the active log's directory, and of `archivePath` when set;
