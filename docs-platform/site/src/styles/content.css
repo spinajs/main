@@ -4,3 +4,33 @@
   max-width: 100%;
   overflow-x: auto;
 }
+
+.dp-page-title {
+  --sl-line-height-headings: var(--docs-leading-h1);
+
+  letter-spacing: var(--docs-tracking-h1);
+}
+
+.sl-markdown-content .level-h2 {
+  --sl-line-height-headings: var(--docs-leading-h2);
+
+  letter-spacing: var(--docs-tracking-h2);
+}
+
+.sl-markdown-content :is(.level-h3, .level-h4) {
+  --sl-line-height-headings: var(--docs-leading-h3);
+}
+
+.sl-markdown-content strong {
+  color: var(--docs-text);
+}
+
+.sl-markdown-content :not(pre) > code {
+  padding: 0;
+  background: none;
+  color: var(--docs-text);
+}
+
+.sl-markdown-content a > code {
+  color: inherit;
+}
