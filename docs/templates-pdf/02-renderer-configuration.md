@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `@spinajs/configuration` loads the package config file `lib/config/pdf.js` and merges it with your app's config.
+1. `@spinajs/configuration` loads the package config file `lib/config/pdf.js` and merges it with your app's config. At boot the schema `PDF_TEMPLATES_CONFIGURATION_SCHEMA`, registered when the package is imported, checks `templates.pdf` and fills every key you leave out with the default below; a value outside the allowed ones fails the boot with `InvalidConfiguration`.
 2. `PdfRenderer.Options` is injected with `@Config('templates.pdf')` when the renderer is built.
 3. The values are read lazily, per render:
    - `BrowserPool.acquire()` launches Chromium with `args`, overridden by `executablePath`, on the first render of each renderer instance.
@@ -58,12 +58,15 @@ export default {
 A subclass declares its own `Options` property, so one app can run two PDF setups, eg. a fast in-process renderer and a slow one for large reports.
 
 ```ts sample
-import { Config } from '@spinajs/configuration';
+import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { DI, PerInstanceCheck } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
-import { IPuppeteerRendererOptions } from '@spinajs/templates-puppeteer';
+import { IPuppeteerRendererOptions, puppeteerRendererSchema } from '@spinajs/templates-puppeteer';
 
 // reads templates.pdfReports: { renderTimeout: 300000, args: { headless: true, protocolTimeout: 300000 } }
+// the schema fills the keys the section leaves out, as it does for templates.pdf
+registerConfigurationSchemaAtImport(puppeteerRendererSchema('templates.pdfReports', { options: { type: 'object', default: {} } }));
+
 @PerInstanceCheck()
 export class ReportPdfRenderer extends PdfRenderer {
   @Config('templates.pdfReports')
