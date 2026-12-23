@@ -8,7 +8,7 @@
 | --- | --- |
 | `off` (default) | Directory scans and the `node_modules/@spinajs/*` config walk, as before. The manifest is never read. |
 | `prefer` | Uses the manifest when the file exists and its hash matches, else discovery. With a manifest in use, a class it does not list is not loaded. |
-| `require` | The manifest is the only source of controllers, migrations, schedules, socket controllers and CLI commands. A missing manifest fails the boot with `ManifestMissing`, a stale or edited one with a hash error. |
+| `require` | The manifest is the only source of controllers, migrations, schedules, socket controllers and CLI commands. A missing manifest fails the boot with `ManifestMissing`, one that was edited after the build with a hash error. It does not notice source changes made after the build. |
 
 Environment overrides: `SPINAJS_MANIFEST_MODE` and `SPINAJS_MANIFEST` (the file) beat the app's config; `SPINAJS_MANIFEST_ROOT` names the deployed app directory when `app.root` does not exist on the machine that runs it.
 

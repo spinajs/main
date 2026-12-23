@@ -16,6 +16,7 @@ npm install @spinajs/manifest
 
 | Feature | What it does |
 | --- | --- |
+| [Runtime modes](04-runtime-modes.md) | How an app boots from a manifest: modes, the switch, package roots, bundles |
 | [Deploying a manifest-built app](deploying.md) | Image build, environment variables, probes, shutdown, troubleshooting |
 | [Manifest diff and CI](diff-and-ci.md) | Compare two builds and fail a pull request on a breaking change |
 | [Production checklist](production-checklist.md) | Ten checks before the first deploy |
@@ -27,7 +28,6 @@ npm install @spinajs/manifest
 | [Manifest format](01-manifest-format.md) | Every section and type, and the rules for version, schema and hash |
 | [Reading a manifest](02-reading-a-manifest.md) | Load and validate a manifest, find the files and packages it names |
 | [Tools over a manifest](03-tools-over-a-manifest.md) | Merge, hash, route paths, contract checks, open entry points, the diff API |
-| [Runtime modes](04-runtime-modes.md) | How an app boots from a manifest: modes, the switch, package roots, bundles |
 | [The app's own classes](05-the-apps-own-classes.md) | Which of the app's classes the manifest loads, and why one is left out |
 | [Building without decorator metadata](06-building-without-decorator-metadata.md) | Compile with `emitDecoratorMetadata` off: what the manifest supplies, and the limits |
 | [Recorded facts](07-recorded-facts.md) | What the build records on access, tenants, caching, personal data, models and routes |

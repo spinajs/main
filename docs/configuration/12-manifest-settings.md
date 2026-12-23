@@ -117,7 +117,7 @@ These names are exported by `@spinajs/configuration`, not by its [browser entry]
 
 ## Related
 
-- [`@spinajs/manifest`](../manifest/README.md): the file, the modes and what changes when you switch one on.
+- [Runtime modes](../manifest/04-runtime-modes.md) of `@spinajs/manifest`: the file, the modes and what changes when you switch one on.
 - [Deploying a manifest-built app](../manifest/deploying.md): images, bundles and environment variables.
 - [Config files](03-config-files.md#with-a-manifest): package config files with a manifest.
 - [Configuration service](01-configuration-service.md): where the decision falls in the boot order.

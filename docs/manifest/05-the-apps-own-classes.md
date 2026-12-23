@@ -1,6 +1,6 @@
 # The app's own classes
 
-`spinajs build` checks the app's controllers, socket controllers, schedules, CLI commands, migrations and workflows against the `system.dirs.*` the app runs with. A class discovery never loads is not loaded from the manifest in `prefer` or `require` either.
+`spinajs build` checks the app's controllers, socket controllers, schedules, CLI commands, migrations and workflows against the `system.dirs.*` the app runs with. A class discovery never loads is not loaded from the manifest in [`prefer` or `require` mode](04-runtime-modes.md#modes) either.
 
 ## What the build checks
 
