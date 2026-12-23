@@ -1,6 +1,6 @@
 # Configuration
 
-`templates.image` controls how `ImageRenderer` launches Chromium, serves assets and times out. The package ships defaults in `lib/config/image.js`; your config files merge over them.
+`templates.image` controls how `ImageRenderer` launches Chromium, serves assets and times out. The package ships defaults in `lib/config/image.js`; your config files merge over them. At boot `IMAGE_TEMPLATES_CONFIGURATION_SCHEMA`, registered when the package is imported, checks the section and fills each key you leave out with the default below; a value outside the allowed ones fails the boot with `InvalidConfiguration`.
 
 ## How it works
 
@@ -33,6 +33,7 @@ export default {
       renderDurationWarning: 5000,
       navigationTimeout: 30000,
       renderTimeout: 30000,
+      debug: { close: true },
     },
   },
 };
