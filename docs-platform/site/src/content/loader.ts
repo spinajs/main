@@ -1,6 +1,7 @@
 import { relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseMarkdown } from '@docs-platform/model/content-rules';
+import { packageReadmeProblems } from '@docs-platform/model/package-readme';
 import { INDEX_SOURCE, packageKinds, type PackageKind } from '@docs-platform/model/index-groups';
 import { readRootStatus, type StatusLine } from '@docs-platform/model/markdown-conventions';
 import type { Loader, LoaderContext } from 'astro/loaders';
@@ -66,7 +67,7 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
   const llms: LinkTargets = { ...site, pageBase: settings.siteOrigin };
   const index = buildLinkIndex(pages);
   const problems: LinkProblem[] = [];
-  const conventionProblems: string[] = [];
+  const conventionProblems = packageReadmeProblems(pages, (folder) => tracked.has(`packages/${folder}/package.json`)).map((problem) => formatConventionProblem(problem.sourcePath, problem));
   const kinds = packageKinds(pages.find((page) => page.sourcePath === INDEX_SOURCE)?.markdown ?? '');
   const prepared = pages.map((page) => {
     const forSite = rewriteLinks(page, index, site);
