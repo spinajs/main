@@ -34,7 +34,7 @@ export function _setCoockies(res: express.Response, options?: IResponseOptions) 
 
 
   // default coockie optiosn set in config for all cockies
-  const opt = cfg.get<express.CookieOptions>('http.cookie.options', {});
+  const opt = cfg.get<express.CookieOptions>('http.cookie.options');
 
   options?.Coockies?.forEach((c) => {
     let cookieValue = c.Value;

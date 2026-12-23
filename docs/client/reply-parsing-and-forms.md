@@ -14,7 +14,7 @@ It is not called for a 204, a `void` route, a text reply or an error status (an 
 
 ### Generated lenient schemas
 
-With `generateClientFiles({ manifest, zod: { replies: true } })`, `client.zod.ts` also holds:
+With `spinajs generate:client --zod --zod-replies` (`zod: { replies: true }` from a script), `client.zod.ts` also holds:
 
 - a `<Name>Reply` variant of every schema a route replies with, and of the schemas those reach;
 - `replySchemas`, keyed by controller and handler like `routeSchemas`;
@@ -26,7 +26,7 @@ import { zodReplies } from './generated/client.zod.js';
 const api = createAppClient({ baseUrl, parseReply: zodReplies() });
 ```
 
-The request schemas stay as strict as the server. The reply variants are lenient on purpose: a closed object (`additionalProperties: false`) **strips** the keys it does not declare instead of rejecting them, because a server deployed ahead of the frontend may add reply fields, and `manifest:diff` calls that non-breaking. Everything else the server promises is still checked: types, required properties, formats and limits. A widened enum or a new union member is a breaking change for a reply, so it is still refused. A route without a reply schema (`void`, a scalar, a schema the server's Ajv refuses) is passed through. On the command line: `spinajs generate:client --zod --zod-replies`.
+The request schemas stay as strict as the server. The reply variants are lenient on purpose: a closed object (`additionalProperties: false`) **strips** the keys it does not declare instead of rejecting them, because a server deployed ahead of the frontend may add reply fields, and `manifest:diff` calls that non-breaking. Everything else the server promises is still checked: types, required properties, formats and limits. A widened enum or a new union member is a breaking change for a reply, so it is still refused. A route without a reply schema (`void`, a scalar, a schema the server's Ajv refuses) is passed through.
 
 What a lenient reply does with:
 
@@ -39,7 +39,7 @@ Diagnostics of the lenient build are the ones of the request build, plus those o
 
 ## Form errors
 
-`applyProblem(error, setError, options?)` maps the validation errors of a 400 onto form fields. `setError` is generic in the field name, so react-hook-form's `form.setError` of a typed form is accepted as is, and the runtime imports no form library.
+`applyProblem(error, setError, options?)` maps the validation errors of a 400 onto form fields. `setError` is generic in the field name, so react-hook-form's `form.setError` of a typed form is accepted as is, and the runtime imports no form library. For another form library pass any function of the type `SetFieldError`, `(name, { type, message }) => void`; `options` is `ApplyProblemOptions`.
 
 ```tsx
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -74,7 +74,7 @@ The errors come from `ProblemError.problem.errors`, the Ajv errors of the `appli
 | `additionalProperties` at `/address` | `address` (the form has no input for the extra property) |
 | an error on the whole body (`instancePath: ''`) | `root` |
 
-JSON pointer escapes (`~1`, `~0`) are undone. When a field has several errors, `setError` gets the first. `problemFieldErrors(problem, options?)` returns all of them per field, `{ keyword, message }`, for a UI that lists every message.
+JSON pointer escapes (`~1`, `~0`) are undone. When a field has several errors, `setError` gets the first. `problemFieldErrors(problem, options?)` returns all of them per field, as `FieldError` (`{ keyword, message }`), for a UI that lists every message.
 
 Two ambiguities remain, as in react-hook-form itself: a property name that contains `.` cannot be told from a path, and a property called `root` shares the bucket of the whole body.
 
@@ -88,7 +88,7 @@ The server validates each argument on its own, so an error path is relative to t
 | `GET /sorted?sort=up` (`@Query() sort`) | `instancePath: ''`, `in: 'query'`, `name: 'sort'` | `sort` |
 | `@Body() dto`, `count` wrong | `instancePath: '/count'`, `in: 'body'` | `count` |
 
-Both members are additive. An item without them (a server older than this change, or an explicit `@Schema`, a route schema, a file or multipart refusal) maps as if the argument were the whole body.
+An item without them (an explicit `@Schema`, a route schema, a file or multipart refusal) maps as if the argument were the whole body.
 
 ### Messages
 
@@ -100,4 +100,4 @@ applyProblem(e, form.setError, {
 });
 ```
 
-Return `undefined` to fall back to the server's `message`, and to the English default when it sent none.
+The function is a `MessageMapper`: it gets a `FieldIssue`, the Ajv `keyword` with its `params`. Return `undefined` to fall back to the server's `message`, and to the English default when it sent none.

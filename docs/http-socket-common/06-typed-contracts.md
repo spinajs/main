@@ -5,7 +5,7 @@ A contract is one TypeScript type that lists every command (payload and result),
 ## How it works
 
 1. You declare a contract type that satisfies `ContractShape`.
-2. `defineContract<C>()` returns a `SocketContract<C>` marker: `{ kind: 'socket-contract' }`. The type `C` rides on it; nothing else exists at runtime.
+2. `defineContract<C>()` returns a `SocketContract<C>` marker: `{ kind: 'socket-contract' }`, plus `id` when you pass one. The type `C` rides on it; nothing else exists at runtime.
 3. The client passes the marker to `client.typed(contract)` of `@spinajs/http-socket-client` and gets a `TypedSocketClient<C>`: `command`, `durable`, `stream`, `emit`, `on`, `once` and `off` check names and payloads against `C`.
 4. The server types its handlers with the [contract helper types](07-contract-helper-types.md) (`CommandPayload`, `CommandResult`, `EventPayload`).
 5. The marker itself is not checked at runtime. The server validates each payload with the command's schema, and can also enforce the contract itself; see [Server enforcement](#server-enforcement).
@@ -25,7 +25,7 @@ Names follow the [name rule](03-frame-guards.md#naming-rules): letters, digits, 
 | Export | Kind | Meaning |
 | --- | --- | --- |
 | `ContractShape` | interface | The constraint every contract satisfies. |
-| `SocketContract<C>` | interface | The runtime marker; `kind` is `'socket-contract'`, `__contract` is a type carrier, never set. |
+| `SocketContract<C>` | interface | The runtime marker; `kind` is `'socket-contract'`, `id` is the id you passed, `__contract` is a type carrier, never set. |
 | `defineContract<C>(id?)` | function | Returns the marker for `C`. The optional `id` names the contract in the manifest. |
 | `ContractOf<T>` | type | Extracts `C` from `SocketContract<C>`, e.g. `ContractOf<typeof notesContract>`. |
 
@@ -97,7 +97,7 @@ export class NotesController {
 - The check needs the application manifest (`spinajs build` reads the contract from `defineContract<C>()`, derives the payload schemas from `C`, and writes them to `manifest.socketContracts`) and a `system.manifest.mode` other than `off`. With `off` the `contract` option does nothing.
 - In `require` mode a handler that is missing or incompatible, or a manifest that does not hold the contract, fails the boot; `prefer` logs a warning and does not enforce what it could not verify. The mode table is in [Server-enforced contracts](../http-socket/02-controllers.md#server-enforced-contracts).
 - An incoming command or client-event payload is validated against the contract schema before the handler runs and answers `invalid_argument` on failure. A schema derived with `--no-schemas` is absent, which fails a `require` boot.
-- `spinajs doctor` checks the same binding ahead of time: `SOCK001` (a name the contract declares has no handler, or the contract is not in the manifest), `SOCK002` (a handler payload accepts less than a client may send), `SOCK003` (a handler result returns more than promised), `SOCK004` (the contract cannot be resolved), `SOCK005` (two contracts share an id) and `SOCK006` (a `$data` pointer names no required property). See [spinajs doctor](../compiler/doctor.md#rules).
+- `spinajs build` reports a contract it cannot resolve (`SOCK004`). `spinajs doctor` checks the binding ahead of time: `SOCK001` (a name the contract declares has no handler, or the contract is not in the manifest), `SOCK002` (a handler payload accepts less than a client may send), `SOCK003` (a handler result breaks what the contract promises), `SOCK005` (two contracts share an id) and `SOCK006` (a `$data` pointer names no required property). See [spinajs doctor](../compiler/doctor.md#rules).
 - A contract with no explicit `id` takes `<package>:<VARIABLE>` from the compiler. An explicit id must be unique across the app and its packages.
 
 The client-side `typed()` check stays a compile-time check; enforcement protects the server from clients that were not built against the contract.

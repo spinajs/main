@@ -20,6 +20,7 @@ spinajs migrate-status --json
 4 migration(s): 1 applied, 1 pending, 0 rolled back, 1 interrupted, 1 failed, 0 with a checksum mismatch
 
 Pending, in the order migrate-up applies them:
+  BackfillTotals_2026_10_03_09_00_00 ( reporting )
   AddRevenueView_2026_10_04_09_00_00 ( reporting )
 ```
 
@@ -47,7 +48,7 @@ Pending, in the order migrate-up applies them:
 }
 ```
 
-`appliedAt` is `null` for any entry that is not applied. `pending` is sorted by the migration timestamp, the order `migrate-up` applies them in across connections.
+`appliedAt` is `null` for any entry that is not applied. `pending` holds rolled-back and interrupted migrations too, sorted by the migration timestamp, the order `migrate-up` applies them in across connections.
 
 After the summary, the command prints an explanation and two `migrate-resolve` invocations for each failed and each interrupted migration.
 

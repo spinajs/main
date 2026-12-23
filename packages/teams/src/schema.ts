@@ -1,6 +1,8 @@
-import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Bootstrapper, Injectable } from '@spinajs/di';
 
 export const INVITATION_SECRET_MIN_LENGTH = 32;
+export const MAX_INVITATION_TTL_HOURS = 24 * 365;
 
 export const TEAMS_DEFAULTS = Object.freeze({ subTeamsInParent: true, graceDays: 30, defaultTtlHours: 168, subject: 'You are invited to join a team' });
 
@@ -23,7 +25,7 @@ export const TEAMS_CONFIGURATION_SCHEMA = {
       subject: { ...text, default: TEAMS_DEFAULTS.subject },
       url: text,
       connection: text,
-      defaultTtlHours: { type: 'integer', minimum: 1, default: TEAMS_DEFAULTS.defaultTtlHours },
+      defaultTtlHours: { type: 'integer', minimum: 1, maximum: MAX_INVITATION_TTL_HOURS, default: TEAMS_DEFAULTS.defaultTtlHours },
     }),
     // No default: with tenancy in use the app must say it (TeamsTenancyCheck). 'null' keeps coerceTypes from turning
     // an empty YAML key into false.
@@ -32,3 +34,11 @@ export const TEAMS_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(TEAMS_CONFIGURATION_SCHEMA);
+
+// DI.clearCache() drops the registration made at import.
+@Injectable(Bootstrapper)
+export class TeamsConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerConfigurationSchema(TEAMS_CONFIGURATION_SCHEMA);
+  }
+}

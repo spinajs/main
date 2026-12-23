@@ -37,7 +37,7 @@ export async function startLedger(book: (paymentId: string) => Promise<void>) {
 }
 ```
 
-`consume()` checks the setup when the subscription is made, not at the first delivery. It throws `InvalidOperation` when `@spinajs/idempotency` is not installed, when the Orm resolved before it was imported, and when a connection of the event cannot redeliver (below). An invalid `idempotency.*` value throws `InvalidConfiguration` there too. A `deduplicateTtl` of zero is refused at boot with `InvalidConfiguration` by the queue's configuration schema; a process that runs no Bootstrappers gets `InvalidArgument` from `consume()` instead.
+`consume()` checks the setup when the subscription is made, not at the first delivery. It throws `InvalidOperation` when `@spinajs/idempotency` is not installed, when the Orm resolved before it was imported, and when a connection of the event cannot redeliver (below). An invalid `idempotency.*` value throws `InvalidConfiguration` there too. A `deduplicateTtl` of zero is refused at boot with `InvalidConfiguration` by the queue's configuration schema.
 
 ## Why a `subscriptionId` is required
 

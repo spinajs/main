@@ -45,10 +45,11 @@ await scheduleRenderPdf({
 
 // render in 5 minutes
 await scheduleRenderPdf(payload, { delay: 5 * 60 * 1000 });
-
-// recurring: every day at 06:00
-await scheduleRenderPdf(payload, { cron: '0 6 * * *' });
 ```
+
+For a recurring render, enqueue a new job from a `@spinajs/scheduler` task: with `queue.deduplicate` on (the default) a
+job with `cron` renders only once. See
+[Scheduling render jobs](../../docs/queue-templates-pdf/01-scheduling-render-jobs.md#examples).
 
 The job must be consumed by a queue worker:
 

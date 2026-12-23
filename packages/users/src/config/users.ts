@@ -129,8 +129,15 @@ const usersConfig = {
       enabled: false,
       activate: true,
     },
+
+    emailDomains: {
+      apply: { registration: true, usersCreate: true, emailChange: true },
+    },
   },
   authz: {
+    credentials: {
+      permission: 'users:credentials',
+    },
     rbac: {
       // No defaultRoles or anonymousRoles here: create() gives new users authz.rbac.defaultRoles, none unless the application sets it.
       //

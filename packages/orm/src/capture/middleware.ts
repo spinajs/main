@@ -66,13 +66,9 @@ function unionColumns(watches: readonly Watch[]): readonly string[] | '*' {
  */
 const writeObserversOf = (statement: WriteStatement): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver).for<WriteStatement>(statement));
 
-const isTableList = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every((name: unknown) => typeof name === 'string');
-
-/** The value of `db.WriteCapture.Required` as table names. Anything but a list of names throws: read as "no list", it would switch the check off. */
-export function requiredTables(value: unknown): readonly string[] {
-  if (value === undefined) return [];
-  if (!isTableList(value)) throw new InvalidOperation('write capture: db.WriteCapture.Required must be a list of table names');
-  return value;
+/** `db.WriteCapture.Required`; none without a resolved Configuration or with one replaced after validation. */
+function requiredTables(): readonly string[] {
+  return DI.get(Configuration)?.get<string[]>('db.WriteCapture.Required') ?? [];
 }
 
 /** The names of `required` that match none of `tables`. */
@@ -81,7 +77,7 @@ export function unmatchedTables(required: readonly string[], tables: readonly st
 }
 
 function refuseUnobserved(statement: WriteStatement): void {
-  const required = requiredTables(DI.get(Configuration)?.get<unknown>('db.WriteCapture.Required'));
+  const required = requiredTables();
   if (required.length === 0) return;
   const table = extractModelDescriptor(statement.model)?.TableName;
   if (table === undefined || !required.some((name) => sameTable(name, table))) return;
@@ -100,7 +96,7 @@ function pastModelPhrase(query: QueryBuilder): string | undefined {
 function refusePastModel(query: QueryBuilder): void {
   const phrase = pastModelPhrase(query);
   if (phrase === undefined) return;
-  const required = requiredTables(DI.get(Configuration)?.get<unknown>('db.WriteCapture.Required'));
+  const required = requiredTables();
   if (required.length === 0) return;
   // Typed as a string, but unset until into(), in() or from() names the table.
   const table: string | undefined = query.Table;
@@ -141,8 +137,9 @@ function planOf(query: QueryBuilder): Plan | undefined {
 }
 
 function maxRows(): number {
-  const n = DI.get(Configuration)?.get<unknown>('db.WriteCapture.MaxRows', 0);
-  return typeof n === 'number' && n > 0 ? n : Infinity;
+  const n = DI.get(Configuration)?.get<number>('db.WriteCapture.MaxRows');
+  // 0: unlimited
+  return n === undefined || n === 0 ? Infinity : n;
 }
 
 function project(row: CapturedRow | undefined, pk: string, columns: readonly string[] | '*'): CapturedRow | undefined {

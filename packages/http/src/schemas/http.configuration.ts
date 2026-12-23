@@ -1,5 +1,6 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { BOT_CONFIGURATION_SCHEMA } from '../bot/schema.js';
+import { DEFAULT_FATAL_TEMPLATE, DEFAULT_MAINTENANCE_MESSAGE } from '../default-texts.js';
 
 const nonEmpty = { type: 'string', minLength: 1 };
 
@@ -11,6 +12,9 @@ const ORIGIN_PATTERN = '^[A-Za-z][A-Za-z0-9+.-]*://[^/?#*@\\\\\\s]+/?$';
 const headerList = { anyOf: [{ type: 'array', items: { type: 'string' } }, { const: null }, { type: 'string' }] };
 const positiveInteger = { type: 'integer', minimum: 1 };
 const bodySize = { type: 'string', pattern: '^\\s*\\d+(\\.\\d+)?\\s*([bB]|[kKmMgG][bB])?\\s*$' };
+// Not `type: 'boolean'`: coerceTypes would turn a null into false and switch the middleware off.
+const onByDefault = { enum: [true, false], default: true };
+const middlewareSwitch = (description: string) => ({ type: 'object', default: {}, description, properties: { enabled: onByDefault } });
 
 export const HTTP_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/http.configuration.schema.json',
@@ -32,9 +36,86 @@ export const HTTP_CONFIGURATION_SCHEMA = {
     host: { ...nonEmpty, description: 'Address start() listens on, eg. 127.0.0.1 for loopback only. Not set: every interface.' },
     cookie: {
       type: 'object',
+      default: {},
       properties: {
         // The public default ships in the package config, so there is no schema default; absence is refused by the session code.
         secret: { ...nonEmpty, description: 'Signs cookies. The shipped value is public: set your own.' },
+        options: {
+          type: 'object',
+          default: { maxAge: 900000, httpOnly: true },
+          description: 'Express cookie options of every cookie a response sets; a cookie\'s own options win.',
+          properties: { maxAge: { type: 'integer', minimum: 0 }, httpOnly: { enum: [true, false] } },
+        },
+      },
+    },
+    middlewares: {
+      type: 'array',
+      default: [],
+      description: 'Raw Express handlers mounted before the server middlewares. The package config ships defaultMiddlewares() (helmet).',
+    },
+    upload: {
+      type: 'object',
+      default: {},
+      properties: {
+        // No item schema: a class entry is a function, which no JSON schema type accepts. Entries are checked at boot.
+        middlewares: {
+          type: 'array',
+          default: ['FileInfoMiddleware'],
+          description: 'FileUploadMiddleware entries run on every uploaded file: a name, a class, or { service, options }.',
+        },
+      },
+    },
+    ssl: {
+      type: 'object',
+      default: {},
+      description: 'Key and certificate files read when https is true.',
+      properties: { key: { type: 'string', default: '' }, cert: { type: 'string', default: '' } },
+    },
+    controllers: {
+      type: 'object',
+      default: {},
+      properties: {
+        route: {
+          type: 'object',
+          default: {},
+          properties: { prefix: { type: 'string', default: '', description: 'Path prefix put before every controller route.' } },
+        },
+      },
+    },
+    AcceptHeaders: {
+      type: 'integer',
+      minimum: 0,
+      maximum: 127,
+      default: 3,
+      description: 'HttpAcceptHeaders flags of the reply formats served: 1 JSON, 2 HTML, 4 XML, 8 text, 16 image, 32 PDF, 64 other.',
+    },
+    FatalTemplate: { type: 'string', default: DEFAULT_FATAL_TEMPLATE, description: 'HTML of the last-resort 500 page; {ticket} is replaced by the error ticket.' },
+    shutdownTimeout: {
+      type: 'integer',
+      minimum: 0,
+      default: 10000,
+      description: 'Milliseconds a graceful shutdown waits for in-flight requests before it closes their connections.',
+    },
+    compression: {
+      type: 'object',
+      default: {},
+      description: 'The Compression server middleware (gzip/brotli, Order 0).',
+      properties: {
+        enabled: onByDefault,
+        threshold: { anyOf: [{ type: 'integer', minimum: 0 }, bodySize], default: 1024, description: 'Bodies smaller than this are sent uncompressed.' },
+        level: { type: 'integer', minimum: -1, maximum: 9, default: -1, description: 'zlib level; -1 is the zlib default.' },
+      },
+    },
+    accessLog: middlewareSwitch('The AccessLog server middleware: one log line per request on the http.access logger.'),
+    perf: middlewareSwitch('The PerfRollup server middleware.'),
+    serverTiming: middlewareSwitch('The ServerTiming server middleware: the Server-Timing header.'),
+    slowRequest: {
+      type: 'object',
+      default: {},
+      description: 'SlowRequestWarning: a warning for a request that took longer than thresholdMs.',
+      properties: {
+        enabled: onByDefault,
+        thresholdMs: { type: 'integer', minimum: 0, default: 1000, description: '@SlowThreshold(ms) replaces it on a route.' },
       },
     },
     // Not a type union: with coerceTypes, 0 (trust no proxy) would become null. The string branch refuses a string that is
@@ -112,6 +193,7 @@ export const HTTP_CONFIGURATION_SCHEMA = {
     },
     Static: {
       type: 'array',
+      default: [],
       description: 'Static directories served by the StaticFiles server middleware, each at its own Route. Packages and the app each add entries: the lists concatenate.',
       items: {
         type: 'object',
@@ -217,7 +299,7 @@ export const HTTP_CONFIGURATION_SCHEMA = {
             properties: {
               path: nonEmpty,
               methods: { type: 'array', items: nonEmpty },
-              limit: positiveInteger,
+              limit: { type: 'integer', minimum: 0, description: 'Requests per window; 0 refuses every request the rule covers.' },
               windowSeconds: positiveInteger,
               headers: { type: 'boolean', description: 'true: send X-RateLimit-* headers on every request the rule counts, the 429 included. Default false: the 429 carries only Retry-After.' },
             },
@@ -233,7 +315,7 @@ export const HTTP_CONFIGURATION_SCHEMA = {
         enabled: { type: 'boolean', default: false },
         retryAfter: { type: 'integer', minimum: 0, default: 60, description: 'Seconds sent in Retry-After.' },
         allow: { type: 'array', default: [], items: { type: 'string', pattern: '^/' }, description: 'Path prefixes answered as usual, on a segment boundary, case-insensitively (health checks, an admin API).' },
-        message: { ...nonEmpty, description: 'The error message of the 503 body.' },
+        message: { ...nonEmpty, default: DEFAULT_MAINTENANCE_MESSAGE, description: 'The error message of the 503 body.' },
       },
     },
     concurrency: {

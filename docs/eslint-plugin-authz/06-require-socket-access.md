@@ -33,7 +33,7 @@ rules: { '@spinajs/authz/require-socket-access': ['error', { guardDecorators: ['
 
 - **Decorators are matched by name.** A renamed import (`import { SocketPolicy as Guard }`) is not seen; list `Guard` in `guardDecorators`. A method decorator named `Command` or `OnEvent` from another library is checked too.
 - **A guard on a base class is not seen.** The rule reads one class at a time. A handler declared on an abstract base is reported there unless the handler itself has a guard; guards on a handler travel with it to every subclass. `spinajs doctor` (AUTHZ003) follows inheritance.
-- **`http.socket.access.default: 'allow'` does not silence the rule.** That setting is for an app still adding policies and is removed in 5.0. Switch the rule off by `files` where unguarded handlers are intended, as this repository does for its socket test suites (`packages/*/test/**`).
+- **`http.socket.access.default: 'allow'` does not silence the rule.** That setting is for an app still adding policies. Switch the rule off by `files` where unguarded handlers are intended, as this repository does for its socket test suites (`packages/*/test/**`).
 - **Suppress one handler** with `// eslint-disable-next-line @spinajs/authz/require-socket-access`, only when a guard the rule cannot see covers it (a base class), with the reason after `--`.
 
 ## Examples

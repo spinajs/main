@@ -104,29 +104,34 @@ Each render still opens a page and closes it; only the browser is shared. The as
 ## Important behaviour
 
 - One renderer instance owns one browser. `PdfRenderer` and `ImageRenderer` each launch their own Chromium.
-- Every renderer instance built by `DI.resolve(Renderer, [options])` has its own pool, and so its own Chromium; see [one renderer per set of options](03-custom-renderers.md#one-renderer-per-set-of-options).
+- `DI.resolve(Renderer, [options])` keeps one instance per distinct option set, each with its own pool, and so its own Chromium; see [one renderer per set of options](03-custom-renderers.md#one-renderer-per-set-of-options).
+- The pool does not limit how many pages are open at once: every running render has one. See [Cap concurrent renders](recipes/02-cap-concurrent-renders.md).
 - Launch options are read once per launch. Changing `args` after the first render takes effect only after a crash or `dispose()`.
-- A crashed browser is detected on the next `acquire()` through `browser.connected`. A render that is running when Chromium dies fails; the next one relaunches.
-- `dispose()` closes the browser even when other renders still use it. Dispose at shutdown, not between renders.
+- A crashed browser is detected on the next `acquire()` through `browser.connected`. Renders that are running when Chromium dies fail at once; the next one relaunches.
+- A crash of a single page leaves the browser connected. The render on that page ends only when `renderTimeout` closes it, so keep `renderTimeout` above `0`.
+- `args.timeout` (30 s) limits a launch. `renderTimeout` does not: the watchdog starts when the page is open.
+- `dispose()` closes the browser even when other renders still use it. Dispose at shutdown, after the running renders settled, not between renders.
+- Puppeteer installs its own signal handlers when it launches: `SIGTERM` and `SIGHUP` close the browser under the running renders, `SIGINT` also ends the process. To finish running renders first, set `args.handleSIGTERM: false`, wait for them in your own handler and call `DI.dispose()` there.
 - `debug.close: false` keeps pages open, but `dispose()` still closes the browser and its pages.
 
 ## Best practices
 
-- Call `DI.dispose()` at shutdown, or `renderer.dispose()` in one-shot scripts. A live Chromium keeps the Node process running.
+- Call `DI.dispose()` at shutdown and at the end of scripts. A live Chromium keeps the Node process running.
 - Pass `--no-sandbox` and `--disable-dev-shm-usage` in `args.args` in containers without a user namespace or with a small `/dev/shm`.
 - Set `executablePath` to a system Chrome when Puppeteer cannot download its own Chromium.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: disposing after every render relaunches Chromium each time
+// Don't: disposing after every render relaunches Chromium each time,
+// and fails the renders other code runs on the same instance
 await renderer.renderHtmlToFile(html, out);
 await renderer.dispose();
 
 // Do: render many times, dispose once at shutdown
 await renderer.renderHtmlToFile(html, out);
 // ...
-process.on('SIGTERM', () => void DI.dispose());
+process.once('SIGTERM', () => void DI.dispose().finally(() => process.exit(0)));
 ```
 
 ## Examples

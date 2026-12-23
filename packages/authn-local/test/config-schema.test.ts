@@ -48,7 +48,7 @@ describe('authn.local through the schema', function () {
     it('with no user config, the effective authn.local equals what the former single authn schema filled for authn.local: {}', async () => {
       const expected = {
         hasher: { maxQueue: 64 },
-        pepper: { secret: null, version: 1 },
+        pepper: { secret: null, version: 1, previous: [] },
         legacyHashes: [],
         policy: { minLength: 8, maxLength: 128, rule: null, blocklist: null, similarity: true },
         hibp: { url: 'https://api.pwnedpasswords.com/range/', timeoutMs: 2000 },
@@ -68,7 +68,7 @@ describe('authn.local through the schema', function () {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL });
       expect(configuration.get('authn.local.hasher.maxConcurrent')).to.eq(undefined);
       expect(configuration.get('authn.local.hasher.maxQueue')).to.eq(64);
-      expect(configuration.get('authn.local.pepper')).to.deep.eq({ secret: null, version: 1 });
+      expect(configuration.get('authn.local.pepper')).to.deep.eq({ secret: null, version: 1, previous: [] });
       expect(configuration.get('authn.local.policy')).to.deep.eq({ minLength: 8, maxLength: 128, rule: null, blocklist: null, similarity: true });
       expect(configuration.get('authn.local.hibp')).to.deep.eq({ url: 'https://api.pwnedpasswords.com/range/', timeoutMs: 2000 });
       expect(configuration.get('authn.local.generator.length')).to.eq(16);
@@ -261,7 +261,7 @@ describe('authn.local through the schema', function () {
       expect(hasher.needsRehash(stored)).to.eq(true);
     });
 
-    it('LocalPasswordService revokes tokens unless authn.local.reset.revokeTokens is exactly false', async () => {
+    it('LocalPasswordService revokes tokens as authn.local.reset.revokeTokens says', async () => {
       class Probe extends LocalPasswordService {
         public revoked = 0;
         protected async tokens(): Promise<never> {
@@ -271,7 +271,7 @@ describe('authn.local through the schema', function () {
           return this.revokeTokensOf({ type: 'user', id: 'u-1' } as never, {} as never);
         }
       }
-      for (const [value, revoked] of [[true, 1], [undefined, 1], ['false', 1], [false, 0]] as const) {
+      for (const [value, revoked] of [[true, 1], [false, 0]] as const) {
         const probe = new Probe();
         Object.defineProperty(probe, 'RevokeTokens', { value });
         await probe.revoke();

@@ -27,6 +27,7 @@ npm install @spinajs/configuration
 | [Replacing the configuration service](09-replacing-the-configuration-service.md) | Subclass `FrameworkConfiguration` (tests, workers), write your own `Configuration`, one per child container |
 | [Browser configuration](10-browser-configuration.md) | `BrowserFrameworkConfiguration` and the `@spinajs/configuration/browser` entry, with no `fs`, `glob` or `ajv` |
 | [Configuration branches](11-configuration-branches.md) | `$branches` in any source, `ConfigurationBranchResolver`, `isBranched`, `activeBranches`, `check` / `checkBranchValues` |
+| [Manifest settings](12-manifest-settings.md) | `system.manifest`, how a package or a host reads or makes the decision, property type checks, `projectConfigDirs()` |
 
 ## Recipes
 
@@ -87,7 +88,7 @@ const timeout = config.get('hooks.timeoutMs'); // number
 
 `spinajs generate:config-types` writes these declarations from the config module schemas in `app.manifest.json`: one entry per module, one per nested property. Include the generated file in the package's `tsconfig.json`.
 
-A declared path only accepts a default of its declared type: `config.get('hooks.timeoutMs', 'x')` does not match the typed overload and falls back to the untyped `get<T>()`, so the mismatch is not reported.
+The compiler does not report a default of another type: `config.get('hooks.timeoutMs', 'x')` falls back to the untyped `get<T>()` and returns a `string`.
 
 ## Related packages
 

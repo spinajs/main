@@ -4,6 +4,7 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 
+import shipped from '../src/config/validation.js';
 import CONFIGURATION_SCHEMA from '../src/schemas/validation.js';
 
 const children: IContainer[] = [];
@@ -34,6 +35,11 @@ describe('validation configuration schema', () => {
     for (const c of children.splice(0)) await c.dispose();
   });
 
+  it('ships the schema defaults as the package config', async () => {
+    const config = await boot({});
+    expect(config.get('validation')).to.deep.eq(shipped.validation);
+  });
+
   it("takes every value of Ajv's options: a boolean or one of its named modes", async () => {
     for (const validation of [
       { removeAdditional: 'all', useDefaults: 'empty', coerceTypes: 'array' },
@@ -45,7 +51,7 @@ describe('validation configuration schema', () => {
       { strict: 'log' },
     ]) {
       const config = await boot(validation);
-      expect(config.get('validation'), JSON.stringify(validation)).to.deep.eq(validation);
+      expect(config.get('validation'), JSON.stringify(validation)).to.deep.include(validation);
     }
   });
 

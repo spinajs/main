@@ -51,7 +51,7 @@ When the route is open on purpose (a login, a health check, a webhook), say so a
 ## Output
 
 ```text
-error  HTTP002  src/controllers/notes.ts:5:3  NotesController.list is a route with no @Access, @Policy, @AllowAnonymous or @Public on it or on its class.
+error   HTTP002  src/controllers/notes.ts:5:3  NotesController.list is a route with no @Access, @Policy, @AllowAnonymous or @Public on it or on its class.
 ```
 
 ## Related

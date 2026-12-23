@@ -121,6 +121,7 @@ async function failedRenderKillsTheWorker(): Promise<void> {
 ## Important behaviour
 
 - One render, one process. The worker exits after `done` or `error`; no worker is reused between jobs.
+- A delivery that comes again starts a new worker, unless the job already finished: see [Scheduling render jobs](01-scheduling-render-jobs.md#important-behaviour).
 - The job timeout (`timeoutMs`, default 120 s) covers the whole worker: process start, config bootstrap, template compile, Chromium start, render and upload. The renderer's own `templates.pdf.renderTimeout` (default 30 s) covers only the page; keep `timeoutMs` above it.
 - A timeout sends `SIGTERM` first: the worker removes its temp PDF and exits. A worker that is still running 5 s later gets `SIGKILL`, and its temp PDF stays in the OS temp directory.
 - An `error` message sends `SIGTERM`; the worker is already disposing and exiting with code `1` by then.

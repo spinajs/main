@@ -81,7 +81,7 @@ await OrderItem.where('Sku', 'B').orWhere('Order.Total', 10);
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@BelongsTo(targetModel, foreignKey?, primaryKey?)` | Property typed `SingleRelation<T>` | `targetModel`: class or class name string. `foreignKey`: column on this model. `primaryKey`: join column on the target. | One-to-one reference, `RelationType.One`. Eager populate is a `LEFT JOIN`. |
-| `@ForwardBelongsTo(forwardRef(() => T), foreignKey?, primaryKey?)` | Property typed `SingleRelation<T>` | Same as `@BelongsTo`, target given as an `IForwardReference`. | `@BelongsTo` whose target is read lazily. <!-- TODO(docs-hook): verify ForwardBelongsTo resolves through Orm.wireRelations, which matches TargetModelType.name and no test covers it --> |
+| `@ForwardBelongsTo(forwardRef(() => T), foreignKey?, primaryKey?)` | Property typed `SingleRelation<T>` | Same as `@BelongsTo`, target given as an `IForwardReference`. | Do not use it on a registered model: `Orm` looks targets up by class name, an arrow function has none, and `DI.resolve(Orm)` throws `OrmException` (`type () => T not found for relation ...`). For a target declared later pass its class name: `@BelongsTo('T', 'foreign_key')`. |
 | `@HasMany(targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyDecoratorOptions`: `foreignKey`, `primaryKey`, `orphan`, `factory`, `type` | One-to-many list, `RelationType.Many`. Loaded by a second query. |
 | `@HasManyToMany(junctionModel, targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyToManyDecoratorOptions`: `sourceModelPKey`, `targetModelPKey`, `junctionModelSourcePk`, `junctionModelTargetPk`, `joinMode`, `orphan`, `factory`, `type` | Many-to-many list through `junctionModel`, `RelationType.ManyToMany`. |
 | `@JunctionTable()` | Property of the many-to-many target model, typed as the junction model | none | Receives the junction row's columns as a junction model instance when the target is loaded through a many-to-many populate. |
@@ -98,9 +98,9 @@ Decorators run in property order. Declare `@Primary()` above every relation that
 | `@BelongsTo` | `ForeignKey` (column on this model) | `foreignKey` | `<property name lowercased>_id`, e.g. `Customer` → `customer_id` |
 | `@BelongsTo` | `PrimaryKey` (column on the target) | `primaryKey` | The target's primary key. For a string target it is read when first accessed. |
 | `@HasMany` | `ForeignKey` (column on the target) | `foreignKey` | `<source class name lowercased>_id`, e.g. `Order` → `order_id` |
-| `@HasMany` | `PrimaryKey` (column on this model) | `primaryKey` | This model's primary key |
+| `@HasMany` | `PrimaryKey` (column on this model) | `primaryKey` | This model's primary key. With another column, load the relation with the query's or the list's `populate()`: `whereExist()` and the static `Model.populate()` compare with the primary key instead. |
 | `@HasManyToMany` | `PrimaryKey` (this model's key) | `sourceModelPKey` | This model's primary key |
-| `@HasManyToMany` | `ForeignKey` (the target's key) | `targetModelPKey` | The target's primary key |
+| `@HasManyToMany` | `ForeignKey` (the target's key) | `targetModelPKey` | The target's primary key. Give it the same name as this model's key; see [Important behaviour](#important-behaviour). |
 | `@HasManyToMany` | `JunctionModelSourceModelFKey_Name` | `junctionModelSourcePk` | `<source class name lowercased>_id` |
 | `@HasManyToMany` | `JunctionModelTargetModelFKey_Name` | `junctionModelTargetPk` | `<target class name lowercased>_id` |
 
@@ -111,7 +111,7 @@ A relation joins on exactly one column per side. `_relationDefaultKey()` throws 
 | Interface | Field | Type | Meaning |
 | --- | --- | --- | --- |
 | `IRelationDecoratorOptions` | `factory` | `(owner, relation, container) => Relation` | Builds the relation object instead of the default class. |
-| `IRelationDecoratorOptions` | `type` | `Constructor<Relation>` | Relation class to instantiate instead of the default. |
+| `IRelationDecoratorOptions` | `type` | `Constructor<Relation>` | Relation class to instantiate instead of the default. An eager `populate()` throws `TypeError` (`Class constructor <T> cannot be invoked without 'new'`) for it; declare the property with the class, or use `factory`, instead. |
 | `IHasManyDecoratorOptions` | `foreignKey`, `primaryKey` | `string` | Join columns, see the defaults above. |
 | `IHasManyDecoratorOptions` | `orphan` | `OrphanPolicy` | What `save()` does with a removed child. |
 | `IHasManyToManyDecoratorOptions` | `sourceModelPKey`, `targetModelPKey`, `junctionModelSourcePk`, `junctionModelTargetPk` | `string` | Join columns, see the defaults above. |
@@ -122,10 +122,10 @@ A relation joins on exactly one column per side. `_relationDefaultKey()` throws 
 
 | Service | Role | Default implementation | How to override |
 | --- | --- | --- | --- |
-| `'__orm_relation_has_many_factory__'` | Maps a `@HasMany` property's declared type to the list class | Returns `OneToManyRelationList` for a property typed `Relation`, any other declared class as-is | `DI.register(factory).as('__orm_relation_has_many_factory__')` program-wide, or the `type` option per relation |
-| `'__orm_relation_has_many_to_many_factory__'` | Same for `@HasManyToMany` | Returns `ManyToManyRelationList` for `Relation`, any other class as-is | Same, with this key |
-| `ExistsRelationHandler` | Builds the `EXISTS` clause for one `RelationType` | `OneExistsRelationHandler`, `ManyExistsRelationHandler`, `ManyToManyExistsRelationHandler` | Subclass it, implement `Type` and `apply()`, register with `@Injectable(ExistsRelationHandler)`. The first handler whose `Type` matches wins. <!-- TODO(docs-hook): verify whether a user handler registered for One/Many/ManyToMany is ordered before the built-in one --> |
-| `Relation` subclasses | List object a relation property holds | `OneToManyRelationList`, `ManyToManyRelationList`, `ManyQueryRelationList` | Type the property as your subclass, or pass `type` / `factory` |
+| `ORM_RELATION_HAS_MANY_FACTORY` (`'__orm_relation_has_many_factory__'`) | Maps a `@HasMany` property's declared type to the list class | Returns `OneToManyRelationList` for a property typed `Relation`, any other declared class as-is | `DI.register(factory).asToken(ORM_RELATION_HAS_MANY_FACTORY)` program-wide; the last registration wins. `factory(container, type)` returns a class |
+| `ORM_RELATION_HAS_MANY_TO_MANY_FACTORY` (`'__orm_relation_has_many_to_many_factory__'`) | Same for `@HasManyToMany` | Returns `ManyToManyRelationList` for `Relation`, any other class as-is | Same, with this token |
+| `ExistsRelationHandler` | Builds the `EXISTS` clause for one `RelationType` | `OneExistsRelationHandler`, `ManyExistsRelationHandler`, `ManyToManyExistsRelationHandler` | Subclass it, implement `Type` and `apply()`, register with `@Injectable(ExistsRelationHandler)`. The first handler registered for a `Type` wins, and the built-in ones register first: add one for `RelationType.Query` or `RelationType.Virtual`, which have none; one for another type is never asked. |
+| `Relation` subclasses | List object a relation property holds | `OneToManyRelationList`, `ManyToManyRelationList`, `ManyQueryRelationList` | Type the property as your subclass, or pass `factory` |
 
 Relation object classes:
 
@@ -155,6 +155,13 @@ Relation (list) methods, from `IRelation` and the abstract `Relation` class:
 
 `Dataset.diff()`, `Dataset.intersection()` and `Dataset.union()` return closures `(members, pKey) => models` for `set()`.
 
+`ManyToManyRelationList` adds two:
+
+| Member | Writes to the database | Behaviour |
+| --- | --- | --- |
+| `add(member, junction?)` | no | Adds a member with the junction model to write for its link, so the link's own columns can be set: `order.Tags.add(tag, { Position: 1 })`. |
+| `junction(member)` | no | The junction model the list holds for a member, `undefined` when it holds none. |
+
 `SingleRelation` methods:
 
 | Member | Writes to the database | Behaviour |
@@ -167,13 +174,29 @@ Relation (list) methods, from `IRelation` and the abstract `Relation` class:
 
 Setting the foreign-key column to `null` on a model whose relation holds nothing detaches it for `update()` and `save()`: NULL is written. An insert writes that NULL too, as for a plain column, so a `NOT NULL` key given `null` is refused with `InvalidArgument` (`value column <column> cannot be null`). A key the caller did not set (`undefined`, or the `null` the constructor filled in from the column default) is left out of the insert, so the database default applies. An assignment of `null` to a key the constructor already filled with `null` is not seen; pass `null` to the constructor or `fill()` to have it written, also on a conflict. The extra foreign keys of a junction model added with a link (`relation.add(member, { added_by_id: null })`) follow the same rule.
 
+### Relation queries
+
+While a select is being built, each populated relation is an `OrmRelation` on it: the object behind `populate()`, not the list on the model. A populate callback receives it as its argument, and a package that changes queries finds it in `builder.Relations`.
+
+| Member | Meaning |
+| --- | --- |
+| `Name`, `Descriptor`, `Alias` | The relation's name, its `IRelationDescriptor` and the alias its columns are selected under. |
+| `SourceQuery` | The select the relation was created on, whose rows it fills. |
+| `parentRelation` | The relation this one is nested in, `undefined` at the top. |
+| `RelationQuery` | The select over the target rows. Only on a `NativeOrmRelation`: belongs-to, has-many, many-to-many and recursive relations. |
+| `execute(callback)` | Runs `callback` on the target-side query; `populate()` calls it. |
+| `executeOnQuery(callback)` | Runs `callback` with `this` bound to `SourceQuery` instead. Does nothing on a virtual relation. |
+| `TableJoinQuery` | `ManyToManyRelation` only: the select over the junction table that the target is joined to. |
+
+A `QueryRelation` and a `VirtualRelation` have no target-side query, so they are not `NativeOrmRelation`s although the callback's type says so: `RelationQuery` is `undefined` there.
+
 ## Important behaviour
 
 - **A has-many, many-to-many or recursive populate matches keys by text form.** A key that hydrates as `1` on one side and `'1'` on the other (a `TEXT` foreign-key column against an `INTEGER` key, an `@Int64` key) still pairs a child with its owner: numbers and bigints are compared as their `String()`; `null` and other values are compared as they are. A text key that is not the number's canonical decimal form (`'01'`, `'1.0'`) does not match.
 - **A `where()` in a belongs-to populate callback filters the parent rows.** The relation query is merged into the parent query. Wrap conditions in `whereOnJoin()` to put them in the `LEFT JOIN ... ON` clause instead.
 - **The conditions of a populate callback stay together.** A belongs-to callback's conditions, raw conditions included, reach the parent query's WHERE as one parenthesized AND group, so an `orWhere()` in the callback cannot widen the parent query past its own conditions or past what a `beforeQueryExecution` middleware added (an `.accessible()` plan, a tenant filter): `where('Id', 1)` with a populate of `Name = 'a' OR Name = 'b'` compiles to `Id = 1 AND ( Name = 'a' OR Name = 'b' )`, and a callback that starts with `orWhere()` is ANDed like any other. A nested belongs-to populate's group is ANDed beside its parent relation's group, not inside it, and aggregate conditions stay in HAVING. A has-many, many-to-many or recursive populate groups the callback's conditions before the parent key filter: `( a OR b ) AND fk IN (…)`. A nested belongs-to populate's group is ANDed beside that group too: `( a OR b ) AND ( nested ) AND fk IN (…)`.
-- **The relation's own condition stays outside an `OR` of the application.** A top-level `orWhere()` of the parent query does not capture a belongs-to callback's group: `where('Sku', 'A').orWhere('Sku', 'B')` with a populate of `Total = 20` compiles to `( Sku = ? OR Sku = ? ) AND ( Total = ? )` and returns only the rows whose related row matches, nested belongs-to groups included. A lazy `populate(callback)` on a loaded model (`order.Items.populate(...)`, `item.Order.populate(...)`) keeps the owner key outside the callback's `OR`: `order_id = ? AND ( Sku = ? OR Sku = ? )` reads this owner's rows only, and `withDeleted()` or `withArchived()` in the callback removes the soft-delete or archive filter, never the key. A query or callback without a top-level `OR` compiles to the same SQL as before.
-- An `orWhere()` in a populate callback also binds against the conditions the relation query got elsewhere (a query middleware of the related model, an earlier `populate()` of the same relation, a `where('Relation.Column', …)` on the parent), as it always has; write such an OR inside a nested `where(function () { … })` to keep it to the callback's own conditions.
+- **The relation's own condition stays outside an `OR` of the application.** A top-level `orWhere()` of the parent query does not capture a belongs-to callback's group: `where('Sku', 'A').orWhere('Sku', 'B')` with a populate of `Total = 20` compiles to `( Sku = ? OR Sku = ? ) AND ( Total = ? )` and returns only the rows whose related row matches, nested belongs-to groups included. A lazy `populate(callback)` on a loaded model (`order.Items.populate(...)`, `item.Order.populate(...)`) keeps the owner key outside the callback's `OR`: `order_id = ? AND ( Sku = ? OR Sku = ? )` reads this owner's rows only, and `withDeleted()` or `withArchived()` in the callback removes the soft-delete or archive filter, never the key.
+- An `orWhere()` in a populate callback also binds against the conditions the relation query got elsewhere (a query middleware of the related model, an earlier `populate()` of the same relation, a `where('Relation.Column', …)` on the parent); write such an OR inside a nested `where(function () { … })` to keep it to the callback's own conditions.
 - Joins added inside a belongs-to populate callback nest inside that relation's `LEFT JOIN`. They do not filter parent rows. A nested join without an explicit alias is named after the relation and the joined model: `$Order.UowClient$`, and on SQLite `$Order_UowClient$`, because SQLite does not resolve a dotted alias inside the parentheses from the outer select list. A join under a nested populate (`populate('Order', function () { this.populate('Client', function () { this.leftJoin(...); }); })`) still fails on SQLite (`no such column: $Order$.$Client$.Id`): the nested populate's own alias sits inside those parentheses.
 - A belongsTo populate is a join on the owner's statement. A query middleware cannot filter the target through `beforeQueryExecution`; it adds a condition to the join with [`onJoin`](05-query-builder.md#conditions-on-joined-tables).
 - `Model.query()`, `Model.select()` and `Model.where()` all return full owners under a belongs-to populate, nested and multiple populates included; the owner's `*` is emitted once. An explicit owner column list, such as `query().select('Id')`, is kept as it is.
@@ -195,10 +218,10 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - The junction model of a `@HasManyToMany` must be a registered model. Otherwise eager populate throws `InvalidOperation` (`model <J> not exists in orm module`).
 - `ManyToManyRelationList.populate()` finds the junction's relations by target class. The junction model must declare a `@BelongsTo` to both sides, or it throws `OrmException` (`junction model <J> of relation <name> declares no relation targeting <T>; add a @BelongsTo for it`). `update()` and `sync()` do not need them.
 - `ManyToManyRelationList.sync()` throws `OrmException` when the target has a composite primary key.
-- Eager many-to-many populate joins the target on the column named by `sourceModelPKey`. <!-- TODO(docs-hook): verify eager many-to-many populate and many-to-many whereExist when source and target primary key names differ (both use IRelationDescriptor.PrimaryKey as the target join column) -->
+- **The two models of a many-to-many need key columns of the same name.** A query's `populate()` and a `whereExist()` with a callback join the target on the column name of the source model's key (`sourceModelPKey`), not on `targetModelPKey`. With `Id` on one side and `TagId` on the other the statement fails (`no such column`), or matches wrong rows when the target has a column of that name. The list's own `populate()` (`order.Tags.populate()`) and the static `Order.populate('Tags', order)` use the target's key and work.
 - A `@JunctionTable()` property is set only on a target loaded through a many-to-many populate. Both the eager `populate()` of a query (`Post.where(...).populate('Tags')`) and the lazy `post.Tags.populate()` set it to the junction row the list keeps, so `tag.Link === post.Tags.junction(tag)` and `post.save()` writes a change made through `tag.Link`. Only a property typed as this relation's junction model is set: a property typed as another junction model stays as it was. Every other read leaves it `undefined`: a plain query, a belongs-to or has-many populate.
   - `populate()` sets the property; later list operations do not. `add(tag, junction)` replaces the row the list keeps but not `tag.Link`, and a tag moved into another list keeps the row it was loaded with.
-- `Populated` separates "loaded and empty" from "never loaded". `save()` skips relations that were never loaded. See [Unit of work](./07-unit-of-work.md).
+- `Populated` separates "loaded and empty" from "never loaded". `save()` skips the relations of a loaded model that were never loaded. See [Unit of work](./07-unit-of-work.md).
 - Lists built by a `@Recursive()` populate are plain `OneToManyRelationList` objects without `Populated` set.
 - The recursive query of a `@Recursive()` populate selects the target's columns without aliases, so its rows are keyed by column name.
 - `SingleRelation.populate()` uses `firstOrFail()` when the owner's foreign key column is not nullable, so a missing target throws. An owner whose foreign key is `null` or `undefined` (a model never saved, a NULL column, a select that left the column out) sends no statement. When the column is nullable the relation is populated: `Value` is `null` for a `null` key and stays `undefined` for an `undefined` one, because a `null` `Value` is written as a detach and would clear a stored key the model did not load. When the column is not nullable `populate()` throws `InvalidOperation` (`cannot populate <relation> of <model>: its <column> is not set`).
@@ -207,7 +230,7 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - `remove()`, `set()`, `union()`, `diff()` and `intersection()` change memory only. Persist with `sync()`, `update()` or `save()`.
 - Set operations without a comparator compare by primary key. A model without primary key columns throws `OrmException` (`set operation compares by primary key, but the model declares no primary key columns ...`). Unsaved models are equal only to themselves.
 - `slice()`, `filter()`, `map()` and `splice()` on a relation return a plain `Array`, not a relation.
-- `OneToManyRelationList.update()` and `sync()` write each member that has a change, after setting its foreign key to the owner. A loaded member gets `update()` of its changed columns (the moved foreign key included); a row deleted since loading is not written again and nothing reports it; a version column (`@Version`) makes the update fail instead. A new member (never in the database) without a key value gets a plain `insert()`. A new member that carries a key value is still written with `insert(InsertBehaviour.InsertOrUpdate)`, because that key may name an existing row: the row of that key takes the member's values and owner, whichever owner it had: a known defect, do not build member lists from client-supplied keys; inside a tenant such a member is refused. A member without a change writes nothing. Inside a tenant `@spinajs/tenancy-orm` lets the update and the plain insert run and refuses the upsert.
+- `OneToManyRelationList.update()` and `sync()` write each member that has a change, after setting its foreign key to the owner. A loaded member gets `update()` of its changed columns (the moved foreign key included); a row deleted since loading is not written again and nothing reports it; a version column (`@Version`) makes the update fail instead. A new member (never in the database) without a key value gets a plain `insert()`. A new member that carries a key value is written with `insert(InsertBehaviour.InsertOrUpdate)`, because that key may name an existing row. Take member keys from rows your code has loaded, never from the client; inside a tenant such a member is refused. A member without a change writes nothing. Inside a tenant `@spinajs/tenancy-orm` lets the update and the plain insert run and refuses the upsert.
 - `OneToManyRelationList.sync()` deletes the target rows that point at the owner but are missing from the list. A `@SoftDelete` target is stamped instead. It does **not** read the orphan policy; only `save()` does.
 - `sync()` needs a saved owner. When the owner's value in the relation's source column is `null` or `undefined` (a model never saved has the key `null`), `sync()` and `update()` of either list, a metadata relation's `update()` and `delete(key)`, `save()` of a new, changed or removed many-to-many link (a changed link with its own key excepted), and `save()` of a has-many child or a belongs-to whose owner has no key throw `OrmException` (`<sync | update | insert | delete> of relation <name> of <Owner> needs the owner's key value (<column>)`) before any statement: `WHERE <foreign key> IS NULL` would reach every row of the table that belongs to no owner. `0` and `''` are keys. Insert or `save()` the owner first. A model write whose belongs-to holds a target without its join-column value is refused as the next bullet says.
 - The belongs-to check of a model write (`<insert | update> of relation <name> of <Model> needs the owner's key value (<foreign key>)`, from `insert()`, `update()`, `archive()` and the static `insert()`) is judged when the statement's values are built and refused as the first query middleware of the statement (`order -1000`): no `beforeQueryExecution` of a tenant scope, access filter or write capture sees a refused write. When a registered middleware asks for a transaction, the refusal happens inside it and rolls it back. A write that sends no statement is not checked.
@@ -242,7 +265,7 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 
 ## Best practices
 
-- Name a target declared later in the same file by string (`@HasMany('Order', ...)`). `Orm` resolves it when it starts.
+- Name a target declared later in the same file by string (`@HasMany('Order', ...)`, `@BelongsTo('Order', ...)`). `Orm` resolves it when it starts.
 - Pass `foreignKey` explicitly when the column does not follow `<name>_id`. The defaults come from class and property names, not from the database.
 - Use `whereOnJoin()` for conditions on an optional belongs-to target; use `where()` only when the parent row must match.
 - Use `whereExist()` to filter by a relation without loading it. It works on update and delete builders too.
@@ -723,6 +746,6 @@ public Invoices: RecentInvoices;
 - [Unit of work](./07-unit-of-work.md): how `save()` persists relation changes and applies `OrphanPolicy`.
 - [Transactions](./08-transactions.md): the transaction `sync()`, `update()` and `SingleRelation.set()` run in.
 - [JSON schema](./11-json-schema.md): how relations appear in a model's schema.
-- [Discrimination maps](./14-discrimination-maps.md): `DiscriminationMapMiddleware` runs on has-many and many-to-many populates.
+- [Discrimination maps](./14-discrimination-maps.md): which populates create the mapped class of a related row.
 - [`@spinajs/orm-http` filtering](../orm-http/03-filtering.md): `exists` / `n-exists` filters built on `whereExist()`.
 - [`@spinajs/orm-sql`](../orm-sql/README.md): compiles the joins and `EXISTS` sub-queries.

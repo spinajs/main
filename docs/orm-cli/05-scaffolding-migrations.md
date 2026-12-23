@@ -14,7 +14,7 @@ spinajs migrate-create --name SeedDemoCustomers -e local
 2. It validates, throwing `InvalidArgument` before any file is touched:
    - `name` against `MIGRATION_NAME_REGEXP`;
    - `connection` against `CONNECTION_NAME_REGEXP`;
-   - `env`, when set, against `ENV_NAME_REGEXP`, and not one of `test`, `spec`, `d`.
+   - `env`, when set, against `ENV_NAME_REGEXP`, and not one of `RESERVED_ENV_NAMES` (`test`, `spec`, `d`).
 3. It builds the class name `<name>_<now as yyyy_MM_dd_HH_mm_ss>` with luxon `DateTime.now()`, local time.
 4. It creates `dir` (default `DEFAULT_MIGRATION_DIR`, `'./src/migrations'`) recursively, relative to the process working directory.
 5. It writes `<dir>/<class>.ts`, or `<dir>/<class>.<env>.ts`, from `migrationTemplate(cls, connection, env)` with the `wx` flag. An existing file throws `IOFail`; nothing is overwritten.
@@ -30,6 +30,13 @@ spinajs migrate-create --name SeedDemoCustomers -e local
 | `-e, --env [env]` | `string` | none | `ENV_NAME_REGEXP`: `/^[A-Za-z][A-Za-z0-9-]*$/`, not `test`, `spec` or `d` | Tags the migration for one environment: a `.<env>.ts` file suffix and `{ Env: '<env>' }` in the decorator. Omit for every environment |
 
 `execute()` takes `IMigrateCreateCommandOptions`: `{ name: string; dir?: string; connection?: string; env?: string }`.
+
+## Exit codes
+
+| Result | Exit code |
+| --- | --- |
+| File written | `0` |
+| `--name` missing, an invalid name, connection or environment (`InvalidArgument`), a file that already exists (`IOFail`) or a directory that cannot be written | `-1` (255 on POSIX) |
 
 ## Generated file
 
@@ -71,6 +78,7 @@ With `-e local` the file is `CreateInvoices_<timestamp>.local.ts` and the decora
 | `MIGRATION_NAME_REGEXP` | `RegExp` | `/^[A-Za-z][A-Za-z0-9]*$/` |
 | `CONNECTION_NAME_REGEXP` | `RegExp` | `/^[A-Za-z0-9][A-Za-z0-9_.-]*$/` |
 | `ENV_NAME_REGEXP` | `RegExp` | `/^[A-Za-z][A-Za-z0-9-]*$/` |
+| `RESERVED_ENV_NAMES` | `string[]` | `['test', 'spec', 'd']` |
 | `DEFAULT_MIGRATION_DIR` | `string` | `'./src/migrations'` |
 | `DEFAULT_MIGRATION_CONNECTION` | `string` | `'default'` |
 | `migrationTemplate(cls, connection, env?)` | function | Returns the file source above |
@@ -196,7 +204,7 @@ export class MigrateCreateTableCommand extends CliCommand {
 }
 ```
 
-Put it in its own file in your application's `system.dirs.cli` directory, as the only export.
+Put it in its own file in your application's `system.dirs.cli` directory.
 
 ## Related
 

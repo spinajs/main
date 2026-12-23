@@ -31,7 +31,7 @@ Every consumer in the monorepo resolves `Metrics` by its DI key, so one registra
 
 Register the replacement **at import time, before anything resolves `Metrics`**. Put it in a module the app imports before bootstrap: `TelemetryBootstrapper` resolves `Metrics` while bootstrappers run.
 
-A registration made after the first resolve splits the app in two: `DI.get(Metrics)` keeps returning the old instance until something calls `DI.resolve(Metrics)`, which builds your class with a new, empty registry. Metric sets already defined stay in the old registry and stop rendering.
+A registration made after the first resolve splits the app in two. The container drops the old instance, and the next resolve builds your class with a new, empty registry. Code that already holds the old instance, such as `MetricsController` or a metric set built from it, keeps using the old registry, so part of the metrics is missing from every render.
 
 Register in the root container. A `child.register(MyMetrics).as(Metrics)` is invisible to `ormMetrics()`, `socketMetrics()` and the telemetry middleware, which read the root `DI`.
 
@@ -40,10 +40,9 @@ import { DI, Injectable } from '@spinajs/di';
 import { Metrics, MetricDef, MetricMap } from '@spinajs/telemetry-common';
 
 // One registry for the whole app, labelled with the service and the host,
-// with collectDefault() safe to call twice and prefixes owned by one package each.
+// with each prefix owned by one metric set.
 @Injectable(Metrics)
 export class AppMetrics extends Metrics {
-  protected defaultsCollected = false;
   protected prefixOwners = new Map<string, string>();
 
   constructor() {
@@ -65,18 +64,9 @@ export class AppMetrics extends Metrics {
     this.prefixOwners.set(prefix, names);
     return super.defineMetrics(prefix, defs);
   }
-
-  public collectDefault(): void {
-    if (this.defaultsCollected) return;
-    super.collectDefault();
-    this.defaultsCollected = true;
-  }
 }
 
 const metrics = DI.resolve(Metrics);
-metrics.collectDefault();
-metrics.collectDefault();
-
 metrics.defineMetrics('billing', [{ name: 'invoices_total', help: 'Invoices issued', type: 'counter' }]);
 
 console.log(metrics instanceof AppMetrics, DI.get(Metrics) === metrics);

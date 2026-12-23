@@ -1,3 +1,5 @@
+import type { WorkflowSection } from '../workflow-config.js';
+
 // Package config merges before the app's, so an app's db.Aliases.workflow and workflow.* win.
 const workflow = {
   db: {
@@ -21,7 +23,7 @@ const workflow = {
     compensateOnCancel: false,
     retry: { attempts: 3, backoff: 'exponential', delay: '1s', maxDelay: '5m' },
     outbox: 'when-used',
-  },
+  } satisfies WorkflowSection,
 };
 
 export default workflow;

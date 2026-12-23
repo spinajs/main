@@ -61,17 +61,13 @@ function catalogueHtml(photos: string[]): string {
 
 export async function printCatalogue(photos: string[]): Promise<void> {
   const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4', printBackground: true }]);
-  try {
-    await renderer.renderHtmlToFile(catalogueHtml(photos), './storage/catalogue.pdf', {
-      assetBasePath: './storage/photos',
-      onProgress: (p: IRenderProgress) => {
-        const photosTask = p.tasks?.photos;
-        console.log(`${p.percent}% ${p.phase} ${photosTask ? `${photosTask.done}/${photosTask.total}` : p.message ?? ''}`);
-      },
-    });
-  } finally {
-    await renderer.dispose();
-  }
+  await renderer.renderHtmlToFile(catalogueHtml(photos), './storage/catalogue.pdf', {
+    assetBasePath: './storage/photos',
+    onProgress: (p: IRenderProgress) => {
+      const photosTask = p.tasks?.photos;
+      console.log(`${p.percent}% ${p.phase} ${photosTask ? `${photosTask.done}/${photosTask.total}` : p.message ?? ''}`);
+    },
+  });
 }
 ```
 

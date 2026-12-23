@@ -2,10 +2,10 @@ import type express from 'express';
 import type { IContainer } from '@spinajs/di';
 import type { Configuration } from '@spinajs/configuration';
 import type { Log } from '@spinajs/log';
-import { InvalidOption, isCrash } from '@spinajs/exceptions';
+import { isCrash } from '@spinajs/exceptions';
 
 import { Response } from '../interfaces.js';
-import { describeConfigEntry, resolveConfiguredTypes } from '../configured-types.js';
+import { resolveConfiguredTypes } from '../configured-types.js';
 import type { Request, IRoute, IController, IOnErrorDescriptor } from '../interfaces.js';
 
 /**
@@ -81,17 +81,12 @@ export function toErrorDescriptor(service: ErrorHandlerService): IOnErrorDescrip
  * Not `@AutoinjectService`: it refuses an empty list when no ErrorHandlerService is registered, and `[]` is the default.
  */
 export async function resolveConfigErrorHandlers(cfg: Configuration, container: IContainer): Promise<IOnErrorDescriptor[]> {
-  const entries = cfg.get<unknown[]>(ERROR_HANDLERS_KEY, []) ?? [];
+  const entries = cfg.get<{ service: string }[]>(ERROR_HANDLERS_KEY);
   if (entries.length === 0) {
     return [];
   }
 
-  const types = entries.map((entry) => {
-    if (entry === null || typeof entry !== 'object' || typeof (entry as { service?: unknown }).service !== 'string') {
-      throw new InvalidOption(`${ERROR_HANDLERS_KEY}: entry ${describeConfigEntry(entry)} is not { service: '<ErrorHandlerService name>' }`);
-    }
-    return resolveConfiguredTypes(ERROR_HANDLERS_KEY, ErrorHandlerService, [entry], container)[0];
-  });
+  const types = entries.map((entry) => resolveConfiguredTypes(ERROR_HANDLERS_KEY, ErrorHandlerService, [entry], container)[0]);
 
   const services = await Promise.all(types.map(({ type, entry }) => container.resolve<ErrorHandlerService>(type, [entry])));
 

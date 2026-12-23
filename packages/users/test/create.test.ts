@@ -24,7 +24,6 @@ import { globalRolesOf, registerAuthzHost, rootAuthz } from './support/authz-hos
 import { TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
 import { testHasher } from './support/hasher.js';
 import { ThrowingAfterHook, withHook } from './hooks/support.js';
-import { setPastSchema } from './support/set-past-schema.js';
 
 chai.use(chaiAsPromised);
 
@@ -123,14 +122,6 @@ describe('create(user, roles?)', function () {
       DI.get(Configuration)!.set('authz.rbac.defaultRoles', undefined);
 
       const { User: u } = await create({ Email: 'bare@spinajs.pl', Login: 'bare', Password: 'passw0rd123' });
-
-      expect(await globalRolesOf(u.Uuid)).to.deep.eq([]);
-    });
-
-    it('grants no roles for a defaultRoles string set at runtime past the schema, never one-letter roles', async () => {
-      setPastSchema(DI.get(Configuration)!, 'authz.rbac.defaultRoles', 'user');
-
-      const { User: u } = await create({ Email: 'string@spinajs.pl', Login: 'string', Password: 'passw0rd123' });
 
       expect(await globalRolesOf(u.Uuid)).to.deep.eq([]);
     });

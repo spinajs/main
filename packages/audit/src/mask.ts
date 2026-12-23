@@ -1,4 +1,3 @@
-import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { hmacSha256, processSecret } from '@spinajs/util/crypto';
@@ -7,6 +6,7 @@ import { isPlainObject, quote } from '@spinajs/util';
 import type { AuditEvent, AuditWriteOptions, TrailConfig } from './contracts.js';
 import { AuditConfigError } from './errors.js';
 import { canonicalJson } from './hash.js';
+import { auditSection } from './section.js';
 
 export const MASKED = '***';
 
@@ -22,8 +22,7 @@ type MutableEvent = { -readonly [K in keyof AuditEvent]: AuditEvent[K] };
 const isTopLevel = (path: string): path is TopLevel => (TOP_LEVEL as readonly string[]).includes(path);
 
 function hashSecret(container: IContainer): string | undefined {
-  const secret = container.get(Configuration)?.get<unknown>(['audit', 'hashKey', 'secret']);
-  return typeof secret === 'string' && secret !== '' ? secret : undefined;
+  return auditSection(container).hashKey.secret ?? undefined;
 }
 
 /** True when `audit.hashKey.secret` is set, so a hash made in one process matches one made in another. */

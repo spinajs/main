@@ -24,16 +24,15 @@ All of them live in the **worker's** container. Registrations made in the app pr
 
 ### `PdfRenderer`: custom implementation
 
-Subclass `PdfRenderer` to change how the page becomes a PDF. `performRender(page, filePath)` runs after the content and its resources loaded, inside the renderer's timeout and progress handling; `this.pdfOptions` holds the job's `pdfOptions`. Repeat `@PerInstanceCheck()` so each `pdfOptions` set keeps its own pooled browser.
+Subclass `PdfRenderer` to change how the page becomes a PDF. `performRender(page, filePath)` runs after the content and its resources loaded, inside the renderer's timeout and progress handling; `this.pdfOptions` holds the job's `pdfOptions`.
 
 ```ts sample
 // src/workers/fonts-ready-pdf-renderer.ts, imported by the PDF worker entry
-import { DI, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { Page } from 'puppeteer';
 
 // Waits for web fonts, so headings are never printed in a fallback font.
-@PerInstanceCheck()
 export class FontsReadyPdfRenderer extends PdfRenderer {
   protected async performRender(page: Page, filePath: string): Promise<void> {
     await page.evaluate(() => document.fonts.ready.then(() => undefined));

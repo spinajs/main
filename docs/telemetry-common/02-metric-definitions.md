@@ -20,7 +20,7 @@ Errors stop the loop and throw:
 - an unknown `type` throws `Error("unknown metric type '<type>' for metric '<full name>'")`;
 - prom-client throws `Invalid metric name` for a name outside `[a-zA-Z_:][a-zA-Z0-9_:]*` (eg. a prefix `my-app`), an invalid label name, or `le is a reserved label keyword` for a histogram label `le`.
 
-The call is all-or-nothing: metrics built before the failing definition are removed again, and any metric it replaced is put back.
+The call is all-or-nothing: metrics built before the failing definition are removed again, and any metric it replaced is put back. One exception: a histogram that declares the label `le` stays in the registry, because prom-client registers it before it throws.
 
 ## Types
 
@@ -51,7 +51,7 @@ The prom-client classes are re-exported with `export type`. Use them in type pos
 ## Important behaviour
 
 - **A second call rebuilds and resets.** Calling `defineMetrics()` again with a name that exists removes the old metric and registers a new one at zero. Code still holding the old object keeps writing to a metric no longer in the registry: those writes never render. Define each set once per `Metrics` instance.
-- **Prefixes are global.** Two packages that define the same full name replace each other's metric. The shipped prefixes are `http`, `perf`, `orm` and `socket`.
+- **Prefixes are global.** Two packages that define the same full name replace each other's metric. The shipped prefixes are `http`, `perf`, `orm`, `socket` and `scheduler`.
 - **The map is not typed per key.** Every entry is `AnyMetric`; cast to the concrete type before calling `inc()`, `set()` or `observe()`.
 - **The default histogram buckets suit seconds from 1 to 10.** A millisecond or sub-second histogram without `buckets` puts every sample in the first bucket. `@spinajs/orm` and `@spinajs/http-socket` pass their own seconds buckets for this reason.
 - **Labels are fixed at definition.** You cannot add a label name to a defined metric; define it again with the new `labelNames`.

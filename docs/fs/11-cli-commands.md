@@ -19,7 +19,7 @@ The package ships `spinajs fs-*` commands that run any provider operation from a
 | `fs-ls` | `<fs> [path]` | | Lists a directory; `path` defaults to `/`. |
 | `fs-stat` | `<fs> <path>` | | Prints type, size and the three dates. |
 | `fs-cat` | `<fs> <path>` | `-e, --encoding <encoding>` (default `utf-8`) | Prints a file. |
-| `fs-exists` | `<fs> <path>` | | Prints whether the path exists. |
+| `fs-exists` | `<fs> <path>` | | Prints whether the path exists. The exit code is `0` either way. |
 | `fs-hash` | `<fs> <path>` | `-a, --algo <algo>` | Prints the file digest. |
 | `fs-info` | `<fs> <path>` | | Prints `metadata()` as JSON. |
 | `fs-mkdir` | `<fs> <path>` | | Creates a directory with its parents. |
@@ -30,7 +30,7 @@ The package ships `spinajs fs-*` commands that run any provider operation from a
 | `fs-upload` | `<fs> <src> [dst]` | | Uploads a local file; `dst` defaults to its base name. |
 | `fs-download` | `<fs> <path>` | | Prints a local path to the file. |
 | `fs-zip` | `<fs> <paths>` | `-o, --out <out>`, `-d, --dst-fs <dstFs>` | Zips comma-separated paths. Without `-d` the archive goes to `fs-temp` (for `fsNative` sources). |
-| `fs-unzip` | `<fs> <src> [dst]` | `-d, --dst-fs <dstFs>` | Extracts an archive, into another provider with `-d`. |
+| `fs-unzip` | `<fs> <src> [dst]` | `-d, --dst-fs <dstFs>` | Extracts an archive, into another provider with `-d`. Without `dst` it goes to a new UUID directory. |
 
 ```sh
 spinajs fs-describe
@@ -76,7 +76,7 @@ export class FsDuCommand extends CliCommand {
   public async execute(fsName: string, path?: string): Promise<void> {
     try {
       const total = await this.size(getFs(fsName), path ?? '/');
-      this.Log.info(`${path ?? '/'} ( fs: ${fsName} ): ${total} bytes`);
+      this.Log.info({ path: path ?? '/', fsName, total }, '${path} ( fs: ${fsName} ): ${total} bytes');
     } catch (err) {
       this.Log.error({ error: err, fsName }, 'Cannot measure ${fsName}');
       process.exitCode = 1;
@@ -100,8 +100,9 @@ Compile it into a directory you add to `system.dirs.cli`, then run `spinajs fs-d
 ## Important behaviour
 
 - A failing command logs the error, sets `process.exitCode` to `1` and returns normally, so `spinajs` exits with code `1`. A custom command can set `process.exitCode` the same way.
-- `fs-hash` without `--algo` labels the digest with `fs.hasher.defaultAlgorithm`, or `sha256` when it is not set.
+- `fs-hash` without `--algo` labels the digest with `fs.hasher.defaultAlgorithm` (`sha256` unless set).
 - `fs-write --from-file` writes the bytes unchanged; `--encoding` applies to `--content` only.
+- `fs-cat` prints through the `fs` logger, whose layout may change the text. Use it to look at a text file you trust; use `fs-download` to get the exact content of any other file.
 - `fs-download` on a local provider prints the existing path and copies nothing.
 - The commands call the providers, so registered [middlewares](07-middlewares.md) (eg. `AuthzFsMiddleware`) apply to them.
 

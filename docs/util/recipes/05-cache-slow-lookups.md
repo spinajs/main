@@ -76,7 +76,7 @@ const flags = new RefreshingCache<Record<string, boolean>>({
 - `LruTtlCache.get` returns a live value and marks it most recently used; an expired entry is dropped on read. A `set` beyond `maxEntries` evicts the least recently used entry. `onEvict` reports each entry that leaves, with the reason: `expired`, `capacity`, `replaced`, `invalidated`, `deleted` or `cleared`.
 - `singleFlight(map, key, load)` stores the promise of a load in `map` while it runs, so callers that arrive meanwhile get the same promise. Once it settles, success or failure, the key is removed: the next miss loads again, and a failure is not cached.
 - `RefreshingCache.get()` serves the value while it is younger than `maxAgeMs`, otherwise reloads. Concurrent callers share one reload. When a reload fails and a value exists, the last good value is served, and no new load starts for `retryAfterFailureMs`. When no value was ever loaded, the error reaches the caller.
-- Neither class depends on Node or on DI; build one per process and share it, for example as a DI value.
+- Neither class depends on DI; build one per process and share it, for example as a DI value.
 
 See [Async helpers, caches and graphs](../14-async-helpers-caches-and-graphs.md) for every option.
 

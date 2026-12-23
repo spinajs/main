@@ -6,7 +6,7 @@ On boot, `DynamoDbSessionProvider.resolve()` builds the `DynamoDBClient`, create
 
 DI calls `resolve()` once, when the singleton store is first resolved (usually while `DefaultSessionIssuer` is being built):
 
-1. **Client config.** A missing or empty `authn.session.aws.table` fails the boot with `Error('DynamoDbSessionProvider: config key authn.session.aws.table is required')`. When `authn.session.aws.configPath` is set, `resolve()` reads the file with `readFileSync` and `JSON.parse`. It is merged over `authn.session.aws.config` (the file wins on a clash), and its top-level `accessKeyId`/`secretAccessKey` (and `sessionToken`) become `credentials` when no `credentials` is set. With neither, the config is `{}`.
+1. **Client config.** A missing `authn.session.aws.table` fails the boot with `Error('DynamoDbSessionProvider: config key authn.session.aws.table is required')`; the schema refuses an empty one with `InvalidConfiguration`. When `authn.session.aws.configPath` is set, `resolve()` reads the file with `readFileSync` and `JSON.parse`. It is merged over `authn.session.aws.config` (the file wins on a clash), and its top-level `accessKeyId`/`secretAccessKey` (and `sessionToken`) become `credentials` when no `credentials` is set. With neither, the config is `{}`.
 2. **Client.** `createClient(cfg)` returns the client; the default is `new DynamoDBClient(cfg)`. The result goes to the protected `DynamoDb` field.
 3. **Table check.** `checkSessionTable()` sends `DescribeTableCommand`. A `ResourceNotFoundException` returns `null`; any other error fails the boot.
 4. **Table creation** (only when step 3 returned `null`):

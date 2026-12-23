@@ -91,7 +91,7 @@ All keys and defaults: [CSV format options](../02-csv-format-options.md).
 ## Variations
 
 - **Keep a plain CSV for other systems.** `templates.csv` applies to every `.csv` render. When an integration needs standard CSV while people get the Excel dialect, register a `Csv` subclass with its own `Type` and config section and call it with `compile(name, 'excel-csv', model)`: [A renderer reachable only by type](../03-csv-renderer-service.md#a-renderer-reachable-only-by-type).
-- **Fixed decimals.** `number: (value: number) => value.toFixed(2).replace('.', ',')` writes `1230,50`, but also turns integer columns such as IDs into `42,00`. Format money in a field function instead: `{ label: 'Amount', value: (p: Payment) => p.amount.toFixed(2).replace('.', ',') }`. That value is a string, so it is quoted.
+- **Fixed decimals.** `number: (value: number) => value.toFixed(2).replace('.', ',')` writes `1230,50`, but also turns integer columns such as IDs into `42,00`. Format money in a field function instead: `{ label: 'Amount', value: (p: Payment) => p.amount.toFixed(2).replace('.', ',') }`. That value is a string, so it is quoted, and a negative amount gets the `'` prefix of the `string` formatter.
 - **Headers without quotes.** Add `header: (label: string) => label` to `formatters`.
 
 ## Pitfalls

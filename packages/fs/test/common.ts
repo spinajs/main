@@ -35,10 +35,9 @@ export class TestConfiguration extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = {
+  // onLoad() values go through the schemas, so the tests see the schema defaults.
+  protected onLoad(): unknown {
+    return {
       logger: {
         targets: [
           {

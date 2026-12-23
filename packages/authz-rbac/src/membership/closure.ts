@@ -1,4 +1,4 @@
-import { AuthzAdminFailure, AuthzConfigError } from '@spinajs/authz';
+import { AuthzAdminFailure } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 import { compareStrings } from '@spinajs/util';
@@ -27,19 +27,10 @@ export const MAX_SET_DEPTH_KEY = 'authz.rbac.maxSetDepth';
 export const DEFAULT_MAX_SET_DEPTH = 8;
 export const MAX_SET_DEPTH_LIMIT = 64;
 
-/** `authz.rbac.maxSetDepth`; the schema is the gate, this holds for values that never went through it. */
-export function readMaxSetDepth(value: unknown): number {
-  if (value === undefined) return DEFAULT_MAX_SET_DEPTH;
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_SET_DEPTH_LIMIT) {
-    throw new AuthzConfigError(`${MAX_SET_DEPTH_KEY} must be an integer from 1 to ${MAX_SET_DEPTH_LIMIT}, got ${JSON.stringify(value)}`);
-  }
-  return value;
-}
-
 /** `authz.rbac.maxSetDepth` of the Configuration `container` resolves; the default without one. */
 export async function maxSetDepthOf(container: IContainer): Promise<number> {
   const configuration = container.hasRegistered(Configuration) ? ((await container.resolve(Configuration)) as Configuration) : undefined;
-  return readMaxSetDepth(configuration?.get<unknown>(MAX_SET_DEPTH_KEY));
+  return configuration?.get<number>(MAX_SET_DEPTH_KEY) ?? DEFAULT_MAX_SET_DEPTH;
 }
 
 const NEVER = Number.POSITIVE_INFINITY;

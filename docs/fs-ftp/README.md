@@ -2,7 +2,7 @@
 
 An FTP and FTPS file provider for `@spinajs/fs`. It ships one class, `fsFTP`, which implements the abstract `fs` API on top of the [`basic-ftp`](https://www.npmjs.com/package/basic-ftp) client, so code written against `fs` reads and writes an FTP server without changes.
 
-It does **not** support SFTP (SSH), streaming writes (`writeStream()`), temporary paths (`tmppath()`) or local path resolving (`resolvePath()`). It does **not** reconnect: the connection opens once, when the provider resolves.
+It does **not** support SFTP (SSH), streaming writes (`writeStream()`), signed URLs, temporary paths (`tmppath()`) or local path resolving (`resolvePath()`); each throws `MethodNotImplemented`. It runs one call at a time over one connection and does **not** reconnect: the connection opens once, when the provider resolves, and a second call started before the first ends closes it.
 
 ## Install
 
@@ -16,7 +16,7 @@ npm install @spinajs/fs-ftp
 | --- | --- |
 | [FTP provider](01-ftp-provider.md) | Configure `fsFTP` in `fs.providers`, how it connects at boot, and how code gets it by name |
 | [File operations](02-file-operations.md) | What each `fs` method does on FTP: working directory, temp downloads, cross-provider copy and move, zip, unsupported methods |
-| [Extending the FTP provider](03-extending-the-ftp-provider.md) | Subclass `fsFTP`, register it under the `fs` token, select it by `service`, override the `doX` and path hooks |
+| [Extending the FTP provider](03-extending-the-ftp-provider.md) | Subclass `fsFTP`, register it under the `fs` token, select it by `service`, override the `doX` and path hooks: reconnect, stream uploads, queue concurrent calls |
 | [Middlewares on the FTP provider](04-middlewares-on-the-ftp-provider.md) | How an `FsMiddleware` applies to `fsFTP`: read-only guards, auditing, access control, ordering against `AuthzFsMiddleware` |
 
 ## Recipes
@@ -32,13 +32,10 @@ import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { getFs } from '@spinajs/fs';
 import '@spinajs/fs-ftp';
-import _ from 'lodash';
 
 export class AppConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = _.merge(this.Config, {
+  protected onLoad() {
+    return {
       fs: {
         defaultProvider: 'local',
         providers: [
@@ -47,7 +44,7 @@ export class AppConfiguration extends FrameworkConfiguration {
           { service: 'fsFTP', name: 'ftp', host: 'ftp.example.com', port: 21, user: 'app', password: 'secret' },
         ],
       },
-    });
+    };
   }
 }
 

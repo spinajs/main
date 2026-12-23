@@ -88,7 +88,7 @@ All keys live under the file target's `options` (defaults from `logger.file`). S
 | `LogRetentionStrategy.safePrune(ctx)` | Runs `prune()`, logs a warning instead of throwing. |
 | `Logger` | Protected `Log` named `LogFileTarget` on both bases. |
 
-`ILogArchiveContext` gives a strategy: `fs`, `archiveFs`, `activePath`, `archiveDir`, `options` (the merged target options, custom keys included), `logger`, `rotate()` and `withWriteLock(fn)`. Helpers: `ARCHIVE_PREFIX` (`'archived_'`), `archivePath(ctx, name)` and `listArchives(ctx)` (archives oldest first, with their `IStat`).
+`ILogArchiveContext` gives a strategy: `fs`, `archiveFs`, `activePath`, `archiveDir`, `options` (the merged target options, custom keys included), `logger`, `rotate()` and `withWriteLock(fn)`. Helpers: `ARCHIVE_PREFIX` (`'archived_'`), `archivePath(ctx, name)` and `listArchives(ctx)`, which returns `IArchiveEntry[]`, oldest first: `path` (relative to `archiveFs`) and `stat` (its `IStat`).
 
 ### Custom rotation strategy: rotate at midnight or when too big
 
@@ -215,7 +215,7 @@ DI.register(NotifyingLogArchiveService).as(LogArchiveService);
 
 - Strategies are matched by **class name**, so minifying or renaming a class breaks the config value.
 - Without `@NewInstance()`, a strategy is a singleton: two file targets share one schedule, and the second `start()` stops the first.
-- An exception from `start()` (eg. `CronLogArchiveStrategy` without `rotate`) or an unknown strategy name fails the target's init: the target never writes. The error goes to the `LogFileTarget` logger.
+- An exception from `start()` (eg. `CronLogArchiveStrategy` without `rotate`) or an unknown strategy name fails the target's init. Lines are still written, but the file is never rotated and archives are never pruned, so it grows. The error goes once to the `LogFileTarget` logger; route that logger to a target you watch.
 - `SizeLogArchiveStrategy`'s interval and `CronLogArchiveStrategy`'s job are `unref()`'d: they never keep the process alive.
 - Retention sees only files starting with `archived_` in the archive directory, so it never touches the active log or other files in a shared directory.
 - `ctx.activePath` is recomputed on every read, so with a date-based `path` the strategies see the current file.

@@ -18,9 +18,9 @@ class ConfigVar {
 
 This is the flow in `FrameworkConfiguration.load()` (`@spinajs/configuration`), after all sources and `onLoad()` are merged.
 
-1. `loadProtocolVars()` calls `await DI.resolve(Array.ofType(ConfigVarProtocol))` on the root container. Each protocol is created once and its `resolve()` awaited. With no protocols registered it logs a warning and stops.
+1. `loadProtocolVars()` resolves `Array.ofType(ConfigVarProtocol)` in the configuration's own container, which gives the protocols of the nearest container that registers any. Each protocol is created once and its `resolve()` awaited. With no protocols registered it logs a warning and stops.
 2. Protocols are indexed by `Protocol`. A later protocol with the same prefix replaces an earlier one.
-3. The whole config is walked. For every string property that contains `://`:
+3. The whole config is walked. For every string that contains `://`, a property or an array element:
    - prefixes `http://`, `https://`, `ws://`, `wss://`, `ftp://`, `ftps://`, `file://`, `data://`, `blob://` are skipped (case-insensitive);
    - the value is matched against `^([a-zA-Z0-9-]+://)+(.+)$`;
    - an unknown prefix logs `Protocol ... is not registered` and leaves the string as is.
@@ -35,7 +35,7 @@ sequenceDiagram
   participant P as ConfigVarProtocol
   participant V as ConfigVar
   participant S as Service
-  Cfg->>DI: await resolve(Array.ofType(ConfigVarProtocol))
+  Cfg->>DI: resolve(Array.ofType(ConfigVarProtocol))
   DI->>P: new + resolve()
   Cfg->>P: getVar("db/password", rootConfig)
   P-->>Cfg: "s3cr3t" or new ConfigVar(fn)
@@ -50,6 +50,7 @@ sequenceDiagram
 | Protocol | Class | Package | Returns |
 | --- | --- | --- | --- |
 | `fs-path://<fsName>/<path>` | `ConfigurationFsPathProtocol` (`@Singleton()`) | `@spinajs/configuration-fs-protocol` | a `ConfigVar` resolving the path on the named `@spinajs/fs` filesystem; `null` until the filesystem exists |
+| `aws-secrets://<name>` | `AwsSecretsManagerVarProtocol` (`@Singleton()`) | `@spinajs/configuration-aws-secretmanager-protocol` | the secret from AWS Secrets Manager, or one key of a JSON secret, cached with a TTL |
 | `aws-parameters://<name>` | `AwsParameterStoreVarProtocol` (`@Singleton()`) | `@spinajs/configuration-aws-secretmanager-protocol` | the parameter value from AWS Systems Manager Parameter Store, cached with a TTL |
 
 This package ships no protocol of its own.
@@ -58,13 +59,13 @@ This package ships no protocol of its own.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ConfigVarProtocol` | `ConfigVarProtocol`, collected with `Array.ofType` on the root container; singleton; `AsyncService`, so `resolve()` is awaited | none | `fs-path://`, `aws-parameters://` | **add**: `@Injectable(ConfigVarProtocol)` on a subclass. **override**: register another class with the same `Protocol` (and a different class name). **remove**: `DI.unregister(ProtocolClass)`. Register before `Configuration` resolves. |
+| `ConfigVarProtocol` | `ConfigVarProtocol`, collected with `Array.ofType` in the configuration's container; singleton; `AsyncService`, so `resolve()` is awaited | none | `fs-path://`, `aws-secrets://`, `aws-parameters://` | **add**: `@Injectable(ConfigVarProtocol)` on a subclass. **override**: register another class with the same `Protocol` (and a different class name). **remove**: `DI.unregister(ProtocolClass)`. Register before `Configuration` resolves. |
 | `ConfigVar` | none: a value class returned from `getVar()` | `ConfigVar`, memoizes the first truthy result | none | subclass and override `get()`; the proxy checks `instanceof ConfigVar`, so subclasses are dereferenced too |
 
 ### When to register
 
 - Before the first `DI.resolve(Configuration)`, or before a later `configuration.load()`. Protocols are resolved on every `load()`.
-- On the root container. `loadProtocolVars()` uses the global `DI`, even for a `Configuration` in a child container.
+- In the container of the configuration or one of its ancestors. `@Injectable` registers on the root container, which every configuration sees. A child container that registers a protocol of its own no longer sees the ones above it.
 - Do not inject `Configuration` into a protocol: protocols run while `Configuration` is still resolving. Read settings from the second `getVar()` argument.
 
 ### `ConfigVarProtocol`: custom implementation
@@ -163,10 +164,10 @@ export class TokenFileProtocol extends ConfigVarProtocol {
 
 - **Protocol names are case-sensitive and must include `://`.** `Protocol` returning `'vault'` or `'Vault://'` never matches `vault://...`.
 - **Allowed prefix characters are letters, digits and `-`.** `my_vault://x` does not match the pattern and stays a plain string.
-- **Strings directly inside arrays are not resolved.** `hosts: ['vault://a']` stays as written; `hosts: [{ url: 'vault://a' }]` is resolved.
+- **Strings inside arrays are resolved too.** A `ConfigVar` that becomes an array element is not dereferenced: `hosts: ['fs-path://a']` holds the `ConfigVar`, while `hosts: [{ dir: 'fs-path://a' }]` reads as the value.
 - **All values resolve in parallel.** Do not expect another protocol value to be resolved when your `getVar()` runs; the second argument holds the raw strings.
 - **A failing protocol does not fail the boot.** The error is logged and the raw `vault://...` string remains, which schema validation may then reject.
-- **`ConfigVar`s inside the `system` section are not dereferenced.** `system` is copied without the proxy, so a `ConfigVar` there is returned as the holder; call `.get()` on it.
+- **`ConfigVar`s inside the `system` section are not dereferenced.** `system` is copied without the proxy, so a `ConfigVar` at any depth there is returned as the holder; call `.get()` on it.
 - **Values are resolved again on every `load()`.** A protocol that calls a remote API is called on each reload.
 
 ## Best practices
@@ -223,4 +224,4 @@ export class DockerSecretProtocol extends ConfigVarProtocol {
 
 - [The `Configuration` service](04-configuration-service.md): where protocol resolution sits in `load()`.
 - [`@spinajs/configuration-fs-protocol`](../configuration-fs-protocol/README.md): `fs-path://`, a lazy protocol.
-- [`@spinajs/configuration-aws-secretmanager-protocol`](../configuration-aws-secretmanager-protocol/README.md): `aws-parameters://`.
+- [`@spinajs/configuration-aws-secretmanager-protocol`](../configuration-aws-secretmanager-protocol/README.md): `aws-secrets://` and `aws-parameters://`.

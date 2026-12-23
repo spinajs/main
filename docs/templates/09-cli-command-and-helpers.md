@@ -11,7 +11,7 @@ The package ships the `template-render` command for testing templates from a ter
 3. With `-m` and an existing file, the file is parsed as JSON into the model; otherwise the model is `{}`.
 4. With `-f`, the parent directory is created and `Templates.renderToFile(template, model, file, lang)` writes the output. A `success` entry is logged.
 5. Without `-f`, `Templates.render(template, model, lang)` runs and the output is printed raw with `console.log`.
-6. Any error is logged on the `templates` logger as `Cannot render template ...`.
+6. Any error, including invalid JSON in the model file, is logged on the `templates` logger as `Cannot render template ...` and the process ends with exit code `1`.
 
 | Argument / option | Required | Meaning |
 | --- | --- | --- |
@@ -30,6 +30,28 @@ spinajs template-render ./views/invoice.pdf -m ./fixtures/invoice.json -f ./out/
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `system.dirs.cli` | `string[]` | this package appends `node_modules/@spinajs/templates/lib/cli` under `WORKSPACE_ROOT_PATH` (or the working directory) and one directory up | absolute paths | Where `@spinajs/cli` looks for commands |
+| `system.cli.imports` | `string[]` | `[]` | file paths | Modules the CLI imports before it runs a command. One of them must import the engine packages |
+
+The CLI does not import your application, so no engine is registered by default and the command answers `No renderer for file ...`. Import the engines in a module of your own and list its built file:
+
+```ts
+// src/templates.ts
+import '@spinajs/templates-handlebars';
+import '@spinajs/templates-pdf';
+```
+
+```ts
+// src/config/cli.ts
+export default {
+  system: {
+    cli: {
+      imports: ['./lib/templates.js'],
+    },
+  },
+};
+```
+
+See [Running the CLI](../cli/01-running-the-cli.md#configuration).
 
 ## Helpers
 
@@ -50,7 +72,7 @@ spinajs template-render ./views/invoice.pdf -m ./fixtures/invoice.json -f ./out/
 
 ### Your own render command
 
-`template-render` logs failures and sets the exit code to `1`. The sample command renders a report with progress and rethrows, so the process fails.
+`template-render` shows no progress and renders with `{}` when the model file is missing. The sample command renders a report with a progress line and requires the output file.
 
 ```ts sample
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
@@ -64,7 +86,7 @@ interface IRenderReportOptions {
   lang?: string;
 }
 
-@Command('report:render', 'Render a report template to a file, failing the process on error')
+@Command('report:render', 'Render a report template to a file with a progress line')
 @Argument('template', true, 'template path or fs:// uri')
 @Option('-o, --output <file>', true, 'output file')
 @Option('-m, --model [model]', false, 'JSON model file')
@@ -103,11 +125,11 @@ Put the file in a directory listed in `system.dirs.cli`; see [Command discovery]
 ## Patterns and antipatterns
 
 ```ts
-// Don't: in CI, template-render cannot fail the build
-// "check:templates": "spinajs template-render views/mail/welcome.handlebars -m fixtures/welcome.json"
+// Don't: a mistyped -m path is ignored, so the check passes on a template rendered with {}
+// "check:templates": "spinajs template-render views/mail/welcome.handlebars -m fixture/welcome.json"
 
-// Do: a command that rethrows, like report:render above
-// "check:templates": "spinajs report:render views/mail/welcome.handlebars -o out/welcome.html -m fixtures/welcome.json"
+// Do: fail when the fixture is missing, then render; a failed render exits with 1
+// "check:templates": "test -f fixtures/welcome.json && spinajs template-render views/mail/welcome.handlebars -m fixtures/welcome.json"
 ```
 
 ## Examples

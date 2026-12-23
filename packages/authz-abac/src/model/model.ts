@@ -10,7 +10,8 @@ import { PolicyStore } from '../contracts.js';
 import { notListFilterable, rowDependence } from './list.js';
 import { PolicyIndex, loadPolicy, scopeFilter, targets, targetsPrincipal } from './policies.js';
 import type { LoadedPolicy } from './policies.js';
-import { ABAC_DEFAULT_STORES, ABAC_STORE_NAMES, DEFAULT_POLICIES_CHECK_SECONDS } from './schema.js';
+import { ABAC_DEFAULT_STORES, DEFAULT_POLICIES_CHECK_SECONDS, registerAbacConfigurationSchema } from './schema.js';
+import type { AbacStoreName } from './schema.js';
 import { AbacContributor } from './contributor.js';
 import { ConfigPolicyStore } from './stores/config.js';
 import { abacToIR } from '../ir.js';
@@ -138,12 +139,14 @@ export class AbacModel extends AuthorizationModel {
     this.disposed = false;
     this.versionsUnreadable = false;
     this.failedChecks = 0;
+    registerAbacConfigurationSchema(this.name, ctx.container);
     refuseConnectionKey(this.name, ctx);
     ctx.container.register(() => new AbacContributor(this)).as(AuthzContributor);
     this.registry = ctx.permissions;
     if (!this.functions) this.parser = new DefaultConditionCompiler(await registeredFunctions(ctx.container));
-    this.stores ??= storesFromConfig(this.name, ctx);
-    this.checkMs = policiesCheckMs(this.name, ctx);
+    this.stores ??= storesFromConfig(ctx);
+    // A default only for an init without a resolved Configuration (a unit test); otherwise the schema has filled it.
+    this.checkMs = ctx.config<number>('cache.policiesCheckSeconds', DEFAULT_POLICIES_CHECK_SECONDS) * 1000;
     // DbPolicyStore is built with `new`, so it cannot inject the Orm that binds its records.
     if (this.stores.some((s) => s instanceof DbPolicyStore)) await ctx.container.resolve(Orm);
     // The registry is complete only after every model's init, so the index waits for the first applies().
@@ -734,26 +737,10 @@ function fieldsOf(permits: readonly Entry[], denies: readonly Entry[]): FieldSet
 }
 
 /** The stores `authz.<model>.stores` names (design §8.3). */
-export function storesFromConfig(model: string, ctx: Pick<ModelInitContext, 'config'>): PolicyStore[] {
-  const names = ctx.config<readonly string[]>('stores', ABAC_DEFAULT_STORES);
-  const policies = ctx.config<readonly unknown[]>('policies', []);
-  // A runtime Configuration.set skips the schema: a string would be spread into one policy per character.
-  if (!Array.isArray(names)) throw new AuthzConfigError(`authz.${model}.stores must be a list of policy store names`);
-  if (!Array.isArray(policies)) throw new AuthzConfigError(`authz.${model}.policies must be a list of policies`);
-  return names.map((name) => {
-    if (name === 'ConfigPolicyStore') return new ConfigPolicyStore(policies);
-    if (name === 'DbPolicyStore') return new DbPolicyStore();
-    // AUTHZ_ABAC_CONFIGURATION_SCHEMA covers authz.abac only; a model under another name reads an unchecked section.
-    throw new AuthzConfigError(`authz.${model}.stores names ${JSON.stringify(name)}, which is not a policy store (${ABAC_STORE_NAMES.join(', ')})`);
-  });
-}
-
-/** `authz.<model>.cache.policiesCheckSeconds` in milliseconds; 0 or less: no check. */
-function policiesCheckMs(model: string, ctx: Pick<ModelInitContext, 'config'>): number {
-  const seconds = ctx.config<number>('cache.policiesCheckSeconds', DEFAULT_POLICIES_CHECK_SECONDS);
-  // A model under another name reads an unchecked section, and a runtime set skips the schema: NaN or a string would never check.
-  if (!Number.isFinite(seconds)) throw new AuthzConfigError(`authz.${model}.cache.policiesCheckSeconds must be a finite number of seconds`);
-  return seconds * 1000;
+export function storesFromConfig(ctx: Pick<ModelInitContext, 'config'>): PolicyStore[] {
+  const policies = ctx.config<readonly unknown[] | undefined>('policies');
+  // The default as for policiesCheckSeconds: only an init without a resolved Configuration lacks the key.
+  return ctx.config<readonly AbacStoreName[]>('stores', ABAC_DEFAULT_STORES).map((name) => (name === 'DbPolicyStore' ? new DbPolicyStore() : new ConfigPolicyStore(policies)));
 }
 
 /** db.Aliases.authz replaced `authz.<model>.connection`; a key left set fails, so policies never move database unnoticed. */

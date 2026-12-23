@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. **Registration.** `SqlDriver.resolve()` registers `SqlDatetimeValueConverter` (MySQL text) as `DatetimeValueConverter`, `SqlTimeValueConverter` as `TimeValueConverter`, `SqlBooleanValueConverter` as `BooleanValueConverter` and `SqlSetConverter` as `SetValueConverter` in the driver's container. PostgreSQL, SQLite and MSSQL replace it with `IsoDatetimeValueConverter`.
+1. **Registration.** `SqlDriver.resolve()` registers `SqlDatetimeValueConverter` (MySQL text) as `DatetimeValueConverter`, `SqlTimeValueConverter` as `TimeValueConverter`, `SqlBooleanValueConverter` as `BooleanValueConverter` and `SqlSetConverter` as `SetValueConverter` in the driver's container. Every driver then registers its own `DatetimeValueConverter`: MSSQL takes `IsoDatetimeValueConverter`, SQLite and PostgreSQL a subclass of it, and MySQL `MySqlDatetimeValueConverter`, which writes the wall clock of the session zone.
 2. **Column binding.** Model decorators (`@DateTime()`, `@Bool()`, `@Set()`) attach the token to the column descriptor. `Orm` also maps value constructor names (`Date`, `DateTime`, `Boolean`, `TimeSpan`, ...) to the tokens in `__orm_db_value_converters__`. The core resolves the token from the model's connection container. See [Converters and hydration](../orm/04-converters-and-hydration.md).
 3. **Writes.** `toDB(value, model, column, options)` runs for INSERT and UPDATE payloads. Where values convert the same way, through the column's converter or, without one, the converter registered for the value's constructor name in `__orm_db_value_converters__`.
 4. **Reads.** `fromDB(value)` runs during hydration.
@@ -33,8 +33,8 @@ The converter classes are exported from `@spinajs/orm-sql`. To change one, exten
 
 | Call | Result |
 | --- | --- |
-| `toDB(null | undefined | '')`, an invalid `Date` or `DateTime` | `null` |
-| `toDB(Date | DateTime | string | number)` | `toInstant()` from `@spinajs/orm`: a `DateTime` in UTC; text without an offset is UTC, a number is unix seconds (`0` is the epoch), or milliseconds when the options (the fourth argument, `{ unit }` from `@DateTime()`) say `unit: 'milliseconds'`; unparsable text throws `InvalidArgument` naming the column, and so does a value that is no valid instant (an invalid `DateTime`, an `Invalid Date`, `NaN`, `±Infinity`), in a statement, a `where()` binding and `toJSON()`, and for a raw `executeOnDb` parameter that is a `Date` or `DateTime` (`parameter: …`; a raw number is bound as given, since nothing says it is a datetime); only `null`, `undefined` and `''` give NULL |
+| `toDB(null \| undefined \| '')` | `null`. `PostgresDatetimeValueConverter` keeps `undefined`, so an insert writes `DEFAULT` |
+| `toDB(Date \| DateTime \| string \| number)` | `toInstant()` from `@spinajs/orm`: a `DateTime` in UTC; text without an offset is UTC, a number is unix seconds (`0` is the epoch), or milliseconds when the options (the fourth argument, `{ unit }` from `@DateTime()`) say `unit: 'milliseconds'`; unparsable text throws `InvalidArgument` naming the column, and so does a value that is no valid instant (an invalid `DateTime`, an `Invalid Date`, `NaN`, `±Infinity`), in a statement, a `where()` binding and `toJSON()`, and for a raw `executeOnDb` parameter that is a `Date` or `DateTime` (`parameter: …`; a raw number is bound as given, since nothing says it is a datetime); only `null`, `undefined` and `''` give NULL |
 | with `dateTimeFormat` | `iso` `2026-10-17T09:30:00.000Z`, `sql` `2026-10-17 09:30:00.000`, `unix` seconds, all UTC |
 | from `dehydrate()` (a fifth argument) without `dateTimeFormat`, so `toJSON()` | `iso`, `2026-10-17T09:30:00.000Z` |
 | for a numeric column (`int`, `integer`, `float`, `double`, `decimal`, `bigint`, `smallint`, `tinyint`, `mediumint`) | Unix seconds, or whole milliseconds (`Math.floor(dt.toMillis())`) under `unit: 'milliseconds'`. This holds for every decorator that attaches the converter: `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()`, `@Archived()`. A dialect whose driver reports other type names overrides the protected `isNumericColumn(column)`: PostgreSQL adds `int2`, `int4`, `int8`, `numeric`, `float4` and `float8`, SQLite compares the declared type in any case |
@@ -45,9 +45,9 @@ The column text comes from one protected method, `write(dt)`, which receives a v
 
 ### `SqlTimeValueConverter`
 
-- `toDB(TimeSpan | string | number)` writes `[-]HH:MM:SS[.fff]`, with hours above 24 allowed (MySQL `TIME` spans `-838:59:59` to `838:59:59`). The three-digit fraction is written only when the span has milliseconds: `00:01:23.456` writes `00:01:23.456`, `00:01:23` writes `00:01:23`. A fraction of a millisecond is dropped. `toJSON()` and `dehydrate()` call the same method, so a serialized time column carries the fraction too. A negative span is the positive text with a minus sign: `-02:30` writes `-02:30:00`. A value `TimeSpan.parse()` cannot read becomes `null`.
+- `toDB(TimeSpan | string | number)` writes `[-]HH:MM:SS[.fff]`, with hours above 24 allowed (MySQL `TIME` spans `-838:59:59` to `838:59:59`). The three-digit fraction is written only when the span has milliseconds: `00:01:23.456` writes `00:01:23.456`, `00:01:23` writes `00:01:23`. A fraction of a millisecond is dropped. `toJSON()` and `dehydrate()` call the same method, so a serialized time column carries the fraction too. A negative span is the positive text with a minus sign: `-02:30` writes `-02:30:00`. `null` and `undefined` stay `null`; text `TimeSpan.parse()` cannot read throws an `Error`.
 - A column without fractional precision rounds the milliseconds to the second: MySQL `TIME` (what `time()` creates on MySQL) stores `00:00:01.600` as `00:00:02`, and so do PostgreSQL and MSSQL `time(0)`. Create the column as `TIME(3)` on MySQL to keep them; PostgreSQL `time`, MSSQL `time` and SQLite text keep them as they are.
-- `fromDB('[-]H{1,3}:MM:SS[.ffffff]')` returns a `TimeSpan`; other strings fall back to `TimeSpan.parse()`.
+- `fromDB('[-]H{1,3}:MM:SS[.ffffff]')` returns a `TimeSpan`; other strings go to `TimeSpan.parse()`, which throws an `Error` for text it cannot read.
 - `snapshotValue()` and `snapshotEquals()` compare by total milliseconds, so a `time` column is only reported as changed when its value changed.
 
 ### `SqlBooleanValueConverter`
@@ -75,7 +75,7 @@ Each method returns the column builder, so the chain continues.
 
 ## Important behaviour
 
-- `SqlDriver` registers the converters for every SQL connection; a dialect that stores datetimes differently (PostgreSQL, SQLite, MSSQL: `IsoDatetimeValueConverter`) registers its own after `super.resolve()`.
+- `SqlDriver` registers the converters for every SQL connection; a dialect that stores a value differently registers its own after `super.resolve()`, as every shipped driver does for datetimes.
 - `where()`, `whereIn()` and `where(column, 'between', [from, to])` pass the column's declared converter options to `toDB()`, so a binding for a `@DateTime({ unit: 'milliseconds' })` column is written in milliseconds, and a number bound there is read as milliseconds.
 - `SqlBooleanValueConverter` and the datetime converters decide by argument count, not by value: a caller that passes a fifth argument gets a boolean, or an ISO 8601 datetime unless it asks for another `dateTimeFormat`.
 - Datetimes are written as instants on every dialect. On MySQL the text is the wall clock of the session zone (`TimeZone`, see [MySQL driver](../orm-mysql/01-mysql-driver.md)), the zone SQL-side `NOW()` also reads, so the two agree; the other drivers run their sessions in UTC (see each driver's connection page).

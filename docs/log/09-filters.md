@@ -21,6 +21,8 @@ All shipped filters are `@NewInstance()`, so every logger, and every logger-targ
 
 ### Shipped filters
 
+Each filter has an option type for a typed config or a subclass: `ILevelFilterOptions`, `IMatchFilterOptions`, `IRateLimitFilterOptions` and `IWhenRepeatedOptions`.
+
 | `type` | Options | Effect |
 | --- | --- | --- |
 | `LevelFilter` | `min` (level name, default `trace`), `max` (level name, default `security`) | Keeps entries with `min <= Level <= max`. |
@@ -124,7 +126,7 @@ This is the configuration `@spinajs/authn-http` ships for its `CsrfOriginGuard` 
 - `RateLimitFilter` has no timer either: a ` (N suppressed)` note appears only when the bucket logs again after its window. A burst that simply stops leaves only the `null`s.
 - `RateLimitFilter` in the logger pipeline appends its note to the shared entry, so every target sees it. Two chained `RateLimitFilter`s that both dropped can append two notes; the `suppressed` variable holds the last one.
 - `WhenRepeatedFilter` has no timer: the ` (xN)` count appears only when the same message is logged again after the window. A burst that simply stops leaves no trace of its count.
-- `WhenRepeatedFilter` keys on the formatted message, so `log.info('user %s', id)` with different ids never collapses.
+- `WhenRepeatedFilter` keys on the formatted message, so `log.info('user %d', id)` with different ids never collapses.
 - An unknown filter `type` fails the logger's resolve (or `addTarget()`) with `InvalidOption`.
 - Filter state is per logger: `RateLimitFilter` in `logger.filters` limits each logger separately, not the process.
 
@@ -139,10 +141,10 @@ This is the configuration `@spinajs/authn-http` ships for its `CsrfOriginGuard` 
 
 ```js
 // Don't: per-request ids in the message defeat WhenRepeatedFilter
-log.warn('cache miss for %s', requestId);
+log.warn('cache miss for request %d', requestNumber);
 
 // Do: stable message, id as a field
-log.warn({ requestId }, 'cache miss');
+log.warn({ requestNumber }, 'cache miss');
 ```
 
 ```js

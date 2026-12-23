@@ -88,7 +88,7 @@ Each flush posts the buffer to Loki through a retry pipeline. What happens next 
 | --- | --- | --- | --- |
 | `2xx` | done | | no |
 | no response (refused, DNS, timeout), `429`, `502`, `503`, `504` | up to 5 retries, backoff 1 s to 5 s with jitter, `Retry-After` honoured up to 5 s | batch put back at the front of the buffer, sent again with the next flush | only when the buffer passes `maxBufferSize` |
-| `400`, `401`, `403`, `404`, `500`, any other status | no retry | batch dropped | yes, every entry of the batch |
+| `400`, `401`, `403`, `404`, `413`, `500`, any other status | no retry | batch dropped | yes, every entry of the batch |
 
 ```mermaid
 flowchart LR
