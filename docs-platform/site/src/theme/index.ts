@@ -1,4 +1,5 @@
-import { fontProviders, type AstroUserConfig } from 'astro/config';
+import type { AstroUserConfig } from 'astro';
+import { fontProviders } from 'astro/config';
 
 export const SITE_TITLE = 'SpinaJS';
 
@@ -14,6 +15,8 @@ export const themeComponents = {
   MarkdownContent: './src/components/overrides/MarkdownContent.astro',
   Footer: './src/components/overrides/Footer.astro',
 };
+
+type LocalFonts = ReturnType<typeof fontProviders.local>;
 
 const fonts = './src/assets/fonts';
 
@@ -46,4 +49,4 @@ export const themeFonts = [
       ],
     },
   },
-] satisfies AstroUserConfig['fonts'];
+] satisfies AstroUserConfig<never, never, [LocalFonts, LocalFonts]>['fonts'];

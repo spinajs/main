@@ -48,7 +48,7 @@ it('gives the highlighter the code colours of theme.css', () => {
 function colorsIn(selector: string): Record<string, string> {
   const start = css.indexOf(selector);
   const block = css.slice(start, css.indexOf('}', start));
-  return Object.fromEntries([...block.matchAll(/--docs-([\w-]+): (#[0-9a-f]{6})/g)].map((match) => [match[1], match[2]]));
+  return Object.fromEntries([...block.matchAll(/--docs-([\w-]+): (#[0-9a-f]{6})/g)].map((match) => [match[1] ?? '', match[2] ?? '']));
 }
 
 function pairs(table: Record<string, readonly string[]>): [string, string][] {
