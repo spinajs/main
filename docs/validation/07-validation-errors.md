@@ -11,7 +11,7 @@
    1. stores `schema` as a **non-enumerable** property: available on the server, absent from `JSON.stringify(err)` and `{ ...err }`;
    2. sets `parameter` to the errors, each passed through `sanitizeError(error, schema)` again (a no-op for errors already reduced);
    3. builds `details`: one `{ field, rule, message, params }` per error.
-5. `@spinajs/http` answers the exception with `ValidationError` (400); the body is `{ ...err, message }`, so it holds `parameter` and `details` and no schema. `@spinajs/http-socket` answers `invalid_argument` with `details`.
+5. `@spinajs/http` answers the exception with 400 and a [problem body](../http/11-error-handling.md#problem-bodies): `errors` holds `parameter`, `detail` the message; `details` and the schema stay on the server. `@spinajs/http-socket` answers `invalid_argument` with `details`.
 
 ### `sanitizeError()`
 
@@ -42,7 +42,7 @@ With `validation.messages: false` (the default) Ajv builds no `message`. `Valida
 | `additionalProperties` | `<field> has additional property '<additionalProperty>' which is not allowed` |
 | any other | `<field> failed validation rule '<keyword>'` |
 
-`<field>` is the `instancePath`, or `root` for the top level. The `parameter` array keeps Ajv's `message`, which is absent in this mode.
+`<field>` is the `instancePath`, or `root` for the top level. The `parameter` array keeps Ajv's `message`, which is absent in this mode. Errors SpinaJS builds itself (`$data` rules, `maxDepth`, non-finite numbers, Standard Schema issues) always carry a message.
 
 ## API
 
@@ -58,7 +58,7 @@ With `validation.messages: false` (the default) Ajv builds no `message`. `Valida
 | `schema` | `any`, non-enumerable | The schema used for validation; server side only. |
 | `getSummary()` | `string` | `field: message` pairs joined with `; `. |
 | `getFieldErrors(field)` | `IValidationErrorDetail[]` | Details whose `field` equals `field` or starts with `field + '/'`. |
-| `getFieldRequirements(field)` | schema node or `null` | Walks `schema.properties` along `field` (`'user/email'` or `'/user/email'`). |
+| `getFieldRequirements(field)` | schema node or `null` | Walks `schema.properties` along `field` (`'user/email'` or `'/user/email'`). `null` as well for a class with `@Schema('<id>')`: `schema` then holds the id. |
 | `getExpectedSchema()` | `any` | Same as `schema`. |
 | `toString()` | `string` | Multi-line report: message, each field, rule, message and params, and `Expected schema: <$id>` (or `inline schema`). |
 
@@ -71,7 +71,7 @@ With `validation.messages: false` (the default) Ajv builds no `message`. `Valida
 
 ### Synthetic errors
 
-`DataValidator` returns these without calling Ajv. `validate()` turns the first two into `InvalidArgument`, not `ValidationFailed`.
+`DataValidator` builds these itself. `validate()` turns `invalid_argument` and `empty_schema` into `InvalidArgument`, and the others into `ValidationFailed`.
 
 | `keyword` | `message` | Returned by |
 | --- | --- | --- |
@@ -79,6 +79,9 @@ With `validation.messages: false` (the default) Ajv builds no `message`. `Valida
 | `empty_schema` | `objects schema is not set` | `tryValidate()` |
 | `invalid_argument` | `schema is null, undefined or not an object` | `validateSchema()` |
 | `invalid_schema` | Ajv's compile error | `validateSchema()` |
+| `maxDepth` | `the value is nested too deeply to validate` | `tryValidate()`, `ManifestValidator` |
+| `type`, with `schemaPath: '#'` and `params: { type: 'finite number' }` | `must be a finite number` | `tryValidate()`, `ManifestValidator`; see [Validating data](01-validating-data.md#important-behaviour) |
+| `standardSchema` | The issue's message, or `Invalid value` when it quotes the input; `schema validator failed` when the validator throws | `tryValidate()`, `validateAsync()`; see [Standard Schema](03-schema-decorator.md#standard-schema) |
 
 ## Services and extension points
 
@@ -177,7 +180,7 @@ export function rejectNegativePrices(fileName: string, prices: { sku: string; pr
 - **`getFieldRequirements()` follows only `properties`.** A field reached through `$ref`, `items`, `allOf` or `oneOf` returns `null`.
 - **A hand-built exception redacts `$data` only with help.** `new ValidationFailed(message, errors, schema?)` needs errors from a verbose Ajv run (they carry `parentSchema`) or the `schema` argument. With neither, the params and message of a `$data` rule stay as Ajv built them, request value included.
 - **`toString()` names the schema by `$id` only**, never its `title` or `description`.
-- **`validate()` also throws `InvalidArgument`** (missing data, unknown schema), which `@spinajs/http` answers with 400 as well but with a different body: no `details`.
+- **`validate()` also throws `InvalidArgument`** (missing data, unknown schema), which `@spinajs/http` answers with 400 as well but without `errors` in the body.
 
 ## Best practices
 

@@ -8,7 +8,7 @@
 
 1. `hasSchema(identifier)` checks the registry.
 2. Already there: a `warn` log (`Schema <id> already registered, skipping`) and nothing changes. The existing schema stays.
-3. Otherwise Ajv registers `schemaObject` under `identifier`. It is compiled on first use, not here.
+3. Otherwise Ajv checks `schemaObject` against the JSON Schema meta-schema and registers it under `identifier`; one that fails the check throws. It is compiled on first use, not here.
 
 ### `removeSchema(schemaId)`
 

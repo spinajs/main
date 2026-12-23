@@ -1,8 +1,8 @@
 # `@spinajs/validation`
 
-JSON-schema validation for SpinaJS, built on [Ajv 8](https://ajv.js.org/) with `ajv-formats`, `ajv-keywords` and `ajv-merge-patch` pre-registered. `DataValidator` validates data against an inline schema, a registered `$id` or a class decorated with `@Schema`, and reports failures as `ValidationFailed` errors that never carry a request value.
+JSON-schema validation for SpinaJS, built on [Ajv 8](https://ajv.js.org/) with `ajv-formats`, `ajv-keywords` and `ajv-merge-patch` available. `DataValidator` validates data against an inline schema, a registered `$id`, a class decorated with `@Schema` or a Standard Schema such as zod's, and reports failures as `ValidationFailed` errors that never carry a request value.
 
-It does **not** validate HTTP or socket input by itself: `@spinajs/http` and `@spinajs/http-socket` call `DataValidator` for their route arguments. It does **not** validate configuration files: `@spinajs/configuration` keeps its own Ajv instance.
+It does **not** validate HTTP or socket input by itself: `@spinajs/http` and `@spinajs/http-socket` call it for their arguments. It does **not** validate configuration files: `@spinajs/configuration` keeps its own Ajv instance.
 
 ## Install
 
@@ -10,7 +10,7 @@ It does **not** validate HTTP or socket input by itself: `@spinajs/http` and `@s
 npm install @spinajs/validation
 ```
 
-Importing the package registers everything it ships: `DataValidator`, `FileSystemSource` as a `SchemaSource`, `DtoSchemaProvider` as a `SchemaProvider`, and the configuration schema of the `validation` key. There is no bootstrapper to run.
+Importing the package registers everything it ships: `DataValidator`, `FileSystemSource` and `ManifestSchemaSource` as `SchemaSource`s, `DtoSchemaProvider` as a `SchemaProvider`, and the configuration schema of the `validation` key. There is no bootstrapper to run.
 
 ## Features
 
@@ -25,6 +25,7 @@ Importing the package registers everything it ships: `DataValidator`, `FileSyste
 | [Validation errors](07-validation-errors.md) | `ValidationFailed`, its helpers, and `sanitizeError()`, which keeps request values out of every error |
 | [Customizing the validator](08-customizing-the-validator.md) | Replace or subclass `DataValidator`: custom Ajv formats and keywords, extra behaviour around `validate()` |
 | [DTO constraints with JSDoc tags](09-dto-constraints-jsdoc.md) | `@minLength`, `@format`, `@pattern` and the other tags that add limits to the schema derived from a DTO type (manifest `prefer` / `require`) |
+| [Validation from the manifest](10-manifest-validation.md) | `ManifestValidator`: how the schemas derived at build time check requests, and what it refuses to compile |
 
 ## Recipes
 
@@ -38,7 +39,7 @@ Step-by-step guides for common tasks, from validating DTOs in services and contr
 | `SchemaSource` | Abstract class `SchemaSource`, list (`@Autoinject(SchemaSource)`), each element a singleton | `@Injectable(SchemaSource)` on your class; all sources load | [Schema sources](05-schema-sources.md) |
 | `FileSystemSource` | Registered under `SchemaSource`, singleton | Subclass it; `DI.unregister(FileSystemSource)` to drop it | [Schema sources](05-schema-sources.md#filesystemsource-subclass-or-remove) |
 | `SchemaProvider` | Abstract class `SchemaProvider`, list (`Array.ofType(SchemaProvider)`), singleton per implementation | `@Injectable(SchemaProvider)` on your class | [Schema providers](06-schema-providers.md) |
-| Named schema map | Value map `'__schemas__'`, keyed by type name | `@Schema` on a class, or `DI.register(schema).asMapValue('__schemas__', name)` | [Schema providers](06-schema-providers.md#a-named-schema-without-a-class) |
+| Named schema map | Value map `'__schemas__'` (token `SCHEMAS`), keyed by type name | `@Schema` on a class, or `DI.register(schema).asMapValue('__schemas__', name)` | [Schema providers](06-schema-providers.md#a-named-schema-without-a-class) |
 | `ValidationFailed` | Plain exception class, not in DI | Throw it from your own checks; subclass it | [Validation errors](07-validation-errors.md) |
 
 ## Quick start
@@ -79,7 +80,7 @@ export async function signUp(input: SignUpDto) {
 
 ## Related packages
 
-- [`@spinajs/http`](../http/04-route-arguments.md#validation-and-conversion): validates every route argument with `DataValidator` and answers `ValidationFailed` with 400, unless a route's [`@OnError`](../http/11-error-handling.md#route-error-handlers) handler answers it differently.
+- [`@spinajs/http`](../http/04-route-arguments.md#validation-and-conversion): validates route arguments with `DataValidator` (or with the [manifest's schemas](10-manifest-validation.md)) and answers `ValidationFailed` with 400, unless a route's [`@OnError`](../http/11-error-handling.md#route-error-handlers) handler answers it differently.
 - [`@spinajs/http-socket`](../http-socket/03-handler-arguments.md): validates socket payloads; `ValidationFailed` becomes `invalid_argument`.
 - [`@spinajs/http-swagger`](../http-swagger/04-named-schemas-and-schema-providers.md): asks every `SchemaProvider` for named types.
 - [`@spinajs/orm`](../orm/11-json-schema.md): ships `ModelSchemaProvider`, a `SchemaProvider` for models.

@@ -68,9 +68,9 @@ sequenceDiagram
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@AutoinjectNamedService(path, Type, options?)` | property | `default?: string \| Class<T> \| (registered: readonly string[]) => string \| undefined`; `is?: (instance) => boolean` | Injects the one `Type` named at `path`. Resolve becomes async. |
+| `@AutoinjectNamedService(path, Type, options?)` | property | `default?: string \| Class<T> \| (registered: readonly string[]) => string \| undefined`; `is?: (instance) => boolean`; `optional?: boolean`, inject `undefined` when nothing is named (`INamedServiceOptions`) | Injects the one `Type` named at `path`. Resolve becomes async. |
 | `@AutoinjectNamedServices(path, Type, options)` | property | `lineage: true`; `keyBy: string`, the entry and instance property used as the map key | Injects `Map<string, Type>` in list order. Resolve becomes async. |
-| `@AutoinjectService(path, Type?, options?)` | property | `optional?: boolean`, tolerate an empty value; `Type` defaults to the property's design type (pass it for maps and arrays) | Injects the instance named at `path`, built with the entry as its constructor options; a `Map` for a list. |
+| `@AutoinjectService(path, Type?, options?)` | property | `optional?: boolean`, tolerate an empty value (`IAutoinjectServiceOptions`); `Type` defaults to the property's design type (pass it for maps and arrays) | Injects the instance named at `path`, built with the entry as its constructor options; a `Map` for a list. |
 
 ## Configuration
 
@@ -108,7 +108,7 @@ export default {
 | Any service built by `@AutoinjectService` | your `Type`; implementations registered under it, usually `@NewInstance()` | none | every registration of `Type` | Register an implementation that takes the entry as its constructor argument. |
 | Config name of a registration | the class name, or a factory's function name | class name | named factory | `DI.register(namedFactory).as(Type)` where the function's `name` is the config name. |
 
-Known users in this monorepo: `@spinajs/email` (`email.connections`, `@AutoinjectService`), `@spinajs/queue` (`queue.connections`, `queue.retention`), `@spinajs/http-socket` (`http.socket.idempotency`), `@spinajs/authn` (`authn.strategies`, `authn.mfa.steps`, `authn.mfa.policy.service`, `authn.throttle.service`).
+Known users in this monorepo: `@spinajs/email` (`email.connections`, `@AutoinjectService`), `@spinajs/queue` (`queue.connections`, `queue.retention`), `@spinajs/idempotency` (`idempotency.store`), `@spinajs/authn` (`authn.strategies`, `authn.mfa.steps`, `authn.mfa.policy.service`, `authn.throttle.service`).
 
 ### One service by name: custom implementation
 
