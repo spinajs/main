@@ -7,6 +7,7 @@ import { WorkflowLifecycleListener } from '@spinajs/workflow';
 import type { WorkflowLifecycleEvent } from '@spinajs/workflow';
 
 import { CALLER_EVENTS, traceIdOf, workflowAuditEvent, workflowAuditRules } from './rules.js';
+import type { AuditWorkflowConfig } from './rules.js';
 
 // Resolved on every call, never cached: see packages/log/src/context.ts.
 const requestStore = (): AsyncLocalStorage<Record<string, unknown>> => DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>;
@@ -15,7 +16,7 @@ const requestStore = (): AsyncLocalStorage<Record<string, unknown>> => DI.resolv
 @Injectable(WorkflowLifecycleListener)
 export class WorkflowAuditRecorder extends WorkflowLifecycleListener {
   @Config('audit.workflow')
-  protected Section!: unknown;
+  protected Section!: AuditWorkflowConfig | undefined;
 
   public async on(event: WorkflowLifecycleEvent): Promise<void> {
     const rules = workflowAuditRules(this.Section);
