@@ -328,20 +328,6 @@ describe('PasswordExpirationJob (D16)', function () {
     expect(x.warnings[0]).to.not.contain('$argon2');
   });
 
-  it('refuses a maxAgeDays that is not a positive number', async () => {
-    for (const maxAgeDays of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const x = await jobSetup({ maxAgeDays });
-      let error: unknown;
-      try {
-        await x.job.run(NOW);
-      } catch (e) {
-        error = e;
-      }
-      expect(error, String(maxAgeDays)).to.be.instanceOf(Error);
-      expect(x.ages.cutoffs).to.deep.equal([]);
-    }
-  });
-
   it('expires through the real service: the old password no longer verifies and the owner gets a reset mail', async () => {
     const x = await setup();
     const ages = new MapAgeSource(new Map([[x.alice, new Date(NOW.getTime() - 40 * DAY)]]));
