@@ -60,7 +60,7 @@ const { hasSidebar } = Astro.locals.starlightRoute;
     }
 
     /* The menu covers them. Hidden, they are no tab stops either, also without Starlight's script. */
-    body:has(#starlight__sidebar:popover-open) :is(.main-frame, .site-footer) {
+    body:has(#starlight__sidebar:popover-open) :is(.sl-skip-link, .main-frame, .site-footer) {
       visibility: hidden;
     }
   }
