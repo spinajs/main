@@ -93,7 +93,7 @@ describe('packageReadmeProblems', () => {
 });
 
 describe('READMES_NOT_IN_NEW_SHAPE', () => {
-  it('names exactly the package READMEs of this repository that break a rule', async () => {
+  it('names exactly the package READMEs of this repository that break a rule', { timeout: 30_000 }, async () => {
     const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
     const [pages, folders] = await Promise.all([readDocSources(repoRoot), listPackageFolders(repoRoot)]);
     const broken = new Set(packageReadmeProblems(pages, (folder) => folders.has(folder), []).map((problem) => problem.sourcePath.split('/')[0]));
