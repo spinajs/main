@@ -63,7 +63,7 @@ A relation's own tuples ("this" in Zanzibar) are not a node: naming the relation
 - a caveat reads a parameter outside `env.*` and `principal.*`, fails `validateCaveats` (`IR004`), or a subject type names a caveat that is not declared;
 - a relation admits a conditional subject type while the store does not keep caveats (`TupleStore.caveats` is false).
 
-The JSON schema `AUTHZ_REBAC_CONFIGURATION_SCHEMA` (`authz.rebac`) checks the shape of the config section; the compiler checks the rest, also for options passed in code.
+The JSON schema `AUTHZ_REBAC_CONFIGURATION_SCHEMA` checks the shape of the config section, `authz.rebac` or that of [a model with another name](01-rebac-model.md#configuration); the compiler checks the rest, also for options passed in code.
 
 ### Tuples that fit
 
