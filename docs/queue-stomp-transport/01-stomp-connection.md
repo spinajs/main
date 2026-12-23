@@ -83,7 +83,7 @@ Each entry of `queue.connections` that uses this transport:
 | `queue.connections[].options.virtualTopics` | `boolean` | `false` | `true`, `false` | A named subscription of `/topic/VirtualTopic.<name>` consumes `/queue/Consumer.<subscriptionId>.VirtualTopic.<name>`, and event retries go there; see [Consuming](03-consuming-retries-and-dead-letters.md#virtual-topics). |
 | `queue.connections[].options.clientIdSuffix` | `string` | env `QUEUE_INSTANCE_ID` | | Appended to the `client-id` as `<clientId>-<suffix>`; see [Client factory](05-client-factory-and-client-id.md). |
 
-Every `number` (ms) is an integer of at most `2147483647`, the longest Node timer. `null`, which an unset environment variable reads as, is accepted for the optional `string` keys and counts as unset; for every other key it is refused. A key of the entry that is not in the table is logged as a warning, with the nearest known key as a hint, and passed on. A misspelled key inside `options` is not reported, because `options` takes any `stompjs` key.
+Every `number` (ms) is an integer of at most `2147483647`, the longest Node timer. `null`, which an unset environment variable reads as, counts as unset. A key of the entry that is not in the table is logged as a warning, with the nearest known key as a hint, and passed on; the client factory checks the entry again, so the warning appears twice. A misspelled key inside `options` is not reported, because `options` takes any `stompjs` key.
 
 `port` and `queue` from `IQueueConnectionOptions` are accepted but not read by this transport.
 

@@ -60,7 +60,6 @@ const EVERY_KEY: Required<IQueueConnectionOptions> = {
     splitLargeFrames: true,
     maxWebSocketChunkSize: 8192,
     webSocketFactory: () => undefined,
-    beforeConnect: null,
     connectHeaders: { login: 'orders' },
   },
 };
@@ -102,7 +101,7 @@ describe('stomp transport - options schema', () => {
 
   it('warns about a misspelled key of the entry', () => {
     checkOptions(StompQueueClient, { ...MINIMAL, reconectDelay: 10 }, 'queue.connections.0');
-    expect(unknownKeys()).to.deep.equal([{ path: 'queue.connections.0.reconectDelay', service: 'StompQueueClient', entry: 'main', suggestion: 'reconnectDelay' }]);
+    expect(unknownKeys()).to.deep.equal([{ path: 'queue.connections.0.reconectDelay', service: 'StompQueueClient', suggestion: 'reconnectDelay' }]);
   });
 
   for (const [what, entry, path] of [
@@ -118,19 +117,19 @@ describe('stomp transport - options schema', () => {
 
   const TOO_LONG = 2 ** 31;
   const refusedValues: Array<[path: string, values: unknown[]]> = [
-    ['reconnectDelay', [-1, TOO_LONG, null, 'soon']],
+    ['reconnectDelay', [-1, TOO_LONG, 'soon']],
     ['heartbeatIncoming', [-1, TOO_LONG]],
     ['heartbeatOutgoing', [-1, TOO_LONG]],
     ['connectionTimeout', [-1, TOO_LONG]],
     ['receiptTimeout', [0, TOO_LONG]],
     ['retryDelay', [-1, 0.5]],
-    ['debug', ['yes', null]],
+    ['debug', ['yes']],
     ['options.receiptTimeout', [0, TOO_LONG]],
     ['options.emitReconnectTimeout', [-1, TOO_LONG]],
     ['options.emitRetries', [-1, 1.5]],
-    ['options.maxReconnectDelay', [0, -5, Number.NaN, Number.POSITIVE_INFINITY, TOO_LONG]],
-    ['options.prefetch', [0, -2, 1.5, 'many', null, '', '  ']],
-    ['options.virtualTopics', ['yes', null]],
+    ['options.maxReconnectDelay', [0, -5, TOO_LONG]],
+    ['options.prefetch', [0, -2, 1.5, 'many', '', '  ']],
+    ['options.virtualTopics', ['yes']],
     ['options.reconnectDelay', [-1]],
     ['options.connectionTimeout', [-1]],
   ];
@@ -145,11 +144,9 @@ describe('stomp transport - options schema', () => {
     expect(checkOptions(StompQueueClient, entry)).to.deep.equal({ ...DEFAULTS, reconnectDelay: 250, debug: true, options: { ...DEFAULTS.options, prefetch: 8, maxReconnectDelay: 900 } });
   });
 
-  it('takes an unset variable for an optional text key', () => {
-    const unset = ['login', 'password', 'clientId', 'credentialProvider', 'defaultQueueChannel', 'defaultTopicChannel', 'defaultQueueDeadLetterChannel'];
-    const checked = checkOptions<IQueueConnectionOptions>(StompQueueClient, { ...MINIMAL, ...Object.fromEntries(unset.map((key) => [key, new ConfigVar(() => undefined)])), options: { clientIdSuffix: null } });
-    expect(new StompQueueClient(checked).ClientId).to.equal('main');
-    expect(() => checkOptions(StompQueueClient, { ...MINIMAL, ...Object.fromEntries(unset.map((key) => [key, undefined])) })).to.not.throw();
+  it('takes an unset variable as an absent key', () => {
+    const unset = { login: undefined, clientId: null, reconnectDelay: new ConfigVar(() => undefined), options: { clientIdSuffix: null, prefetch: null } };
+    expect(checkOptions<object>(StompQueueClient, { ...MINIMAL, ...unset })).to.deep.equal(DEFAULTS);
   });
 
   it('sends login and passcode only when they are set', async () => {

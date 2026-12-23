@@ -29,8 +29,7 @@ export interface IStompConnectionOptions extends IQueueConnectionOptions {
 const MAX_TIMER_MS = 2 ** 31 - 1;
 const interval = { type: 'integer', minimum: 0, maximum: MAX_TIMER_MS };
 const timeout = { type: 'integer', minimum: 1, maximum: MAX_TIMER_MS };
-// null is what an unset environment variable reads as
-const optionalText = { type: ['string', 'null'] };
+const optionalText = { type: 'string' };
 
 /** What `StompConnection` reads of an entry. */
 export const CONNECTION_OPTIONS_SCHEMA = {
@@ -51,7 +50,7 @@ export const CONNECTION_OPTIONS_SCHEMA = {
     debug: { type: 'boolean', default: false, description: 'Logs stompjs frames at debug instead of trace' },
 
     // keys of IQueueConnectionOptions this transport does not use
-    port: { type: ['integer', 'null'] },
+    port: { type: 'integer' },
     queue: optionalText,
 
     options: {
