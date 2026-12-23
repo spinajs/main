@@ -118,12 +118,12 @@ In the Output of each page, line numbers count from the first line after the sam
 
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
-| CACHE001 | warning | `spinajs doctor` | `CacheControl` or `@ResponseCache` on a route where it never works. |
-| CACHE002 | warning | `spinajs doctor` | A reply redacted per caller (`@Access` with `fields`) that is cached for more callers. |
-| CACHE003 | warning | `spinajs doctor` | An `sql` template that writes the table of a cacheable model. |
-| CACHE004 | warning | `spinajs doctor` | A `public` reply of a guarded route that names no `vary`. |
-| CACHE005 | warning | `spinajs build`, `spinajs doctor` | A `.cache()` call that throws when the query runs. |
-| CACHE010 | warning | `spinajs build`, `spinajs doctor` | A `@ResponseCache` route that reaches a read filtered by `.accessible()`. |
+| [CACHE001](CACHE001.md) | warning | `spinajs doctor` | `CacheControl` or `@ResponseCache` on a route where it never works. |
+| [CACHE002](CACHE002.md) | warning | `spinajs doctor` | A reply redacted per caller (`@Access` with `fields`) that is cached for more callers. |
+| [CACHE003](CACHE003.md) | warning | `spinajs doctor` | An `sql` template that writes the table of a cacheable model. |
+| [CACHE004](CACHE004.md) | warning | `spinajs doctor` | A `public` reply of a guarded route that names no `vary`. |
+| [CACHE005](CACHE005.md) | warning | `spinajs build`, `spinajs doctor` | A `.cache()` call that throws when the query runs. |
+| [CACHE010](CACHE010.md) | warning | `spinajs build`, `spinajs doctor` | A `@ResponseCache` route that reaches a read filtered by `.accessible()`. |
 
 ## WF: workflows
 
