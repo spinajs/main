@@ -24,7 +24,7 @@ Two rules hold for every section:
 | `commands` | Classes that extend `CliCommand` with `@Command`, `@Option` and `@Argument`. The name is the first word of the command string |
 | `queueMessages` | `@Job` and `@Event` classes. `kind` is `job` or `event`, the payload is the class |
 | `workflows` | `@Workflow(name, { version })` classes, see [Workflows](#workflows) |
-| `sqlQueries` | `sql` templates of `@spinajs/orm`, see SQL rules |
+| `sqlQueries` | `sql` templates of `@spinajs/orm`, see [SQL rules](10-sql-rules.md) |
 | `sqlDialects` | `@SqlDialect(profile)` classes of ORM drivers |
 | `cacheModels` | `@Cacheable(options)` and `registerCacheable(Model, options)` of `@spinajs/cache-orm` |
 | `personalData` | `@DataSubject`, `@PersonalData` and `@PersonalData.Model` of `@spinajs/privacy`, see [Personal data](#personal-data) |
@@ -131,7 +131,7 @@ Recorded are `@Tenant` and `registerTenantModel(Model, …)`; `@TenantRoute`, `@
 - Every entry point of the package is listed. One that declares nothing has `none`. The app build changes that to `required` for a route when `http.routes.middlewares` mounts `TenantMiddleware` without options.
 - A reason is recorded only when it is a string literal written in place, see [TEN005](diagnostics/TEN005.md).
 
-What the rules do with this is in Tenancy rules.
+What the rules do with this is in [Tenancy rules](11-tenancy-rules.md).
 
 ## Configuration schemas
 
