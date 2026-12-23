@@ -348,9 +348,10 @@ export function AutoinjectNamedService<T>(path: string, type: Class<T>, options?
   });
 }
 
-/** `options` as the options schemas of the class DI picks for `service` accept them; unchanged when it has none, or is unknown (DI reports that). */
+/** `options` as the options schemas of the class DI builds for `service` accept them; unchanged when it has none, or is unknown (DI reports that). */
 function checkedOptions(container: IContainer, type: Class<unknown>, service: string, options: object | undefined, path: string | undefined): object | undefined {
-  const picked = container.getRegisteredTypes(type)?.find((t) => t.name === service) as Class<unknown> | undefined;
+  const listed = container.getRegisteredTypes(type)?.find((t) => t.name === service) as Class<unknown> | undefined;
+  const picked = listed && (container.getImplementation(listed) ?? listed);
   const check = picked && optionsCheckOf(picked);
   if (!check) return options;
   if (options !== undefined) return check(picked, options, path);

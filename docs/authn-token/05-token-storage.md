@@ -6,7 +6,7 @@ API tokens live in the `rbac_access_tokens` table, mapped by the `AccessToken` m
 
 1. Importing `@spinajs/authn-token` loads `AccessToken` (`@Model('rbac_access_tokens')`, `@Connection('default')`) and the migration (`@Migration('default')`).
 2. The ORM finds the migration in the DI registry (`DiRegistryMigrationSource`), not by a scan of `system.dirs.migrations`: the package config deliberately ships no migration or model directory. See [Migrations](../orm/10-migrations.md).
-3. `RbacHttpTokenInitial_2026_08_11_01_00_00` runs in timestamp order with the other packages' migrations, after the one that creates `users`. It creates the table with every column and the four indexes.
+3. `AuthnTokenInitial_2026_08_11_01_00_00` runs in timestamp order with the other packages' migrations, after the one that creates `users`. It creates the table with every column and the four indexes.
 4. `AuthnTokenRotation_2026_10_21_00_00_00` adds `PreviousToken` and `PreviousValidUntil` and a unique index on `PreviousToken`.
 5. `AuthnTokenTenant_2026_12_15_00_00_00` adds `Tenant` and its index.
 6. `DbTokenService` reads and writes the table through `AccessToken`; see [Issuing and revoking tokens](01-token-service.md).
@@ -45,9 +45,9 @@ Indexes: `access_token_hash_idx` (unique, `Token`), `access_token_uuid_idx` (uni
 
 | Migration | `up` | `down` |
 | --- | --- | --- |
-| `RbacHttpTokenInitial_2026_08_11_01_00_00` | Creates the table with the columns above, except the two rotation columns, and the four first indexes. | Drops the table. |
-| `AuthnTokenRotation_2026_10_21_00_00_00` | Adds `PreviousToken` and `PreviousValidUntil` and the unique index on `PreviousToken`. | Nothing. |
-| `AuthnTokenTenant_2026_12_15_00_00_00` | Adds `Tenant` and `access_token_tenant_idx`. | Nothing. |
+| `AuthnTokenInitial_2026_08_11_01_00_00` | Creates the table with the columns above, except the two rotation columns, and the four first indexes. | Drops the table. |
+| `AuthnTokenRotation_2026_10_21_00_00_00` | Adds `PreviousToken` and `PreviousValidUntil` and the unique index on `PreviousToken`. | Drops the index and both columns. |
+| `AuthnTokenTenant_2026_12_15_00_00_00` | Adds `Tenant` and `access_token_tenant_idx`. | Drops the index and the column; fails while a token is bound to a tenant. |
 
 ## Services and extension points
 

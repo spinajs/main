@@ -49,6 +49,7 @@ sequenceDiagram
 | `DI.get(key)` / `container.get(key, parent = true)` | The last cached instance under `key`, or `undefined` | Never builds. `get(Array.ofType(T))` returns every cached instance under `T`. Factory results and `@NewInstance()` objects are never cached |
 | `DI.has(key)` / `container.isResolved(key, parent = true)` | `true` when an instance is cached under `key` | Not the same as `DI.check(key)`, which asks the registry |
 | `container.isCached(instance, parent = false)` | `true` when `instance` itself sits in this container's cache (with `parent`, also in an ancestor's) | Tells whether DI owns an instance, eg. before disposing it yourself |
+| `container.getImplementation(type)` | The class `resolve(type)` creates, or `undefined` for a factory and for an unknown string key | Follows classes registered over others; builds nothing |
 | `_resolve(type, options?, check?)` | `() => DI.resolve(type, options, check)` | A thunk over the root container, for lazy defaults |
 
 `resolve`, `get`, `getRegisteredTypes` and `check` are also exported at the top level of `@spinajs/di`, next to the `DI` namespace.

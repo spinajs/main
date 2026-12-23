@@ -173,6 +173,12 @@ export interface IContainer extends EventEmitter {
   hasImplementation<T>(type: Class<T> | string, parent?: boolean): boolean;
   hasRegisteredType<T>(source: Class<any> | string | TypedArray<any>, type: Class<T> | string | TypedArray<T> | object, parent?: boolean): boolean;
 
+  /**
+   * The class `resolve(type)` creates, with every class registered over another followed; nothing is created.
+   * `undefined` when a factory creates the instance, or when nothing is registered under a string.
+   */
+  getImplementation<T>(type: Class<T> | string): Class<T> | undefined;
+
   resolve<T>(type: Token<T>): T;
   resolve<T>(type: Token<T>, options: unknown[]): T;
   resolve<T>(type: string, options?: unknown[], check?: boolean): T;
