@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkDocs } from '../src/content/check-docs.ts';
-import { createFixture, removeFixture, type SiteFixture } from './build/fixture.ts';
+import { createFixture, readDesignTree, removeFixture, type SiteFixture } from './build/fixture.ts';
 
 const fixtures: SiteFixture[] = [];
 afterEach(async () => {
@@ -38,5 +40,20 @@ describe('checkDocs', () => {
     const fixture = await createFixture({ 'docs/README.md': '# Docs\n\n> [!NOTE]\n> Fine.\n' });
     fixtures.push(fixture);
     expect(await checkDocs(fixture.repoRoot)).toEqual([]);
+  });
+
+  it('prints nothing for the design fixture', async () => {
+    const fixture = await createFixture(await readDesignTree());
+    fixtures.push(fixture);
+    expect(await checkDocs(fixture.repoRoot)).toEqual([]);
+  });
+
+  it('reads the docs of DOCS_REPO_ROOT when run as a script', async () => {
+    const fixture = await createFixture({ 'docs/README.md': '# Docs\n\nSee [missing](nope.md).\n' });
+    fixtures.push(fixture);
+    const script = fileURLToPath(new URL('../scripts/check-docs.ts', import.meta.url));
+    const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, DOCS_REPO_ROOT: fixture.repoRoot } });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toMatch(/^docs\/README\.md:3 link nope\.md: .*\n$/);
   });
 });
