@@ -10,7 +10,7 @@ npm install @spinajs/http
 
 ## Features
 
-### Guide
+### Controllers
 
 | Feature | What it does |
 | --- | --- |
