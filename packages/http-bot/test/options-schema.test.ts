@@ -134,10 +134,10 @@ describe('http-bot: options schemas', function () {
       });
 
       const refused: [string, unknown[]][] = [
-        ['maxAgeSeconds', ['', 'two minutes', null, 0, -1, 3601, 120_000, NaN, Infinity, '1e999', 'Infinity', {}, []]],
-        ['timeoutMs', ['', 'soon', null, 0, -1, 1.5, 2 ** 31, NaN, Infinity]],
-        ['endpoint', ['', null, 'http://www.google.com/recaptcha/api/siteverify', 'www.google.com', 'ftp://www.google.com']],
-        ['expectedHostnames', ['app.example.com', null, [null], ['']]],
+        ['maxAgeSeconds', ['', 'two minutes', 0, -1, 3601, 120_000, NaN, Infinity, '1e999', 'Infinity', {}, []]],
+        ['timeoutMs', ['', 'soon', 0, -1, 1.5, 2 ** 31, NaN, Infinity]],
+        ['endpoint', ['', 'http://www.google.com/recaptcha/api/siteverify', 'www.google.com', 'ftp://www.google.com']],
+        ['expectedHostnames', ['app.example.com', [null], ['']]],
       ];
       for (const [key, values] of refused) {
         it(`refuses a bad ${key}`, () => {
@@ -152,7 +152,7 @@ describe('http-bot: options schemas', function () {
   }
 
   it('bounds minScore to 0..1', () => {
-    for (const value of ['', 'high', null, -0.1, 1.1, 50, NaN]) {
+    for (const value of ['', 'high', -0.1, 1.1, 50, NaN]) {
       expect(refusedKeys(RecaptchaV3Verifier, { secret: SECRET, minScore: value }), String(value)).to.deep.eq(['minScore']);
     }
     for (const value of [0, 1, '0.7']) {
@@ -200,7 +200,7 @@ describe('http-bot: options schemas', function () {
 
     it('refuses the bad entries of that subclass, naming the path, the entry and the class', async () => {
       const entry = { service: 'ScoreLoggingRecaptchaVerifier', name: 'recaptcha-v3', secret: SECRET };
-      for (const maxAgeSeconds of ['two minutes', null, 0, 120_000]) {
+      for (const maxAgeSeconds of ['two minutes', 0, 120_000]) {
         const err = await bootRefusal({ ...entry, maxAgeSeconds });
         expect(pathsOf(err), String(maxAgeSeconds)).to.deep.eq(['http.bot.verifiers.0.maxAgeSeconds']);
         expect(err.message).to.include('entry recaptcha-v3').and.to.include('class ScoreLoggingRecaptchaVerifier');

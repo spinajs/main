@@ -66,7 +66,7 @@ When the answer is 400 `{ error: 'bot_check_failed', next: 'recaptcha-v2' }`, re
 Each verifier class carries these rules as an [options schema](../configuration/06-schema-validation.md#options-schemas), checked just before the instance is created:
 
 - A missing or bad option throws `InvalidConfiguration` and the app does not start, eg. `Invalid configuration: http.bot.verifiers.0.secret must have required property 'secret' ( entry recaptcha-v3, class RecaptchaV3Verifier )`. The message never holds a value.
-- An option left out or `undefined` gets its default. `null` is refused.
+- An option left out, `undefined` or `null` gets its default.
 - A number may be a string, as an environment variable gives it.
 - An option no schema declares, eg. a misspelt one or `minScore` on a v2 entry, is logged as a warning.
 - Verifiers are created only once `http.bot.enabled` and at least one check are on. **While the checks are off, a bad entry goes unnoticed**: it fails the first start with a check on. Start the app once with the check on before you rely on the configuration.
