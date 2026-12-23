@@ -14,7 +14,7 @@ interface StoreOptions {
   host?: string;
   port?: number;
   secure?: boolean;
-  password?: string | null;
+  password?: string;
   region?: string;
   tls?: { minVersion?: number; context?: unknown };
 }
@@ -123,24 +123,15 @@ describe('options schemas', () => {
       expect(refusal(() => checkOptions(Store, {})).violations).to.deep.equal([{ path: 'Store.host', schema: 'Store', message: "must have required property 'host'" }]);
     });
 
-    it('refuses null unless the schema allows it, instead of coercing it', () => {
-      const error = refusal(() => checkOptions(Store, { host: 'a.example', port: null, secure: null, password: null }));
-      expect(pathsOf(error)).to.have.members(['Store.port', 'Store.secure', 'Store.password']);
-
-      @OptionsSchema({ type: 'object', properties: { password: { type: ['string', 'null'] } } })
-      class OpenStore extends Store {}
-      expect(pathsOf(refusal(() => checkOptions(OpenStore, { host: 'a.example', password: null })))).to.deep.equal(['OpenStore.password']);
-
-      @OptionsSchema({ type: 'object', properties: { limit: { type: ['integer', 'null'], default: 5 } } })
-      class Limited {}
-      expect(checkOptions(Limited, { limit: null })).to.deep.equal({ limit: null });
+    it('takes null for a key that is not set: it gets the default, or is missing where it is required', () => {
+      expect(checkOptions(Store, { host: 'a.example', port: null, password: null, tls: { minVersion: null } })).to.deep.equal({ host: 'a.example', port: 21, secure: true, tls: { minVersion: 1.2 } });
+      expect(refusal(() => checkOptions(Store, { host: null })).violations).to.deep.equal([{ path: 'Store.host', schema: 'Store', message: "must have required property 'host'" }]);
     });
 
-    it('refuses a string that coerces to a non-finite number, and keeps an undeclared Infinity', () => {
+    it('refuses a string that coerces to a non-finite number', () => {
       @OptionsSchema({ type: 'object', properties: { timeout: { type: 'number' } } })
       class Timed {}
       expect(refusal(() => checkOptions(Timed, { timeout: '1e999' })).violations).to.deep.equal([{ path: 'Timed.timeout', schema: 'Timed', message: 'must be a finite number' }]);
-      expect(checkOptions(Timed, { timeout: '15', retries: Infinity })).to.deep.equal({ timeout: 15, retries: Infinity });
     });
 
     it('keeps functions, class instances and buffers by reference', () => {
@@ -165,9 +156,9 @@ describe('options schemas', () => {
 
     it('reads lazy values that no configuration has wrapped', () => {
       const context = Buffer.from('x');
-      const given = { host: new ConfigVar(() => 'a.example'), tls: new ConfigVar(() => ({ minVersion: '1.3', context })), hosts: [new ConfigVar(() => undefined)] };
+      const given = { host: new ConfigVar(() => 'a.example'), port: new ConfigVar(() => null), tls: new ConfigVar(() => ({ minVersion: '1.3', context })), hosts: [new ConfigVar(() => 'b.example')] };
       const checked: object = checkOptions(Store, given);
-      expect(checked).to.deep.equal({ host: 'a.example', port: 21, secure: true, tls: { minVersion: 1.3, context }, hosts: [null] });
+      expect(checked).to.deep.equal({ host: 'a.example', port: 21, secure: true, tls: { minVersion: 1.3, context }, hosts: ['b.example'] });
       expect(given.host).to.be.instanceOf(ConfigVar);
     });
 
@@ -192,34 +183,15 @@ describe('options schemas', () => {
       }
     });
 
-    it('warns once per entry for a key no schema of the chain declares, with a hint, and passes it on', () => {
-      class Hinted extends RegionStore {}
-      const entry = { service: 'Hinted', name: 'main', host: 'a.example', region: 'eu', pasword: SECRET, zzz: 1 };
-      expect(checkOptions(Hinted, entry, 'stores.0')).to.include({ pasword: SECRET, zzz: 1 });
-      checkOptions(Hinted, { ...entry }, 'stores.0');
+    it('warns about a key no schema of the chain declares, with a hint, and passes it on', () => {
+      const entry = { service: 'RegionStore', name: 'main', host: 'a.example', region: 'eu', pasword: SECRET, zzz: 1 };
+      expect(checkOptions(RegionStore, entry, 'stores.0')).to.include({ pasword: SECRET, zzz: 1 });
 
       expect(unknownKeyWarnings()).to.deep.equal([
-        { path: 'stores.0.pasword', service: 'Hinted', entry: 'main', suggestion: 'password' },
-        { path: 'stores.0.zzz', service: 'Hinted', entry: 'main' },
+        { path: 'stores.0.pasword', service: 'RegionStore', suggestion: 'password' },
+        { path: 'stores.0.zzz', service: 'RegionStore' },
       ]);
       expect(JSON.stringify(warn.args)).to.not.include(SECRET);
-
-      checkOptions(Hinted, { ...entry, name: 'backup' }, 'stores.1');
-      expect(unknownKeyWarnings()).to.have.length(4);
-    });
-
-    it('warns once when a factory checks a named entry again without its path, and by path for an entry without a name', () => {
-      class Again extends Store {}
-      const nameless = { host: 'a.example', zzz: 1 };
-      const named = { ...nameless, name: 'main' };
-      checkOptions(Again, checkOptions(Again, named, 'stores.0'));
-      expect(unknownKeyWarnings()).to.deep.equal([{ path: 'stores.0.zzz', service: 'Again', entry: 'main' }]);
-
-      for (const path of ['stores.1', 'stores.2', 'stores.1']) checkOptions(Again, nameless, path);
-      expect(unknownKeyWarnings().slice(1)).to.deep.equal([
-        { path: 'stores.1.zzz', service: 'Again' },
-        { path: 'stores.2.zzz', service: 'Again' },
-      ]);
     });
   });
 

@@ -83,7 +83,7 @@ export default config;
 The options of an entry belong to the class it names in `service`. `fsNative`, `fsTemp` and `fsReadOnly` declare theirs with `@OptionsSchema`, and `fsService` checks each entry just before it creates the provider (see [Options schemas](../configuration/06-schema-validation.md#options-schemas)):
 
 - The provider gets a copy with defaults and coercion applied: `cleanup: 'true'` from an environment variable arrives as `true`. The configuration keeps the entry as you wrote it.
-- A bad value or a missing required key fails the boot with `InvalidConfiguration`, eg. `fs.providers.1.maxFileAge must be number ( entry fs-temp, class fsTemp )`. When two entries share a name, the index is that of the last one, the entry in use.
+- A bad value or a missing required key fails the boot with `InvalidConfiguration`, eg. `fs.providers.fs-temp.maxFileAge must be number ( entry fs-temp, class fsTemp )`.
 - A key the class does not declare is logged as a warning, with the nearest declared key as a hint, and passed on.
 - A subclass inherits the check and declares its own keys with a schema of its own: see [Extending `fsNative`](03-local-provider.md#extending-fsnative). A class with no schema in its chain gets the entry unchecked.
 - The class DI builds counts: after `DI.register(MyDisk).as(fsNative)`, an entry with `service: 'fsNative'` is checked as a `MyDisk`.

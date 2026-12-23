@@ -1,32 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import { join, resolve } from 'path';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource } from '@spinajs/configuration-common';
 
-import { bindConfigurationContainer, Config, merge, mergeArrays, packageLibDirs } from '../src/index.js';
+import { bindConfigurationContainer, Config, merge, mergeArrays } from '../src/index.js';
 import { configurationOf, NoSource } from './fixtures.js';
-
-describe('packageLibDirs', () => {
-  const saved = process.env.WORKSPACE_ROOT_PATH;
-  afterEach(() => {
-    if (saved === undefined) delete process.env.WORKSPACE_ROOT_PATH;
-    else process.env.WORKSPACE_ROOT_PATH = saved;
-  });
-
-  it('points at the package build under the working directory, then one level up', () => {
-    delete process.env.WORKSPACE_ROOT_PATH;
-    expect(packageLibDirs('@spinajs/authn-token', 'cli')).to.deep.equal([
-      resolve(process.cwd(), 'node_modules', '@spinajs', 'authn-token', 'lib', 'cli'),
-      resolve(process.cwd(), '..', 'node_modules', '@spinajs', 'authn-token', 'lib', 'cli'),
-    ]);
-  });
-
-  it('roots at WORKSPACE_ROOT_PATH when set', () => {
-    process.env.WORKSPACE_ROOT_PATH = join(process.cwd(), 'ws');
-    expect(packageLibDirs('@spinajs/authz-rbac', 'cli/commands')[0]).to.equal(resolve(process.cwd(), 'ws', 'node_modules', '@spinajs', 'authz-rbac', 'lib', 'cli', 'commands'));
-  });
-});
 
 describe('merge exports', () => {
   it('mergeArrays concatenates arrays for lodash mergeWith', () => {

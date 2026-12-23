@@ -1,9 +1,9 @@
-import { packageLibDir } from '@spinajs/util';
+import { packageLibDirs } from '@spinajs/util';
 
 const configurationHttp = {
   system: {
     dirs: {
-      controllers: [packageLibDir('configuration-http', 'controllers')],
+      controllers: packageLibDirs('configuration-http', 'controllers'),
     },
   },
   authz: {
