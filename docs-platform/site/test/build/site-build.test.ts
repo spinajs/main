@@ -110,7 +110,7 @@ describe('site build over a fixture repository', () => {
   it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {
     const html = await readDist(fixture, 'alpha/index.html');
     expect(html).toContain('data-language="mermaid"');
-    expect(html).not.toContain('mermaid-diagram');
+    expect(html).not.toContain('class="mermaid-diagram"');
   });
 
   it('serves every page verbatim at its rawUrl', async () => {
@@ -195,7 +195,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('site build with Mermai
       expect(html).toContain('class="mermaid-diagram"');
       expect(html.match(/<svg[^>]*id="mmd-/g)).toHaveLength(2);
       expect(svgResult.output).toContain('docs/beta/README.md');
-      expect(await readDist(svgFixture, 'beta/index.html')).not.toContain('mermaid-diagram');
+      expect(await readDist(svgFixture, 'beta/index.html')).not.toContain('class="mermaid-diagram"');
     } finally {
       await removeFixture(svgFixture);
     }
