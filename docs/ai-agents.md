@@ -35,7 +35,7 @@ npx spinajs-docs-mcp --print-config
 
 `.mcp.json` in the project root (commit it, so everyone on the project gets the server):
 
-```json
+```json title=".mcp.json"
 {
   "mcpServers": {
     "spinajs-docs": {

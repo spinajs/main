@@ -1,6 +1,6 @@
 # SpinaJS documentation
 
-One folder per package under `docs/`. Each package page lists its features and links to the detail pages.
+SpinaJS is a TypeScript framework for Node.js backends. Every package has a page that lists its features and links to the details. Start with a guide, or pick a package by area.
 
 ## Start here
 
