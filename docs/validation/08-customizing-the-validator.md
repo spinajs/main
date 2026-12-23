@@ -29,7 +29,7 @@
 | `Sources` | protected | The `SchemaSource` list, before `super.resolve()` loads it. |
 | `Log` | protected | The `validation` logger. |
 | `Container` | protected | The container that built the validator. |
-| `addSchema()`, `removeSchema()`, `hasSchema()`, `getSchema()` | public | Override to observe, veto or namespace registrations. `resolve()` calls `addSchema()` for every source schema. |
+| `addSchema()`, `removeSchema()`, `hasSchema()`, `getSchema()` | public | Override to observe, veto or namespace registrations made at runtime. `resolve()` does not call `addSchema()` for the source schemas: filter those in the `SchemaSource`. |
 | `validate()`, `tryValidate()`, `validateSchema()`, `extractSchema()` | public | Override to wrap validation (metrics, tracing, extra rules). `validate()` and `tryValidate()` share a private implementation and do not call each other: wrap both to see every call. |
 
 ### `DataValidator`: custom implementation
@@ -133,15 +133,51 @@ export class MeteredValidator extends DataValidator {
 DI.register(MeteredValidator).as(DataValidator);
 ```
 
+### Your own Ajv instance
+
+Subclassing `DataValidator` is the normal way to extend validation. When a package must compile schemas under other options, as `@spinajs/http-socket` does for socket contracts, give its instance the parts `DataValidator` has:
+
+| Export | Use |
+| --- | --- |
+| `addSpinajsFormats(ajv)` | Adds the `decimal` format (`DECIMAL_PATTERN`) and returns the instance. Takes anything with `addFormat()` (`FormatHost`). Call it after `ajv-formats`. |
+| `addSafeKeywords(ajv)` | Replaces `type`, `const`, `enum` and `uniqueItems` with versions that refuse non-finite numbers and never call a method of the compared value. Call it before you add a schema. |
+| `dropNonFiniteDuplicates(errors)` | Removes the internal marker of the finite-number check, and the copy it adds, from `validate.errors`. |
+| `nonFiniteErrors(data, all)` | Finds the non-finite numbers no `type` rule saw, after a successful validation. `all: false` stops at the first. |
+| [`sanitizeError(error, schema?)`](07-validation-errors.md#sanitizeerror) | Run every error through it before it leaves the server. Construct Ajv with `verbose: true`, so it finds `$data` rules. |
+
+```ts sample
+import { Ajv } from 'ajv';
+import addFormats from 'ajv-formats';
+import { addSafeKeywords, addSpinajsFormats, dropNonFiniteDuplicates, IValidationError, nonFiniteErrors, sanitizeError } from '@spinajs/validation';
+
+const ajv = new Ajv({ allErrors: true, $data: true, verbose: true });
+(addFormats as unknown as (instance: Ajv) => void)(ajv);
+addSpinajsFormats(ajv);
+addSafeKeywords(ajv);
+
+const isPriceMessage = ajv.compile({
+  type: 'object',
+  properties: { sku: { type: 'string' }, price: { type: 'string', format: 'decimal' } },
+  required: ['sku', 'price'],
+});
+
+/** The problems of a message read from a partner's feed; empty when it is valid. */
+export function priceMessageProblems(message: unknown): IValidationError[] {
+  const errors = isPriceMessage(message) ? nonFiniteErrors(message, true) : dropNonFiniteDuplicates((isPriceMessage.errors ?? []) as IValidationError[]);
+  return errors.map((error) => sanitizeError(error));
+}
+```
+
 ## Important behaviour
 
 - **Register before the first resolve.** `DataValidator` is cached on its first resolve; a registration after that is ignored by every holder of the cached instance. In tests, `DI.uncache(DataValidator)` forces a rebuild.
 - **`DataValidator` resolves asynchronously.** Classes that inject it become async to resolve too; `await` them.
 - **Ajv is created inside `resolve()`.** `this.Validator` is `undefined` until `super.resolve()` has started; reading `this.StrictValidator` earlier throws `InvalidOperation`.
 - **`StrictValidator` is an accessor.** Read or assign it from a subclass. Do not declare it: a `StrictValidator` property declaration fails to compile (TS2610), and a JavaScript class field of that name hides the accessor, so the schemas `addSchema()` registers never reach it.
-- **Keyword plugins.** `createAjv()` installs `ajv-merge-patch` and `ajv-keywords` when the first schema that names one of their keywords reaches the instance. A `macro` or `code` keyword, a vocabulary, or a plugin keyword name that your `createAjv()` defines or removes installs them first, so replacing a plugin keyword (`removeKeyword('range')`, then `addKeyword(...)`) or a macro that expands into `uniqueItemProperties` works as with an eager install.
+- **Keyword plugins.** `createAjv()` installs `ajv-merge-patch` and `ajv-keywords` when the first schema that names one of their keywords reaches the instance. A keyword with a `validate`, `compile`, `macro` or `code` function, a vocabulary, or a plugin keyword name that your `createAjv()` defines or removes installs them first, so replacing a plugin keyword (`removeKeyword('range')`, then `addKeyword(...)`) or a macro that expands into `uniqueItemProperties` works as with an eager install.
 - **Two instances.** A format or keyword added only to `this.Validator` after `super.resolve()` is missing on `StrictValidator`: a strict-id schema that uses it throws `unknown format` / `unknown keyword`. Add them in `createAjv()`.
 - **Options come from config only.** `Options` is a getter over the `validation` key, so a subclass cannot assign it. `$data: true` and `verbose: true` are applied after it and always win.
+- **Manifest-derived schemas do not see your keywords.** `ManifestValidator` builds its own Ajv instances, so a custom format named in a DTO's `@format` tag is not checked there; see [Validation from the manifest](10-manifest-validation.md).
 - **Custom keyword errors keep their `params`.** `sanitizeError()` drops verbose fields from them, but redacts `params` only for `$data` rules and for its fixed list of value-bearing keywords. Do not put request values into the `params` or `message` of your own keyword errors.
 
 ## Best practices

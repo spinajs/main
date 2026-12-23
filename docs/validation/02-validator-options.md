@@ -14,7 +14,7 @@ The `validation` configuration key holds the options of the Ajv instance inside 
    - `ajv-formats`: `email`, `date`, `date-time`, `uri`, `uuid`, `ipv4` and the other standard formats;
    - `ajv-keywords`: `transform`, `instanceof`, `range`, `uniqueItemProperties` and the other extra keywords.
 
-   `ajv-merge-patch` and `ajv-keywords` are installed, together, when the first schema that names one of their keywords is added or compiled: installing them compiles their meta-schemas, which an app that uses none of them does not need at boot. A `createAjv()` override that adds a macro or code keyword or a vocabulary, or defines or removes a plugin keyword, installs them first; see [Customizing the validator](08-customizing-the-validator.md#important-behaviour).
+   `ajv-merge-patch` and `ajv-keywords` are installed, together, when the first schema that names one of their keywords is added or compiled: installing them compiles their meta-schemas, which an app that uses none of them does not need at boot. A `createAjv()` override that adds a keyword with a `validate`, `compile`, `macro` or `code` function or a vocabulary, or defines or removes a plugin keyword, installs them first; see [Customizing the validator](08-customizing-the-validator.md#important-behaviour).
 7. Each schema of a [schema source](05-schema-sources.md) is checked against the JSON Schema meta-schema once; a schema that fails is logged and skipped. `addSchema()` checks the schema it is given as Ajv does.
 
 ## Configuration
@@ -26,10 +26,10 @@ The `validation` configuration key holds the options of the Ajv instance inside 
 | `validation.useDefaults` | `boolean \| string` | `true` | `true`, `false`, `'empty'` | Write the schema's `default` into missing properties; `'empty'` also replaces `null` and `''`. |
 | `validation.coerceTypes` | `boolean \| string` | `true` | `true`, `false`, `'array'` | Convert values to the schema `type` (`'1'` to `1`); `'array'` also wraps scalars into arrays and back. A string that would become a non-finite number (`'Infinity'`, `'1e400'`) fails the `type` rule instead. |
 | `validation.messages` | `boolean` | `false` | `true`, `false` | `false`: Ajv builds no `message`; `ValidationFailed` fills one in; see [Validation errors](07-validation-errors.md#messages). |
-| `validation.strict.idPrefixes` | `string[]` | `['authn.', 'authz.']` | | Schemas whose `$id` starts with one of these are validated without type coercion. Your list is added to the shipped one (see [Arrays](../configuration/01-configuration-service.md#arrays)). |
+| `validation.strict.idPrefixes` | `string[]` | `['authn.', 'authz.']` | non-empty strings | Schemas whose `$id` starts with one of these are validated without type coercion. Your list is added to the shipped one (see [Arrays](../configuration/01-configuration-service.md#arrays)). |
 | `validation.strict.ajvStrict` | `boolean \| 'log'` | not set | `true`, `false`, `'log'` | Ajv's own strict mode, when `validation.strict` is the object above. |
 | `validation.strict` | `boolean \| 'log'` | | `true`, `false`, `'log'` | The older form: Ajv's own strict mode. The id prefixes then keep their default. |
-| `validation.<other Ajv option>` | any | not set | any [Ajv option](https://ajv.js.org/options.html) | Passed to the Ajv constructor unchecked: the configuration schema lists only the keys above and does not forbid others. The tests use `discriminator: true`. |
+| `validation.<other Ajv option>` | any | not set | any [Ajv option](https://ajv.js.org/options.html) | Passed to the Ajv constructor unchecked: the configuration schema lists only the keys above and does not forbid others, for example `discriminator: true`. |
 | `validation.$data` | — | `true`, forced | — | Always on: rules may read another field with `{ $data: '1/password' }`. |
 | `validation.verbose` | — | `true`, forced | — | Always on: `sanitizeError()` needs `parentSchema` to find `$data` rules. Verbose fields never leave the validator. |
 
@@ -48,6 +48,8 @@ export default {
 };
 ```
 
+`IValidationOptions` is the type of the whole key and `IStrictValidationOptions` that of the object form of `validation.strict`. `IValidationOptions` declares `removeAdditional`, `useDefaults` and `coerceTypes` as `boolean`; their string modes are accepted by the configuration schema and by Ajv, so do not type your config file with it when you use one.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
@@ -55,7 +57,7 @@ export default {
 | Validation configuration schema | Value `'__configurationSchema__'` in the root container, registered at import | The schema exported as `default` from `schemas/validation.js` | none | Not replaceable from outside; options outside it pass unchecked |
 | Ajv instance | `DataValidator.Validator` (protected), built in `resolve()` | Ajv 8 with the three plugins above | none | Subclass `DataValidator` to add formats, keywords or vocabularies; see [Customizing the validator](08-customizing-the-validator.md) |
 | Strict Ajv instance | `DataValidator.StrictValidator` (protected), built on first access with `coerceTypes: false` | Ajv 8 with the three plugins above | none | Used for [strict schema ids](#strict-schema-ids) and for `tryValidate(schema, data, { coerceTypes: false })`; override `createAjv()` so your formats and keywords reach both instances |
-| Default strict prefixes | `DEFAULT_STRICT_ID_PREFIXES`, exported constant | `['authn.', 'authz.']` | | Used when `validation.strict` is not an object with `idPrefixes` |
+| Default strict prefixes | `DEFAULT_STRICT_ID_PREFIXES`, exported constant | `['authn.', 'authz.']` | none | Used when `validation.strict` is not an object with `idPrefixes`; add prefixes with `validation.strict.idPrefixes` |
 
 The package entry also exports the default config object as its `default` export, so bundlers that inline modules still see the defaults.
 

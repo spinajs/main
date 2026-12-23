@@ -2,7 +2,7 @@
 
 Loads classes from directories named in configuration, and optionally resolves them through `@spinajs/di`. It also re-exports the `use` and `delegate` mixin decorators and ships `TypescriptCompiler` (on the `@spinajs/reflection/typescript` subpath), a reader for method declarations in a TypeScript source file.
 
-`typescript` and `glob` are optional peer dependencies, and importing the package loads neither: `glob` is imported on the first directory scan, `typescript` only by `@spinajs/reflection/typescript`. An app that scans directories installs `glob` (`^8`); without it the first scan throws `ReflectionException` naming the peer. An app that lists everything from the manifest needs neither. `@spinajs/configuration` still depends on `glob` today, so a usual install has it.
+`typescript` and `glob` are optional peer dependencies, and importing the package loads neither: `glob` is imported on the first directory scan, `typescript` only by `@spinajs/reflection/typescript`. An app that scans directories installs `glob` (`^8`); without it the first scan throws `ReflectionException` naming the peer. An app that [lists everything from a manifest](07-listing-from-a-manifest.md) needs neither. `@spinajs/configuration` depends on `glob` itself, so a usual install has it.
 
 It does **not** register anything in DI by itself, and it does **not** watch directories: a scan runs once, on the first read of the decorated property. It is not `reflect-metadata`; decorator metadata lives in [`@spinajs/di`](../di/README.md).
 
@@ -26,8 +26,9 @@ The `browser` export of the package contains only `use` and `delegate`.
 | [Pluggable discovery sources](04-pluggable-discovery-sources.md) | The pattern `@spinajs/http`, `@spinajs/cli` and `@spinajs/http-socket` use: an abstract source in DI, a filesystem implementation built on `@ListFromFiles`, and alternatives next to it |
 | [Mixins](05-mixins.md) | `use` and `delegate`, re-exported from `typescript-mix`: copy methods of other classes or objects into a class |
 | [TypeScript source inspection](06-typescript-source-inspection.md) | `TypescriptCompiler.getClassMembers()`: the method declarations of a named class in a `.ts` file |
+| [Listing from a manifest](07-listing-from-a-manifest.md) | What replaces a scan when the app boots from `app.manifest.json`, and `listFromManifest()`, `resolveListed()`, `inScanOrder()` for a package that lists classes itself |
 
-`ReflectionException` (extends `Exception` from `@spinajs/exceptions`) is exported for callers that want a reflection-specific error. The package itself never throws it.
+`ReflectionException` (extends `Exception` from `@spinajs/exceptions`) is what a scanned property rejects with when `Configuration` is not resolved yet, or when `glob` is not installed.
 
 ## Recipes
 
