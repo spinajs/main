@@ -40,10 +40,10 @@
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `telemetry.http.enabled` | `boolean` | `true` | `true`, `false` | `false`: `onBefore` returns at once, so the three series are never defined and the request statistics stay empty |
-| `telemetry.prefix` | `string` | `'http'` | a Prometheus name prefix | Prefix of the three series |
-| `telemetry.buckets` | `number[]` | `DURATION_BUCKETS_MS` | ascending ms values | Histogram buckets |
+| `telemetry.prefix` | `string` | `'http'` | a Prometheus name prefix: `^[a-zA-Z_:][a-zA-Z0-9_:]*$` | Prefix of the three series |
+| `telemetry.buckets` | `number[]` | `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]` | ascending ms values | Histogram buckets |
 
-`DURATION_BUCKETS_MS` is `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]`. `DEFAULT_PREFIX` is `'http'`.
+`DEFAULT_PREFIX` is `'http'`.
 
 ```ts
 export default {

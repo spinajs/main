@@ -47,7 +47,7 @@ sequenceDiagram
 | `telemetry.collectDefaultMetrics` | `boolean` | `true` | `true`, `false` | Register prom-client `process_*` / `nodejs_*` metrics at bootstrap |
 | `telemetry.http.enabled` | `boolean` | `true` | `true`, `false` | Time requests in the request middleware; `false` leaves out every `<prefix>_*` request series and the request statistics |
 | `telemetry.endpoints.<endpoint>.enabled` | `boolean` | `true` | `true`, `false` | `false` answers 404 on that endpoint to every caller |
-| `telemetry.prefix` | `string` | `'http'` | a Prometheus name prefix | Prefix of the request metrics |
+| `telemetry.prefix` | `string` | `'http'` | a Prometheus name prefix: `^[a-zA-Z_:][a-zA-Z0-9_:]*$` | Prefix of the request metrics |
 | `telemetry.buckets` | `number[]` | `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]` | ascending ms values | Buckets of `<prefix>_request_duration_ms` |
 | `telemetry.apdexThresholdMs` | `number` | `25` | ms | Apdex satisfied threshold; tolerated is up to 4x |
 | `telemetry.timeline.length` | `number` | `60` | positive integer | Buckets kept in the timeline ring |
@@ -86,17 +86,16 @@ export default {
 
 ### Configuration schema
 
-`TELEMETRY_CONFIGURATION_SCHEMA` (`$id: 'spinajs/telemetry.configuration.schema.json'`, module `telemetry`) validates the `telemetry.auth` block only:
+`TELEMETRY_CONFIGURATION_SCHEMA` (`$id: 'spinajs/telemetry.configuration.schema.json'`, module `telemetry`) validates every `telemetry.*` key of the table above and fills a missing one with the default the table names; the package config file ships the same values. A bad value fails the boot with `InvalidConfiguration`. Rules beyond the types:
 
 | Property | Rule |
 | --- | --- |
-| `auth.token` | string |
-| `auth.skipInDevelopment` | boolean, default `false` |
-| `auth.domain` | non-empty string, default `'root'` |
+| `auth.domain` | non-empty string |
 | `auth.policies` | object of non-empty strings |
 | `auth.permissions` | object of a permission string, or a non-empty array of them; each matches `PERMISSION_PATTERN` from `@spinajs/authz` |
-
-Every other `telemetry.*` key is a `@Config()` property with a code default and no schema.
+| `prefix` | `^[a-zA-Z_:][a-zA-Z0-9_:]*$` |
+| `timeline.length`, `routes.maxEntries`, `perf.maxNames` | integer, at least `1` |
+| `endpoints.<name>` | an endpoint the package does not ship keeps its `enabled` flag, with no default |
 
 ## Services and extension points
 
