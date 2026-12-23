@@ -40,7 +40,7 @@ export interface AuditExport {
 export class AuditExportContributor extends SubjectExportContributor {
   public readonly name = 'audit';
 
-  @Config('privacy.audit.keep', { defaultValue: [] })
+  @Config('privacy.audit.keep')
   protected keep: readonly string[];
 
   @Autoinject(SubjectPrincipalMatcher)
