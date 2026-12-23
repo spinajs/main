@@ -88,8 +88,8 @@ export class FrameworkLogger extends Log {
       throw new Error(`Configuration module is not avaible. Please resolve configuration module before any logging can occur`);
     }
 
-    // The schema defaults targets, rules and filters too. These fallbacks stay for test configurations of other
-    // packages that assign the tree after the schema check.
+    // The schema defaults targets, rules and filters too, but the browser configuration checks no schema: these
+    // fallbacks are the defaults of a browser app.
     const configured = config.get<Partial<ILogOptions>>("logger", {});
     this.Options = {
       ...configured,
