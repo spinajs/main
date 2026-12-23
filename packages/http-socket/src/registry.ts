@@ -129,7 +129,7 @@ export class SocketHandlerRegistry {
   }
 
   protected reportUnguarded(): void {
-    const deny = this.Cfg.get<string>('http.socket.access.default', 'deny') !== 'allow';
+    const deny = this.Cfg.get<string>('http.socket.access.default') !== 'allow';
     for (const h of this.unguarded()) {
       const fields = { kind: h.descriptor.Kind, name: h.fullName, controller: h.controller.constructor.name };
       if (deny) {
