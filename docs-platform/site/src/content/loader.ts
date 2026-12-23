@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseMarkdown } from '@docs-platform/model/content-rules';
 import { INDEX_SOURCE, packageKinds, type PackageKind } from '@docs-platform/model/index-groups';
 import { readRootStatus, type StatusLine } from '@docs-platform/model/markdown-conventions';
+import { readPackageFacts, type PackageFacts } from '@docs-platform/model/package-facts';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { readSiteSettings, resolveRepoRef, type SiteSettings } from '../env.ts';
 import { mermaidAsCode, mermaidBlocks, mermaidCacheFor, prerenderDiagrams, readDiagram } from '../markdown/mermaid.ts';
@@ -14,7 +15,7 @@ import { removeTitle } from './title.ts';
 import { loadDocsTree, type DocSource } from './tree.ts';
 
 /** Bump when the stored entry shape or the rendering pipeline changes, so cached entries are rendered again. */
-const ENTRY_FORMAT = 3;
+const ENTRY_FORMAT = 4;
 
 interface PreparedPage {
   page: DocSource;
@@ -22,6 +23,7 @@ interface PreparedPage {
   llmsMarkdown: string;
   status: Pick<StatusLine, 'status' | 'since'> | undefined;
   kind: PackageKind | undefined;
+  facts: PackageFacts | undefined;
 }
 
 export function docsTreeLoader(): Loader {
@@ -56,7 +58,11 @@ async function prerenderMermaid(context: LoaderContext, pages: readonly DocSourc
 }
 
 async function preparePages(pages: readonly DocSource[], settings: SiteSettings): Promise<PreparedPage[]> {
-  const [ref, tracked] = await Promise.all([resolveRepoRef(process.env, settings.repoRoot), listTrackedPaths(settings.repoRoot)]);
+  const [ref, tracked, facts] = await Promise.all([
+    resolveRepoRef(process.env, settings.repoRoot),
+    listTrackedPaths(settings.repoRoot),
+    readPackageFacts(settings.repoRoot, { repoUrl: settings.repoUrl, ref: settings.editBranch ?? 'HEAD' }),
+  ]);
   const site: LinkTargets = {
     pageBase: '',
     repoBlobBase: `${settings.repoUrl}/blob/${ref}/`,
@@ -74,7 +80,14 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
     const forLlms = rewriteLinks({ sourcePath: page.sourcePath, markdown: removeTitle(page.markdown) }, index, llms);
     const tree = parseMarkdown(page.markdown);
     conventionProblems.push(...pageConventionProblems(page, tree).map((problem) => formatConventionProblem(page.sourcePath, problem)));
-    return { page, siteMarkdown: forSite.markdown, llmsMarkdown: forLlms.markdown, status: readRootStatus(tree), kind: kinds.get(page.package) };
+    return {
+      page,
+      siteMarkdown: forSite.markdown,
+      llmsMarkdown: forLlms.markdown,
+      status: readRootStatus(tree),
+      kind: kinds.get(page.package),
+      facts: page.id === page.package ? facts.get(page.package) : undefined,
+    };
   });
   const messages = [
     ...(problems.length > 0 ? [formatLinkProblems(problems)] : []),
@@ -86,9 +99,10 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
 
 async function storePages(context: LoaderContext, settings: SiteSettings, siteDir: string, prepared: readonly PreparedPage[]): Promise<void> {
   const ids = new Set<string>();
-  for (const { page, siteMarkdown, llmsMarkdown, status, kind } of prepared) {
+  for (const entry of prepared) {
+    const { page, siteMarkdown, llmsMarkdown } = entry;
     ids.add(page.id);
-    const input = entryData(page, settings, status, kind);
+    const input = entryData(entry, settings);
     const digest = context.generateDigest(JSON.stringify([ENTRY_FORMAT, settings.mermaid, input, siteMarkdown, llmsMarkdown]));
     if (context.store.get(page.id)?.digest === digest) continue;
     const data = await context.parseData({ id: page.id, data: input });
@@ -101,10 +115,11 @@ async function storePages(context: LoaderContext, settings: SiteSettings, siteDi
   }
 }
 
-function entryData(page: DocSource, settings: SiteSettings, status: PreparedPage['status'], kind: PackageKind | undefined): Record<string, unknown> {
+function entryData({ page, status, kind, facts }: PreparedPage, settings: SiteSettings): Record<string, unknown> {
   return {
     ...(status === undefined ? {} : { status }),
     ...(kind === undefined ? {} : { kind }),
+    ...(facts === undefined ? {} : { facts }),
     title: page.title,
     sourcePath: page.sourcePath,
     rawUrl: page.rawUrl,

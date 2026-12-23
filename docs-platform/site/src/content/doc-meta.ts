@@ -1,5 +1,22 @@
 import { PACKAGE_KINDS } from '@docs-platform/model/index-groups';
+import type { PackageFacts } from '@docs-platform/model/package-facts';
 import { z } from 'astro/zod';
+
+const packageRefs = z.array(z.object({ folder: z.string(), name: z.string() }));
+
+const packageFactsSchema = z.object({
+  folder: z.string(),
+  name: z.string(),
+  version: z.string(),
+  license: z.string().optional(),
+  node: z.string().optional(),
+  moduleType: z.enum(['module', 'commonjs']),
+  private: z.boolean(),
+  dependsOn: packageRefs,
+  usedBy: packageRefs,
+  sourceUrl: z.string(),
+  issuesUrl: z.string(),
+}) satisfies z.ZodType<PackageFacts>;
 
 export const docMetaSchema = z.object({
   sourcePath: z.string(),
@@ -7,6 +24,8 @@ export const docMetaSchema = z.object({
   package: z.string(),
   status: z.object({ status: z.enum(['experimental', 'deprecated', 'new']), since: z.string().optional() }).optional(),
   kind: z.enum(PACKAGE_KINDS).optional(),
+  /** Only on the overview page of a package. */
+  facts: packageFactsSchema.optional(),
 });
 
 export type DocMeta = z.infer<typeof docMetaSchema>;
