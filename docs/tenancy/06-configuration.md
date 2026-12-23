@@ -23,6 +23,7 @@ The schema is open at the root and inside `http`: keys it does not name pass, fo
 | `tenancy.http.resolvers` | string[] | `['domain', 'subdomain', 'path', 'header', 'principal', 'session']` | names of registered resolvers | Read by `@spinajs/tenancy-http`: the resolvers asked, in order |
 | `tenancy.http.header` | string | `'x-tenant'` | non-empty | Read by `@spinajs/tenancy-http`: the header that names a tenant id |
 | `tenancy.http.unknownTenant` | integer | `404` | `404`, `403` | Read by `@spinajs/tenancy-http`: the status of a refused tenant |
+| `tenancy.http.optionalControllers` | string[] | `[]` | controller class names | Read by `@spinajs/tenancy-http`: the controllers whose undeclared routes need no tenant, such as the sign-in of another package |
 | `tenancy.http.baseDomains` | string[] | `[]` | host names | Read by `@spinajs/tenancy-http`: the application's own domains |
 | `tenancy.http.pathParam` | string | `'tenant'` | non-empty | Read by `@spinajs/tenancy-http`: the route parameter holding a tenant slug |
 | `tenancy.http.principalAttribute` | string | `'tenant'` | non-empty | Read by `@spinajs/tenancy-http`: the principal attribute holding a tenant id |

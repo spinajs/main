@@ -123,6 +123,7 @@ Detail: [Decorators](../02-tenant-middleware.md#decorators) and [Running across 
 - **Calling `requireTenant()` in a cross-tenant route.** It throws `TenantRequired`. Enter a tenant with `runInTenant()` first, or use `forEachTenant()`.
 - **A blank reason.** `@AllTenants('')` throws `InvalidArgument` when the module loads. Write a reason a reviewer understands.
 - **Forgetting `@NoTenant()` on the health check.** With the global mount, a probe without a tenant host gets 404.
+- **A sign-in from another package.** With the global mount, the login of `@spinajs/authn-http` also gets 404 on a host without a tenant. Name its controller in `tenancy.http.optionalControllers`: see [Sign-in routes of other packages](../02-tenant-middleware.md#sign-in-routes-of-other-packages).
 - **Signing operators in on a tenant's host.** `@AllTenants` refuses a session or token bound to one tenant, so an operator signed in on `acme.example.com` is refused there. Sign operators in on a host without a tenant (a `@NoTenant()` login), whose session is bound to none. `@NoTenant()` routes do not check the binding at all; the policy must decide.
 
 ## See also

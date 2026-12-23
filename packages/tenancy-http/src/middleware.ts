@@ -7,7 +7,8 @@ import type { IController, IMiddlewareContext, IMiddlewareDescriptor, IRoute, Mi
 import { TENANCY_DEFAULTS, TenantUnavailable, allTenantsScope, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
 import type { TenantRecord, TenantResolver, TenantScope } from '@spinajs/tenancy';
 import type { Principal } from '@spinajs/principal';
-import { resolveTenant } from './admission.js';
+import { proposeTenant, resolveTenant } from './admission.js';
+import { OptionalControllers } from './optional-controllers.js';
 import { TenantRefused } from './refusal.js';
 import { tenantResolvers } from './resolvers.js';
 import { assertCredentialTenant } from './credential.js';
@@ -45,12 +46,15 @@ function oneTenantCredential(principals: readonly Principal[]): TenantUnavailabl
   return new TenantUnavailable('forbidden', `the ${credential} of ${principal.type}:${principal.id} is bound to tenant "${facts.tenant}"; a cross-tenant route admits only one bound to all tenants or to none`);
 }
 
-function declared(middlewares: readonly IMiddlewareDescriptor[] | undefined): unknown {
+function declaredOn(middlewares: readonly IMiddlewareDescriptor[] | undefined): unknown {
   const own = (middlewares ?? []).filter((m) => m.Type === TenantMiddleware);
   if (own.length === 0) return undefined;
   const declaration: unknown = own[own.length - 1].Options[0];
   return declaration ?? REQUIRED;
 }
+
+// A route's own declaration wins over its controller's.
+const declared = (route: IRoute, controller: IController): unknown => declaredOn(route.Middlewares) ?? declaredOn(controller.Descriptor.Middlewares);
 
 /**
  * Establishes the tenant scope of a request before the policy gate. Mounted on every route by
@@ -70,7 +74,13 @@ export class TenantMiddleware extends RouteMiddleware {
   @Config('tenancy.http.unknownTenant', { defaultValue: TENANCY_DEFAULTS.http.unknownTenant })
   protected UnknownTenant: number;
 
+  @Autoinject(OptionalControllers)
+  protected OptionalControllers: OptionalControllers;
+
   protected Resolvers: TenantResolver[] = [];
+
+  /** Whether a request that names no tenant passes, with no scope. */
+  protected Optional = false;
 
   constructor(public readonly declaration: TenantRouteDeclaration = REQUIRED) {
     super();
@@ -84,10 +94,15 @@ export class TenantMiddleware extends RouteMiddleware {
     await super.resolve();
   }
 
-  // A route's own declaration wins over its controller's: the instance of the one that lost is not mounted.
+  // The instance of a declaration that lost is not mounted.
   public override isEnabled(route: IRoute, controller: IController): boolean {
-    const effective = declared(route.Middlewares) ?? declared(controller.Descriptor.Middlewares);
+    const effective = declared(route, controller);
     return effective === undefined || effective === this.declaration;
+  }
+
+  // Only a route that nothing declares: @TenantRoute() keeps requiring a tenant on a listed controller too.
+  public override onRegister(route: IRoute, _path: string, controller: IController): void {
+    this.Optional = declared(route, controller) === undefined && this.OptionalControllers.lists(controller);
   }
 
   // The action, onAfter and onFinish run with req.storage as their store, and authz's AccessPolicy enters it too:
@@ -104,7 +119,18 @@ export class TenantMiddleware extends RouteMiddleware {
       if (refusal) throw new TenantRefused(refusalStatus(this.UnknownTenant), refusal);
       return allTenantsScope(declaration.reason);
     }
+    if (this.Optional && this.namesNoTenant(ctx)) return undefined;
     return tenantScopeOf(await this.admit(ctx));
+  }
+
+  private namesNoTenant(ctx: IMiddlewareContext): boolean {
+    try {
+      return proposeTenant(this.Resolvers, httpSource(ctx)) === undefined;
+    } catch (err) {
+      // A resolver that refuses the request: admit() meets the refusal again and answers it.
+      if (err instanceof TenantUnavailable) return false;
+      throw err;
+    }
   }
 
   protected async admit(ctx: IMiddlewareContext): Promise<TenantRecord> {
