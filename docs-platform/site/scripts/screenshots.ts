@@ -92,11 +92,12 @@ async function layoutProblems(page: Page, theme: Theme, viewport: Viewport): Pro
       theme: document.documentElement.dataset.theme,
       scrollWidth: document.documentElement.scrollWidth,
       header: document.querySelector('header')?.getBoundingClientRect().height,
+      hasSidebar: document.documentElement.hasAttribute('data-has-sidebar'),
       landingLeft: document.querySelector('.dp-landing')?.getBoundingClientRect().left,
       overflow: content === null ? 0 : content.scrollWidth - content.clientWidth,
     };
   });
-  const hasSidebar = viewport.sidebar && seen.landingLeft === undefined;
+  const hasSidebar = viewport.sidebar && seen.hasSidebar;
   const sidebar = await page.locator('#starlight__sidebar').isVisible();
   return [
     ...(seen.theme === theme ? [] : [`theme is ${String(seen.theme)}`]),

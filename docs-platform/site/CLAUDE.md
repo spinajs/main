@@ -27,6 +27,7 @@ part is missing, add it to the file that owns it:
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
+| `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
 | `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
@@ -55,6 +56,20 @@ part is missing, add it to the file that owns it:
 - A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id in `src/navigation/shell.ts`.
 - `SearchButton` clicks `site-search button[data-open-modal]` in the header. Who replaces the header search keeps that element or changes
   `SearchButton.astro`; without it the button stays disabled.
+
+## Sidebars
+
+`src/route-middleware.ts` gives each page its sidebar, and previous and next, which follow it and never lead out of it. Starlight's own
+`sidebar` option stays empty.
+
+| Sidebar | Shown on | Groups and order |
+| --- | --- | --- |
+| A package | Its pages, except those that `tabOf` puts into another tab | The tables under `## Features` of its README, then `recipes/`, then "More" for pages without a row. No feature table: the numbers of the files |
+| A tab | The other pages of the tab | Pages directly in `docs/`, the guides, then one group per folder with a README. Order of `docs/README.md`, in a folder the numbers of the files |
+
+- To move a page, change the table, not the site. A guide such as `manifest/deploying.md` stands in the tab "Docs" and in its package.
+- A page with one link in the sidebar of its tab, such as What's new, shows none. A `splash` page never has one.
+- The box and "All packages" link to `/packages/` once that tab exists.
 
 ## Templates
 

@@ -2,7 +2,6 @@ import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rehypeHeadingIds, unified, type RemarkPlugins } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
-import { listPackageFolders } from '@docs-platform/model/files';
 import { parseIndexGroups } from '@docs-platform/model/index-groups';
 import { defineConfig } from 'astro/config';
 import starlightLlmsTxt from 'starlight-llms-txt';
@@ -21,7 +20,6 @@ import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
 import { remarkPackageSections } from './src/markdown/remark-package-sections.ts';
 import { remarkStatus } from './src/markdown/remark-status.ts';
 import { remarkSteps } from './src/markdown/remark-steps.ts';
-import { buildSidebar } from './src/navigation/sidebar.ts';
 import { codeBlocks } from './src/theme/code-theme.ts';
 import { SITE_TITLE, themeComponents, themeCss, themeFonts, themeLogo } from './src/theme/index.ts';
 
@@ -30,7 +28,6 @@ const settings = readSiteSettings(process.env, siteDir);
 // Starlight's own Markdown transforms (heading anchors, asides) run only for docsLoader content and these folders.
 const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join('/')}/`;
 const pages = await loadDocsTree(settings.repoRoot);
-const packageFolders = await listPackageFolders(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
 const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards, remarkPackageSections];
 if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
@@ -53,7 +50,8 @@ export default defineConfig({
       customCss: themeCss,
       components: themeComponents,
       expressiveCode: codeBlocks,
-      sidebar: buildSidebar(pages, indexGroups, packageFolders),
+      // Each tab and package has its own, see src/route-middleware.ts. Without this line Starlight makes one of all pages.
+      sidebar: [],
       routeMiddleware: './src/route-middleware.ts',
       markdown: { processedDirs: [processedDocsDir] },
       plugins: [
