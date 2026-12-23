@@ -3,7 +3,8 @@
 import TableOfContents from '@astrojs/starlight/components/TableOfContents.astro';
 import PageActions from '../PageActions.astro';
 
-const hasItems = (Astro.locals.starlightRoute.toc?.items.length ?? 0) > 0;
+// The first item is the page title.
+const hasItems = (Astro.locals.starlightRoute.toc?.items.length ?? 0) > 1;
 ---
 
 <div class="panel sl-hidden lg:sl-block">
@@ -28,6 +29,11 @@ const hasItems = (Astro.locals.starlightRoute.toc?.items.length ?? 0) > 0;
 
   .panel :global(nav > ul) {
     border-inline-start: var(--docs-border);
+  }
+
+  /* The link to the page title. Starlight's script marks it at the top of the page, else the last heading would stay marked. */
+  .panel :global(nav > ul > li:first-child) {
+    display: none;
   }
 
   .panel :global(nav a) {

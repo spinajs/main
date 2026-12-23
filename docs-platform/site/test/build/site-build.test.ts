@@ -150,9 +150,8 @@ describe('site build over a fixture repository', () => {
     expect(await readDist(fixture, 'index.html')).not.toContain('aria-label="Breadcrumb"');
   });
 
-  it('lists the headings and not the title, in the side column and in the article', async () => {
+  it('lists the headings in the side column and in the article', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
-    expect(html).not.toContain('href="#_top"><span>');
     expect(html.match(/<a href="#details"/g)).toHaveLength(3);
     expect(html).toContain('2 sections');
     expect(html).not.toContain('mobile-starlight-toc');

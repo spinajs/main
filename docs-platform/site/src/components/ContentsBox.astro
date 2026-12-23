@@ -2,7 +2,8 @@
 /** "On this page" on phones and tablets. Starlight's own version is a bar under the header that needs JavaScript to close. */
 import Icon from './ui/Icon.astro';
 
-const items = Astro.locals.starlightRoute.toc?.items ?? [];
+// The first item is the page title.
+const items = Astro.locals.starlightRoute.toc?.items.slice(1) ?? [];
 ---
 
 {
