@@ -34,7 +34,7 @@ sequenceDiagram
   DB-->>S: rows
   S->>S: keep Exposed rows, fromDB(Value, Type)
   S->>C: violationsAdded(Slug, Value, rows kept so far)
-  C-->>S: violations; a refused row is skipped and logged
+  C-->>S: violations, a refused row is skipped and logged
   S-->>C: { [Slug]: Value }
 ```
 

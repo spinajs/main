@@ -17,7 +17,7 @@ Every container is an `EventEmitter` and announces registrations, first resoluti
 
 | Event | Arguments | Emitted by |
 | --- | --- | --- |
-| `di.registered.<ImplementationName>` | the implementation | `as()`, `asSelf()`, `asMapValue()` |
+| `di.registered.<ImplementationName>` | the implementation | `as()`, `asSelf()`, `asMapValue()`. The name of every factory is `Function`, that of a plain object `Object` |
 | `di.registered.<KeyName>` | the implementation or value | `as()`, `asValue()`, `asMapValue()` |
 | `di.resolved.<ClassName>` | `container`, `instance` | First creation of a cached instance; every `@NewInstance()` resolve |
 | `di.resolved.<KeyName>` | `container`, `instance` | Same, when the key differs from the class name |
@@ -27,14 +27,14 @@ Factory results and values emit no `di.resolved.*` event.
 
 ## `EventEmitter`
 
-The container ships its own platform-free `EventEmitter`, so it runs in browsers without Node's `events` module. It has the Node surface used across the framework: `on`, `addListener`, `once`, `prependListener`, `prependOnceListener`, `off`, `removeListener`, `removeAllListeners`, `emit`, `listeners`, `rawListeners`, `listenerCount`, `eventNames`, `setMaxListeners`, `getMaxListeners`.
+The container ships its own `EventEmitter`, which does not use Node's `events` module. It has the Node surface used across the framework: `on`, `addListener`, `once`, `prependListener`, `prependOnceListener`, `off`, `removeListener`, `removeAllListeners`, `emit`, `listeners`, `rawListeners`, `listenerCount`, `eventNames`, `setMaxListeners`, `getMaxListeners`.
 
 | Difference from Node | Effect |
 | --- | --- |
 | No special `'error'` event | Emitting `'error'` with no listener does not throw |
 | Leak warning | More than `getMaxListeners()` (default 10) listeners for one event logs a `console.warn`; `setMaxListeners(0)` turns it off |
 
-`EventEmitter` is exported, so other packages extend it for their own platform-free emitters.
+`EventEmitter` is exported, so other packages can extend it.
 
 ## Services and extension points
 
