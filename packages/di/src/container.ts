@@ -484,6 +484,14 @@ export class Container extends EventEmitter implements IContainer {
     return (this.getRegisteredTypes(type, parent) ?? []).some((t) => t !== type);
   }
 
+  public getImplementation<T>(type: Class<T> | string): Class<T> | undefined {
+    const registered = this.getCurrentType(type) as Class<T> | null;
+    if (registered === null || isFactory(registered)) return undefined;
+
+    const built = this.findOwner(getTypeName(type)).followRegistered(registered);
+    return isFactory(built) ? undefined : built;
+  }
+
   /**
    * Checks if service is already resolved and exists in container cache.
    * NOTE: check is only valid for classes that are singletons.

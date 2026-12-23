@@ -6,7 +6,7 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import { join, normalize, resolve } from 'path';
-import Ajv, { ErrorObject } from 'ajv';
+import type { ErrorObject } from 'ajv';
 import _ from 'lodash';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -31,7 +31,7 @@ import {
   normalizeEnvironment,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, IContainer, Injectable } from '@spinajs/di';
-import { isPathPrefix, isUnsafeKey, unescapeJsonPointer, unsafeKeyIn } from '@spinajs/util';
+import { isPathPrefix, isUnsafeKey, unsafeKeyIn } from '@spinajs/util';
 import { reportUsage, type UsageOptions } from '@spinajs/usage';
 
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
@@ -46,8 +46,8 @@ import { defaultLazyVars, isUnresolved } from './lazy-defaults.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
 import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
-import { default as ajvFormats } from 'ajv-formats';
-import { addKeywordPluginsOnUse } from './ajv-plugins.js';
+import { createValidator } from './validator.js';
+import { nonFiniteError, segmentsOf, toViolations } from './violations.js';
 
 const PROTOCOL_REGEXP = /^([a-zA-Z0-9\-]+:\/\/)+(.+)$/gm;
 const COMMON_WEB_PROTOCOLS = ['http://', 'https://', 'ws://', 'wss://', 'ftp://', 'ftps://', 'file://', 'data://', 'blob://', 'mailto:'];
@@ -190,43 +190,6 @@ export interface RefusedBranch {
 }
 
 const DROPPED_KEY_MESSAGE = 'Configuration key ${path} is not declared by schema ${schema} and was removed${?suggestion}; did you mean ${suggestion}?${/suggestion}';
-const nonFiniteError = (instancePath: string): ErrorObject => ({ keyword: 'type', instancePath, schemaPath: '#', params: { type: 'finite number' }, message: 'must be a finite number' });
-
-// Ajv tags the sub-errors of a propertyNames check with `propertyName`; the check itself reports the key in `params`.
-const isNameError = (e: ErrorObject) => e.propertyName !== undefined;
-
-const keyOf = (e: ErrorObject) => {
-  const p = e.params as Record<string, unknown>;
-  return p.missingProperty ?? p.additionalProperty ?? p.propertyName;
-};
-
-function toViolations(module: string, schema: string, errors: ErrorObject[]): ConfigurationViolation[] {
-  const violations: ConfigurationViolation[] = [];
-
-  for (const e of errors) {
-    if (isNameError(e)) continue;
-
-    const segments = e.instancePath.split('/').filter((p) => p !== '').map(unescapeJsonPointer);
-    const key = keyOf(e);
-    if (key !== undefined) segments.push(String(key));
-
-    let message = e.message ?? e.keyword;
-    if (e.keyword === 'propertyNames') {
-      const detail = errors.filter((n) => isNameError(n) && n.instancePath === e.instancePath && n.propertyName === key).map((n) => n.message ?? n.keyword);
-      message = `property name is invalid${detail.length ? `: ${detail.join(', ')}` : ''}`;
-    }
-
-    violations.push({ path: [module, ...segments].join('.'), schema, message });
-  }
-
-  return violations;
-}
-
-/**
- * HACK:
- * Becouse of ajv not supporting esm default exports we need to
- * check for default export module property and if not provided use module itself
- */
 
 @Injectable(Configuration)
 export class FrameworkConfiguration extends Configuration {
@@ -1250,7 +1213,7 @@ export class FrameworkConfiguration extends Configuration {
     let violations = toViolations(s.$configurationModule, schema, errors);
     if (violations.length === 0) {
       // An invalid configuration must never pass, whatever shape Ajv reported.
-      violations = errors.map((e) => ({ path: [s.$configurationModule, ...e.instancePath.split('/').filter((p) => p !== '').map(unescapeJsonPointer)].join('.'), schema, message: e.message ?? e.keyword }));
+      violations = errors.map((e) => ({ path: [s.$configurationModule, ...segmentsOf(e.instancePath)].join('.'), schema, message: e.message ?? e.keyword }));
     }
     return { errors, violations };
   }
@@ -1265,50 +1228,7 @@ export class FrameworkConfiguration extends Configuration {
   }
 
   protected initValidator() {
-    const options = {
-      logger: {
-        log: (msg: string) => InternalLogger.info(msg, 'Configuration'),
-        warn: (msg: string) => InternalLogger.warn(msg, 'Configuration'),
-        error: (msg: string) => InternalLogger.error(msg, 'Configuration'),
-      },
-
-      // enable all errors on  validation, not only first one that occurred
-      allErrors: true,
-
-      // remove properties that are not defined in schema
-      removeAdditional: true,
-
-      // set default values if possible
-      useDefaults: true,
-
-      // The option coerceTypes allows you to have your data types coerced to the types specified in your schema type keywords
-      coerceTypes: true,
-
-      // allow rules across fields, eg. minimum: { $data: '1/min' }
-      $data: true,
-    };
-
-    // @ts-ignore
-    if (Ajv.default) {
-      // @ts-ignore
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-      this.Validator = new Ajv.default(options);
-    } else {
-      // @ts-ignore
-      this.Validator = new Ajv(options);
-    }
-
-    // add common formats validation eg: date time
-    ajvFormats.default(this.Validator);
-
-    // in strict mode ajv will throw when
-    // unknown keyword in schema is met
-    // we use $configurationModule keyword to identify
-    // to match config module with config schema
-    this.Validator.addKeyword('$configurationModule');
-
-    // Last: the keywords added above would otherwise install the plugins at once.
-    addKeywordPluginsOnUse(this.Validator);
+    this.Validator = createValidator();
   }
 
   // A child that registers a schema of its own must not hide the schemas of its ancestors.

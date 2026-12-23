@@ -42,7 +42,7 @@ An implementation's **name** is its class name, or the function name of a factor
 
 1. When the instance is built, the decorator reads `path` from the **resolved** configuration of the nearest container that registers one. Not resolved yet: `InvalidOperation`.
 2. The value becomes service requests: a string `'Name'` is `{ service: 'Name' }`; an object is `{ service: obj.service, options: obj }`; a list maps each object the same way. An empty value throws `InvalidOperation` naming `path`; with `{ optional: true }` it logs a warning and leaves the property `undefined`.
-3. DI takes the types registered for `Type` in the nearest container that has any, finds each by class name (`ServiceNotFound` when missing) and resolves it with `options` as the first constructor argument.
+3. DI takes the types registered for `Type` in the nearest container that has any, finds each by class name (`ServiceNotFound` when missing) and resolves it with `options` as the first constructor argument. When the class or a base of it has an `@OptionsSchema`, `options` is a checked copy of the entry with defaults and coercion applied; see [Options schemas](06-schema-validation.md#options-schemas).
 4. A list is injected as a `Map` keyed by each instance's `ServiceName`, or its class name when `ServiceName` is empty.
 
 ### `service()` and `_service()`
@@ -314,7 +314,7 @@ A factory is called on every resolve and its result is not cached.
 - `@AutoinjectService` needs the configuration already resolved; it throws `InvalidOperation` otherwise.
 - Lookup is per container. `@AutoinjectNamedService(s)` search the whole lineage and take the registration nearest the resolving container, so a child can override one implementation. `@AutoinjectService` uses only the nearest container that registers anything for `Type`.
 - Names match `name` exactly and are case-sensitive. A minifier that renames classes breaks config names; register named factories in bundled builds.
-- `@AutoinjectNamedServices` passes nothing from the entry to the instance; the instance reads its own settings (with `@Config`). `@AutoinjectService` passes the whole entry, `service` key included.
+- `@AutoinjectNamedServices` passes nothing from the entry to the instance; the instance reads its own settings (with `@Config`). `@AutoinjectService` passes the whole entry, `service` key included; a class with an `@OptionsSchema` gets a checked copy of it.
 - `@AutoinjectNamedServices` checks `instance[keyBy] === entry[keyBy]`. A typo in config fails at resolve with both names in the message.
 - `service()` accepts `'Name'` or `{ service: 'Name' }` at `path`. It looks in the root container only.
 - An unknown name fails when the owning class is resolved, not at boot. Resolve such classes in a `Bootstrapper` or at startup to fail early.
