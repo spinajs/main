@@ -1,6 +1,6 @@
 # Core concepts
 
-Four ideas explain most of a SpinaJS app: a container that builds your services, one configuration tree, decorators that a build turns into a manifest, and errors that become HTTP answers. This page covers each one in short and links to the full page.
+Four ideas explain most of a SpinaJS app: a container that builds your services, one configuration tree, decorators that a build turns into a manifest (a JSON list of what the app contains), and errors that become HTTP answers. This page covers each one in short and links to the full page.
 
 ## How an app starts
 
@@ -30,8 +30,8 @@ export async function startApp(): Promise<HttpServer> {
 1. **Imports register.** Importing a package runs its decorators, which put its services into the container. Nothing is built yet.
 2. **Bootstrappers run.** A `Bootstrapper` is a package's startup hook. Typically it registers the schema of the package's configuration.
 3. **The configuration loads.** It decides if the app uses the manifest, merges the config files and checks the result. A wrong value stops the start here.
-4. **The file service** starts. The HTTP server needs a file provider.
-5. **The controllers load**, from the manifest or from the folders in `system.dirs.controllers`.
+4. **The file service** starts. The HTTP server needs at least one file provider, a named place to store files such as a folder on disk.
+5. **The controllers load**, from the manifest or from the folders the setting `system.dirs.controllers` lists.
 6. **The server starts** and accepts requests.
 
 An app with a database resolves `Orm` before the controllers. It refuses to start while a migration is pending.
@@ -89,6 +89,8 @@ More: [`@spinajs/di`](di/README.md), [Registering services](di/01-registering-se
 All settings are one tree. Each file in `src/config/` exports a part of it, and any class reads a value by its path:
 
 ```ts title="src/config/mailer.ts"
+import '../env.js';
+
 export default {
   mailer: {
     fromAddress: 'billing@example.com',
@@ -117,8 +119,9 @@ export class Mailer {
 
 - **Your value wins.** Every `@spinajs/*` package brings defaults; your files are merged over them.
 - **One file per environment.** `mailer.prod.ts` is loaded over `mailer.ts` when `APP_ENV` is `prod` or `production`. Without `APP_ENV` and `NODE_ENV` the environment is `development`.
-- **Environment variables** are read in a config file, as `MAILER_REPLY_TO` above.
-- **Checked at start.** A package registers a schema for its section, and your app can do the same. A value that does not fit stops the start with a message that names it.
+- **Environment variables** are read in a config file, as `MAILER_REPLY_TO` above. Import `../env.js` in each file that does this: it loads `.env`.
+- **Checked at start.** Packages register a schema for their section. A value that does not fit stops the start with a message that names it.
+- **Your section needs a schema too.** Without one `npm run doctor` fails with [CFG001](compiler/diagnostics/CFG001.md) for the `mailer` paths above. [Give your module a validated config section](configuration/recipes/01-validated-config-section.md) shows how to register it.
 - **Resolve it first.** Reading a `@Config` property before the configuration is resolved throws.
 
 More: [`@spinajs/configuration`](configuration/README.md), [Environments](configuration/02-environments.md), [Schema validation](configuration/06-schema-validation.md), [Keep secrets out of files](configuration/recipes/03-keep-secrets-out-of-files.md).
@@ -131,7 +134,7 @@ You describe an app with decorators and types: `@Get('/')` makes a method a rout
 | --- | --- |
 | The app at start | The list of controllers, migrations, schedules and commands to load, with no folder scan |
 | Request validation | JSON Schemas made from the types and JSDoc tags of route arguments |
-| `spinajs doctor` | Finding routes without an access rule, services nobody registered and wrong settings, before the app runs |
+| `spinajs doctor` | Finding routes without an access rule, services nobody registered and settings without a schema, before the app runs |
 | `spinajs generate:openapi`, `generate:client` | An OpenAPI document and a typed client |
 | `spinajs manifest:diff` | Finding breaking changes between two builds |
 

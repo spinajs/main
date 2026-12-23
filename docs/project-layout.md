@@ -47,7 +47,7 @@ The build and the tests write more. All of it is in `.gitignore`:
 | Path | Written by | What |
 | --- | --- | --- |
 | `lib/` | `npm run build` | The compiled `src/`. The app runs from here. |
-| `app.manifest.json` | `npm run build` | The list of routes, schemas and services the app boots from. |
+| `app.manifest.json` | `npm run build` | The manifest: the list of routes, schemas and services the app boots from. |
 | `lib-test/` | `npm test` | The compiled `test/`. |
 
 ## What each part is for
@@ -57,7 +57,7 @@ The build and the tests write more. All of it is in `.gitignore`:
 | `src/index.ts` | Start and shutdown. You rarely change it. | `npm start` |
 | `src/app.ts` | The boot order, and an `import` of each package or module that registers something | `src/index.ts`, the tests |
 | `src/config/` | One default-exported object per file; all files merge into one tree | the configuration, from `lib/config/` |
-| `src/controllers/` | HTTP controllers | `system.dirs.controllers` |
+| `src/controllers/` | HTTP controllers | the app at start, which reads [the folders listed in the configuration](#folders-the-app-loads-classes-from) |
 | `src/dto/` | Types of request bodies; their JSDoc tags become validation rules | the controllers that import them |
 | `test/` | mocha suites | `npm test` |
 | `test/support/app.ts` | The configuration and the server start the suites share | the suites |
@@ -120,7 +120,7 @@ export default {
 | A route | A class in `src/controllers/` | Build |
 | A request body | A class in `src/dto/` | Use it as the type of a `@Body()` argument, build |
 | A service | Any folder, for example `src/services/` | Import it where it is used. One that replaces another service is imported in `src/app.ts`. |
-| A setting | A file in `src/config/` | Read it with `@Config('<path>')` |
+| A setting | A file in `src/config/` | Read it with `@Config('<path>')` and [register a schema](configuration/recipes/01-validated-config-section.md). Without one `npm run doctor` fails. |
 | A value for one environment | `<name>.<env>.ts` in `src/config/`, for example `http.prod.ts` | Set `APP_ENV` |
 | A model | `src/models/` | Import it in `src/app.ts` |
 | A migration | `npm run migrate:create -- <Name>` | Build, then `npm run migrate` |

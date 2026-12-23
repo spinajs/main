@@ -64,6 +64,8 @@ my-app/
 
 ## Run it
 
+If you answered `n` to "Install dependencies now?", run `npm install` in `my-app` first.
+
 ```sh
 cd my-app
 npm run dev
@@ -79,8 +81,8 @@ It answers `{"status":"ok"}`. Set `PORT` in `.env` to use another port.
 
 | Script | What it does |
 | --- | --- |
-| `npm run build` | Compiles `src/` to `lib/`, then `spinajs build` writes `app.manifest.json`. Fails on an analyzer error or warning. |
-| `npm run doctor` | Checks the manifest: routes without an access rule, missing services, wrong settings. Fails on an error or warning. |
+| `npm run build` | Compiles `src/` to `lib/`, then `spinajs build` reads the source and writes `app.manifest.json`, the manifest: a list of the app's routes, schemas and services. Fails on an error or warning. |
+| `npm run doctor` | Checks the manifest: routes that do not say who may call them, missing services, settings without a schema. Fails on an error or warning. |
 | `npm test` | Builds, compiles `test/` and runs mocha. |
 | `npm start` | Starts the server from `lib/`. Does not build. |
 | `npm run dev` | Builds, then starts. Run it again after a change: it does not watch files. |
@@ -120,7 +122,7 @@ export class TodoController extends BaseController {
 ```
 
 1. `@BasePath` with `@Get` and `@Post` gives the paths `GET /todos` and `POST /todos`.
-2. `@Public` is the access rule. Every route needs one: `@Public('<reason>')`, `@Access('<permission>')`, `@Policy(...)` or `@AllowAnonymous()`, on the method or on the class.
+2. `@Public` is the access rule: it says who may call the route. Every route needs one: `@Public('<reason>')`, `@Access('<permission>')`, `@Policy(...)` or `@AllowAnonymous()`, on the method or on the class.
 3. `@Body() dto: CreateTodoDto` takes the request body and checks it against that type.
 
 The limits are JSDoc tags on the type. You write no schema:
@@ -234,7 +236,7 @@ An app created from `api` gets a database by hand in the same shape `api-orm` ha
    - `APP_ENV=production`. Without it and without `NODE_ENV` the app runs as `development`, and a 500 answer shows the error message.
    - `PORT`, and for PostgreSQL and MySQL `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`.
    - `COOKIE_SECRET`, a long random value, for `full`. It does not start without one.
-6. Apply migrations before the new version starts: `npx spinajs migrate-up`.
+6. With a database, apply migrations before the new version starts: `npx spinajs migrate-up`.
 7. Start with `SPINAJS_MANIFEST_MODE=require node lib/index.js`.
 
 [Deploying](manifest/deploying.md) covers images, bundles and health checks. Go through the [production checklist](manifest/production-checklist.md) before the first release.
