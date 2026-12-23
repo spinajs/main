@@ -120,7 +120,7 @@ Members a subclass can use:
 | `download` | Streams the content into `fs-temp` and returns the local path. The caller removes the file. A failed download, also one whose temp file cannot be opened, rejects, closes the connection to Graph and leaves no local file |
 | `hash` | Hashes the content while it is streamed, without a local copy |
 | `metadata` | Downloads the file to `fs-temp`, reads it with `FileInfoService` and removes the copy |
-| `zip` | Downloads the sources to `fs-temp` and archives them there. The archive lands on `dstFs`, by default `fs-temp` |
+| `zip` | Downloads the sources, files only, to `fs-temp` and archives them there; a plain path keeps its folders as the entry name. The archive lands on `dstFs`, by default `fs-temp` |
 | `unzip` | Downloads the archive to `fs-temp` and extracts it onto `dstFs`, by default `fs-temp` |
 
 ### Writing
@@ -139,7 +139,7 @@ Members a subclass can use:
 | --- | --- |
 | `copy` | Asks Graph to copy the item and waits until the copy is done, up to 10 minutes. Creates the parent folders and replaces an existing file. A missing source, an item in the way that is not a file (a folder, a OneNote notebook), or the source itself as destination rejects with `IOFail` |
 | `move`, `rename` | Changes the parent and the name of the item. Creates the parent folders and replaces an existing file, never a folder or another kind of item. A missing source or such an item in the way rejects with `IOFail` and leaves the destination as it was. A rename that changes only the case of a name works |
-| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or a tenant's dedicated provider of `fsTenant`, or under another case of the name, both reject with `IOFail` before they upload. To find out, they first call `exists()` and `stat()` of the destination on the other provider |
+| `copy`, `move` to another provider | Files only. Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or a tenant's dedicated provider of `fsTenant`, or under another case of the name, both reject with `IOFail` before they upload. To find out, they first call `exists()` and `stat()` of the destination on the other provider |
 | `rm` | Deletes a file, or a folder with everything in it. A missing item is fine. The drive root (`''`) is refused with `InvalidArgument` |
 
 ### Not supported
@@ -192,7 +192,8 @@ sequenceDiagram
 - `list()` returns the names of the children, not full paths, like `fsNative`.
 - A missing item makes `exists()`, `dirExists()`, `isDir()` and `hasEntries()` return `false`. Every other failed Graph call rejects with `IOFail`.
 - The temp provider name `fs-temp` is hard-coded and resolved lazily on first `TempFs` access; a missing provider throws `ResolveException` then, not at boot.
-- The `Config` field (`@Config('fs.onedrive')`) holds the `{ aad_endpoint, graph_endpoint }` object, not provider options. Provider options come from `Options`.
+- The `Config` field (`@Config('fs.onedrive')`) holds the `{ aad_endpoint, graph_endpoint }` object (`IOnedriveEndpoints`), not provider options. Provider options come from `Options`.
+- `debug: true` makes the Graph client print the URL of every request, file names included, to `console`, past the logger. Keep it off in production.
 - The auth provider calls `ClientSecretCredential.getToken()` on each Graph request and sends an empty token when the call returns `null`.
 
 ## Best practices
