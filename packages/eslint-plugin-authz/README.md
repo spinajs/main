@@ -99,7 +99,8 @@ A socket command or event (`@Command`, `@OnEvent`) must have `@SocketAccess`, `@
 
 A queue job (a class with `@Job(...)` or one that extends `QueueJob`, not abstract) must declare the permissions
 it needs with `@Job({ access })`, or say why it needs none with `@SystemTask(reason)`. `runAs: 'system'` alone
-does not count. In `configs.recommended` as a warning in 4.x (`spinajs doctor` AUTHZ004 / AUTHZ009 warn too).
+does not count. In `configs.recommended` as a warning. `spinajs doctor` warns too (AUTHZ004), and reports a system job
+without a reason even when it has `access` (AUTHZ009).
 Details: [docs](../../docs/eslint-plugin-authz/07-require-handler-access.md).
 
 ## `no-raw-request`

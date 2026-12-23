@@ -103,7 +103,7 @@ See [Async combinators](../04-async-combinators.md) for every combinator and [Co
 - **`_concurrent` alone limits only its own call.** Two jobs with `_concurrent(cb, 5)` make ten calls at once. Share a limiter, as above, when the limit belongs to the dependency.
 - **`QueueLimit` defaults to `0`.** Without it every call above `PermitLimit` is rejected, not queued.
 - **A limiter built per call** has its own permits every time and limits nothing. Build the pipeline once.
-- **`_concurrent` and `_batch` throw at creation** when `n` or `size` is not a positive integer, and when the input is not an array.
+- **`_concurrent` and `_batch` throw at creation** when `n` or `size` is not a positive integer. An input that is not an array fails when the step runs.
 
 ## See also
 

@@ -3,7 +3,8 @@ import '@spinajs/log';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { defineSchedule, parseDuration, ScheduledTask, ScheduleRegistry, undefineSchedule } from '../src/index.js';
+import { defineSchedule, ScheduledTask, ScheduleRegistry, undefineSchedule } from '../src/index.js';
+import { parseDuration } from '@spinajs/util';
 
 const logging = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
@@ -141,4 +142,29 @@ describe('scheduler configuration schema: durations', function () {
       }
     });
   }
+});
+
+describe('scheduler configuration schema: defaults', function () {
+  this.timeout(180_000);
+
+  afterEach(disposeTestApps);
+
+  it('fills scheduler.http for @spinajs/scheduler-http', async () => {
+    const app = await createTestApp({ config: logging, bootTimeout: 150_000 });
+
+    expect(app.config.get<unknown>('scheduler.http')).to.deep.equal({ runWaitTimeout: 30_000, sse: { heartbeat: 15_000 } });
+    expect(app.config.get<unknown>('scheduler.tenancy')).to.deep.equal({ reconcileInterval: 60_000, concurrency: 10 });
+  });
+
+  it('refuses an SSE heartbeat below 0 or past what a timer can wait', async () => {
+    for (const heartbeat of [-1, 2_147_483_648]) {
+      const error: unknown = await createTestApp({ config: { ...logging, scheduler: { http: { sse: { heartbeat } } } }, bootTimeout: 150_000 }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+      if (!(error instanceof InvalidConfiguration)) throw new Error(`heartbeat ${heartbeat} was not refused: ${String(error)}`);
+      expect(error.violations.map((v) => v.path)).to.include('scheduler.http.sse.heartbeat');
+    }
+  });
 });

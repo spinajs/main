@@ -4,7 +4,7 @@ import type { PermissionDef } from '../../contracts/permission.js';
 import type { PrincipalRef, ResourceRef } from '../../contracts/principal.js';
 import { resourceKey } from '../../contracts/resource.js';
 import { l1Key } from '../context.js';
-import { isObject } from '../internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import { swallow } from '../run.js';
 import { deepFreeze, thrownError, validDate } from '../vote.js';
 import { audits, nest, nestExpiry, withOwnDate } from '../support/misc.js';
@@ -73,7 +73,7 @@ export function auditDenial(engine: Engine, requester: PrincipalRef, def: Permis
 
 /** A decision from the L2 is used only when it is what this check asks for and still valid. */
 export function usable(engine: Engine, v: unknown, def: PermissionDef, ref: ResourceRef, runAs: PrincipalRef, now: number): Decision | undefined {
-  if (!isObject(v) || !answers(engine, v, def, ref, runAs)) return undefined;
+  if (!isObjectLike(v) || !answers(engine, v, def, ref, runAs)) return undefined;
   if (v.validUntil !== undefined) {
     const until = validDate(v.validUntil);
     if (!until || until.getTime() <= now) return undefined;
@@ -83,6 +83,6 @@ export function usable(engine: Engine, v: unknown, def: PermissionDef, ref: Reso
 
 /** `v` is a decision of this domain on `def`, `ref` and `runAs` whose `allowed` agrees with its residual. */
 function answers(engine: Engine, v: Record<string, unknown>, def: PermissionDef, ref: ResourceRef, runAs: PrincipalRef): boolean {
-  if (typeof v.allowed !== 'boolean' || v.domain !== engine.domain || v.permission !== def.name || !isObject(v.residual) || !isObject(v.resource)) return false;
-  return v.allowed === (v.residual.op !== 'false') && isObject(v.principal) && v.principal.type === runAs.type && v.principal.id === runAs.id && v.resource.type === ref.type && (v.resource.id ?? undefined) === ref.id;
+  if (typeof v.allowed !== 'boolean' || v.domain !== engine.domain || v.permission !== def.name || !isObjectLike(v.residual) || !isObjectLike(v.resource)) return false;
+  return v.allowed === (v.residual.op !== 'false') && isObjectLike(v.principal) && v.principal.type === runAs.type && v.principal.id === runAs.id && v.resource.type === ref.type && (v.resource.id ?? undefined) === ref.id;
 }

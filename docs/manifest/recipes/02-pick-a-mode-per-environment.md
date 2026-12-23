@@ -60,7 +60,7 @@ SPINAJS_MANIFEST=/srv/shop/app.manifest.json node lib/index.js   # a manifest in
 `ManifestConfigurationSource` runs first among the configuration sources (Order 0) and decides `system.manifest` once per configuration load:
 
 1. `SPINAJS_MANIFEST_MODE` and `SPINAJS_MANIFEST` from the environment win.
-2. Then `system.manifest` from the app's own config dirs (`src/config`, `lib/config`, `config`, the app and custom dirs): the shared files, then the files of the current `APP_ENV`.
+2. Then `system.manifest` from the app's own config dirs (`src/config`, `lib/config`, `dist/config`, `build/config`, `config`, the app and custom dirs): the shared files, then the files of the current `APP_ENV`.
 3. Then the defaults: `mode: 'off'`, `path: 'app.manifest.json'`.
 
 It registers the result, loads the manifest with `loadRuntimeManifest`, and sets the final configuration's `system.manifest` to that value whatever a later source merges there.

@@ -10,9 +10,9 @@ import { describeError, errorClassOf, errorCode, errorMessage, isCrash, isErrorO
 
 | Function | Returns |
 | --- | --- |
-| `errorClassOf(err)` | The class of an `Error`: its `name`, or the constructor name when `name` is the generic `'Error'` (an `Exception` subclass that does not set `name`). A non-Error gives its `typeof`, and `'null'` for `null`. |
+| `errorClassOf(err)` | The class of an `Error`: its `name`, or the constructor name when `name` is the generic `'Error'` (an `Error` subclass that does not set `name`). A non-Error gives its `typeof`, and `'null'` for `null`. |
 | `errorMessage(err)` | The `message` of an `Error`, a string as is, any other primitive through `String()`. Any other object gives only its tag, `[object Object]`, never its contents or its own `toString()`. `'unprintable error'` when reading the value throws. |
-| `describeError(err, { withClass? })` | `errorMessage(err)` prefixed by `errorClassOf(err)` for an `Error`: `TypeError: boom`, or `TypeError` alone for an empty message. `withClass: false` gives the message alone. A non-Error never gets a prefix. |
+| `describeError(err, options?)` | `options` is `DescribeErrorOptions`, `{ withClass?: boolean }`, `true` by default. `errorMessage(err)` prefixed by `errorClassOf(err)` for an `Error`: `TypeError: boom`, or `TypeError` alone for an empty message. `withClass: false` gives the message alone. A non-Error never gets a prefix. |
 | `toError(err)` | `err` itself when it is an `Error`; otherwise `new Error(errorMessage(err))`. The original value is not kept, not even as `cause`. |
 | `isErrorOf(err, Class)` | `true` when `err instanceof Class`, or when a class named like `Class` sits on `err`'s prototype chain. |
 | `errorCode(err)` | The `code` of an object when it is a string (`ENOTFOUND` of a Node system error), otherwise `undefined`; a throwing getter gives `undefined` |

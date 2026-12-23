@@ -13,6 +13,7 @@ Full documentation lives in [`docs/orm-postgres`](../../docs/orm-postgres/README
 - [Quoting and parameters](../../docs/orm-postgres/05-quoting-and-parameters.md)
 - [Extending the driver](../../docs/orm-postgres/06-extending-the-driver.md)
 - [Customizing dialect compilers](../../docs/orm-postgres/07-customizing-dialect-compilers.md)
+- [Row security, session settings and locks](../../docs/orm-postgres/08-row-security-session-settings-and-locks.md)
 
 ## Usage
 
@@ -58,7 +59,7 @@ import { Configuration } from '@spinajs/configuration';
 | `UNSIGNED`, per-column `CHARACTER SET`, inline `COMMENT` | supported | dropped (no postgres spelling) |
 | `MODIFY column` | one clause restates the column | `ALTER COLUMN ... TYPE / SET / DROP` actions, MODIFY semantics kept (omitted NOT NULL / DEFAULT is dropped) |
 | `CREATE DATABASE IF NOT EXISTS` | supported | refused — postgres has no such clause |
-| `CREATE EVENT`, `CREATE TABLE ... LIKE` | MySQL syntax | unregistered — fail with a DI error naming the abstraction |
+| `CREATE EVENT`, `CREATE TABLE ... LIKE` | MySQL syntax | not supported: the compiler throws |
 | `DECIMAL` / `NUMERIC` / `BIGINT` in responses | driver-dependent | strings (node-postgres refuses to lose precision above 2^53); `ResponseSchemaTypes` says so |
 | `dateTime` / `timestamp` columns | `DATETIME` | `TIMESTAMPTZ(3)`; the driver writes and reads UTC instants (milliseconds; microseconds truncated), a `DateTime` read back is in the UTC zone, and every pooled session runs with `TimeZone = UTC`. `TIMESTAMP` (without time zone) columns are read as UTC |
 | `DATE` columns | calendar day | calendar day; a model writes the day of the value in its own zone, and a raw query returns it as a `Date` at UTC midnight (pg-types alone would use the process zone) |
@@ -78,8 +79,10 @@ postgres' documented, standard-permitted upgrade).
 
 ## Running integration tests
 
+**The infrastructure suite runs `docker restart` on the container.** Do not run it on a shared one.
+
     docker compose --profile test up -d postgres
-    npx tsc -b packages/orm-postgres/tsconfig.build.json
+    node node_modules/typescript-7/lib/tsc.js -b packages/orm-postgres/tsconfig.build.json
     cd packages/orm-postgres && npm run test:integration
 
 One file: `npx ts-mocha -p tsconfig.json --config .mocharc.integration.json test/integration/<file>.test.ts`.
@@ -98,5 +101,5 @@ afterwards, and skip with a warning when the server is unreachable.
 | `ORM_TEST_POSTGRES_REQUIRED` (or `ORM_TEST_REQUIRE_PG`) | unset; `1` fails instead of skipping (CI) |
 | `ORM_TEST_POSTGRES_KEEP_SCHEMA` | unset; `1` keeps each suite's schema for inspection |
 
-**The infrastructure suite restarts the container**, and the time suite changes the integration database's
-default `timezone` for its duration. Do not point the suites at a server you care about.
+The time suite changes the integration database's default `timezone` for its duration. Do not point the suites at a
+server you care about.

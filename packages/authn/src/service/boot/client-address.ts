@@ -1,9 +1,7 @@
-import { DEFAULT_IPV6_PREFIX } from '@spinajs/util';
+import { DEFAULT_IPV6_PREFIX, isDefined } from '@spinajs/util';
 
 import type { AuthnConfigSource } from './env.js';
 import type { AuthnConfigFinding } from './secrets.js';
-
-const set = (v: unknown): boolean => v !== undefined && v !== null;
 
 // The names RealIp of @spinajs/http accepts, so 'loopback' and its two ranges compare equal.
 const NAMED: Readonly<Record<string, readonly string[]>> = {
@@ -37,7 +35,7 @@ export function clientAddressFindings(config: AuthnConfigSource): AuthnConfigFin
 
   const authnTrust = config.get<unknown>('authn.http.trustProxy');
   const httpTrust = config.get<unknown>('http.trustProxy');
-  if (set(authnTrust) && set(httpTrust) && trustSpelling(authnTrust) !== trustSpelling(httpTrust)) {
+  if (isDefined(authnTrust) && isDefined(httpTrust) && trustSpelling(authnTrust) !== trustSpelling(httpTrust)) {
     out.push({
       topic: 'proxy',
       level: 'warning',

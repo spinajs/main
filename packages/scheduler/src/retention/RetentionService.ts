@@ -2,13 +2,13 @@ import { Class, Injectable, Singleton } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { createQuery, DeleteQueryBuilder, ModelBase } from '@spinajs/orm';
 import { TERMINAL_RUN_STATUSES } from '../contract.js';
-import { resolveSchedulerConfig, SchedulerConfig } from '../interfaces.js';
+import type { SchedulerConfig } from '../interfaces.js';
 import { ErrorGroupModel } from '../models/ErrorGroupModel.js';
 import { RunAttemptModel } from '../models/RunAttemptModel.js';
 import { RunLogModel } from '../models/RunLogModel.js';
 import { RunModel } from '../models/RunModel.js';
 import { RunStepModel } from '../models/RunStepModel.js';
-import { parseDuration } from '@spinajs/durable';
+import { parseDuration } from '@spinajs/util';
 
 export interface PurgeResult {
   runs: number;
@@ -30,8 +30,8 @@ function deleteFrom(model: Class<ModelBase>): DeleteQueryBuilder<unknown> {
 @Singleton()
 @Injectable()
 export class RetentionService {
-  @Config('scheduler', { defaultValue: {} })
-  protected RawConfig: Partial<SchedulerConfig>;
+  @Config('scheduler')
+  protected Config: SchedulerConfig;
 
   protected batchSize = 500;
 
@@ -41,7 +41,7 @@ export class RetentionService {
    * error groups last seen before `retention.errors`. `now` is database time.
    */
   public async purge(now: number): Promise<PurgeResult> {
-    const { retention } = resolveSchedulerConfig(this.RawConfig);
+    const { retention } = this.Config;
     const runsBefore = now - parseDuration(retention.runs, 'scheduler.retention.runs');
     const logsBefore = now - parseDuration(retention.logs, 'scheduler.retention.logs');
     const errorsBefore = now - parseDuration(retention.errors, 'scheduler.retention.errors');

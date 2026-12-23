@@ -10,7 +10,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantDataPart, TenantUnavailable, admitTenant, assertDeletingTenant, runAcrossTenants } from '@spinajs/tenancy';
 import type { TenantDataPartContext } from '@spinajs/tenancy';
 
-import { DefaultTenantLifecycle, TENANCY_LIFECYCLE_DEFAULTS, TenantDeletionStopped, TenantLifecycleEvents, lifecycleDrainMs } from '../../src/index.js';
+import { DefaultTenantLifecycle, TenantDeletionStopped, TenantLifecycleEvents, lifecycleDrainMs } from '../../src/index.js';
 import { drainOffWarning } from '../../src/lifecycle/delete.js';
 import { requireRow } from '../../src/lifecycle/record.js';
 import { SRC_MIGRATION_DIRS } from '../support/migrations.js';
@@ -224,7 +224,6 @@ describe('the final pass of a deletion', function () {
 
   // Every test app sets drainMs 0, so without the absent key a default of 0 would pass.
   it('reads tenancy.lifecycle.drainMs, 15 minutes by default', () => {
-    expect(TENANCY_LIFECYCLE_DEFAULTS.drainMs).to.eq(15 * MINUTE);
     expect(lifecycleDrainMs()).to.eq(0);
     const config = DI.get(Configuration);
     if (config === null || config === undefined) throw new Error('no configuration');

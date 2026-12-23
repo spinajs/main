@@ -5,6 +5,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { RenderPdfCommand } from '../src/cli/render-pdf.js';
+import { PDF_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -61,6 +62,7 @@ describe('render-pdf CLI command', function () {
   beforeEach(async () => {
     DI.clearCache();
     DI.register(ConnectionConf).as(Configuration);
+    DI.register(PDF_TEMPLATES_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
     await DI.resolve(Configuration);
   });
 

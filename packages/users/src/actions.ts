@@ -1,5 +1,5 @@
 import { createQuery, DeleteQueryBuilder, insertModel, updateModel } from '@spinajs/orm';
-import { _check_arg, _gt, _non_nil, _is_email, _non_empty, _trim, _is_number, _is_string, _default, _max_length, toArray } from '@spinajs/util';
+import { chunk, _check_arg, _gt, _non_nil, _is_email, _non_empty, _trim, _is_number, _is_string, _default, _max_length, toArray } from '@spinajs/util';
 import _ from 'lodash';
 import { emailDeferred, IEmailAttachement } from '@spinajs/email';
 import { ev } from '@spinajs/queue';
@@ -64,8 +64,8 @@ export async function getUsersByRole(role: string[]): Promise<User[]> {
 
   // Bounded IN lists: SQLite allows 999 bound parameters per statement.
   // spinajs-orm-ignore ORM102: deliberate batching, one query per 500 uuids
-  for (let i = 0; i < uuids.length; i += 500) {
-    users.push(...(await userModel().select().whereIn('Uuid', uuids.slice(i, i + 500))));
+  for (const part of chunk(uuids, 500)) {
+    users.push(...(await userModel().select().whereIn('Uuid', part)));
   }
 
   return users;

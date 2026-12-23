@@ -95,7 +95,7 @@ export default {
 
 - **Test against the dialect you deploy.** Each driver spells SQL its own way: quotes, `LIMIT`, set membership, `Wrapper.Date()`. A string that matches on SQLite can fail on MySQL.
 - **`toDB()` does not execute.** Query middleware hooks that run at execution (`beforeQueryExecution`, `afterQueryExecution`) do not run, so a condition one of them adds is missing from the output. Hooks that run when the builder is created (`afterQueryCreation`) are included.
-- **A schema builder compiles to several statements.** `toDB()` on `createTable()` or `alterTable()` returns an array; `execute()` sends the entries one by one, in order.
+- **A schema builder compiles to several statements.** `toDB()` on `createTable()` or `alterTable()` returns an array; `SqlDriver.execute()` sends the entries one by one, in order.
 - **The log rule needs a target that exists.** `Console` is the default target; with your own `logger.targets`, name one of them.
 
 ## See also

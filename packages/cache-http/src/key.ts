@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { Injectable } from '@spinajs/di';
 import { idempotencyScopeParts } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IdempotencyScopePart } from '@spinajs/http';
 import { ceilingHash, isPrincipal, principalKey } from '@spinajs/principal';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
+import { sha256 } from '@spinajs/util/crypto';
 import type { ResponseCacheScope } from './options.js';
 
 /**
@@ -91,7 +91,7 @@ export interface ResponseCacheRequest {
 export const responseCacheNamespace = (routeType: string, path: string): string => `http:${routeType.toUpperCase()} ${path}`;
 
 // hashKey of @spinajs/cache serializes with node:v8, which writes one string as other bytes when V8 holds it two-byte
-const digest = (parts: readonly unknown[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('base64url');
+const digest = (parts: readonly unknown[]): string => sha256(JSON.stringify(parts), 'base64url');
 
 /**
  * The key of a stored reply, inside its cache, besides the `CacheScope` segments the cache adds. Two requests share it

@@ -48,6 +48,15 @@ describe('scheduler-http dto', () => {
     expect(withWait(-1)).to.eq(false);
   });
 
+  it('ships the scheduler schema defaults of scheduler.http', () => {
+    const http = SCHEDULER_CONFIGURATION_SCHEMA.properties.http;
+
+    expect(shippedConfig.scheduler.http).to.deep.eq({
+      sse: { heartbeat: http.properties.sse.properties.heartbeat.default },
+      runWaitTimeout: http.properties.runWaitTimeout.default,
+    });
+  });
+
   it('accepts an empty run-now body and the documented fields', () => {
     expect(valid(RunNowDto, {})).to.eq(true);
     expect(valid(RunNowDto, { params: { file: 'rates.csv' }, force: true, wait: false })).to.eq(true);

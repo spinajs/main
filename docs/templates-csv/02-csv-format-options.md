@@ -83,6 +83,7 @@ transforms: [(order: { id: number; lines: { sku: string; qty: number }[] }) =>
 - `templates.csv.fields` is ignored, because the model's `fields` are applied after the config.
 - A changed `templates.csv` value takes effect on the next render; no restart is needed.
 - `eol` defaults to the host's line ending, so the same code gives different bytes on Windows and Linux.
+- With `ndjson: true`, `eol` also separates the input rows. Set `eol: '\n'` when the data uses `\n`, or it fails to parse on Windows.
 - `defaultValue` replaces `undefined` and missing values; a `null` value goes to the `object` formatter and becomes an empty cell.
 
 ## Best practices

@@ -92,8 +92,8 @@ describe('LinkPrincipalSource (B38 http)', function () {
     expect(calls[0].companion).to.deep.include({ type: 'user', id: 'alice' });
   });
 
-  it('produces no link principal when authz.http.links was never configured', async () => {
-    testHost.config().set(['authz', 'http', 'links'], undefined);
+  it('produces no link principal without an authz.http.links section', async () => {
+    testHost.config().set(['authz', 'http', 'links'], null);
     const res = await app.request().get('/links?link=tok-l1').set('x-user', 'alice');
 
     expect(res.status).to.eq(200);

@@ -14,8 +14,8 @@
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@RequestStream(options?)` | parameter | `{ maxBytes?: number }`: a non-negative safe integer, checked when the class is declared (`InvalidArgument` otherwise) | The raw body as a `NodeJS.ReadableStream`; `415` when a parser took it. Type `RequestStreamArg`. |
-| `@ContentDigest(options?)` | parameter | `{ required?: boolean; algorithms?: string[] }` | `Map<algorithm, digest bytes>`; an empty map when the header is absent and not `required`. `400` when it is absent and `required`, malformed, or (with `algorithms`) carries none of the listed algorithms. Other algorithms are dropped from the map. Type `ContentDigestArg`. |
+| `@RequestStream(options?)` | parameter | `IRequestStreamOptions`, `{ maxBytes?: number }`: a non-negative safe integer, checked when the class is declared (`InvalidArgument` otherwise) | The raw body as a `NodeJS.ReadableStream`; `415` when a parser took it. Type `RequestStreamArg`. |
+| `@ContentDigest(options?)` | parameter | `IContentDigestOptions`, `{ required?: boolean; algorithms?: string[] }` | `Map<algorithm, digest bytes>`; an empty map when the header is absent and not `required`. `400` when it is absent and `required`, malformed, or (with `algorithms`) carries none of the listed algorithms. Other algorithms are dropped from the map. Type `ContentDigestArg`. |
 
 `parseContentDigest(header: string): Map<string, Buffer>` is exported for other uses, for example a `Repr-Digest` header; it throws `InvalidArgument` (`400` in a route) on a malformed field. `limitRequestStream(req, maxBytes)` is exported too.
 

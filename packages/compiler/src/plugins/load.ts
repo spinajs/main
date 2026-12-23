@@ -4,7 +4,9 @@ import { pathToFileURL } from 'node:url';
 import type { Diagnostic } from '@spinajs/manifest';
 import { NO_PACKAGES, isCompilerPlugin, pluginProblem, readPluginList, type DefinedCompilerPlugin, type PackageList } from '@spinajs/compiler-api';
 import { closurePackageJson, dependencyClosure } from '../fragments.js';
-import { compareCodeUnits } from '../sort.js';
+import { compareStrings } from '@spinajs/util';
+import { errorMessage } from '@spinajs/exceptions';
+import { errorDiagnostic } from './order.js';
 
 export interface PluginLocation {
   /** The package that declares `spinajs.compiler`. */
@@ -28,8 +30,6 @@ interface Declaring {
   spinajs?: { compiler?: unknown };
 }
 
-const error = (code: string, message: string): Diagnostic => ({ code, severity: 'error', message });
-const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const read = (packageJson: string): Declaring => JSON.parse(readFileSync(packageJson, 'utf8')) as Declaring;
 
 /** `installedAs` is the name the dependent required, never the name the package gives itself: that one is not checked by anyone. */
@@ -59,7 +59,7 @@ export function locatePlugins(root: string): PluginLocation[] {
       const packageJson = closurePackageJson(at, name);
       return packageJson === undefined ? [] : declared(packageJson, name);
     });
-    const found = [...declared(own, ownName), ...members].sort((a, b) => compareCodeUnits(a.name, b.name));
+    const found = [...declared(own, ownName), ...members].sort((a, b) => compareStrings(a.name, b.name));
     located = Object.freeze(found.map((location) => Object.freeze(location)));
     locatedByRoot.set(at, located);
   }
@@ -67,16 +67,16 @@ export function locatePlugins(root: string): PluginLocation[] {
 }
 
 async function load(location: PluginLocation): Promise<DefinedCompilerPlugin | Diagnostic> {
-  if (!existsSync(location.file)) return error('PLG002', `compiler plugin of ${location.name} not found at ${location.file}: build the package first`);
+  if (!existsSync(location.file)) return errorDiagnostic('PLG002', `compiler plugin of ${location.name} not found at ${location.file}: build the package first`);
   let loaded: { default?: unknown };
   try {
     loaded = (await import(pathToFileURL(location.file).href)) as { default?: unknown };
   } catch (err) {
-    return error('PLG002', `compiler plugin of ${location.name} (${location.file}) failed to load: ${reason(err)}`);
+    return errorDiagnostic('PLG002', `compiler plugin of ${location.name} (${location.file}) failed to load: ${errorMessage(err)}`);
   }
   const plugin = loaded.default;
-  if (!isCompilerPlugin(plugin)) return error('PLG003', `compiler plugin of ${location.name} (${location.file}) is refused: ${pluginProblem(plugin) ?? ''}`);
-  if (plugin.name !== location.name) return error('PLG004', `compiler plugin of ${location.name} (${location.file}) is refused: it names itself ${plugin.name}`);
+  if (!isCompilerPlugin(plugin)) return errorDiagnostic('PLG003', `compiler plugin of ${location.name} (${location.file}) is refused: ${pluginProblem(plugin) ?? ''}`);
+  if (plugin.name !== location.name) return errorDiagnostic('PLG004', `compiler plugin of ${location.name} (${location.file}) is refused: it names itself ${plugin.name}`);
   return plugin;
 }
 
@@ -85,7 +85,7 @@ export function trustedPackages(root: string, diagnostics: Diagnostic[]): Packag
   try {
     return readPluginList(root);
   } catch (err) {
-    diagnostics.push(error('PLG006', `${reason(err)}; until it is fixed no compiler plugin runs and no marker counts`));
+    diagnostics.push(errorDiagnostic('PLG006', `${errorMessage(err)}; until it is fixed no compiler plugin runs and no marker counts`));
     return NO_PACKAGES;
   }
 }
@@ -102,7 +102,7 @@ export async function loadCompilerPlugins(packageRoot: string): Promise<LoadedPl
       continue;
     }
     if (location.problem !== undefined) {
-      diagnostics.push(error('PLG002', `${location.name} ${location.problem}`));
+      diagnostics.push(errorDiagnostic('PLG002', `${location.name} ${location.problem}`));
       continue;
     }
     const loaded = await load(location);

@@ -67,7 +67,7 @@ Two editors open the same article; the second save silently overwrites the first
      const article = await Article.getOrFail(id);
      article.fill({ Title: edit.Title, Body: edit.Body, Revision: edit.Revision });
 
-     // UPDATE ... SET Revision = Revision + 1 ... WHERE Id = ? AND Revision = <edit.Revision>
+     // UPDATE ... SET Revision = <edit.Revision + 1> ... WHERE Id = ? AND Revision = <edit.Revision>
      // throws OptimisticLockError when another save got there first
      await article.update();
      return article;
@@ -126,6 +126,7 @@ Details: [Optimistic locking](../22-optimistic-locking.md).
 - `InsertBehaviour.InsertOrReplace` is refused on a versioned model; it would restart the version of an existing row.
 - After an upsert (`InsertBehaviour.InsertOrUpdate`) the model holds version 1 whatever the row holds. Reload it before you update it.
 - A retry loop must re-read the row each time. Retrying `update()` on the same stale instance fails again.
+- Require `Revision` in the request schema. `fill()` skips an undefined value, so an edit without it keeps the version just loaded and overwrites the other save.
 - Only one `@Version()` property per model, typed `number`.
 
 ## See also

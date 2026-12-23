@@ -2,6 +2,7 @@ import { ts } from '@spinajs/compiler-api';
 import type { ParamWire, WireLocation } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
+import { asNonEmptyString } from '@spinajs/util';
 
 /** What a route argument's binding depends on besides itself: its `FromBody` / `AsDbModel` siblings, the url placeholders. */
 export interface RouteWireContext {
@@ -132,8 +133,6 @@ export interface WireInput {
   ctx: ExtractorContext;
 }
 
-const nonEmpty = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
-
 /** One key in a location; in the body that is `body[key]`. Node lower-cases header names. */
 function keyed(location: WireLocation, key: string, shape: () => 'value' | 'json'): ParamWire {
   if (location === 'body') return { in: 'body', name: key, shape: 'field' };
@@ -151,7 +150,7 @@ const fromString =
 const isArray = (i: WireInput): boolean => i.ctx.checker.isArrayType(i.ctx.checker.getNonNullableType(i.type));
 
 /** `@PKey(ParameterType.FromQuery)` / `@Uuid(...)` read the key from another place than the url. */
-const primaryKey = (i: WireInput): ParamWire => fromString(BY_PARAMETER_TYPE[nonEmpty(i.firstArg) ?? ''] ?? 'path')(i);
+const primaryKey = (i: WireInput): ParamWire => fromString(BY_PARAMETER_TYPE[asNonEmptyString(i.firstArg) ?? ''] ?? 'path')(i);
 
 // `FromFile` (and `FromCSV` / `FromJSONFile`, which extend it) returns every part for an array-typed parameter.
 const file = (i: WireInput): ParamWire => ({ in: 'multipart', name: i.name, shape: 'value', ...(isArray(i) ? { multiple: true as const } : {}) });
@@ -162,8 +161,8 @@ function fromModel(i: WireInput): ParamWire {
 }
 
 function asModel(i: WireInput): ParamWire {
-  const field = nonEmpty(i.firstArg);
-  const location = BY_PARAMETER_TYPE[nonEmpty(literalValue(i.dec.args[1], i.ctx)) ?? ''] ?? 'body';
+  const field = asNonEmptyString(i.firstArg);
+  const location = BY_PARAMETER_TYPE[asNonEmptyString(literalValue(i.dec.args[1], i.ctx)) ?? ''] ?? 'body';
   if (location === 'body' && !field && i.route.asModelParams === 1) return { in: 'body', shape: 'whole' };
   return keyed(location, field ?? i.name, () => 'json');
 }
@@ -174,7 +173,7 @@ const RULES: Record<string, (i: WireInput) => ParamWire> = {
   Cookie: fromString('cookie'),
   PKey: primaryKey,
   Uuid: primaryKey,
-  Header: (i) => keyed('header', nonEmpty(i.firstArg) ?? i.name, () => stringShape(i.type, i.p, i.ctx)),
+  Header: (i) => keyed('header', asNonEmptyString(i.firstArg) ?? i.name, () => stringShape(i.type, i.p, i.ctx)),
   Body: (i) =>
     i.route.bodyParams === 1 && !isScalarType(i.type, i.ctx.checker) && !readsValue(i.ctx.checker.getNonNullableType(i.type), i.ctx.checker) ? { in: 'body', shape: 'whole' } : { in: 'body', name: i.name, shape: 'field' },
   File: file,

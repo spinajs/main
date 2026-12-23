@@ -116,32 +116,32 @@ export class ProductsController extends BaseController {
   @Autoinject()
   protected Catalog: ProductCatalog;
 
-  /** GET /products?page=2&pageSize=20 */
+  /** GET /api/v1/products?page=2&pageSize=20 */
   @Get('/', { page: { type: 'integer', minimum: 1 }, pageSize: { type: 'integer', minimum: 1, maximum: 100 } })
   public list(@Query() page?: number, @Query() pageSize?: number): Ok<Page<Product>> {
     return new Ok(this.Catalog.list(page ?? 1, pageSize ?? 20));
   }
 
-  /** GET /products/7 */
+  /** GET /api/v1/products/7 */
   @Get(':id')
   public get(@Param() id: number) {
     return new Ok(this.Catalog.get(id));
   }
 
-  /** POST /products  { "name": "Desk lamp", "price": 49 } */
+  /** POST /api/v1/products  { "name": "Desk lamp", "price": 49 } */
   @Post('/')
   public create(@Body() product: NewProduct) {
     const created = this.Catalog.add(product);
-    return new Created(created, { Headers: [{ Name: 'Location', Value: `/products/${created.id}` }] });
+    return new Created(created, { Headers: [{ Name: 'Location', Value: `/api/v1/products/${created.id}` }] });
   }
 
-  /** PATCH /products/7  { "price": 39 } */
+  /** PATCH /api/v1/products/7  { "price": 39 } */
   @Patch(':id')
   public update(@Param() id: number, @Body() changes: ProductChanges) {
     return new Ok(this.Catalog.change(id, changes));
   }
 
-  /** DELETE /products/7 */
+  /** DELETE /api/v1/products/7 */
   @Del(':id')
   public remove(@Param() id: number) {
     this.Catalog.remove(id);
@@ -196,7 +196,7 @@ void main();
 
 ```sh
 curl -X POST localhost:3000/api/v1/products -H 'content-type: application/json' -d '{"name":"Desk lamp","price":49}'
-# 201 {"id":1,"name":"Desk lamp","price":49,"tags":[]} with Location: /products/1
+# 201 {"id":1,"name":"Desk lamp","price":49,"tags":[]} with Location: /api/v1/products/1
 curl -X POST localhost:3000/api/v1/products -H 'content-type: application/json' -d '{"name":"","price":-1}'
 # 400 application/problem+json; "errors" lists each failed rule
 curl localhost:3000/api/v1/products/99
@@ -228,7 +228,7 @@ curl 'localhost:3000/api/v1/products?page=1&pageSize=500'
 - Write route paths without a leading slash: `@Get('/pending')` under `@BasePath('orders')` gives `/orders//pending`.
 - `@Query({ required: true })` passes the options as a schema. Write `@Query(null, { required: true })`.
 - A single `@Body()` receives `req.body.<name>` when the body has a field named like the parameter, else the whole body. Do not name a DTO parameter like one of the DTO's own fields.
-- Parameter names are read from the compiled code. Do not minify controller code.
+- Without a [manifest](../../manifest/README.md), parameter names are read from the compiled code. Do not minify controller code.
 
 ## See also
 

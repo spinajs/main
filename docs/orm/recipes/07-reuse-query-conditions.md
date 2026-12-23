@@ -127,7 +127,7 @@ Details: [Scopes and builder extensions](../16-scopes-and-builder-extensions.md)
 - Scope methods exist on builders made by model statics, their where groups and their clones. They are missing inside `populate()` and join callbacks and on `driver.select()`; repeat the condition there or use an extension.
 - Only methods are bound, those of parent scope classes included. Arrow-function properties are not.
 - An extension method name the builder already has, or that two extensions add, fails `Orm.resolve()` with `ExtensionMethodCollision`.
-- State an extension keeps on the builder is lost on `clone()`, which the ORM uses for relation loads and stream pages. Keep it in a `WeakMap` and copy it in `onClone`.
+- A property an extension sets on the builder is lost on `clone()`, which the ORM uses for relation loads and stream pages. Keep state in the builder's context (`this.Context.myMember = value`), which every clone copies. See [Builder context](../05-query-builder.md#builder-context).
 
 ## See also
 

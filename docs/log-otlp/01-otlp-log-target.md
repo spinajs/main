@@ -41,7 +41,7 @@ A target definition sits in `logger.targets`. The target-specific keys go in its
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `logger.targets[].name` | `string` | required | any unique name | Target name. Rules refer to it, and DI shares one instance per name |
+| `logger.targets[].name` | `string` | required | any unique name | Target name. Rules refer to it, and DI shares one instance per name and endpoint |
 | `logger.targets[].type` | `string` | required | `"OtlpLogTarget"` or a subclass's DI name | DI name of the class to resolve |
 | `logger.targets[].enabled` | `boolean` | `true` | `true`, `false` | `false`: the target is never constructed; `write()` also returns early when the merged `enabled` is `false` |
 | `logger.targets[].filters` | `ILogFilterOptions[]` | `[]` | filter specs | Per-target filters, run by the logger before `write()` |
@@ -80,7 +80,7 @@ The retry policy (5 retries, exponential backoff from 1 s to 5 s, jitter) is fix
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `OtlpLogTarget` | `"OtlpLogTarget"` (string name) and the class itself, both via `@Injectable("OtlpLogTarget")`. Lifetime `@PerInstanceCheck()`: one instance per target `name` | `OtlpLogTarget` | none shipped | Subclass and register under a new name (select it with `type`), or under `"OtlpLogTarget"` to replace it for every config. See [Extending the OTLP target](05-extending-the-otlp-target.md) |
+| `OtlpLogTarget` | `"OtlpLogTarget"` (string name) and the class itself, both via `@Injectable("OtlpLogTarget")`. Lifetime `@PerInstanceCheck()`: one instance per target `name` and `endpoint` | `OtlpLogTarget` | none shipped | Subclass and register under a new name (select it with `type`), or under `"OtlpLogTarget"` to replace it for every config. See [Extending the OTLP target](05-extending-the-otlp-target.md) |
 | `OtlpLogTarget.OnDropped` | Public property inherited from `LogTarget`, `null` by default | `null` (undelivered entries are discarded) | Set by `FallbackGroupTarget` | Assign a function, or wrap the target in `FallbackGroupTarget`. See [Drop hook and fallback targets](04-drop-hook-and-fallback.md) |
 
 Resolution details:

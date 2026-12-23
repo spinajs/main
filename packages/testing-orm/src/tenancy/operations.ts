@@ -1,5 +1,6 @@
 import { ConstraintViolation, InsertBehaviour, ModelBase, RelationType, SingleRelation, UniqueViolation, extractModelDescriptor } from '@spinajs/orm';
 import type { IRelationDescriptor, ISelectQueryBuilder } from '@spinajs/orm';
+import { isObjectLike } from '@spinajs/util';
 
 import type { CheckedModel, IsolationOperationKind, IsolationReadKind, IsolationWriteKind } from './options.js';
 import { relationsOf, rowsOf, sameValue, targetOf, tenantText } from './snapshot.js';
@@ -78,9 +79,7 @@ function leaksIn(value: unknown, ctx: Context, found: Set<string>, seen: Set<obj
 
 const leaks = (value: unknown, ctx: Context): Verdict => ({ leaked: [...leaksIn(value, ctx, new Set(), new Set())] });
 
-const isRow = (row: unknown): row is Readonly<Record<string, unknown>> => typeof row === 'object' && row !== null;
-
-const rowsIn = (rows: unknown): Readonly<Record<string, unknown>>[] => (Array.isArray(rows) ? rows.filter(isRow) : []);
+const rowsIn = (rows: unknown): Readonly<Record<string, unknown>>[] => (Array.isArray(rows) ? rows.filter(isObjectLike) : []);
 
 /** The leak check, then: the read returned exactly the rows of A `want` names. */
 function complete(rows: unknown, m: CheckedModel, want: readonly unknown[], leaked: Verdict): Verdict {

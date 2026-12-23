@@ -1,13 +1,11 @@
-import { Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { Bootstrapper, Injectable } from '@spinajs/di';
 import { extractMigrationDescriptor } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
 import type { TenantModel } from '../models/TenantModel.js';
-
-/** What the code uses where the configuration says nothing. */
-export const TENANCY_MIGRATIONS_DEFAULTS = { onPending: 'reject', concurrency: 4 } as const;
+import { tenancySetting } from '../schema.js';
 
 export const TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/tenancy-migrations.configuration.schema.json',
@@ -15,29 +13,29 @@ export const TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA = {
   description: 'Migrations of tenant schemas (tenancy.migrations.*)',
   type: 'object',
   properties: {
-    onPending: { enum: ['serve', 'reject'] },
-    concurrency: { type: 'integer', minimum: 1 },
+    onPending: { enum: ['serve', 'reject'], default: 'reject' },
+    concurrency: { type: 'integer', minimum: 1, default: 4 },
   },
 };
 
 registerConfigurationSchemaAtImport(TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA);
+
+/** Registers the tenancy.migrations schema again at boot: DI.clearCache() drops the registration made at import. */
+@Injectable(Bootstrapper)
+export class TenancyMigrationsConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerConfigurationSchema(TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA);
+  }
+}
 
 export interface TenancyMigrationSettings {
   readonly onPending: 'serve' | 'reject';
   readonly concurrency: number;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
 /** `tenancy.migrations`, read when it is used. */
 export function migrationSettings(): TenancyMigrationSettings {
-  const raw: unknown = DI.get(Configuration)?.get<unknown>(['tenancy', 'migrations']);
-  const section = isRecord(raw) ? raw : {};
-  const concurrency = section.concurrency;
-  return {
-    onPending: section.onPending === 'serve' ? 'serve' : TENANCY_MIGRATIONS_DEFAULTS.onPending,
-    concurrency: typeof concurrency === 'number' && Number.isInteger(concurrency) && concurrency >= 1 ? concurrency : TENANCY_MIGRATIONS_DEFAULTS.concurrency,
-  };
+  return tenancySetting<TenancyMigrationSettings>(['tenancy', 'migrations']);
 }
 
 /** The `PerPlacement` migrations of the connections in `bases` (configured names), by class name. */

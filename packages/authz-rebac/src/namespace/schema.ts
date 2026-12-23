@@ -30,6 +30,7 @@ export const AUTHZ_REBAC_CONFIGURATION_SCHEMA = {
     store: { type: 'string', enum: [...REBAC_STORE_NAMES], default: REBAC_DEFAULT_STORE },
     limit: {
       type: 'object',
+      default: {},
       additionalProperties: false,
       properties: {
         maxDepth: { type: 'integer', minimum: 1, default: REBAC_DEFAULT_LIMITS.maxDepth },

@@ -1,5 +1,6 @@
 import { AuthnThrottle } from '@spinajs/authn/contracts';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import { backoffDelayMs } from '@spinajs/util';
 import type { BackoffParams, ThrottleParams } from '../harness/ports.js';
 
 /** One throttle key's bookkeeping. */
@@ -24,7 +25,7 @@ export class FakeBackoffThrottle extends AuthnThrottle {
   }
 
   protected delayMs(p: BackoffParams, n: number): number {
-    return n < p.free ? 0 : Math.min(p.baseDelayMs * 2 ** (n - p.free), p.maxDelayMs);
+    return backoffDelayMs(p, n);
   }
 
   /** Called for each gating row of a refused attempt; the correct throttle does nothing. */

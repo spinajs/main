@@ -3,15 +3,15 @@ import { ROOT_CONTEXT, context, trace } from '@opentelemetry/api';
 import type { Context, Span } from '@opentelemetry/api';
 import { Autoinject, DI, Injectable, NewInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { toError } from '@spinajs/exceptions';
+import { isCrash, toError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import type { QueueJob } from '@spinajs/queue';
 import { markSpanErrorType, tracingState } from '@spinajs/tracing';
 import type { AbortReason, RunStatus, StructuredError } from '../contract.js';
 import { emitMessage, runJobId, ScheduledJobPayload } from '../emit/emit.js';
-import { isCrashError, QueueJobFailedError, RunAbortedError } from '../errors.js';
-import { resolveSchedulerConfig, ScheduleDefinition, SchedulerConfig } from '../interfaces.js';
-import { defined } from '../models/converters.js';
+import { QueueJobFailedError, RunAbortedError } from '../errors.js';
+import type { ScheduleDefinition, SchedulerConfig } from '../interfaces.js';
+import { omitUndefined } from '@spinajs/util';
 import { RunAttemptModel } from '../models/RunAttemptModel.js';
 import { RunModel } from '../models/RunModel.js';
 import { RunStepModel } from '../models/RunStepModel.js';
@@ -88,8 +88,8 @@ export class RunExecutor {
   @Autoinject(RunFinalizer)
   protected Finalizer: RunFinalizer;
 
-  @Config('scheduler', { defaultValue: {} })
-  protected RawConfig: Partial<SchedulerConfig>;
+  @Config('scheduler')
+  protected Config: SchedulerConfig;
 
   constructor(protected readonly Leases: LeaseStore) {}
 
@@ -126,7 +126,7 @@ export class RunExecutor {
     aborted: { at?: number },
     span: Span,
   ): Promise<void> {
-    const cfg = resolveSchedulerConfig(this.RawConfig);
+    const cfg = this.Config;
     const startedAt = this.Clock.now();
 
     await RunAttemptModel.create({
@@ -249,7 +249,7 @@ export class RunExecutor {
   ): Promise<void> {
     const startedAt = this.Clock.now();
     const jobId = runJobId(run);
-    const cfg = resolveSchedulerConfig(this.RawConfig);
+    const cfg = this.Config;
     // nothing renews the lease during an emit, so it must end well before the claim's lease runs out
     const leaseStartedAt = run.LeaseUntil !== null ? run.LeaseUntil - this.Leases.LeaseTtl : startedAt;
     const emitDeadline = leaseStartedAt + Math.floor(this.Leases.LeaseTtl / 2);
@@ -519,7 +519,7 @@ export class RunExecutor {
     outcome: ExecutionOutcome,
   ): Promise<void> {
     // a crashed process writes nothing more: the run stays `running` and its leases expire on their own
-    if (outcome.kind === 'error' && isCrashError(outcome.error)) return;
+    if (outcome.kind === 'error' && isCrash(outcome.error)) return;
     const now = this.Clock.now();
 
     if (outcome.kind === 'aborted' && outcome.reason === 'lease-lost') {
@@ -537,7 +537,7 @@ export class RunExecutor {
     const finished = await this.Leases.finishRun(
       run.Id,
       run.Attempt,
-      defined({
+      omitUndefined({
         Status: d.status,
         Reason: d.reason,
         UpdatedAt: now,

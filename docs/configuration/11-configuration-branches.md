@@ -42,12 +42,14 @@ export class RegionBranchResolver extends ConfigurationBranchResolver {
   public readonly priority = 50;
   public current() {
     const region = regionStorage.getStore()?.region;
-    return region === undefined ? undefined : `region:${region}`;
+    return region === undefined ? undefined : `region:${region.toLowerCase()}`;
   }
 }
 ```
 
 `@spinajs/tenancy` registers one for tenants: [configuration overrides per tenant](../tenancy/08-configuration-overrides.md).
+
+Return a valid branch name. Any other answer (`region:EU`) is ignored without a warning, and the read gets the shared values. So normalize the id, and refuse the request when it makes no valid name; `isBranchName(name)` checks one.
 
 Several resolvers can be registered; `Configuration.activeBranches()` lists their branches, the weakest first. A read:
 
@@ -97,6 +99,8 @@ export class CustomerBranchProvider extends ConfigurationBranchProvider {
 }
 ```
 
+- `attach` runs after every load, also after a reload that is then refused. Read your settings there, not in the constructor.
+- `valuesOf` must not call `Configuration.get`: it runs inside a read.
 - Inside one branch, a provider's values lie over the values the sources gave for that branch.
 - The configuration checks every map a provider answers, once per map, and drops a refused value for its path only, with one warning. Values of one root that pass alone but that the schemas refuse together (a rule across two keys) are all dropped, with one warning naming the root; the values under the provider's other roots are still served. While the configuration reloads, a map checked before keeps its checked values and a new map throws `InvalidOperation`.
 - `valuesOf` is called only for a branch the provider `provides` and a root its `roots()` lists. A provider fails closed by throwing from `valuesOf` when it should have values it has not loaded: the read throws.

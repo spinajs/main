@@ -5,7 +5,7 @@
 ## How it works
 
 1. **Driver boot.** `Orm.resolve()` resolves the class registered under each connection's `Driver` token, passing the connection entry. See [Connections](01-connections.md).
-2. **Driver container.** `OrmDriver.resolve()` creates `driver.Container` as a child of the root container and registers `StandardModelToSqlConverter` as `ModelToSqlConverter`, `StandardObjectToSqlConverter` as `ObjectToSqlConverter`, plus `JsonValueConverter`, `UuidConverter`, `UniversalValueConverter` and `Int64ValueConverter`.
+2. **Driver container.** `OrmDriver.resolve()` creates `driver.Container` as a child of the root container and registers `StandardModelToSqlConverter` as `ModelToSqlConverter`, `StandardObjectToSqlConverter` as `ObjectToSqlConverter`, `TableMigrationLock` as `MigrationLock`, plus `SqlExpressions`, `JsonValueConverter`, `UuidConverter`, `UniversalValueConverter` and `Int64ValueConverter`.
 3. **Dialect bindings.** A dialect driver overrides `resolve()`, calls `super.resolve()`, then registers its implementations: `SqlDriver.resolve()` in `@spinajs/orm-sql` binds the generic SQL statements and compilers, and each dialect driver binds its overrides plus its `IdentifierQuoter`, `LiteralQuoter` and `ServerResponseMapper` (see the exceptions in [Services and extension points](#services-and-extension-points)). The container resolves the last registration of a token, so a registration made after `super.resolve()` wins.
 4. **Builder creation.** `createQuery()` calls `DI.resolve('OrmConnection', [descriptor.Connection])` to get the model's driver and resolves the builder from `driver.Container` with `[driver, model]`. `OrmDriver.select()`, `insert()`, `update()`, `del()`, `schema()` and `index()` resolve from the same container. The builder keeps that container as `builder.Container`.
 5. **Statement creation.** Each builder call resolves an abstract statement from `builder.Container`, eg. `container.resolve(WhereStatement, [column, operator, value, builder])`. The dialect's concrete class comes back. See [Query builder](05-query-builder.md).
@@ -65,6 +65,8 @@ Every token is an abstract class with `compile(): ICompilerOutput` (or `ICompile
 | `DropTableCompiler`, `DropViewCompiler`, `CreateViewCompiler` | the matching schema builders | `ICompilerOutput` |
 | `CreateDatabaseCompiler`, `DropDatabaseCompiler` | the matching schema builders | `ICompilerOutput` |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | the matching schema builders | `ICompilerOutput` |
+| `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler` | the matching schema builders; PostgreSQL and PGlite only | `ICompilerOutput` |
+| `SessionSettingsQueryCompiler` | `SessionSettingsQueryBuilder.toDB()`, right after `BEGIN`; see [Session settings](34-session-settings.md) | `ICompilerOutput` |
 | `RawSchemaQueryCompiler` | `RawSchemaQueryBuilder.toDB()` | `ICompilerOutput` |
 | `LimitQueryCompiler` | the dialect's select and delete compilers | `ICompilerOutput` |
 | `OrderByQueryCompiler` | the dialect's select compiler | `ICompilerOutput` |
@@ -90,10 +92,14 @@ Every statement extends `QueryStatement` (`IQueryStatement`): `TableAlias`, `Boo
 | `InQueryStatement` | `whereIn` / `whereNotIn` with a sub-select | `subQuery`, `column`, `not`, owning builder |
 | `ExistsQueryStatement` | `whereExist` / `whereNotExists` | `subQuery`, `not` |
 | `SelectQueryStatement` | base of the two above | `builder`, `tableAlias?` |
-| `BetweenStatement` | `whereBetween` / `whereNotBetween` | `column`, `values`, `not`, `tableAlias` |
-| `InSetStatement` | `whereInSet` / `whereNotInSet` | `column`, `values`, `not`, `tableAlias` |
-| `StartsWithStatement` | `whereStartsWith(column, prefix)` | `column`, `prefix`, `tableAlias` |
-| `ExactlyStatement` | `whereExactly(column, value)` | `column`, `value`, `tableAlias` |
+| `BetweenStatement` | `whereBetween` / `whereNotBetween` | `column`, `values`, `not`, `tableAlias`, `{ container, model? }?` (what converts the bounds) |
+| `InSetStatement` | `whereInSet` / `whereNotInSet` | `column`, `values`, `not`, `tableAlias`, `model?` |
+| `StartsWithStatement` | `whereStartsWith(column, prefix)` | `column`, `prefix`, `tableAlias`, `model?` |
+| `ExactlyStatement` | `whereExactly(column, value)` | `column`, `value`, `tableAlias`, `model?` |
+| `ReadableDatetimeStatement` | `whereReadableDatetime(column)` | `column`, `tableAlias`, `model?` |
+| `SessionSettingStatement` | `whereSessionSetting`, `whereInSessionList`, `whereInSessionRecords`, `whereColumnIsSessionSetting` | `Setting`, `Match` (a `SessionSettingMatch`: `kind` is `'equals'`, `'list'`, `'records'` or `'column'`), owning builder |
+| `RoleMembershipStatement` | `whereMemberOfRole(role)` | `Role`, owning builder |
+| `PolicyExistsStatement` | `wherePolicyExists(table, filter)` | `Table`, `Filter` (a `PolicyFilter`: `permissive?`, `except?`), owning builder |
 | `ColumnStatement` | `select(column)`, `columns()` | `column`, `alias`, `tableAlias`, column descriptor |
 | `ColumnRawStatement` | `select(RawQuery)` | `RawQuery` |
 | `ColumnMethodStatement` | `min`, `max`, `sum`, `avg`, `count` | `column`, `ColumnMethods`, `alias`, `tableAlias` |
@@ -111,6 +117,8 @@ Statement implementations that qualify a column or resolve `outer()` use three e
 | `qualifierOf(builder)` | What a column of `builder` is qualified with: its query's alias, else its table. Read at compile time, so it follows a later `setAlias()`. |
 | `outerBuilder(builder, levels)` | The builder `outer(column, levels)` names, through each query's `CorrelationSource`. Throws `InvalidOperation` when the query is not a sub-query that many levels deep. |
 
+Some statements expose what they hold, for a compiler or a middleware that inspects a query: `WhereStatement` has `Column`, `Operator`, `Value` and `IsAggregate` (the condition belongs in `HAVING`); `ColumnStatement` has `Column`, `Alias`, `TableAlias`, `Descriptor` and `IsWildcard` (the column is `*`); `JoinStatement` has `Joined`, the table, alias and model it reads. `JoinStatement.nestUnder(ownerAlias, separator)` puts a join under the alias of the populated relation it belongs to, and `columnCopiesIn(copy)` maps the columns of a join to those of its clone; the select builder calls both. A `ConcatExpression` holds its `Parts`, each a `ConcatPart`: a string or number to bind, an `OuterColumn` or a `Wrap`. A `LikeLiteral` holds `Text` and `Match` (a `LikeMatch`: `'contains'`, `'startsWith'` or `'endsWith'`).
+
 `mergeInsertResults(results)` folds the driver results of a split multi-row insert into one: rows concatenated in order, `RowsAffected` summed, the last `LastInsertId`.
 
 `InSetStatement` carries the rules every dialect shares: a `null`, `undefined` or `SET_DELIMITER`-containing value throws `InvalidArgument`, per-value tests are OR-ed for a match and AND-ed as `NOT ...` for a negation, and an empty list compiles to `(1 = 0)` / `(1 = 1)`. `escapeLikeValue()` and `LIKE_ESCAPE_CHARACTER` serve its portable `LIKE` form in `@spinajs/orm-sql`.
@@ -120,7 +128,7 @@ Statement implementations that qualify a column or resolve `outer()` use three e
 | Class | Contract | Registered by core |
 | --- | --- | --- |
 | `IdentifierQuoter` | `quote(name)` quotes one identifier; `quoteQualified(name)` quotes each dot-separated part. | No. A driver that registers none fails on its first query. |
-| `LiteralQuoter` | `quote(value)` writes a value as a SQL literal. Used only by `CREATE VIEW` and `CREATE EVENT`, which the engine stores as text. | No. |
+| `LiteralQuoter` | `quote(value)` writes a value as a SQL literal. Used only by `CREATE VIEW`, `CREATE EVENT` and `CREATE POLICY`, which the engine stores as text. | No. |
 | `TableAliasCompiler` | `compile(builder, table?)` renders `[database.]table [as alias]` for FROM, INSERT INTO, UPDATE, DELETE and DDL. `@Singleton`. | No. `SqlDriver` binds `SqlTableAliasCompiler`. |
 
 ## Services and extension points
@@ -130,8 +138,8 @@ Statement implementations that qualify a column or resolve `outer()` use three e
 | Compiler tokens (`SelectQueryCompiler`, `OrderByQueryCompiler`, ...) | Turn a builder into SQL. | `Sql*Compiler` classes bound by `SqlDriver.resolve()`, plus dialect overrides. See [`@spinajs/orm-sql`](../orm-sql/README.md). | `this.Container.register(MyCompiler).as(Token)` in the driver's `resolve()`, after `super.resolve()`. |
 | Statement classes (`WhereStatement`, `JoinStatement`, ...) | Build one SQL fragment with its bindings. | `Sql*Statement` classes bound by `SqlDriver.resolve()`, plus dialect overrides | Same. Implement `build()` and `clone(parent?)`. |
 | `IdentifierQuoter` | Identifier quoting. | none; `BacktickIdentifierQuoter` (MySQL, SQLite), `BracketIdentifierQuoter` (MSSQL), `DoubleQuoteIdentifierQuoter` (PostgreSQL) | Register in the driver's `resolve()`. Resolve it from `driver.Container` to quote names in raw SQL. |
-| `LiteralQuoter` | Literal values in view and event bodies. | none; `SqlLiteralQuoter` (SQLite), `MySqlLiteralQuoter`, `MsSqlLiteralQuoter`, `PostgresLiteralQuoter` | Register in the driver's `resolve()`. |
-| `SqlExpressions` | SQL the dialects spell differently, for raw SQL: `castText`, `datetimeText`, `contains`, `equalsExactly`. See [SQL helpers](17-sql-helpers.md#dialect-expressions). | Base class registered by `OrmDriver.resolve()`, every method throws `NotSupported`; `SqliteSqlExpressions`, `MySqlSqlExpressions`, `MsSqlSqlExpressions`, `PostgresSqlExpressions` | Subclass, register `.as(SqlExpressions)` in the driver's `resolve()`. |
+| `LiteralQuoter` | Literal values in view, event and policy bodies. | none; `SqlLiteralQuoter` (SQLite), `MySqlLiteralQuoter`, `MsSqlLiteralQuoter`, `PostgresLiteralQuoter` | Register in the driver's `resolve()`. |
+| `SqlExpressions` | SQL the dialects spell differently, for raw SQL: `castText`, `datetimeText`, `contains`, `equalsExactly`, `readableDatetime`, `concat`, `rowLock`. See [SQL helpers](17-sql-helpers.md#dialect-expressions). | Base class registered by `OrmDriver.resolve()`, every method throws `NotSupported`; `SqliteSqlExpressions`, `MySqlSqlExpressions`, `MsSqlSqlExpressions`, `PostgresSqlExpressions` | Subclass, register `.as(SqlExpressions)` in the driver's `resolve()`. |
 | `TableAliasCompiler` | Table references. | `SqlTableAliasCompiler`; `MsSqlTableAliasCompiler`, `PostgresTableAliasCompiler` | Register in the driver's `resolve()`. |
 | `ServerResponseMapper` | Normalizes a raw insert response to `DbServerResponse`, and reports the keys of the inserted rows with `insertedKeys(response, insert)`. | Base class `read()` throws `MethodNotImplemented`; `SqliteServerResponseMapper`, `MysqlServerResponseMapper`, `PostgresServerResponseMapper`, `MsSqlServerResponseMapper`. | Subclass, implement `read(response, pkNames?)`, override `insertedKeys()` when the dialect knows the keys another way (the protected `returnedKeys()` gives the keys of the `RETURNING` rows alone), register in the driver's `resolve()`. |
 | `DefaultValueBuilder<T>` | Column defaults in DDL: `date()`, `dateTime()`, `value(val)`, `raw(query)`; fields `Query`, `Value`. Resolved by `ColumnQueryBuilder.default()`. | abstract; `SqlDefaultValueBuilder` (MySQL), `SqlLiteDefaultValueBuilder` (SQLite), `PostgresDefaultValueBuilder`, `MsSqlDefaultValueBuilder`. | Register in the driver's `resolve()`. See [Schema builder](09-schema-builder.md). |
@@ -143,6 +151,21 @@ Statement implementations that qualify a column or resolve `outer()` use three e
 | `Transactions` | The transactions of one connection: begin, commit or rollback, savepoints, `afterCommit`, session settings, `lockTableShared()`, `schemaChange()`. `driver.transaction()` forwards to its `run()`. | `Transactions`, one per driver (`driver.Transactions`); `PostgresTransactions`, `MySqlTransactions`, `MsSqlTransactions`, `SqliteTransactions` | Extend the engine's class and register it `.as(Transactions)` after `super.resolve()`. The driver keeps the SQL primitives `_begin` ... `_dispose`. See [Transactions](08-transactions.md#services-and-extension-points). |
 
 `ISupportedFeature` from `driver.supportedFeatures()` switches core behaviour: `insertReturning` gates `InsertQueryBuilder.returning()` and key read-back on insert, `concurrentTransactions: false` makes `transaction()` queue outermost transactions, `events` tells callers whether `EventQueryBuilder` compiles, `nativeJson` tells them whether `json()` columns have a JSON type or are text, and `sessionSettings` tells them whether the driver applies `SessionSettings` when a transaction begins. The driver's `MaxBindings` and `MaxInsertRows` make `InsertQueryBuilder` split a multi-row insert into several statements. See [Connections](01-connections.md).
+
+### DI tokens
+
+`@spinajs/orm` exports a typed token for each string key it uses in the container, so you can resolve or replace what is behind it:
+
+| Token | Key | Resolves to |
+| --- | --- | --- |
+| `MODELS` | `__models__` | The classes `@Model` registered; read with `DI.getRegisteredTypes(MODELS.key)`. |
+| `MIGRATIONS` | `__migrations__` | The classes `@Migration` registered. |
+| `ORM_CONNECTION` | `OrmConnection` | The driver of a connection: `DI.resolve(ORM_CONNECTION, [name, ModelClass?])`, after the [`ConnectionRouter`](01-connections.md) routed it. `null` when no connection answers. |
+| `ORM_MODEL_FACTORY` | `__orm_model_factory__` | A new model instance: `[ModelClass]`. |
+| `ORM_DB_VALUE_CONVERTERS` | `__orm_db_value_converters__` | The map from a column's data type to its `ValueConverter` class. |
+| `ORM_RELATION_HAS_MANY_FACTORY`, `ORM_RELATION_HAS_MANY_TO_MANY_FACTORY` | `__orm_relation_has_many_factory__`, `__orm_relation_has_many_to_many_factory__` | The class of a relation list: `[type]`. |
+
+### Replacing a compiler
 
 ```ts sample
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
@@ -197,7 +220,7 @@ The catalog reads `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`
 - A `LazyQueryStatement` or a sub-select statement builds a clone of its builder at compile time. Every statement implementation must implement `clone(parent?)` and rebind to `parent`; the abstract classes in `@spinajs/orm` have no `clone()` of their own.
 - An array from `toDB()` (multi-statement DDL) is sent one `executeOnDb` per statement, each awaited before the next.
 - No dialect is a fallback for another: `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper` and `TableExistsCompiler` have no default registration, so a missing one fails on first use instead of emitting another dialect's SQL.
-- `QueryContext.Transaction` is set by drivers for their own `BEGIN` / `COMMIT` statements; builders never use it.
+- `QueryContext.Transaction` is set by drivers for their own `BEGIN` / `COMMIT` statements, and by `SessionSettingsQueryBuilder`. No other builder uses it.
 - `@spinajs/orm` has no runtime import cycle, and CI keeps it that way: dependency-cruiser's `no-circular` rule (`npm run deps`) plus `scripts/check-orm-cycles.mjs`, which fails when the known-violations baseline lists an orm cycle again. `SelectQueryBuilder.populate()` finds the relation classes through a registry that `relations.ts` fills when it loads, so import the package entry (`@spinajs/orm`), not single files of it.
 
 ## Best practices
@@ -291,4 +314,4 @@ export async function largeUnpaidOrders(driver: OrmDriver, threshold: number): P
 - [Injecting your own builders](../orm-sql/09-injecting-your-own-builders.md): replace `SelectQueryBuilder` and the other builders through DI; `clone()` caveats.
 - [Query compilers](../orm-sql/02-query-compilers.md): how a builder becomes SQL, every compiler token, writing and registering a compiler.
 - [Statements](../orm-sql/03-statements.md): what a statement is, overriding one and adding a new one.
-- [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md): each dialect's overrides.
+- [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md), [`@spinajs/orm-pglite`](../orm-pglite/README.md): each dialect's overrides.

@@ -1,6 +1,6 @@
 # Mocks
 
-`generateClientFiles({ manifest, mocks: true })` writes `client.mocks.ts` next to `client.ts`. The file holds:
+`spinajs generate:client --mocks` writes `client.mocks.ts` next to `client.ts`. The file holds:
 
 - `mock<Dto>(overrides?, options?)` for every schema `client.ts` declares;
 - `mockPage` and `mockCursorPage`, re-exported from `@spinajs/client/mocks`;
@@ -31,9 +31,19 @@ await client.users.list({}); // rejects with MockNotImplemented
 | `seed` | `1` | The same seed, schema and overrides always give the same value. |
 | `optional` | `'some'` | `'some'`: each optional property appears on a seeded coin flip. `'all'`: every optional property appears. |
 | `maxDepth` | `3` | From this nesting depth on, optional properties and optional array items are left out, and a `null` or scalar branch of a union is picked, so recursive types end. |
-| `formats` | none | A sampler per string format, for example `{ email: () => faker.internet.email() }`. Its values must still pass the format, or the mock throws `MockError`. |
+| `formats` | none | A sampler per string format, for example `{ email: () => faker.internet.email() }`. Its values must still pass the format, or the mock throws `MockError`. It gets an `Rng`: draw from that to keep the value tied to the seed. |
 
-`overrides` replaces top-level properties of the generated object. The overrides are not validated.
+`overrides` replaces top-level properties of the generated object. The overrides are copied and not validated.
+
+`Rng` is the seeded generator behind the samplers: `next()` gives a number from 0 up to but not including 1, `int(min, max)` an integer with both ends included, `pick(items)` one item, `chance()` a coin flip, and `child(key)` an independent generator for a part of the value.
+
+```ts sample
+import type { MockOptions } from '@spinajs/client/mocks';
+
+export const polish: MockOptions = {
+  formats: { email: (rng) => `${rng.pick(['anna', 'jan', 'ewa'])}${rng.int(1, 999)}@example.pl` },
+};
+```
 
 The seed of a nested value is derived from its parent's seed and its property name. Adding a property to a DTO does not change the values of the other properties.
 
@@ -63,6 +73,8 @@ Some schemas cannot be mocked faithfully. Their mock throws `MockUnsupported` in
 
 A schema the sampler supports can still have no value, for example an empty number range or a `maxLength` shorter than its format. The mock then throws `MockError`.
 
+The error of an unsupported schema, `MockUnsupported`, has `code` (`MOCK001`), `mock` (what was asked for) and `issue`, a `MockIssue` with `schema`, `pointer` and `message`. `MockNotImplemented` has `route`, such as `users.get`.
+
 ## Server behaviour the mocks mirror
 
 Three behaviours of the server's schema handling show through in mocks. They are the server's, not the mocks', and the mocks follow them so that their data passes.
@@ -90,11 +102,29 @@ mockPage(item, { total, page, pageSize, firstPage }); // { items, total }
 mockCursorPage(item, { count, next }); // { items, next }
 ```
 
-`item(i)` gets the index of the item across all pages. `mockPage` defaults to one full page of 20 items, with pages counted from `firstPage` (default 1). `mockCursorPage` defaults to 20 items and `next: null`.
+`item(i)` gets the index of the item across all pages. `mockPage` defaults to one full page of 20 items, with pages counted from `firstPage` (default 1). `mockCursorPage` defaults to 20 items and `next: null`. A negative or fractional number throws `RangeError`.
+
+When the app has a DTO called `Page` or `CursorPage`, `mockPage` or `mockCursorPage` in `client.mocks.ts` is the mock of that DTO. Import the helper from `@spinajs/client/mocks` instead.
+
+## Mocks of other schemas
+
+The sampler works on any draft-07 schema, without generated code. `mockSchema(schemas, schema, label, options?)` samples one schema, and `mockFrom(schemas, name, overrides?, options?)` one of a named set whose members may refer to each other by name. `label` appears in errors. `mockIssue(schemas, name)` returns the `MockIssue` that `mockFrom` would throw with, or `undefined`; `schemaIssue(schemas, schema, label)` does the same for one schema. The result is cached per `schemas` object, so do not change it after the first call.
+
+```ts sample
+import { mockFrom, mockIssue, type MockSchemas } from '@spinajs/client/mocks';
+
+const schemas: MockSchemas = {
+  Order: { type: 'object', required: ['id', 'lines'], properties: { id: { type: 'string', format: 'uuid' }, lines: { type: 'array', minItems: 1, items: { $ref: 'Line' } } } },
+  Line: { type: 'object', required: ['sku', 'quantity'], properties: { sku: { type: 'string', pattern: '^[A-Z]{3}-[0-9]{4}$' }, quantity: { type: 'integer', minimum: 1, maximum: 99 } } },
+};
+
+if (mockIssue(schemas, 'Order')) throw new Error('Order cannot be mocked');
+export const order = mockFrom<{ id: string; lines: { sku: string; quantity: number }[] }>(schemas, 'Order', {}, { seed: 7 });
+```
 
 ## MSW handlers
 
-`generateClientFiles({ manifest, mocks: true, msw: true })` also writes `client.msw.ts`: one [MSW](https://mswjs.io) request handler per route, answering with the data of `client.mocks.ts`. `msw` without `mocks` throws, because the handlers need the mock data. `client.msw.ts` is the only generated file that imports `msw`, and it has no `'use client'` directive and no React import, so it runs in Node test runners and in browsers.
+`spinajs generate:client --mocks --msw` also writes `client.msw.ts`: one [MSW](https://mswjs.io) request handler per route, answering with the data of `client.mocks.ts`. `--msw` without `--mocks` fails, because the handlers need the mock data. `client.msw.ts` is the only generated file that imports `msw`, and it has no `'use client'` directive and no React import, so it runs in Node test runners and in browsers.
 
 ```ts
 import { HttpResponse } from 'msw';
@@ -129,7 +159,7 @@ Paths come from the manifest and are translated from Express 5 to MSW syntax:
 | `/a/b\?c` | `/a/b%3Fc`: MSW ignores the query of a request, so a literal `?` matches only as the encoded path character |
 | `/a/b\\c` | `/a/b\\c`: a literal backslash, which MSW would otherwise read as an escape; it matches the request `/a/b%5Cc` |
 
-MSW has no optional groups and no named wildcards, so an optional group becomes one handler per combination, all sharing the override. A parameter name MSW cannot read (anything but letters, digits and underscores, such as `:"my-id"` or `:$id`) gets no handler: the generator reports diagnostic `MSW001` on `client.msw.ts`, naming the controller, the handler and the path, and writes the other routes. Aborting would lose `client.ts` for the sake of one route.
+MSW has no optional groups and no named wildcards, so an optional group becomes one handler per combination, all sharing the override. A parameter name MSW cannot read (anything but letters, digits and underscores, such as `:"my-id"` or `:$id`) gets no handler: the generator reports diagnostic `MSW001` on `client.msw.ts`, naming the controller, the handler and the path, and writes the other routes.
 
 ### Requirements
 

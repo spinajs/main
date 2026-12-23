@@ -2,13 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { Intl } from '@spinajs/intl';
 import { DataValidator } from '@spinajs/validation';
 import type { IContainer } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
 import { BaseController, BasePath, CONTROLLED_DESCRIPTOR_SYMBOL, Controllers, Get, HttpServer, MemoryThrottleStore, Ok, Post, RateLimit, RateLimitMiddleware, RawJsonResponse, ThrottleMiddleware, ThrottleStore, configuredRateLimit, documentedAnswer, rateLimitSchema, rateLimitsSchema, resolveRouteMiddlewares } from '../src/index.js';
@@ -36,7 +36,7 @@ const descriptorOf = (type: object) => Reflect.getMetadata(CONTROLLED_DESCRIPTOR
 const routeMiddlewaresOf = (type: object, method: string) => descriptorOf(type).Routes.get(method)!.Middlewares;
 /** A middleware built with `new` gets what its @Autoinject properties would, from `container`. */
 async function wired<T extends RateLimitMiddleware>(mw: T, container: IContainer): Promise<T> {
-  readingFrom(mw, container);
+  bindConfigurationContainer(mw, container);
   Object.defineProperty(mw, 'Validator', { value: await container.resolve(DataValidator) });
   return mw;
 }
@@ -453,6 +453,14 @@ describe('RateLimitMiddleware', () => {
     });
   });
 
+  describe('declared unlimited under the shipped validation options', () => {
+    it('stays false: the option check does not coerce it to text', async () => {
+      const mw = await makeObjectMiddleware({ config: false }, { validation: { coerceTypes: true } });
+      expect(await registrationError(mw)).to.eq(undefined);
+      expect(mw.isEnabled(ROUTE, CONTROLLER)).to.eq(false);
+    });
+  });
+
   describe('rateLimitSchema', () => {
     it('describes false or settings over the default, refusing unknown and out-of-range settings', () => {
       const schema = rateLimitSchema({ limit: 30, windowSeconds: 60, by: 'ip' }, 'POST /x') as { default: unknown; anyOf: { enum?: unknown[]; propertyNames?: unknown; properties?: Record<string, unknown> }[] };
@@ -795,7 +803,7 @@ describe('RateLimitMiddleware', () => {
       expect(Number(limited.answerHeaders?.['Retry-After'])).to.be.within(1, 60);
 
       const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true, rules: [{ path: '/', limit: 1, windowSeconds: 60 }] as IThrottleRule[] } } } });
-      const throttle = readingFrom(new ThrottleMiddleware(), container);
+      const throttle = bindConfigurationContainer(new ThrottleMiddleware(), container);
       Object.defineProperty(throttle, 'Store', { value: { increment: () => ({ count: 2, resetAt: Date.now() + 60_000 }) } });
       Object.defineProperty(throttle, 'Log', { value: { warn: sinon.stub() } });
       const throttled = await throttle.onBefore({ req: { path: '/x', method: 'GET', socket: {} } as never, res: { set: () => undefined } as never, storage: { realIp: '1.2.3.4' } as never });

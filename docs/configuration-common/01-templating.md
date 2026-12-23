@@ -7,6 +7,8 @@ function format(customVars: ConfVariables | null, layout: string): string;
 type ConfVariables = { message?: string } & { [key: string]: unknown };
 ```
 
+`ConfVariables` is written as `IConfiguStatiVariables & IConfigVariable`: the first holds `message`, the second any other key.
+
 ## How it works
 
 1. `format()` checks `customVars.message`. When it is a non-empty string, it formats `message` first, with the same `customVars`, so `message` can carry its own placeholders.

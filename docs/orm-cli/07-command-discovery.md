@@ -12,16 +12,18 @@ The package ships a config file that adds its compiled `cli` directory to `syste
 | File | Command class | Command |
 | --- | --- | --- |
 | `cli/MigrateUp.js` | `MigrateUpCommand` | `migrate-up` |
+| `cli/MigrateSeed.js` | `MigrateSeedCommand` | `migrate-seed` |
 | `cli/MigrateDown.js` | `MigrateDownCommand` | `migrate-down` |
 | `cli/MigrateStatus.js` | `MigrateStatusCommand` | `migrate-status` |
 | `cli/MigrateResolve.js` | `MigrateResolveCommand` | `migrate-resolve` |
-| `cli/MigrateCreate.js` | `MigrateCreateCommand`, next to its constants and helpers | `migrate-create` |
+| `cli/MigrateCreate.js` | `MigrateCreateCommand` | `migrate-create` |
+| `cli/MigrateDiff.js` | `MigrateDiffCommand` | `migrate-diff` |
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `system.dirs.cli` | `string[]` | appends `<root>/node_modules/@spinajs/orm-cli/lib/cli` and `<root>/../node_modules/@spinajs/orm-cli/lib/cli` | absolute directory paths | Where `Cli` looks for this package's commands. `<root>` is `process.env.WORKSPACE_ROOT_PATH ?? process.cwd()`; `<flavour>` is `cjs` when `module` is defined, else `mjs` |
+| `system.dirs.cli` | `string[]` | appends `<root>/node_modules/@spinajs/orm-cli/lib/cli` and `<root>/../node_modules/@spinajs/orm-cli/lib/cli` | absolute directory paths | Where `Cli` looks for this package's commands. `<root>` is `process.env.WORKSPACE_ROOT_PATH ?? process.cwd()` |
 
 | Environment variable | Meaning |
 | --- | --- |
@@ -46,7 +48,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Command directory | Config key `system.dirs.cli`, read once per `Cli` instance | The two paths above | Your own directories, appended by your config | Append a directory that holds your own command files; this package's entries stay, because arrays concatenate |
-| `'__cli_command__'` | String token; `@Command` registers each of the five classes under it when the module is evaluated | the five command classes | none | Read-only. `Cli` does not use it, so importing `@spinajs/orm-cli` does not by itself add commands to the bin |
+| `'__cli_command__'` | String token; `@Command` registers each command class under it when the module is evaluated | the seven command classes | none | Read-only. `Cli` does not use it, so importing `@spinajs/orm-cli` does not by itself add commands to the bin |
 
 ### Run the commands without the bin
 
@@ -80,7 +82,7 @@ void main();
 - **Only `lib/` is scanned.** A checkout of this package that was never built has no `lib/cli`, and `Cli` logs `Directory ... not exists` at `debug`, because the directory is under `node_modules`. Its commands are then missing from `--help`.
 - **`<root>` is the working directory.** Start the bin from the directory that holds `node_modules`, from one level below it, or set `WORKSPACE_ROOT_PATH`.
 - **Command classes are not instantiated at discovery.** Only the invoked command resolves an `Orm`; `spinajs --help` opens no database connection.
-- **The bin exits with `process.exitCode`.** `migrate-up` and `migrate-status` report "not current" through it. A `@spinajs/cli` whose bin ends with a bare `process.exit(0)` loses it; run the classes directly in that case.
+- **The bin exits with `process.exitCode`.** `migrate-up`, `migrate-status` and `migrate-diff` report "not current" through it.
 
 ## Best practices
 

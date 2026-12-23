@@ -1,5 +1,5 @@
 export const SCHEDULER_PACKAGE = '@spinajs/scheduler';
-export { Clock, DbClock, DbTimeSource, parseDuration, computeBackoff, isRetryable, NonRetryableError, Heartbeat } from '@spinajs/durable';
+export { Clock, DbClock, DbTimeSource, computeBackoff, isRetryable, NonRetryableError, Heartbeat } from '@spinajs/durable';
 export type { RetryPolicyOptions, NormalizedRetry, TimerHandle } from '@spinajs/durable';
 export { DurableSystemClock as SchedulerSystemClock } from '@spinajs/durable';
 export { SqlDbTimeSource } from '@spinajs/durable';
@@ -20,10 +20,7 @@ export * from './models/RunAttemptModel.js';
 export * from './models/RunStepModel.js';
 export * from './models/RunLogModel.js';
 export * from './models/ErrorGroupModel.js';
-export * from './migrations/Scheduler_2026_10_15_00_00_00.js';
-export * from './migrations/Scheduler_2026_11_16_00_00_00.js';
-export * from './migrations/Scheduler_2026_11_26_00_00_00.js';
-export * from './migrations/Scheduler_2026_12_16_00_00_00.js';
+export * from './migrations/index.js';
 export * from './decorators.js';
 export { SystemTask, systemTaskOf } from '@spinajs/queue';
 export * from './registry/definitions.js';
