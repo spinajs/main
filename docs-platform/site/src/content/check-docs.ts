@@ -42,7 +42,11 @@ export async function checkDocs(repoRoot: string): Promise<string[]> {
 }
 
 /** What the Markdown of a page needs for its template. The rules of `package` look at the whole folder: packageReadmeProblems. */
-const TEMPLATE_RULES: Partial<Record<PageTemplate, (markdown: string) => ConventionProblem[]>> = { home: validateIndex };
+const TEMPLATE_RULES: Record<PageTemplate, ((markdown: string) => ConventionProblem[]) | undefined> = {
+  article: undefined,
+  home: validateIndex,
+  package: undefined,
+};
 
 export function pageConventionProblems(markdown: string, template: PageTemplate, tree?: Root): ConventionProblem[] {
   return [...validateConventions(tree ?? markdown), ...(TEMPLATE_RULES[template]?.(markdown) ?? [])].sort((a, b) => a.line - b.line);

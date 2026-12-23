@@ -33,6 +33,12 @@ describe('site build over a fixture repository', () => {
     expect(files).not.toContain('parts/index.html');
   });
 
+  it('has one H1 on every page, from the page title or from the component of a landing page', async () => {
+    for (const file of (await listDist(fixture)).filter((path) => path.endsWith('.html'))) {
+      expect((await readDist(fixture, file)).match(/<h1[\s>]/g), file).toHaveLength(1);
+    }
+  });
+
   it('shows the title once and keeps GitHub heading anchors', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);

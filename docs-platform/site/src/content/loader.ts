@@ -20,6 +20,9 @@ import { loadDocsTree, type DocSource } from './tree.ts';
 /** Bump when the stored entry shape or the rendering pipeline changes, so cached entries are rendered again. */
 const ENTRY_FORMAT = 8;
 
+/** `splash` is a landing page. Its component in MarkdownContent.astro prints the H1. */
+const STARLIGHT_TEMPLATES: Record<PageTemplate, 'doc' | 'splash'> = { article: 'doc', home: 'doc', package: 'doc' };
+
 interface PreparedPage {
   page: DocSource;
   siteMarkdown: string;
@@ -121,6 +124,7 @@ function entryData(page: DocSource, settings: SiteSettings, template: PageTempla
     rawUrl: page.rawUrl,
     package: page.package,
     pageTemplate: template,
+    template: STARLIGHT_TEMPLATES[template],
     editUrl: settings.editBranch === undefined ? false : `${settings.repoUrl}/edit/${settings.editBranch}/docs/${page.sourcePath}`,
     head: [{ tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: page.rawUrl } }],
   };

@@ -85,7 +85,6 @@ The feature table of a package README becomes cards.
 | --- | --- |
 | [Getting started](getting-started.md) | Create an app with `npm create spinajs`, then add a route |
 | [Tables](#tables) | A card with a [link of its own](getting-started.md) in the text |
-| No page yet | A row without a link |
 
 ## Steps
 

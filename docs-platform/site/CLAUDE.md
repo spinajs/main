@@ -59,18 +59,22 @@ part is missing, add it to the file that owns it:
 `templateOf` in `../model/src/page-template.ts` names the template of a page by its path; the page has it as `pageTemplate`. All text
 stays in the Markdown of the page. A template places it and adds computed facts. To give a page a template:
 
-1. Add the name and its path to `templateOf`.
-2. Add a check of the Markdown it needs to `TEMPLATE_RULES` in `src/content/check-docs.ts`. A block that is missing is an error only when
-   the page makes no sense without it. The rules of a package README are in `../model/src/package-readme.ts`.
-3. Choose the component in `src/components/overrides/MarkdownContent.astro`. Its default slot is the rendered Markdown;
-   `Astro.slots.render('default')` gives it as a string, to split it at the headings.
-4. Only for a landing page: set Starlight's `template: 'splash'` in `entryData` of `src/content/loader.ts`. The page then has no page
-   title, no side columns and no padding, and `Hero` prints the H1. The menu on phones stays.
-5. Add a page to `test/fixtures/design/docs/`, and raise `ENTRY_FORMAT`.
+1. Add the name and its path to `templateOf`. The type check then asks for the next two.
+2. `TEMPLATE_RULES` in `src/content/check-docs.ts`: a check of the Markdown it needs, or `undefined`. A block that is missing is an error
+   only when the page makes no sense without it. The rules of a package README are in `../model/src/package-readme.ts`.
+3. `STARLIGHT_TEMPLATES` in `src/content/loader.ts`: `splash` for a landing page, else `doc`. A `splash` page has no page title, no side
+   columns and no padding, so its component must print the H1 with `Hero`. The menu on phones stays.
+4. Choose the component in `src/components/overrides/MarkdownContent.astro`. Its default slot is the rendered Markdown;
+   `Astro.slots.render('default')` gives it as a string. To place the sections one by one, cut it before each
+   `<div class="sl-heading-wrapper level-h2">`, never at `<h2`, which stands inside that box. The first landing page adds one function
+   for this; the others use it.
+5. Add a page to `test/fixtures/design/docs/`. Raise `ENTRY_FORMAT` only when a plugin in `src/markdown/` changes too.
 
-Cards come from a table in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
+Cards come from tables in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
 `Feature | What it does`. The first cell is the title with the link, the second the text. A table with other columns stays a table. The
 markup is that of `Card.astro`, except that the title is no heading, so it takes no anchor from a real one. Change both together.
+Cards of another page, with a command or a code block, are built there as well, chosen by the columns of the table. A component does
+not read cards out of HTML.
 
 ## Design rules
 

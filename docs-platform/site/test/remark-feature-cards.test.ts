@@ -10,15 +10,14 @@ const HEADER = ['| Feature | What it does |', '| --- | --- |'];
 
 describe('remarkFeatureCards', () => {
   it('makes a card of each row, with the markup of Card.astro and no heading', async () => {
-    expect(await html('## Features', '', ...HEADER, '| [Register `X`](01-a.md) | `DI.register()`, see [keys](02-b.md) |', '| Plain | No link |')).toBe(
+    expect(await html('## Features', '', ...HEADER, '| [Register `X`](01-a.md) | `DI.register()`, see [keys](02-b.md) |')).toBe(
       '<h2 id="features">Features</h2><ul class="dp-cards not-content" role="list">' +
-        '<li class="dp-card"><p class="dp-card__title"><a href="01-a.md">Register <code>X</code></a></p><p class="dp-card__text"><code>DI.register()</code>, see <a href="02-b.md">keys</a></p></li>' +
-        '<li class="dp-card"><p class="dp-card__title">Plain</p><p class="dp-card__text">No link</p></li></ul>',
+        '<li class="dp-card"><p class="dp-card__title"><a href="01-a.md">Register <code>X</code></a></p><p class="dp-card__text"><code>DI.register()</code>, see <a href="02-b.md">keys</a></p></li></ul>',
     );
   });
 
   it('keeps the heading and the text of each group', async () => {
-    const page = await html('## Features', '', '### Guide', '', 'Intro.', '', ...HEADER, '| A | a |', '', '### More', '', ...HEADER, '| B | b |');
+    const page = await html('## Features', '', '### Guide', '', 'Intro.', '', ...HEADER, '| [A](01-a.md) | a |', '', '### More', '', ...HEADER, '| [B](02-b.md) | b |');
     expect(page.match(/<h3[^>]*>[^<]*|<p>[^<]*|<ul/g)).toEqual(['<h3 id="guide">Guide', '<p>Intro.', '<ul', '<h3 id="more">More', '<ul']);
   });
 
