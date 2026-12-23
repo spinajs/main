@@ -6,7 +6,7 @@ Subclass `fsFTP` to change how it connects, navigates or transfers files, regist
 
 1. `fsService` collects every class registered under `fs` with `DI.RootContainer.Registry.getTypes(fs)`.
 2. For each `fs.providers` entry it picks the class whose **class name** equals `service`. Your subclass named `fsFTPResilient` is selected by `service: 'fsFTPResilient'`.
-3. `DI.resolve(subclass, [config])` creates it with the entry as `Options` and awaits its `resolve()`. With `@PerInstanceCheck()`, each `name` gets one instance.
+3. The entry is checked against the options schema of `fsFTP` and the subclass's own, if it has one. `DI.resolve(subclass, [options])` creates it with the checked copy as `Options` and awaits its `resolve()`. With `@PerInstanceCheck()`, each `name` gets one instance.
 4. The instance is published under its `name` as it is, and the [middlewares](04-middlewares-on-the-ftp-provider.md) see it like any other provider.
 
 Override the protected `doX` hooks (`doDownload`, `doWriteStream`, ...), not the public methods: they are final, and the base constructor throws `InvalidOperation` for a subclass that overrides one.
@@ -30,7 +30,7 @@ Protected members available to a subclass:
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `Options` | `IFtpConfig` (public) | The provider's config entry; add your own keys to it |
+| `Options` | `IFtpConfig` (public) | The provider's checked config entry; [add your own keys](#add-an-option-of-your-own) to it |
 | `FtpClient` | `Client` from `basic-ftp` | The connection; created in `resolve()` |
 | `TempFs` | `fs` | Getter for the provider named `fs-temp` |
 | `Logger` | `Log` | The `fs` logger |
@@ -47,7 +47,7 @@ Protected members available to a subclass:
 ## Best practices
 
 - Call `super.resolve()` first in an overridden `resolve()`; it creates `FtpClient` and connects.
-- Read new config keys from `this.Options` and type them with an interface that extends `IFtpConfig`.
+- Read new config keys from `this.Options`, type them with an interface that extends `IFtpConfig` and declare them with `@OptionsSchema`. A key no schema declares is logged as a warning.
 - Keep every call to `FtpClient` sequential: one `basic-ftp` client runs one command at a time.
 - Use an [`FsMiddleware`](04-middlewares-on-the-ftp-provider.md) instead of a subclass for cross-cutting checks (guards, auditing) that apply to every provider type. A middleware runs before and after the IO and cannot hold it, so serialising calls needs a subclass.
 
@@ -97,10 +97,10 @@ export class fsFTPResilient extends fsFTP {
 
       await this.FtpClient.access({
         host: this.Options.host,
-        port: this.Options.port ?? 21,
+        port: this.Options.port,
         user: this.Options.user,
         password: this.Options.password,
-        secure: this.Options.secure ?? false,
+        secure: this.Options.secure,
       });
     }
 
@@ -114,6 +114,39 @@ export class fsFTPResilient extends fsFTP {
 export async function publishDailyReport(day: string, csv: string) {
   await getFs('ftp-partner').write(`incoming/${day}.csv`, csv, 'utf-8');
 }
+```
+
+### Add an option of your own
+
+The subclass inherits the options schema of `fsFTP` and declares only its own keys. An entry with a negative `keepAliveMs` fails the boot, and one without it gets `30000`.
+
+```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { fsFTP, IFtpConfig } from '@spinajs/fs-ftp';
+
+interface KeepAliveOptions extends IFtpConfig {
+  keepAliveMs: number;
+}
+
+@Injectable('fs')
+@PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  properties: { keepAliveMs: { type: 'integer', minimum: 0, default: 30000 } },
+})
+export class fsFTPKeepAlive extends fsFTP {
+  constructor(public override Options: KeepAliveOptions) {
+    super(Options);
+  }
+
+  public async resolve() {
+    await super.resolve();
+    this.FtpClient.ftp.socket.setKeepAlive(true, this.Options.keepAliveMs);
+  }
+}
+
+// fs.providers entry: { service: 'fsFTPKeepAlive', name: 'ftp-partner', host: 'ftp.partner.example', user: 'reports', password: '...', keepAliveMs: 10000 }
 ```
 
 ### Run your own work on shutdown

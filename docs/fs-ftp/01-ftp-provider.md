@@ -1,6 +1,6 @@
 # FTP provider
 
-`fsFTP` is a file provider that stores files on an FTP or explicit-FTPS server. Add it to `fs.providers` with `service: 'fsFTP'`, then get it by its `name` anywhere you would use a local provider.
+`fsFTP` is a file provider that stores files on an FTP or FTPS server. Add it to `fs.providers` with `service: 'fsFTP'`, then get it by its `name` anywhere you would use a local provider.
 
 ## How it works
 
@@ -8,8 +8,8 @@
 2. `FsBootstrapper.bootstrap()` (from `@spinajs/fs`) registers the `__file_provider__` factory that `getFs()` and `@FileSystem()` call.
 3. `fsService.resolve()` reads `fs.providers`. Entries with the same `name` collapse; the last one wins.
 4. `fsService` finds the type registered under `fs` whose class name equals `service` (`'fsFTP'`). No match throws `ResolveException('Type fsFTP not registered ...')`: you did not import `@spinajs/fs-ftp`.
-5. `fsService` calls `DI.resolve(fsFTP, [providerConfig])`. The config object becomes `fsFTP.Options`.
-6. `fsFTP.resolve()` creates a `basic-ftp` `Client`, routes its log to the `fs` logger, and calls `Client.access()` with `host`, `port` (default `21`), `user`, `password` and `secure` (default `false`).
+5. The entry is checked against the options schema of `fsFTP`; a bad entry throws `InvalidConfiguration` with the path, the entry name and the key, and nothing connects. `fsService` calls `DI.resolve(fsFTP, [options])` with the checked copy, defaults filled in. It becomes `fsFTP.Options`.
+6. `fsFTP.resolve()` creates a `basic-ftp` `Client`, routes its log to the `fs` logger, and calls `Client.access()` with `host`, `port`, `user`, `password` and `secure`.
 7. On success it logs `Connected to ftp server at <host>:<port>` at `info` and installs a `trackProgress()` handler that logs every transfer at `debug`.
 8. On failure it throws `IOFail('Cannot connect to ftp server: <reason>')`. `fsService.resolve()` fails with it, so the application does not boot.
 9. `fsService` publishes the instance itself in the `__file_provider_instance__` map under its `name`. Nothing wraps it; registered [middlewares](04-middlewares-on-the-ftp-provider.md) run inside its methods.
@@ -41,13 +41,16 @@ Each FTP provider is one entry in `fs.providers`.
 | --- | --- | --- | --- | --- |
 | `fs.providers[].service` | `string` | none | `'fsFTP'`, or the class name of an `fsFTP` subclass | Selects the class `fsService` instantiates |
 | `fs.providers[].name` | `string` | none | unique across providers | Provider name for `getFs()`, `@FileSystem()` and `fs://` URIs; also the `fsFTP.Name` |
-| `fs.providers[].host` | `string` | none | host name or IP | FTP server address |
-| `fs.providers[].port` | `number` | `21` | TCP port | FTP control port |
-| `fs.providers[].user` | `string` | none | | Login user |
-| `fs.providers[].password` | `string` | none | | Login password; `basic-ftp` masks it as `PASS ###` in the command log |
-| `fs.providers[].secure` | `boolean` | `false` | `true`, `false` | `true` upgrades the control connection with `AUTH TLS` (explicit FTPS) |
-| `fs.providers[].logVerbose` | `boolean` | none | `true`, `false` | `true` logs every FTP command and response to the `fs` logger at `debug`; see [Important behaviour](#important-behaviour) |
+| `fs.providers[].host` | `string` | required | host name or IP, not empty | FTP server address |
+| `fs.providers[].port` | `number` | `21` | integer, `1` to `65535` | FTP control port. Set it for `secure: 'implicit'`, whose usual port is `990` |
+| `fs.providers[].user` | `string` | none | | Login user. Without it `basic-ftp` logs in as `anonymous` |
+| `fs.providers[].password` | `string` | none | | Login password; `basic-ftp` masks it as `PASS ###` in the command log. Without it `basic-ftp` sends `guest`, also for a named `user` |
+| `fs.providers[].secure` | `boolean` or `'implicit'` | `false` | `true`, `false`, `'implicit'` | `true` upgrades the control connection with `AUTH TLS` (explicit FTPS); `'implicit'` speaks TLS from the first byte |
+| `fs.providers[].logVerbose` | `boolean` | `false` | `true`, `false` | `true` logs every FTP command and response to the `fs` logger at `debug`; see [Important behaviour](#important-behaviour) |
+| `fs.providers[].provider` | `string` | none | another provider's `name` | `fsService` creates that provider first; `fsFTP` does not use it |
 | `fs.defaultProvider` | `string` | none | a provider `name` | Set it to the FTP provider's name to make the `@spinajs/fs` helpers use FTP when no provider is passed |
+
+A string from an environment variable is converted: `port: '2121'` and `secure: 'true'` work. A key that is left out, `undefined` or `null` gets its default. A key the table does not list is logged as a warning and passed on.
 
 `fsFTP` also needs a provider named **`fs-temp`**. Every download, `read()`, `copy()`, cross-provider `move()`, `zip()` and `unzip()` goes through a local temp file on it. `zip()` and `unzip()` without `dstFs` default to this `TempFs`. `@spinajs/fs` ships no default `fs-temp` entry; configure it yourself.
 
@@ -70,7 +73,7 @@ fs: {
 }
 ```
 
-Type a config object with the exported `IFtpConfig` interface when you build it in code.
+Type a config object with the exported `IFtpConfig` interface when you build it in code. `new fsFTP(options)` checks nothing; pass the options through `checkOptions(fsFTP, options)` from `@spinajs/configuration` first. It throws for a missing `host` and fills the defaults.
 
 ## Services and extension points
 
@@ -117,7 +120,6 @@ export class ReportDistributor {
 - `dispose()` closes the FTP connection, so `DI.dispose()` releases it.
 - `logVerbose: true` routes every FTP command and response to the `fs` logger at `debug` instead of `console`. Without it, FTP commands are not logged.
 - Transfer progress is logged at `debug` for every chunk `basic-ftp` reports: file name, bytes of this transfer and bytes overall.
-- `secure` is typed `boolean`. `basic-ftp` also accepts `'implicit'` for implicit FTPS on port 990; the value passes through to `Client.access()` untouched. Any other value, also the string `'true'` from an environment variable, connects **without** TLS: write `secure: process.env.FTP_SECURE === 'true'`.
 - `@FileSystem('fs-temp')` is a getter. `fsFTP` reads `fs-temp` on every operation, so `fs-temp` does not need to be resolved before the FTP provider.
 
 ## Best practices
