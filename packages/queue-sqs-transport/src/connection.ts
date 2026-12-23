@@ -550,7 +550,7 @@ export class SqsQueueClient extends QueueClient {
       return;
     }
 
-    if (this.RetryMode !== 'transport') {
+    if (this.RetryMode === 'redrive') {
       this.Log.error({ error, messageName: message.Name, queueUrl: desc.url }, 'Handler failed for ${messageName} on ${queueUrl}, leaving message for redelivery');
       return;
     }
@@ -566,7 +566,7 @@ export class SqsQueueClient extends QueueClient {
 
   /** A body that is not a JSON object has no type and no route. Redrive mode leaves it to AWS; transport mode dead-letters it. */
   protected async handleUnparseable(desc: ISqsSubscriptionDescriptor, m: SqsReceived, cause: unknown): Promise<void> {
-    if (this.RetryMode !== 'transport') {
+    if (this.RetryMode === 'redrive') {
       this.Log.error({ error: cause, queueUrl: desc.url, connection: this.Options.name }, 'Unparseable SQS message on ${queueUrl} ( ${connection} ), leaving for redelivery / DLQ');
       return;
     }

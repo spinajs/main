@@ -41,21 +41,21 @@ The connection entry is the whole object in `queue.connections[]`. SQS settings 
 | `queue.connections[].name` | `string` | none, required | unique per app | Connection name. Routing entries and `QueueService.get(name)` use it. |
 | `queue.connections[].defaultQueueChannel` | `string` | none | SQS queue URL | Where a job goes when `queue.routing` has no entry (or an entry without `channel`) for it. |
 | `queue.connections[].defaultTopicChannel` | `string` | none | SQS queue URL | Same, for events. |
-| `queue.connections[].options.region` | `string \| null` | SDK default (`AWS_REGION`, shared config) | AWS region, not empty | Passed to `SQSClient`. |
-| `queue.connections[].options.endpoint` | `string \| null` | SDK default (the AWS endpoint for the region) | absolute URL | Custom endpoint, for example LocalStack `http://localhost:4566`. |
+| `queue.connections[].options.region` | `string` | SDK default (`AWS_REGION`, shared config) | AWS region, not empty | Passed to `SQSClient`. |
+| `queue.connections[].options.endpoint` | `string` | SDK default (the AWS endpoint for the region) | absolute URL | Custom endpoint, for example LocalStack `http://localhost:4566`. |
 | `queue.connections[].options.credentials` | `{ accessKeyId: string; secretAccessKey: string }` | SDK default credential chain | static key pair, both keys required | Static credentials. Leave unset to use env vars, a profile, an instance role or IRSA. |
 | `queue.connections[].options.waitTimeSeconds` | `number` | `20` | `0`-`20` (SQS limit) | Long-poll wait of each `ReceiveMessage`. See [Consuming messages](03-consuming-messages.md). |
 | `queue.connections[].options.maxMessages` | `number` | `1` | `1`-`10` (SQS limit) | `MaxNumberOfMessages` per receive. |
-| `queue.connections[].options.visibilityTimeout` | `number \| null` | the queue's own setting | `0`-`43200` seconds (SQS limit) | `VisibilityTimeout` per receive: how long a failed message stays hidden before redelivery. |
+| `queue.connections[].options.visibilityTimeout` | `number` | the queue's own setting | `0`-`43200` seconds (SQS limit) | `VisibilityTimeout` per receive: how long a failed message stays hidden before redelivery. |
 | `queue.connections[].options.receiveErrorBackoffMs` | `number` | `500` | `0`-`2147483647` ms | First sleep after a failed receive. |
 | `queue.connections[].options.receiveErrorBackoffMaxMs` | `number` | `10000` | `0`-`2147483647` ms; below `receiveErrorBackoffMs` it is raised to it | Cap of the doubling receive-error sleep. |
 | `queue.connections[].options.retryMode` | `'redrive' \| 'transport'` | `'redrive'` | `'redrive'`, `'transport'` | Who retries and dead-letters a failed message: the queue's visibility timeout and redrive policy, or the transport by the delivery decision. See [Retry modes](03-consuming-messages.md#retry-modes). |
 | `queue.connections[].defaultQueueDeadLetterChannel` | `string` | none | SQS queue URL | `'transport'` mode only: where a message goes when its route has no `deadLetterChannel`. |
 | `queue.connections[].retryDelay` | `number` | `0` | whole ms, `>= 0` | `'transport'` mode only: the exponential backoff base of a route without `backoff`. |
 
-The numbers are whole numbers. `null`, which an unset environment variable reads as, means "not set" for `region`, `endpoint`, `credentials`, `visibilityTimeout` and the three default channels; it is refused for every other key.
+The numbers are whole numbers. `null`, which an unset environment variable reads as, means "not set" for every key.
 
-Keys of `IQueueConnectionOptions` the SQS transport reads **nowhere**, and does not check: `login`, `password`, `host`, `port`, `queue`, `clientId`, `credentialProvider`, `reconnectDelay`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout`, `receiptTimeout` and `debug`. There is no `options.queueUrl`: put queue URLs in `defaultQueueChannel`, `defaultTopicChannel` or `queue.routing`.
+Keys of `IQueueConnectionOptions` the SQS transport reads **nowhere**, and warns about as unknown: `login`, `password`, `host`, `port`, `queue`, `clientId`, `credentialProvider`, `reconnectDelay`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout`, `receiptTimeout` and `debug`. There is no `options.queueUrl`: put queue URLs in `defaultQueueChannel`, `defaultTopicChannel` or `queue.routing`.
 
 ```ts
 // config/queue.ts

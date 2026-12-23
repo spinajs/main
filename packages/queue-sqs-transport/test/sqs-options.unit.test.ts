@@ -5,7 +5,7 @@ import { AutoinjectService, checkOptions, Configuration, FrameworkConfiguration,
 import { DI, Injectable, NewInstance, PerInstanceCheck } from '@spinajs/di';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { QueueClient, type IQueueConnectionOptions } from '@spinajs/queue';
-import { SqsQueueClient, type ISqsConnectionOptions } from '../src/index.js';
+import { SqsQueueClient } from '../src/index.js';
 import { resolveSqsClient } from './support/client.js';
 import { STANDARD } from './support/recording-client.js';
 
@@ -110,10 +110,8 @@ describe('sqs transport: connection options schema', () => {
     expect(optionsOf({ waitTimeSeconds: '5', maxMessages: '10', visibilityTimeout: '120' })).to.include({ waitTimeSeconds: 5, maxMessages: 10, visibilityTimeout: 120 });
   });
 
-  it('takes null, an unset environment variable, for what AWS or the route decides', () => {
-    const unset = { region: null, endpoint: null, credentials: null, visibilityTimeout: null };
-    const channels = { defaultQueueChannel: null, defaultTopicChannel: null, defaultQueueDeadLetterChannel: null };
-    expect(checkOptions(SqsQueueClient, entry(unset, channels))).to.deep.include({ ...channels, options: { ...DEFAULTS, ...unset } });
+  it('takes null, an unset environment variable, as not set', () => {
+    expect(checkOptions(SqsQueueClient, entry({ region: null, credentials: null, maxMessages: null }, { defaultQueueChannel: null }))).to.deep.equal({ service: 'SqsQueueClient', name: 'sqs', retryDelay: 0, options: DEFAULTS });
   });
 
   it('requires a name', () => {
@@ -124,12 +122,12 @@ describe('sqs transport: connection options schema', () => {
   const REFUSED: [string, unknown[]][] = [
     ['region', ['', {}]],
     ['endpoint', ['', 'not a url']],
-    ['waitTimeSeconds', [-1, 21, 1.5, null]],
-    ['maxMessages', [0, 11, null]],
+    ['waitTimeSeconds', [-1, 21, 1.5]],
+    ['maxMessages', [0, 11]],
     ['visibilityTimeout', [-1, 43_201]],
-    ['receiveErrorBackoffMs', [-1, 2 ** 31, null]],
-    ['receiveErrorBackoffMaxMs', [-1, 2 ** 31, null]],
-    ['retryMode', ['both', null]],
+    ['receiveErrorBackoffMs', [-1, 2 ** 31]],
+    ['receiveErrorBackoffMaxMs', [-1, 2 ** 31]],
+    ['retryMode', ['both']],
   ];
   for (const [key, values] of REFUSED) {
     it(`refuses options.${key} out of its range`, () => {
@@ -154,35 +152,9 @@ describe('sqs transport: connection options schema', () => {
     expect(JSON.stringify({ ...error, message: error.message })).to.not.include(SECRET);
   });
 
-  it('warns about no key of the options interface, and about a misspelled one', () => {
-    // Required<>: a key added to the interface has to be added here, and so declared.
-    const every: Required<Omit<IQueueConnectionOptions, 'options'>> & { options: Required<ISqsConnectionOptions> } = {
-      service: 'SqsQueueClient',
-      name: 'every-key',
-      clientId: 'c',
-      login: 'l',
-      password: 'p',
-      host: 'h',
-      port: 1,
-      queue: 'q',
-      defaultTopicChannel: STANDARD,
-      defaultQueueChannel: STANDARD,
-      defaultQueueDeadLetterChannel: STANDARD,
-      reconnectDelay: 1,
-      heartbeatIncoming: 1,
-      heartbeatOutgoing: 1,
-      connectionTimeout: 1,
-      receiptTimeout: 1,
-      debug: true,
-      retryDelay: 1000,
-      credentialProvider: 'Provider',
-      options: { region: 'eu-central-1', endpoint: 'http://localhost:4566', credentials: { accessKeyId: 'a', secretAccessKey: 'b' }, waitTimeSeconds: 20, maxMessages: 5, visibilityTimeout: 120, receiveErrorBackoffMs: 1000, receiveErrorBackoffMaxMs: 30_000, retryMode: 'transport' },
-    };
-    expect(checkOptions(SqsQueueClient, every)).to.deep.equal(every);
-    expect(undeclared()).to.deep.equal([]);
-
-    checkOptions(SqsQueueClient, entry({}, { name: 'misspelled', defaultQueueChanel: STANDARD }));
-    expect(undeclared()).to.deep.equal(['SqsQueueClient.defaultQueueChanel']);
+  it('warns about a misspelled key and one SQS does not use', () => {
+    checkOptions(SqsQueueClient, entry({}, { defaultQueueChanel: STANDARD, host: 'h' }));
+    expect(undeclared()).to.deep.equal(['SqsQueueClient.defaultQueueChanel', 'SqsQueueClient.host']);
   });
 
   it('gives a subclass its own option and default next to the inherited ones', () => {
