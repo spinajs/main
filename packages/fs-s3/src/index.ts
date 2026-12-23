@@ -18,7 +18,7 @@ import {
 } from '@aws-sdk/client-s3';
 
 import { Upload } from '@aws-sdk/lib-storage';
-import { checkOptions, Config, implementationClassOf, OptionsSchema } from '@spinajs/configuration';
+import { checkOptions, Config, OptionsSchema } from '@spinajs/configuration';
 import path, { extname } from 'path';
 import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { createReadStream, existsSync } from 'fs';
@@ -221,7 +221,7 @@ export class fsS3 extends fs {
 
   private signerOptions(signer: NonNullable<IS3Config['signer']>): IS3UrlSigner {
     const options = { ...signer, bucket: this.Options.bucket, s3Client: this.S3 };
-    const type = implementationClassOf(DI.RootContainer, signer.service);
+    const type = DI.RootContainer.getImplementation(signer.service);
     return type ? checkOptions(type, options, `fs.providers.${this.Options.name}.signer`) : options;
   }
 
