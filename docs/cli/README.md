@@ -18,14 +18,15 @@ The package ships the `spinajs` bin (`lib/cli.js`).
 
 | Feature | What it does |
 | --- | --- |
-| [Running the CLI](01-running-the-cli.md) | The `spinajs` bin: boot order, framework options, help, version, exit codes, the built-in `configuration:dump` |
-| [Commands](02-commands.md) | `CliCommand` and `@Command`: names, aliases, subcommands, how a command is resolved from DI and how to replace one |
+| [Running the CLI](01-running-the-cli.md) | The `spinajs` bin: boot order, framework options, help, version, exit codes, modules it imports first (`system.cli.imports`) |
+| [Commands](02-commands.md) | `CliCommand` and `@Command`: names, aliases, subcommands, how a command is resolved from DI, how to replace one, `@SystemTask` for work without a user |
 | [Arguments and options](03-arguments-and-options.md) | `@Argument` and `@Option`: required, variadic, choices, parsers, env- and config-backed defaults |
 | [Lifecycle hooks and commander access](04-lifecycle-hooks.md) | `onCreation`, `onPreAction`, `onPostAction`, `CliCommandHook` around every command's action, and the re-exported commander API |
 | [Command discovery](05-command-discovery.md) | `system.dirs.cli`: how command files are found, and how a package ships its own commands |
-| [Argv provider](06-argv-provider.md) | The `__cli_argv_provider__` factory that hands argv to the parser; replace it for tests and custom entry points |
+| [Argv provider](06-argv-provider.md) | The `CLI_ARGV_PROVIDER` factory that hands argv to the parser; replace it for tests and custom entry points |
 | [`Cli` service](07-cli-service.md) | The service that builds the command tree and runs it; subclass it, translate help text, run it from your own entry point |
-| [Command reference](08-command-reference.md) | Every command the `spinajs` bin ships (`build`, `doctor`, `upgrade`, `manifest:diff`, the generators, `configuration:dump`) with its options and exit codes, and the commands of `@spinajs/http` and `@spinajs/orm-cli` |
+| [Command reference](08-command-reference.md) | Every command this package ships (`build`, `doctor`, `upgrade`, `manifest:diff`, the generators, `configuration:dump`, `authz:verify`, `authz:export`, `authz:import`) with its options and exit codes |
+| [Commands of other packages](09-commands-of-other-packages.md) | Every command and global option that other `@spinajs/*` packages add, with a link to its page |
 
 ## Recipes
 
@@ -106,7 +107,7 @@ See [Manifest diff and CI](../manifest/diff-and-ci.md) for `manifest:diff` and a
 - `@spinajs/di`: every command and the `Cli` service are resolved from the DI container.
 - `@spinajs/configuration`: loads `system.dirs.cli`, consumes `--app`, `--env`, `--apppath` and `--config-path`, and backs `@Option({ configKey })`.
 - `@spinajs/reflection`: its `@ListFromFiles` lists the command files.
-- `@spinajs/log`: commander errors and the bin's messages go through the framework logger.
+- `@spinajs/log`: once it is loaded, commander errors and the bin's messages go through the framework logger.
 - `@spinajs/intl`: optional; when its global `__` works, help text is translated.
 - [`@spinajs/orm`](../orm/README.md): its migration commands ship in `@spinajs/orm-cli`, built on this package.
 
