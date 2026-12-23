@@ -199,7 +199,12 @@ export function httpHarness(opts: HttpHarnessOptions = {}): BehaviourHarness {
     register(host) {
       const world = host.world;
       currentLinks = world.rbac?.links;
-      for (const [path, value] of AUTHZ_HTTP_TEST_DEFAULTS) if (testHost.config().get(path) === undefined) host.setConfig(path, value);
+      // Read whole: a key missing in a section the world sets is not filled, though a read of the key alone gives its schema default.
+      const section = testHost.config().get(['authz', 'http']);
+      for (const [path, value] of AUTHZ_HTTP_TEST_DEFAULTS) {
+        const held = path.slice(2).reduce<unknown>((at, key) => (typeof at === 'object' && at !== null ? Reflect.get(at, key) : undefined), section);
+        if (held === undefined) host.setConfig(path, value);
+      }
       if (world.lane?.http?.env !== undefined) host.setConfig(['configuration', 'isProduction'], world.lane.http.env === 'production');
       for (const [key, value] of Object.entries(world.lane?.http?.config ?? {})) host.setConfig([key], value);
       host.setConfig(['authz', 'http', 'access', 'domain'], domain);

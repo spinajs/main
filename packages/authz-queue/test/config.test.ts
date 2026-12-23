@@ -65,9 +65,9 @@ describe('authz-queue configuration through @Config', () => {
       for (const domain of ['', 'nowhere']) {
         const child = await boot({});
         setPastSchema(await child.resolve(Configuration), 'authz.queue.domain', domain);
-        // DI caches the hook in root; a fresh one reads this child's domain.
+        // DI builds and caches the hook in root, so it has to be bound to the child to read its domain.
         DI.uncache(AuthzQueueHook);
-        const hook = (await child.resolve(AuthzQueueHook)) as unknown as { service(): Promise<unknown> };
+        const hook = bindConfiguration(await child.resolve(AuthzQueueHook), child) as unknown as { service(): Promise<unknown> };
         const failure = await hook.service().then(
           () => undefined,
           (e: unknown) => e,
