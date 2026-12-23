@@ -16,33 +16,40 @@ export const SCHEDULER_CONFIGURATION_SCHEMA = {
   description: 'Scheduler configuration validation',
   type: 'object',
   properties: {
-    enabled: { type: 'boolean' },
-    tick: { type: 'integer', minimum: 100 },
-    leaseTtl: { type: 'integer', minimum: 3000 },
-    shutdownGrace: { type: 'integer', minimum: 0 },
-    progressFlush: { type: 'integer', minimum: 100 },
-    runLogLimit: { type: 'integer', minimum: 0 },
-    maxStepResultBytes: { type: 'integer', minimum: 0 },
-    emitTimeout: duration,
+    enabled: { type: 'boolean', default: true },
+    tick: { type: 'integer', minimum: 100, default: 1000 },
+    leaseTtl: { type: 'integer', minimum: 3000, default: 60000 },
+    shutdownGrace: { type: 'integer', minimum: 0, default: 30000 },
+    progressFlush: { type: 'integer', minimum: 100, default: 1000 },
+    runLogLimit: { type: 'integer', minimum: 0, default: 1000 },
+    maxStepResultBytes: { type: 'integer', minimum: 0, default: 65536 },
+    emitTimeout: { ...duration, default: '24h' },
     retention: {
       type: 'object',
+      default: {},
       properties: {
-        enabled: { type: 'boolean' },
-        schedule: { type: 'string' },
-        runs: duration,
-        logs: duration,
-        errors: duration,
+        enabled: { type: 'boolean', default: true },
+        schedule: { type: 'string', default: '30 3 * * *' },
+        runs: { ...duration, default: '30d' },
+        logs: { ...duration, default: '7d' },
+        errors: { ...duration, default: '90d' },
       },
     },
-    events: { type: 'object', properties: { pollInterval: { type: 'integer', minimum: 100 } } },
+    events: { type: 'object', default: {}, properties: { pollInterval: { type: 'integer', minimum: 100, default: 1000 } } },
     // read by @spinajs/scheduler-http; the `scheduler` module has this one schema
     http: {
       type: 'object',
+      default: {},
       // a Node timer longer than 2^31-1 ms fires after 1 ms
-      properties: { runWaitTimeout: { type: 'integer', minimum: 0, maximum: 2147483647 } },
+      properties: {
+        runWaitTimeout: { type: 'integer', minimum: 0, maximum: 2147483647, default: 30000 },
+        // 0 sends no heartbeat
+        sse: { type: 'object', default: {}, properties: { heartbeat: { type: 'integer', minimum: 0, maximum: 2147483647, default: 15000 } } },
+      },
     },
     cli: {
       type: 'object',
+      default: {},
       properties: {
         http: {
           type: 'object',
@@ -56,13 +63,15 @@ export const SCHEDULER_CONFIGURATION_SCHEMA = {
     },
     tenancy: {
       type: 'object',
+      default: {},
       properties: {
-        reconcileInterval: { type: 'integer', minimum: 1000 },
-        concurrency: { type: 'integer', minimum: 1 },
+        reconcileInterval: { type: 'integer', minimum: 1000, default: 60000 },
+        concurrency: { type: 'integer', minimum: 1, default: 10 },
       },
     },
     schedules: {
       type: 'array',
+      default: [],
       items: {
         type: 'object',
         required: ['name'],

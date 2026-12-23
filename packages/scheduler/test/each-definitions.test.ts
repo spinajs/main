@@ -3,7 +3,6 @@ import {
   buildDefinitions,
   definitionHash,
   NoScheduleTenancy,
-  resolveSchedulerConfig,
   SCHEDULER_CONFIGURATION_SCHEMA,
   ScheduledTask,
   ScheduleValidationError,
@@ -46,18 +45,14 @@ describe("tenancy: 'each' in a definition", () => {
     expect(serializeDefinition(makeDef('x', { every: '1m', tenancy: 'each' }, Task))).to.include({ tenancy: 'each' });
   });
 
-  it('reads the tenancy keys with their defaults and validates them', () => {
-    expect(resolveSchedulerConfig(undefined).tenancy).to.deep.eq({ reconcileInterval: 60_000, concurrency: 10 });
-    expect(
-      resolveSchedulerConfig(JSON.parse('{"tenancy":{"concurrency":2}}') as Parameters<typeof resolveSchedulerConfig>[0])
-        .tenancy,
-    ).to.deep.eq({ reconcileInterval: 60_000, concurrency: 2 });
+  it('declares the tenancy keys with their bounds and defaults', () => {
     expect(SCHEDULER_CONFIGURATION_SCHEMA.properties.schedules.items.properties.tenancy).to.deep.eq({
       enum: ['none', 'each'],
     });
+    expect(SCHEDULER_CONFIGURATION_SCHEMA.properties.tenancy).to.deep.include({ default: {} });
     expect(SCHEDULER_CONFIGURATION_SCHEMA.properties.tenancy.properties).to.deep.eq({
-      reconcileInterval: { type: 'integer', minimum: 1000 },
-      concurrency: { type: 'integer', minimum: 1 },
+      reconcileInterval: { type: 'integer', minimum: 1000, default: 60_000 },
+      concurrency: { type: 'integer', minimum: 1, default: 10 },
     });
   });
 
