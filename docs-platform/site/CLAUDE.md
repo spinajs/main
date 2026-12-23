@@ -80,14 +80,12 @@ real `docs/`.
 
 ## Traps
 
-- **`ENTRY_FORMAT`** in `src/content/loader.ts`: raise it when the stored HTML or entry data changes, for example with `src/markdown/`,
-  `code-theme.ts` or `diagram-theme.ts`. CSS does not need it. Otherwise the cache keeps old pages, and the preview does not show that: it starts
+- **`ENTRY_FORMAT`** in `src/content/loader.ts`: raise it when the stored HTML or entry data changes, for example with `src/markdown/`
+  or `code-theme.ts`. CSS and `diagram-theme.ts` do not need it. Otherwise the cache keeps old pages, and the preview does not show that: it starts
   without caches. Two branches that raise it to the same number merge without a conflict, so compare it with the base after
   each merge or rebase and raise it again.
 - **One Astro command at a time per checkout.** `build`, `typecheck` and `npm run lint` write the same
   `node_modules/.astro/data-store.json` and break it side by side. Then delete the file. The two preview commands share `.cache/preview/`.
 - **CRLF.** On Windows the files in `docs/` can have CRLF line ends. A parser accepts them; a script that edits files keeps them.
-- **`Cannot find package '@docs-platform/model'`** after lines that start with `[offload]`: the worker machine lacks the package.
-  Repeat that command with `OFFLOAD=off` in front.
 - **Search** has no index in `astro dev`. Use the preview.
 - **`button.markdown-copy`** and its text "Copied" stay: `docs-platform/deploy/bin/csp-check.ts` looks for them.
