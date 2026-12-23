@@ -11,8 +11,7 @@ and bank-transfer payments in a `payments` table.
    one `Key -> Value` pair per entry.
 2. Every query builder created for a model (`createQuery()`, behind `Payment.where()`,
    `Payment.all()`, `Payment.get()`, ...) has a `DiscriminationMapMiddleware` built from that
-   model's descriptor attached to it. Relation loaders for `@HasMany`, `@HasManyToMany` and
-   recursive `@BelongsTo` attach one built from the target model's descriptor to their query.
+   model's descriptor attached to it.
 3. The driver executes the query and returns raw rows.
 4. For each row, the builder calls `modelCreation(row)` on its middlewares in reverse pipeline
    order: highest `order` first, among equal orders the last attached first. The first non-`null`
@@ -48,6 +47,16 @@ sequenceDiagram
   Builder-->>Caller: Payment[] (mixed classes)
 ```
 
+### Which loads use the map
+
+| Load | Mapped class |
+| --- | --- |
+| A query on the model, `get()`, `stream()` | yes |
+| `await order.Payments.populate()` on a loaded `@HasMany` or `@BelongsTo` | yes |
+| `query.populate()` of a `@HasManyToMany`, and of a recursive `@HasMany` | yes |
+| `query.populate()` of a `@HasMany` or a `@BelongsTo` | no, the declared target class |
+| `await order.Payments.populate()` on a loaded `@HasManyToMany` | no, the declared target class |
+
 ## Decorators
 
 | Decorator | Target | Options | Effect |
@@ -78,7 +87,7 @@ The map lives on the descriptor as `IDiscriminationMap`:
 
 | Service | Role | Default implementation | How to override |
 | --- | --- | --- | --- |
-| `DiscriminationMapMiddleware` | A query middleware with only `modelCreation()`, picking the class per row. | Constructed with the model descriptor by `createQuery()` and the relation loaders. It is not resolved from DI. | Attach your own with `query.attachMiddleware()`. It is attached later, so its `modelCreation()` runs first; return `null` to fall through to the map. |
+| `DiscriminationMapMiddleware` | A query middleware with only `modelCreation()`, picking the class per row. | Constructed with the model descriptor by `createQuery()`. It is not resolved from DI. | Attach your own with `query.attachMiddleware()`. It is attached later, so its `modelCreation()` runs first; return `null` to fall through to the map. |
 
 ```ts
 import { ModelBase, QueryMiddleware } from '@spinajs/orm';
@@ -107,12 +116,12 @@ const payments = await Payment.where('CustomerId', customerId).attachMiddleware(
 - A falsy discriminator (`null`, `''`, `0`) and a value missing from the map both produce the
   queried class.
 - The ORM does **not** write the discriminator. Set the column yourself when you create a row.
-- Each mapped class is instantiated with its own descriptor. Without its own `@Model()` it is not in
-  `Orm.Models` and gets no table columns, so `hydrate()` cannot apply converters and `toSql()`
-  writes nothing.
-- Rows built from nested data are not discriminated. `OneToOneRelationHydrator` and
-  `OneToManyRelationHydrator` always create the declared target class, eg. for a `@BelongsTo`
-  joined into the parent select.
+- The discriminator must be in the select list. `Payment.query().select('Id')` creates the queried
+  class for every row.
+- Every mapped class needs its own `@Model()`. Without it the class has no descriptor, and the first
+  row that maps to it fails the query with a `TypeError`.
+- Rows built from nested data are not discriminated: a `@BelongsTo` joined into the parent select and
+  a `@HasMany` array passed to `hydrate()` create the declared target class.
 - `model.attach(child)` matches relations by constructor identity. A `CardPayment` is not attached to
   a relation whose target is `Payment`.
 - The unit of work's identity map keys rows by table name, so a row reached once as `Payment` and
@@ -135,7 +144,7 @@ const payments = await Payment.where('CustomerId', customerId).attachMiddleware(
 ## Patterns and antipatterns
 
 ```ts
-// Don't: CardPayment has no @Model, so it is not registered and gets no table columns
+// Don't: CardPayment has no @Model, so a row with Method 'card' fails the query
 export class CardPayment extends PaymentColumns<CardPayment> {
   public CardLast4: string;
 }
@@ -226,6 +235,6 @@ export async function recordCardPayment(customerId: number, amount: number, last
 
 - [Models](02-models.md): `@Model()`, descriptor inheritance and why each mapped class needs its own decorators.
 - [Query builder](05-query-builder.md): query middleware, `QueryMiddleware` and `IQueryMiddleware`.
-- [Relations](06-relations.md): which relation loaders apply the target's map.
+- [Relations](06-relations.md): `populate()` on a query and on a relation object.
 - [Unit of work](07-unit-of-work.md): identity map keyed by table.
 - [Converters and hydration](04-converters-and-hydration.md): the hydrators that build nested relation rows.
