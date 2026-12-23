@@ -97,7 +97,7 @@ abstract class LogTarget<T extends ICommonTargetOptions> extends SyncService {
 
 Option shapes of `@spinajs/log`'s `ConsoleTarget` and `FileTarget`, exported here so other packages can type them.
 
-- `IColoredConsoleTargetOptions.theme`: one colour (or list) per level name. `ColoredConsoleTarget` uses its built-in colours and does not read this key.
+- `IColoredConsoleTargetOptions.theme`: one colour (or list) per level name. `ColoredConsoleTarget` merges it over its default theme; see [Console target](../log/04-console-json-memory-targets.md#configuration).
 - `IFileTargetOptions.options`: the file target settings. `@spinajs/log` fills defaults from its `logger.file` config:
 
 | Key | Type | Default (`@spinajs/log`) | Meaning |
@@ -275,10 +275,10 @@ void target.write(createLogMessageObject('Charge for card 4111 1111 1111 1111 de
 - `Options` is the **whole** target definition merged over the defaults, not only `options`. Read `name`, `layout` and `enabled` from `this.Options`, target settings from `this.Options.options`.
 - The merge is a deep `_.merge`, so a subclass constructor that sets defaults after `super(options)` must merge, not replace, as `JsonTarget` does with `Object.assign({ stream: 'stdout' }, this.Options)`.
 - A synchronous throw from `write()` propagates out of the caller's `log.info()` in `FrameworkLogger`. Catch inside `write()`, or make `write()` async so the error becomes a rejection.
-- A definition whose `type` is not registered resolves to `null` without an error. The first entry routed to it makes the log call throw `InvalidOperation('Target <name> for rule <rule> not exists')`. Import the module that registers the target before the first logger resolves.
+- A definition whose `type` is not registered fails the resolve of the first logger routed to it (or `addTarget()`) with `InvalidOption`. Import the module that registers the target before the first logger resolves.
 - `write()` is not awaited by the code that logs. Rejections end up only in the `PromiseSettledResult` array of `Log.write()`.
 - Several rules routing to one target produce one `write()` per entry: the logger keeps one descriptor per target, with the union of the rule windows.
-- Per-target filters get a shallow copy of the entry (`{ Level, Variables: { ...Variables } }`); a target that changes `entry.Variables` affects only its own copy, unless it mutates nested objects.
+- A target with filters gets a shallow copy of the entry (`{ Level, Variables: { ...Variables } }`). A target without filters gets the entry every other target gets. Never change `entry.Variables` in `write()`; build a new object.
 - `removeTarget()` flushes a target but does not dispose it; the instance may be shared with other loggers.
 - `@spinajs/log`'s wrapper targets (`RetryingTarget`, `FallbackGroupTarget`, `SplitGroupTarget`, `AutoFlushTarget`) are singletons, so two definitions of the same wrapper type share the first definition's inner targets.
 

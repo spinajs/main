@@ -145,7 +145,8 @@ DI.unregister(PugRenderer);
 ## Important behaviour
 
 - **Without `DI.unregister(PugRenderer)` your subclass is never used for `.pug`.** It sits after `PugRenderer` in the list and `Templates` takes the first match.
-- **Registering a class named `PugRenderer` does not replace it.** The registry skips a class whose name is already in the list.
+- **Give the subclass its own name.** Registering another class named `PugRenderer` throws `BindException`.
+- **`DI.register(MyPugRenderer).as(PugRenderer)` is the short form of the swap.** The subclass takes the place of `PugRenderer` in the list, without `@Injectable()` and `DI.unregister()`.
 - **Order matters.** Register and unregister before anything resolves `Templates` (eg. `HttpServer` of `@spinajs/http` injects it with `@Inject(Templates)`). A later change leaves the cached list as it was.
 - **`compile()` runs once per template in `cache` mode.** Per-render data (language, model) belongs in `buildContext()`, never in `compile()`.
 - **`buildContext()` must return a new object.** The base merges into `{}`; mutating `model` leaks helpers into the caller's object.

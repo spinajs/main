@@ -106,7 +106,7 @@ class FallbackIntl extends SpineJsInternationalizationFromJson {
     if (!phrases.has(phrase)) {
       phrases.add(phrase);
       this.Missing.set(locale, phrases);
-      this.Log.warn(`Missing translation for "${phrase}" in ${locale}`);
+      this.Log.warn({ phrase, locale }, 'Missing translation for "${phrase}" in ${locale}');
     }
   }
 }

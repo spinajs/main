@@ -2,7 +2,7 @@
 
 The PostgreSQL driver for the SpinaJS ORM. `PostgresOrmDriver` extends `SqlDriver` from [`@spinajs/orm-sql`](../orm-sql/README.md), sends statements through a [`pg`](https://node-postgres.com/) connection pool, and registers the compilers and quoters that spell SQL the PostgreSQL way.
 
-It does **not** pass driver options through to `pg`: of `db.Connections[].Options` it reads only `Schema`. TLS, `application_name` and session settings come from the `PG*` environment variables or from a driver subclass. It does **not** support scheduled events or `CREATE TABLE ... LIKE`.
+It does **not** pass driver options through to `pg`: of `db.Connections[].Options` it reads only `Schema` and `CancelAbandonedStatements`. TLS, `application_name` and session settings come from the `PG*` environment variables or from a driver subclass. It does **not** support scheduled events or `CREATE TABLE ... LIKE`.
 
 ## Install
 
@@ -16,13 +16,14 @@ Importing the package registers `PostgresOrmDriver` under the driver string `orm
 
 | Feature | What it does |
 | --- | --- |
-| [Connection and pooling](01-connection-and-pooling.md) | Configuration keys, the `pg` pool, the UTC session, `search_path`, health probe, retries, pool metrics and constraint errors. |
+| [Connection and pooling](01-connection-and-pooling.md) | Configuration keys, the `pg` pool, the UTC session, `search_path`, health probe, retries, pool metrics, streams, a client of your own, the migration lock and error classes. |
 | [Transactions](02-transactions.md) | One pooled client per transaction, all four isolation levels, savepoints for nesting. |
 | [Queries and inserts](03-queries-and-inserts.md) | The SQL a query compiles to: `LIMIT`/`OFFSET`, long `IN` lists, `driver.clock().now()`, `ON CONFLICT` upserts, `RETURNING` keys, split inserts, datetimes, response types. |
 | [Schema DDL and reflection](04-schema-ddl-and-reflection.md) | Column types, identity columns, `ALTER COLUMN`, databases, views, `schema().tableInfo()` and `PostgresCatalogReader`, unsupported DDL. |
 | [Quoting and parameters](05-quoting-and-parameters.md) | Double-quote identifiers, PostgreSQL literals, `?` to `$n` placeholder rewriting. |
 | [Extending the driver](06-extending-the-driver.md) | Subclass `PostgresOrmDriver`, replace it for every connection or one, every DI token it registers. |
 | [Customizing dialect compilers](07-customizing-dialect-compilers.md) | Subclass or replace each exported compiler, fill the tokens the driver leaves unsupported. |
+| [Row security, session settings and locks](08-row-security-session-settings-and-locks.md) | The SQL of policies and of the settings they read, which roles bypass them, and row, table and advisory locks. |
 | [Recipes](recipes/README.md) | Task-first guides: connect, `RETURNING` and `ON CONFLICT` upserts, recover and retry transactions. |
 
 ## Quick start
@@ -94,7 +95,8 @@ export async function countOpenOrders(): Promise<number> {
 | Datetime written | `yyyy-MM-dd HH:mm:ss.SSS` in UTC | ISO 8601 in UTC with `Z` (`PostgresDatetimeValueConverter`); a `date` column takes the calendar day |
 | Session time zone | server default | `TimeZone=UTC` on every pooled client |
 | Bound parameters per statement | each driver's `MaxBindings` | `65535`; larger inserts are split |
-| Duplicate key / constraint failure | mapped by each driver | `UniqueViolation` / `ConstraintViolation` by SQLSTATE |
+| Duplicate key / constraint failure / refused value | mapped by each driver | `UniqueViolation` / `ConstraintViolation` / `DataException` by SQLSTATE |
+| Row level security, session settings | not available | `CREATE POLICY`, `set_config(name, value, true)` |
 
 ## Testing
 
@@ -104,12 +106,20 @@ Unit tests need no server; they compile statements against `FakePostgresDriver` 
 cd packages/orm-postgres && npm test
 ```
 
+One file, or one test, from the package directory (the package's own `.mocharc.json` holds a `spec` glob that adds the whole suite):
+
+```sh
+npx mocha --config ../orm-sqlite/.mocharc.json test/errors.test.ts --grep "23505"
+```
+
 Integration tests expect the docker fixture from the repository root, on port `15432` by default (override with `ORM_TEST_POSTGRES_PORT`):
 
 ```sh
 docker compose --profile test up -d postgres
 cd packages/orm-postgres && npm run test:integration
 ```
+
+The integration run restarts the PostgreSQL container. Do not start it while something else uses that container.
 
 ## Related packages
 

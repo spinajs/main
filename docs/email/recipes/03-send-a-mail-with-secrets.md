@@ -65,7 +65,7 @@ Details: [Secret redaction](../07-secret-redaction.md).
 
 ## Variations
 
-- **Rebrand the password mails.** `EmailPasswordMailer` sends the reset, invite, verify, sign-in code and account-exists mails of `@spinajs/authn-local` with this redaction. `@spinajs/users` registers it. Change each mail from config; a `template` must be an `.mjml` file:
+- **Rebrand the password mails.** `EmailPasswordMailer` sends the reset, invite, verify, sign-in code, account-exists and address change mails of `@spinajs/authn-local` with this redaction. `@spinajs/users` registers it. Change each mail from config; a `template` must be an `.mjml` file:
 
 ```ts sample
 const config = {

@@ -21,6 +21,7 @@ Because forwarding goes through `InternalLogger`, a proxy taken early in boot re
 | `addVariable(name, value)` | Stores a variable added to every later entry |
 | `child(name, variables?)` | Returns a new proxy named `<Name>.<name>` with the parent's variables plus `variables` |
 | `timeStart(name)`, `timeEnd(name)` | Measures milliseconds between the two calls; `timeEnd` returns `0` for an unknown timer. A running timer is not restarted |
+| `Timers` | `Map` of the running timers by name, with their start `Date` |
 | `getLevel`, `setLevel`, `enableAll`, `disableAll`, ... | Inherited from `Log`. They change the stored level but do not filter: the level methods have no guard |
 | `Targets` | Declared, never set |
 

@@ -103,6 +103,7 @@ See [Crypto helpers](../14-crypto.md) for every function.
   // true false
   ```
 
+- **Signed webhooks.** `signWebhook(secret, body)` gives the `Spinajs-Signature` header value that SpinaJS webhooks carry, with a timestamp against replays; see [Sign a webhook](../14-crypto.md#sign-a-webhook).
 - **TOTP secrets.** `base32Encode(bytes)` writes the upper-case, unpadded base32 that authenticator apps read, and `base32Decode` reads it back strictly.
 - **A key just for this process.** `processSecret()` returns a 32-byte key made on first use, for HMACs that never leave the process, such as throttle keys; see [Slow down password guessing](04-slow-down-password-guessing.md).
 

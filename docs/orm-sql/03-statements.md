@@ -5,7 +5,7 @@ A statement is one SQL fragment with its bindings: a `WHERE` predicate, a select
 ## How it works
 
 1. **Creation.** A builder method resolves an abstract statement token from `builder.Container` with its constructor arguments, eg. `where('Status', 'paid')` runs `container.resolve(WhereStatement, ['Status', '=', 'paid', builder])`. The driver's container returns its registered class, by default the `Sql*` class `SqlDriver.resolve()` bound.
-2. **Collection.** The builder stores the statement in one of its lists: where statements (`builder.Statements`), columns, join statements, group statements, or the recursive CTE. A `where` statement gets the pending `AND` / `OR` connector as its `Boolean`.
+2. **Collection.** The builder stores the statement in one of its lists: where statements (`builder.Statements`), columns, join statements, group statements, or the recursive CTE. A `where` statement gets `AND`, or `OR` from an `orWhere*()` method, as its `Boolean`.
 3. **Alias stamping.** `SelectQueryBuilder.setAlias()` writes the alias onto every column, join and where statement it owns. Statements that hold the builder read `builder.TableAlias` at build time instead.
 4. **Build.** At compile time the compiler calls `statement.build()`, which returns `IQueryStatementResult`: `{ Statements: string[]; Bindings: any[] }`. The `WHERE` compiler joins built fragments with each statement's own `Boolean`.
 5. **Clone.** `SelectQueryBuilder.clone()` and `WhereBuilder.clone()` call `statement.clone(newBuilder)` on every statement. A statement that holds a builder rebinds to the one it is handed. `SelectQueryBuilder.clone()` calls `statement.clone()` with no builder for a statement merged in from a relation query, which keeps that query's alias.
@@ -19,6 +19,9 @@ interface IQueryStatement {
   OnJoin?: boolean; // set by whereOnJoin(); statement.clone() drops it, SelectQueryBuilder.clone() copies it with Boolean
   Scope?: boolean; // a condition the ORM added, compiled ANDed with the others as one group; both clone() kinds copy it
   RowFilter?: boolean; // set by a query middleware; the recursive member of a CTE keeps it, SelectQueryBuilder.clone() copies it
+  MergedInto?: SelectQueryBuilder; // the select that took it over from another builder; its clone() does not rebind the statement
+  nested?(): readonly IQueryStatement[]; // the statements this one holds: a group's conditions, a join's ON conditions
+  readonly SubQuery?: SelectQueryBuilder; // the select it compiles into its own SQL
   build(): IQueryStatementResult;
   clone(parent?: QueryBuilder | SelectQueryBuilder | WhereBuilder<any>): IQueryStatement;
 }
@@ -38,14 +41,18 @@ Every abstract token extends `QueryStatement`, which implements `TableAlias`, `B
 | `InQueryStatement` | `SqlInQueryStatement` | `whereIn`, `whereNotIn` with a sub-select | `` `col` [NOT] IN ( <sub-select> ) `` | clones the sub-select, re-correlates, rebinds the owner |
 | `ExistsQueryStatement` | `SqlExistsQueryStatement` | `whereExist`, `whereNotExists` | `[NOT] EXISTS ( <sub-select> )` | clones the sub-select, re-correlates |
 | `ColumnCompareStatement` | `SqlColumnCompareStatement` | `whereColumn()` | `` `a`.`x` <OP> `b`.`y` ``; an `outer()` side through the correlation source, a `Wrap` side through its wrapper | rebinds `_builder` |
-| `BetweenStatement` | `SqlBetweenStatement` | `whereBetween`, `whereNotBetween` | `` `col` [NOT] BETWEEN ? AND ? `` | no builder |
+| `BetweenStatement` | `SqlBetweenStatement` | `whereBetween`, `whereNotBetween` | `` `col` [NOT] BETWEEN ? AND ? ``; both values are converted like those of `where()` | no builder |
 | `InSetStatement` | `SqlInSetStatement` | `whereInSet`, `whereNotInSet` | see [Set membership](#set-membership) | no builder |
 | `StartsWithStatement` | `SqlStartsWithStatement`; `SqliteStartsWithStatement`, `MsSqlStartsWithStatement` in their drivers | `whereStartsWith(column, prefix)` | `` `col` LIKE ? ESCAPE '~' ``, bound `escapeLikeValue(prefix) + '%'`; a dialect extends `pattern()` for its own wildcards; SQLite uses `` `col` GLOB ? `` instead, which is case-sensitive. A prefix that is not a string throws `InvalidArgument`. | no builder; `clone()` keeps the subclass |
 | `ExactlyStatement` | `SqlExactlyStatement` | `whereExactly(column, value)` | `` (`col` = ? AND <equalsExactly>) ``, bound `value` and then the bindings of the connection's `SqlExpressions.equalsExactly()`: a dialect changes the exact part there, not here. A value that is not a string throws `InvalidArgument`. | no builder; `clone()` keeps the subclass |
+| `ReadableDatetimeStatement` | `SqlReadableDatetimeStatement` | `whereReadableDatetime(column)` | the test of the connection's `SqlExpressions.readableDatetime()`, no bindings | no builder |
+| `SessionSettingStatement` | `UnsupportedSessionSettingStatement`; `PostgresSessionSettingStatement` in its driver | `whereSessionSetting()`, `whereInSessionList()`, `whereInSessionRecords()`, `whereColumnIsSessionSetting()` | PostgreSQL: `current_setting('<setting>', true)`; the default throws `NotSupported` | rebinds `_builder` |
+| `RoleMembershipStatement` | `UnsupportedRoleMembershipStatement`; `PostgresRoleMembershipStatement` | `whereMemberOfRole(role)` | PostgreSQL: `pg_has_role(?, 'MEMBER')`; the default throws `NotSupported` | rebinds `_builder` |
+| `PolicyExistsStatement` | `UnsupportedPolicyExistsStatement`; `PostgresPolicyExistsStatement` | `wherePolicyExists(table, filter)` | PostgreSQL: a read of `pg_policy`; the default throws `NotSupported` | rebinds `_builder` |
 | `ColumnStatement` | `SqlColumnStatement` | `select(column)`, `columns()` | `` `alias`.`col` as `name` ``, `*` | no builder |
 | `ColumnRawStatement` | `SqlColumnRawStatement` | `select(RawQuery)` | the query verbatim | no builder |
 | `ColumnConditionStatement` | `SqlColumnConditionStatement` | `selectCondition()` | `CASE WHEN <nested where> THEN 1 ELSE 0 END AS alias` | clones the nested `WhereBuilder` onto the parent |
-| `ColumnMethodStatement` | `SqlColumnMethodStatement` | `min`, `max`, `sum`, `avg`, `count` | `` COUNT(`col`) as `alias` `` | no builder |
+| `ColumnMethodStatement` | `SqlColumnMethodStatement` | `min`, `max`, `sum`, `avg`, `count` | `` COUNT(`alias`.`col`) as `name` ``, `COUNT(*)` | no builder |
 | `JoinStatement` | `SqlJoinStatement` | `innerJoin`, `leftJoin`, ..., `populate()` | see [Joins](#joins) | rebinds `_options.builder` |
 | `GroupByStatement` | `SqlGroupByStatement` | `groupBy()` | `` `col` `` or a raw expression | no builder |
 | `WithRecursiveStatement` | `SqlWithRecursiveStatement` | `withRecursive()`, `@Recursive` relations | the CTE members | rebinds `_query` |
@@ -76,12 +83,13 @@ The operator is uppercased. Column existence is checked earlier, in the core `Wh
 - `JoinMethod.RECURSIVE` compiles as `INNER JOIN`; no method means `LEFT JOIN`.
 - A `query` option (a `RawQuery`) is emitted verbatim after the method.
 - Otherwise the source and join drivers are read from the model descriptors (or `builder.Driver` / `joinTableDriver`). Different driver classes throw `InvalidArgument('Cannot join models with different drivers. ...')`.
-- A builder without an alias gets `<sep><table><sep>` (the driver's `AliasSeparator`), so joined columns stay unique.
-- Both tables are named by the protected `qualifiedTable(driver, table)`, which prefixes the table with `tableQualifier(driver)` (by default `driver.Options.Database`): `` `db`.`table` as `alias` ``. A dialect subclass overrides `tableQualifier()` to return a schema, or `undefined` for no prefix (`PostgresJoinStatement` does this), or overrides `qualifiedTable()` for a name of more parts (`MsSqlJoinStatement` writes `[db].[schema].[table]`).
+- A builder without an alias gets `<sep><table><sep>` (the driver's `AliasSeparator`), so joined columns stay unique. When a join of the query already uses that name, the protected `sourceAlias()` adds a number: `$folder_1$`.
+- Both tables are named by the protected `qualifiedTable(driver, table, executing?)`, which prefixes the table with `tableQualifier(driver, executing?)` (by default `driver.Options.Database`; `executing` is the driver the statement runs on): `` `db`.`table` as `alias` ``. A dialect subclass overrides `tableQualifier()` to return a schema, or `undefined` for no prefix (`PostgresJoinStatement` does this), or overrides `qualifiedTable()` for a name of more parts (`MsSqlJoinStatement` writes `[db].[schema].[table]`).
 - `clone()` builds an instance of the subclass it is called on, so a dialect subclass needs no `clone()` of its own.
-- The ON clause is `source.sourceTablePrimaryKey = join.joinTableForeignKey`, plus, joined with `AND`:
+- The ON clause is `source.sourceTablePrimaryKey = join.joinTableForeignKey`, plus, each bracketed and joined with `AND` by the protected `onConditions()`:
   - the `WHERE` of the join callback's sub-builder (built with `new SqlWhereCompiler()`), so a `LEFT JOIN` stays outer;
-  - `whereOnJoin()` statements of a populated relation (`onStatements`).
+  - `whereOnJoin()` statements of a populated relation (`onStatements`);
+  - the conditions query middlewares require of the joined table (a tenant filter), asked for on every build through `builder.joinConditions()`.
 - `nestedJoins` are emitted inside parentheses before the outer `ON`: `LEFT JOIN ( a AS $A$ INNER JOIN b AS $A.B$ ON ... ) ON ...`; their bindings come first.
 
 ### Sub-queries and deferred statements
@@ -124,23 +132,23 @@ The portable form escapes `~`, `%` and `_` with `escapeLikeValue()` and `LIKE_ES
 import { Injectable, NewInstance } from '@spinajs/di';
 import { DateWrapper } from '@spinajs/orm';
 import { SqlDateWrapper } from '@spinajs/orm-sql';
-import { PostgresOrmDriver } from '@spinajs/orm-postgres';
+import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 
-/** PostgreSQL has no DATE() function; cast instead. */
+/** T-SQL has no DATE() function; cast instead. */
 @NewInstance()
-export class PostgresDateWrapper extends SqlDateWrapper {
+export class MsSqlDateWrapper extends SqlDateWrapper {
   public wrap(): string {
     const column = this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)}` : this.Quoter.quote(this._value as string);
     return `CAST(${column} AS DATE)`;
   }
 }
 
-@Injectable('orm-driver-postgres-dates')
+@Injectable('orm-driver-mssql-dates')
 @NewInstance()
-export class DatesPostgresDriver extends PostgresOrmDriver {
+export class DatesMsSqlDriver extends MsSqlOrmDriver {
   public resolve() {
     super.resolve();
-    this.Container.register(PostgresDateWrapper).as(DateWrapper);
+    this.Container.register(MsSqlDateWrapper).as(DateWrapper);
   }
 }
 ```
@@ -148,17 +156,18 @@ export class DatesPostgresDriver extends PostgresOrmDriver {
 ## Important behaviour
 
 - `clone()` builds statements with `new`, which bypasses DI: property injection (`@Autoinject(IdentifierQuoter) Quoter`) does not run on a clone. Every shipped `clone()` copies `Quoter` onto the copy; yours must too, or the cloned statement throws on its first `quote()`.
-- A subclass that does not override `clone()` turns back into its parent class on clone, because the parent's `clone()` calls `new <Parent>(...)`. Override `clone()` in every statement subclass. `SqlInStatement` and `SqlStartsWithStatement` are the exceptions: their `clone()` calls `new this.constructor(...)`, so a subclass with the same constructor keeps its class.
+- A subclass that does not override `clone()` turns back into its parent class on clone, because the parent's `clone()` calls `new <Parent>(...)`. Override `clone()` in every statement subclass. `SqlWhereStatement`, `SqlInStatement`, `SqlJoinStatement`, `SqlStartsWithStatement` and `SqlExactlyStatement` are the exceptions: their `clone()` calls `new this.constructor(...)`, so a subclass with the same constructor keeps its class.
 - An empty `where(function () {})` group emits nothing; an empty `whereNot(...)` group emits `1 = 0`; an empty `selectCondition()` group emits `CASE WHEN 1 = 1 ...`.
 - `selectCondition()` reads the selected `1` / `0` back as a boolean through the connection's `BooleanValueConverter`, so rows hold `true` / `false` on every driver; `asRaw()` keeps the driver's value.
 - `SelectQueryBuilder.clone()` runs on every compile of a query with a `Lazy` where statement, and for every pagination count. Clone bugs are not rare-path bugs.
-- `SelectQueryBuilder.clone()` does not copy `Boolean` back onto cloned statements; `WhereBuilder.clone()` does. Set `Boolean` in your `clone()` when it matters.
+- Both `SelectQueryBuilder.clone()` and `WhereBuilder.clone()` copy `Boolean` and `Scope` onto the cloned statement, so your `clone()` need not.
+- An aggregate column condition inside a nested group or a `Lazy` callback throws `InvalidArgument`: `HAVING` takes only conditions written on the query itself.
 - Statements that hold no builder (`SqlBetweenStatement`, `SqlColumnStatement`, `SqlInSetStatement`, ...) carry the table alias as a value snapshotted at creation; `setAlias()` re-stamps it.
 - `SqlInStatement` with an empty array emits `1 = 0` (`1 = 1` for `NOT IN`), because `IN ()` is a syntax error.
 - `SqlInStatement` converts every value the way `SqlWhereStatement` does: through the model column's declared converter, else through the `__orm_db_value_converters__` entry named after the value's class; both are handed the model's column, so a `Date` or `DateTime` becomes Unix seconds for a numeric column and the dialect's datetime text otherwise. A wrapped column gets no column. A list longer than `listThreshold` (1000) whose converted values are all strings and finite numbers is bound as ONE parameter when the dialect overrides `listExpression()` (and `listBinding()` for its shape): `= ANY(?)` / `<> ALL(?)` with an array on PostgreSQL, `IN (SELECT value FROM json_each(?))` with JSON text on SQLite, `IN (SELECT [value] FROM OPENJSON(?))` on MSSQL, where `listThreshold` is 200. MySQL and any list with another value type keep the expanded `IN (?, ...)`.
-- `SqlColumnMethodStatement` never alias-prefixes its column.
+- `SqlColumnMethodStatement` alias-prefixes its column when the query has an alias, because a joined table may have a column of the same name.
 - `SqlInStatement` resolves a `Wrap` column (`Wrapper.Text()`) the way `SqlWhereStatement` does and converts its values by their class only: the column's declared converter does not apply to the wrapped expression.
-- `SqlDateWrapper` and `SqlDateTimeWrapper` emit `DATE()` and `DATETIME()`. The PostgreSQL driver replaces `SqlDateTimeWrapper` with `PostgresDateTimeWrapper` (`CAST(col AS TIMESTAMP)`); other drivers keep both. Check that your engine has these functions before using `Wrapper.Date()`.
+- `SqlDateWrapper` and `SqlDateTimeWrapper` emit `DATE()` and `DATETIME()`. The PostgreSQL driver replaces `SqlDateTimeWrapper` with `PostgresDateTimeWrapper` (`CAST(col AS TIMESTAMP)`); other drivers keep both. SQLite has both functions and MySQL and PostgreSQL have `DATE()`. T-SQL has neither: register wrappers of your own there, as in the [sample above](#services-and-extension-points), before you use `Wrapper.Date()` or `Wrapper.DateTime()`.
 - Values in DML statements are always bound with `?`, never interpolated.
 
 ## Best practices
@@ -180,17 +189,17 @@ public clone(): IQueryStatement {
 public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
   const copy = new SqlEndsWithStatement(this._column, this._suffix, (parent as WhereBuilder<unknown>) ?? this._builder);
   copy.Quoter = this.Quoter;
-  copy.Boolean = this.Boolean;
   return copy;
 }
 ```
 
 ```ts
-// Don't: pushing straight onto Statements drops a pending orWhere() connector
+// Don't: a new statement starts as AND, so this orWhereEndsWith() narrows the query instead of widening it
 this.Statements.push(statement);
 
-// Do: pushStatement() stamps the pending connector and resets it
-(this as unknown as { pushStatement(s: IQueryStatement): unknown }).pushStatement(statement);
+// Do: set the connector before you push it
+statement.Boolean = WhereBoolean.OR;
+this.Statements.push(statement);
 ```
 
 ## Examples
@@ -246,7 +255,6 @@ export class SqlEndsWithStatement extends EndsWithStatement {
   public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
     const copy = new SqlEndsWithStatement(this._column, this._suffix, (parent as unknown as WhereBuilder<unknown>) ?? this._builder);
     copy.Quoter = this.Quoter;
-    copy.Boolean = this.Boolean;
     return copy;
   }
 }
@@ -255,10 +263,7 @@ export class SqlEndsWithStatement extends EndsWithStatement {
 DI.register(SqlEndsWithStatement).as(EndsWithStatement);
 
 (SelectQueryBuilder.prototype as unknown as Record<string, unknown>).whereEndsWith = function (this: SelectQueryBuilder, column: string, suffix: string) {
-  const statement = this.Container.resolve(EndsWithStatement, [column, suffix, this]);
-
-  // pushStatement() is protected; it applies a pending orWhere() connector.
-  (this as unknown as { pushStatement(s: IQueryStatement): unknown }).pushStatement(statement);
+  this.Statements.push(this.Container.resolve(EndsWithStatement, [column, suffix, this]));
   return this;
 };
 ```

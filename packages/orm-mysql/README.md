@@ -61,9 +61,6 @@ await DI.resolve(Orm);
 - **DDL is not transactional.** `Migration.Transaction.Mode = PerMigration` cannot roll back a
   `CREATE TABLE`.
 
-Only two compiler overrides are needed (`TableExistsCompiler`, `ServerResponseMapper`), which is
-a fair measure of how closely the generic SQL layer tracks MySQL.
-
 ## SSH tunnelling
 
 ```ts
@@ -80,8 +77,8 @@ DI.register(MySqlSSHOrmDriver).as('orm-driver-mysql-ssh');
 }
 ```
 
-The forward uses local port `12345`, so a second tunnelled connection in the same process will
-collide, and the private key must be unencrypted.
+No local port is opened. The private key must be unencrypted, and the driver does **not** check the host key of
+the bastion; [SSH tunnel](../../docs/orm-mysql/02-ssh-tunnel.md) shows a subclass that does.
 
 ## Documentation
 
@@ -101,10 +98,9 @@ Full documentation lives in **[docs/orm-mysql](../../docs/orm-mysql/README.md)**
 ## Development
 
 ```bash
-npm test                                   # unit suite, no server needed
-
 docker compose --profile test up -d mysql  # from the repo root
-npm run test:integration
+npm test                                   # mysql.test.ts needs the server
+npm run test:integration                   # runs `docker restart` on that container
 ```
 
 The container publishes MySQL on host port **13306**, deliberately not 3306, so it cannot collide

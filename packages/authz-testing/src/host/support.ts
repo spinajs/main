@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import type { Class, Factory, IContainer } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import type { ConfigurationSource, IConfigLike } from '@spinajs/configuration';
+import { CONFIGURATION_SCHEMA, Configuration } from '@spinajs/configuration';
+import type { ConfigurationSource, IConfigLike, IConfigurationSchema } from '@spinajs/configuration';
 
 import { AuthorizationModel, AuthzDomains, DefaultAuthzDomains, DefaultAuthzService, InProcessChangeBus, LogDecisionAudit, SystemClock } from '@spinajs/authz';
 import { isPlainObject as isRecord } from '@spinajs/util';
@@ -23,7 +23,63 @@ function writableSegments(path: Path): string[] {
   return segs;
 }
 
-/** In-memory Configuration over a plain object; paths are dotted strings or segment arrays. */
+interface SchemaNode {
+  readonly default?: unknown;
+  readonly properties?: Readonly<Record<string, SchemaNode>>;
+  readonly required?: readonly string[];
+}
+
+// An app boot reads many keys no test set, each a walk over every registered schema.
+const moduleSegments = new WeakMap<IConfigurationSchema, readonly string[]>();
+
+function moduleOf(schema: IConfigurationSchema): readonly string[] {
+  let module = moduleSegments.get(schema);
+  if (module === undefined) {
+    module = typeof schema.$configurationModule === 'string' ? schema.$configurationModule.split('.') : [];
+    moduleSegments.set(schema, module);
+  }
+  return module;
+}
+
+/** The default of `node` with the defaults of the keys it leaves out, as Ajv's `useDefaults` fills them. */
+function filledDefault(node: SchemaNode, declared: unknown = node.default): unknown {
+  const value: unknown = structuredClone(declared);
+  if (isRecord(value)) {
+    for (const [key, child] of Object.entries(node.properties ?? {})) {
+      if (value[key] !== undefined) continue;
+      const filled = filledDefault(child);
+      if (filled !== undefined) value[key] = filled;
+    }
+  }
+  return value;
+}
+
+/** What an unset section holds after boot: the defaults of its schema, or nothing when there are none or the schema needs values from the app. */
+function sectionDefault(schema: SchemaNode): unknown {
+  const value = filledDefault(schema, schema.default ?? {});
+  return isRecord(value) && Object.keys(value).length > 0 && (schema.required ?? []).every((key) => value[key] !== undefined) ? value : undefined;
+}
+
+/**
+ * The `default` that a schema registered in root declares at `segs`, which the real Configuration would hold there
+ * after its boot-time validation; undefined when none does. Only `properties` are walked.
+ */
+function schemaDefault(segs: readonly string[]): unknown {
+  for (const schema of (DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as (IConfigurationSchema & SchemaNode)[]) {
+    const module = moduleOf(schema);
+    if (module.length === 0 || module.length > segs.length || module.some((s, i) => s !== segs[i])) continue;
+    let node: SchemaNode | undefined = schema;
+    for (const seg of segs.slice(module.length)) node = node?.properties !== undefined && Object.hasOwn(node.properties, seg) ? node.properties[seg] : undefined;
+    const value = node === schema ? sectionDefault(schema) : node && filledDefault(node);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+/**
+ * In-memory Configuration over a plain object; paths are dotted strings or segment arrays. A key it does not hold
+ * reads as the default of a registered schema, then as `defaultValue`.
+ */
 export class TestConfiguration extends Configuration {
   private data: Record<string, unknown> = {};
 
@@ -32,12 +88,16 @@ export class TestConfiguration extends Configuration {
   }
 
   public get<T>(path: string[] | string, defaultValue?: T): T {
+    const segs = segments(path);
     let cur: unknown = this.data;
-    for (const seg of segments(path)) {
-      if (!isRecord(cur) || !Object.hasOwn(cur, seg)) return defaultValue as T;
+    for (const seg of segs) {
+      if (!isRecord(cur) || !Object.hasOwn(cur, seg)) {
+        cur = undefined;
+        break;
+      }
       cur = cur[seg];
     }
-    return (cur === undefined ? defaultValue : cur) as T;
+    return (cur !== undefined ? cur : (schemaDefault(segs) ?? defaultValue)) as T;
   }
 
   public set(path: string[] | string, value: unknown): void {

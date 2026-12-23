@@ -19,7 +19,7 @@ sequenceDiagram
   participant C as driver.Container
   Orm->>R: resolve 'orm-driver-sqlite-reporting' with the connection entry
   R->>C: super.resolve(): OrmDriver, SqlDriver, SqliteOrmDriver registrations
-  R->>C: register(SqlOrderByQueryCompiler).as(OrderByQueryCompiler)
+  R->>C: register(NoCaseOrderByCompiler).as(OrderByQueryCompiler)
   Orm->>R: connect()
   Note over Orm,C: queries on this connection resolve OrderByQueryCompiler from C: the replacement
 ```
@@ -50,8 +50,11 @@ What each driver package exports for subclassing:
 | --- | --- | --- | --- |
 | `@spinajs/orm-sqlite` | `SqliteOrmDriver` | `orm-driver-sqlite` | `SqliteServerResponseMapper`, `mapSqliteError`, every compiler (`SqliteInsertQueryCompiler`, `SqliteColumnCompiler`, `SqliteOrderByCompiler`, `SqliteCreateViewCompiler`, ...) and statement (`SqlLiteJoinStatement`, `SqliteInStatement`, ...), `SqliteClockQueryCompiler`, `SqlLiteDefaultValueBuilder`, `SqliteModelToSqlConverter` |
 | `@spinajs/orm-mysql` | `MySqlOrmDriver`, `MySqlSSHOrmDriver` | `orm-driver-mysql`, `orm-driver-mysql-ssh` | `MysqlServerResponseMapper`, `mapMySqlError`, `parseColumnDefault`, `IMySqlTransactionContext`, every compiler and statement (`MySqlInsertQueryCompiler`, `MySqlInSetStatement`, ...), `MySqlClockQueryCompiler`, `MySqlSessionClockQueryCompiler` |
-| `@spinajs/orm-mssql` | `MsSqlOrmDriver` | `orm-driver-mssql` | `mapMsSqlError`, `toNamedParameters`, `IMsSqlTransactionContext`. Compilers and statements are not exported. |
+| `@spinajs/orm-mssql` | `MsSqlOrmDriver` | `orm-driver-mssql` | `MsSqlServerResponseMapper`, `MsSqlStartsWithStatement`, `MsSqlWhereStatement`, `MsSqlClockQueryCompiler`, `MsSqlSqlExpressions`, `mapMsSqlError`, `toNamedParameters`, `IMsSqlTransactionContext`. The other compilers and statements are not exported. |
 | `@spinajs/orm-postgres` | `PostgresOrmDriver` | `orm-driver-postgres` | every compiler and statement, `PostgresServerResponseMapper`, `mapPostgresError`, `parseUtcTimestamp`, `pgEscapeIdentifier`, `toPositionalParameters`, `toDriverStatement` |
+| `@spinajs/orm-pglite` | `PgliteOrmDriver`, a subclass of `PostgresOrmDriver` | `orm-driver-pglite` | `PglitePool`; compilers and statements come from `@spinajs/orm-postgres` |
+
+Every package also exports its `CatalogReader`, `Transactions` and `TableKeyOperations` subclasses.
 
 What to extend for a replacement:
 
@@ -68,14 +71,14 @@ What to extend for a replacement:
 - A driver subclass is not registered under its parent's string: `@Injectable('orm-driver-sqlite')` decorates `SqliteOrmDriver` only. Give the subclass its own `@Injectable(...)` or register it with `DI.register(...).as(...)`.
 - Registrations go to the subclass's own child container, so they affect only connections that use the subclass.
 - Registering in the root container (`DI.register(MyCompiler).as(OrderByQueryCompiler)`) does not work for a token the dialect registers: the driver's child container answers first.
-- A statement subclass must override `clone()`; otherwise a cloned query turns it back into the parent class. Subclasses of `SqlJoinStatement`, `SqlInStatement` and `SqlStartsWithStatement` that keep the parent's constructor are the exception: those `clone()` methods build `this.constructor`, so a cloned SQLite join stays a `SqlLiteJoinStatement`.
-- `SqliteOrderByCompiler` renders a single sort (`getSort()`) with literal backticks. `orderBy('a').orderBy('b')` on SQLite orders by one column only; the shared `SqlOrderByQueryCompiler` renders every sort.
+- A statement subclass must override `clone()`; otherwise a cloned query turns it back into the parent class. Subclasses of `SqlWhereStatement`, `SqlJoinStatement`, `SqlInStatement`, `SqlStartsWithStatement` and `SqlExactlyStatement` that keep the parent's constructor are the exception: those `clone()` methods build `this.constructor`, so a cloned SQLite join stays a `SqlLiteJoinStatement`.
+- A compiler or statement you register replaces the class for every query on the connection, the ORM's own included (relation loads, keyset pages, counts).
 
 ## Best practices
 
 - Give the subclass a driver string that names the change (`orm-driver-sqlite-reporting`), and use it only on the connections that need it.
 - Replace one token per concern, and extend the class that is registered today, so the dialect's other fixes stay.
-- Assert the registration in a test: `expect(driver.Container.resolve(OrderByQueryCompiler, [builder])).to.be.instanceOf(SqlOrderByQueryCompiler)`.
+- Assert the registration in a test: `expect(driver.Container.resolve(OrderByQueryCompiler, [builder])).to.be.instanceOf(NoCaseOrderByCompiler)`.
 - Keep the replacement's constructor signature identical to the class it replaces; the compilers that resolve it pass fixed arguments.
 
 ## Patterns and antipatterns
@@ -83,14 +86,14 @@ What to extend for a replacement:
 ```ts
 // Don't: the stock driver's registration happens in super.resolve() and overwrites yours
 public resolve() {
-  this.Container.register(SqlOrderByQueryCompiler).as(OrderByQueryCompiler);
+  this.Container.register(NoCaseOrderByCompiler).as(OrderByQueryCompiler);
   super.resolve();
 }
 
 // Do
 public resolve() {
   super.resolve();
-  this.Container.register(SqlOrderByQueryCompiler).as(OrderByQueryCompiler);
+  this.Container.register(NoCaseOrderByCompiler).as(OrderByQueryCompiler);
 }
 ```
 
@@ -106,22 +109,33 @@ export class ReportingSqliteDriver extends SqliteOrmDriver { /* ... */ }
 
 ## Examples
 
-### Order by several columns on a SQLite reporting connection
+### Sort text without regard to case on a SQLite reporting connection
+
+SQLite compares text byte by byte, so `orderBy('Name')` puts `Zoe` before `adam`. `COLLATE NOCASE` ignores ASCII case; it changes nothing for numeric columns.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { OrderByQueryCompiler } from '@spinajs/orm';
-import { SqlOrderByQueryCompiler } from '@spinajs/orm-sql';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { ICompilerOutput, OrderByQueryCompiler } from '@spinajs/orm';
+import { SqliteOrderByCompiler, SqliteOrmDriver } from '@spinajs/orm-sqlite';
+
+@NewInstance()
+export class NoCaseOrderByCompiler extends SqliteOrderByCompiler {
+  public compile(): ICompilerOutput {
+    const sorts = this._builder.getSorts().map((s) => {
+      const alias = s.tableAlias ? `${this.Quoter.quote(s.tableAlias)}.` : '';
+      return `${alias}${this.Quoter.quote(s.column)} COLLATE NOCASE ${s.order}`;
+    });
+
+    return { expression: sorts.length > 0 ? ` ORDER BY ${sorts.join(', ')}` : '', bindings: [] };
+  }
+}
 
 @Injectable('orm-driver-sqlite-reporting')
 @NewInstance()
 export class ReportingSqliteDriver extends SqliteOrmDriver {
   public resolve() {
     super.resolve();
-
-    // SqliteOrderByCompiler renders one sort; the shared compiler renders all of them, quoted
-    this.Container.register(SqlOrderByQueryCompiler).as(OrderByQueryCompiler);
+    this.Container.register(NoCaseOrderByCompiler).as(OrderByQueryCompiler);
   }
 }
 ```
@@ -176,4 +190,4 @@ DI.register(NoCaseSqliteDriver).as('orm-driver-sqlite');
 - [Statements](03-statements.md): statement tokens and the `clone()` contract.
 - [Adding a new SQL dialect](07-adding-a-sql-dialect.md#what-each-shipped-driver-registers): which class each driver registers for each token.
 - [Connections](../orm/01-connections.md): `db.Connections` and driver strings.
-- [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md): each dialect's own notes.
+- [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md), [`@spinajs/orm-pglite`](../orm-pglite/README.md): each dialect's own notes.

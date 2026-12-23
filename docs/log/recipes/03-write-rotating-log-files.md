@@ -118,7 +118,7 @@ See [File target](../05-file-target.md) and [File rotation and retention](../06-
 
 - **`${logger}` in `path` is the target name.** `path: 'log_${logger}.txt'` writes `log_AppFile.txt` for every logger. Declare one file target per file and route loggers to it with rules.
 - **Wrapping a file target in `RetryingTarget` does nothing.** File targets never reject a write; they retry internally. Use `AutoFlushTarget` for durability.
-- **A missing `rotate` with `CronLogArchiveStrategy`**, or an unknown strategy name, fails the target's init: it never writes. The error goes to the `LogFileTarget` logger, so route that logger to a console too.
+- **A missing `rotate` with `CronLogArchiveStrategy`**, or an unknown strategy name, fails the target's init: lines are still written, but the file never rotates. The error goes to the `LogFileTarget` logger, so route that logger to a console too.
 - **A strategy class without `@NewInstance()`** is a singleton: two file targets share one schedule, and the second `start()` stops the first.
 - **Lines lost on a hard exit.** A `process.exit()`, a signal or a crash skips `beforeExit`. Call `await Log.flushAll()` in those paths, as in the sample.
 

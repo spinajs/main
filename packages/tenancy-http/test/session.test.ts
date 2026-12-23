@@ -10,7 +10,7 @@ import { fsService } from '@spinajs/fs';
 import { BaseController, BasePath, Controllers, Get, HttpServer, Ok, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
-import { TenantUnavailable, currentTenant, runInTenant } from '@spinajs/tenancy';
+import { TENANCY_CONFIGURATION_SCHEMA, TenantUnavailable, currentTenant, runInTenant } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AllTenants, NoTenant, TenantMiddleware, TenantRefused, assertCredentialTenant } from '../src/index.js';
@@ -274,6 +274,8 @@ const serverConfiguration = class SessionTenancyConfiguration extends FrameworkC
       tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1'] } },
       authn: { session: SESSION },
     };
+    // The tree is replaced after the boot check: fill the tenancy defaults as that check does.
+    this.validateModule(TENANCY_CONFIGURATION_SCHEMA);
   }
 };
 

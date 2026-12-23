@@ -1,12 +1,10 @@
 import { DateTime } from 'luxon';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
-import { isNonNegativeInt } from '@spinajs/util';
-import type { Constructor } from '@spinajs/di';
 import { NonRetryableError } from '@spinajs/durable';
 import { QueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';
-import type { DeliveryBackoff, IQueueMessage, QueueClient, QueueMessage } from './interfaces.js';
+import type { DeliveryBackoff, IQueueMessage, QueueClient } from './interfaces.js';
 import { isQueueRedelivery, isRedeliverLater } from './redeliver.js';
 
 export const DELIVERY_ERROR_MAX_LENGTH = 1024;
@@ -130,28 +128,4 @@ export function resolveDeliveryPolicy(client: QueueClient, message: IQueueMessag
     deadLetterChannel: client.getDeadLetterChannelForMessage(message),
     onEventFailure: client.getRouteOption(message, 'onEventFailure') ?? 'drop',
   };
-}
-
-// the values come from configuration, so they are checked as unknown, whatever IMessageRoutingOption says
-const isBackoff = (v: unknown): v is DeliveryBackoff => {
-  if (typeof v !== 'object' || v === null) return false;
-  const kind: unknown = Reflect.get(v, 'kind');
-  const maxDelayMs: unknown = Reflect.get(v, 'maxDelayMs');
-  return (kind === 'fixed' || kind === 'exponential') && isNonNegativeInt(Reflect.get(v, 'delayMs')) && (maxDelayMs === undefined || isNonNegativeInt(maxDelayMs));
-};
-
-/** Called by consume(): a bad routing value fails the subscription, not the failure handler that would read it. */
-export function assertDeliveryRouting(client: QueueClient, event: Constructor<QueueMessage>): void {
-  const backoff: unknown = client.getRouteOption(event, 'backoff');
-  if (backoff !== undefined && !isBackoff(backoff)) {
-    throw new InvalidArgument(`queue.routing.${event.name}.backoff must be { kind: 'fixed' | 'exponential', delayMs: integer >= 0, maxDelayMs?: integer >= 0 }`);
-  }
-  const onEventFailure: unknown = client.getRouteOption(event, 'onEventFailure');
-  if (onEventFailure !== undefined && onEventFailure !== 'drop' && onEventFailure !== 'retry') {
-    throw new InvalidArgument(`queue.routing.${event.name}.onEventFailure must be 'drop' or 'retry'`);
-  }
-  const groupBy: unknown = client.getRouteOption(event, 'groupBy');
-  if (groupBy !== undefined && (typeof groupBy !== 'string' || groupBy.trim() === '')) {
-    throw new InvalidArgument(`queue.routing.${event.name}.groupBy must name a message field`);
-  }
 }

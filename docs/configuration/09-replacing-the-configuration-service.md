@@ -28,6 +28,8 @@ The `Configuration` contract:
 | `onLoad()` (protected) | Return extra values to merge; may return `null`. |
 | `resolve()` | From `AsyncService`; build the tree here, before readers use it. |
 | `RunApp`, `AppBaseDir` | App name and apps directory; empty strings when not used. |
+| `NamedEnv` | Optional. The environment name something named; leave it `undefined` when you run on a default. |
+| `isBranched(path)`, `activeBranches()`, `setBranch(branch, path, value)` | Already implemented for a configuration without [branches](11-configuration-branches.md): `false`, an empty list, and `false` for "not set". Override them only when yours keeps branches. |
 
 What each choice keeps:
 
@@ -198,7 +200,7 @@ void main();
 - `cfg()`, `_cfg()`, `service()` and `_service()` always use the root configuration.
 - Protocols are resolved in each configuration's own container, from the nearest container that registers any.
 - Schemas registered in an ancestor apply to a child's `FrameworkConfiguration`; schemas registered in the child do not apply to the parent.
-- `FrameworkConfiguration` reads `--app`, `--apppath` and `--env` from `process.argv` in its constructor. A subclass for tests sets `this.Env` after `super()` to stay independent of the command line.
+- `FrameworkConfiguration` reads `--app`, `--apppath`, `--config-path` and `--env` from `process.argv` in its constructor. A subclass for tests sets `this.Env` after `super()` to stay independent of the command line.
 
 ## Best practices
 

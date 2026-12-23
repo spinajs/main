@@ -67,7 +67,7 @@ class FallbackIntl extends SpineJsInternationalizationFromJson {
     const key = `${locale}:${phrase}`;
     if (!this.reported.has(key)) {
       this.reported.add(key);
-      this.Log.warn(`Missing translation for "${phrase}" in ${locale}`);
+      this.Log.warn({ phrase, locale }, 'Missing translation for "${phrase}" in ${locale}');
     }
   }
 }
@@ -102,7 +102,7 @@ class ReloadableIntl extends SpineJsInternationalizationFromJson {
     }
 
     this.Locales = locales;
-    this.Log.info(`Reloaded translations for ${Object.keys(locales).join(', ')}`);
+    this.Log.info({ locales: Object.keys(locales) }, 'Reloaded translations');
   }
 }
 

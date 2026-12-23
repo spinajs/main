@@ -45,7 +45,6 @@ import { S3ClientConfig } from '@aws-sdk/client-s3';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsS3 } from '@spinajs/fs-s3';
-import _ from 'lodash';
 
 type S3ProviderOptions = ConstructorParameters<typeof fsS3>[0];
 
@@ -59,10 +58,8 @@ export class fsS3Account extends fsS3 {
 }
 
 export class AppConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = _.merge(this.Config, {
+  protected onLoad() {
+    return {
       fs: {
         providers: [
           {
@@ -77,7 +74,7 @@ export class AppConfiguration extends FrameworkConfiguration {
           },
         ],
       },
-    });
+    };
   }
 }
 ```
@@ -156,7 +153,7 @@ export class fsS3Versioned extends fsS3 {
 
 ## Important behaviour
 
-- **Both decorators are required.** Without `@Injectable('fs')`, `fsService` throws `Type <service> not registered`. Without `@PerInstanceCheck()`, a subclass that declares its own `@Config` or `@Autoinject` member gets its own DI metadata with the default singleton lifetime, and every provider entry naming it receives the first entry's instance.
+- **`@Injectable('fs')` is required.** Without it `fsService` throws `Type <service> not registered`. The one-instance-per-entry lifetime comes from `fsS3`; repeating `@PerInstanceCheck()` only makes it visible.
 - **The subclass must be imported before `fsService` resolves.** Decorators register the class when its module loads.
 - **`AwsConfig` is read once,** in `resolve()`, when the `S3Client` is created.
 - **`fsService` sorts providers only by their `provider` key.** `fs-temp-s3` is read lazily, so its position in the list does not matter.

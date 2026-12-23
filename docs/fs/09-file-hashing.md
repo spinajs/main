@@ -35,7 +35,7 @@
 | `hashData(data, encoding = 'hex')` | `Promise<string>` | Digest of a string or `Uint8Array`. |
 | `hashStream(stream, encoding = 'hex')` | `Promise<string>` | Digest of a stream, consumed to the end. Rejects with `IOFail` when the stream fails, closes before its end, or was already read. |
 
-`encoding` is a node `BinaryToTextEncoding`: `hex`, `base64`, `base64url` or `latin1`.
+`encoding` is a node `BinaryToTextEncoding`: `hex`, `base64`, `base64url` or `binary`.
 
 `DefaultFileHasher` also takes `HashOptions` (node `crypto.HashOptions`, eg. `outputLength` for `shake256`) as its second constructor argument.
 
@@ -130,7 +130,7 @@ export class StrongFileHasher extends DefaultFileHasher {
 ## Important behaviour
 
 - A replacement without `PerInstanceCheck` is a singleton: the algorithm of the first `fs.hash(path, algo)` call then applies to every later call.
-- The inherited `hash()` of a provider hashes `resolvePath(path)`, a local path. Providers without local paths override `hash()` (see [Custom providers](06-custom-providers.md)).
+- The inherited `doHash()` of a provider hashes `resolvePath(path)`, a local path. Providers without local paths override `doHash()` (see [Custom providers](06-custom-providers.md)).
 - `fsTemp.hash()` forwards to its backend's `hash()`.
 
 ## Best practices
