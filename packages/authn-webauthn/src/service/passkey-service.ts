@@ -14,7 +14,6 @@ import { WebAuthnCredentialExists, WebAuthnCredentialStore } from '../contracts.
 import type { WebAuthnCredential } from '../contracts.js';
 import { WebAuthnChallengeStore, newChallenge, takeChallenge } from '../challenge.js';
 import { assertionOptions, registrationJson, registrationOptions, verifiedRegistration } from '../ceremony.js';
-import { assertWebAuthnOptions } from '../options.js';
 import type { WebAuthnOptions } from '../options.js';
 import { NAME_MAX } from '../store/checks.js';
 import '../hooks.js';
@@ -167,6 +166,6 @@ export class WebAuthnPasskeyService extends PasskeyService {
     const credentials = this.given.credentials ?? this.Credentials;
     const challenges = this.given.challenges ?? this.Challenges;
     if (!credentials || !challenges) throw new InvalidOperation('WebAuthnPasskeyService: no WebAuthnCredentialStore or WebAuthnChallengeStore is registered; import "@spinajs/authn-webauthn/db" or register both');
-    return { credentials, challenges, options: assertWebAuthnOptions(this.given.options ?? this.WebAuthnConfig) };
+    return { credentials, challenges, options: this.given.options ?? this.WebAuthnConfig };
   }
 }
