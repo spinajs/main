@@ -39,6 +39,8 @@ sequenceDiagram
 
 A target definition sits in `logger.targets`. The target-specific keys go in its `options` object.
 
+`@spinajs/log-otlp` registers a schema that checks these keys, flat or under `options`, in every `logger.targets` entry of type `OtlpLogTarget` at boot: a wrong type or a value out of range fails the boot with `InvalidConfiguration`. Definitions inside a wrapper target's `options` are not checked. The defaults below are applied by the constructor.
+
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `logger.targets[].name` | `string` | required | any unique name | Target name. Rules refer to it, and DI shares one instance per name and endpoint |
@@ -49,10 +51,10 @@ A target definition sits in `logger.targets`. The target-specific keys go in its
 | `logger.targets[].options.headers` | `Record<string, string>` | `{}` | any HTTP headers | Sent with every export, after `Content-Type: application/json`, so they can override it |
 | `logger.targets[].options.resource` | `Record<string, string \| number \| boolean>` | none | OTel resource attributes | Emitted on `resourceLogs[0].resource.attributes` |
 | `logger.targets[].options.scopeName` | `string` | `"@spinajs/log"` | any string | Emitted as `scopeLogs[0].scope.name` |
-| `logger.targets[].options.interval` | `number` (ms) | `3000` | `> 0` | Timer flush period |
+| `logger.targets[].options.interval` | `number` (ms) | `3000` | `>= 1` | Timer flush period |
 | `logger.targets[].options.bufferSize` | `number` | `10` | `>= 1` | Records that trigger a size flush |
-| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= bufferSize` | Hard cap on buffered records; the oldest are dropped beyond it |
-| `logger.targets[].options.timeout` | `number` (ms) | `5000` | `> 0` | Timeout of one HTTP request (one retry attempt) |
+| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= 1`, at least `bufferSize` | Hard cap on buffered records; the oldest are dropped beyond it |
+| `logger.targets[].options.timeout` | `number` (ms) | `5000` | `>= 0`; `0` waits without a limit | Timeout of one HTTP request (one retry attempt) |
 
 The target ignores `layout`: the OTLP body is the raw `message` variable, not a rendered line.
 
