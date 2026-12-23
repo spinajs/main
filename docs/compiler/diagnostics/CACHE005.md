@@ -11,7 +11,7 @@ A `.cache()` call of `@spinajs/cache-orm` that the run refuses. The build report
 3. The statement reads or joins a model that is not declared cacheable. Message: `… throws CacheUntrackedTable`.
 4. The statement has a raw SQL fragment or a sub-select and `.cache()` names no `tags`. Message: `… throws CacheOpaqueStatement unless cache.orm.onOpaque is 'skip'`.
 
-`spinajs build` reports the calls of every installed package. `spinajs doctor` repeats those of the app and of the packages `spinajs.doctor.ownPackages` names.
+`spinajs build` reports the calls of every installed package. `spinajs doctor` repeats those of the app and of the packages [`spinajs.doctor.ownPackages`](../doctor.md#own-packages) names.
 
 ## Why it matters
 

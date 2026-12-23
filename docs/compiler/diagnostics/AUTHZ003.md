@@ -56,7 +56,7 @@ Declare the permission in `authz.permissions` (`'chat:send': {}`), or the check 
 ## Output
 
 ```text
-error  AUTHZ003 src/sockets/chat.ts:9:3  socket command chat.send has no @SocketAccess or @SocketPolicy on it or on its class: the server denies it (no_policy).
+error   AUTHZ003 src/sockets/chat.ts:9:3  socket command chat.send has no @SocketAccess or @SocketPolicy on it or on its class: the server denies it (no_policy).
 ```
 
 ## Related

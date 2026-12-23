@@ -21,7 +21,7 @@ The `TEN` rules of [`spinajs doctor`](doctor.md) find code that leaves the tenan
 | [TEN014](diagnostics/TEN014.md) | warning | `rls` on a connection without row level security | own packages, and any model that states `rls: true` |
 | [TEN016](diagnostics/TEN016.md) | warning | `registerTenantModel()` with an argument that names no class; `spinajs build` prints it | the package being built |
 
-"Own packages" are the app and the packages of `spinajs.doctor.ownPackages`.
+"Own packages" are the app and the packages of [`spinajs.doctor.ownPackages`](doctor.md#own-packages).
 
 ## Where the settings come from
 
