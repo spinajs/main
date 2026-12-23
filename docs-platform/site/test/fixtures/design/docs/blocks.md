@@ -145,6 +145,20 @@ my-app/
 
 ## Diagram
 
+A flow with a group and one highlighted node:
+
+```mermaid
+flowchart LR
+  subgraph build["Build time"]
+    code["Your code"] --> compiler["spinajs build"]
+  end
+  compiler --> manifest["app.manifest.json"]:::highlight
+  manifest --> container["DI container"]
+  classDef highlight stroke-width:3px
+```
+
+A sequence:
+
 ```mermaid
 sequenceDiagram
   Client->>Server: GET /users/7

@@ -29,8 +29,10 @@ const themes = THEMES.filter((theme) => values.theme === undefined || theme === 
 if (themes.length === 0) throw new Error(`--theme is ${THEMES.join(' or ')}`);
 if (!values['no-build']) await buildDesign();
 // Ids and not URLs: Git Bash rewrites an argument that starts with a slash.
-const pages = (await loadDocsTree(DESIGN_FIXTURE.repoRoot)).filter((page) => values.page?.includes(page.id) ?? true);
-if (pages.length === 0) throw new Error(`no fixture page ${values.page?.join(', ') ?? ''}; write "index", "blocks" or "http/10-responses"`);
+const allPages = await loadDocsTree(DESIGN_FIXTURE.repoRoot);
+const unknown = values.page?.filter((id) => !allPages.some((page) => page.id === id)) ?? [];
+if (unknown.length > 0) throw new Error(`no fixture page ${unknown.join(', ')}; the pages are ${allPages.map((page) => page.id).join(', ')}`);
+const pages = allPages.filter((page) => values.page?.includes(page.id) ?? true);
 
 const started = performance.now();
 const { origin, server } = await serveDesign();
@@ -75,15 +77,20 @@ async function shoot(browser: Browser, origin: string, theme: Theme, viewport: V
 }
 
 async function layoutProblems(page: Page, theme: Theme, viewport: Viewport): Promise<string[]> {
-  const seen = await page.evaluate(() => ({
-    theme: document.documentElement.dataset.theme,
-    scrollWidth: document.documentElement.scrollWidth,
-    header: document.querySelector('header')?.getBoundingClientRect().height,
-  }));
+  const seen = await page.evaluate(() => {
+    const content = document.querySelector('.sl-markdown-content');
+    return {
+      theme: document.documentElement.dataset.theme,
+      scrollWidth: document.documentElement.scrollWidth,
+      header: document.querySelector('header')?.getBoundingClientRect().height,
+      overflow: content === null ? 0 : content.scrollWidth - content.clientWidth,
+    };
+  });
   const sidebar = await page.locator('#starlight__sidebar').isVisible();
   return [
     ...(seen.theme === theme ? [] : [`theme is ${String(seen.theme)}`]),
     ...(seen.scrollWidth <= viewport.width ? [] : [`page scrolls sideways, content is ${seen.scrollWidth} px wide`]),
+    ...(seen.overflow <= 0 ? [] : [`content is ${seen.overflow} px wider than its column`]),
     ...(seen.header === viewport.header ? [] : [`header is ${String(seen.header)} px high, expected ${viewport.header}`]),
     ...(sidebar === viewport.sidebar ? [] : [`sidebar is ${sidebar ? 'visible' : 'hidden'}`]),
   ];
