@@ -4,16 +4,16 @@ A cleanup strategy decides which temp files are stale, deletes them, and owns th
 
 ## How it works
 
-1. `fsTemp.resolve()` reads `cleanupStrategy` (default `MaxAgeTempCleanupStrategy`).
+1. `fsTemp.resolve()` reads `cleanupStrategy`; the options schema of `fsTemp` defaults it to `MaxAgeTempCleanupStrategy`.
 2. It looks the name up among the classes registered under `TempCleanupStrategy` (`DI.RootContainer.Registry.getTypes(TempCleanupStrategy)`, matched on class name). No match throws `ResolveException`.
 3. It resolves the class. Strategies are `@NewInstance()`, so each temp provider gets its own instance and schedule.
-4. When `cleanup` is `true`, it calls `start(backend, options)`. `backend` is the backend provider; `options` is the whole temp provider entry, custom keys included.
+4. When `cleanup` is `true`, it calls `start(backend, options)`. `backend` is the backend provider; `options` is the whole temp provider entry, custom keys included, after the [check](01-providers-and-configuration.md#provider-options): `cleanupInterval` and `maxFileAge` always have a value.
 5. The schedule calls `safeCleanup(backend, options)`, which runs `cleanup()` and logs a warning instead of throwing.
 6. `fsTemp.dispose()` calls `stop()`.
 
 ## Configuration
 
-Strategies read the temp provider entry. See [Temp file system](04-temp-file-system.md#configuration) for `cleanup`, `cleanupStrategy`, `maxFileAge`, `cleanupInterval` and `cleanupCronExpression`. Custom strategies can read extra keys from the same entry.
+Strategies read the temp provider entry. See [Temp file system](04-temp-file-system.md#configuration) for `cleanup`, `cleanupStrategy`, `maxFileAge`, `cleanupInterval` and `cleanupCronExpression`. Custom strategies can read extra keys from the same entry. The options schema belongs to the provider class, not to the strategy: declare the keys, and defaults that differ from those of `fsTemp`, on a subclass of `fsTemp`. An undeclared key still reaches the strategy, with a warning at boot.
 
 ## Services and extension points
 
@@ -45,15 +45,27 @@ The sweep takes the age from `CreationTime`, or from `ModifiedTime` when `Creati
 Replace the policy when age is the wrong signal, eg. a disk with a fixed quota. This one deletes the oldest files until the total size fits `maxTotalSize`.
 
 ```ts sample
-import { Injectable, NewInstance } from '@spinajs/di';
-import { fs, IFsTempOptions, IStat, TempCleanupStrategy } from '@spinajs/fs';
+import { OptionsSchema } from '@spinajs/configuration';
+import { Injectable, NewInstance, PerInstanceCheck } from '@spinajs/di';
+import { fs, fsTemp, IFsTempOptions, IStat, TempCleanupStrategy } from '@spinajs/fs';
 
 interface IQuotaTempOptions extends IFsTempOptions {
-  maxTotalSize?: number;
+  maxTotalSize: number;
 }
 
-// config: { service: 'fsTemp', name: 'fs-temp', provider: 'fs-temp-local', cleanup: true,
-//           cleanupStrategy: 'QuotaTempCleanupStrategy', cleanupInterval: 60000, maxTotalSize: 2147483648 }
+// config: { service: 'fsQuotaTemp', name: 'fs-temp', provider: 'fs-temp-local', cleanup: true, maxTotalSize: 2147483648 }
+@Injectable('fs')
+@PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  properties: {
+    maxTotalSize: { type: 'integer', minimum: 1, default: 1024 * 1024 * 1024 },
+    cleanupStrategy: { type: 'string', default: 'QuotaTempCleanupStrategy' },
+    cleanupInterval: { type: 'integer', default: 60_000 },
+  },
+})
+export class fsQuotaTemp extends fsTemp {}
+
 @Injectable(TempCleanupStrategy)
 @NewInstance()
 export class QuotaTempCleanupStrategy extends TempCleanupStrategy {
@@ -61,7 +73,7 @@ export class QuotaTempCleanupStrategy extends TempCleanupStrategy {
 
   public start(backend: fs, options: IFsTempOptions): void {
     this.stop();
-    this.timer = setInterval(() => void this.safeCleanup(backend, options), options.cleanupInterval ?? 60_000);
+    this.timer = setInterval(() => void this.safeCleanup(backend, options), options.cleanupInterval);
   }
 
   public stop(): void {
@@ -72,7 +84,7 @@ export class QuotaTempCleanupStrategy extends TempCleanupStrategy {
   }
 
   public async cleanup(backend: fs, options: IFsTempOptions): Promise<void> {
-    const limit = (options as IQuotaTempOptions).maxTotalSize ?? 1024 * 1024 * 1024;
+    const limit = (options as IQuotaTempOptions).maxTotalSize;
     const entries: { name: string; stat: IStat }[] = [];
 
     for (const name of await backend.list('/')) {
@@ -95,7 +107,7 @@ export class QuotaTempCleanupStrategy extends TempCleanupStrategy {
 }
 ```
 
-Import the module before `fsService` resolves, so the class is registered when `fsTemp` looks it up.
+Import the module before `fsService` resolves, so both classes are registered.
 
 ### Extending a shipped strategy: sweep once at startup
 
@@ -123,13 +135,14 @@ export class SweepOnStartTempCleanupStrategy extends MaxAgeTempCleanupStrategy {
 - `start()` runs inside `fsTemp.resolve()`, so an exception there fails the whole `fsService` boot.
 - Both shipped strategies sweep the backend root only, not subdirectories.
 - Give an `fsNative` backend a `basePath`. Without one, the sweep lists the host root `/`, while `stat()` and `rm()` resolve those names against the current working directory.
-- `CronTempCleanupStrategy` logs a warning when `cleanupInterval` is also set, and ignores it.
+- `CronTempCleanupStrategy` ignores `cleanupInterval`, and logs a warning when it is set to anything but the default.
+- A fallback in a strategy for a missing `cleanupInterval` or `maxFileAge` never applies: the schema of `fsTemp` filled the default before. Set another default on a subclass of `fsTemp`.
 
 ## Best practices
 
 - Call `safeCleanup()`, not `cleanup()`, from your schedule: a remote backend that fails must not crash a timer callback.
 - Call `this.stop()` at the start of `start()`.
-- Put custom keys of your strategy in the temp provider entry and type them with an interface extending `IFsTempOptions`.
+- Put custom keys of your strategy in the temp provider entry, declare them with `@OptionsSchema` on a subclass of `fsTemp`, and type them with an interface extending `IFsTempOptions`.
 
 ## Patterns and antipatterns
 

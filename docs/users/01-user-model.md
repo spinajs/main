@@ -129,7 +129,7 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 
 | Class | Effect |
 | --- | --- |
-| `RBACInitial_2022_06_28_01_13_00` | Creates both tables and their indexes. `down()` does nothing. |
+| `RBACInitial_2022_06_28_01_13_00` | Creates both tables and their indexes. `down()` drops both tables. |
 
 ## Services and extension points
 

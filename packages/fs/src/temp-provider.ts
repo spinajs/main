@@ -1,7 +1,9 @@
+import { OptionsSchema } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { IFsTempOptions } from './interfaces.js';
-import { MaxAgeTempCleanupStrategy, TempCleanupStrategy } from './temp-cleanup-strategy.js';
+import { FS_TEMP_OPTIONS_SCHEMA } from './schemas/provider-options.js';
+import { TempCleanupStrategy } from './temp-cleanup-strategy.js';
 import { fsWrapper } from './wrapper-provider.js';
 
 /**
@@ -17,6 +19,7 @@ import { fsWrapper } from './wrapper-provider.js';
  */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema(FS_TEMP_OPTIONS_SCHEMA)
 export class fsTemp extends fsWrapper<IFsTempOptions> {
   @Logger('fs')
   protected Logger: Log;
@@ -35,7 +38,7 @@ export class fsTemp extends fsWrapper<IFsTempOptions> {
     await super.resolve();
 
     const strategies = DI.RootContainer.Registry.getTypes(TempCleanupStrategy);
-    const strategyName = this.Options.cleanupStrategy ?? MaxAgeTempCleanupStrategy.name;
+    const strategyName = this.Options.cleanupStrategy;
     const strategyType = strategies.find((x) => x.name === strategyName);
 
     if (!strategyType) {

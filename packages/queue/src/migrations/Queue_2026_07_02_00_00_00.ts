@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
+import { NotSupported } from '@spinajs/exceptions';
 import { OrmMigration, OrmDriver, Migration } from '@spinajs/orm';
 
 /**
@@ -34,6 +34,8 @@ export class Queue_2026_07_02_00_00_00 extends OrmMigration {
     await connection.index().table('queue_jobs').name('queue_jobs_status_created').columns(['Status', 'CreatedAt']);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
-  public async down(_connection: OrmDriver): Promise<void> {}
+  // Irreversible: restoring the narrower Status, Name and Result columns would truncate or reject stored values.
+  public down(_connection: OrmDriver): Promise<void> {
+    return Promise.reject(new NotSupported('Queue_2026_07_02_00_00_00 migration cannot be undone: narrowing queue_jobs columns would lose data'));
+  }
 }

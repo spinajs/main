@@ -5,7 +5,6 @@ import { AddDependencyForProperty, Class, Container, DI, IContainer, IInjectDesc
 import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { InternalLogger } from '@spinajs/internal-logger';
 
-import { implementationClassOf } from './implementation-class.js';
 import { optionsCheckOf } from './options-check.js';
 
 export const CONFIGURATION_CONTAINER_KEY = '__configurationContainer__';
@@ -352,7 +351,7 @@ export function AutoinjectNamedService<T>(path: string, type: Class<T>, options?
 /** `options` as the options schemas of the class DI builds for `service` accept them; unchanged when it has none, or is unknown (DI reports that). */
 function checkedOptions(container: IContainer, type: Class<unknown>, service: string, options: object | undefined, path: string | undefined): object | undefined {
   const listed = container.getRegisteredTypes(type)?.find((t) => t.name === service) as Class<unknown> | undefined;
-  const picked = listed && implementationClassOf(container, listed);
+  const picked = listed && (container.getImplementation(listed) ?? listed);
   const check = picked && optionsCheckOf(picked);
   if (!check) return options;
   if (options !== undefined) return check(picked, options, path);
