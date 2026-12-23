@@ -143,7 +143,7 @@ Details: [Transactions](../02-transactions.md) on this driver, [Transactions](..
 
 - **A `try`/`catch` inside the callback does not heal the transaction.** The next statement fails with `25P02` (`current transaction is aborted`). If the callback catches and returns, `transaction()` rejects with `TransactionAborted` and nothing is written. Wrap the risky statement in a nested `transaction()`.
 - **Catch the nested rejection outside the nested callback.** A `catch` inside it leaves the savepoint aborted, and the nested call rejects with `25P02` anyway.
-- **Never start nested transactions with `Promise.all`.** Savepoints of one transaction share one client and take turns; a savepoint that fails can roll back work you think is kept. Run them one after another with `await`; see [Transactions: important behaviour](../../orm/08-transactions.md#important-behaviour).
+- **A nested transaction must not wait for its outer one.** Savepoints of one transaction share one client and take turns, so nested calls under `Promise.all` are safe but no faster. A savepoint callback that awaits other work of the outer transaction never ends; see [Transactions: important behaviour](../../orm/08-transactions.md#important-behaviour).
 - **The whole callback runs again on a retry.** Keep it free of side effects outside the database (emails, HTTP calls, queue messages), or put them in `Transactions.afterCommit()`.
 - **`instanceof OrmException` misses a refused `COMMIT`.** A `40001` raised by `COMMIT` is the raw `pg` error. Match the SQLSTATE, as `sqlState()` does.
 - **The driver retries nothing inside a transaction**, and `transaction()` itself is not retried. A lost connection rejects the transaction; only your loop runs it again.
