@@ -9,6 +9,9 @@ export class FakeSmtpServer {
   /** Answers a MAIL FROM before a successful AUTH with 530, as a server that requires a login does. */
   public RequireLogin = false;
 
+  /** Addresses whose RCPT TO is answered with 550. */
+  public RefusedRecipients: string[] = [];
+
   public Port = 0;
 
   public Address = '';
@@ -72,6 +75,7 @@ export class FakeSmtpServer {
     if (login === 1) return '334 UGFzc3dvcmQ6\r\n';
     if (/^AUTH (PLAIN|XOAUTH2)/i.test(line) || login === 2) return this.refusal(line);
     if (/^QUIT/i.test(line)) return '221 bye\r\n';
+    if (/^RCPT TO/i.test(line) && this.RefusedRecipients.some((address) => line.includes(`<${address}>`))) return '550 5.1.1 User unknown\r\n';
     if (/^DATA/i.test(line)) return '354 go ahead\r\n';
     return '250 OK\r\n';
   }
