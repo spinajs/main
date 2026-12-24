@@ -26,7 +26,7 @@ Run the commands from the folder of the app, the one with `tsconfig.json`. `spin
 npm run build
 npx spinajs build
 npx spinajs generate:asyncapi --title "Notes" --doc-version 1.2.0 --server-url ws://localhost:4557
-# AsyncAPI document written to asyncapi.json
+# AsyncAPI document written to <absolute path>/asyncapi.json
 ```
 
 A command `send` of a `@SocketController('chat')` is the channel `socket/chat/send`, with a `request` and a `reply` message. See the [sample output](01-generate-a-document.md#sample-output).
