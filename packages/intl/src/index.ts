@@ -65,7 +65,7 @@ export abstract class Intl extends AsyncService {
   public abstract __(text: string | IPhraseWithOptions, ...args: any[]): string;
 
   /**
-   * Plurals translation of a single phrase. Singular and plural forms will get added to locales if unknown.
+   * Plurals translation of a single phrase.
    * Returns translated parsed and substituted string based on last count parameter.
    *
    * @param text  - text to localize
@@ -295,7 +295,7 @@ globalAny.__ = (text: string | IPhraseWithOptions, ...args: any[]) => {
 };
 
 /**
- * Plurals translation of a single phrase. Singular and plural forms will get added to locales if unknown.
+ * Plurals translation of a single phrase.
  * Returns translated parsed and substituted string based on last count parameter.
  *
  * @param text  - text to localize

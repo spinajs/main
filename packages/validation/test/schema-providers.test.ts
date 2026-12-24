@@ -58,15 +58,21 @@ describe('DtoSchemaProvider', function () {
     expect(provider.getSchema('NoSuchType')).to.equal(undefined);
   });
 
-  describe('after DI.clearCache()', () => {
+  // `@Schema` runs once, at import: nothing fills the map again
+  describe('after DI.clearRegistry()', () => {
+    let registered: ReturnType<typeof DI.snapshot>;
+
     before(() => {
-      DI.clearCache();
+      registered = DI.snapshot();
+      DI.clearRegistry();
     });
+
+    after(() => DI.restore(registered));
 
     it('still resolves an inline @Schema(object) - a decorator is not a cached service', () => {
       const schema = provider.getSchema(TestPaginationDto.name) as any;
 
-      expect(schema, 'the DTO stopped resolving once the container cache was cleared').to.be.an('object');
+      expect(schema, 'the DTO stopped resolving once the container registry was cleared').to.be.an('object');
       expect(schema.properties.page.type).to.equal('integer');
     });
 
