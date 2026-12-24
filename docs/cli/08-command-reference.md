@@ -48,7 +48,7 @@ spinajs build [--tsconfig <path>] [-o, --out <path>] [--no-schemas] [--fail-on-w
 | `--allow-no-dirs` | off | Build an app whose `system.dirs` name none of its folders |
 | `--authz-ir <path>` | `authz.ir.json` | Policy IR of `authz:compile` to put into the manifest, relative to the app root. A file that exists needs `@spinajs/authz-ir` |
 
-Exit code 1 on an analyzer error, on `CMP007`, on `CLI002` (the written manifest fails its JSON Schema and is removed), and with `--fail-on-warning` on a warning of the app. Full behaviour: [`build`](README.md#build).
+Exit code 1 on an analyzer error, on `CMP007`, on `CLI002` (the written manifest fails its JSON Schema and is removed), and with `--fail-on-warning` on a warning of the app. The command always runs with `system.manifest.mode` `off`: it does not read the manifest it is about to write. Full behaviour: [`build`](README.md#build).
 
 ### `doctor`
 

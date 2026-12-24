@@ -166,7 +166,7 @@ For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/h
    SPINAJS_MANIFEST_MODE=require node lib/index.js
    ```
 
-   `spinajs build` loads the app's configuration too, and in `require` it stops with `ManifestMissing` while the manifest it is about to write does not exist yet. So keep `require` out of the config file and out of the environment of the build. The environment wins over the config file. `system.manifest.path` defaults to `app.manifest.json` and is relative to the working directory.
+   `spinajs build` never reads the manifest it is about to write, whatever the mode. The environment wins over the config file. `system.manifest.path` defaults to `app.manifest.json` and is relative to the working directory.
 4. **Run** the app. Ship `app.manifest.json` with `lib/`. Where the app's directory is not the one the manifest was built in, set `SPINAJS_MANIFEST_ROOT` ([Runtime modes](manifest/README.md#runtime-modes)).
 
 An app that ships without `node_modules` (a single-file bundle) is shown in [Bundle](manifest/README.md#bundle) and [the example app](http-socket-example/11-bundle.md).
