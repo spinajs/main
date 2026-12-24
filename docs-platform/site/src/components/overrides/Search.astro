@@ -9,6 +9,11 @@ import FilterButton from '../ui/FilterButton.astro';
 import Icon from '../ui/Icon.astro';
 
 const label = 'Search the docs';
+// `excerpt` is the one raw value: Pagefind escapes the text of the page and adds only <mark>.
+const HIT = `<li>
+  <a href="{{ url | safeUrl }}"><span class="type">{{ meta.type }}</span> <span class="title">{{ meta.title }}</span> <span class="place">{{ meta.place }}</span></a>
+  <p>{{+ excerpt +}}</p>
+</li>`;
 ---
 
 <site-search>
@@ -30,13 +35,7 @@ const label = 'Search the docs';
     </div>
     <div class="body">
       <pagefind-results hide-sub-results>
-        {/* `excerpt` is the one raw value: Pagefind escapes the text of the page and adds only <mark>. */}
-        <script is:inline type="text/pagefind-template">
-          <li>
-            <a href="{{ url | safeUrl }}"><span class="type">{{ meta.type }}</span> <span class="title">{{ meta.title }}</span> <span class="place">{{ meta.place }}</span></a>
-            <p>{{+ excerpt +}}</p>
-          </li>
-        </script>
+        <script is:inline type="text/pagefind-template" set:html={HIT} />
         <script is:inline type="text/pagefind-template" data-template="placeholder"><li aria-hidden="true"></li></script>
       </pagefind-results>
       <p class="message" data-for="empty">Type a word, a package or a name from the code.</p>
