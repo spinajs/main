@@ -35,7 +35,7 @@ hash        5f0c...
 manifest written to /srv/shop/app.manifest.json
 ```
 
-   `not loaded` counts classes that no `system.dirs` scan brings in (`CMP006`). They stay in the manifest with `mountedBy: 'di'` and run only if something registers them. Move the file under a configured dir, or add the dir; see [The app's own classes](../../manifest/README.md#the-apps-own-classes).
+   `not loaded` counts classes that no `system.dirs` scan brings in (`CMP006`). They stay in the manifest with `mountedBy: 'di'` and run only if something registers them. Move the file under a configured dir, or add the dir; see [The app's own classes](../../manifest/05-the-apps-own-classes.md).
 
 2. Run the doctor on the manifest. The text format prints one line per finding: severity, code, `file:line:col`, message. Errors come first.
 

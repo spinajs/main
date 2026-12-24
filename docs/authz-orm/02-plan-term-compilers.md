@@ -254,4 +254,4 @@ apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
 - [Access lists](01-access-lists.md): where `planFilter()` runs and how the result joins the query.
 - [`@spinajs/authz-rbac`](../authz-rbac/README.md): the `rbac.assignment` term and its args.
 - [`@spinajs/authz`](../authz/01-check-flow.md#concepts): models, `listPlan` and access plans.
-- [`@spinajs/orm` query builder](../orm/05-query-builder.md#filtering): `whereExist()`, `whereColumn()`, `outer()` and `hasCondition()`.
+- [Filtering in `@spinajs/orm`](../orm/28-filtering.md): `whereExist()`, `whereColumn()`, `outer()` and `hasCondition()`.

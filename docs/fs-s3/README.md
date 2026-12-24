@@ -1,8 +1,6 @@
 # `@spinajs/fs-s3`
 
-An AWS S3 file provider for [`@spinajs/fs`](../fs/README.md). Code that works with an `fs` provider reads and writes S3 objects without changes, by switching the provider name.
-
-Its package config ships the `fs-temp-s3` local filesystem it downloads into, in the OS temp directory. S3 has no directories, so directory operations are no-ops.
+An AWS S3 file provider for [`@spinajs/fs`](../fs/README.md). Code that works with an `fs` provider reads and writes S3 objects when you switch the provider name. Uploads store content hashes and file info on the object, and signers make time-limited download links.
 
 ## Install
 
@@ -14,13 +12,12 @@ npm install @spinajs/fs @spinajs/fs-s3
 
 | Feature | What it does |
 | --- | --- |
-| [S3 file provider](01-s3-file-provider.md) | `fsS3`: one bucket as an `fs` provider, its configuration and every file operation. |
-| [Temporary files](02-temporary-files.md) | The `fs-temp-s3` local filesystem that downloads, `read`, `append`, `zip` and `unzip` go through. |
-| [Object metadata](03-object-metadata.md) | File info and hashes stored as S3 user metadata on upload; `getMetadata`, `setMetadata`, `hash`. |
-| [Signed URLs](04-signed-urls.md) | Time-limited download links through S3 presigning or CloudFront, and custom signers. |
-| [Custom S3 provider](05-custom-s3-provider.md) | Subclass `fsS3` for per-account credentials, extra upload headers or another temp filesystem. |
-
-Task-first guides: [Recipes](recipes/README.md).
+| [S3 provider and file operations](01-s3-file-provider.md) | Connect one bucket as an `fs` provider and see what each file method does on S3 |
+| [Temporary files](02-temporary-files.md) | Choose the local folder and cleanup for downloaded copies; a default ships |
+| [Object metadata](03-object-metadata.md) | Read stored hashes and file info without a download, and set your own metadata |
+| [Signed URLs](04-signed-urls.md) | Give out time-limited links through S3 or CloudFront; needs a `signer` in the config |
+| [Extending the S3 provider](05-custom-s3-provider.md) | Write a subclass for separate AWS credentials, upload headers or a check at boot |
+| [Recipes](recipes/README.md) | Connect a bucket, run a local S3 store, stream large files and serve private links |
 
 ## Quick start
 
@@ -69,19 +66,9 @@ export class InvoiceArchive {
 }
 ```
 
-## Running the package tests
+## Not in this package
 
-The S3 suites run against LocalStack:
-
-```sh
-docker compose -f packages/fs-s3/test/docker-compose.yml up -d localstack
-FS_S3_LOCALSTACK=required npm test --workspace=packages/fs-s3
-docker compose -f packages/fs-s3/test/docker-compose.yml down
-```
-
-- The compose file pins `localstack/localstack:3.8.1`: newer images exit unless `LOCALSTACK_AUTH_TOKEN` is set.
-- Without LocalStack the suites skip; `FS_S3_LOCALSTACK=required` makes them fail instead. `FS_S3_TEST_ENDPOINT` points them at another endpoint (default `http://localhost:4566`).
-- LocalStack does not enforce `If-None-Match` between two concurrent multipart writes. The concurrent exclusive-write test runs only with `FS_S3_ATOMIC_ENDPOINT` (and `FS_S3_ATOMIC_ACCESS_KEY`, `FS_S3_ATOMIC_SECRET_KEY`, `FS_S3_ATOMIC_REGION`) set to an S3 that does, such as AWS.
+S3 has no directories: `mkdir()` does nothing, `dirExists()` is always `true` and `isDir()` always `false`. S3 has no local paths either: `tmppath()` throws `MethodNotImplemented`, `resolvePath()` does so for a relative path, and `unzip()` cannot extract into a bucket.
 
 ## Related packages
 

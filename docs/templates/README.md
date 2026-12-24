@@ -2,31 +2,35 @@
 
 The template rendering service of SpinaJS. `Templates` picks a renderer by file extension or by renderer type, renders a model to a string or a file, and times every render. Renderers are plugins: each engine package registers a `TemplateRenderer` subclass.
 
-This package ships **no** renderer. Install at least one engine package, eg. `@spinajs/templates-handlebars` or `@spinajs/templates-pug`, or write your own.
-
 ## Install
 
 ```sh
-npm install @spinajs/templates
+npm install @spinajs/templates @spinajs/templates-handlebars
 ```
+
+The sample below renders with `@spinajs/templates-handlebars`.
 
 ## Features
 
+### Rendering
+
 | Feature | What it does |
 | --- | --- |
-| [Rendering templates](01-rendering-templates.md) | The `Templates` service: render by extension or by renderer type, to a string or a file |
-| [Template sources](02-template-sources.md) | Bare local paths and `fs://<provider>/<path>` URIs from `@spinajs/fs` |
-| [Compiled-template cache](03-compiled-template-cache.md) | `templates.cache.mode`: compile once, revalidate on change, or recompile always |
-| [Render progress](04-render-progress.md) | `onProgress` callbacks, `RenderPhase`, and the CLI progress line |
-| [Secret redaction](05-secret-redaction.md) | `redact` keeps tokens out of render errors and perf spans |
-| [Custom renderers](06-custom-renderers.md) | Add an engine or output format with a `TemplateRenderer` subclass |
-| [Compiled template renderer](07-compiled-template-renderer.md) | `CompiledTemplateRenderer`: the base for engines that compile a file into a delegate |
-| [Replacing the `Templates` service](08-replacing-the-templates-service.md) | Subclass `Templates` and register it in its place |
-| [CLI command and helpers](09-cli-command-and-helpers.md) | `template-render` and the helpers for your own render commands |
+| [Rendering templates](01-rendering-templates.md) | Render a model by file extension or by renderer type, to a string or a file |
+| [Template sources](02-template-sources.md) | Read templates from local disk, or from an `@spinajs/fs` provider with `fs://` paths |
+| [Compiled-template cache](03-compiled-template-cache.md) | Compile a template once, again when its source changes, or on every render |
+| [Render progress](04-render-progress.md) | Show the phase and percent of a slow render; the PDF and image renderers report them |
+| [Secret redaction](05-secret-redaction.md) | Keep tokens out of render errors and perf spans; less cover for PDF and image output |
+| [CLI command and helpers](09-cli-command-and-helpers.md) | Render from the terminal, once the CLI imports an engine; write your own render command |
 
-## Recipes
+### Extending
 
-Step-by-step guides for common tasks, from rendering with any engine to templates in storage, your own engines and background renders: [templates recipes](recipes/README.md).
+| Feature | What it does |
+| --- | --- |
+| [Custom renderers](06-custom-renderers.md) | Write a `TemplateRenderer` subclass to add an engine or an output format |
+| [Compiled template renderer](07-compiled-template-renderer.md) | Write an engine that compiles files to functions; cache and language come from the base |
+| [Replacing the `Templates` service](08-replacing-the-templates-service.md) | Write a `Templates` subclass to change how a renderer is chosen or to wrap each render |
+| [Recipes](recipes/README.md) | Step-by-step guides, from rendering with any engine to storage and background jobs |
 
 ## Quick start
 
@@ -45,6 +49,10 @@ async function main() {
 
 void main();
 ```
+
+## Not in this package
+
+It ships no renderer. Install at least one engine package, eg. `@spinajs/templates-handlebars` or `@spinajs/templates-pug`, or [write your own](06-custom-renderers.md).
 
 ## Related packages
 

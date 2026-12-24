@@ -132,7 +132,7 @@ The counters are per process unless you register a shared `ThrottleStore`. Behin
 | --- | --- | --- | --- |
 | `limit` | `integer` | required | Requests allowed per window. `0` closes the route: every request gets the 429, without `Retry-After` or `X-RateLimit-Reset`, and nothing is counted. With `headers: true` it carries `X-RateLimit-Limit: 0` and `X-RateLimit-Remaining: 0`. |
 | `windowSeconds` | `number` | required | Window length, > 0. |
-| `by` | `'ip' \| 'principal' \| 'tenant'` | `'ip'` | `'ip'`: per client address, an IPv6 address per `http.throttle.ipv6Prefix` network, as `ThrottleMiddleware` counts. `'principal'`: per authenticated principal (`req.storage.Principal` from `@spinajs/authz-http`, else `req.storage.AuthnPrincipal`); an anonymous request is counted per address. `'tenant'`: per tenant, see [Scope parts and `by: 'tenant'`](#scope-parts-and-by-tenant). |
+| `by` | `RateLimitKey`: `'ip' \| 'principal' \| 'tenant'` | `'ip'` | `'ip'`: per client address, an IPv6 address per `http.throttle.ipv6Prefix` network, as `ThrottleMiddleware` counts. `'principal'`: per authenticated principal (`req.storage.Principal` from `@spinajs/authz-http`, else `req.storage.AuthnPrincipal`); an anonymous request is counted per address. `'tenant'`: per tenant, see [Scope parts and `by: 'tenant'`](#scope-parts-and-by-tenant). |
 
 ```ts sample
 import { BaseController, BasePath, Ok, Post, RateLimit } from '@spinajs/http';
