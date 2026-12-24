@@ -21,12 +21,27 @@ part is missing, add it to the file that owns it:
 | `src/theme/code-theme.ts` | The look of code blocks. Repeats some colours of `theme.css` |
 | `src/theme/diagram-theme.ts` | The look of Mermaid diagrams. Repeats some colours of `theme.css` |
 | `src/theme/index.ts` | Fonts, logos, the list of style sheets and of replaced components |
-| `src/styles/blocks.css` | Every Markdown block, badges, the kind chip, previous and next |
+| `src/styles/blocks.css` | Every Markdown block, badges, the kind chip, previous and next, cards and chips |
 | `src/styles/mermaid.css` | The box around a diagram |
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
 | `src/scripts/` | Code tabs, and the boxes that scroll sideways |
+| `src/components/ui/` | The parts that pages are built from, see below |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `../model/src/markdown-conventions.ts` | The syntax of callouts, status lines, tabs and file trees, and their checks |
+
+## Parts for pages
+
+| Part in `src/components/ui/` | Use it for | Not for |
+| --- | --- | --- |
+| `Hero` | The top of a landing page. It holds the H1, so hide Starlight's page title there | Package and guide pages |
+| `Section` | A band of a landing page, with an H2 | A heading inside an article |
+| `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
+| `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button |
+| `Icon` | Every icon of a page. A new one goes into its list | Decoration |
+
+- The page `/parts/` shows all of them: `npm run preview:fixture -w @docs-platform/site`, or the screenshots with `-- --page parts`. It is
+  `test/fixtures/parts.astro` and never gets into the published site. Add a new part or variant there.
+- The text of a `Card` and the `lead` slots take inline content only; they stand in a `<p>`.
 
 ## Design rules
 
