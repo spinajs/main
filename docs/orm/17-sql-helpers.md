@@ -161,7 +161,7 @@ statement joins the transaction in scope. It always runs on the primary, and it 
 [read-your-writes scope](24-read-replicas.md#read-your-writes) even when it only reads. `spinajs build` records every
 `sql` template in the manifest (`sqlQueries`) so `spinajs doctor` can check it against the models. A template that
 interpolates another fragment or `sql.raw` is dynamic and is not checked. Put `-- spinajs-sql-ignore` in a template to
-skip it.
+skip it. The [`typed-sql`](../eslint-plugin-orm/01-typed-sql.md) rule of `@spinajs/eslint-plugin-orm` makes the same check in ESLint.
 
 ## Related
 
