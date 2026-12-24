@@ -1,7 +1,7 @@
 import { describeDocFile } from '@docs-platform/model/content-rules';
 import { parseIndexGroups } from '@docs-platform/model/index-groups';
 import { expect, it } from 'vitest';
-import { breadcrumbOf, underTab } from '../src/navigation/breadcrumb.ts';
+import { breadcrumbOf, searchPlace, underTab } from '../src/navigation/breadcrumb.ts';
 
 const pages = [
   describeDocFile('README.md', '# Docs\n'),
@@ -39,4 +39,10 @@ it('puts the tab first and names its landing page once', () => {
   expect(underTab(examples, [area, examples])).toEqual([examples]);
   expect(underTab({ label: 'Docs', url: '/getting-started/' }, [area])).toEqual([{ label: 'Docs', url: '/getting-started/' }, area]);
   expect(underTab({ label: 'Packages' }, [area])).toEqual([{ label: 'Packages' }, area]);
+});
+
+it('leaves the area out of the place in a search hit, except when nothing follows it', () => {
+  const area = [{ label: 'Packages', url: '/packages/' }, { label: 'HTTP' }];
+  expect(searchPlace(area)).toBe('Packages / HTTP');
+  expect(searchPlace([...area, { label: '@spinajs/http', url: '/http/' }])).toBe('Packages / @spinajs/http');
 });
