@@ -1,17 +1,16 @@
 /* eslint-disable @typescript-eslint/require-await */
 import 'mocha';
 import * as chai from 'chai';
-import _ from 'lodash';
 import { DateTime } from 'luxon';
 
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Connection, DateTime as DateTimeColumn, ICompilerOutput, CatalogReader, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, _prepareColumnDesc } from '@spinajs/orm';
 
 import { MsSqlCatalogReader, MsSqlOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const expect = chai.expect;
 
@@ -56,22 +55,16 @@ class DatetimeConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          Connections: [{ Driver: 'orm-driver-mssql-datetime-fake', Name: 'mssql-datetime', Database: 'test' }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+      db: {
+        Connections: [{ Driver: 'orm-driver-mssql-datetime-fake', Name: 'mssql-datetime', Database: 'test' }],
+      },
+    };
   }
 }
 
