@@ -8,6 +8,8 @@ it.each([
   ['http/10-responses.md', 'article'],
   ['examples/README.md', 'article'],
   ['getting-started.md', 'article'],
+  ['whats-new-4.0.md', 'whats-new'],
+  ['http/whats-new-4.0.md', 'article'],
 ])('templateOf(%s) is %s', (sourcePath, template) => {
   expect(templateOf(sourcePath, (folder) => folder === 'http')).toBe(template);
 });

@@ -136,7 +136,7 @@ describe('site build over a fixture repository', () => {
     const html = await readDist(fixture, 'index.html');
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
     const text = main.replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-    expect(text).toMatch(/Docs for v4 \(next\) Fixture documentation The docs of alpha \. Search the docs Ctrl K What is new Upgrading Start here 01 Read first Run alpha once\. Breaking changes For agents Packages Browse by area 3 packages in 2 areas Core 1 packages alpha Data &amp; storage 2 packages gamma · delta Guides Guides Conventions alpha in production For AI agents Docs for agents/);
+    expect(text).toMatch(/Docs for v4 \(next\) Fixture documentation The docs of alpha \. Search the docs Ctrl K Upgrading Start here 01 Read first Run alpha once\. Breaking changes For agents Packages Browse by area 3 packages in 2 areas Core 1 packages alpha Data &amp; storage 2 packages gamma · delta Guides Guides Conventions alpha in production For AI agents Docs for agents/);
     for (const link of ['/upgrading/4.0/#breaking-changes', '/ai-agents/', '/alpha/02-conventions/', '/packages/#core', '/ai-agents/#mcp-server']) expect(main).toContain(`href="${link}"`);
     // The docs MCP server cites the sections of the index with these.
     for (const id of ['start-here', 'read-first', 'guides', 'core']) expect(main).toContain(`id="${id}"`);
@@ -235,6 +235,19 @@ describe('site build over a fixture repository', () => {
     expect(crumbs).toMatch(/<li[^>]*><a href="\/packages\/"[^>]*>Packages<\/a><\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
     expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
     for (const page of ['index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
+  });
+
+  it("prints the What's new page as a landing page with every heading id, the topics as a list and only computed numbers", async () => {
+    const html = await readDist(fixture, 'whats-new-4.0/index.html');
+    expect(html).toMatch(/What's new · v4\.0 \(next\)|What&#39;s new · v4\.0 \(next\)/);
+    for (const id of ['the-tour', 'doctor--build', 'no-sample', 'known-limits-in-40']) expect(html.match(new RegExp(`<h[23][^>]* id="${id}"`, 'g')), id).toHaveLength(1);
+    const list = /<starlight-toc[\s\S]*?<\/starlight-toc>/.exec(html)?.[0] ?? '';
+    expect([...list.matchAll(/href="#([^"]+)"/g)].map((match) => match[1])).toEqual(['doctor--build', 'no-sample']);
+    expect(html).toContain('Text below the lead.');
+    // Alpha, delta and gamma have a page and a package.json; alpha names no Node.js version.
+    expect([...html.matchAll(/<span class="dp-chip">([^<]*)<\/span>/g)].map((match) => match[1])).toEqual(['3 packages']);
+    expect(html).not.toContain('Other releases');
+    expect(html).not.toContain('starlight__on-this-page');
   });
 
   it('lists the headings in the side column and in the article', async () => {
@@ -349,7 +362,7 @@ describe('site build over a fixture repository', () => {
 describe('site build after the release of 4.0.0', () => {
   it('shows the released version and links npm, but not for a private package', async () => {
     const tracked = Object.entries(FIXTURE_TRACKED).map(([path, content]) => [path, path.endsWith('package.json') ? content.replaceAll('1.2.3', '4.0.0') : content] as const);
-    const released = await createFixture({ ...Object.fromEntries(tracked), 'packages/beta/package.json': '{ "name": "@spinajs/beta", "version": "0.0.1", "private": true }\n' });
+    const released = await createFixture({ ...Object.fromEntries(tracked), 'docs/whats-new-4.1.md': FIXTURE_TRACKED['docs/whats-new-4.0.md']?.replaceAll('4.0', '4.1').replace('upgrading/4.1.md', 'upgrading/4.0.md') ?? '', 'packages/beta/package.json': '{ "name": "@spinajs/beta", "version": "0.0.1", "private": true }\n' });
     try {
       const { code, output } = await buildSite(released);
       expect(code, output).toBe(0);
@@ -362,6 +375,13 @@ describe('site build after the release of 4.0.0', () => {
       expect(cells(beta)[0]).toBe('Version 0.0.1');
       expect(beta).not.toContain('npmjs.com/package/');
       expect(beta).toContain('href="https://www.npmjs.com/org/spinajs"');
+      const news = await readDist(released, 'whats-new-4.0/index.html');
+      expect(news).toMatch(/new · v4\.0</);
+      expect(news).toMatch(/Other releases:<\/li>\s*<li[^>]*>\s*<a href="\/whats-new-4\.1\/" class="dp-chip">4\.1<\/a>/);
+      const next = await readDist(released, 'whats-new-4.1/index.html');
+      expect(next).toContain('new · v4.1 (next)');
+      // Its numbers are not known before its release.
+      expect(next).not.toContain(' packages<');
     } finally {
       await removeFixture(released);
     }

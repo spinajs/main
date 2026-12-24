@@ -1,7 +1,7 @@
 import { readFrameworkVersion } from '@docs-platform/model/framework-version';
 import { INDEX_SOURCE, sectionPages } from '@docs-platform/model/index-groups';
 import type { PackageFacts } from '@docs-platform/model/package-facts';
-import { releaseLine } from '@docs-platform/model/release-line';
+import { releaseLine, whatsNewPages } from '@docs-platform/model/release-line';
 import { getCollection, getEntry } from 'astro:content';
 import { readDocMeta } from '../content/doc-meta.ts';
 import { readSiteSettings } from '../env.ts';
@@ -11,11 +11,14 @@ import { tabOf, visibleTabs, type TabId } from './tabs.ts';
 const settings = readSiteSettings(process.env, process.cwd());
 export const { repoUrl } = settings;
 
+const version = await readFrameworkVersion(settings.repoRoot);
+const sourcePaths = (await getCollection('raw')).map((entry) => entry.id);
+
 /** The version these docs are for, and whether npm has it. `undefined` when `docs/` has no What's new page. */
-export const release = releaseLine(
-  await readFrameworkVersion(settings.repoRoot),
-  (await getCollection('raw')).map((entry) => entry.id),
-);
+export const release = releaseLine(version, sourcePaths);
+
+/** The What's new pages, newest first. */
+export const whatsNew = whatsNewPages(version, sourcePaths);
 
 // Before 4.0.0 npm has only 3.x, which these docs do not describe.
 const onNpm = release?.state === 'released';

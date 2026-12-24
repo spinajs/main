@@ -15,7 +15,15 @@ npm run build        # tsc: the build reads lib/config, not src/config
 spinajs build        # writes app.manifest.json and prints diagnostics
 ```
 
-Read more: [Tooling](tooling.md#build-and-check).
+Read more: [Tooling](tooling.md#build-and-check)
+
+### Decorator metadata is optional
+
+A topic without a sample. With a manifest in use, an app can compile with `emitDecoratorMetadata` off.
+
+The build records the types of route arguments, and the app reads them from the manifest.
+
+Read more: [Getting started](getting-started.md)
 
 ### Validation from TypeScript types
 
@@ -29,8 +37,10 @@ export class CreateItem {
 }
 ```
 
-Read more: [Controllers and routing](http/02-controllers-and-routing.md).
+Read more: [Controllers and routing](http/02-controllers-and-routing.md)
 
-## Known limits
+## Known limits in 4.0
 
-- The build reads compiled config from `lib/config`.
+- **The build reads compiled config.** It looks in `lib/config`, so compile before you build.
+
+- **`await import()` is not followed.** A class that only such a call loads gets a warning.

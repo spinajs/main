@@ -6,32 +6,54 @@ export interface ReleaseLine {
   whatsNew: string;
 }
 
+export interface WhatsNewPage {
+  /** Path under `docs/`. */
+  sourcePath: string;
+  /** `4.0` */
+  version: string;
+  released: boolean;
+}
+
 interface Minor {
   major: number;
   minor: number;
 }
 
-const WHATS_NEW = /^whats-new-(\d+)\.(\d+)\.md$/;
+export const WHATS_NEW = /^whats-new-(\d+)\.(\d+)\.md$/;
 const VERSION = /^(\d+)\.(\d+)\.\d+/;
 const MINOR_PRERELEASE = /^\d+\.\d+\.0-/;
 
-/** `undefined` when `docs/` has no `whats-new-X.Y.md` page. A prerelease such as 4.0.0-rc.1 counts as before 4.0. */
-export function releaseLine(version: string, sourcePaths: readonly string[]): ReleaseLine | undefined {
-  const current = minorOf(VERSION, version);
-  if (current === undefined) throw new Error(`"${version}" is not a package version`);
-  const pages = sourcePaths
+/** The `whats-new-X.Y.md` pages of `docs/`, newest first. A prerelease such as 4.0.0-rc.1 counts as before 4.0. */
+export function whatsNewPages(version: string, sourcePaths: readonly string[]): WhatsNewPage[] {
+  const current = currentMinor(version);
+  const limit = MINOR_PRERELEASE.test(version) ? 0 : 1;
+  return sourcePaths
     .flatMap((sourcePath) => {
       const minor = minorOf(WHATS_NEW, sourcePath);
-      return minor === undefined ? [] : [{ sourcePath, ...minor }];
+      return minor === undefined ? [] : [{ sourcePath, minor }];
     })
-    .sort(compareMinors);
-  const oldest = pages[0];
+    .sort((a, b) => compareMinors(b.minor, a.minor))
+    .map(({ sourcePath, minor }) => ({ sourcePath, version: format(minor), released: compareMinors(minor, current) < limit }));
+}
+
+/** `undefined` when `docs/` has no `whats-new-X.Y.md` page. */
+export function releaseLine(version: string, sourcePaths: readonly string[]): ReleaseLine | undefined {
+  const pages = whatsNewPages(version, sourcePaths);
+  const oldest = pages.at(-1);
   if (oldest === undefined) return undefined;
-  const prerelease = MINOR_PRERELEASE.test(version);
-  const newest = pages.findLast((page) => compareMinors(page, current) < (prerelease ? 0 : 1));
-  if (newest === undefined) return { state: 'next', label: `v${String(oldest.major)} (next)`, whatsNew: oldest.sourcePath };
-  const released = prerelease ? newest : current;
-  return { state: 'released', label: `v${String(released.major)}.${String(released.minor)}`, whatsNew: newest.sourcePath };
+  const newest = pages.find(({ released }) => released);
+  if (newest === undefined) return { state: 'next', label: `v${String(parseInt(oldest.version, 10))} (next)`, whatsNew: oldest.sourcePath };
+  return { state: 'released', label: `v${MINOR_PRERELEASE.test(version) ? newest.version : format(currentMinor(version))}`, whatsNew: newest.sourcePath };
+}
+
+function currentMinor(version: string): Minor {
+  const current = minorOf(VERSION, version);
+  if (current === undefined) throw new Error(`"${version}" is not a package version`);
+  return current;
+}
+
+function format({ major, minor }: Minor): string {
+  return `${String(major)}.${String(minor)}`;
 }
 
 function minorOf(pattern: RegExp, value: string): Minor | undefined {

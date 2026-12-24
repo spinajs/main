@@ -3,6 +3,7 @@ import { validateStartGroups } from '@docs-platform/model/index-page';
 import { validateConventions, type ConventionProblem } from '@docs-platform/model/markdown-conventions';
 import { packageReadmeProblems } from '@docs-platform/model/package-readme';
 import { templateOf, type PageTemplate } from '@docs-platform/model/page-template';
+import { whatsNewProblems } from '@docs-platform/model/whats-new-page';
 import type { Root } from 'mdast';
 import { buildLinkIndex, rewriteLinks, type LinkTargets } from './links.ts';
 import { listTrackedPaths } from './repo-paths.ts';
@@ -47,6 +48,7 @@ const TEMPLATE_RULES: Record<PageTemplate, ((markdown: string) => ConventionProb
   article: undefined,
   home: (markdown) => [...validateIndex(markdown), ...validateStartGroups(markdown)],
   package: undefined,
+  'whats-new': whatsNewProblems,
 };
 
 export function pageConventionProblems(markdown: string, template: PageTemplate, tree?: Root): ConventionProblem[] {

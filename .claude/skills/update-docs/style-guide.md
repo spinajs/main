@@ -57,6 +57,39 @@ The text of a row:
 
 `docs-platform/model/src/readmes-not-in-new-shape.ts` names the READMEs whose shape `check:docs` does not check yet. To reshape one, remove its name first; [`check:docs`](#what-fails-the-build) then prints what is left. The list only shrinks: never add a name.
 
+## What's new page
+
+`docs/whats-new-<major>.<minor>.md` answers one question: what can I do now that I could not do before? A patch release gets no page. Model: `docs/whats-new-4.0.md`.
+
+````markdown
+# What is new in <major>.<minor>
+
+<The lead: what the release is about, in two or three sentences.>
+
+## The tour
+
+### <Topic, as short as a menu entry>
+
+<One paragraph: what the reader can do, and what it needs.>
+
+```ts title="src/<file>.ts"
+<one sample>
+```
+
+Read more: [<page title>](<path>)
+
+## Known limits in <major>.<minor>
+
+- **<What it does not do.>** <What happens instead.>
+````
+
+- The most useful topic comes first. Fixes and internal changes stay in the changelog.
+- One sample per topic, copied from a `ts sample` block of the linked page: `docs:check` does not read files directly in `docs/`. A topic without a sample is fine. Lines up to about 70 characters show without scrolling.
+- How the feature works in full belongs on the linked page, not here.
+- Other pages link to a topic by its heading, so a published heading keeps its text.
+- Add a line under `## What's new` in `docs/README.md`, newest first.
+- The version label, the package count and the links to other releases are computed. Do not write them. No note that the release is not on npm yet either: the label says "(next)" until it is.
+
 ## Docs index
 
 `docs/README.md` is also the home page of the docs site. The site finds each part by its heading or by the first header of its table. `check:docs` does **not** notice a renamed one: the part disappears from the page or moves.
@@ -242,6 +275,7 @@ One package per row. Its text is one line of about 90 characters that says what 
 - A link to a missing page, heading or file.
 - An unknown alert marker; a `Status:` paragraph below a heading that matches none of the forms; a title that is not a safe relative path; a repeated title in one tab set; a `tree` fence that skips a level or indents with tabs; a package row with no or an unknown Kind.
 - In a package README: the order of sections, the columns and groups of the feature table, the length of the lead and of a row text, a page of the package without a row or with two. A subfolder needs one row, to its `README.md`.
+- In a What's new page: no topic under `## The tour`, a topic with two samples or without its last line `Read more:`, a bullet outside the tour that does not start in bold.
 - In `docs/README.md`: a `###` under "Start here" without a paragraph, or without a link to a page in `docs/`.
 
 Anything else falls back to plain Markdown.

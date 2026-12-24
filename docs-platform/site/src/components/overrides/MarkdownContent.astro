@@ -6,6 +6,7 @@ import ContentsBox from '../ContentsBox.astro';
 import HomePage from '../HomePage.astro';
 import PackagePage from '../PackagePage.astro';
 import Chip from '../ui/Chip.astro';
+import WhatsNewPage from '../WhatsNewPage.astro';
 
 const { entry } = Astro.locals.starlightRoute;
 const isLanding = entry.data.template === 'splash';
@@ -19,7 +20,13 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
   {
     isLanding ? (
       <div class="dp-landing">
-        {meta?.pageTemplate === 'home' ? <HomePage /> : <slot />}
+        {meta?.pageTemplate === 'home' ? (
+          <HomePage />
+        ) : meta?.pageTemplate === 'whats-new' ? (
+          <WhatsNewPage html={await Astro.slots.render('default')} sourcePath={meta.sourcePath} />
+        ) : (
+          <slot />
+        )}
       </div>
     ) : html === undefined ? (
       <slot />

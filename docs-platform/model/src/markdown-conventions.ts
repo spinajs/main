@@ -28,7 +28,7 @@ export interface FileTreeEntry {
 
 export interface ConventionProblem {
   line: number;
-  rule: 'callout' | 'status' | 'code-title' | 'tabs' | 'tree' | 'kind' | 'lead' | 'section-order' | 'feature-table' | 'card-text' | 'pages' | 'start-group';
+  rule: 'callout' | 'status' | 'code-title' | 'tabs' | 'tree' | 'kind' | 'lead' | 'section-order' | 'feature-table' | 'card-text' | 'pages' | 'start-group' | 'whats-new';
   message: string;
 }
 

@@ -7,7 +7,6 @@ SpinaJS is a TypeScript framework for Node.js backends. Every package has a page
 | Page | What it covers |
 | --- | --- |
 | [Getting started](getting-started.md) | `npm create spinajs`, the build and doctor loop, your first route |
-| [What is new in 4.x](whats-new-4.0.md) | The manifest build, doctor, validation from types |
 | [Tooling](tooling.md) | The command line, the checks and the generators |
 | [Integrations](integrations/README.md) | Tools a SaaS team already runs: packages and recipes |
 | [Examples](examples/README.md) | One short sample per part |
@@ -33,6 +32,10 @@ Short samples of each part of the framework, and a map of how the parts fit toge
 | Page | What it covers |
 | --- | --- |
 | [Policies](http/13-policies.md) | `BasePolicy`: who may call a route |
+
+## What's new
+
+- [What is new in 4.0](whats-new-4.0.md): the manifest build and validation from types
 
 ## Core
 

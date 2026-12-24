@@ -1,6 +1,8 @@
 ---
 /** The text at the top of a hero or a section. Pages use Hero.astro and Section.astro. */
 interface Props {
+  /** Only for a section; the H1 has the id that Starlight's skip link goes to. */
+  id?: string;
   size: 'display' | 'hero' | 'headline' | 'headline-sm';
   label?: string;
   title: string;
@@ -8,7 +10,7 @@ interface Props {
   soft?: string;
 }
 
-const { size, label, title, soft } = Astro.props;
+const { id, size, label, title, soft } = Astro.props;
 const isPageTitle = size === 'display' || size === 'hero';
 const Heading = isPageTitle ? 'h1' : 'h2';
 const lead = (await Astro.slots.render('lead'))?.trim();
@@ -25,8 +27,7 @@ const lead = (await Astro.slots.render('lead'))?.trim();
       </p>
     )
   }
-  {/* Starlight's skip link goes to #_top. */}
-  <Heading class:list={['title', size]} id={isPageTitle ? '_top' : undefined}>
+  <Heading class:list={['title', size]} id={isPageTitle ? '_top' : id}>
     {title}{soft && <span class="soft">&#32;{soft}</span>}
   </Heading>
   {lead && <p class="lead" set:html={lead} />}
@@ -54,6 +55,8 @@ const lead = (await Astro.slots.render('lead'))?.trim();
   }
 
   .title {
+    /* A jump to the heading leaves room for the label. */
+    scroll-margin-top: 3rem;
     color: var(--docs-text);
     text-wrap: balance;
   }
@@ -97,6 +100,10 @@ const lead = (await Astro.slots.render('lead'))?.trim();
     color: var(--docs-text);
     font-size: var(--sl-text-code-sm);
     line-height: 1;
+  }
+
+  .lead :global(a) {
+    color: var(--docs-link);
   }
 
   @media (min-width: 50rem) {

@@ -10,7 +10,6 @@ SpinaJS is a TypeScript framework for Node.js backends. Every package has a page
 | [Project layout](project-layout.md) | What each file of a new app is for, which folders the framework loads, where new code goes |
 | [Core concepts](core-concepts.md) | The container, configuration, decorators and the manifest, and how errors become HTTP answers |
 | [From build to a running app](build-to-running-app.md) | Compile, build the manifest, turn it on, run; which mode to pick, when to build again, the CI steps |
-| [What is new in 4.0](whats-new-4.0.md) | The manifest build, validation from types, generators, the typed client and the rest of the release |
 | [Tooling](tooling.md) | The tools that create, build, check, lint and test an app, with a CI workflow |
 | [Migrating to SpinaJS](migrating/README.md) | From Express or NestJS: concept map, first route, moving one router at a time |
 | [Integrations](integrations/README.md) | Tools a SaaS team already runs: SpinaJS packages, and recipes for the rest |
@@ -43,6 +42,12 @@ Short samples of each part of the framework, and a map of how the parts fit toge
 - [REST API with the ORM](examples/00-rest-api-with-the-orm.md)
 - [Scheduled task](examples/08-scheduled-task.md)
 - [Testing an app](examples/12-testing-an-app.md)
+
+## What's new
+
+One page per minor release, newest first.
+
+- [What is new in 4.0](whats-new-4.0.md): the manifest build, validation from types, generators and the typed client
 
 ## Guides
 
