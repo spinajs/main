@@ -56,8 +56,8 @@ export abstract class Intl extends AsyncService {
 
   /**
    * I18n localization function. Returns localized string.
-   * A phrase with a `locale` that has no translations uses the current locale. There is no fallback per phrase:
-   * a phrase the chosen locale lacks is returned as given
+   * If no translation is avaible at current selected language, then fallback to
+   * default language, if still no translation exists, original text is returned
    *
    * @param text - text to localize.
    * @param args - argument passed to formatted text
@@ -126,8 +126,8 @@ export class SpineJsInternationalizationFromJson extends Intl {
 
   /**
    * I18n localization function. Returns localized string.
-   * A phrase with a `locale` that has no translations uses the current locale. There is no fallback per phrase:
-   * a phrase the chosen locale lacks is returned as given
+   * If no translation is avaible at current selected language, then fallback to
+   * default language, if still no translation exists, original text is returned
    *
    * @param text  - text to localize.
    * @param args  - argument passed to formatted text
@@ -284,8 +284,8 @@ export class SpineJsInternationalizationFromJson extends Intl {
 
 /**
  * I18n localization function. Returns localized string.
- * A phrase with a `locale` that has no translations uses the current locale. There is no fallback per phrase:
- * a phrase the chosen locale lacks is returned as given
+ * If no translation is avaible at current selected language, then fallback to
+ * default language, if still no translation exists, original text is returned
  *
  * @param text  - text to localize.
  * @param args  - argument passed to formatted text
