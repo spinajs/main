@@ -12,14 +12,18 @@ import { LLMS_DETAILS, LLMS_SMALL_EXCLUDE, packageSets } from './src/llms/option
 import { rehypeDropTitle } from './src/markdown/drop-title.ts';
 import { mermaidCacheFor } from './src/markdown/mermaid.ts';
 import { rehypeStatusBadges } from './src/markdown/rehype-status-badges.ts';
+import { rehypeTables } from './src/markdown/rehype-tables.ts';
 import { remarkAlerts } from './src/markdown/remark-alerts.ts';
 import { remarkCodeTabs } from './src/markdown/remark-code-tabs.ts';
+import { remarkFeatureCards } from './src/markdown/remark-feature-cards.ts';
 import { remarkFileTree } from './src/markdown/remark-file-tree.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
+import { remarkPackageSections } from './src/markdown/remark-package-sections.ts';
 import { remarkStatus } from './src/markdown/remark-status.ts';
 import { remarkSteps } from './src/markdown/remark-steps.ts';
 import { buildSidebar } from './src/navigation/sidebar.ts';
-import { SITE_TITLE, themeComponents, themeCss, themeLogo } from './src/theme/index.ts';
+import { codeBlocks } from './src/theme/code-theme.ts';
+import { SITE_TITLE, themeComponents, themeCss, themeFonts, themeLogo } from './src/theme/index.ts';
 
 const siteDir = fileURLToPath(new URL('.', import.meta.url));
 const settings = readSiteSettings(process.env, siteDir);
@@ -28,7 +32,7 @@ const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join
 const pages = await loadDocsTree(settings.repoRoot);
 const packageFolders = await listPackageFolders(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
-const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree];
+const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards, remarkPackageSections];
 if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
 
 export default defineConfig({
@@ -39,15 +43,16 @@ export default defineConfig({
   ...(settings.astroCacheDir === undefined ? {} : { cacheDir: settings.astroCacheDir }),
   markdown: {
     // GitHub renders the same files without smart punctuation; "a--b" must keep the anchor GitHub gives it.
-    processor: unified({ smartypants: false, remarkPlugins, rehypePlugins: [rehypeHeadingIds, rehypeDropTitle, rehypeStatusBadges] }),
+    processor: unified({ smartypants: false, remarkPlugins, rehypePlugins: [rehypeHeadingIds, rehypeDropTitle, rehypeStatusBadges, rehypeTables] }),
   },
+  fonts: themeFonts,
   integrations: [
     starlight({
       title: SITE_TITLE,
       logo: themeLogo,
       customCss: themeCss,
       components: themeComponents,
-      social: [{ icon: 'github', label: 'GitHub', href: settings.repoUrl }],
+      expressiveCode: codeBlocks,
       sidebar: buildSidebar(pages, indexGroups, packageFolders),
       routeMiddleware: './src/route-middleware.ts',
       markdown: { processedDirs: [processedDocsDir] },

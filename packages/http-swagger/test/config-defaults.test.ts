@@ -65,3 +65,16 @@ describe('http.swagger configuration schema', () => {
     });
   }
 });
+
+describe('http-swagger shipped paths', () => {
+  it('serves the views of the installed package', () => {
+    const normalized = (path: string) => path.replace(/\\/g, '/');
+    const views = /\/node_modules\/@spinajs\/http-swagger\/lib\/views$/;
+
+    const provider = shipped.fs.providers.find((p) => p.name === '__fs_swagger_views__');
+    const mount = shipped.http.Static.find((s) => s.Route === '/docs/static');
+
+    expect(normalized(provider!.basePath)).to.match(views);
+    expect(normalized(mount!.Path)).to.match(views);
+  });
+});

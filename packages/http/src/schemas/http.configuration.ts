@@ -177,11 +177,10 @@ export const HTTP_CONFIGURATION_SCHEMA = {
       propertyNames: { enum: ['enabled', 'order'] },
       properties: {
         enabled: { enum: [true, false], default: true, description: 'false: the StaticFiles server middleware serves no http.Static entry.' },
-        // Ajv's number type refuses Infinity, the value that restores the 3.x placement.
         order: {
-          anyOf: [{ type: 'number' }, { const: Infinity }],
+          type: 'number',
           default: 4.5,
-          description: 'The Order of the StaticFiles server middleware, which serves every http.Static entry: after CsrfGuard (4), before authentication (5). Infinity: after every server middleware.',
+          description: 'The Order of the StaticFiles server middleware, which serves every http.Static entry: after CsrfGuard (4), before authentication (5). A number above every other Order places it last.',
         },
       },
     },

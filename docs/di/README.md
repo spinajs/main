@@ -99,7 +99,7 @@ It does not scan directories or import your service files for you: a class is re
 
 ## Without decorator metadata
 
-`emitDecoratorMetadata` is optional when the app runs with a manifest (`spinajs build`, then `system.manifest.mode` `prefer` or `require`): the compiler records the types the metadata would have held. Keep `experimentalDecorators`. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
+`emitDecoratorMetadata` is optional when the app runs with a manifest (`spinajs build`, then `system.manifest.mode` `prefer` or `require`): the compiler records the types the metadata would have held. Keep `experimentalDecorators`. See [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md).
 
 ## Related packages
 

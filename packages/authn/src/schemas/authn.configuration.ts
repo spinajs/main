@@ -57,6 +57,10 @@ const named = {
 
 const stringList = { type: 'array', items: { type: 'string', minLength: 1 } };
 
+// A range name of http's RealIp, an IPv4 address or CIDR, or what looks like IPv6: parseTrustProxy judges the IPv6 address.
+const TRUSTED_PROXY_PATTERN =
+  '^\\s*(loopback|linklocal|uniquelocal|((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)(/(3[0-2]|[012]?\\d))?|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(/(12[0-8]|1[01]\\d|0?\\d?\\d))?)\\s*$';
+
 // authn.local, jwt and mfa.totp, and the rest of session, token, keys and http, are fragment schemas of the packages that own them.
 export const AUTHN_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/authn.configuration.schema.json',
@@ -243,10 +247,10 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
         // Not a type union: with coerceTypes, 0 (trust no proxy) would become null (fall back).
         trustProxy: {
           anyOf: [
-            { type: 'array', items: { type: 'string', minLength: 1 } },
+            { type: 'array', items: { type: 'string', pattern: TRUSTED_PROXY_PATTERN } },
             { type: 'integer', minimum: 0, nullable: true },
           ],
-          description: 'Trusted proxy CIDRs or a hop count; null falls back to http.trustProxy. With @spinajs/authn-http it feeds RealIp, so @RateLimit and http.throttle count the same client. true coerces to 1 hop and false to 0, never to trust-all.',
+          description: 'Trusted proxy addresses, CIDRs and the names loopback, linklocal and uniquelocal, or a hop count; null falls back to http.trustProxy. With @spinajs/authn-http it feeds RealIp, so @RateLimit and http.throttle count the same client. true coerces to 1 hop and false to 0, never to trust-all.',
         },
       },
     },

@@ -6,6 +6,7 @@ import sinon from 'sinon';
 import { ClientSecretCredential } from '@azure/identity';
 import { DI } from '@spinajs/di';
 import { checkOptions, Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { fsOneDrive } from '../../src/index.js';
 import './probe.js';
@@ -28,10 +29,8 @@ class TestConfiguration extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = {
+  protected onLoad(): IConfigLike {
+    return {
       logger: {
         targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],

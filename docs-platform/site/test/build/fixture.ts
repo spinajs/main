@@ -54,9 +54,9 @@ export function fixtureEnv(fixture: SiteFixture): Record<string, string> {
   };
 }
 
-export function buildSite(fixture: SiteFixture, env: Record<string, string> = {}): Promise<BuildResult> {
+export function buildSite(fixture: SiteFixture, env: Record<string, string> = {}, args: readonly string[] = []): Promise<BuildResult> {
   return new Promise((resolveBuild, reject) => {
-    const child = spawn(process.execPath, [astroBin, 'build'], {
+    const child = spawn(process.execPath, [astroBin, 'build', ...args], {
       cwd: siteDir,
       env: { ...process.env, ...fixtureEnv(fixture), ...env },
     });

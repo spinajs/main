@@ -1,5 +1,6 @@
 /** An Orm whose `'default'` connection is a recording MySQL or MSSQL driver, so model queries compile for that dialect. */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI, IContainer } from '@spinajs/di';
 import type { IColumnDescriptor, OrmDriver } from '@spinajs/orm';
 import { Orm } from '@spinajs/orm';
@@ -74,11 +75,9 @@ export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS): Promise<
   const connection = { Name: `n4-fake-${dialect}`, Driver: driverName };
 
   class FakeOrmConfiguration extends FrameworkConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-      const config = this.Config;
+    protected onLoad(): IConfigLike {
       // the recording driver keeps no tracking table: the boot must not ask it about the migrations this process registers
-      config.db = { ...(config.db as object), DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] };
+      return { db: { DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] } };
     }
   }
 

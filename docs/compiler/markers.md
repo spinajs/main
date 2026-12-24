@@ -25,3 +25,9 @@ A value is one word. Text after it is comment text. A marker reaches other packa
 Whether a builder call runs the query is not marked; the type of its result decides. The result is taken apart first: `null` and `undefined` are dropped, a union or intersection gives its members, and a type parameter gives its constraint. The call runs the query when any part is `any` or `unknown`, when a part is no `select`, `update` or `delete` builder and is awaitable or async-iterable (`first()`, `then()`, `stream()`, `paginate()`), or when nothing is left, as for an unconstrained type parameter.
 
 Add a role only together with the compiler code that reads it, and list it here.
+
+## Related
+
+- [Allow a plugin](06-compiler-plugins.md#allow-a-plugin): the `spinajs.compilerPlugins` list that decides whose markers count.
+- [Source helpers](../compiler-api/02-source-helpers.md#markers): read markers in a plugin of your own.
+- [Authz flow findings](authz-flow.md): the pass that reads most of these roles.

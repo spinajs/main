@@ -4,11 +4,10 @@ import { chunk } from '@spinajs/util';
 
 import { tenancyAuthzContainer } from './host.js';
 
-/** `authz.admin.maxBatch` of the domain AuthzAdmin runs in; 100 is AuthzAdmin's own default. */
+/** `authz.admin.maxBatch` of the domain AuthzAdmin runs in. */
 export async function maxBatch(): Promise<number> {
   const configuration = await (await tenancyAuthzContainer()).resolve<Configuration>(Configuration);
-  const value = configuration.get<unknown>(['authz', 'admin', 'maxBatch']);
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 100;
+  return configuration.get<number>(['authz', 'admin', 'maxBatch']);
 }
 
 /** Runs `commands` in batches of `maxBatch()`; the first refused command throws, the batches before it stay done. */
