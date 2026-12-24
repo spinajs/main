@@ -1898,9 +1898,6 @@
   "packages/authz-rbac/test/stores/config-role-store.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 4
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/authz-rbac/test/stores/db-assignment-store.test.ts": {
