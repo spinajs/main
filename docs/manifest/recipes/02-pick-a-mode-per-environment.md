@@ -53,7 +53,7 @@ SPINAJS_MANIFEST_MODE=off node lib/index.js                      # scan as witho
 SPINAJS_MANIFEST=/srv/shop/app.manifest.json node lib/index.js   # a manifest in another place
 ```
 
-6. Before you turn `prefer` or `require` on for an existing app, go through [What changes when you switch manifest mode on](../README.md#what-changes-when-you-switch-manifest-mode-on). Request arguments are validated against schemas derived from their types, query, path and header values arrive coerced (`?exact=true` becomes the boolean `true`), and undeclared root keys of a whole body are dropped from the DTO. Run the app's HTTP tests in the new mode first.
+6. Before you turn `prefer` or `require` on for an existing app, go through [What changes when you switch manifest mode on](../04-runtime-modes.md#what-changes-when-you-switch-manifest-mode-on). Request arguments are validated against schemas derived from their types, query, path and header values arrive coerced (`?exact=true` becomes the boolean `true`), and undeclared root keys of a whole body are dropped from the DTO. Run the app's HTTP tests in the new mode first.
 
 ## How it works
 
@@ -71,7 +71,7 @@ It registers the result, loads the manifest with `loadRuntimeManifest`, and sets
 | `prefer` | discovery | warning, then discovery | yes; what cannot be verified is skipped with a warning |
 | `require` | `ManifestMissing` | the boot fails | yes; the boot fails on what cannot be verified |
 
-See [One switch](../README.md#one-switch) and [`off`, `prefer` or `require`](../../whats-new-4.0.md#off-prefer-or-require).
+See [One switch](../04-runtime-modes.md#one-switch) and [`off`, `prefer` or `require`](../../whats-new-4.0.md#off-prefer-or-require).
 
 ## Variations
 
@@ -90,6 +90,6 @@ See [One switch](../README.md#one-switch) and [`off`, `prefer` or `require`](../
 ## See also
 
 - [Build a manifest and boot from it](01-build-and-boot-from-a-manifest.md)
-- [Runtime modes](../README.md#runtime-modes)
+- [Runtime modes](../04-runtime-modes.md)
 - [Use different values per environment](../../configuration/recipes/02-values-per-environment.md)
 - [Validation from the manifest](../../http/04-route-arguments.md#validation-from-the-manifest)

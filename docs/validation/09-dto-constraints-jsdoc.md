@@ -1,6 +1,6 @@
 # DTO constraints with JSDoc tags
 
-In `prefer` and `require` [manifest mode](../manifest/README.md#runtime-modes), `spinajs build` derives a JSON Schema from the TypeScript type of every DTO. A type says `string` or `number`, not `email` or `at most 10 characters`. JSDoc tags on a property add those limits to the derived schema, so the DTO needs no `@Schema` that repeats its own class.
+In `prefer` and `require` [manifest mode](../manifest/04-runtime-modes.md), `spinajs build` derives a JSON Schema from the TypeScript type of every DTO. A type says `string` or `number`, not `email` or `at most 10 characters`. JSDoc tags on a property add those limits to the derived schema, so the DTO needs no `@Schema` that repeats its own class.
 
 The tags are read by `packages/compiler/src/schema/jsdoc.ts`. They apply to properties of interfaces, classes and type literals, and to the columns and relations of ORM models.
 

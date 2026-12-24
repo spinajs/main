@@ -120,7 +120,7 @@ Recorded are the decorators, and the calls `registerDataSubject(Model, …)` and
 - Within a file the last declaration of a key wins, as at run time. Across files the order in which modules load may differ from the order the build reads them, so declare a key once.
 - `erasedValue` is recorded as `unique` or `constant`, never the value.
 
-See [Personal data](../manifest/README.md#personal-data) in the manifest.
+See [Personal data](../manifest/07-recorded-facts.md#personal-data) in the manifest.
 
 ## Tenancy
 

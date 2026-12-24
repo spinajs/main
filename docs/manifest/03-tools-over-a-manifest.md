@@ -88,7 +88,7 @@ It reads the declaration only. A guard that lets anonymous callers reach its che
 | `mountsTenantMiddleware(globals)`, `mountsTenantMiddlewareWithOptions(globals)` | Whether `TENANT_MIDDLEWARE` is mounted on every route, without or with options |
 | `DECLARED_ENTRY_TENANCY` | The tenancy each declaration gives |
 
-[Tenancy facts](README.md#tenancy-facts) explains the values. Most tools need `entryTenancies` only.
+[Tenancy facts](07-recorded-facts.md#tenancy-facts) explains the values. Most tools need `entryTenancies` only.
 
 ## Compare two manifests
 
@@ -122,7 +122,7 @@ It reads the declaration only. A guard that lets anonymous callers reach its che
 
 ## Data map
 
-`dataMap(manifest)` returns a `DataMap` of the personal data in the app, and `dataMapMarkdown(map)` renders it. [Data map](README.md#data-map) describes both.
+`dataMap(manifest)` returns a `DataMap` of the personal data in the app, and `dataMapMarkdown(map)` renders it. [Data map](07-recorded-facts.md#data-map) describes both.
 
 | Type | Members |
 | --- | --- |
