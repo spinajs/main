@@ -1,4 +1,4 @@
-# Connection and configuration
+# Connection
 
 `MsSqlOrmDriver` is the connection class for SQL Server. A `db.Connections` entry with `Driver: 'orm-driver-mssql'` gets one driver instance, which opens a connection pool from the `mssql` package and answers every query on that connection.
 

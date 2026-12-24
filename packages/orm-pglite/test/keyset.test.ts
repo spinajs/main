@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Archived, Connection, DataException, InvalidCursor, Model, ModelBase, Orm, Primary, QueryContext, QueryMiddleware, SelectQueryBuilder, SelectQueryExtension, SoftDelete } from '@spinajs/orm';
@@ -13,12 +14,11 @@ const expect = chai.expect;
 chai.use(chaiAsPromised);
 
 class PgliteKeysetConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    Object.assign(this.Config, {
+  protected onLoad(): IConfigLike {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
       db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-pglite', Name: 'pglite', Filename: ':memory:' }] },
-    });
+    };
   }
 }
 

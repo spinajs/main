@@ -33,9 +33,10 @@ describe('http configuration schema', () => {
       expect(configuration.get('http.static.order')).to.eq(4.5);
     });
 
-    it('accepts a number and Infinity, refuses anything else', async () => {
+    it('accepts a finite number, refuses anything else', async () => {
       expect(await bad({ static: { order: 4.5 } })).to.deep.eq([]);
-      expect(await bad({ static: { order: Infinity } })).to.deep.eq([]);
+      // the helper passes the config through JSON, where Infinity is null; '1e999' is coerced to it
+      expect(await bad({ static: { order: '1e999' } })).to.include('http.static.order');
       expect(await bad({ static: { order: 'late' } })).to.include('http.static.order');
     });
   });

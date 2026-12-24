@@ -46,8 +46,7 @@ sequenceDiagram
 
 The package ships no config file. `PUG_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of the common keys at boot (`basedir`, `doctype`, `pretty`, `filters`, `self`, `debug`, `compileDebug`, `globals`, `cache`, `inlineRuntimeFunctions`, `plugins`) and fails the boot with `InvalidConfiguration` on a wrong one; other keys pass unchecked, and with no section `templates.pug` reads as `{}`.
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 import { join } from 'path';
 
 export default {
@@ -72,7 +71,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `.pug` engine | `TemplateRenderer` (plus `PugRenderer` itself), singleton; registered by `@Injectable(TemplateRenderer)` when the package is imported; injected into `Templates` as `Array.ofType(TemplateRenderer)` | `PugRenderer` | None shipped | Subclass and swap it: see [Customizing `PugRenderer`](03-customizing-pug-renderer.md). Add more pug engines: see [Additional pug engines](04-additional-pug-engines.md) |
+| `.pug` engine | `TemplateRenderer` (plus `PugRenderer` itself), singleton; registered by `@Injectable(TemplateRenderer)` when the package is imported; injected into `Templates` as `Array.ofType(TemplateRenderer)` | `PugRenderer` | None shipped | Subclass and swap it: see [Extending the renderer](03-customizing-pug-renderer.md). Add more pug engines: see [Additional pug engines](04-additional-pug-engines.md) |
 | Pug compiler options | config key `templates.pug`, read on every compile | `{}` | | Set the key; or override `compile()` to compute options per template |
 
 ## Important behaviour
@@ -145,8 +144,8 @@ async function writeInvoiceHtml(invoiceNo: string, lines: InvoiceLine[], custome
 }
 ```
 
-```pug
-//- invoice.pug on the billing-templates provider
+```pug title="invoice.pug"
+//- On the billing-templates provider
 h1= __('invoice.title') + ' ' + invoiceNo
 table
   each line in lines
@@ -192,6 +191,6 @@ async function renderResetMail(resetUrl: string, language: string): Promise<stri
 ## Related
 
 - [Translation helpers](02-translation-helpers.md): the functions merged into every model.
-- [Customizing `PugRenderer`](03-customizing-pug-renderer.md): change the context or the compile step.
+- [Extending the renderer](03-customizing-pug-renderer.md): change the context or the compile step.
 - [`@spinajs/templates`](../templates/README.md): `Templates`, cache modes, `IRenderOptions`.
 - [`@spinajs/fs`](../fs/README.md): providers behind `fs://` URIs.

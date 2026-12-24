@@ -26,10 +26,10 @@ export class ServicePrincipalSource extends PrincipalSource {
   public readonly order = 40;
 
   @Config('authz.http.services')
-  protected Services: readonly ServiceEntry[] | undefined;
+  protected Services: readonly ServiceEntry[];
 
   public async authenticate(req: Request): Promise<Principal | null> {
-    for (const service of servicePrincipals(this.Services ?? [])) {
+    for (const service of servicePrincipals(this.Services)) {
       const presented = req.headers?.[service.header];
       if (typeof presented !== 'string' || !(await isValidInput(AUTHZ_FIELD_SCHEMAS.serviceToken, presented))) {
         continue;

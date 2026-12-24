@@ -120,12 +120,13 @@ describe('@spinajs/authn-http/socket: a socket gets the client address AuthnReal
     closeSockets();
     await stopSockets();
     forgetRealIp();
-    setTrust(['not-an-address'], undefined);
+    // Passes the schema, which judges IPv6 by its characters only.
+    setTrust(['fe80:::1'], undefined);
 
     const failure = await startSockets(60000).then(
       () => undefined,
       (e: unknown) => e,
     );
-    expect((failure as Error | undefined)?.message).to.match(/authn\.http\.trustProxy entry "not-an-address"/);
+    expect((failure as Error | undefined)?.message).to.match(/authn\.http\.trustProxy entry "fe80:::1"/);
   });
 });

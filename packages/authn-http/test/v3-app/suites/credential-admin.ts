@@ -85,7 +85,7 @@ export function credentialAdminGateSuite(): void {
         },
       );
       const child = empty.child();
-      child.register({ [`Stub${Hook.name}`]: () => ({}) }[`Stub${Hook.name}`]).as(Hook as never);
+      child.register({ [`Stub${Hook.name}`]: () => ({}) }[`Stub${Hook.name}`]).as(Hook);
       (gate as unknown as { Container: unknown }).Container = child;
       await gate.execute(req, route, ctrl);
     }

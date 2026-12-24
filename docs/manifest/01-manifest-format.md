@@ -7,7 +7,7 @@ There are two documents with almost the same sections:
 | Document | Type | Written by | Describes |
 | --- | --- | --- | --- |
 | Manifest, `app.manifest.json` | `Manifest` | `spinajs build` | The app and every package it uses, merged |
-| Fragment, `lib/manifest.fragment.json` | `ManifestFragment` | The build of one package | One package. Its `package.json` names the file in `spinajs.manifest` ([The fragment contract](../compiler/README.md#the-fragment-contract)) |
+| Fragment, `lib/manifest.fragment.json` | `ManifestFragment` | The build of one package | One package. Its `package.json` names the file in `spinajs.manifest` ([The fragment contract](../compiler/01-build-api.md#the-fragment-contract)) |
 
 The types below are exported by `@spinajs/manifest`. [What is extracted](../compiler/README.md#what-is-extracted) says which source code fills each section.
 
@@ -76,10 +76,10 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | `scanFiles` | `ScanFile` | No | A file without a listed class that a directory scan imports |
 | `sqlQueries` | `ModelSqlQuery` | No | A `sql` template |
 | `sqlDialects` | `SqlDialectEntry` | No | A SQL dialect a driver declares |
-| `cacheModels` | `CacheModelEntry` | No | A cacheable model ([Cache facts](README.md#cache-facts)) |
-| `personalData` | `PersonalDataEntry` | No | A personal-data declaration ([Personal data](README.md#personal-data)) |
-| `authz` | `AuthzSection` | No | One object, not a list ([Authorization facts](README.md#authorization-facts)) |
-| `tenancy` | `TenancySection` | No | One object, not a list ([Tenancy facts](README.md#tenancy-facts)) |
+| `cacheModels` | `CacheModelEntry` | No | A cacheable model ([Cache facts](07-recorded-facts.md#cache-facts)) |
+| `personalData` | `PersonalDataEntry` | No | A personal-data declaration ([Personal data](07-recorded-facts.md#personal-data)) |
+| `authz` | `AuthzSection` | No | One object, not a list ([Authorization facts](07-recorded-facts.md#authorization-facts)) |
+| `tenancy` | `TenancySection` | No | One object, not a list ([Tenancy facts](07-recorded-facts.md#tenancy-facts)) |
 | `schemas` | JSON Schema by `$id` | Yes | A derived or explicit schema |
 | `diagnostics` | `Diagnostic` | Yes | A build finding: `code`, `severity` (`error`, `warning`, `info`), `message` and `source` |
 
@@ -89,7 +89,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | --- | --- | --- |
 | `SourceRef` | `file`, `line`, `col`, `package` | Where the declaration is. `file` is relative to the package root: `src/x.ts` in the package's own source. Turn it into the built file with `manifestFileFor` |
 | `Condition` | `{ kind: 'config', path, expected? }` or `{ kind: 'dynamic', reason }` | The registration does not always run: it depends on a configuration value, or the build could not decide |
-| `MountedBy` | `'di'` | On a class outside the scanned dirs. The manifest never loads it; it runs only if something registers it ([The app's own classes](README.md#the-apps-own-classes)) |
+| `MountedBy` | `'di'` | On a class outside the scanned dirs. The manifest never loads it; it runs only if something registers it ([The app's own classes](05-the-apps-own-classes.md)) |
 | `NotExported` | `false`, in `exported` | The class registers itself on import and its module does not export it |
 | `TypeRef` | `text`, `schema?`, `ref?`, `refProblem?` | A TypeScript type: its name for people, the `$id` of its schema in `schemas`, and the runtime constructor |
 | `RuntimeTypeRef` | `package`, `file`, `export` | Where a runtime type lives. `package: 'global'` names a global such as `Date` |
@@ -130,7 +130,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | `fullPath` | The path the route answers at, without the global `http.controllers.route.prefix` |
 | `params` | `ParamEntry[]`, see below |
 | `returnType` | The reply, unwrapped from `Promise` and the response wrappers |
-| `pagination?` | `RoutePagination` ([Route pagination](README.md#route-pagination)) |
+| `pagination?` | `RoutePagination` ([Route pagination](07-recorded-facts.md#route-pagination)) |
 | `policies`, `middlewares` | The route's own. Those of the class are on the controller |
 | `access?`, `allowAnonymous?`, `public?` | `@Access` permissions, `@AllowAnonymous`, and the reason of `@Public` |
 | `idempotency?` | `{ required }` of `@Idempotent` |
@@ -166,12 +166,12 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 
 | Type | Members |
 | --- | --- |
-| `ModelColumn` | `name`, `type`, `primary`, `nullable` and `sql`, a [`ColumnSqlSpec`](README.md#models-schema-v2) whose `family` is a `ColumnFamily` such as `integer`, `text` or `uuid` |
+| `ModelColumn` | `name`, `type`, `primary`, `nullable` and `sql`, a [`ColumnSqlSpec`](07-recorded-facts.md#models-schema-v2) whose `family` is a `ColumnFamily` such as `integer`, `text` or `uuid` |
 | `ModelRelation` | `name`, `kind` (`belongsTo`, `hasMany`, `hasManyToMany`, `forwardBelongsTo`), `target`, and `foreignKey`, `primaryKey`, `junction` when stated |
 | `ModelIndex` | `columns`, `unique`, and `name`, `nullsNotDistinct` when stated |
 | `ModelTenant` | `isolation` (`row` or `schema`), `column` and `rls`. An absent member takes the value of `tenancyDefaults` |
 | `MigrationEntry` | `className`, `connection`, `env`, `file`, `mountedBy` and `exported` |
-| `ModelSqlQuery` | See [SQL queries](README.md#sql-queries). `declaredColumns` holds `SqlRowColumn` items: `name`, `ts` and `nullable` |
+| `ModelSqlQuery` | See [SQL queries](07-recorded-facts.md#sql-queries). `declaredColumns` holds `SqlRowColumn` items: `name`, `ts` and `nullable` |
 | `SqlDialectEntry` | `drivers` (DI tokens of the driver class) and `profile` |
 | `CacheModelEntry` | `model`, and `ttl`, `partitionBy`, `cache` when literal |
 
@@ -188,9 +188,9 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 
 ## Authorization and tenancy
 
-`AuthzSection` has `resources`, `permissions`, `entryPoints`, `findings`, `ignores`, `flow`, `ir` and `policyHash`. [Authorization facts](README.md#authorization-facts) explains each.
+`AuthzSection` has `resources`, `permissions`, `entryPoints`, `findings`, `ignores`, `flow`, `ir` and `policyHash`. [Authorization facts](07-recorded-facts.md#authorization-facts) explains each.
 
-`TenancySection` is made of these types. [Tenancy facts](README.md#tenancy-facts) has the rules behind them.
+`TenancySection` is made of these types. [Tenancy facts](07-recorded-facts.md#tenancy-facts) has the rules behind them.
 
 | Type | Members |
 | --- | --- |

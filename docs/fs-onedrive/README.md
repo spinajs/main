@@ -1,8 +1,6 @@
 # `@spinajs/fs-onedrive`
 
-A Microsoft OneDrive / SharePoint file provider for `@spinajs/fs`. `fsOneDrive` authenticates against Microsoft Entra ID with a client secret and builds a Microsoft Graph client at boot.
-
-It implements the file operations of `@spinajs/fs` on one drive: reading, writing, uploads of any size, listing, copying, moving and removing. Three things are not supported, because a drive has no local paths and its links cannot be limited as asked: `tmppath()`, `resolvePath()` (so `unzip()` onto a OneDrive provider fails too) and `signedUrl()`. They throw `MethodNotImplemented`.
+A Microsoft OneDrive and SharePoint file provider for [`@spinajs/fs`](../fs/README.md). One provider entry connects one drive, and your code reads, writes, lists, copies, moves and removes its files through the `fs` API, with uploads of any size. It signs in to Microsoft Entra ID with a client secret.
 
 ## Install
 
@@ -14,10 +12,9 @@ npm install @spinajs/fs-onedrive
 
 | Feature | What it does |
 | --- | --- |
-| [OneDrive provider](01-onedrive-provider.md) | `fsOneDrive`: provider configuration, the boot flow that creates the Graph client, what every file operation does on OneDrive, upload sessions, and what is not supported |
-| [Extending the provider](02-extending-the-provider.md) | Subclass `fsOneDrive` to change how an operation works, change the Graph endpoint or token, and select the subclass from config |
-
-Task-first guides: [Recipes](recipes/README.md).
+| [OneDrive provider and file operations](01-onedrive-provider.md) | Connect a drive with an app registration and see what each file method does on it |
+| [Extending the provider](02-extending-the-provider.md) | Write a subclass that uses another drive root or Graph cloud, or changes an operation |
+| [Recipes](recipes/README.md) | Connect a drive and check it at boot, upload large files and stream them back |
 
 ## Quick start
 
@@ -57,6 +54,10 @@ export async function archiveContract(name: string, content: Buffer): Promise<Bu
   return (await drive.read(`contracts/${name}`)) as Buffer;
 }
 ```
+
+## Not in this package
+
+A drive has no local paths, and its links cannot be limited as `signedUrl()` asks. So `tmppath()`, `resolvePath()` and `signedUrl()` throw `MethodNotImplemented`, and `unzip()` onto a OneDrive provider fails too.
 
 ## Related packages
 

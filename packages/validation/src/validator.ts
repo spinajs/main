@@ -80,7 +80,7 @@ export class DataValidator extends AsyncService {
     }
 
     // An object `strict` holds the strict schema ids; a boolean or 'log' is still Ajv's own strict mode.
-    const { strict, ...ajvOptions } = this.Options ?? ({} as IValidationOptions);
+    const { strict, ...ajvOptions } = this.Options;
     const strictIds = typeof strict === 'object' && strict !== null ? strict : undefined;
     const ajvStrict = strictIds ? strictIds.ajvStrict : strict;
     this.StrictIdPrefixes = strictIds?.idPrefixes ?? DEFAULT_STRICT_ID_PREFIXES;

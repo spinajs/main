@@ -20,6 +20,8 @@ import { startApp, stopApp } from './app.js';
 import type { TestApp } from './app.js';
 
 export const DOMAIN = 'test';
+// One process sends the requests of every case as a few principals: over the shipped limits within a minute.
+const RATE_LIMITS = { commands: { limit: 100_000 }, writes: { limit: 100_000 } };
 const PRINCIPAL_HEADER = 'x-admin-principal';
 const principals = new Map<string, Principal>();
 
@@ -121,7 +123,7 @@ export function adminHttpHarness(opts: { readonly facets?: readonly Facet[] } = 
     ...base,
     async beforeAll() {
       DI.register(HeaderPrincipalSource).as(PrincipalSource);
-      app = await startApp({ controllers: [AuthzAdminController], config: { 'authz.http.admin.domain': DOMAIN } });
+      app = await startApp({ controllers: [AuthzAdminController], config: { 'authz.http.admin.domain': DOMAIN, 'authz.http.admin.rateLimit': RATE_LIMITS } });
       await base.beforeAll?.();
     },
     async afterAll() {

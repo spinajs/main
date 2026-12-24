@@ -108,8 +108,7 @@ export class RebacModel extends AuthorizationModel {
 
   async init(ctx: ModelInitContext): Promise<void> {
     registerRebacConfigurationSchema(this.name, ctx.container);
-    // REBAC_DEFAULT_LIMITS only serves an init without a resolved Configuration (a unit test); otherwise the schema has filled the limits.
-    this.limits = { ...REBAC_DEFAULT_LIMITS, ...ctx.config<RebacLimits | undefined>('limit'), ...checkedLimit(this.opts.limit) };
+    this.limits = { ...ctx.config<Required<RebacLimits>>('limit'), ...checkedLimit(this.opts.limit) };
     this.compiled = this.compileFrom(ctx);
     this.registry = ctx.permissions;
     this.permissionsChecked = false;

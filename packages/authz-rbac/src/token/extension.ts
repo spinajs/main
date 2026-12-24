@@ -4,14 +4,13 @@ import { isStringArray } from '@spinajs/util';
 
 import type { RbacExtension, RbacInput } from '../model/evaluate.js';
 import type { RbacModelOptions } from '../model/model.js';
+import { OwnRolesTokenRolePolicy } from './policy.js';
 import { TokenRoleRules, isTokenPrincipal, loadTokenRoleRules } from './rules.js';
 
 export interface TokenRoleExtensionDeps {
   /** Replaces authz.token (for tests). Default: loaded at init from the domain's container and the Configuration it resolves. */
   readonly rules?: TokenRoleRules | (() => Promise<TokenRoleRules>);
 }
-
-const NO_CONFIGURATION: Pick<Configuration, 'get'> = { get: <T>(_path: string | string[], dflt?: T) => dflt as T };
 
 const TOKEN_ROLE_EXTENSION = Symbol('tokenRoleExtension');
 
@@ -34,8 +33,9 @@ export function tokenRoleExtension(_opts: RbacModelOptions, deps: TokenRoleExten
       else if (deps.rules) rules = await deps.rules();
       else {
         // The host resolves Configuration before any model init; outside it a model init must not start loading one.
-        const configuration = ctx.container.isResolved(Configuration) ? ((await ctx.container.resolve(Configuration)) as Configuration) : NO_CONFIGURATION;
-        rules = await loadTokenRoleRules(configuration, ctx.container);
+        rules = ctx.container.isResolved(Configuration)
+          ? await loadTokenRoleRules((await ctx.container.resolve(Configuration)) as Configuration, ctx.container)
+          : new TokenRoleRules([], new OwnRolesTokenRolePolicy());
       }
     },
     gather(request: DecisionRequest, _ctx: EvaluationContext, input: RbacInput): Partial<RbacInput> {

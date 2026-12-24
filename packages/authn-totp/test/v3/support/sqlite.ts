@@ -1,5 +1,6 @@
 /** Boots an Orm on sqlite `:memory:` in a child DI container and runs the authn-orm migrations on it. */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import '@spinajs/log';
@@ -24,11 +25,11 @@ export async function bootSqlite(name: string): Promise<SqliteDb> {
   const connection = { Name: `n5-${name}`, Driver: 'orm-driver-sqlite', Filename: ':memory:' };
 
   class SqliteConfiguration extends FrameworkConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-      const config = this.Config as Record<string, unknown>;
-      config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
-      config.db = { ...(config.db as object), DefaultConnection: connection.Name, Connections: [connection] };
+    protected onLoad(): IConfigLike {
+      return {
+        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+        db: { DefaultConnection: connection.Name, Connections: [connection] },
+      };
     }
   }
 

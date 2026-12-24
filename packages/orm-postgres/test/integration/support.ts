@@ -1,8 +1,8 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Orm } from '@spinajs/orm';
-import _ from 'lodash';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { PostgresOrmDriver } from '../../src/index.js';
@@ -81,27 +81,21 @@ export async function bootPostgres(suite: string, options?: Record<string, unkno
       this.Sources = [];
     }
 
-    public async resolve(): Promise<void> {
-      await super.resolve();
-
-      _.mergeWith(
-        this.Config,
-        {
-          logger: {
-            targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-            rules: [{ name: '*', level: 'error', target: 'Empty' }],
-          },
-          db: {
-            // Every suite creates its own table after the boot, in a database that never has the other suites' tables
-            // or the migrations they register.
-            StrictTableCheck: false,
-            MigrationCheck: 'off',
-            Migration: { Startup: false },
-            Connections: [{ ...(PGLITE ? { Driver: PGLITE_DRIVER, Name: 'pg' } : { Driver: 'orm-driver-postgres', Name: 'pg', ...PG_SERVER, Database: name }), ...(options && { Options: options }) }],
-          },
+    protected onLoad(): IConfigLike {
+      return {
+        logger: {
+          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+          rules: [{ name: '*', level: 'error', target: 'Empty' }],
         },
-        (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-      );
+        db: {
+          // Every suite creates its own table after the boot, in a database that never has the other suites' tables
+          // or the migrations they register.
+          StrictTableCheck: false,
+          MigrationCheck: 'off',
+          Migration: { Startup: false },
+          Connections: [{ ...(PGLITE ? { Driver: PGLITE_DRIVER, Name: 'pg' } : { Driver: 'orm-driver-postgres', Name: 'pg', ...PG_SERVER, Database: name }), ...(options && { Options: options }) }],
+        },
+      };
     }
   }
 

@@ -1,15 +1,11 @@
 import { join, dirname } from 'path';
-import { packageLibDirs } from '@spinajs/util';
+import { packageLibDir, packageLibDirs } from '@spinajs/util';
 import { existsSync } from 'fs';
 import { ConfigVar, Configuration } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
 
 function cwd(...paths: string[]) {
   return join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), ...paths);
-}
-
-function lib(...paths: string[]) {
-  return join(cwd(), 'node_modules', '@spinajs', 'http-swagger', 'lib', ...paths);
 }
 
 function swaggerUiDist() {
@@ -48,7 +44,7 @@ const httpSwagger = {
       {
         service: 'fsNative',
         name: '__fs_swagger_views__',
-        basePath: lib('views'),
+        basePath: packageLibDir('http-swagger', 'views'),
       },
       {
         service: 'fsNative',
@@ -66,7 +62,7 @@ const httpSwagger = {
       },
       {
         Route: '/docs/static',
-        Path: lib('views'),
+        Path: packageLibDir('http-swagger', 'views'),
         Enabled: swaggerEnabled,
       },
     ],

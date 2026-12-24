@@ -80,8 +80,7 @@ All four entries carry `jobId`, `tenant`, and the `traceId` and `spanId` of the 
 
 6. Show the fields on text lines. JSON targets write every field anyway; a text layout prints only what it names:
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 export default {
   logger: {
     targets: [{ name: 'Console', type: 'ConsoleTarget', layout: '${time} ${level} [${requestId}${jobId}] ${message} (${logger})' }],

@@ -57,7 +57,7 @@ aws: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AwsParameterStoreVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsParameterStoreVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsParameterStoreVarProtocol)`; see [Replacing and extending](05-replacing-and-extending-the-aws-protocols.md) |
+| `AwsParameterStoreVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsParameterStoreVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsParameterStoreVarProtocol)`; see [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) |
 | `fetchTree()` | protected method | recursive, paginated `GetParametersByPath` | - | Override to post-process or filter a hierarchy |
 | `SSMClient` | not in DI; `protected Client` field | built on the first `getVar()` from `aws.parameterStore` | any client you assign | Assign `this.Client` in a subclass constructor |
 | `TtlCache` | not in DI; `protected cache` field | `new TtlCache()` | any `TtlCache` | Override the field in a subclass; see [Caching](04-caching.md) |
@@ -141,4 +141,4 @@ export async function billingSettings() {
 
 - [Secrets Manager protocol](01-secrets-manager-protocol.md): the full load flow and the sibling protocol for secrets.
 - [Fallbacks and failures](03-fallbacks-and-failures.md): what a failed read leaves in the config.
-- [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): override `fetchTree()`.
+- [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): override `fetchTree()`.

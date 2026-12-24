@@ -3,21 +3,23 @@ import { createHash } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
 import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
 import type { ISession, SessionProvider } from '../src/index.js';
-import { SessionTestConfiguration, uncacheOwned, withSessionConfig } from './support.js';
+import { merge, SessionTestConfiguration, uncacheOwned, withSessionConfig } from './support.js';
 
 const alice: IdentityRef = { type: 'user', id: 'alice' };
 const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 
 class ChildConfiguration extends SessionTestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    (this.Config as { authn: { session: { pendingTtlSeconds: number } } }).authn.session.pendingTtlSeconds = 60;
+  protected onLoad(): IConfigLike {
+    const config = super.onLoad();
+    merge(config, { authn: { session: { pendingTtlSeconds: 60 } } });
+    return config;
   }
 }
 

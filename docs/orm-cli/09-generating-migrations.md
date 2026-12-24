@@ -85,3 +85,9 @@ spinajs migrate-diff --check --package @spinajs/users,@spinajs/teams
 ```
 
 `--package` keeps the app's own models and those of the named packages; `--exclude-package` drops the named ones, and wins when a package is in both. A table counts while any model of a counted package maps to it, columns included. The same filter applies to the `--base` manifest, so the table of an excluded package is never dropped; neither is a table the filter left out that a current model still maps, whichever package mapped it in `--base`. Names are checked against the current manifest only: a name it does not list (neither the app nor one of its packages) stops the command with `Unknown package …`, even when the `--base` manifest lists it.
+
+## Related
+
+- [Schema diff](../orm/19-schema-diff.md): what is compared, and the functions behind this command.
+- [Applying migrations](01-applying-migrations.md): run the generated file.
+- [Generate a migration from your model changes](recipes/03-generate-a-migration-from-models.md): the steps, with the CI check.

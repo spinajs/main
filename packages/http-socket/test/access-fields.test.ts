@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { Socket as ClientSocket } from 'socket.io-client';
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { BasePolicy } from '@spinajs/http';
 import { AuthzDomains, AuthzService, attachRowFields, authzStorage } from '@spinajs/authz';
@@ -276,6 +277,15 @@ describe("@SocketAccess fields: 'filter' (G4)", function () {
     alice = await open(t, { auth: { clientId: 'acf-alice', token: 'good' } });
 
     expect(resultOf(await command(alice, 'acfx.ssn'))).to.deep.equal({ id: 'n1', title: 't', body: 'b', Password: 'hash' });
+  });
+
+  it('refuses the reply while fields.neverRead is unset, as a Configuration class that skips the schemas leaves it', async () => {
+    ScriptedSocketAuthz.script = () => ({ allowed: true, fields: { read: ['*'], write: ['*'] } });
+    delete DI.get(Configuration)!.get<{ neverRead?: string[] }>('authz.fields').neverRead;
+
+    const reply = await command(alice, 'acf.one');
+    expect(errorOf(reply)).to.not.eq(undefined);
+    expect(JSON.stringify(reply)).to.not.include('hash');
   });
 
   it("uses the neverRead of the decision's domain lineage", async () => {

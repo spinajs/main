@@ -7,7 +7,8 @@ One folder per package under `docs/`. Each package page lists its features and l
 | Page | What it covers |
 | --- | --- |
 | [Getting started](getting-started.md) | `npm create spinajs`, the templates, the build and doctor loop, your first route, deploying |
-| [What is new in 4.x](whats-new-4.0.md) | The manifest build, doctor, validation from types, generators, the typed client, testing; the path from `npm run build` to a deployed app; `off`, `prefer` or `require` |
+| [From build to a running app](build-to-running-app.md) | Compile, build the manifest, turn it on, run; `off`, `prefer` or `require`; when to build again; the CI steps |
+| [What is new in 4.0](whats-new-4.0.md) | The manifest build, doctor, validation from types, generators, the typed client, socket contracts, testing, workflows; known limits |
 | [Using the docs with AI agents](ai-agents.md) | `llms.txt`, Markdown pages and the `@spinajs/docs-mcp` MCP server for Claude Code, VS Code and Cursor |
 | [Migrating to SpinaJS](migrating/README.md) | From Express or NestJS: concept map, first route, moving one router at a time |
 | [Integrations](integrations/README.md) | Tools a SaaS team already runs: spinajs packages and recipes for the rest |
@@ -61,13 +62,14 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/intl`](intl/README.md) | Translations | Core |
 | [`@spinajs/internal-logger`](internal-logger/README.md) | Logger for code that runs before the real one | Core |
 | [`@spinajs/replay`](replay/README.md) | Would a logged computation answer the same if it ran again at the instant it was made: rebuilt records, unprovable inputs, a `faithful`, `divergent` or `unreplayable` verdict | Core |
+| [`@spinajs/replay-orm`](replay-orm/README.md) | The past state of ORM models for a replay, read from their row history; the command `spinajs replay` | Integration |
 
 ## HTTP and sockets
 
 | Package | What it covers | Kind |
 | --- | --- | --- |
 | [`@spinajs/http`](http/README.md) | HTTP server, controllers, [route arguments](http/04-route-arguments.md), [error handling](http/11-error-handling.md) | Core |
-| [`@spinajs/audit-http`](audit-http/01-audit.md) | The `Audit` route middleware: an audit trail event per request | Integration |
+| [`@spinajs/audit-http`](audit-http/README.md) | The `Audit` route middleware: an audit trail event per request | Integration |
 | [`@spinajs/http-swagger`](http-swagger/README.md) | Runtime OpenAPI document and Swagger UI | Integration |
 | [`@spinajs/http-bot`](http-bot/README.md) | Bot verification | Integration |
 | [`@spinajs/http-lazy-file-uploader`](http-lazy-file-uploader/README.md) | Deferred file copy | Integration |
@@ -108,11 +110,13 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`authn-http`](authn-http/README.md) | The HTTP layer of authentication: the caller of every request, route guards, login routes | Integration |
 | [`authn-cache`](authn-cache/README.md) | Credential changes carried between processes on the tag bus of `@spinajs/cache` | Integration |
 | [`authn-testing`](authn-testing/README.md) | The authentication test kit | Tooling |
+| [`@spinajs/principal`](principal/README.md) | Who is calling: the `Principal` type, `SYSTEM` and `UNATTENDED`, principal keys and guards | Contracts |
 | [`session-provider-db`](session-provider-db/README.md), [`session-provider-redis`](session-provider-redis/README.md), [`session-provider-dynamodb`](session-provider-dynamodb/README.md) | Session stores | Driver |
 | [`@spinajs/authz`](authz/README.md) | Authorization core | Core |
 | [`authz-rbac`](authz-rbac/README.md), [`authz-abac`](authz-abac/README.md), [`authz-rebac`](authz-rebac/README.md) | Access models | Core |
 | [`authz-http`](authz-http/README.md), [`authz-http-admin`](authz-http-admin/README.md), [`authz-orm`](authz-orm/README.md), [`authz-fs`](authz-fs/README.md), [`authz-queue`](authz-queue/README.md), [`authz-cache`](authz-cache/README.md) | Integrations | Integration |
 | [`authz-ir`](authz-ir/README.md) | The policy IR: one JSON form of an app's whole authorization policy | Core |
+| [`authz-replay`](authz-replay/README.md) | Replays a logged authorization decision as of its instant; records the history it needs | Integration |
 | [`authz-testing`](authz-testing/README.md), [`authz-convert`](authz-convert/README.md), [`authz-verify`](authz-verify/README.md), [`eslint-plugin-authz`](eslint-plugin-authz/README.md) | Test kit, `rbac.*` config converter, policy assertions, lint rules | Tooling |
 | [`users`](users/README.md), [`teams`](teams/README.md) | User accounts, teams and groups | Core |
 | [`users-http`](users-http/README.md), [`teams-http`](teams-http/README.md) | HTTP APIs of user accounts, teams and groups | Integration |
@@ -122,8 +126,8 @@ One folder per package under `docs/`. Each package page lists its features and l
 | Package | What it covers | Kind |
 | --- | --- | --- |
 | [`@spinajs/audit`](audit/README.md) | One event shape, named trails, write modes, masking, reading and erasure; [limits](audit/09-limits.md) | Core |
-| [`@spinajs/audit-orm`](audit/01-trails-and-guarantees.md#tables) | Trail tables, `Model.audit()`, retention, [shipping](audit/06-shipping.md), [sealing and `spinajs audit:verify`](audit/07-integrity-and-verification.md) | Integration |
-| [`@spinajs/audit-authn`](audit/05-authn.md) | Authentication events of `@spinajs/authn` as `security` events of a trail; the hashed `security` log trail | Integration |
+| [`@spinajs/audit-orm`](audit-orm/README.md) | Trail tables, `Model.audit()`, retention, [shipping](audit/06-shipping.md), [sealing and `spinajs audit:verify`](audit/07-integrity-and-verification.md) | Integration |
+| [`@spinajs/audit-authn`](audit-authn/README.md) | Authentication events of `@spinajs/authn` as `security` events of a trail; the hashed `security` log trail | Integration |
 | [`@spinajs/audit-fs`](audit-fs/README.md) | File actions of `@spinajs/fs` providers in the audit trail | Integration |
 | [`@spinajs/audit-scheduler`](audit-scheduler/README.md) | What operators do to the scheduler, and how its runs end, in the audit trail | Integration |
 | [`@spinajs/audit-workflow`](audit-workflow/README.md) | What happens to workflow instances and their steps, in the audit trail | Integration |
@@ -150,6 +154,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | Package | What it covers | Kind |
 | --- | --- | --- |
 | [`@spinajs/scheduler`](scheduler/README.md) | Recurring and manual jobs on the app database, one run per occurrence across replicas; tracked runs with steps, retries and [recipes](scheduler/recipes/README.md) | Core |
+| [`@spinajs/scheduler-http`](scheduler-http/README.md) | HTTP API of the scheduler: list, start, cancel, retry and pause runs, with live updates | Integration |
 | [`@spinajs/durable`](durable/README.md) | The durability kernel under the scheduler, workflows, the queue outbox and idempotency: clock seam, database time, retry backoff, lease heartbeat, step replay, fenced row lease, fault points | Core |
 | [`@spinajs/workflow`](workflow/README.md) | Durable workflows: journaled steps, timers, signals, sagas, `ctx.emit`; [guarantees](workflow/05-operations.md#guarantees) | Core |
 | [`@spinajs/workflow-http`](workflow-http/README.md) | HTTP API to list, inspect, start, signal, cancel and retry workflow instances | Integration |
