@@ -167,6 +167,6 @@ What differs from `orm-driver-postgres` on a server:
 
 - [Connection](../01-connection.md): every connection option
 - [Differences from a server](../02-differences-from-a-server.md): what matches and what does not
-- [`@spinajs/orm-postgres`: Connection and pooling](../../orm-postgres/01-connection-and-pooling.md)
+- [`@spinajs/orm-postgres`: Connection](../../orm-postgres/01-connection-and-pooling.md)
 - [Map a table to a model and query it](../../orm/recipes/01-model-a-table-and-query-it.md)
 - [Change the schema with a migration](../../orm/recipes/08-change-the-schema-with-a-migration.md)
