@@ -29,7 +29,7 @@ PGlite runs the SQL of the postgres driver on one session in your process. This 
   `Resilience.HealthCheckInterval: 0`, or raise `Pool.AcquireTimeout`, when transactions run that long. A `Shared`
   instance stays open while another connection holds it.
 - **The migration lock is the lock-table row.** The postgres session lock needs a second session; see
-  [Locking](../orm/10-migrations.md#locking).
+  [Locking](../orm/31-running-migrations.md#locking).
 - **A client released with an error is rolled back, not replaced.** Where the postgres driver destroys a pooled
   client (a transaction that failed to open, a failed `ROLLBACK`), the pool adapter runs `ROLLBACK` on the one session
   before the next lease, so it leaves the failed transaction instead of refusing every later statement (25P02). If

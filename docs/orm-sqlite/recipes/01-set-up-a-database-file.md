@@ -142,6 +142,7 @@ npx spinajs migrate-up
 
 - [Connection](../01-connection.md): every connection key, result shapes, error mapping
 - [Schema and DDL](../04-schema-and-ddl.md): types, defaults, composite keys, table rebuilds
-- [Migrations](../../orm/10-migrations.md): `migrate-up`, transaction modes, the boot check
+- [Migrations](../../orm/10-migrations.md): writing migrations, transaction modes
+- [Running migrations](../../orm/31-running-migrations.md): `migrate-up`, the boot check
 - [Models](../../orm/02-models.md)
 - [Test against an in-memory database](02-test-with-an-in-memory-database.md)

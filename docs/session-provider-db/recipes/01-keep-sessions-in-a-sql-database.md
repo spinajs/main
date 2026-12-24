@@ -128,5 +128,5 @@ See [Database session store](../01-db-session-store.md) for every flow and [Sess
 - [Database session store](../01-db-session-store.md)
 - [Session table and migrations](../02-session-table-and-migrations.md)
 - [Revocation and the session list](../../authn-session/02-revocation-and-session-list.md)
-- [Migrations](../../orm/10-migrations.md#deploying-migrations)
+- [Running migrations](../../orm/31-running-migrations.md#deploying-migrations)
 - [Applying migrations](../../orm-cli/01-applying-migrations.md)

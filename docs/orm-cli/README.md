@@ -1,6 +1,6 @@
 # `@spinajs/orm-cli`
 
-Migration commands for the `spinajs` bin: apply, seed, roll back, show the status, resolve a failed run, and create a migration by hand or from the models. All but `migrate-create` run the migration code of [`@spinajs/orm`](../orm/10-migrations.md#ormmigrator); this package adds argument checks, messages and exit codes.
+Migration commands for the `spinajs` bin: apply, seed, roll back, show the status, resolve a failed run, and create a migration by hand or from the models. All but `migrate-create` run the migration code of [`@spinajs/orm`](../orm/31-running-migrations.md#ormmigrator); this package adds argument checks, messages and exit codes.
 
 ## Install
 
@@ -67,7 +67,7 @@ async function migrateAndCheck(): Promise<void> {
 void migrateAndCheck();
 ```
 
-`migrate-up` is the deploy step. The application never migrates: its `Orm.resolve()` checks the tracking tables and fails with `PendingMigrationsException` while a migration is pending or failed ([Migrations: boot check](../orm/10-migrations.md#boot-check-diresolveorm)). Run `npx spinajs migrate-up` before the application starts; see [Applying migrations: in a deploy](01-applying-migrations.md#in-a-deploy).
+`migrate-up` is the deploy step. The application never migrates: its `Orm.resolve()` checks the tracking tables and fails with `PendingMigrationsException` while a migration is pending or failed ([Migrations: boot check](../orm/31-running-migrations.md#boot-check-diresolveorm)). Run `npx spinajs migrate-up` before the application starts; see [Applying migrations: in a deploy](01-applying-migrations.md#in-a-deploy).
 
 ## Not in this package
 
@@ -75,7 +75,7 @@ It does not decide what a migration run does: ordering, batching, locking, trans
 
 ## Related packages
 
-- [`@spinajs/orm`](../orm/README.md): the `MigrationRunner`, the migration service, the tracking table and the `@Migration` decorator. Read [Migrations](../orm/10-migrations.md) for what each command does to the database.
+- [`@spinajs/orm`](../orm/README.md): the `MigrationRunner`, the migration service, the tracking table and the `@Migration` decorator. Read [Running migrations](../orm/31-running-migrations.md) for what each command does to the database.
 - [`@spinajs/cli`](../cli/README.md): the `spinajs` bin, `CliCommand`, `@Command`, `@Option` and command discovery.
 - [`@spinajs/configuration`](../configuration/README.md): merges this package's `system.dirs.cli` entry and consumes `--env`.
 - `@spinajs/log-common`: every command except `migrate-status` and `migrate-diff` reports through the `ORM-CLI` logger; those two write to stdout and stderr.
