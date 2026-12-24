@@ -52,6 +52,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the brow
   it('fills the window without a page title, and keeps the menu on phones', async () => {
     expect(await page.locator('.dp-page-title').count()).toBe(0);
     expect(await page.locator('.dp-landing').boundingBox()).toMatchObject({ x: 0, width: 1280 });
+    expect(await page.locator('main').evaluate((main) => getComputedStyle(main).padding)).toBe('0px');
     const menu = page.locator('button[popovertarget="starlight__sidebar"]');
     expect(await menu.isVisible()).toBe(false);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -101,6 +102,13 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the brow
       expect(await headings()).toEqual(['Data & storage']);
       expect(await areaLinks()).toEqual(['Data & storage 1']);
       expect(await page.locator('section:visible .count').textContent()).toBe('1');
+    });
+
+    it('does not find a word made from the end of one cell and the start of the next', async () => {
+      for (const word of ['deltaExperimental', 'ExperimentalJoins', 'bothIntegration']) {
+        await page.getByRole('searchbox').fill(word);
+        expect(await rows(), word).toEqual([]);
+      }
     });
 
     it('works with the keyboard and offers a way back when nothing is found', async () => {

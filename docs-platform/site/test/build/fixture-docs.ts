@@ -95,6 +95,7 @@ export const FIXTURE_TRACKED: Record<string, string> = {
     '',
   ].join('\n'),
   'packages/alpha/package.json': '{ "name": "@spinajs/alpha", "version": "1.2.3", "dependencies": { "@spinajs/gamma": "1.2.3", "@spinajs/user-01": "1.2.3" } }\n',
+  'packages/delta/package.json': '{ "name": "@spinajs/delta", "version": "1.2.3" }\n',
   'packages/gamma/package.json': '{ "name": "@spinajs/gamma", "version": "1.2.3", "license": "MIT", "engines": { "node": ">=22" } }\n',
   // No pages of their own; with alpha they make 14 packages that use gamma.
   ...Object.fromEntries(

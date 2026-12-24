@@ -18,11 +18,10 @@ const total = areas.reduce((sum, { packages }) => sum + packages.length, 0);
 const kinds = kindCounts(areas).map(({ kind, count }) => ({ value: kind, label: kind, count }));
 const pages = new Map((await getCollection('docs')).map(({ id, data }) => [id, data]));
 
-/** The index knows the folder. The name on npm can differ, and so can the title of the page. */
+/** The index knows the folder. The name on npm can differ. */
 function pageOf(folder: string) {
-  const data = pages.get(folder);
-  const meta = readDocMeta(data);
-  const fullName = meta?.facts?.name ?? data?.title ?? folder;
+  const meta = readDocMeta(pages.get(folder));
+  const fullName = meta?.facts?.name ?? folder;
   const scope = fullName.startsWith(SCOPE) ? SCOPE : '';
   return { scope, name: fullName.slice(scope.length), status: meta?.status };
 }
@@ -62,13 +61,14 @@ function pageOf(folder: string) {
             <ul role="list">
               {packages.map(({ name: folder, description: text, packageKind }) => {
                 const { scope, name, status } = pageOf(folder);
+                // The filter reads the text of the row; the spaces keep the words of two cells apart.
                 return (
                   <li class="row" data-filter={packageKind}>
                     <span class="name">
-                      <a href={`/${folder}/`}>{scope && <><span class="scope">{scope}</span><wbr /></>}{name}</a>
+                      <a href={`/${folder}/`}>{scope && <><span class="scope">{scope}</span><wbr /></>}{name}</a>{' '}
                       {status && <span class={`dp-badge dp-badge--${status.status}`}>{statusLabel(status)}</span>}
-                    </span>
-                    <span class="text">{text}</span>
+                    </span>{' '}
+                    <span class="text">{text}</span>{' '}
                     <span class="kind"><Chip accent={packageKind === 'Core'}>{packageKind}</Chip></span>
                     <span class="arrow"><Icon name="arrow-right" /></span>
                   </li>
