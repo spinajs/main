@@ -18,10 +18,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
 
   'compiler',
 
-  'orm-postgres',
-  'orm-mysql',
-  'orm-mssql',
-  'orm-sqlite',
 
   'orm-pglite',
   'orm-cli',

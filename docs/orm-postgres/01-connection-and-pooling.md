@@ -1,4 +1,4 @@
-# Connection and pooling
+# Connection
 
 `PostgresOrmDriver` opens one `pg.Pool` per configured connection, pins the connection's schema on every pooled client, and retries statements that failed on a dead transport. Use this page to configure a PostgreSQL connection and to read its health and pool state.
 

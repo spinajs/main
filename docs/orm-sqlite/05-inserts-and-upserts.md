@@ -73,7 +73,7 @@ The only difference from `StandardModelToSqlConverter` in `@spinajs/orm` is step
 
 ## Configuration
 
-No keys. Of `supportedFeatures()`, `insertReturning: true` allows `returning()` and `upsertGuard: true` allows `whenSame()`; the full list is in [Connection and driver](01-connection.md#services-and-extension-points). `MaxBindings`, `32766`, sets where a multi-row insert is split.
+No keys. Of `supportedFeatures()`, `insertReturning: true` allows `returning()` and `upsertGuard: true` allows `whenSame()`; the full list is in [Connection](01-connection.md#services-and-extension-points). `MaxBindings`, `32766`, sets where a multi-row insert is split.
 
 ## Services and extension points
 
@@ -238,7 +238,7 @@ export class TrimmingSqliteDriver extends SqliteOrmDriver {
 - `orIgnore()` with `returning()` returns no row for a skipped insert.
 - A multi-row insert whose rows set different columns renders `NULL` for the gaps only when the column is known to be nullable without a default (model inserts); a raw `driver.insert()` with such gaps throws `InvalidArgument`, because the driver cannot tell what the table default is.
 - An insert of more than 32766 bound values runs as several statements, so it reaches the database as more than one round trip. `RowsAffected` is the total over all of them.
-- A unique or primary key failure is `UniqueViolation` on every path (`Insert`, `InsertReturning`, `Upsert`); other constraint failures are `ConstraintViolation`. See [Connection and driver](01-connection.md#errors).
+- A unique or primary key failure is `UniqueViolation` on every path (`Insert`, `InsertReturning`, `Upsert`); other constraint failures are `ConstraintViolation`. See [Connection](01-connection.md#errors).
 
 ## Best practices
 
@@ -332,4 +332,4 @@ export async function createInvoice(number: string, total: number): Promise<numb
 - [Query compilers](../orm-sql/02-query-compilers.md): the shared `SqlInsertQueryCompiler` and how compilers are resolved.
 - [Unit of work](../orm/07-unit-of-work.md): how cascaded saves use `insertReturning` and generated keys.
 - [Converters and hydration](../orm/04-converters-and-hydration.md): `ModelToSqlConverter`, `ObjectToSqlConverter` and value converters.
-- [Connection and driver](01-connection.md#errors): how insert errors are mapped.
+- [Connection](01-connection.md#errors): how insert errors are mapped.
