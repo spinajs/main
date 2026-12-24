@@ -111,7 +111,7 @@ A relation joins on exactly one column per side. `_relationDefaultKey()` throws 
 | Interface | Field | Type | Meaning |
 | --- | --- | --- | --- |
 | `IRelationDecoratorOptions` | `factory` | `(owner, relation, container) => Relation` | Builds the relation object instead of the default class. |
-| `IRelationDecoratorOptions` | `type` | `Constructor<Relation>` | Relation class to instantiate instead of the default. An eager `populate()` throws `TypeError` (`Class constructor <T> cannot be invoked without 'new'`) for it; declare the property with the class, or use `factory`, instead. |
+| `IRelationDecoratorOptions` | `type` | `Constructor<Relation>` | Relation class to instantiate instead of the default; the same as declaring the property with the class. The option takes a class that is generic in its models; a list typed to one model is declared on the property. A query's `populate()` of a `@HasManyToMany` builds a `ManyToManyRelationList` whatever `type`, `factory` or the property says. |
 | `IHasManyDecoratorOptions` | `foreignKey`, `primaryKey` | `string` | Join columns, see the defaults above. |
 | `IHasManyDecoratorOptions` | `orphan` | `OrphanPolicy` | What `save()` does with a removed child. |
 | `IHasManyToManyDecoratorOptions` | `sourceModelPKey`, `targetModelPKey`, `junctionModelSourcePk`, `junctionModelTargetPk` | `string` | Join columns, see the defaults above. |
