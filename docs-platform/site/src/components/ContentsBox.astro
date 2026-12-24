@@ -1,0 +1,110 @@
+---
+/** "On this page" on phones and tablets. Starlight's own version is a bar under the header that needs JavaScript to close. */
+import Icon from './ui/Icon.astro';
+
+// The first item is the page title.
+const items = Astro.locals.starlightRoute.toc?.items.slice(1) ?? [];
+---
+
+{
+  items.length > 0 && (
+    <nav class="lg:sl-hidden print:hidden not-content" aria-label="On this page" data-pagefind-ignore>
+      <details>
+        <summary>
+          <span class="title">On this page</span>
+          <span>{`${items.length} ${items.length === 1 ? 'section' : 'sections'}`}</span>
+          <Icon name="caret-down" />
+        </summary>
+        <ul role="list">
+          {items.map((item) => (
+            <li>
+              <a href={`#${item.slug}`}>{item.text}</a>
+              {item.children.length > 0 && (
+                <ul role="list">
+                  {item.children.map((child) => (
+                    <li>
+                      <a href={`#${child.slug}`}>{child.text}</a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </nav>
+  )
+}
+
+<style>
+  details {
+    border: var(--docs-border);
+    border-radius: var(--docs-radius);
+    background-color: var(--docs-surface);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    height: 2.75rem;
+    padding-inline: 1rem;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .title {
+    color: var(--docs-text-muted);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  summary > :global(svg) {
+    margin-inline-start: auto;
+  }
+
+  details[open] > summary > :global(svg) {
+    transform: scaleY(-1);
+  }
+
+  details > ul {
+    margin: 0 1rem 0.75rem;
+    border-inline-start: var(--docs-border);
+  }
+
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  /* Takes back the spacing and the marker that lists of an article have. */
+  li {
+    margin: 0;
+  }
+
+  li::before {
+    content: none;
+  }
+
+  a {
+    display: block;
+    padding: 0.5rem 0.75rem;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+    text-decoration: none;
+  }
+
+  li li a {
+    padding-inline-start: 1.5rem;
+  }
+
+  a:hover {
+    color: var(--docs-text);
+  }
+</style>

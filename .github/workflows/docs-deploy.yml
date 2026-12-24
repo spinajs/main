@@ -20,12 +20,14 @@ on:
     paths:
       - "docs/**"
       - "docs-platform/**"
+      - "packages/*/package.json"
       - ".github/workflows/docs-*.yml"
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
       - "docs/**"
       - "docs-platform/**"
+      - "packages/*/package.json"
       - ".github/workflows/docs-*.yml"
   workflow_dispatch:
 
@@ -84,6 +86,16 @@ jobs:
 
       - name: test deploy scripts
         run: npm test --workspace deploy
+
+      - name: test model and site
+        env:
+          DOCS_TEST_PLAYWRIGHT: "1"
+        run: npm test --workspace model --workspace site
+
+      - name: test site build over fixtures
+        env:
+          DOCS_TEST_PLAYWRIGHT: "1"
+        run: npm run test:build --workspace site
 
       - name: build model
         run: npm run build --workspace model --if-present

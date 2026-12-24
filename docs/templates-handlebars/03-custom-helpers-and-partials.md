@@ -24,8 +24,7 @@ The package does **not** load helpers or partials from directories; register the
 | `templates.handlebars.knownHelpers` | `Record<string, boolean>` | unset | helper names | Helpers the compiler may call without a runtime lookup |
 | `templates.handlebars.knownHelpersOnly` | `boolean` | unset | `true`, `false` | `true` makes a template that calls a helper missing from `knownHelpers` fail to compile with `IOFail` |
 
-```ts
-// config/templates.ts
+```ts title="config/templates.ts"
 export default {
   templates: {
     handlebars: {
@@ -42,7 +41,7 @@ export default {
 | --- | --- | --- | --- | --- |
 | Helper registry | Not in DI: `Handlebars.helpers` of the default `handlebars` module, process-wide | Handlebars' own helpers (`if`, `each`, `with`, `lookup`, `log`, ...) plus the 95 built-ins | Your helpers | `Handlebars.registerHelper(name, fn)` or `registerHelper({ name: fn, ... })`; `Handlebars.unregisterHelper(name)` removes one |
 | Partial registry | Not in DI: `Handlebars.partials` of the default `handlebars` module, process-wide | None | Your partials | `Handlebars.registerPartial(name, source)`; `unregisterPartial(name)` removes one |
-| Per-renderer helpers | A `HandlebarsRenderer` subclass | None | Helpers passed as runtime options | Wrap the compiled delegate; see [Customizing the renderer](04-customizing-the-renderer.md#compile-pre-process-sources-or-pass-runtime-options) |
+| Per-renderer helpers | A `HandlebarsRenderer` subclass | None | Helpers passed as runtime options | Wrap the compiled delegate; see [Extending the renderer](04-customizing-the-renderer.md#compile-pre-process-sources-or-pass-runtime-options) |
 
 ### Helper registry: add a block helper
 
@@ -171,5 +170,5 @@ void main();
 ## Related
 
 - [Built-in helpers](02-built-in-helpers.md): the names already taken.
-- [Customizing the renderer](04-customizing-the-renderer.md): register helpers inside the renderer, or keep them private to one renderer.
+- [Extending the renderer](04-customizing-the-renderer.md): register helpers inside the renderer, or keep them private to one renderer.
 - [Request language](../intl/04-request-language.md): the `__translate*` functions used above.
