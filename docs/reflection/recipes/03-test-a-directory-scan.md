@@ -17,8 +17,7 @@ Point a scan at a fixture folder in a test, without config files. `createTestApp
 
 1. Put fixture plugins in a folder of the test tree. They import the base class from the app's source, like real plugins.
 
-```ts
-// test/fixtures/export-formats/TsvExportFormat.ts
+```ts title="test/fixtures/export-formats/TsvExportFormat.ts"
 import { ExportFormat } from '../../../src/export/ExportFormat.js';
 
 export class TsvExportFormat extends ExportFormat {

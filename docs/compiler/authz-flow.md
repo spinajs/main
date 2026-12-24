@@ -1,6 +1,6 @@
 # Authz flow findings (AUTHZ001, AUTHZ002, AUTHZ006)
 
-While it builds a package's fragment, `@spinajs/compiler` follows every entry point of the package through the code it calls and looks for queries of access-resource models that run without `.accessible(permission)`. What it finds goes into the fragment's `authz.findings`; how much of the code it could follow goes into `authz.flow` ([Authorization facts](../manifest/README.md#authorization-facts)).
+While it builds a package's fragment, `@spinajs/compiler` follows every entry point of the package through the code it calls and looks for queries of access-resource models that run without `.accessible(permission)`. What it finds goes into the fragment's `authz.findings`; how much of the code it could follow goes into `authz.flow` ([Authorization facts](../manifest/07-recorded-facts.md#authorization-facts)).
 
 ## Why
 
@@ -141,3 +141,9 @@ Three doctor rules report the findings, one per code: `AUTHZ001` (`flowUnscopedR
 ## Relation to `require-accessible`
 
 Lint is the fast path: it runs in the editor and sees one file. The compiler follows calls across files, injected services, overrides and `DI.resolve`, at build time. Keep both.
+
+## Related
+
+- [Access lists on query builders](../authz-orm/01-access-lists.md): what `.accessible()` and `.unscoped()` do to a query.
+- [Declaration markers](markers.md): how the pass recognises builders, scopes and system runs.
+- [spinajs doctor](doctor.md): the command that prints the findings.

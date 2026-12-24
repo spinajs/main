@@ -131,13 +131,13 @@ tsc --noEmit
 - `generate:client` turns each route into a method and a route-table entry. Arguments the server injects (`@FromDI`, `@Req`, `@Ip`, ...) are left out; a file argument becomes `Blob | File`.
 - At call time the runtime places each argument where the server reads it (path, query, JSON body, header, cookie or form part), sends `accept: application/json, application/problem+json`, and parses a 2xx JSON reply. A 204 or a `void` route resolves to `undefined`.
 
-Every rule of the wire format and the generator: [`@spinajs/client`](../README.md#generating-the-client). All flags: [CLI command reference](../../cli/08-command-reference.md#generateclient).
+How each argument travels: [Calling the API](../calling-the-api.md#arguments). Every rule of the generator: [The generator](../generator.md). All flags: [CLI command reference](../../cli/08-command-reference.md#generateclient).
 
 ## Variations
 
 - **Generate from code.** `generateClientFiles({ manifest, ... })` from `@spinajs/client` returns the files (`{ path, contents, diagnostics }`) instead of writing them, for a build script of your own. `generateClient({ manifest })` returns only `client.ts`.
 - **Dates and decimals as objects.** `--models` lets `createAppClient({ formats, models })` turn date strings into `Date` or luxon `DateTime`, decimals into `Decimal`, and DTOs into your classes; see [Client models](../models.md).
-- **Behaviour on DTOs.** The generated types are interfaces of plain JSON. Add methods with a class merged with the interface or a wrapper around the client; see [Extending generated types](../README.md#extending-generated-types).
+- **Behaviour on DTOs.** The generated types are interfaces of plain JSON. Add methods with a class merged with the interface or a wrapper around the client; see [Extending generated types](../extending-generated-types.md).
 - **More output in one run.** `--hooks react-query,swr`, `--zod`, `--server`, `--next`, `--mocks` and `--msw` write companion files next to `client.ts`, all from one read of the manifest. The next recipes use them.
 - **Bundlers.** `--import-extension none` makes the generated files import each other as `./client`, for a bundler such as Turbopack; `--out client.mts` writes `.mts` files.
 - **Socket controllers** become `defineContract` constants in the same file; `--no-socket` leaves them out.
