@@ -77,8 +77,7 @@ The compiler lists every package of the app's installed dependency closure, tran
 
 A config module is a plain object, as a default export or as CommonJS exports:
 
-```js
-// config/http.js
+```js title="config/http.js"
 export default {
   http: {
     port: 8080,
@@ -87,15 +86,13 @@ export default {
 };
 ```
 
-```js
-// config/http.cjs
+```js title="config/http.cjs"
 module.exports.http = { port: 8080 };
 ```
 
 The exported object may have an `onConfigLoad` function. It runs before the merge and returns the object to merge. Put it on the default export: an `export function onConfigLoad` next to a default export is not called.
 
-```js
-// config/build.js
+```js title="config/build.js"
 export default {
   build: { startedAt: null },
   async onConfigLoad(cfg) {
@@ -106,8 +103,7 @@ export default {
 
 A package config points `system.dirs` at its own build with `packageLibDirs(pkg, path)` of `@spinajs/util`, where `pkg` is the package name without the `@spinajs/` scope. It returns two paths, `<root>/node_modules/@spinajs/<pkg>/lib/<path>` and the same one directory up (for a process started from an app or build folder), where `<root>` is `WORKSPACE_ROOT_PATH`, else the working directory. Node only. A package in another scope lists its paths itself.
 
-```ts
-// src/config/my-package.ts
+```ts title="src/config/my-package.ts"
 import { packageLibDirs } from '@spinajs/util';
 
 export default {
