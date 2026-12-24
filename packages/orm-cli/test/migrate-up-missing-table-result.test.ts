@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, Primary } from '@spinajs/orm';
 import * as chai from 'chai';
@@ -17,20 +18,11 @@ class MissingTableResultConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    const logger = (this.Config.logger ?? {}) as Record<string, unknown>;
-    logger.targets = [...((logger.targets as unknown[]) ?? []), { name: 'Empty', type: 'BlackHoleTarget' }];
-    logger.rules = [{ name: '*', level: 'trace', target: 'Empty' }];
-    this.Config.logger = logger;
-
-    const db = (this.Config.db ?? {}) as Record<string, unknown>;
-    db.Connections = [
-      ...((db.Connections as unknown[]) ?? []),
-      { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: CONNECTION_NAME, Migration: { Table: 'orm_cli_missing_table_result_migrations' } },
-    ];
-    this.Config.db = db;
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: { Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: CONNECTION_NAME, Migration: { Table: 'orm_cli_missing_table_result_migrations' } }] },
+    };
   }
 }
 

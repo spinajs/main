@@ -10,12 +10,11 @@ class Conf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  async resolve() {
-    await super.resolve();
-    Object.assign(this.Config, {
+  onLoad() {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'subpath-only' }] },
-    });
+    };
   }
 }
 

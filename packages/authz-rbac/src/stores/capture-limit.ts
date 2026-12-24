@@ -9,6 +9,7 @@ export const DELETE_CHUNK = 500;
 
 /** `size`, or `db.WriteCapture.MaxRows` when that is lower; read as the capture reads it. */
 export function capped(size: number): number {
-  const limit = DI.get(Configuration)?.get<unknown>('db.WriteCapture.MaxRows', 0);
-  return typeof limit === 'number' && limit > 0 ? Math.min(size, limit) : size;
+  const limit = DI.get(Configuration)?.get<number>('db.WriteCapture.MaxRows');
+  // 0: unlimited
+  return limit ? Math.min(size, limit) : size;
 }

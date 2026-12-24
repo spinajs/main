@@ -1,5 +1,8 @@
 import { registerConfigurationSchemaAtImport } from '../schemas.js';
 
+// An empty entry would make a scan start at the root of the disk.
+const DIR_LIST = { type: 'array', items: { type: 'string', minLength: 1 } };
+
 export const SYSTEM_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/system.configuration.schema.json',
   $configurationModule: 'system',
@@ -9,8 +12,12 @@ export const SYSTEM_CONFIGURATION_SCHEMA = {
   properties: {
     dirs: {
       type: 'object',
-      additionalProperties: true,
       default: {},
+      properties: {
+        locales: { ...DIR_LIST, default: [], description: 'Directories of the translation files.' },
+        migrations: { ...DIR_LIST, default: [], description: 'Directories of the migration files; an empty list scans the default ones.' },
+      },
+      additionalProperties: { oneOf: [{ type: 'string' }, DIR_LIST] },
     },
     manifest: {
       type: 'object',

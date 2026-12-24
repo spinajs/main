@@ -16,7 +16,7 @@ async function globIn(dirs: string[], pattern: string): Promise<string[][]> {
 @Injectable(TranslationSource)
 export class JsonTranslationSource extends TranslationSource {
   public async load(): Promise<{}> {
-    const localeDirs = this.Configuration.get('system.dirs.locales', []);
+    const localeDirs = this.Configuration.get<string[]>('system.dirs.locales');
     let translations = {};
 
     (await globIn(localeDirs, '*.json'))
@@ -54,7 +54,7 @@ export class JsonTranslationSource extends TranslationSource {
 @Injectable(TranslationSource)
 export class JsTranslationSource extends TranslationSource {
   public async load(): Promise<{}> {
-    const localeDirs = this.Configuration.get('system.dirs.locales', []);
+    const localeDirs = this.Configuration.get<string[]>('system.dirs.locales');
     let translations = {};
 
     const files = (await globIn(localeDirs, '*.{js,cjs}'))

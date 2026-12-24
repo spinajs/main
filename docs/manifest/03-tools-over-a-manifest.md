@@ -10,7 +10,7 @@ Functions for people who write a tool on top of the manifest: a build step, a do
 | `hashManifest(manifest)` | The hash of a manifest, as a hex string. Call it again after you change one |
 | `canonicalize(value)` | JSON with sorted keys and without `undefined` members. Two values with the same content give the same text, so use it to compare schemas or other parts |
 
-`buildAppManifest` of `@spinajs/compiler` finds the fragments and calls `mergeFragments` for you ([`buildAppManifest`](../compiler/README.md#buildappmanifest)). Call it yourself in a test, or in a build tool of your own.
+`buildAppManifest` of `@spinajs/compiler` finds the fragments and calls `mergeFragments` for you ([`buildAppManifest`](../compiler/01-build-api.md#build-an-application)). Call it yourself in a test, or in a build tool of your own.
 
 `meta` is a `MergeMeta`. `app` and `packages` are required. The rest is optional and lands in the manifest as given: `generatedAt` (default: now), `buildEnv`, `schemaDerivation`, `globalRouteMiddlewares`, `tenancyDefaults` and `compilerVersion`.
 

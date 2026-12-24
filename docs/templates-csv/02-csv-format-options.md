@@ -27,8 +27,7 @@ The `templates.csv` config section sets the CSV format for every render: delimit
 
 Functions (`transforms`, `formatters`) need a JS or TS config file; a JSON source cannot carry them.
 
-```ts
-// config/templates.ts
+```ts title="config/templates.ts"
 export default {
   templates: {
     csv: {
@@ -78,7 +77,7 @@ transforms: [(order: { id: number; lines: { sku: string; qty: number }[] }) =>
 
 ## Important behaviour
 
-- The options apply to **every** `.csv` render in the app. For a second format, register a second renderer instead of switching config; see [Extending and replacing the CSV renderer](03-csv-renderer-service.md).
+- The options apply to **every** `.csv` render in the app. For a second format, register a second renderer instead of switching config; see [Extending the renderer](03-csv-renderer-service.md).
 - There is no per-call option: `IJsonToCsvOptions` carries only `fields` and `data`.
 - `templates.csv.fields` is ignored, because the model's `fields` are applied after the config.
 - A changed `templates.csv` value takes effect on the next render; no restart is needed.
@@ -141,5 +140,5 @@ void priceListForExcel().then((csv) => console.log(csv));
 ## Related
 
 - [Rendering CSV](01-rendering-csv.md): where the options are applied in the render flow.
-- [Extending and replacing the CSV renderer](03-csv-renderer-service.md): a renderer with its own options section.
+- [Extending the renderer](03-csv-renderer-service.md): a renderer with its own options section.
 - [`@spinajs/configuration`](../configuration/README.md): config files, sources and `Configuration.set()`.

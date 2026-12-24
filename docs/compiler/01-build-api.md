@@ -134,6 +134,6 @@ The manifest may list more than a production install holds, because of the `devD
 
 ## Related
 
-- [`spinajs build`](../cli/README.md#build)
+- [`spinajs build`](../cli/08-command-reference.md#build)
 - [`@spinajs/manifest`](../manifest/README.md): the shape of the result and `mergeFragments`
 - [Diagnostic codes](diagnostics/README.md)

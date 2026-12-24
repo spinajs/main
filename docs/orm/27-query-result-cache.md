@@ -150,3 +150,9 @@ query that runs (authz-orm refuses its marks on a merged query). A filter that r
 settings, as row level security does, does not mark either: the settings are part of the key (see "Session
 settings"). A tenant filter does not mark: the tenant is a binding of the statement in row mode and a session setting
 under row level security, and `@spinajs/tenancy-cache` adds it to every cache key.
+
+## Related
+
+- [`@spinajs/cache-orm`](../cache-orm/README.md): the cache built on these seams.
+- [Session settings](34-session-settings.md): the settings that are part of a cache key.
+- [Write capture](25-write-capture.md): the rows of a write, for code that is not a cache.

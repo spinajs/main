@@ -58,8 +58,7 @@ sequenceDiagram
 
 `layout` (flat, on the definition) sets the line format of `FileTarget`; `JsonFileTarget` ignores it.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 module.exports = {
   fs: {
     providers: [{ service: 'fsNative', name: 'app-logs', basePath: '/var/log/shop' }],

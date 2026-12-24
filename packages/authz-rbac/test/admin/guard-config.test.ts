@@ -25,8 +25,9 @@ describe('DefaultAdminGuard reads authz.admin.guard', () => {
     return booted.child;
   }
 
-  it('with every absent switch on', () => {
-    expect(guardSwitches({ service: 'DefaultAdminGuard', privilegedPermission: 'users:update', preventEscalation: false }, 'here')).to.deep.include({
+  it('with every absent switch on', async () => {
+    const booted = await boot({ service: 'DefaultAdminGuard', privilegedPermission: 'users:update', preventEscalation: false });
+    expect(guardSwitches((await booted.resolve(Configuration)).get('authz.admin.guard'), 'here')).to.deep.include({
       privilegedPermission: 'users:update',
       preventEscalation: false,
       protectSystemRole: true,
@@ -43,8 +44,13 @@ describe('DefaultAdminGuard reads authz.admin.guard', () => {
     expect(() => guardSwitches({ preventSelfLockout: true }, 'users-http AccountGuard')).to.throw(AuthzConfigError, /^users-http AccountGuard: authz\.admin\.guard\.privilegedPermission/);
   });
 
+  it('refuses a missing section, which would leave every guard off', () => {
+    expect(() => guardSwitches(undefined, 'here')).to.throw(AuthzConfigError, /privilegedPermission/);
+  });
+
   it('refuses at boot what readGuardConfig refused at the first command', async () => {
     expect(await violationPaths(boot({ privilegedPermission: 'users:update', preventEscalation: 'no' }))).to.include('authz.admin.guard.preventEscalation');
+    expect(await violationPaths(boot({ privilegedPermission: 'users:update', preventSelfLockout: null }))).to.include('authz.admin.guard.preventSelfLockout');
     expect(await violationPaths(boot({ service: 'DefaultAdminGuard' }))).to.include('authz.admin.guard.privilegedPermission');
     expect(await violationPaths(boot({ privilegedPermission: 'users' }))).to.include('authz.admin.guard.privilegedPermission');
   });

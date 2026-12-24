@@ -2,9 +2,8 @@ import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-// FS_ACL_CONNECTION of @spinajs/authz-fs, as a literal: an application manifest lists the fs migrations for every
-// application that installs this package, and the ORM imports their files to find them, also where the optional peer
-// @spinajs/authz-fs is not installed. There no connection answers to the alias and both are skipped with a warning.
+// FS_ACL_CONNECTION of @spinajs/authz-fs, as a literal: a directory scan imports the fs migrations without the ./fs
+// entry and must not load that optional peer. Where no connection answers to the alias, both are skipped with a warning.
 export const FS_ACL_CONNECTION = 'authz-fs-acl';
 
 /** Whether one of `names` (a connection name, an alias or `default`) points to `connection`. */

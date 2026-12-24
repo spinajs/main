@@ -9,7 +9,7 @@ import type { AuthzChange } from '@spinajs/authz';
 
 import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '../src/webhook/sign.js';
 import { WebhookChangeSink } from '../src/webhook/change-sink.js';
-import type { AuthzWebhookTarget } from '../src/webhook/change-sink.js';
+import type { AuthzHttpConfig } from '../src/http-config.js';
 
 const SECRET = 'whsec-0123456789abcdef-0123456789abcdef';
 const OTHER_SECRET = 'whsec-other-0123456789abcdef-0123456789';
@@ -67,7 +67,9 @@ async function receiver(respond: Respond = (_req, res) => void res.writeHead(204
 
 const change = (over: Partial<AuthzChange> = {}): AuthzChange => ({ domain: 'root', tags: ['scope:doc:1', 'principal:user:u-1'], at: new Date('2026-10-03T10:00:00.000Z'), ...over });
 
-function sinkFor(targets: readonly AuthzWebhookTarget[]) {
+type Target = AuthzHttpConfig['webhooks'][number];
+
+function sinkFor(targets: readonly Target[]) {
   const sink = new WebhookChangeSink();
   const warn = sinon.spy();
   Object.defineProperty(sink, 'Webhooks', { value: targets });
@@ -75,7 +77,7 @@ function sinkFor(targets: readonly AuthzWebhookTarget[]) {
   return { sink, warn };
 }
 
-const target = (url: string, over: Partial<AuthzWebhookTarget> = {}): AuthzWebhookTarget => ({ url, secret: { secret: SECRET }, ...over });
+const target = (url: string, over: Partial<Target> = {}): Target => ({ url, secret: { secret: SECRET }, timeoutMs: 2000, ...over });
 
 describe('authz-http signWebhook', () => {
   it('signs "<t>.<body>" with HMAC-SHA256 and writes t and v1', () => {

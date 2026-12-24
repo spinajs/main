@@ -55,7 +55,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.principals.anonymous.enabled` | `boolean` | `true` | `true`, `false` | `true`: a request no source recognised gets `ANONYMOUS`. `false`: it gets no principal; `@Access` routes answer 401 and actions run as `UNATTENDED`. Unset and `null` count as `true`. |
+| `authz.principals.anonymous.enabled` | `boolean` | `true` | `true`, `false` | `true`: a request no source recognised gets `ANONYMOUS`. `false`: it gets no principal; `@Access` routes answer 401 and actions run as `UNATTENDED`. |
 
 ```ts
 export default {

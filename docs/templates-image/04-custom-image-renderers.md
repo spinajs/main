@@ -1,4 +1,4 @@
-# Custom image renderers
+# Extending the renderer
 
 `ImageRenderer` is an open class: subclass it to change how the screenshot is taken, to serve a new file extension through `Templates`, or to replace the default `.png` renderer everywhere. Every step of the render is a protected method you can override.
 

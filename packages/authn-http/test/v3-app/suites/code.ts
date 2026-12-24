@@ -88,13 +88,13 @@ export function codeGateSuite(): void {
       .then(() => expect.fail('the gate passed without a PasswordService'), notFound);
 
     const plain = none.child();
-    plain.register({ StubPlainPasswordService: () => ({}) }.StubPlainPasswordService).as(PasswordService as never);
+    plain.register({ StubPlainPasswordService: () => ({}) }.StubPlainPasswordService).as(PasswordService);
     await gateOver(plain)
       .execute(req, route, ctrl)
       .then(() => expect.fail('the gate passed for a PasswordService without requestCode'), notFound);
 
     const coding = none.child();
-    coding.register({ StubCodingPasswordService: () => ({ requestCode: async () => ({ status: 'accepted' }) }) }.StubCodingPasswordService).as(PasswordService as never);
+    coding.register({ StubCodingPasswordService: () => ({ requestCode: async () => ({ status: 'accepted' }) }) }.StubCodingPasswordService).as(PasswordService);
     await gateOver(coding).execute(req, route, ctrl);
   });
 }

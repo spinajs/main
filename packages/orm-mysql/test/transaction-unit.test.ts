@@ -111,6 +111,7 @@ class TestableMySqlDriver extends MySqlOrmDriver {
       timeEnd: () => 0,
       write: () => Promise.resolve(),
       trace: () => undefined,
+      debug: () => undefined,
       info: () => undefined,
       warn: () => undefined,
     };

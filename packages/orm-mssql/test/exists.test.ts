@@ -1,16 +1,15 @@
 /* eslint-disable @typescript-eslint/require-await */
 import 'mocha';
 import * as chai from 'chai';
-import _ from 'lodash';
 
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ICompilerOutput, CatalogReader, IColumnDescriptor, LikeLiteral, Orm, OrmDriver, SelectQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
 
 import { MsSqlCatalogReader, MsSqlOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 import { ExistsItem } from './models/exists.js';
 
 const expect = chai.expect;
@@ -60,24 +59,18 @@ class ExistsConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          // FakeMsSqlDriver has no database: tableInfo() reports every table missing.
-          StrictTableCheck: false,
-          Connections: [{ Driver: 'orm-driver-mssql-exists-fake', Name: 'mssql-exists', Database: 'test' }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+      db: {
+        // FakeMsSqlDriver has no database: tableInfo() reports every table missing.
+        StrictTableCheck: false,
+        Connections: [{ Driver: 'orm-driver-mssql-exists-fake', Name: 'mssql-exists', Database: 'test' }],
+      },
+    };
   }
 }
 
