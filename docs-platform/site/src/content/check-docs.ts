@@ -1,5 +1,6 @@
 import { INDEX_SOURCE, validateIndex } from '@docs-platform/model/index-groups';
 import { validateConventions, type ConventionProblem } from '@docs-platform/model/markdown-conventions';
+import { packageReadmeProblems } from '@docs-platform/model/package-readme';
 import type { Root } from 'mdast';
 import { buildLinkIndex, rewriteLinks, type LinkTargets } from './links.ts';
 import { listTrackedPaths } from './repo-paths.ts';
@@ -30,6 +31,9 @@ export async function checkDocs(repoRoot: string): Promise<string[]> {
     for (const problem of pageConventionProblems(page)) {
       findings.push({ sourcePath: page.sourcePath, line: problem.line, text: formatConventionProblem(page.sourcePath, problem) });
     }
+  }
+  for (const problem of packageReadmeProblems(pages, (folder) => tracked.has(`packages/${folder}/package.json`))) {
+    findings.push({ sourcePath: problem.sourcePath, line: problem.line, text: formatConventionProblem(problem.sourcePath, problem) });
   }
   findings.sort((a, b) => (a.sourcePath === b.sourcePath ? a.line - b.line : a.sourcePath < b.sourcePath ? -1 : 1));
   return findings.map((finding) => finding.text);

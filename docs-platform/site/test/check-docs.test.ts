@@ -36,6 +36,13 @@ describe('checkDocs', () => {
     ]);
   });
 
+  it('checks the README of a package folder, not of a guide folder', async () => {
+    const readme = '# Title\n\n## Quick start\n\n## Install\n';
+    const fixture = await createFixture({ 'docs/README.md': '# Docs\n', 'docs/alpha/README.md': readme, 'docs/examples/README.md': readme, 'packages/alpha/package.json': '{}' });
+    fixtures.push(fixture);
+    expect(await checkDocs(fixture.repoRoot)).toEqual(['docs/alpha/README.md:5 section-order: "Install" must come before "Quick start"']);
+  });
+
   it('prints nothing for a clean tree', async () => {
     const fixture = await createFixture({ 'docs/README.md': '# Docs\n\n> [!NOTE]\n> Fine.\n' });
     fixtures.push(fixture);
