@@ -162,3 +162,9 @@ statement joins the transaction in scope. It always runs on the primary, and it 
 `sql` template in the manifest (`sqlQueries`) so `spinajs doctor` can check it against the models. A template that
 interpolates another fragment or `sql.raw` is dynamic and is not checked. Put `-- spinajs-sql-ignore` in a template to
 skip it.
+
+## Related
+
+- [Query builder](05-query-builder.md): the methods that take a `RawQuery`.
+- [Transactions](08-transactions.md): run several of these writes together.
+- [Typed queries](18-typed-queries.md): the same checks for the query builder.
