@@ -274,7 +274,8 @@ export class PurgeResetTokens_2026_10_17_10_00_00 extends OrmMigration {
 ## Related
 
 - [Schema builder](../orm/09-schema-builder.md): the builder API and the dialect support table.
-- [Migrations](../orm/10-migrations.md): `@Migration`, transaction modes, the tracking table.
+- [Migrations](../orm/10-migrations.md): `@Migration`, transaction modes.
+- [Running migrations](../orm/31-running-migrations.md): the tracking table.
 - [View compiler hooks](../orm-sql/06-view-compiler-hooks.md): every hook `SqlCreateViewQueryCompiler` offers.
 - [Query compilers](../orm-sql/02-query-compilers.md): the shared `Sql*` compilers MySQL registers.
 - [Set membership and literal quoting](07-set-membership-and-literals.md): how view and event bodies are quoted.

@@ -670,7 +670,8 @@ export class MyCatalogReader extends CatalogReader<MyOrmDriver> {
 
 ## Related
 
-- [Migrations](10-migrations.md): where schema statements run, and how they are tracked, locked and wrapped in transactions.
+- [Migrations](10-migrations.md): where schema statements run, and how they are wrapped in transactions.
+- [Running migrations](31-running-migrations.md): how a run is tracked and locked.
 - [Connections](01-connections.md): `OrmDriver`, which owns `schema()`, `index()` and `truncate()`.
 - [Query builder](05-query-builder.md): `SelectQueryBuilder` and `RawQuery`, used for view bodies, clone filters and event actions; also `ColumnMethods` aggregates.
 - [Architecture](12-architecture.md): how a builder becomes SQL, and the compiler extension points.

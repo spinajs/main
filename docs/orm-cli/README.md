@@ -69,7 +69,7 @@ void migrateAndCheck();
 
 ## Related packages
 
-- [`@spinajs/orm`](../orm/README.md): the `MigrationRunner`, the migration service, the tracking table and the `@Migration` decorator. Read [Migrations](../orm/10-migrations.md) for what each command does to the database.
+- [`@spinajs/orm`](../orm/README.md): the `MigrationRunner`, the migration service, the tracking table and the `@Migration` decorator. Read [Running migrations](../orm/31-running-migrations.md) for what each command does to the database.
 - [`@spinajs/cli`](../cli/README.md): the `spinajs` bin, `CliCommand`, `@Command`, `@Option` and command discovery.
 - [`@spinajs/configuration`](../configuration/README.md): merges this package's `system.dirs.cli` entry and consumes `--env`.
 - `@spinajs/log-common`: every command except `migrate-status` and `migrate-diff` reports through the `ORM-CLI` logger; those two write to stdout and stderr.

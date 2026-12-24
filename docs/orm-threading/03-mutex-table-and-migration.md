@@ -162,5 +162,6 @@ export async function releaseStaleLocks(maxAgeMinutes = 60): Promise<number> {
 - [Database mutex](01-database-mutex.md): how `OrmMutex` reads and writes these rows.
 - [Custom mutex backends](02-custom-mutex-backends.md): extend `OrmMutex` or replace it.
 - [Models](../orm/02-models.md) and [Model API](../orm/03-model-api.md): `@Model`, `@Primary`, `where()`, `update()`.
-- [Migrations](../orm/10-migrations.md): discovery, deploying with `migrate-up` and rollback.
+- [Migrations](../orm/10-migrations.md): discovery.
+- [Running migrations](../orm/31-running-migrations.md): deploying with `migrate-up` and rollback.
 - [Schema builder](../orm/09-schema-builder.md): `alterTable()` and `modify()`.
