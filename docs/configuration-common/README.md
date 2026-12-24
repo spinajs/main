@@ -37,7 +37,7 @@ The runtime dependencies are `@spinajs/di` and `luxon` (used by the date variabl
 
 | Extension point | DI token | Collected by | Page |
 | --- | --- | --- | --- |
-| `ConfigVariable` | `ConfigVariable`, singleton, root container | `format()`, on its first call | [Custom variables](03-custom-variables.md) |
+| `ConfigVariable` | `ConfigVariable`, singleton, root container | `format()`, on every call | [Custom variables](03-custom-variables.md) |
 | `Configuration` | `Configuration`, singleton | every `@Config`, `@Autoinject(Configuration)`, `DI.resolve(Configuration)` | [The `Configuration` service](04-configuration-service.md) |
 | `ConfigurationSource` | `ConfigurationSource`, singleton | `Configuration.resolve()` | [Configuration sources](05-configuration-sources.md) |
 | `StaticConfigurationSource()` | a factory producing a `ConfigurationSource` class | same as above | [Configuration sources](05-configuration-sources.md#staticconfigurationsource-factory) |

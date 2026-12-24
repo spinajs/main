@@ -6,7 +6,7 @@ that concrete modules (`@spinajs/configuration`, the FS/HTTP/AWS sources, ...)
 implement, plus a small string-templating helper, `format()`, used across the
 framework (logging, file paths, messages) to expand `${...}` variables.
 
-This package has no runtime dependency beyond `@spinajs/di`.
+Its only runtime dependencies are `@spinajs/di` and `luxon`.
 
 ## Documentation
 
@@ -146,8 +146,8 @@ token is the abstract base class:
 - protocols → `@Injectable(ConfigVarProtocol)`
 
 Registering *under the base type* is what makes the collection lookup work.
-`format()` does not know your class by name — on its first call it resolves
-**every** class registered under `ConfigVariable` at once and caches them:
+`format()` does not know your class by name — it resolves **every** class
+registered under `ConfigVariable`:
 
 ```ts
 // inside format()
@@ -185,9 +185,8 @@ import { format } from '@spinajs/configuration-common';
 format(null, '${appname}'); // now resolves
 ```
 
-> Ordering note: `format()` caches the variable set on its **first** call. Make
-> sure every custom `ConfigVariable` module is loaded before that first call, or
-> it won't be picked up for the lifetime of the process.
+> Ordering note: a variable is used from the first `format()` call after its
+> module is loaded. Log targets call `format()` early, so load it at boot.
 
 ### Protocols are registered the same way
 
