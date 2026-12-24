@@ -310,7 +310,9 @@ export class FrameworkConfiguration extends Configuration {
     const names: string[] = [];
     for (const resolver of this.BranchResolvers) {
       const name = resolver.current();
-      if (isBranchName(name) && !names.includes(name)) names.push(name);
+      if (name === undefined) continue;
+      if (!isBranchName(name)) throw new InvalidArgument(`${resolver.constructor.name} names the branch ${JSON.stringify(name)}, which is not a valid branch name`);
+      if (!names.includes(name)) names.push(name);
     }
     return names;
   }
