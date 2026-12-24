@@ -12,7 +12,7 @@ Every pug template already gets the translation helpers `__` and `__n`. Add your
 
 - Packages: `@spinajs/templates`, `@spinajs/templates-pug`, `@spinajs/di`.
 - Locale files for `@spinajs/intl`. See [Translate your app](../../intl/recipes/01-translate-your-app.md).
-- A module imported at startup, before anything resolves `Templates`, that swaps the renderer. See [Customizing `PugRenderer`](../03-customizing-pug-renderer.md).
+- A module imported at startup, before anything resolves `Templates`, that swaps the renderer. See [Extending the renderer](../03-customizing-pug-renderer.md).
 
 ## Steps
 
@@ -76,8 +76,7 @@ void renderTicketReply(
 
 4. In the template, pick the output form per expression. `=` and `#{}` escape; `!=` and `!{}` print as they are.
 
-```pug
-//- views/support/ticket-reply.pug
+```pug title="views/support/ticket-reply.pug"
 h1= __('Reply to ticket %s', ticket.number)
 p= __n('%d messages', ticket.messageCount)
 
@@ -114,7 +113,7 @@ The customer's `<b>Please</b>` reaches the page as `&lt;b&gt;Please&lt;/b&gt;`, 
 
 - **Compile-time filters.** `templates.pug.filters` adds `:name` filters that run when the template compiles, not on each render. See [Rendering pug templates](../01-rendering-pug-templates.md#configuration).
 - **Per-template helpers.** A helper that one template needs can travel in the model: `render(path, { ticket, initials: (name: string) => name.slice(0, 1) })`.
-- **Brand values in every template.** The same override can add constants and config values; see the brand example in [Customizing `PugRenderer`](../03-customizing-pug-renderer.md#pugrenderer-add-brand-helpers-to-every-template).
+- **Brand values in every template.** The same override can add constants and config values; see the brand example in [Extending the renderer](../03-customizing-pug-renderer.md#pugrenderer-add-brand-helpers-to-every-template).
 - **Plural forms per language.** `__n` picks the form from the locale file. See [Plural forms](../../intl/recipes/02-plural-forms.md).
 
 ## Pitfalls
@@ -131,6 +130,6 @@ The customer's `<b>Please</b>` reaches the page as `&lt;b&gt;Please&lt;/b&gt;`, 
 ## See also
 
 - [Translation helpers](../02-translation-helpers.md)
-- [Customizing `PugRenderer`](../03-customizing-pug-renderer.md)
+- [Extending the renderer](../03-customizing-pug-renderer.md)
 - [Build pug pages from one layout and shared partials](01-layout-and-partials.md)
 - [Change or replace a shipped engine](../../templates/recipes/04-change-a-shipped-engine.md)

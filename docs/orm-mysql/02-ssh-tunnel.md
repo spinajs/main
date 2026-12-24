@@ -46,7 +46,7 @@ sequenceDiagram
 | `db.Connections[].SSH.PrivateKey` | `string` | required | path to an existing file | Unencrypted private key. No passphrase or agent option exists. |
 | `db.Connections[].SSH.HostFingerprint` | `string` | unset | `SHA256:...`, as `ssh-keygen -lf` prints it | The only host key of the bastion to accept. Unset, every key is accepted with a warning. |
 
-`User`, `Password`, `Database`, `Pool.*` and `Resilience.*` behave as in [MySQL driver](01-mysql-driver.md#configuration).
+`User`, `Password`, `Database`, `Pool.*` and `Resilience.*` behave as in [Connection](01-mysql-driver.md#configuration).
 
 ```ts sample
 import { FrameworkConfiguration } from '@spinajs/configuration';
@@ -211,6 +211,6 @@ export async function lastMonthRevenue(month: string) {
 
 ## Related
 
-- [MySQL driver](01-mysql-driver.md): everything this driver inherits.
-- [Customizing the dialect](08-customizing-the-dialect.md): subclassing and registration strings.
+- [Connection](01-mysql-driver.md): everything this driver inherits.
+- [Extending the driver](08-customizing-the-dialect.md): subclassing and registration strings.
 - [Connections](../orm/01-connections.md): the `SSH.*` keys in `db.Connections`.

@@ -22,6 +22,10 @@
   "files": [
     "lib/**/*"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spinajs/main.git"
+  },
   "scripts": {
     "build": "npm run clean && npm run compile",
     "compile": "tsc -b tsconfig.build.json",
@@ -38,9 +42,9 @@
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/log)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/spinajs/log/issues"
+    "url": "https://github.com/spinajs/main/issues"
   },
-  "homepage": "https://github.com/spinajs/log#readme",
+  "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
     "@colors/colors": "^1.5.0",
     "@opentelemetry/api": "^1.9.0",

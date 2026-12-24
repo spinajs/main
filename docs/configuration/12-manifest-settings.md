@@ -1,10 +1,10 @@
 # Manifest settings
 
-At boot the configuration decides whether the app reads `app.manifest.json` or scans directories, and registers that decision in the container. This page is for code that needs the decision: a package that replaces a directory scan, a host that embeds the manifest, a tool. What each mode does to an app is on the [manifest pages](../manifest/README.md#runtime-modes).
+At boot the configuration decides whether the app reads `app.manifest.json` or scans directories, and registers that decision in the container. This page is for code that needs the decision: a package that replaces a directory scan, a host that embeds the manifest, a tool. What each mode does to an app is on the [manifest pages](../manifest/04-runtime-modes.md).
 
 ## How it works
 
-1. `ManifestConfigurationSource` (`Order` `0`) loads before the file sources and settles the mode and the file. The environment wins, then the app's own config files, then the defaults (see [One switch](../manifest/README.md#one-switch)).
+1. `ManifestConfigurationSource` (`Order` `0`) loads before the file sources and settles the mode and the file. The environment wins, then the app's own config files, then the defaults (see [One switch](../manifest/04-runtime-modes.md#one-switch)).
 2. It registers the settings under `MANIFEST_SETTINGS`. If a manifest was loaded, it registers it under `MANIFEST`.
 3. Settings that already sit in the registry of the configuration's own container win over step 1, together with their manifest. A host or a test decides this way.
 4. The file sources read package config files from the manifest's list instead of `node_modules` (see [With a manifest](03-config-files.md#with-a-manifest)).
@@ -77,7 +77,7 @@ export async function boot(embedded: Manifest) {
 
 ## Property type checks
 
-An app compiled without decorator metadata takes the types of its `@Autoinject()` properties from the manifest. When `resolve()` ends, the configuration imports those types and checks every property decorated so far. A property the manifest cannot type fails the boot in `require` with a `ResolveException` that names all of them. In `prefer` each one is logged once. [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata) lists the cases.
+An app compiled without decorator metadata takes the types of its `@Autoinject()` properties from the manifest. When `resolve()` ends, the configuration imports those types and checks every property decorated so far. A property the manifest cannot type fails the boot in `require` with a `ResolveException` that names all of them. In `prefer` each one is logged once. [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md) lists the cases.
 
 A package that imports classes after the configuration resolved repeats the check before it resolves them. `checkPendingProperties(container)` does nothing when the app runs without a manifest.
 
@@ -117,7 +117,7 @@ These names are exported by `@spinajs/configuration`, not by its [browser entry]
 
 ## Related
 
-- [`@spinajs/manifest`](../manifest/README.md): the file, the modes and what changes when you switch one on.
+- [Runtime modes](../manifest/04-runtime-modes.md) of `@spinajs/manifest`: the file, the modes and what changes when you switch one on.
 - [Deploying a manifest-built app](../manifest/deploying.md): images, bundles and environment variables.
 - [Config files](03-config-files.md#with-a-manifest): package config files with a manifest.
 - [Configuration service](01-configuration-service.md): where the decision falls in the boot order.

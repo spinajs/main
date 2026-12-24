@@ -121,7 +121,7 @@ export class ProtectBilling extends SchedulerActionHook {
 ```
 
   Actions and their `request` fields are listed in [Action hooks](../README.md#action-hooks). `@spinajs/audit-scheduler` ships a hook that writes each action to the audit trail: [Operator actions](../../audit-scheduler/01-operator-actions.md).
-- **Over HTTP with live updates.** `@spinajs/scheduler-http` serves these calls with the `scheduler:read`, `scheduler:run` and `scheduler:manage` permissions, and a Server-Sent Events stream per run and per schedule; see its [README](../../../packages/scheduler-http/README.md). Point `scheduler.cli.http.baseUrl` at it and `--follow` in the CLI reads that stream.
+- **Over HTTP with live updates.** `@spinajs/scheduler-http` serves these calls with the `scheduler:read`, `scheduler:run` and `scheduler:manage` permissions, and a Server-Sent Events stream per run and per schedule; see its [README](../../scheduler-http/README.md). Point `scheduler.cli.http.baseUrl` at it and `--follow` in the CLI reads that stream.
 - **Watch a whole schedule.** `subscribe({ schedule: name }, listener)` streams the events of every run of a schedule from any replica.
 
 ## Pitfalls

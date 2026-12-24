@@ -96,7 +96,7 @@ export function rejectEmptyExport(rows: number): void {
 4. `parseDuration` accepts `500ms`, `10s`, `5m`, `2h`, `30d`, `1w` or a number of milliseconds, and throws `InvalidArgument` naming the field for anything else.
 5. `DueAt` is database time (`DbClock.now()`), so the delay holds whichever replica picks the row up next, and a restart only delays the row until a replica polls again.
 
-See [What it provides](../README.md#what-it-provides).
+See [Retry](../README.md#retry).
 
 ## Variations
 
