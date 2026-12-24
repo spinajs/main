@@ -36,11 +36,15 @@ Short samples of each part of the framework, and a map of how the parts fit toge
 
 ## Core
 
+The container, configuration, and the services other packages build on.
+
 | Package | What it covers | Kind |
 | --- | --- | --- |
 | [`@spinajs/util`](util/README.md) | Argument checks, `TimeSpan`, resilience, caches | Core |
 
 ## HTTP and API
+
+Controllers, routes, WebSockets, and the packages that plug into them.
 
 | Package | What it covers | Kind |
 | --- | --- | --- |

@@ -7,7 +7,8 @@ import { parseIndexPage, START_SECTION, textParts } from '@docs-platform/model/i
 import { codeTitle } from '@docs-platform/model/markdown-conventions';
 import { getEntry } from 'astro:content';
 import { slug } from 'github-slugger';
-import { release, siteTabs } from '../navigation/shell.ts';
+import { packageAreas } from '../content/package-index.ts';
+import { release } from '../navigation/shell.ts';
 import TextParts from './TextParts.astro';
 import Card from './ui/Card.astro';
 import CardGrid from './ui/CardGrid.astro';
@@ -25,15 +26,8 @@ const startPages = pages.filter(({ section }) => section === START_SECTION);
 const morePages = pages.filter(({ section }) => section !== START_SECTION);
 const moreSections = [...new Set(morePages.map(({ section }) => section))];
 
-const packagesUrl = siteTabs.find(({ id }) => id === 'packages')?.url;
-const areas = parseIndexGroups(readme).flatMap(({ label, members }) => {
-  const names = members.flatMap((member) => (member.kind === 'package' && member.packageKind !== undefined ? [member.name] : []));
-  const [first] = names;
-  if (first === undefined) return [];
-  const id = slug(label);
-  return [{ id, label, names, href: packagesUrl === undefined ? `/${first}/` : `${packagesUrl}#${id}` }];
-});
-const packageCount = areas.reduce((sum, { names }) => sum + names.length, 0);
+const areas = packageAreas(parseIndexGroups(readme));
+const packageCount = areas.reduce((sum, { packages }) => sum + packages.length, 0);
 
 const agentsPage = await getEntry('docs', 'ai-agents');
 const agentsNodes = parseMarkdown((await getEntry('raw', 'ai-agents.md'))?.body ?? '').children;
@@ -76,17 +70,17 @@ const mcpConfig = agentsNodes.find((node) => node.type === 'code' && codeTitle(n
         {packageCount} packages in {areas.length} areas
       </Fragment>
       <ul class="areas not-content" role="list">
-        {areas.map(({ id, label, names, href }) => (
+        {areas.map(({ id, label, packages }) => (
           <li id={id}>
             <h3>
-              <a href={href}>{label}</a>
+              <a href={`/packages/#${id}`}>{label}</a>
             </h3>
             <span class="count">
-              {names.length}
+              {packages.length}
               <span class="sr-only"> packages</span>
             </span>
             <p>
-              {names.slice(0, NAMES_PER_AREA).map((name, index, shown) => (
+              {packages.slice(0, NAMES_PER_AREA).map(({ name }, index, shown) => (
                 <Fragment>
                   <span>
                     {name}

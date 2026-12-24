@@ -27,6 +27,8 @@ part is missing, add it to the file that owns it:
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
+| `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. Not in the search, because each package page says the same and more |
+| `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
 | `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `HomePage.astro` the docs home |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
@@ -45,16 +47,30 @@ part is missing, add it to the file that owns it:
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
-| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group` | Search over pages |
+| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group`, a number that follows the filter with `data-filter-count="<id of the group>"` | Search over pages |
 | `SearchButton` | Opening the search from the home or 404 page | Filtering a list |
 | `Button` | An action, or a link that must look like one | Links in text |
 
 - The page `/parts/` shows all of them: `npm run preview:fixture -w @docs-platform/site`, or the screenshots with `-- --page parts`. It is
   `test/fixtures/parts.astro` and never gets into the published site. Add a new part or variant there.
 - The text of a `Card` and the `lead` slots take inline content only; they stand in a `<p>`.
-- A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id in `src/navigation/shell.ts`.
+- A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id to `ASTRO_LANDINGS` in `src/navigation/shell.ts`.
 - `SearchButton` clicks `site-search button[data-open-modal]` in the header. Who replaces the header search keeps that element or changes
   `SearchButton.astro`; without it the button stays disabled.
+
+## Sidebars
+
+`src/route-middleware.ts` gives each page its sidebar, and previous and next, which follow its order. They skip a page that opens another
+sidebar, so they never lead out of a package or a tab. Starlight's own `sidebar` option stays empty.
+
+| Sidebar | Shown on | Groups and order |
+| --- | --- | --- |
+| A package | Its pages, except those that `tabOf` puts into another tab | The tables under `## Features` of its README, then `recipes/`, then "More" for pages without a row. No feature table: the numbers of the files |
+| A tab | The other pages of the tab | Pages directly in `docs/`, the guides, then one group per folder with a README. Order of `docs/README.md`, in a folder the numbers of the files |
+
+- To move a page, change the table, not the site. A guide such as `manifest/deploying.md` stands in the tab "Docs" and in its package.
+- A page with one link in the sidebar of its tab, such as What's new, shows none. A `splash` page never has one.
+- The box and "All packages" link to `/packages/`, the box to the area of the package.
 
 ## Templates
 

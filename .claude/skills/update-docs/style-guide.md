@@ -15,7 +15,8 @@ Plain, direct, scannable. A reader finds the answer in seconds.
 ## Structure
 
 - Package README: see [Package page](#package-page). Feature page H1: the feature name.
-- A new feature page gets the next free number: `NN-<feature>.md`. Existing files keep their names, because the name is the URL.
+- A new feature page gets the next free number: `NN-<feature>.md`. The number does not set its place: the sidebar of a package follows the [feature table](#feature-table). In `recipes/`, `docs/examples/`, `docs/recipes/` and a package without a feature table the sidebar follows the numbers.
+- Existing files keep their names, because the name is the URL.
 - A guide shows the first command before the explanation. A reference page shows the table before the details.
 - Bullets by default. A numbered list for how something works, [steps](#steps) for actions the reader does in order.
 - Execution flows are numbered steps; each step names the class or method that runs it. A flow with several actors also gets a ` ```mermaid ` `sequenceDiagram`.
@@ -39,9 +40,10 @@ Leave out a section that has nothing to say. Facts for contributors go to `packa
 
 ### Feature table
 
+- The table is the sidebar of the package: the same groups, the same order. A row that links elsewhere, to another package or a section of this page, makes a card only. A page without a row stands at the end, under "More". The sidebar shows the title of the page, not the text of the link.
 - The columns are `Feature | What it does`. One row per page, in reading order: a link and one line of text. The site shows each row as a card, and the link covers the card, so the first cell holds one link and nothing else.
 - Most packages need one plain table. A package with many pages gets groups: `###` headings, one table each. A group name says what is in it; "Guide" does not.
-- The last row of the last group is `[Recipes](recipes/README.md)`, when the package has recipes. It replaces a `## Recipes` section.
+- The last row of the last group is `[Recipes](recipes/README.md)`, when the package has recipes. It replaces a `## Recipes` section. It makes a card only: in the sidebar the folder `recipes/` is a group of its own after the others.
 
 The text of a row:
 
@@ -214,7 +216,7 @@ Status: Deprecated. Use [`<replacement>`](<page>.md) instead.
 
 ### Package kind
 
-A `Kind` column in the `docs/README.md` tables whose first header is `Package`. The site shows it as a chip on the package overview; `llms.txt` and the MCP `list_packages` tool print it.
+A `Kind` column in the `docs/README.md` tables whose first header is `Package`. The site shows it as a chip on the package overview and on `/packages/`, which lists these tables with the sentence above each one; `llms.txt` and the MCP `list_packages` tool print it.
 
 ```markdown
 | Package | What it covers | Kind |

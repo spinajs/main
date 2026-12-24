@@ -27,11 +27,14 @@ export function npmUrl(facts: PackageFacts): string | undefined {
 
 const guides = new Set(sectionPages((await getEntry('raw', INDEX_SOURCE))?.body ?? '', 'Guides'));
 
-/** The tabs of this build. A landing page made in `src/pages/` has no docs entry, so its id has to be added here. */
-export const siteTabs = visibleTabs(new Set((await getCollection('docs')).map((entry) => entry.id)), release?.whatsNew);
+/** Landing pages made in `src/pages/`: they have no docs entry. */
+const ASTRO_LANDINGS = ['packages'];
 
-/** `undefined` on a page that is not made from a file in `docs/`, such as the 404 page. */
-export function currentTab(entryData: unknown): TabId | undefined {
-  const meta = readDocMeta(entryData);
-  return meta === undefined ? undefined : tabOf(meta, guides);
+/** The tabs of this build. */
+export const siteTabs = visibleTabs(new Set([...(await getCollection('docs')).map((entry) => entry.id), ...ASTRO_LANDINGS]), release?.whatsNew);
+
+/** `undefined` on a page that is neither made from a file in `docs/` nor the landing page of a tab, such as the 404 page. */
+export function currentTab(entry: { id: string; data: unknown }): TabId | undefined {
+  const meta = readDocMeta(entry.data);
+  return meta === undefined ? siteTabs.find(({ url }) => url === `/${entry.id}/`)?.id : tabOf(meta, guides);
 }
