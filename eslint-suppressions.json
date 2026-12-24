@@ -508,9 +508,6 @@
     }
   },
   "packages/authn-orm/test/support/db.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "preserve-caught-error": {
       "count": 1
     }
