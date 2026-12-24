@@ -43,7 +43,7 @@ sequenceDiagram
 | `timeoutMs` | `number` | `defaultTimeoutMs` (`15_000`) | `1` to `2_147_483_647` | Bounds the wait for the reply, then each wait in `next()` for the next frame. |
 | `signal` | `AbortSignal` | none | | Aborting drops buffered chunks, cancels on the server and throws `cancelled`. |
 | `whenOffline` | `WhenOffline` | `'fail'` | `'fail'`, `'wait'` | `'wait'` holds the request until online. |
-| `traceparent` | `string` | none | W3C trace context | Carried into the server handler. |
+| `traceparent` | `string` | the active OpenTelemetry context | W3C trace context | Carried into the server handler. |
 
 ```ts
 for await (const frame of client.stream<SnapshotFrame>('docs.snapshot', { docId }, { credits: 16, timeoutMs: 10_000 })) {

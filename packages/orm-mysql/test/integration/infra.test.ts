@@ -11,6 +11,7 @@
  * Connection settings come from ORM_TEST_MYSQL_* (see README).
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { ConnectionState, Orm, ORM_METRIC_ACQUIRE_SECONDS, ORM_METRIC_POOL_SIZE, QueryContext } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -18,7 +19,6 @@ import { Metrics } from '@spinajs/telemetry-common';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { execSync } from 'child_process';
-import _ from 'lodash';
 import 'mocha';
 
 import { MySqlOrmDriver } from '../../src/index.js';
@@ -53,41 +53,35 @@ class InfraConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'error', target: 'Empty' }],
-        },
-        db: {
-          Migration: { Startup: false },
-          Connections: [
-            {
-              Driver: 'orm-driver-mysql',
-              Name: 'mysql',
-              Host: HOST,
-              Port: PORT,
-              User: USER,
-              Password: PASSWORD,
-              Database: DATABASE,
-              Pool: { Max: 2, IdleTimeout: 5000, AcquireTimeout: 5000 },
-              Resilience: { HealthCheckInterval: 500, MaxRetries: 20, RetryDelay: 250, MaxRetryDelay: 2000 },
-              // Same ledger as the transaction suite on purpose. `@Migration` registers into DI
-              // at import time, so once mocha has loaded both integration files EVERY suite's
-              // migrator runs EVERY migration. Two ledgers would mean each migration is
-              // recorded in one of them and re-run from the other, failing on "table already
-              // exists". One database, one ledger.
-              Migration: { Table: 'orm_migrations_integration' },
-            },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'error', target: 'Empty' }],
       },
-      (target: any, source: any) => (_.isArray(target) ? target.concat(source) : undefined),
-    );
+      db: {
+        Migration: { Startup: false },
+        Connections: [
+          {
+            Driver: 'orm-driver-mysql',
+            Name: 'mysql',
+            Host: HOST,
+            Port: PORT,
+            User: USER,
+            Password: PASSWORD,
+            Database: DATABASE,
+            Pool: { Max: 2, IdleTimeout: 5000, AcquireTimeout: 5000 },
+            Resilience: { HealthCheckInterval: 500, MaxRetries: 20, RetryDelay: 250, MaxRetryDelay: 2000 },
+            // Same ledger as the transaction suite on purpose. `@Migration` registers into DI
+            // at import time, so once mocha has loaded both integration files EVERY suite's
+            // migrator runs EVERY migration. Two ledgers would mean each migration is
+            // recorded in one of them and re-run from the other, failing on "table already
+            // exists". One database, one ledger.
+            Migration: { Table: 'orm_migrations_integration' },
+          },
+        ],
+      },
+    };
   }
 }
 

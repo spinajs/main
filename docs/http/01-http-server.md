@@ -47,7 +47,7 @@ Read the state from `server.State` and the Node server from `server.Server`.
 
 ## Configuration
 
-`IHttpServerConfiguration` is the type of the `http` key, `IHttpStaticFileConfiguration` of one `http.Static` entry.
+`IHttpServerConfiguration` is the type of the `http` key, `IHttpStaticFileConfiguration` of one `http.Static` entry and `HttpEtag` of `http.etag`.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
@@ -61,7 +61,7 @@ Read the state from `server.State` and the Node server from `server.Server`.
 | `http.bodyLimits` | `{ path: string; limit: string }[]` | `[]` | `limit` as `16kb`, `1mb` | Per-path body limits, applied by `BodyLimits` (Order 3.4) just before the body parsers; see [Body size limits](04-route-arguments.md#body-size-limits). |
 | `http.Static` | `{ Route?: string; Path: string; Options?: IHttpStaticFileOptions; Enabled?: boolean }[]` | `[{ Route: '/_static', Path: <package>/lib/static }]` | `Route` starts with `/` | Static directories, each served at its own `Route` (default `/static`). Packages and the app add entries: the lists concatenate. `Options` are the `express.static` options listed in [Static files](#static-files). `Enabled: false` leaves the entry unmounted; `true`, `false` or absent only, read once, when `StaticFiles` resolves; see [Static entries switched by configuration](#static-entries-switched-by-configuration). |
 | `http.static.enabled` | `boolean` | `true` | | `false`: `StaticFiles` serves nothing. |
-| `http.static.order` | `number` | `4.5` | any number, `Infinity` | The `Order` of the `StaticFiles` server middleware; see [Static files](#static-files). |
+| `http.static.order` | `number` | `4.5` | any finite number | The `Order` of the `StaticFiles` server middleware; see [Static files](#static-files). |
 | `http.shutdownTimeout` | `number` | `10000` | milliseconds | Grace period for in-flight requests on `stop()`. |
 | `http.etag` | `'express' \| 'weak' \| 'strong' \| false` | `'express'` | | The `ETag` Express puts on replies, files and static files; see [ETag and 304](10-responses.md#etag-and-304). |
 | `http.AcceptHeaders` | `HttpAcceptHeaders` | `1 \| 2` (JSON and HTML) | bit flags `JSON` 1, `HTML` 2, `XML` 4 | Formats the response negotiation offers; see [Responses](10-responses.md#content-negotiation). |
@@ -103,7 +103,7 @@ The parsers are [server middlewares](15-server-middlewares.md) mounted through `
 | `UrlencodedBodyParser` | 3.5 | `urlencoded` | `extended: true` | form posts |
 | `TextBodyParser` | 3.5 | `text` | types `application/xml`, `text/xml`, `application/*+xml`, `limit: '5mb'` | feeds [`@FromXml()`](04-route-arguments.md) |
 
-Each key takes `enabled` (default `true`; `false` mounts nothing) and the options of `express.json()`, `express.urlencoded()`, `express.text()` or `cookie-parser`; your keys merge over the defaults. A parser limit answers 413 with `EntityTooLargeException`, as `http.bodyLimits` does. A server middleware below Order 3.5 sees no `req.body`; one below 0.5 sees no `req.cookies`.
+Each key takes `enabled` (default `true`; `false` mounts nothing) and the options of `express.json()`, `express.urlencoded()`, `express.text()` or `cookie-parser`; your keys merge over the defaults. Their types are `JsonBodyParserOptions`, `UrlencodedBodyParserOptions`, `TextBodyParserOptions` and `CookieParserOptions`. A parser limit answers 413 with `EntityTooLargeException`, as `http.bodyLimits` does. A server middleware below Order 3.5 sees no `req.body`; one below 0.5 sees no `req.cookies`.
 
 An `http.middlewares` list that holds `express.json()`, `express.urlencoded()`, `express.text()`, `cookieParser(...)` or `configuredCookieParser` keeps parsing with them: the matching built-in recognises that handler (express's and cookie-parser's own handlers, also inside a nested array, and the tagged `configuredCookieParser`; not a parser wrapped in a function of yours, nor a function of yours that only shares the name), is not mounted, and logs one warning. The other built-ins stay on: a list holding only `express.json()` also gets the form, XML-text and cookie parsers; switch off the ones you do not want with `enabled: false`. Such a list parses before every server middleware, so its failures get no request id or CORS headers. Move the options to `http.bodyParsers` and drop the handlers.
 
@@ -149,7 +149,7 @@ The access log line, the slow request warning, the perf rollup `route` label and
 
 Each entry's `Options` are the JSON-configurable `express.static` options, checked by the schema: `maxAge` (ms or an ms string such as `'1d'`), `immutable`, `dotfiles` (`'ignore'`, `'allow'`, `'deny'`), `etag`, `lastModified`, `index` (a file name, a list, or `false`), `extensions`, `fallthrough`, `redirect`, `acceptRanges`, `cacheControl`. `StaticFiles` is registered as `ServerMiddleware` like the others: register a subclass over it to change how a directory is served. The schema defaults `http.static.order` to 4.5 and an entry's `Route` to `'/static'`.
 
-Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. `Infinity` places the static handler after every server middleware.
+Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. A number above the `Order` of your last server middleware, for example `1000`, places the static handler after all of them. `Infinity` is refused: the configuration takes only finite numbers.
 
 ### Static entries switched by configuration
 

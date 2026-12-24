@@ -1,13 +1,13 @@
 /* eslint-disable prettier/prettier */
 import { useTestApp } from '@spinajs/testing';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import * as chai from 'chai';
-import _ from 'lodash';
 import 'mocha';
 // Entering via orm.js hits the relations.ts <-> orm.ts cycle (@Inject(OrmClass) at class definition); index.js orders it correctly.
 import { Orm } from '../src/index.js';
-import { FakeSqliteDriver, TEST_TABLE_INFO, mergeArrays, stubDb, ormApp, registerMigrationFakes } from './misc.js';
+import { FakeSqliteDriver, TEST_TABLE_INFO, stubDb, ormApp, registerMigrationFakes } from './misc.js';
 import * as sinon from 'sinon';
 import { ModelToSqlConverter, OrmMigration, Migration, MigrationTransactionMode, StandardModelToSqlConverter, ObjectToSqlConverter, StandardObjectToSqlConverter, IMigrationRecord, MIGRATION_TABLE_NAME, OrmException, MigrationRunner, PendingMigrationsException, resolveMigrationTool } from '../src/index.js';
 import { Migration1_2021_12_01_12_00_00, Migration2_2021_12_02_12_00_00 } from './mocks/migrations/index.js';
@@ -97,40 +97,33 @@ describe('Orm migrations', () => {
 
   it('ORM should run migration in transaction scope', async () => {
     class FakeConf extends NoSourcesConfiguration {
-      public async resolve(): Promise<void> {
-        await super.resolve();
+      protected onLoad(): IConfigLike {
+        return {
+          logger: {
+            targets: [
+              {
+                name: 'Empty',
+                type: 'BlackHoleTarget',
+              },
+            ],
 
-        _.mergeWith(
-          this.Config,
-          {
-            logger: {
-              targets: [
-                {
-                  name: 'Empty',
-                  type: 'BlackHoleTarget',
-                },
-              ],
-
-              rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-            },
-            db: {
-              Connections: [
-                {
-                  Driver: 'sqlite',
-                  Filename: 'foo.sqlite',
-                  Name: 'sqlite',
-                  Migration: {
-                    Transaction: {
-                      Mode: MigrationTransactionMode.PerMigration,
-                    },
+            rules: [{ name: '*', level: 'trace', target: 'Empty' }],
+          },
+          db: {
+            Connections: [
+              {
+                Driver: 'sqlite',
+                Filename: 'foo.sqlite',
+                Name: 'sqlite',
+                Migration: {
+                  Transaction: {
+                    Mode: MigrationTransactionMode.PerMigration,
                   },
                 },
-              ],
-            },
+              },
+            ],
           },
-
-          mergeArrays,
-        );
+        };
       }
     }
 
@@ -281,40 +274,33 @@ describe('Orm migrations', () => {
 
   it('migrate() runs the data() phase of the migrations it applied, after the Orm wired the models', async () => {
     class FakeConf extends NoSourcesConfiguration {
-      public async resolve(): Promise<void> {
-        await super.resolve();
+      protected onLoad(): IConfigLike {
+        return {
+          logger: {
+            targets: [
+              {
+                name: 'Empty',
+                type: 'BlackHoleTarget',
+              },
+            ],
 
-        _.mergeWith(
-          this.Config,
-          {
-            logger: {
-              targets: [
-                {
-                  name: 'Empty',
-                  type: 'BlackHoleTarget',
-                },
-              ],
-
-              rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-            },
-            db: {
-              Connections: [
-                {
-                  Driver: 'sqlite',
-                  Filename: 'foo.sqlite',
-                  Name: 'sqlite',
-                  Migration: {
-                    Transaction: {
-                      Mode: MigrationTransactionMode.None,
-                    },
+            rules: [{ name: '*', level: 'trace', target: 'Empty' }],
+          },
+          db: {
+            Connections: [
+              {
+                Driver: 'sqlite',
+                Filename: 'foo.sqlite',
+                Name: 'sqlite',
+                Migration: {
+                  Transaction: {
+                    Mode: MigrationTransactionMode.None,
                   },
                 },
-              ],
-            },
+              },
+            ],
           },
-
-          mergeArrays,
-        );
+        };
       }
     }
 
@@ -357,40 +343,33 @@ describe('Orm migrations', () => {
 
   it('Should register migration programatically', async () => {
     class FakeConf extends NoSourcesConfiguration {
-      public async resolve(): Promise<void> {
-        await super.resolve();
+      protected onLoad(): IConfigLike {
+        return {
+          logger: {
+            targets: [
+              {
+                name: 'Empty',
+                type: 'BlackHoleTarget',
+              },
+            ],
 
-        _.mergeWith(
-          this.Config,
-          {
-            logger: {
-              targets: [
-                {
-                  name: 'Empty',
-                  type: 'BlackHoleTarget',
-                },
-              ],
-
-              rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-            },
-            db: {
-              Connections: [
-                {
-                  Driver: 'sqlite',
-                  Filename: 'foo.sqlite',
-                  Name: 'sqlite',
-                  Migration: {
-                    Transaction: {
-                      Mode: MigrationTransactionMode.None,
-                    },
+            rules: [{ name: '*', level: 'trace', target: 'Empty' }],
+          },
+          db: {
+            Connections: [
+              {
+                Driver: 'sqlite',
+                Filename: 'foo.sqlite',
+                Name: 'sqlite',
+                Migration: {
+                  Transaction: {
+                    Mode: MigrationTransactionMode.None,
                   },
                 },
-              ],
-            },
+              },
+            ],
           },
-
-          mergeArrays,
-        );
+        };
       }
     }
 
@@ -451,31 +430,25 @@ describe('Orm migrations', () => {
   describe('the Orm boot and the migration tool', () => {
     /** One connection, with both mock migrations pending. */
     class StartupConf extends NoSourcesConfiguration {
-      public async resolve(): Promise<void> {
-        await super.resolve();
-
-        _.mergeWith(
-          this.Config,
-          {
-            logger: {
-              targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-              rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-            },
-            db: {
-              Connections: [
-                {
-                  Driver: 'sqlite',
-                  Filename: 'foo.sqlite',
-                  Name: 'sqlite',
-                  Migration: {
-                    Transaction: { Mode: MigrationTransactionMode.None },
-                  },
-                },
-              ],
-            },
+      protected onLoad(): IConfigLike {
+        return {
+          logger: {
+            targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+            rules: [{ name: '*', level: 'trace', target: 'Empty' }],
           },
-          mergeArrays,
-        );
+          db: {
+            Connections: [
+              {
+                Driver: 'sqlite',
+                Filename: 'foo.sqlite',
+                Name: 'sqlite',
+                Migration: {
+                  Transaction: { Mode: MigrationTransactionMode.None },
+                },
+              },
+            ],
+          },
+        };
       }
     }
 

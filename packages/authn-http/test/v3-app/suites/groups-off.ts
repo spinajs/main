@@ -190,7 +190,7 @@ export function groupsOffSuite(): void {
           (e: { constructor: { name: string } }) => expect(e.constructor.name).to.eq('ResourceNotFound'),
         );
         container = container.child();
-        container.register({ [`Stub${Hook.name}`]: () => ({}) }[`Stub${Hook.name}`]).as(Hook as never);
+        container.register({ [`Stub${Hook.name}`]: () => ({}) }[`Stub${Hook.name}`]).as(Hook);
       }
       (p as unknown as { Container: unknown }).Container = container;
       await p.execute(req, route, ctrl);

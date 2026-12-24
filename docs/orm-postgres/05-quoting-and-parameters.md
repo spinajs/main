@@ -126,5 +126,5 @@ export async function explainSql(): Promise<string> {
 ## Related
 
 - [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md): the quoter contracts and the shared `SqlLiteralQuoter`.
-- [Connection and pooling](01-connection-and-pooling.md#how-it-works): where `toDriverStatement()` runs.
+- [Connection](01-connection-and-pooling.md#how-it-works): where `toDriverStatement()` runs.
 - [View compiler hooks](../orm-sql/06-view-compiler-hooks.md): how view bodies are inlined with the `LiteralQuoter`.

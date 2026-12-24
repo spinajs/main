@@ -62,6 +62,7 @@
     "@spinajs/log": "3.0.23",
     "@spinajs/templates": "3.0.23",
     "@spinajs/util": "3.0.23",
+    "lodash": "^4.17.21",
     "pug": "^3.0.2",
     "tempfile": "4.0.0"
   },

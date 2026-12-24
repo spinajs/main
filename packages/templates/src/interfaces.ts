@@ -33,7 +33,7 @@ export abstract class TemplateRenderer extends AsyncService implements IMappable
   @Config('templates.cache.mode')
   protected ConfiguredCacheMode: TemplateCacheMode;
 
-  @Config('configuration.isDevelopment', { defaultValue: false })
+  @Config('configuration.isDevelopment')
   protected DevMode: boolean;
 
   protected Cache: Map<string, ITemplateCacheEntry> = new Map<string, ITemplateCacheEntry>();

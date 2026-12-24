@@ -36,8 +36,9 @@ const INSERT_CHUNK = 100;
  * has history, and one statement per tuple never did. Read as the capture reads it.
  */
 function capped(size: number): number {
-  const limit = DI.get(Configuration)?.get<unknown>('db.WriteCapture.MaxRows', 0);
-  return typeof limit === 'number' && limit > 0 ? Math.min(size, limit) : size;
+  const limit = DI.get(Configuration)?.get<number>('db.WriteCapture.MaxRows');
+  // 0: unlimited
+  return limit ? Math.min(size, limit) : size;
 }
 
 /** An `authz_rebac_tuple` row. */

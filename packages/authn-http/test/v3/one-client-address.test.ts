@@ -78,7 +78,7 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
           () => undefined,
           (e: unknown) => e,
         );
-    expect(await failure({ authn: { http: { trustProxy: ['10.0.0.0/33'] } } }))
+    expect(await failure({ authn: { http: { trustProxy: ['fe80:::1'] } } }))
       .to.be.instanceOf(InvalidOption)
       .with.property('message')
       .that.contains('authn.http.trustProxy');

@@ -10,4 +10,4 @@ npm install @spinajs/templates-xlsx
 
 - [Package overview](../../docs/templates-xlsx/README.md)
 - [Rendering XLSX files](../../docs/templates-xlsx/01-rendering-xlsx-files.md)
-- [Custom XLSX renderer](../../docs/templates-xlsx/02-custom-xlsx-renderer.md)
+- [Extending the renderer](../../docs/templates-xlsx/02-custom-xlsx-renderer.md)

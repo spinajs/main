@@ -23,13 +23,12 @@ import type { AuthzContribution } from '../../host/contributor.js';
 @Injectable(AuthzContributor)
 export class ConfigScopeAttributeSchemas extends AuthzContributor {
   @Config('authz.scopes.attributes')
-  protected Attributes: Readonly<Record<string, { readonly schema: object; readonly defaults?: Readonly<Record<string, unknown>> }>> | null | undefined;
+  protected Attributes: Readonly<Record<string, { readonly schema: object; readonly defaults: Readonly<Record<string, unknown>> }>> | null | undefined;
 
   async contribute(_domain: string): Promise<AuthzContribution> {
     const section = this.Attributes;
     if (section === undefined || section === null) return {};
-    // defaults is a schema default; a Configuration that skips the schema can leave it out.
-    return { scopeAttributeSchemas: Object.entries(section).map(([scopeType, { schema, defaults = {} }]) => ({ scopeType, schema, defaults })) };
+    return { scopeAttributeSchemas: Object.entries(section).map(([scopeType, { schema, defaults }]) => ({ scopeType, schema, defaults })) };
   }
 }
 

@@ -1,16 +1,15 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, Migration, Model, ModelBase, Orm, OrmDriver, OrmMigration, OrmMigrationGuard, PendingMigrationsException, Primary, resolveMigrationTool } from '@spinajs/orm';
 import { expect } from 'chai';
 import * as fs from 'fs';
-import _ from 'lodash';
 import 'mocha';
 import * as os from 'os';
 import * as path from 'path';
 import '@spinajs/log';
 
 import { SqliteOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const CONNECTION = 'sqlite-desktop';
 
@@ -23,21 +22,15 @@ class DesktopConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: true,
-          DefaultConnection: CONNECTION,
-          Connections: [{ Driver: 'orm-driver-sqlite', Filename: dbFile, Name: CONNECTION }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: true,
+        DefaultConnection: CONNECTION,
+        Connections: [{ Driver: 'orm-driver-sqlite', Filename: dbFile, Name: CONNECTION }],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 

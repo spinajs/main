@@ -42,8 +42,8 @@ From `packages/orm`, one file or one test, no database:
   safe. A savepoint callback that awaits other work of its own outer transaction hangs.
 - **Two copies of this package can be loaded.** Recognise a where group with `WhereQueryStatement.isGroup()`, not with
   `instanceof`.
-- **Keep the code fallbacks of `db.*` settings** (`StrictTableCheck`, `MigrationCheck`). Test configurations of many
-  packages replace the config tree, so schema defaults do not reach them.
+- **The `db.*` settings have no code fallbacks:** `src/configuration-schema.ts` holds the defaults. A test configuration
+  returns its values from `onLoad()`; a write to `this.Config` after `super.resolve()` drops the defaults.
 
 ## Where a change reaches further
 

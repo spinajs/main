@@ -5,7 +5,7 @@ import type { IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { UnexpectedServerError } from '@spinajs/exceptions';
 import { isThenable } from '@spinajs/util';
-import type { HttpMiddleware, IActionLocalStoregeContext, IFinishContext, IMiddlewareContext, IReplyContext, IRouteInvocation, Request, Response, ResponseFunction } from './interfaces.js';
+import type { HttpMiddleware, IActionLocalStoregeContext, IFinishContext, IMiddlewareContext, IReplyContext, IRouteInvocation, Request, Response } from './interfaces.js';
 import { markStage, noteRouteError } from './errors/on-error.js';
 import { excludeFromCapture, responseCaptureOf } from './response-capture.js';
 import type { IRouteMatch, RouteIndex } from './route-index.js';
@@ -402,7 +402,7 @@ function runFinish(state: IReplyState, entries: readonly IEntered[], aborted: bo
     try {
       const result = inScope(state, entry, () => entry.middleware.onFinish!(extendContext(hookContext(state, entry), { aborted, settled: settledOf(state) })));
       if (isThenable(result)) {
-        result.then(undefined, failed);
+        Promise.resolve(result).catch(failed);
       }
     } catch (error) {
       failed(error);
@@ -465,68 +465,11 @@ export function sendReplyInPlace(req: express.Request, res: express.Response, re
 }
 
 async function send(req: express.Request, res: express.Response, state: IReplyState, response: Response, options: IDeliverOptions): Promise<void> {
-  let current = response;
-  let error = options.error;
-  settleUnlessActing(state, error);
+  settleUnlessActing(state, options.error);
 
   const pending = (state.pending ??= innerFirst(state.entered, 'onAfter'));
-  let watch: IHeaderWatch | undefined;
-  if (!res.headersSent && pending.length > 0) {
-    // only a captured reply needs to know which of its headers are the route's own
-    const captured = responseCaptureOf(res) !== undefined;
-    let own = captured ? headerNamesOf(current) : undefined;
-    watch = watchHeaderWrites(res);
-    const watched = watch;
-    // the hooks of one scope share one base context, so they share one reply context, updated between them
-    let ctx: (IReplyContext & { error?: unknown }) | undefined;
-    let ctxBase: IMiddlewareContext | undefined;
-    try {
-      for (let entry = pending.shift(); entry; entry = pending.shift()) {
-        const base = hookContext(state, entry);
-        if (!ctx || ctxBase !== base) {
-          ctxBase = base;
-          ctx = extendContext(base, { response: current, error });
-        } else {
-          ctx.response = current;
-          ctx.error = error;
-        }
-        const replyCtx = ctx;
-        try {
-          const result = inScope(state, entry, () => entry.middleware.onAfter!(replyCtx));
-          if (isThenable(result)) {
-            await result;
-          }
-          if (!isResponse(replyCtx.response)) {
-            throw new UnexpectedServerError(`${nameOf(entry.middleware)}.onAfter set ctx.response to something that is not a Response`);
-          }
-          if (replyCtx.response !== current) {
-            current = replyCtx.response;
-            own = captured ? headerNamesOf(current) : undefined;
-          }
-        } catch (err) {
-          // headers the hooks set for the reply that failed must not go out with the error reply; those the error
-          // handlers set are its own, so they are not watched
-          const turned = await turnIntoErrorReply(req, res, state, entry, err, options, async (makeReply) => {
-            restoreWatched(res, watched);
-            watched.paused = true;
-            try {
-              return await makeReply();
-            } finally {
-              watched.paused = false;
-            }
-          });
-          if (turned) {
-            current = turned.response;
-            own = captured ? headerNamesOf(current) : undefined;
-            error = turned.error;
-          }
-        }
-      }
-    } finally {
-      stopWatching(res, watched);
-    }
-    keepHeadersSetByHooks(res, watched.names, current, own);
-  }
+  const hooked = !res.headersSent && pending.length > 0 ? await runAfterHooks(req, res, state, response, options, pending) : undefined;
+  const { response: current, error } = hooked ?? { response, error: options.error };
 
   if (error !== undefined) {
     state.answered = { error };
@@ -535,17 +478,87 @@ async function send(req: express.Request, res: express.Response, state: IReplySt
   guardResponseContract(res, options.container ?? state.route?.container ?? DI.RootContainer, options.routeContract === false ? undefined : state.route?.contract);
 
   try {
-    const callback = (await current.execute(req, res)) as ResponseFunction | void;
+    const callback = await current.execute(req, res);
     if (callback) {
       await callback(req, res);
     }
   } catch (err) {
     // the error reply the caller answers this failure with must not carry what the hooks set for the failed reply,
     // eg. a Cache-Control that lets a cache keep the error
-    if (watch && !res.headersSent) {
-      restoreWatched(res, watch);
+    if (hooked && !res.headersSent) {
+      restoreWatched(res, hooked.watch);
     }
     throw err;
+  }
+}
+
+/** Runs the pending onAfter hooks: the reply they leave, the error it answers, and the headers they set. */
+async function runAfterHooks(req: express.Request, res: express.Response, state: IReplyState, response: Response, options: IDeliverOptions, pending: IEntered[]): Promise<IErrorReply & { readonly watch: IHeaderWatch }> {
+  let current = response;
+  let error = options.error;
+  // only a captured reply needs to know which of its headers are the route's own
+  const ownHeadersOf = responseCaptureOf(res) !== undefined ? headerNamesOf : () => undefined;
+  let own = ownHeadersOf(current);
+  const watch = watchHeaderWrites(res);
+  // the hooks of one scope share one base context, so they share one reply context, updated between them
+  let ctx: (IReplyContext & { error?: unknown }) | undefined;
+  let ctxBase: IMiddlewareContext | undefined;
+  try {
+    for (let entry = pending.shift(); entry; entry = pending.shift()) {
+      const base = hookContext(state, entry);
+      if (!ctx || ctxBase !== base) {
+        ctxBase = base;
+        ctx = extendContext(base, { response: current, error });
+      } else {
+        ctx.response = current;
+        ctx.error = error;
+      }
+      try {
+        const replyCtx = ctx;
+        const result = inScope(state, entry, () => entry.middleware.onAfter!(replyCtx));
+        if (isThenable(result)) {
+          await result;
+        }
+        const replaced = replyOf(entry, ctx);
+        if (replaced !== current) {
+          current = replaced;
+          own = ownHeadersOf(current);
+        }
+      } catch (err) {
+        const turned = await turnIntoErrorReply(req, res, state, entry, err, options, (makeReply) => withoutWatched(res, watch, makeReply));
+        if (turned) {
+          current = turned.response;
+          own = ownHeadersOf(current);
+          error = turned.error;
+        }
+      }
+    }
+  } finally {
+    stopWatching(res, watch);
+  }
+  keepHeadersSetByHooks(res, watch.names, current, own);
+  return { response: current, error, watch };
+}
+
+/** The reply the onAfter of `entry` left: the one it got, or the one it put into the context. */
+function replyOf(entry: IEntered, ctx: IReplyContext): Response {
+  if (!isResponse(ctx.response)) {
+    throw new UnexpectedServerError(`${nameOf(entry.middleware)}.onAfter set ctx.response to something that is not a Response`);
+  }
+  return ctx.response;
+}
+
+/**
+ * Makes an error reply: headers the hooks set for the reply that failed must not go out with it, and those the error
+ * handlers set are its own, so they are not watched.
+ */
+async function withoutWatched<T>(res: express.Response, watch: IHeaderWatch, makeReply: () => Promise<T>): Promise<T> {
+  restoreWatched(res, watch);
+  watch.paused = true;
+  try {
+    return await makeReply();
+  } finally {
+    watch.paused = false;
   }
 }
 
@@ -559,8 +572,14 @@ function headerNamesOf(response: Response): Set<string> {
   return names;
 }
 
+type SetHeader = (this: express.Response, name: string, value: number | string | readonly string[]) => express.Response;
+
+interface IHeaderWriter {
+  setHeader: SetHeader;
+}
+
 interface IHeaderWatch {
-  readonly setHeader: express.Response['setHeader'];
+  readonly setHeader: SetHeader;
   /** Lower-case names of the headers set on `res` while watched, and the value each had before its first write. */
   readonly names: string[];
   readonly previous: unknown[];
@@ -581,7 +600,7 @@ function watchedSetHeader(this: Watched, name: string, value: number | string | 
       watch.previous.push(this.getHeader(key));
     }
   }
-  return watch.setHeader.call(this, name, value) as express.Response;
+  return watch.setHeader.call(this, name, value);
 }
 
 /**
@@ -590,14 +609,15 @@ function watchedSetHeader(this: Watched, name: string, value: number | string | 
  * mode, which slows every later property access on it and Node's write path for every response.
  */
 function watchHeaderWrites(res: Watched): IHeaderWatch {
-  const watch: IHeaderWatch = { setHeader: res.setHeader, names: [], previous: [], paused: false };
+  const writer: IHeaderWriter = res;
+  const watch: IHeaderWatch = { setHeader: writer.setHeader, names: [], previous: [], paused: false };
   res[WATCH] = watch;
-  res.setHeader = watchedSetHeader as express.Response['setHeader'];
+  writer.setHeader = watchedSetHeader;
   return watch;
 }
 
 function stopWatching(res: Watched, watch: IHeaderWatch): void {
-  res.setHeader = watch.setHeader;
+  (res as IHeaderWriter).setHeader = watch.setHeader;
   res[WATCH] = undefined;
 }
 
@@ -634,7 +654,7 @@ function keepHeadersSetByHooks(res: express.Response, written: readonly string[]
       }
       const value = res.getHeader(name);
       if (value !== undefined) {
-        response.setHeader(name, value as string | number | readonly string[]);
+        response.setHeader(name, value);
       }
     }
   }

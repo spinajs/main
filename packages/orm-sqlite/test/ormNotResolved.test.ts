@@ -22,11 +22,12 @@ async function freshProcess(body: string): Promise<Record<string, string>> {
     'class Config extends FrameworkConfiguration {',
     // The test is written against no package config; the file sources would load every installed @spinajs package's.
     '  loadSources() { this.Sources = []; }',
-    '  async resolve() {',
-    '    await super.resolve();',
-    "    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };",
+    '  onLoad() {',
+    '    return {',
+    "      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },",
     // StrictTableCheck off: the fixture model `doc` never gets a table.
-    "    this.Config.db = { StrictTableCheck: false, Connections: [{ Name: 'sqlite', Driver: 'orm-driver-sqlite', Filename: ':memory:' }] };",
+    "      db: { StrictTableCheck: false, Connections: [{ Name: 'sqlite', Driver: 'orm-driver-sqlite', Filename: ':memory:' }] },",
+    '    };',
     '  }',
     '}',
     'DI.register(Config).as(Configuration);',

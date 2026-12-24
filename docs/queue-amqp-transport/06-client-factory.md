@@ -6,7 +6,7 @@ Importing the package registers a factory function under the `AmqpQueueClient` k
 
 1. `src/connection-factory.ts` runs `DI.register(factory).as(AmqpQueueClient)` on import. It is the last registration under that key, after the class's own.
 2. `DI.resolve(AmqpQueueClient, [entry])`, direct or through `@AutoinjectService`, calls `factory(container, entry)`.
-3. The factory reads `app.name` (default `no-app`) and `process.env.APP_ENV` (default `development`) from the container's `Configuration`.
+3. The factory reads `app.name` and `process.env.APP_ENV` (default `development`) from the container's `Configuration`.
 4. It checks the entry with `checkOptions(AmqpQueueClient, entry)`, so a direct `DI.resolve()` gets the same defaults and errors as a `queue.connections` entry, then calls `new AmqpQueueClient({ ...entry, clientId: entry.clientId ?? '<app.name>-<APP_ENV>-<entry.name>' })`. A `clientId` in the entry is kept.
 5. It awaits `client.resolve()`, which connects; see [AMQP connection](01-amqp-connection.md). A connect error rejects the resolve.
 6. It returns the connected client. `ClientId` is sent to the broker as the `connection_name` client property.
@@ -15,7 +15,7 @@ Importing the package registers a factory function under the `AmqpQueueClient` k
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `app.name` | `string` | `no-app` | | First part of the broker connection name. |
+| `app.name` | `string` | `spinajs` (from `@spinajs/configuration`) | | First part of the broker connection name. |
 | `process.env.APP_ENV` | `string` | `development` | | Second part; the configuration exposes the environment variable `APP_ENV` here. |
 | `queue.connections[].name` | `string` | none, required | | Last part. |
 | `queue.connections[].clientId` | `string` | none | | When set, used as the broker connection name instead. |
@@ -52,7 +52,7 @@ export class PodAmqpQueueClient extends AmqpQueueClient {}
 
 async function podClientFactory(container: IContainer, options: IQueueConnectionOptions) {
   const cfg = container.get(Configuration)!;
-  const appName = cfg.get<string>('app.name', 'no-app');
+  const appName = cfg.get<string>('app.name');
   const pod = process.env.HOSTNAME ?? 'local';
 
   const checked = checkOptions(PodAmqpQueueClient, options) as IAmqpConnectionOptions;
@@ -79,7 +79,7 @@ DI.register(podClientFactory).as(PodAmqpQueueClient);
 
 ## Best practices
 
-- Set `app.name` per service. With the default `no-app`, every service shows up as `no-app-<env>-<name>` in the broker.
+- Set `app.name` per service. With the default `spinajs`, every service shows up as `spinajs-<env>-<name>` in the broker.
 - When you replace the factory, keep `checkOptions()`: the client has no defaults of its own, and an entry given to `DI.resolve()` is not checked yet. Keep the `await client.resolve()` too; DI does not call `resolve()` on what a factory returns.
 
 ## Patterns and antipatterns

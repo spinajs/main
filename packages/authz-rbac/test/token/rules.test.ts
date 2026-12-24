@@ -3,7 +3,7 @@ import type { Principal } from '@spinajs/authz';
 import type { Assignment } from '../../src/contracts.js';
 import { Container, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { bootConfiguration, fakeModelInitContext, userPrincipal, violationPaths } from '@spinajs/authz-testing';
+import { bootConfiguration, fakeModelInitContext, testHost, userPrincipal, violationPaths } from '@spinajs/authz-testing';
 import type { Configuration } from '@spinajs/configuration';
 import * as chai from 'chai';
 import 'mocha';
@@ -16,16 +16,11 @@ const expect = chai.expect;
 const role = (name: string): RoleDef => ({ name, extends: [], assignable: true, source: 'test', grants: [] });
 const assignment = (id: string, who: { type: string; id: string }, roleName: string): Assignment => ({ id, subject: { type: who.type, id: who.id }, role: roleName, scope: GLOBAL, source: 'test' });
 
-const config = (values: Record<string, unknown> = {}) => ({
-  get<T>(path: string | string[], dflt?: T): T {
-    let cur: unknown = { authz: { token: values } };
-    for (const seg of Array.isArray(path) ? path : path.split('.')) {
-      if (cur === null || typeof cur !== 'object' || !(seg in cur)) return dflt as T;
-      cur = (cur as Record<string, unknown>)[seg];
-    }
-    return (cur === undefined ? dflt : cur) as T;
-  },
-});
+function config(values: Record<string, unknown> = {}): Configuration {
+  const configuration = new testHost.TestConfiguration();
+  configuration.set('authz.token', values);
+  return configuration;
+}
 
 /** The owner's roles as the role switch reads them: RBAC assignments, without the ceiling. */
 async function ownerRoles(owner: Principal, roles: readonly string[]): Promise<string[]> {

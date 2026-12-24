@@ -1,12 +1,11 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, ConnectionMismatch, Model, ModelBase, NotAnOrmDriver, Orm, OrmConnectionMissing, OrmDriver, OrmException, Primary, TransactionRequired, modelDriver, ormConnection, requireModelConnection, requireModelTransaction } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import 'mocha';
 import '@spinajs/log';
 import { SqliteOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 class TwoConnections extends FrameworkConfiguration {
   // The tests are written against no package config; the file sources would load every installed @spinajs package's.
@@ -14,29 +13,23 @@ class TwoConnections extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          // md_doc is created after the Orm boots; the migrations other files register are not applied here.
-          StrictTableCheck: false,
-          MigrationCheck: 'off',
-          Connections: [
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'md-other' },
-          ],
-          Aliases: { 'md-alias': 'sqlite' },
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+      db: {
+        // md_doc is created after the Orm boots; the migrations other files register are not applied here.
+        StrictTableCheck: false,
+        MigrationCheck: 'off',
+        Connections: [
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'md-other' },
+        ],
+        Aliases: { 'md-alias': 'sqlite' },
+      },
+    };
   }
 }
 

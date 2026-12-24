@@ -183,7 +183,7 @@ class StackConfiguration extends TestConfiguration {
 class ProductionConfiguration extends StackConfiguration {
   public async resolve(): Promise<void> {
     await super.resolve();
-    this.Config.configuration = { isProduction: true };
+    this.set('configuration', { isProduction: true });
   }
 }
 

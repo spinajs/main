@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { Configuration, FrameworkConfiguration } from "@spinajs/configuration";
+import type { IConfigLike } from "@spinajs/configuration";
 import { DI } from "@spinajs/di";
 import * as chai from "chai";
 import * as sinon from "sinon";
-import _ from "lodash";
 import { BlackHoleTarget, LogLevel } from "@spinajs/log";
 import { InternalLogger, InternalLoggerProxy } from "../src/index.js";
 
@@ -15,10 +15,8 @@ export class ConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.merge(this.Config, {
+  protected onLoad(): IConfigLike {
+    return {
       logger: {
         targets: [
           {
@@ -29,7 +27,7 @@ export class ConnectionConf extends FrameworkConfiguration {
 
         rules: [{ name: "*", level: "trace", target: "Empty" }],
       },
-    });
+    };
   }
 }
 

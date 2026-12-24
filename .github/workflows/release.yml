@@ -1,9 +1,8 @@
 name: release
+
+# Secrets: NPM_TOKEN, an npm token that may publish and create packages; RELEASE_TOKEN, a fine-grained PAT with
+# read and write access to contents and pull requests of this repository.
 on:
-  push:
-    branches: [master]
-  schedule:
-    - cron: '0 9 * * 1' # weekly train, Monday 09:00 UTC
   workflow_dispatch:
     inputs:
       confirm:
@@ -28,20 +27,38 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node scripts/test-all.mjs --ci
-      # dry-run guard until Task A9 removes it
-      - if: github.event_name == 'workflow_dispatch' && inputs.confirm == 'publish'
+      # The only step that versions or publishes. With pending changesets it opens or updates the version pull request;
+      # without any it publishes what npm does not have yet.
+      - if: inputs.confirm == 'publish' && github.ref == 'refs/heads/master'
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
-          version: npm run version
-          publish: npm run release
-          commit: "release: version packages [skip ci]"
-          title: "release: version packages"
+          # Not the default token: a pull request opened with it starts no checks.
+          github-token: ${{ secrets.RELEASE_TOKEN }}
+          version-script: npm run version
+          publish-script: npm run release
+          commit-message: "release: version packages"
+          pr-title: "release: version packages"
+          # The API mode sends the whole commit in one request; the 4.0.0 one deletes over 2,000 changesets.
+          push-with-git-cli: true
+          # Both are per package, about 150 of each for one version.
+          create-github-releases: false
+          push-git-tags: false
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
+      - name: GitHub release
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./packages/di/package.json').version")
+          TAG="v$VERSION"
+          case "$VERSION" in
+            *.0) notes=(--notes "[What's new in ${VERSION%.0}]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/docs/whats-new-${VERSION%.0}.md)") ;;
+            *) notes=(--generate-notes) ;;
+          esac
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" "${notes[@]}"
   docs-mcp:
     needs: release
     if: needs.release.outputs.published == 'true'

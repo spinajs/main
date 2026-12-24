@@ -70,7 +70,7 @@ export class QueueOutboxMigrationSource extends MigrationSource {
   @Config('db.DefaultConnection')
   protected DefaultConnection: string | undefined;
 
-  @Config('db.Aliases', { defaultValue: {} })
+  @Config('db.Aliases')
   protected Aliases: Record<string, string>;
 
   public async getMigrations(): Promise<Array<ClassInfo<OrmMigration>>> {
