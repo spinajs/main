@@ -275,7 +275,7 @@ export class ManyToManyExistsRelationHandler extends ExistsRelationHandler {
       const joinTableAlias = nestedTargetAlias(builder, rel);
       relQuery.rightJoin({
         joinModel: rel.TargetModel,
-        joinTableForeignKey: rel.PrimaryKey,
+        joinTableForeignKey: rel.ForeignKey,
         sourceTablePrimaryKey: rel.JunctionModelTargetModelFKey_Name,
         callback: joinTableAlias === undefined ? callback : aliasedJoinCallback(joinTableAlias, callback),
         relation: rel,
