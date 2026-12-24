@@ -38,7 +38,7 @@ const policy = (id: string, extra: Partial<Policy> = {}): Policy => ({ id, effec
 
 async function modelWith(policies: readonly Policy[], stores?: ConstructorParameters<typeof AbacModel>[0]): Promise<AbacModel> {
   const m = new AbacModel(stores ?? { stores: [new MemoryPolicyStore(policies)] });
-  await m.init(fakeModelInitContext({ permissions: registry(), config: { policies } }));
+  await m.init(fakeModelInitContext({ model: 'abac', permissions: registry(), config: { policies } }));
   return m;
 }
 
@@ -60,7 +60,7 @@ describe('authz-abac: AbacModel', () => {
   describe('init and routing', () => {
     it('loads the configured policies through a ConfigPolicyStore by default', async () => {
       const m = new AbacModel();
-      await m.init(fakeModelInitContext({ permissions: registry(), config: { policies: [{ id: 'p1', effect: 'permit', permissions: ['file:read'] }] } }));
+      await m.init(fakeModelInitContext({ model: 'abac', permissions: registry(), config: { policies: [{ id: 'p1', effect: 'permit', permissions: ['file:read'] }] } }));
       expect(m.name).to.equal('abac');
       expect(m.applies(registry().require('file:read'), 'file')).to.equal(true);
       expect(m.applies(registry().require('file:write'), 'file')).to.equal(false);
@@ -88,7 +88,7 @@ describe('authz-abac: AbacModel', () => {
       try {
         domain.register(Weekday).as(ConditionFunction);
         const m = new AbacModel({ stores: [new MemoryPolicyStore(weekday)] });
-        await m.init(fakeModelInitContext({ permissions: registry(), container: domain }));
+        await m.init(fakeModelInitContext({ model: 'abac', permissions: registry(), container: domain }));
         expect(m.applies(registry().require('file:read'), 'file')).to.equal(true);
         let error: unknown;
         await modelWith(weekday).catch((e) => (error = e));
@@ -102,11 +102,11 @@ describe('authz-abac: AbacModel', () => {
     it('says sync always only for static, unconditional, unscoped policies', async () => {
       expect(new AbacModel().capabilities.sync).to.equal('never');
       const plain = new AbacModel();
-      await plain.init(fakeModelInitContext({ permissions: registry(), config: { policies: [policy('p1')] } }));
+      await plain.init(fakeModelInitContext({ model: 'abac', permissions: registry(), config: { policies: [policy('p1')] } }));
       expect(plain.capabilities).to.deep.include({ sync: 'always', fields: true, needsSubject: true, effects: ['permit', 'deny'] });
       expect(plain.capabilities.residuals).to.include.members(['cmp', 'under', 'and', 'or', 'not', 'true', 'false']);
       const conditional = new AbacModel();
-      await conditional.init(fakeModelInitContext({ permissions: registry(), config: { policies: [policy('p1', { when: { attr: 'resource.a', eq: 1 } })] } }));
+      await conditional.init(fakeModelInitContext({ model: 'abac', permissions: registry(), config: { policies: [policy('p1', { when: { attr: 'resource.a', eq: 1 } })] } }));
       expect(conditional.capabilities.sync).to.equal('never');
       expect((await modelWith([policy('p1')])).capabilities.sync).to.equal('never'); // a memory store is not static
     });
@@ -256,7 +256,7 @@ describe('authz-abac: AbacModel', () => {
     const engine = async (policies: readonly Policy[], algorithm = 'deny-overrides') => {
       const reg = registry();
       const m = new AbacModel({ stores: [new ConfigPolicyStore(policies)] });
-      await m.init(fakeModelInitContext({ permissions: reg }));
+      await m.init(fakeModelInitContext({ model: 'abac', permissions: reg }));
       return new Authorizer({ domain: 'root', models: [m], registry: reg, combine: { default: { algorithm } }, scopeResolvers: [resolver()], conditions: new DefaultConditionCompiler(), clock: () => NOW });
     };
     const check = (a: Authorizer, principal: Principal, resource: ResourceRef | undefined, extra: Partial<DecisionRequest> = {}) => a.check({ principal, permission: 'file:read', ...(resource ? { resource } : {}), ...extra });

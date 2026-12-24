@@ -1,9 +1,8 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import _ from 'lodash';
+import type { IConfigLike } from '@spinajs/configuration';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { MsSqlOrmDriver } from './../src/index.js';
-import { mergeArrays } from './util.js';
 import { InsertBehaviour, IWhereBuilder, MigrationRunner, MigrationTransactionMode, Orm, QueryContext } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 // Registers the logging implementation the framework's `@Logger` decorator resolves. Without
@@ -26,52 +25,46 @@ export class ConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [
+          {
+            name: 'Empty',
+            type: 'BlackHoleTarget',
+            layout: '{datetime} {level} {message} {error} duration: {duration} ms ({logger})',
+          },
+        ],
 
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [
-            {
-              name: 'Empty',
-              type: 'BlackHoleTarget',
-              layout: '{datetime} {level} {message} {error} duration: {duration} ms ({logger})',
-            },
-          ],
-
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          // The tables come from Runner.up() after the boot.
-          StrictTableCheck: false,
-          MigrationCheck: 'off',
-          Connections: [
-            {
-              Driver: 'orm-driver-mssql',
-              Name: 'mssql',
-              Host: 'localhost',
-              Password: 'yourStrong(!)Password',
-              User: 'sa',
-              Database: 'test',
-              Options: {
-                TrustServerCertificate: true,
-                Schema: 'dbo',
-              },
-              Migration: {
-                Table: TEST_MIGRATION_TABLE_NAME,
-
-                Transaction: {
-                  Mode: MigrationTransactionMode.PerMigration,
-                },
-              },
-            },
-          ],
-        },
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+      db: {
+        // The tables come from Runner.up() after the boot.
+        StrictTableCheck: false,
+        MigrationCheck: 'off',
+        Connections: [
+          {
+            Driver: 'orm-driver-mssql',
+            Name: 'mssql',
+            Host: 'localhost',
+            Password: 'yourStrong(!)Password',
+            User: 'sa',
+            Database: 'test',
+            Options: {
+              TrustServerCertificate: true,
+              Schema: 'dbo',
+            },
+            Migration: {
+              Table: TEST_MIGRATION_TABLE_NAME,
+
+              Transaction: {
+                Mode: MigrationTransactionMode.PerMigration,
+              },
+            },
+          },
+        ],
+      },
+    };
   }
 }
 

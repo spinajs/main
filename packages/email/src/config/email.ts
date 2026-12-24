@@ -1,9 +1,4 @@
-import { packageLibDirs } from '@spinajs/util';
-import { join } from 'path';
-
-function lib(...path: string[]) {
-  return join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'email', 'lib', ...path);
-}
+import { packageLibDir, packageLibDirs } from '@spinajs/util';
 
 const email = {
   system: {
@@ -52,7 +47,7 @@ const email = {
       {
         service: 'fsNative',
         name: 'email-builtin-templates',
-        basePath: lib('templates'),
+        basePath: packageLibDir('email', 'templates'),
       },
     ],
   },

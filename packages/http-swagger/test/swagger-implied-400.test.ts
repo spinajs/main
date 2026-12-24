@@ -1,8 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
-import { IRoute, IRouteParameter, ParameterType, RouteType } from '@spinajs/http';
+import { FromBody, IRoute, IRouteParameter, ParameterType, RouteType } from '@spinajs/http';
 import { OpenApiBuilder } from '../src/openapi-builder.js';
 import type { IMethodDocumentation, ISwaggerCacheEntry } from '../src/interfaces.js';
+
+/** Built without the DI container, which injects the body handler. */
+class Builder extends OpenApiBuilder {
+  protected override BodyArg: FromBody = new FromBody();
+}
 
 /** The 400 an operation gets because RouteArgs refuses an argument, built on a directly constructed builder. */
 describe('Swagger implied 400 of an operation that reads arguments', function () {
@@ -31,7 +36,7 @@ describe('Swagger implied 400 of an operation that reads arguments', function ()
     const methods: Record<string, IMethodDocumentation> = {};
     for (const r of routes) if (r.doc) methods[r.method] = { params: {}, ...r.doc };
     const docCache: ISwaggerCacheEntry = { className: CONTROLLER, methods };
-    const builder = new OpenApiBuilder({ enabled: true, title: 'implied', version: '1.0.0' });
+    const builder = new Builder({ enabled: true, title: 'implied', version: '1.0.0' });
     builder.addController(controller, docCache);
     return builder.build() as unknown as {
       paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;

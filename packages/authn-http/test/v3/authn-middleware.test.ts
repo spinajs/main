@@ -73,7 +73,7 @@ async function releaseHttpServer(): Promise<void> {
   await DI.get(HttpServer)?.stop();
   DI.uncache(HttpServer);
   DI.uncache(Controllers);
-  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type as Class<BaseController>);
+  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type);
   DI.uncache(BaseController);
 }
 
@@ -787,7 +787,7 @@ describe('AuthnMiddleware units', () => {
     async function run(mw: AuthnMiddleware, r: Request) {
       const res = fakeRes();
       const handler = mounted(mw)!;
-      const err = await new Promise<unknown>((done) => handler(r, res as never, (e?: unknown) => done(e)));
+      const err = await new Promise<unknown>((done) => handler(r, res, (e?: unknown) => done(e)));
       return { err, res };
     }
 

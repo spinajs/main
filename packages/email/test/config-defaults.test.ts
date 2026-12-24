@@ -117,3 +117,11 @@ describe('email shipped config', function () {
     await expect(boot(connection(new ConfigVar(() => '70000')))).to.be.rejectedWith(InvalidConfiguration);
   });
 });
+
+describe('email shipped paths', () => {
+  it('reads the built-in templates from the installed package', () => {
+    const provider = shipped.fs.providers.find((p) => p.name === 'email-builtin-templates');
+
+    expect(provider?.basePath.replace(/\\/g, '/')).to.match(/\/node_modules\/@spinajs\/email\/lib\/templates$/);
+  });
+});

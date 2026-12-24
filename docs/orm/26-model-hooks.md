@@ -80,7 +80,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 - `paginate()` reads one row more than `limit` to know whether a next page exists; that row runs `afterLoad` too. `refresh()` runs `afterLoad` on the copy it reads and copies only the columns onto the instance.
 - `afterLoad` hooks are awaited row after row; `stream()` yields a batch after the hooks of all its rows ran. A throw in `afterLoad` fails the select, and ends a stream after the batches it already yielded.
 - Hooks of a base class run for its subclasses. A hook method is called by name, so an override runs instead of the base method, once.
-- **A row hook needs an instance.** A write without one runs the bulk pair instead; see [Bulk hooks](#bulk-hooks) for the list of such writes. No hook of any kind runs for model-less builders (`driver.insert()`, `driver.select()`), SQL text, `asRaw()`, `truncate()`, or a to-one relation target loaded by a join. Every statement still passes each `QueryMiddleware` ([Query builder](05-query-builder.md)).
+- **A row hook needs an instance.** A write without one runs the bulk pair instead; see [Bulk hooks](#bulk-hooks) for the list of such writes. No hook of any kind runs for model-less builders (`driver.insert()`, `driver.select()`), SQL text, `asRaw()`, `truncate()`, or a to-one relation target loaded by a join. Every statement still passes each `QueryMiddleware` ([Query middlewares](30-query-middlewares.md)).
 - A hasMany child loaded by `populate()` gets its `afterLoad` before its parent does.
 - In `save()`, the foreign keys to rows inserted earlier in the same save are set on a child after its `beforeInsert`.
 - In `save()`, rows of one model that point at each other (`a.Parent` is `b`, `b.Parent` is `a`) are inserted without that key and updated with it afterwards: each fires the insert pair, then the update pair, and `afterInsert` sees the row without that key.
@@ -239,7 +239,7 @@ A write without a model instance is a statement of its own, and no row hook runs
 | `model` | the model class of the statement |
 | `query` | the statement, complete. `writeStatementOf(ctx.query)` narrows it to `{ kind, query }` with its builder: an `insert` has `forceColumn()` and `getColumnValues()`, an `update` has `Value` and `update(values)`, an update or a delete takes further `where` conditions |
 | `driver` | the statement's connection; `ctx.driver.Transactions.afterCommit(fn)` runs `fn` after the commit |
-| `relation` | `{ relation, owner }` (`RelationSyncOrigin`) for the update and delete a relation list's `sync()` builds itself ([`query.Context.relationSync`](05-query-builder.md#statements-of-a-relation-lists-sync-and-update)); `undefined` otherwise, the link inserts included |
+| `relation` | `{ relation, owner }` (`RelationSyncOrigin`) for the update and delete a relation list's `sync()` builds itself ([`query.Context.relationSync`](30-query-middlewares.md#statements-of-a-relation-lists-sync-and-update)); `undefined` otherwise, the link inserts included |
 
 - The hooks of a statement are the registered `ModelHook`s whose `when` is unset or accepts its model and whose `appliesTo(model)` accepts it and the classes attached to the model with `@ModelHooks()`, by `order`. There is no method decorator for the bulk pair: a method hook is called on an instance.
 - `beforeBulk` runs when the statement executes, after its own narrowing check (`requireWhere()`) and before every `QueryMiddleware`. Tenancy (80) and authz (95, 100) therefore confine what a hook added, and the write capture (91) reads with it. A condition a middleware adds comes after the hook, so a hook cannot take it off; a hook can still mark the statement with a middleware's own declared opt-out, such as `.acrossTenants(reason)`, which then applies to the caller's statement. In `afterBulk`, `ctx.query` is the statement as it ran: an update or delete carries the middlewares' conditions and, when the write capture read it, the capture's key list (`AND <key> IN (...)`).
@@ -325,7 +325,7 @@ export class CreatedByHook extends ModelHook {
 
 ## Related
 
-- [Query builder](05-query-builder.md): `QueryMiddleware`, which sees every statement, model or not.
+- [Query middlewares](30-query-middlewares.md): `QueryMiddleware`, which sees every statement, model or not.
 - [Write capture](25-write-capture.md): `WriteObserver`, the rows a statement reached, before and after it.
 - [Unit of work](07-unit-of-work.md): what `save()` writes and in which order.
 - [Transactions](08-transactions.md): `Transactions.afterCommit()` and nesting.

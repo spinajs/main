@@ -26,7 +26,14 @@ function writableSegments(path: Path): string[] {
 interface SchemaNode {
   readonly default?: unknown;
   readonly properties?: Readonly<Record<string, SchemaNode>>;
+  readonly additionalProperties?: boolean | SchemaNode;
+  readonly items?: SchemaNode;
   readonly required?: readonly string[];
+}
+
+function childOf(node: SchemaNode, key: string): SchemaNode | undefined {
+  if (node.properties !== undefined && Object.hasOwn(node.properties, key)) return node.properties[key];
+  return typeof node.additionalProperties === 'object' ? node.additionalProperties : undefined;
 }
 
 // An app boot reads many keys no test set, each a walk over every registered schema.
@@ -41,44 +48,62 @@ function moduleOf(schema: IConfigurationSchema): readonly string[] {
   return module;
 }
 
-/** The default of `node` with the defaults of the keys it leaves out, as Ajv's `useDefaults` fills them. */
-function filledDefault(node: SchemaNode, declared: unknown = node.default): unknown {
-  const value: unknown = structuredClone(declared);
-  if (isRecord(value)) {
-    for (const [key, child] of Object.entries(node.properties ?? {})) {
-      if (value[key] !== undefined) continue;
-      const filled = filledDefault(child);
-      if (filled !== undefined) value[key] = filled;
-    }
+/**
+ * `value`, or the default of `node` when undefined, with the defaults of the keys it leaves out, as Ajv's `useDefaults`
+ * fills them. What needs no default is returned as it is: code under test may key a cache on the configured object.
+ */
+function filled(node: SchemaNode, value: unknown = structuredClone(node.default)): unknown {
+  const { items } = node;
+  if (Array.isArray(value)) {
+    const rows: unknown[] = items === undefined ? value : value.map((item) => filled(items, item));
+    return rows.some((row, i) => row !== value[i]) ? rows : value;
   }
-  return value;
+  if (!isRecord(value)) return value;
+  let out = value;
+  for (const key of new Set([...Object.keys(node.properties ?? {}), ...Object.keys(value)])) {
+    const child = childOf(node, key);
+    const held = child ? filled(child, value[key]) : value[key];
+    if (held !== value[key]) out = { ...out, [key]: held };
+  }
+  return out;
 }
 
 /** What an unset section holds after boot: the defaults of its schema, or nothing when there are none or the schema needs values from the app. */
 function sectionDefault(schema: SchemaNode): unknown {
-  const value = filledDefault(schema, schema.default ?? {});
+  const value = filled(schema, schema.default ?? {});
   return isRecord(value) && Object.keys(value).length > 0 && (schema.required ?? []).every((key) => value[key] !== undefined) ? value : undefined;
 }
 
-/**
- * The `default` that a schema registered in root declares at `segs`, which the real Configuration would hold there
- * after its boot-time validation; undefined when none does. Only `properties` are walked.
- */
-function schemaDefault(segs: readonly string[]): unknown {
-  for (const schema of (DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as (IConfigurationSchema & SchemaNode)[]) {
-    const module = moduleOf(schema);
-    if (module.length === 0 || module.length > segs.length || module.some((s, i) => s !== segs[i])) continue;
-    let node: SchemaNode | undefined = schema;
-    for (const seg of segs.slice(module.length)) node = node?.properties !== undefined && Object.hasOwn(node.properties, seg) ? node.properties[seg] : undefined;
-    const value = node === schema ? sectionDefault(schema) : node && filledDefault(node);
-    if (value !== undefined) return value;
-  }
-  return undefined;
+/** `value` with the section of `schema` that lies at `path` in it filled. */
+function withSection(value: unknown, [key, ...rest]: readonly string[], schema: SchemaNode): unknown {
+  if (key === undefined) return value === undefined ? sectionDefault(schema) : filled(schema, value);
+  if (value !== undefined && !isRecord(value)) return value;
+  const section = withSection(value?.[key], rest, schema);
+  return section === value?.[key] ? value : { ...value, [key]: section };
 }
 
 /**
- * In-memory Configuration over a plain object; paths are dotted strings or segment arrays. A key it does not hold
- * reads as the default of a registered schema, then as `defaultValue`.
+ * What the real Configuration holds at `segs` after its boot-time validation when `value` was configured there: the
+ * schemas registered in root fill what it leaves out. Schemas inside `anyOf` and the like fill nothing, as in Ajv.
+ */
+function withSchemaDefaults(segs: readonly string[], value: unknown): unknown {
+  for (const schema of (DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as (IConfigurationSchema & SchemaNode)[]) {
+    const module = moduleOf(schema);
+    if (module.length === 0 || module.some((s, i) => i < segs.length && s !== segs[i])) continue;
+    if (module.length >= segs.length) {
+      value = withSection(value, module.slice(segs.length), schema);
+      continue;
+    }
+    let node: SchemaNode | undefined = schema;
+    for (const seg of segs.slice(module.length)) node = node && childOf(node, seg);
+    if (node !== undefined) value = filled(node, value);
+  }
+  return value;
+}
+
+/**
+ * In-memory Configuration over a plain object; paths are dotted strings or segment arrays. A key it does not hold, also
+ * one missing in a section it holds, reads as the default of a registered schema, then as `defaultValue`.
  */
 export class TestConfiguration extends Configuration {
   private data: Record<string, unknown> = {};
@@ -97,7 +122,8 @@ export class TestConfiguration extends Configuration {
       }
       cur = cur[seg];
     }
-    return (cur !== undefined ? cur : (schemaDefault(segs) ?? defaultValue)) as T;
+    const value = withSchemaDefaults(segs, cur);
+    return (value === undefined ? defaultValue : value) as T;
   }
 
   public set(path: string[] | string, value: unknown): void {

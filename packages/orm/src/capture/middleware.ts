@@ -66,7 +66,7 @@ function unionColumns(watches: readonly Watch[]): readonly string[] | '*' {
  */
 const writeObserversOf = (statement: WriteStatement): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver).for<WriteStatement>(statement));
 
-/** `db.WriteCapture.Required`; none without a resolved Configuration or with one replaced after validation. */
+/** `db.WriteCapture.Required`; none without a resolved Configuration. */
 function requiredTables(): readonly string[] {
   return DI.get(Configuration)?.get<string[]>('db.WriteCapture.Required') ?? [];
 }

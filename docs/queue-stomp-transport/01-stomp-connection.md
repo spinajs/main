@@ -8,7 +8,7 @@ Boot, when `DefaultQueueService` from `@spinajs/queue` resolves:
 
 1. `@AutoinjectService('queue.connections', QueueClient)` reads every entry and looks for a class registered under `QueueClient` whose name equals `entry.service`. `StompQueueClient` is registered there by `@Injectable(QueueClient)` when the package is imported.
 2. The entry is checked against the options schema of the class: strings from environment variables are converted, defaults are filled in and a bad entry throws `InvalidConfiguration` with the path, the entry name and the key, so nothing is dialled. DI resolves `StompQueueClient` with the checked copy as its options. The last registration under `StompQueueClient` is the [client factory](05-client-factory-and-client-id.md), so the factory runs:
-   1. it reads `app.name` (default `'no-app'`) and `process.env.APP_ENV` (default `'development'`) from `Configuration`, or throws `InvalidOperation` when there is no `Configuration`;
+   1. it reads `app.name` and `process.env.APP_ENV` (default `'development'`) from `Configuration`, or throws `InvalidOperation` when there is no `Configuration`;
    2. it checks the options again, for a caller that used `DI.resolve(StompQueueClient, [options])`, and calls `new StompQueueClient({ ...entry, clientId: entry.clientId ?? '<app.name>-<APP_ENV>-<entry.name>' })`;
    3. it awaits `client.resolve()` and returns the client.
 3. `StompQueueClient.resolve()` rejects with `InvalidArgument` when `ws` cannot open `host`, unless `options.webSocketFactory` is a function: not a URL, a scheme other than `ws:`, `wss:`, `http:`, `https:` or `ws+unix:`, a `#fragment`, or a `ws+unix:` URL without a socket path. Otherwise it builds the `stompjs` `Client` through `createClient(config)`:

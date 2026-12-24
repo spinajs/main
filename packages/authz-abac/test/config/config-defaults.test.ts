@@ -4,7 +4,7 @@ import 'mocha';
 import { bootConfiguration } from '@spinajs/authz-testing';
 import type { IContainer } from '@spinajs/di';
 
-import shipped from '../../src/config/db.js';
+import shipped from '../../src/config/abac.js';
 import { AUTHZ_ABAC_CONFIGURATION_SCHEMA } from '../../src/index.js';
 
 const expect = chai.expect;

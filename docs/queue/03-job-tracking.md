@@ -1,6 +1,6 @@
 # Job tracking
 
-Every consumed job has one row in the `queue_jobs` table, modelled by `JobModel`: its status, attempt count, progress, result or last error, and who emitted it. The consumer writes the row; the producer never touches the database. Read the row to show progress to a user, to find stuck jobs, or to purge old ones.
+Every consumed job has one row in the `queue_jobs` table, modelled by `JobModel`: its status, attempt count, progress, result or last error, and who emitted it. The consumer writes the row; the producer never touches this table. Read the row to show progress to a user, to find stuck jobs, or to purge old ones.
 
 ## How it works
 
@@ -88,8 +88,7 @@ Messages have no guaranteed order. Several workers, a retry with a delay and the
 | `queue.progress.minInterval` | `number` (ms) | `1000` | `>= 0` | Time since the last write that forces a progress write |
 | `db.Connections[]` with `Name: 'queue'`, or `db.Aliases.queue` | | none | | The database of `queue_jobs`. `JobModel` and the migrations use the connection named `queue` |
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   db: {
     Aliases: { queue: 'main' },

@@ -36,10 +36,9 @@ Commit `asyncapi.json`, regenerate it in CI and fail the pull request when the c
 - run: git diff --exit-code asyncapi.json
 ```
 
-3. To add an error reply, call `manifestToAsyncApi` from a script. `errorSchemaId` is the `$id` of a schema in the manifest; every command channel then gets an `error` message, and every command's `receive` operation lists it next to `reply`. The script also validates the result with `@asyncapi/parser` before it writes the file.
+3. To add an error reply, call `manifestToAsyncApi` from a script that runs after `spinajs build`. `errorSchemaId` is the `$id` of a schema in the manifest; every command channel then gets an `error` message, and every command's `receive` operation lists it next to `reply`. The script also validates the result with `@asyncapi/parser` before it writes the file.
 
-```ts sample
-// scripts/asyncapi.ts, run after spinajs build
+```ts sample title="scripts/asyncapi.ts"
 import { writeFile } from 'node:fs/promises';
 import { DiagnosticSeverity, Parser } from '@asyncapi/parser';
 import { manifestToAsyncApi } from '@spinajs/asyncapi';
@@ -106,7 +105,8 @@ Equal values mean the server runs the build the document describes. `null` from 
 
 ## See also
 
-- [`@spinajs/asyncapi`](../README.md): the full mapping and the library call
+- [Generate a document](../01-generate-a-document.md#library-use): the library call and its options
+- [How the manifest maps to the document](../02-how-the-manifest-maps.md): the full mapping
 - [Publish an AsyncAPI document](01-publish-an-asyncapi-document.md)
 - [Gate a CI pipeline on spinajs commands](../../cli/recipes/08-gate-ci.md)
 - [Deploying a manifest-built app](../../manifest/deploying.md)

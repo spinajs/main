@@ -105,7 +105,6 @@ export async function runJobWithRollup(jobId: string, job: () => Promise<void>):
 - `fields` are merged into the log entry, but a field named `message`, `level` or `logger` is ignored (see [Logging API](01-logging-api.md#important-behaviour)).
 - Without `LogBotstrapper.bootstrap()`, there is no scope: spans are still emitted, rollups are empty.
 - `Perf.start()` reads `Perf.Enabled` when the span opens: a span opened before the switch to `false` is still recorded.
-- The configuration schema lists `enabled`, `thresholds`, `overThresholdLevel`, `underThresholdLevel` and `logCounters`; `logUnderThreshold` and `sqlMaxLength` work but are not described there.
 
 ## Best practices
 
