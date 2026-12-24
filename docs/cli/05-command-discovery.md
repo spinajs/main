@@ -21,8 +21,9 @@
 
 `WORKSPACE_ROOT_PATH` is an environment variable. Set it when the process runs from a directory other than the one holding `node_modules`.
 
-```ts
-// config/cli.ts in your application
+In your application:
+
+```ts title="config/cli.ts"
 import { join, resolve } from 'path';
 
 export default {

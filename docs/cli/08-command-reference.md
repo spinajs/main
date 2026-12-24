@@ -256,3 +256,9 @@ The packages you install add their own commands, such as `migrate-up` of `@spina
 | `authz:verify` | A diagnostic reaches `--fail-on` (default `error`); under `--fail-on bounded` an error, a bounded holds (`AZV007`) or an undecided assertion (`AZV003` "not decided", `AZV090`) |
 
 A command that throws (a missing optional package, an unreadable manifest in `manifest:diff` or a generator, `--strict` of `authz:export` and `authz:import`) makes the bin print the message and exit with code `-1`, as does a wrong command line or a run outside an application ([Running the CLI](01-running-the-cli.md#exit-codes)).
+
+## Related
+
+- [Running the CLI](01-running-the-cli.md): how the bin boots, and its exit codes.
+- [Commands of other packages](09-commands-of-other-packages.md): the commands other `@spinajs/*` packages add.
+- [Gate a CI pipeline on spinajs commands](recipes/08-gate-ci.md): `build`, `doctor`, `manifest:diff` and `generate:client --check` in CI.
