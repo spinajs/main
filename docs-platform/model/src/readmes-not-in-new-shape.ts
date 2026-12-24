@@ -4,9 +4,6 @@
  */
 export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
 
-  'log',
-  'log-common',
-  'internal-logger',
 
   'http',
 

@@ -40,8 +40,7 @@ The `logger` configuration declares **targets** (where entries go) and **rules**
 
 Some targets read their options flat on the definition (`ConsoleTarget`, `JsonTarget.stream`, `MemoryTarget.limit`), others under `options` (`FileTarget`, `JsonFileTarget`, the wrappers). Each target page says which.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 module.exports = {
   logger: {
     targets: [
