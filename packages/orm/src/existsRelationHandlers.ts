@@ -15,7 +15,7 @@ import type { IdentifierQuoter } from './quoting.js';
  * Strategy that builds the EXISTS / NOT EXISTS clause for one relation type.
  *
  * Resolved via `Array.ofType(ExistsRelationHandler)` and dispatched by `rel.Type` from
- * `WhereBuilder.buildExistsClause`. Implementations either:
+ * `WhereBuilder.buildExistsClause`; the last handler registered for a type wins. Implementations either:
  *  - mutate the outer builder directly and return `undefined` (eg. {@link RelationType.One}
  *    without a callback adds `FK IS NOT NULL`, or `FK IS NULL` when negated; no sub-query), or
  *  - return a correlated sub-query that the caller wraps in EXISTS/NOT EXISTS.
