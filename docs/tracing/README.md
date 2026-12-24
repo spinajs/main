@@ -37,7 +37,7 @@ It does not send spans to a backend: [`@spinajs/telemetry-otel`](../telemetry-ot
 
 ## What is on by default
 
-Started without a span processor, tracing runs in **id-only mode**. Every span gets a trace id and a span id, an inbound `traceparent` is continued, queue messages and commands of `@spinajs/http-socket-client` carry one, every HTTP response has a `traceparent` header, and log lines carry `traceId` and `spanId`. Nothing is recorded or exported: attributes and events set on a span are dropped. The first processor you attach that is not an enricher turns recording on; see [Configure tracing](recipes/02-configure-tracing.md#how-it-works) and [Send spans to a backend or the console](recipes/03-export-spans.md). An HTTP call of your own carries the trace only when you [inject it](03-spans-and-trace-context.md#inject-and-extract).
+Started without a span processor, tracing runs in **id-only mode**. Every span gets a trace id and a span id, an inbound `traceparent` is continued, queue messages, and commands (not durable ones) and streams of `@spinajs/http-socket-client`, carry one, every HTTP response has a `traceparent` header, and log lines carry `traceId` and `spanId`. Nothing is recorded or exported: attributes and events set on a span are dropped. The first processor you attach that is not an enricher turns recording on; see [Configure tracing](recipes/02-configure-tracing.md#how-it-works) and [Send spans to a backend or the console](recipes/03-export-spans.md). An HTTP call of your own carries the trace only when you [inject it](03-spans-and-trace-context.md#inject-and-extract).
 
 ## Related packages
 

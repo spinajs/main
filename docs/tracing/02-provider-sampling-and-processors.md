@@ -66,7 +66,7 @@ When another OpenTelemetry SDK registered a tracer provider before SpinaJS start
 | `'never'` | Not recorded | Not recorded |
 
 > [!WARNING]
-> A span that is not recorded sends the trace flags `00`, also when the inbound `traceparent` said `01`. A service in id-only mode, or one that samples a trace out, therefore tells every service it calls not to sample. With a parent-based sampler those services record nothing for that trace. Attach an exporter in the first service of the chain, or use `'ratio'` in the ones behind it.
+> A span that is not recorded sends the trace flags `00`, also when the inbound `traceparent` said `01`. A service in id-only mode, or one that samples a trace out, therefore tells every service it passes the trace to not to sample. With a parent-based sampler those services record nothing for that trace. Attach an exporter in the first service of the chain, or use `'ratio'` in the ones behind it.
 
 ## `SpanProcessorHub`
 
