@@ -3,66 +3,20 @@
  * left. Never add one. Packages of one group are reshaped together, so parallel branches do not touch neighbouring lines.
  */
 export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
-  'configuration',
-  'configuration-common',
-
-  'log',
-  'log-common',
-  'internal-logger',
-
-  'http',
-
-
-  'fs',
-  'cli',
-
-  'compiler',
 
 
 
-  'templates',
-  'templates-csv',
-  'templates-handlebars',
-  'templates-xlsx',
-  'templates-pug',
-  'template-mjml',
-  'templates-puppeteer',
-  'templates-pdf',
-  'templates-image',
-  'queue-templates-pdf',
 
-  'openapi',
-  'asyncapi',
 
-  'client',
-  'http-socket-common',
 
-  'log-otlp',
-  'log-source-graphana-loki',
-  'telemetry-common',
-  'tracing',
 
-  'fs-ftp',
-  'fs-s3',
-  'fs-onedrive',
-  'configuration-aws-secretmanager-protocol',
-  'configuration-fs-protocol',
 
-  'queue',
-  'durable',
-  'email',
-  'email-smtp-transport',
-  'intl',
 
-  'compiler-api',
-  'eslint-plugin-authz',
-  'eslint-plugin-orm',
-  'codemods',
-  'create-spinajs',
-  'testing',
-  'reflection',
-  'hooks',
-  'threading',
+
+
+
+
+
 
   'audit',
   'audit-fs',

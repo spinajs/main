@@ -22,7 +22,7 @@ Sources only **discover**. They never create controller instances; DI does that 
 ### `ManifestControllerSource`
 
 1. It reads the effective manifest mode and manifest from `effectiveManifestOf(container)`. In `off` mode, or `prefer` without a registered manifest, it returns nothing; `require` without a manifest throws `ManifestMissing`.
-2. Otherwise it returns the classes the manifest lists in `controllers`, re-sorted the way the directory scan orders files (`glob`'s locale-aware sort, not the compiler's code-unit order), so routes register in the same order in both modes. The manifest loads the controllers discovery finds: for the app, the ones a file under the `system.dirs.controllers` of its build exports, and for each package, the ones under the dirs that package's config declares. An app's other controllers stay listed with `mountedBy` and are skipped here, so they run only if a registration does (see [The app's own classes](../manifest/README.md#the-apps-own-classes)). An abstract base, or a package controller another source mounts (authz-http's explain route) is not listed. Each file goes through `manifestFileFor` (root containment and hash), and entries of a listed package that is not installed are skipped.
+2. Otherwise it returns the classes the manifest lists in `controllers`, re-sorted the way the directory scan orders files (`glob`'s locale-aware sort, not the compiler's code-unit order), so routes register in the same order in both modes. The manifest loads the controllers discovery finds: for the app, the ones a file under the `system.dirs.controllers` of its build exports, and for each package, the ones under the dirs that package's config declares. An app's other controllers stay listed with `mountedBy` and are skipped here, so they run only if a registration does (see [The app's own classes](../manifest/05-the-apps-own-classes.md)). An abstract base, or a package controller another source mounts (authz-http's explain route) is not listed. Each file goes through `manifestFileFor` (root containment and hash), and entries of a listed package that is not installed are skipped.
 3. The same filter as the directory scan applies: only `BaseController` subclasses and classes with the route descriptor are kept.
 4. With a manifest in effect `FilesystemControllerSource` never scans. In `require` mode it returns nothing; in `prefer` mode it lists the same manifest entries, and the loader deduplicates by type.
 
@@ -85,8 +85,7 @@ export default {
 
 The `@spinajs` packages ship their controllers through this key. The configuration file of the package adds its compiled controllers directory:
 
-```ts
-// packages/billing-http/src/config/billing-http.ts
+```ts title="packages/billing-http/src/config/billing-http.ts"
 import { packageLibDirs } from '@spinajs/util';
 
 export default {

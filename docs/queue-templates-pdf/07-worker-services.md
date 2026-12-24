@@ -26,8 +26,8 @@ All of them live in the **worker's** container. Registrations made in the app pr
 
 Subclass `PdfRenderer` to change how the page becomes a PDF. `performRender(page, filePath)` runs after the content and its resources loaded, inside the renderer's timeout and progress handling; `this.pdfOptions` holds the job's `pdfOptions`.
 
-```ts sample
-// src/workers/fonts-ready-pdf-renderer.ts, imported by the PDF worker entry
+```ts sample title="src/workers/fonts-ready-pdf-renderer.ts"
+// Imported by the PDF worker entry
 import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { Page } from 'puppeteer';
@@ -50,8 +50,8 @@ Import the module at the top of your worker entry, before the `process.on('messa
 
 The shipped worker compiles `.pug` only. Import an engine package in your worker to add its extension, or register your own `TemplateRenderer`: implement `Type`, `Extension`, `render()` and `renderToFile()`.
 
-```ts sample
-// src/workers/placeholder-html-renderer.ts, imported by the PDF worker entry
+```ts sample title="src/workers/placeholder-html-renderer.ts"
+// Imported by the PDF worker entry
 import { writeFile } from 'fs/promises';
 import { Injectable } from '@spinajs/di';
 import { TemplateRenderer } from '@spinajs/templates';
@@ -88,8 +88,8 @@ With the module imported in the worker, `scheduleRenderPdf({ input: 'templates/r
 
 `output.provider` names an entry of `fs.providers`. The worker creates every entry, so each entry's `service` class must be registered in the worker: `fsNative` and `fsTemp` always are; others need their package imported. A custom provider is a subclass of `fs` or `fsNative` (see [`@spinajs/fs` custom providers](../fs/06-custom-providers.md)).
 
-```ts sample
-// src/workers/versioned-documents-fs.ts, imported by the PDF worker entry
+```ts sample title="src/workers/versioned-documents-fs.ts"
+// Imported by the PDF worker entry
 // config: fs.providers: [{ service: 'VersionedDocumentsFs', name: 'documents', basePath: '/var/app/documents' }]
 import { DateTime } from 'luxon';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
@@ -116,8 +116,8 @@ The worker loads the app's configuration by default. Two ways to change it:
 - Per job: set `config` in the payload. It is merged over the loaded configuration; see [Render worker](03-render-worker.md#configuration-modes).
 - For every render: register a `FrameworkConfiguration` subclass in your worker entry. `onLoad()` is merged over the config files.
 
-```ts sample
-// src/workers/pdf-worker-configuration.ts, imported by the PDF worker entry
+```ts sample title="src/workers/pdf-worker-configuration.ts"
+// Imported by the PDF worker entry
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
@@ -170,8 +170,7 @@ import './fonts-ready-pdf-renderer.js';
 
 ### A worker entry that wires all of the above
 
-```ts sample
-// src/workers/pdf-worker.ts
+```ts sample title="src/workers/pdf-worker.ts"
 import '@spinajs/fs-s3';
 import { DI, PerInstanceCheck } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';

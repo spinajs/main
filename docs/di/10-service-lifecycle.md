@@ -62,7 +62,7 @@ The `spinajs` bin runs steps 1 and 2, the second pass after it also imported the
 
 Bootstrappers typically register configuration schemas, process handlers or DI overrides. A bootstrapper that runs after `Configuration` and registers a schema has it checked at once: `registerConfigurationSchema()` validates it against the resolved `Configuration` and throws on a refused value.
 
-In a build without decorator metadata, a bootstrapper runs before anything can read the manifest, so an `@Autoinject()` property with no type on it throws `ResolveException`, as on any class resolved before `Configuration`. Pass the type to the decorator, `@Autoinject(Dep)`. That holds for a single class only: a list resolved here gets one instance, and the check after `Configuration` fails a `require` boot or logs a named error in `prefer`. State the list instead, `@Autoinject(Array.ofType(Dep))`. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
+In a build without decorator metadata, a bootstrapper runs before anything can read the manifest, so an `@Autoinject()` property with no type on it throws `ResolveException`, as on any class resolved before `Configuration`. Pass the type to the decorator, `@Autoinject(Dep)`. That holds for a single class only: a list resolved here gets one instance, and the check after `Configuration` fails a `require` boot or logs a named error in `prefer`. State the list instead, `@Autoinject(Array.ofType(Dep))`. See [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md).
 
 ### A custom bootstrapper and an async service
 

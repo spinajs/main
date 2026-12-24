@@ -2,8 +2,6 @@
 
 Renders templates and raw HTML to screenshot images (PNG, JPEG, WebP) in headless Chromium. It adds the `ImageRenderer` template engine to `@spinajs/templates` and the `render-image` CLI command.
 
-It does **not** render to a string: `render()` throws `NotSupported`. It does **not** compare images; the CLI only produces them.
-
 ## Install
 
 ```sh
@@ -16,20 +14,17 @@ The package pulls in `puppeteer`, which downloads a Chromium build on install. P
 
 | Feature | What it does |
 | --- | --- |
-| [Image renderer](01-image-renderer.md) | `ImageRenderer`: renders `<name>.pug` or raw HTML to an image file through `Templates` or a directly resolved renderer |
-| [Configuration](02-configuration.md) | `templates.image`: browser launch options, asset server ports, timeouts, debug mode |
-| [`render-image` command](03-render-image-command.md) | CLI command that turns an HTML file or a template into a PNG, JPEG or WebP, for CI visual checks |
-| [Custom image renderers](04-custom-image-renderers.md) | Subclass `ImageRenderer`, add renderers for new extensions, replace the default one, override the Puppeteer hooks |
-
-## Recipes
-
-Step-by-step guides for social share images at an exact size and translated, print-size certificates: [templates-image recipes](recipes/README.md).
+| [Image renderer](01-image-renderer.md) | Turn a template or an HTML string into a PNG, JPEG or WebP, whole page or one region |
+| [Configuration](02-configuration.md) | Set Chromium launch options, asset server ports, timeouts and debug mode |
+| [`render-image` command](03-render-image-command.md) | Turn an HTML file or a template into an image from the command line or CI |
+| [Extending the renderer](04-custom-image-renderers.md) | Write a subclass to change the screenshot, add an extension or replace `.png` |
+| [Recipes](recipes/README.md) | Step-by-step guides: a share image at an exact size, a translated certificate |
 
 ## Quick start
 
-A template `templates/welcome-card.pug`:
+Write the template:
 
-```pug
+```pug title="templates/welcome-card.pug"
 div.card
   h1 Welcome, #{name}
 ```
@@ -56,10 +51,14 @@ async function renderWelcomeCard(name: string): Promise<void> {
 void renderWelcomeCard('anna');
 ```
 
+## Not in this package
+
+It does not render to a string: `render()` throws `NotSupported`. It does not compare images; the CLI only produces them.
+
 ## Related packages
 
 - [`@spinajs/templates`](../templates/README.md): the `Templates` facade and the `TemplateRenderer` base that `ImageRenderer` plugs into.
-- [`@spinajs/templates-puppeteer`](../templates-puppeteer/README.md): `PuppeteerRenderer`, the browser pool, the asset server and progress reporting `ImageRenderer` inherits.
+- [`@spinajs/templates-puppeteer`](../templates-puppeteer/README.md): `PuppeteerRenderer`, the browser pool, the asset server and the [render progress](../templates-puppeteer/02-render-progress.md) `ImageRenderer` inherits.
 - [`@spinajs/templates-pdf`](../templates-pdf/README.md): the PDF sibling of this package, built on the same base.
 - [`@spinajs/templates-pug`](../templates-pug/README.md): compiles the `.pug` source before the screenshot.
 - [`@spinajs/cli`](../cli/README.md): runs the `render-image` command.

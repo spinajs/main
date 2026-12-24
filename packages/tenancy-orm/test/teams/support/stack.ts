@@ -9,7 +9,7 @@ import { GroupService, InvitationService, TeamService } from '@spinajs/teams';
 
 import '../../../src/teams/index.js';
 import tenancyAuthz from '../../../src/config/tenancy-authz.js';
-import { TEAMS_IN_TENANTS } from '../../../src/config/tenancy-teams.js';
+import { TEAMS_IN_TENANTS } from '../../../src/teams/permissions.js';
 import { APP_AUTHZ, bootAuthzStack } from '../../authz/support/stack.js';
 import type { AuthzStack } from '../../authz/support/stack.js';
 

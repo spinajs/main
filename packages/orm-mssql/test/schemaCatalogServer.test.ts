@@ -4,11 +4,11 @@
  * ORM_TEST_REQUIRE_MSSQL=1 makes a missing server fail it.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Orm, QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import mssql from 'mssql';
 import 'mocha';
 import { randomBytes } from 'node:crypto';
@@ -21,19 +21,14 @@ const SERVER = { Host: 'localhost', User: 'sa', Password: 'yourStrong(!)Password
 const dropDatabase = (name: string) => `IF DB_ID(N'${name}') IS NOT NULL DROP DATABASE [${name}]`;
 
 class CatalogConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [{ Driver: 'orm-driver-mssql', Name: 'mssql-catalog', Database: DATABASE, ...SERVER, Options: { TrustServerCertificate: true } }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [{ Driver: 'orm-driver-mssql', Name: 'mssql-catalog', Database: DATABASE, ...SERVER, Options: { TrustServerCertificate: true } }],
       },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+    };
   }
 }
 

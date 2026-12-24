@@ -38,6 +38,8 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   before(async function () {
     this.timeout(60000);
     await bootBehaviourApp();
+    // The first server start compiles the scanned controllers under ts-node, which can use up a case's 10 s limit.
+    await (await httpHarness({ rule: 'A02', facet: 'A02/http', caseName: 'warm up', clock: new FakeClock(), config: {} })).dispose!();
   });
 
   after(async function () {

@@ -1,4 +1,5 @@
 import { Configuration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, ICompilerOutput, InsertQueryBuilder, Model, ModelBase, Orm, Primary, QueryContext, RawQuery } from '@spinajs/orm';
 import { expect } from 'chai';
@@ -9,9 +10,10 @@ import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf, db } from './common.js';
 
 class AttachedConnectionConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.set(this.Config, 'db.Connections[0].Database', 's');
+  protected onLoad(): IConfigLike {
+    const config = super.onLoad();
+    _.set(config, 'db.Connections[0].Database', 's');
+    return config;
   }
 }
 

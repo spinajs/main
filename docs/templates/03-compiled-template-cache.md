@@ -21,7 +21,7 @@ Renderers that compile templates (handlebars, pug and your own `CompiledTemplate
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `templates.cache.mode` | `TemplateCacheMode` | not set | `'cache'`, `'revalidate'`, `'always'` | How compiled templates are reused. Explicit value wins over dev mode |
-| `configuration.isDevelopment` | `boolean` | from `APP_ENV` / `NODE_ENV`; read as `false` when missing | `true`, `false` | With no `templates.cache.mode`, `true` means `always` and `false` means `cache` |
+| `configuration.isDevelopment` | `boolean` | from `APP_ENV` / `NODE_ENV` | `true`, `false` | With no `templates.cache.mode`, `true` means `always` and `false` means `cache` |
 
 | Mode | Compiles | Picks up source edits | Cost per render |
 | --- | --- | --- | --- |
@@ -33,8 +33,8 @@ The package config leaves `mode` unset on purpose: a shipped value would disable
 
 `TEMPLATES_CONFIGURATION_SCHEMA` checks the section at boot: a `mode` outside the three values fails with `InvalidConfiguration`. It sets no default for the same reason, and leaves the section open for the renderer packages (`templates.pug`, `templates.pdf`).
 
-```ts
-// config/templates.ts in your application: edit templates on a running server
+```ts title="config/templates.ts"
+// Edit templates on a running server
 export default {
   templates: {
     cache: {

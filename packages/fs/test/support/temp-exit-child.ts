@@ -2,6 +2,7 @@ import '@spinajs/log';
 import { tmpdir } from 'node:os';
 import { DI, Singleton } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { FsBootstrapper, fsService } from '../../src/index.js';
 
 @Singleton()
@@ -11,9 +12,8 @@ class ChildConfiguration extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config = {
+  protected onLoad(): IConfigLike {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       fs: {
         defaultProvider: 'backend',

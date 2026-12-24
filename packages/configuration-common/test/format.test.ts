@@ -8,6 +8,7 @@ import { DateTime } from 'luxon';
 
 import { DI, Injectable } from '@spinajs/di';
 import { ConfigVariable, format } from '../src/variables-common.js';
+import '../src/variables-node.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
 chai.use(chaiAsPromised);
