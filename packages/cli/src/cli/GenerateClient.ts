@@ -1,6 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
-import { Log, Logger } from '@spinajs/log-common';
 import { CliCommand, Command, Option } from '../index.js';
 import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptions, unavailableFlag, type GenerateClientFlags } from '../generateClientFlags.js';
 
@@ -24,9 +23,6 @@ import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptio
 @Option({ flags: '--import-extension <mode>', description: 'how generated files import each other: js (Node ESM), ts, or none (bundlers such as Turbopack)', choices: ['js', 'ts', 'none'] })
 @Option('--check', false, 'write nothing; exit with code 1 and list the files that differ from disk')
 export class GenerateClient extends CliCommand {
-  @Logger('cli')
-  protected Log: Log;
-
   public async execute(options: GenerateClientFlags): Promise<void> {
     // Loaded lazily: @spinajs/client is an optional peer, command discovery must not need it.
     const { readManifest } = await import('@spinajs/manifest');
@@ -60,7 +56,7 @@ export class GenerateClient extends CliCommand {
     await mkdir(dirname(out), { recursive: true });
     for (const file of targets) {
       await writeFile(file.path, file.contents);
-      this.Log.info(`Wrote ${file.path}`);
+      console.log(`Wrote ${file.path}`);
     }
   }
 

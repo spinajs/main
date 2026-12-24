@@ -27,7 +27,7 @@ A second run changes nothing: a TODO that is already there is not written twice.
 6. Work through the warnings of the run and the comments `git grep "TODO(spinajs-4)"` finds.
 7. Compile the project and run its tests.
 
-The command writes these lines to the log:
+The command prints these lines, warnings and errors on stderr:
 
 | Line | Meaning |
 | --- | --- |
@@ -85,7 +85,6 @@ void upgrade(['packages/api', 'packages/worker'], !process.argv.includes('--writ
 - **`warnings` holds the rewrites that failed, not every TODO.** The notes of `problem-json-note` and `http-middleware-hooks` are only comments in the files.
 - **A warning can come without a TODO.** A `typeof module` switch that cannot be collapsed is reported in the run only; write the list down.
 - **Line numbers are those at the time of the warning.** A TODO inserted above moves the code down.
-- **The command logs through `@spinajs/log`.** In a project where no config file and no entry of [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) loads that package, it ends with `this.Log.info is not a function` after it has written the files. Use the script there.
 
 ## Related
 

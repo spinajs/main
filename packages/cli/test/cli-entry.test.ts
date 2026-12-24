@@ -153,6 +153,22 @@ describe('the cli entry point', function () {
       noStack(result.stderr);
     });
 
+    it('prints the configuration as JSON on stdout', () => {
+      const result = run('configuration:dump', '-p', 'system.cli');
+      expect(result.status, result.stderr).to.equal(0);
+      expect(JSON.parse(result.stdout)).to.deep.equal({ imports: [] });
+    });
+
+    it('prints what upgrade would change', () => {
+      mkdirSync(join(cwd, 'src'));
+      writeFileSync(join(cwd, 'src', 'a.ts'), "import x from '@spinajs/http/lib/mjs/index.js';\nexport const y = x;\n");
+      writeFileSync(join(cwd, 'tsconfig.json'), '{ "compilerOptions": { "module": "node16", "moduleResolution": "node16" }, "include": ["src"] }');
+
+      const result = run('upgrade', '--to', '4', '--dry-run');
+      expect(result.status, result.stderr).to.equal(0);
+      expect(result.stdout).to.include('would change src/a.ts');
+    });
+
     describe('system.cli.imports', () => {
       const configure = (imports: unknown) => {
         mkdirSync(join(cwd, 'lib', 'config'), { recursive: true });
