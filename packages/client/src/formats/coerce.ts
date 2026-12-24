@@ -100,13 +100,14 @@ export function numberArgument(value: unknown): unknown {
   }
 }
 
-/** `true` for a boolean `true`, `1` or any case of `'true'`; every other value is `false`. */
+/** `true` for `true` and `1`, `false` for `false`, `0` and an absent value, each also as text in any case. The server refuses any other value, so it stays as it is. */
 export function booleanArgument(value: unknown): unknown {
-  if (typeof value === 'boolean') return value;
+  if (value === undefined || value === null || value === '') return false;
   try {
-    // String(value) of a JSON value: an array joins its items, and nothing else reads 'true'.
-    const text = typeof value === 'string' ? value : Array.isArray(value) ? value.join(',') : '';
-    return value ? value === 1 || text.toLowerCase() === 'true' : false;
+    // String(value) of a JSON value: an array joins its items, and no object reads as a boolean.
+    const text = Array.isArray(value) ? value.join(',') : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+    if (/^(true|1)$/i.test(text)) return true;
+    return /^(false|0)$/i.test(text) ? false : value;
   } catch {
     return value;
   }

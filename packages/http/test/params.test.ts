@@ -82,10 +82,18 @@ describe('controller action test params', function () {
     });
 
     it('refuses any other text for a boolean instead of reading it as false', async () => {
-      for (const text of ['yes', 'trueish', 'xfalse', '10', '2']) {
+      for (const text of ['yes', 'trueish', 'xfalse', '10', '2', 'false&b=true']) {
         const result = await req().get(`params/query/simple?a=x&c=1&b=${text}`).set('Accept', 'application/json');
         expect(result.status, text).to.eq(400);
       }
+    });
+
+    it('refuses it whatever schema the argument has', async () => {
+      const described = await req().get('params/query/describedFlag?b=off').set('Accept', 'application/json');
+      expect(described.status, 'a schema without a type').to.eq(400);
+
+      const cookie = await req().get('params/coockie/flag').set('Cookie', 'b=no').set('Accept', 'application/json');
+      expect(cookie.status, 'a cookie').to.eq(400);
     });
 
     it('queryObject', async () => {

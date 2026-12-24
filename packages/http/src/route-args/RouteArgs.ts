@@ -309,8 +309,7 @@ export abstract class RouteArgs implements IRouteArgs {
         if (this.isAbsent(arg)) return false;
         if (/^(true|1)$/i.test(String(arg))) return true;
         if (/^(false|0)$/i.test(String(arg))) return false;
-        // Left for the schema to refuse.
-        return arg as unknown;
+        throw new InvalidArgument(`Argument '${param.Name}' is not a valid boolean`, param.Name);
       case 'Undefined':
         return undefined;
       case 'Null':
