@@ -6,15 +6,20 @@ import ContentsBox from '../ContentsBox.astro';
 import Chip from '../ui/Chip.astro';
 
 const { entry } = Astro.locals.starlightRoute;
+const isLanding = entry.data.template === 'splash';
 const meta = readDocMeta(entry.data);
 // Only a page from docs/ is plain HTML; as a string an Astro page would lose the scripts of its components.
-const html = meta === undefined ? undefined : splitLead(await Astro.slots.render('default'));
+const html = meta === undefined || isLanding ? undefined : splitLead(await Astro.slots.render('default'));
 const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ url }) => url === `/${meta.package}/`) : undefined;
 ---
 
 <Default>
   {
-    html === undefined ? (
+    isLanding ? (
+      <div class="dp-landing">
+        <slot />
+      </div>
+    ) : html === undefined ? (
       <slot />
     ) : (
       <>
@@ -40,3 +45,21 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
   initCodeTabs(document);
   initScrollBoxes(document);
 </script>
+
+<style is:global>
+  /* The bands of a landing page fill the window; the panel of the page title is empty there. */
+  .content-panel:has(+ .content-panel .dp-landing) {
+    display: none;
+  }
+
+  .content-panel + .content-panel:has(.dp-landing) {
+    --sl-content-width: none;
+
+    padding: 0;
+    border-top: 0;
+  }
+
+  .dp-landing > * {
+    margin-block: 0;
+  }
+</style>

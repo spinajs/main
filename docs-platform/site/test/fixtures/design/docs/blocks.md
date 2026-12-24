@@ -75,6 +75,17 @@ A paragraph with `inline code`, **strong**, *emphasis*, ~~removed~~ text, a [pag
 | MJML renderer | `TemplateRenderer` (list element), singleton, registered by `@Injectable(TemplateRenderer)` on import | `MjmlRenderer` | your subclass | `DI.unregister(MjmlRenderer)` plus your own class |
 | Throttle store | `ThrottleStore`, singleton | `MemoryThrottleStore` | a shared store | `@Injectable(ThrottleStore)` on a subclass |
 
+## Features
+
+### Cards
+
+The feature table of a package README becomes cards.
+
+| Feature | What it does |
+| --- | --- |
+| [Getting started](getting-started.md) | Create an app with `npm create spinajs`, then add a route |
+| [Tables](#tables) | A card with a [link of its own](getting-started.md) in the text |
+
 ## Steps
 
 1. Create the service.

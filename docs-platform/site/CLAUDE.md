@@ -31,13 +31,14 @@ part is missing, add it to the file that owns it:
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `public/` | The favicon |
+| `../model/src/page-template.ts` | Which template a page has |
 | `../model/src/markdown-conventions.ts` | The syntax of callouts, status lines, tabs and file trees, and their checks |
 
 ## Parts for pages
 
 | Part in `src/components/ui/` | Use it for | Not for |
 | --- | --- | --- |
-| `Hero` | The top of a landing page. It holds the H1, so hide Starlight's page title there | Package and guide pages |
+| `Hero` | The top of a landing page. It holds the H1, which a `splash` page does not have | Package and guide pages |
 | `Section` | A band of a landing page, with an H2 | A heading inside an article |
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
@@ -52,6 +53,29 @@ part is missing, add it to the file that owns it:
 - A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id in `src/navigation/shell.ts`.
 - `SearchButton` clicks `site-search button[data-open-modal]` in the header. Who replaces the header search keeps that element or changes
   `SearchButton.astro`; without it the button stays disabled.
+
+## Templates
+
+`templateOf` in `../model/src/page-template.ts` names the template of a page by its path; the page has it as `pageTemplate`. All text
+stays in the Markdown of the page. A template places it and adds computed facts. To give a page a template:
+
+1. Add the name and its path to `templateOf`. The type check then asks for the next two.
+2. `TEMPLATE_RULES` in `src/content/check-docs.ts`: a check of the Markdown it needs, or `undefined`. A block that is missing is an error
+   only when the page makes no sense without it. The rules of a package README are in `../model/src/package-readme.ts`.
+3. `STARLIGHT_TEMPLATES` in `src/content/loader.ts`: `splash` for a landing page, else `doc`. A `splash` page has no page title, breadcrumb,
+   side columns, page actions, previous and next links or padding, so its component must print the H1 with `Hero`.
+4. Choose the component in `src/components/overrides/MarkdownContent.astro`. A landing page goes into the `isLanding` branch. The
+   branch of the other pages shows the first paragraph as the lead, then the package chip and the contents box. The default slot is
+   the rendered Markdown; `Astro.slots.render('default')` gives it as a string. To place the sections one by one, cut it before each
+   `<div class="sl-heading-wrapper level-h2">`, never at `<h2`, which stands inside that box. The first landing page adds one function
+   for this; the others use it.
+5. Add a page to `test/fixtures/design/docs/`. Raise `ENTRY_FORMAT` only when a plugin in `src/markdown/` changes too.
+
+Cards come from tables in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
+`Feature | What it does`. The first cell is the title with the link, the second the text. A table with other columns stays a table. The
+markup is that of `Card.astro`, except that the title is no heading, so it takes no anchor from a real one. Change both together.
+Cards of another page, with a command or a code block, are built there as well, chosen by the columns of the table. A component does
+not read cards out of HTML.
 
 ## Design rules
 

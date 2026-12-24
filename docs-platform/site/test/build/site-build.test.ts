@@ -33,6 +33,12 @@ describe('site build over a fixture repository', () => {
     expect(files).not.toContain('parts/index.html');
   });
 
+  it('has one H1 on every page, from the page title or from the component of a landing page', async () => {
+    for (const file of (await listDist(fixture)).filter((path) => path.endsWith('.html'))) {
+      expect((await readDist(fixture, file)).match(/<h1[\s>]/g), file).toHaveLength(1);
+    }
+  });
+
   it('shows the title once and keeps GitHub heading anchors', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
@@ -107,6 +113,13 @@ describe('site build over a fixture repository', () => {
     const inline = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '');
     const bundled = await Promise.all([...html.matchAll(/<script[^>]*src="\/([^"]+)"/g)].map((match) => readDist(fixture, match[1] ?? '')));
     expect([...inline, ...bundled].some((script) => script.includes('.dp-code-tabs'))).toBe(true);
+  });
+
+  it('shows the feature table of a package README as cards and keeps the table in Markdown', async () => {
+    const html = await readDist(fixture, 'alpha/index.html');
+    expect(html).toMatch(/<li class="dp-card">\s*<p class="dp-card__title"><a href="\/alpha\/01-first\/">Configuration<\/a><\/p>/);
+    expect(html).not.toContain('<table>');
+    for (const file of ['alpha/README.md', '_llms-txt/alpha.txt']) expect(await readDist(fixture, file)).toContain('| Feature | What it does |');
   });
 
   it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {

@@ -13,7 +13,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
   let browser: Browser;
 
   beforeAll(async () => {
-    fixture = await createFixture({ ...FIXTURE_TRACKED, 'docs/getting-started.md': '# Getting started\n\nText.\n', 'docs/examples/README.md': '# Examples\n\nText.\n', 'docs/tooling.md': '# Tooling\n\nText.\n', 'docs/alpha/03-long.md': `# Long\n\n## One\n\n${'Text.\n\n'.repeat(40)}## Two\n\n${'Text.\n\n'.repeat(40)}` });
+    fixture = await createFixture({ ...FIXTURE_TRACKED, 'docs/getting-started.md': '# Getting started\n\nText.\n', 'docs/examples/README.md': '# Examples\n\nText.\n', 'docs/tooling.md': '# Tooling\n\nText.\n', 'docs/beta/01-long.md': `# Long\n\n## One\n\n${'Text.\n\n'.repeat(40)}## Two\n\n${'Text.\n\n'.repeat(40)}` });
     const { code, output } = await buildSite(fixture);
     expect(code, output).toBe(0);
     browser = await chromium.launch();
@@ -77,7 +77,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
   });
 
   it('unmarks the heading in the contents list after a jump back to the top', async () => {
-    const page = await open('/alpha/03-long/', { viewport: { width: 1440, height: 800 } });
+    const page = await open('/beta/01-long/', { viewport: { width: 1440, height: 800 } });
     const list = page.locator('starlight-toc');
     expect(await list.getByRole('link').allTextContents()).toEqual(['One', 'Two']);
     await list.getByRole('link', { name: 'Two' }).click();

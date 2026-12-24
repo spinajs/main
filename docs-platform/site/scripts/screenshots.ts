@@ -12,7 +12,7 @@ const VIEWPORTS = [
   { width: 1440, height: 900, header: 64, sidebar: true },
 ] as const;
 const THEMES = ['dark', 'light'] as const;
-// The shared parts, from test/build/design.config.ts. They fill the window as on a landing page, without a sidebar.
+// The shared parts, from test/build/design.config.ts.
 const PARTS_PAGE = { id: 'parts', url: '/parts/' };
 
 type Viewport = (typeof VIEWPORTS)[number];
@@ -71,7 +71,7 @@ async function shoot(browser: Browser, origin: string, theme: Theme, viewport: V
   for (const { id, url } of pages) {
     current = id;
     await page.goto(new URL(url, origin).href, { waitUntil: 'networkidle' });
-    for (const problem of await layoutProblems(page, theme, viewport, viewport.sidebar && id !== PARTS_PAGE.id)) report(problem);
+    for (const problem of await layoutProblems(page, theme, viewport)) report(problem);
     await page.screenshot({ path: join(dir, `${id.replaceAll('/', '_')}.png`), fullPage: true });
   }
   const first = pages[0];
@@ -85,22 +85,25 @@ async function shoot(browser: Browser, origin: string, theme: Theme, viewport: V
   return problems;
 }
 
-async function layoutProblems(page: Page, theme: Theme, viewport: Viewport, hasSidebar: boolean): Promise<string[]> {
+async function layoutProblems(page: Page, theme: Theme, viewport: Viewport): Promise<string[]> {
   const seen = await page.evaluate(() => {
     const content = document.querySelector('.sl-markdown-content');
     return {
       theme: document.documentElement.dataset.theme,
       scrollWidth: document.documentElement.scrollWidth,
       header: document.querySelector('header')?.getBoundingClientRect().height,
+      landingLeft: document.querySelector('.dp-landing')?.getBoundingClientRect().left,
       overflow: content === null ? 0 : content.scrollWidth - content.clientWidth,
     };
   });
+  const hasSidebar = viewport.sidebar && seen.landingLeft === undefined;
   const sidebar = await page.locator('#starlight__sidebar').isVisible();
   return [
     ...(seen.theme === theme ? [] : [`theme is ${String(seen.theme)}`]),
     ...(seen.scrollWidth <= viewport.width ? [] : [`page scrolls sideways, content is ${seen.scrollWidth} px wide`]),
     ...(seen.overflow <= 0 ? [] : [`content is ${seen.overflow} px wider than its column`]),
     ...(seen.header === viewport.header ? [] : [`header is ${String(seen.header)} px high, expected ${viewport.header}`]),
+    ...((seen.landingLeft ?? 0) === 0 ? [] : [`landing page starts at ${String(seen.landingLeft)} px, expected 0`]),
     ...(sidebar === hasSidebar ? [] : [`sidebar is ${sidebar ? 'visible' : 'hidden'}`]),
   ];
 }

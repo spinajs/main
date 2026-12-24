@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseMarkdown } from '@docs-platform/model/content-rules';
 import { packageReadmeProblems } from '@docs-platform/model/package-readme';
 import { INDEX_SOURCE, packageKinds, parseIndexGroups, type PackageKind } from '@docs-platform/model/index-groups';
+import { templateOf, type PageTemplate } from '@docs-platform/model/page-template';
 import { readRootStatus, type StatusLine } from '@docs-platform/model/markdown-conventions';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { readSiteSettings, resolveRepoRef, type SiteSettings } from '../env.ts';
@@ -17,12 +18,16 @@ import { removeTitle } from './title.ts';
 import { loadDocsTree, type DocSource } from './tree.ts';
 
 /** Bump when the stored entry shape or the rendering pipeline changes, so cached entries are rendered again. */
-const ENTRY_FORMAT = 7;
+const ENTRY_FORMAT = 8;
+
+/** `splash` is a landing page. Its component in MarkdownContent.astro prints the H1. */
+const STARLIGHT_TEMPLATES: Record<PageTemplate, 'doc' | 'splash'> = { article: 'doc', home: 'doc', package: 'doc' };
 
 interface PreparedPage {
   page: DocSource;
   siteMarkdown: string;
   llmsMarkdown: string;
+  template: PageTemplate;
   status: Pick<StatusLine, 'status' | 'since'> | undefined;
   kind: PackageKind | undefined;
   breadcrumb: Crumb[];
@@ -70,7 +75,8 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
   const llms: LinkTargets = { ...site, pageBase: settings.siteOrigin };
   const index = buildLinkIndex(pages);
   const problems: LinkProblem[] = [];
-  const conventionProblems = packageReadmeProblems(pages, (folder) => tracked.has(`packages/${folder}/package.json`)).map((problem) => formatConventionProblem(problem.sourcePath, problem));
+  const isPackage = (folder: string): boolean => tracked.has(`packages/${folder}/package.json`);
+  const conventionProblems = packageReadmeProblems(pages, isPackage).map((problem) => formatConventionProblem(problem.sourcePath, problem));
   const readme = pages.find((page) => page.sourcePath === INDEX_SOURCE)?.markdown ?? '';
   const kinds = packageKinds(readme);
   const groups = parseIndexGroups(readme);
@@ -80,8 +86,9 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
     problems.push(...forSite.problems);
     const forLlms = rewriteLinks({ sourcePath: page.sourcePath, markdown: removeTitle(page.markdown) }, index, llms);
     const tree = parseMarkdown(page.markdown);
-    conventionProblems.push(...pageConventionProblems(page, tree).map((problem) => formatConventionProblem(page.sourcePath, problem)));
-    return { page, siteMarkdown: forSite.markdown, llmsMarkdown: forLlms.markdown, status: readRootStatus(tree), kind: kinds.get(page.package), breadcrumb: breadcrumbOf(page, pagesById, groups) };
+    const template = templateOf(page.sourcePath, isPackage);
+    conventionProblems.push(...pageConventionProblems(page.markdown, template, tree).map((problem) => formatConventionProblem(page.sourcePath, problem)));
+    return { page, siteMarkdown: forSite.markdown, llmsMarkdown: forLlms.markdown, template, status: readRootStatus(tree), kind: kinds.get(page.package), breadcrumb: breadcrumbOf(page, pagesById, groups) };
   });
   const messages = [
     ...(problems.length > 0 ? [formatLinkProblems(problems)] : []),
@@ -93,9 +100,9 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
 
 async function storePages(context: LoaderContext, settings: SiteSettings, siteDir: string, prepared: readonly PreparedPage[]): Promise<void> {
   const ids = new Set<string>();
-  for (const { page, siteMarkdown, llmsMarkdown, status, kind, breadcrumb } of prepared) {
+  for (const { page, siteMarkdown, llmsMarkdown, template, status, kind, breadcrumb } of prepared) {
     ids.add(page.id);
-    const input = { ...entryData(page, settings, status, kind), breadcrumb };
+    const input = { ...entryData(page, settings, template, status, kind), breadcrumb };
     const digest = context.generateDigest(JSON.stringify([ENTRY_FORMAT, settings.mermaid, DIAGRAM_CONFIG, input, siteMarkdown, llmsMarkdown]));
     if (context.store.get(page.id)?.digest === digest) continue;
     const data = await context.parseData({ id: page.id, data: input });
@@ -108,7 +115,7 @@ async function storePages(context: LoaderContext, settings: SiteSettings, siteDi
   }
 }
 
-function entryData(page: DocSource, settings: SiteSettings, status: PreparedPage['status'], kind: PackageKind | undefined): Record<string, unknown> {
+function entryData(page: DocSource, settings: SiteSettings, template: PageTemplate, status: PreparedPage['status'], kind: PackageKind | undefined): Record<string, unknown> {
   return {
     ...(status === undefined ? {} : { status }),
     ...(kind === undefined ? {} : { kind }),
@@ -116,6 +123,8 @@ function entryData(page: DocSource, settings: SiteSettings, status: PreparedPage
     sourcePath: page.sourcePath,
     rawUrl: page.rawUrl,
     package: page.package,
+    pageTemplate: template,
+    template: STARLIGHT_TEMPLATES[template],
     editUrl: settings.editBranch === undefined ? false : `${settings.repoUrl}/edit/${settings.editBranch}/docs/${page.sourcePath}`,
     head: [{ tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: page.rawUrl } }],
   };
