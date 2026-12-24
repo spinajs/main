@@ -1,0 +1,91 @@
+# Docs site
+
+Astro with Starlight. The pages are `docs/**/*.md`; the site adds look, navigation and computed facts, no text of its own.
+Paths below are inside `docs-platform/site/`, commands run in `docs-platform/`, unless a line says otherwise.
+
+- New text goes to `docs/`. Its rules, and which Markdown gives which block: `.claude/skills/update-docs/style-guide.md` in the
+  repository root.
+- Use an existing block before you make one. `test/fixtures/design/docs/blocks.md` shows them all.
+- Try a Starlight option or variable first, then CSS, then a replaced component.
+- Design source: Figma file `spinajs`, pages `Documentation`, `Documentation · Light`, `Documentation · 390`. Values marked
+  "not in Figma" in `theme.css` differ on purpose.
+
+## One theme
+
+All pages use one theme. A page, template or component never defines its own colour, font, card or button. When a value or a
+part is missing, add it to the file that owns it:
+
+| File | Holds |
+| --- | --- |
+| `src/theme/theme.css` | Every colour, text style, space and width for both themes, and their mapping to Starlight's variables |
+| `src/theme/code-theme.ts` | The look of code blocks. Repeats some colours of `theme.css` |
+| `src/theme/diagram-theme.ts` | The look of Mermaid diagrams. Repeats some colours of `theme.css` |
+| `src/theme/index.ts` | Fonts, logos, the list of style sheets and of replaced components |
+| `src/styles/blocks.css` | Every Markdown block, badges, the kind chip, previous and next |
+| `src/styles/mermaid.css` | The box around a diagram |
+| `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
+| `src/scripts/` | Code tabs, and the boxes that scroll sideways |
+| `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
+| `../model/src/markdown-conventions.ts` | The syntax of callouts, status lines, tabs and file trees, and their checks |
+
+## Design rules
+
+Colour and shape
+
+- Never write a colour value in a component. Use the `--docs-*` variables.
+- Green marks a link, the current place or a small marker. It is never a large strong fill.
+- `--docs-accent-ui` is for state (current item, focus), `--docs-accent` for decoration. They differ in the light theme.
+- Red and orange belong to callouts, badges and diffs. Always add a word or a sign; colour alone is not enough.
+- Corners are `--docs-radius`. No pills, circles, shadows or colour gradients. Hairlines separate, fills group.
+- Code blocks are dark in both themes. Inside them use the `--docs-code-*` colours.
+
+Type
+
+- `--docs-font` for sentences. `--docs-font-mono` for what a reader types or looks up, and for small labels.
+- Set text with `font: var(--docs-type-…)`, plus `--docs-tracking-…` where one exists.
+- Weights 400 and 500 only; no other is loaded. Upper case only for labels, table headers and buttons, set in CSS.
+- `--docs-text-soft` is for labels and counts, not for sentences.
+
+Blocks and facts
+
+- The page never scrolls sideways. A wide block scrolls inside its box: add the box to `BOXES` in `src/scripts/scroll-boxes.ts`
+  and to the `overflow-x` rule in `src/styles/blocks.css`.
+- Icons are SVG, not text arrows or emoji.
+- Counts, versions, kinds and dates are computed at build. No data source means no number, and an empty block is left out.
+- Breakpoints are `50rem` and `72rem`: Starlight has them in its own code.
+
+## Accessibility
+
+- Text contrast is 4.5:1; large text, control borders and marks 3:1; in both themes.
+- Every control has a visible focus ring (`:focus-visible` in `theme.css`). On code its colour is `--docs-code-accent`; inside a
+  scrolling box its offset is negative.
+- A click target is at least 24px, 44px in the phone header and menu.
+- A box that scrolls can be reached with Tab. A box that fits is not a tab stop.
+- One H1 per page. Icons and decoration are hidden from screen readers.
+- The page works with the keyboard only and shows all its content without JavaScript.
+
+## Prove a change
+
+| Changed | Run |
+| --- | --- |
+| A colour | `npx vitest run test/theme.test.ts` in `site/`. It checks contrast and the repeated colours. A new pair goes into its `TEXT` or `LARGE` table |
+| A style or component | `npm run screenshots -w @docs-platform/site`, about 30 s, then look at `.cache/preview/screenshots/`. Less: `-- --page blocks --theme dark`. It fails on sideways scroll, a wrong header height and console errors |
+| A plugin in `src/markdown/` | Its own test, for example `npx vitest run test/remark-steps.test.ts` in `site/`, and an example in `blocks.md`. Raise `ENTRY_FORMAT` |
+| Header, sidebar or page markup | `npm run test:build -w @docs-platform/site` |
+| Text in `docs/` | `npm run check:docs -w @docs-platform/site`, about 1 minute |
+| Anything, once at the end | `npm run typecheck -w @docs-platform/site`, `npx eslint site`, `npm test -w @docs-platform/site` |
+
+`npm run preview:fixture -w @docs-platform/site` serves the fixture pages with search, to click through. They are a small copy, not the
+real `docs/`.
+
+## Traps
+
+- **`ENTRY_FORMAT`** in `src/content/loader.ts`: raise it when the stored HTML or entry data changes, for example with `src/markdown/`
+  or `code-theme.ts`. CSS and `diagram-theme.ts` do not need it. Otherwise the cache keeps old pages, and the preview does not show that: it starts
+  without caches. Two branches that raise it to the same number merge without a conflict, so compare it with the base after
+  each merge or rebase and raise it again.
+- **One Astro command at a time per checkout.** `build`, `typecheck` and `npm run lint` write the same
+  `node_modules/.astro/data-store.json` and break it side by side. Then delete the file. The two preview commands share `.cache/preview/`.
+- **CRLF.** On Windows the files in `docs/` can have CRLF line ends. A parser accepts them; a script that edits files keeps them.
+- **Search** has no index in `astro dev`. Use the preview.
+- **`button.markdown-copy`** and its text "Copied" stay: `docs-platform/deploy/bin/csp-check.ts` looks for them.
