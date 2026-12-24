@@ -10,7 +10,7 @@ Keys under `db.Connections[]`. `IPgliteDriverOptions` types `Options`.
 | --- | --- | --- | --- | --- |
 | `db.Connections[].Driver` | `string` | required | `orm-driver-pglite`, or the string of a subclass | Selects `PgliteOrmDriver`. |
 | `db.Connections[].Name` | `string` | required | unique name | Connection name for `@Connection()` and logs. |
-| `db.Connections[].Filename` | `string` | in memory | a directory, `:memory:` | Data directory of the database, passed to PGlite as written: placeholders such as `${env:NAME}` are not expanded. The parent directory must exist. |
+| `db.Connections[].Filename` | `string` | in memory | a directory, `:memory:` | Data directory of the database, passed to PGlite as written: placeholders such as `${env:NAME}` are not expanded. The parent directory must exist. Two processes on one directory are not supported. |
 | `db.Connections[].Options.Schema` | `string \| string[]` | server default; `public` with `Shared` | one name, or a search path in order | One name is created when missing and becomes the `search_path`. A list becomes the `search_path`; nothing is created. |
 | `db.Connections[].Options.LoadDataDir` | `string \| Blob` | unset | a `dumpDataDir()` tarball: its path, or the `Blob` | The database starts as a copy of it. With `Filename`, only into a directory that holds no database: a second start fails with `Database already exists, cannot load from tarball`. |
 | `db.Connections[].Options.RelaxedDurability` | `boolean` | `false` | | `true`: a statement does not wait for the file system flush. A crash can lose the last writes. |

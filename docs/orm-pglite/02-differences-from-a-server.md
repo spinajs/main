@@ -33,7 +33,7 @@ PGlite runs the SQL of the postgres driver on one session in your process. This 
   `driver.connect()` then opens a new instance: an in-memory database starts empty, a `Filename` directory reopens at
   its last commit, and a `Shared` instance is replaced only after every connection on it has let go.
 - **`statement_timeout` has no effect.** A statement runs to its end, and Node.js runs nothing else meanwhile.
-- **A newer PostgreSQL**: PGlite 0.5.10 runs PostgreSQL 18.6, while the integration tests of `@spinajs/orm-postgres` use a 16.6 server.
+- **A newer PostgreSQL**: PGlite (`@electric-sql/pglite`) 0.5.10 runs PostgreSQL 18.6, while the integration tests of `@spinajs/orm-postgres` use a 16.6 server.
 - **Its own SQL dialect profile.** The driver declares `pglite` (`PGLITE_SQL_DIALECT`), which types raw rows exactly as the `postgresql` profile does. An app that uses PGlite in tests and postgres in production should leave `package.json#spinajs.orm.dialects` unset, or set it per connection.
 
 ## Streaming

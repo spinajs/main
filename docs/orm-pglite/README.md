@@ -1,11 +1,6 @@
 # `@spinajs/orm-pglite`
 
-PostgreSQL in the Node process, without a server. `PgliteOrmDriver` is the postgres driver (`@spinajs/orm-postgres`) over
-[PGlite](https://pglite.dev), a WASM build of PostgreSQL (`@electric-sql/pglite` 0.5.10, PostgreSQL 18.6). Queries are compiled
-by the same postgres compilers production uses, so a test on PGlite checks the SQL a server would run.
-
-It is for tests, local development and small single-process tools. It does **not** open a second session, reconnect
-after a failure, or let two processes open one data directory.
+PostgreSQL inside your Node process, without a server: for tests, local development and small single-process tools. It runs the postgres driver over [PGlite](https://pglite.dev), a WASM build of PostgreSQL, so a test checks the SQL a server would run.
 
 ## Install
 
@@ -14,6 +9,16 @@ npm install @spinajs/orm @spinajs/orm-pglite
 ```
 
 Importing `@spinajs/orm-pglite` registers the driver under `orm-driver-pglite`.
+
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| [Connection](01-connection.md) | Keep the database in memory or in a directory, choose its schema, set the wait limit |
+| [Differences from a server](02-differences-from-a-server.md) | See which results of a test on PGlite hold on a server, and which tests need a server |
+| [Snapshots and shared instances](03-snapshots-and-shared-instances.md) | Start a database as a copy of a saved one, or run many schemas on one instance |
+| [Extending the driver](04-extending-the-driver.md) | Write a subclass that prepares the database on connect, or open PGlite yourself |
+| [Recipes](recipes/README.md) | Step-by-step guides: develop without a server, a schema or a snapshot per test |
 
 ## Quick start
 
@@ -46,21 +51,31 @@ export async function countOpenOrders(): Promise<number> {
 }
 ```
 
-## Features
+## Not in this package
 
-| Section | What it covers |
+It does not open a second session, so a test of lock waits or of a concurrent commit needs a server. It does not run a failed statement again, and it does not support two processes on one data directory. Compilers, column types, upserts, transactions and error mapping come from [`@spinajs/orm-postgres`](../orm-postgres/README.md).
+
+## At a glance
+
+| Behaviour | PGlite |
 | --- | --- |
-| [Connection](01-connection.md) | Configuration keys, `IPgliteDriverOptions` |
-| [Differences from a server](02-differences-from-a-server.md) | Which results a test on PGlite proves; streams and query plans on one session |
-| [Snapshots and shared instances](03-snapshots-and-shared-instances.md) | `dumpDataDir()`, `Options.LoadDataDir`, `Options.Shared` |
-| [Extending the driver](04-extending-the-driver.md) | A driver subclass, the pool adapter |
-
-Everything else (compilers, column types, upserts, transactions, error mapping) is the postgres driver's: see
-[`@spinajs/orm-postgres`](../orm-postgres/README.md).
-
-## Recipes
-
-Step-by-step guides, from a local database without a server to a schema or a snapshot per test: [orm-pglite recipes](recipes/README.md).
+| Driver string | `orm-driver-pglite` |
+| Identifier quoting | `"double quotes"` |
+| `RETURNING` | supported |
+| Generated keys of a batch | one per inserted row, from `RETURNING` |
+| Upsert | `ON CONFLICT (cols) DO UPDATE SET c = EXCLUDED.c` |
+| Insert-or-ignore | `ON CONFLICT DO NOTHING` |
+| Isolation levels | all four accepted; with [one session](02-differences-from-a-server.md#what-differs) they never show a difference |
+| Retries | none: a failed statement is not sent again |
+| DDL in a transaction | yes, rolled back with it |
+| Datetime storage | `dateTime()` / `timestamp()` create `TIMESTAMPTZ(3)`; values are written as ISO 8601 in UTC |
+| `BIGINT` and `DECIMAL` read back | strings |
+| `driver.clock().now()` | `CURRENT_TIMESTAMP` (transaction start) |
+| Set membership | `LIKE` on the comma-joined text of a `SET` column |
+| Bind limit | `MaxBindings` `65535`; a larger insert is split |
+| Errors | `UniqueViolation`, `ConstraintViolation` and `DataException` by SQLSTATE, else `OrmException` |
+| Events | not supported: `createEvent()` / `dropEvent()` throw `MethodNotImplemented` |
+| Views | `OR REPLACE`, `TEMPORARY`, `security()`, `CHECK OPTION`; no `IF NOT EXISTS`, no `ALGORITHM` |
 
 ## Related packages
 
