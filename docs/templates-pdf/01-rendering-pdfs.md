@@ -68,7 +68,7 @@ The renderer reads `templates.pdf`; see [Renderer configuration](02-renderer-con
 - The page runs scripts and may load from any address, and its Content-Security-Policy is bypassed (`page.setBypassCSP(true)`). For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - `render()` throws `NotSupported`, so `Templates.render('x.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` reject.
 - `PdfRenderer` does not create the output directory; the `render-pdf` command does.
-- When the model carries a secret, compile first and print the HTML, as in [Print a document that carries a secret](#print-a-document-that-carries-a-secret). On `renderToFile()` and `compileToFile()` the `redact` list covers only the error the `Templates` call rejects with; a direct `PdfRenderer` call ignores it.
+- When the model carries a secret, pass its values in `redact`: a failed template compile then reports none of them, in the log lines and progress messages too. A later error, eg. from your own `performRender()`, is logged without the list; only the error a `Templates` call rejects with is redacted then.
 - Renders share one Chromium per renderer instance, each in its own page, so concurrent renders run in parallel. Nothing limits their number; see [Cap concurrent renders](../templates-puppeteer/recipes/02-cap-concurrent-renders.md).
 
 ## Best practices

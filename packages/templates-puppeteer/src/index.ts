@@ -222,6 +222,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
           ...model,
         },
         language,
+        { redact: options?.redact },
       );
 
       // template is compiled; resource loading starts with setContent
