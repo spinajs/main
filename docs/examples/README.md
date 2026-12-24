@@ -5,7 +5,7 @@ Start with how SpinaJS fits together, then open the part you need. The files on 
 ## How SpinaJS fits together
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph build["Build time"]
     code["Your code"] --> compiler["spinajs build (@spinajs/compiler, does not run your code)"]
     compiler --> manifest["app.manifest.json"]
@@ -208,3 +208,7 @@ it('reads its configuration', () => {
   assert.equal(app().config.get('app.name'), 'billing');
 });
 ```
+
+## Recipes
+
+An example shows one part. A [recipe](../recipes/README.md) builds a whole feature from several packages: sign-in with protected routes, a multi-tenant app, background jobs, uploads to S3, live updates and more.

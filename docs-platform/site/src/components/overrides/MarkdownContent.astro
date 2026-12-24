@@ -3,6 +3,7 @@ import Default from '@astrojs/starlight/components/MarkdownContent.astro';
 import { readDocMeta } from '../../content/doc-meta.ts';
 import { splitLead } from '../../content/lead.ts';
 import ContentsBox from '../ContentsBox.astro';
+import LandingPage from '../LandingPage.astro';
 import PackagePage from '../PackagePage.astro';
 import Chip from '../ui/Chip.astro';
 import WhatsNewPage from '../WhatsNewPage.astro';
@@ -19,7 +20,13 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
   {
     isLanding ? (
       <div class="dp-landing">
-        {meta?.pageTemplate === 'whats-new' ? <WhatsNewPage html={await Astro.slots.render('default')} sourcePath={meta.sourcePath} /> : <slot />}
+        {meta?.pageTemplate === 'whats-new' ? (
+          <WhatsNewPage html={await Astro.slots.render('default')} sourcePath={meta.sourcePath} />
+        ) : meta?.pageTemplate === 'landing' ? (
+          <LandingPage html={await Astro.slots.render('default')} />
+        ) : (
+          <slot />
+        )}
       </div>
     ) : html === undefined ? (
       <slot />
@@ -65,6 +72,10 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
 
     padding: 0;
     border-top: 0;
+  }
+
+  main:has(.dp-landing) {
+    --sl-main-pad: 0;
   }
 
   .dp-landing > * {

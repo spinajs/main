@@ -22,7 +22,7 @@ import { loadDocsTree, type DocSource } from './tree.ts';
 const ENTRY_FORMAT = 9;
 
 /** `splash` is a landing page. Its component in MarkdownContent.astro prints the H1. */
-const STARLIGHT_TEMPLATES: Record<PageTemplate, 'doc' | 'splash'> = { article: 'doc', home: 'doc', package: 'doc', 'whats-new': 'splash' };
+const STARLIGHT_TEMPLATES: Record<PageTemplate, 'doc' | 'splash'> = { article: 'doc', home: 'doc', landing: 'splash', package: 'doc', 'whats-new': 'splash' };
 
 interface PreparedPage {
   page: DocSource;
