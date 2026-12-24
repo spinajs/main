@@ -145,11 +145,6 @@ describe('DefaultAdminGuard', function () {
       await passes(p('root'), [revoke('a-root')]);
     });
 
-    it('keeps a null switch on, as a configuration with coerceTypes leaves it', async () => {
-      config().set(['authz', 'admin', 'guard'], { ...GUARD, preventSelfLockout: null });
-      await refused(p('root'), [revoke('a-root')], 'self_lockout');
-    });
-
     it('with both checks that read it off, privilegedPermission is not needed', async () => {
       const { privilegedPermission: _, ...noPrivileged } = GUARD;
       await world({ guard: { ...noPrivileged, preventSelfLockout: false, preventLastPrivilegedRemoval: false } });
@@ -166,12 +161,7 @@ describe('DefaultAdminGuard', function () {
       }
     });
 
-    it('keeps a check on for a non-boolean switch value', async () => {
-      config().set(['authz', 'admin', 'guard'], { ...GUARD, preventSelfLockout: 0 });
-      await refused(p('root'), [revoke('a-root')], 'self_lockout');
-    });
-
-    // The malformed values are the schema's: guard-config.test.ts. A Configuration no schema validated still leaves an absent switch on.
+    // The schema refuses null and other malformed values: guard-config.test.ts.
     it('an absent switch is on', async () => {
       await world({ guard: { service: 'DefaultAdminGuard', privilegedPermission: 'users:update' } });
       await refused(p('bob'), [grant('maintainer')], 'escalation');

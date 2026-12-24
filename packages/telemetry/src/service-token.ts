@@ -22,10 +22,7 @@ export function bridgeTelemetryToken(cfg: Pick<Configuration, 'get' | 'set'>, lo
   const token = cfg.get<string | undefined>(['telemetry', 'auth', 'token']);
   if (!token) return;
 
-  const services = cfg.get<unknown>(SERVICES) ?? [];
-  // authz-http's schema refuses a list that is not an array; this skips one that never went through it.
-  if (!Array.isArray(services)) return;
-
+  const services = cfg.get<readonly object[]>(SERVICES);
   const own = services.filter((s) => isPlainObject(s) && s.name === TELEMETRY_SERVICE);
   if (own.length > 0) {
     if (!own.every((s) => bridged.has(s))) log?.info(`telemetry.auth.token is ignored: authz.http.services already names the ${TELEMETRY_SERVICE} service`);

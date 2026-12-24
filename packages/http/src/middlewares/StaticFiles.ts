@@ -15,7 +15,7 @@ import { isMounted } from '../static-entry.js';
  * Serves the `http.Static` directories, each at its own `Route`, with `express.static` and the entry's `Options`.
  * Mounted at `http.static.order` (default 4.5): after CsrfGuard (4), before authentication (5), so a static request
  * gets CORS, the request id, the access log, throttling and maintenance mode, but no session restore or authz preload.
- * `Infinity` mounts it after every other server middleware, the 3.x placement.
+ * An order above every other one mounts it last, the 3.x placement.
  *
  * A path under a route that is no file falls through to the later middlewares and routing, unless the entry sets
  * `Options.fallthrough: false`: then it is answered with a bare 404 (403 for `dotfiles: 'deny'`), as static files

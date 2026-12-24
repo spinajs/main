@@ -15,18 +15,6 @@ import { Access, AccessController, AllowAnonymous, AuthzDomainResolver, ExplainC
 import { startApp, stopApp } from './app.js';
 import type { TestApp } from './app.js';
 
-// The in-memory test configuration applies no schema defaults.
-const AUTHZ_HTTP_TEST_DEFAULTS: [string[], unknown][] = [
-  [['authz', 'http', 'services'], []],
-  [['authz', 'http', 'explainRoute', 'enabled'], false],
-  [['authz', 'http', 'explainRoute', 'permission'], 'authz:explain'],
-  [['authz', 'http', 'links', 'query'], 'link'],
-  [['authz', 'http', 'links', 'header'], 'X-Authz-Link'],
-  [['authz', 'http', 'links', 'cookie'], null],
-  [['authz', 'http', 'access', 'domain'], 'root'],
-  [['authz', 'http', 'admin', 'domain'], 'root'],
-];
-
 const PRINCIPAL_HEADER = 'x-behaviour-principal';
 const principals = new Map<string, Principal>();
 
@@ -199,12 +187,6 @@ export function httpHarness(opts: HttpHarnessOptions = {}): BehaviourHarness {
     register(host) {
       const world = host.world;
       currentLinks = world.rbac?.links;
-      // Read whole: a key missing in a section the world sets is not filled, though a read of the key alone gives its schema default.
-      const section = testHost.config().get(['authz', 'http']);
-      for (const [path, value] of AUTHZ_HTTP_TEST_DEFAULTS) {
-        const held = path.slice(2).reduce<unknown>((at, key) => (typeof at === 'object' && at !== null ? Reflect.get(at, key) : undefined), section);
-        if (held === undefined) host.setConfig(path, value);
-      }
       if (world.lane?.http?.env !== undefined) host.setConfig(['configuration', 'isProduction'], world.lane.http.env === 'production');
       for (const [key, value] of Object.entries(world.lane?.http?.config ?? {})) host.setConfig([key], value);
       host.setConfig(['authz', 'http', 'access', 'domain'], domain);

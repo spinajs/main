@@ -8,6 +8,8 @@ import { DI, NewInstance } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Log, renderTemplate } from '@spinajs/log-common';
 
+// No Bootstrapper runs here, and the @spinajs/authn root registers its schema only in one.
+import '@spinajs/authn/register-schema';
 import { AuthnAuditRecorder } from '../src/index.js';
 
 const STRATEGY = 'KitPasswordStrategy';

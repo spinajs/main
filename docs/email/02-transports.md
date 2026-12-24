@@ -72,11 +72,12 @@ A transport receives a copy of the caller's mail. It should:
 
 ### Custom transport: HTTP mail API
 
-Use this when a provider offers an HTTP API instead of SMTP. It validates its options at resolve time, so a bad entry fails at boot.
+Use this when a provider offers an HTTP API instead of SMTP. Its `@OptionsSchema` checks the connection entry before the sender is created, so a bad entry fails at boot; see [Options schemas](../configuration/06-schema-validation.md#options-schemas).
 
 ```ts sample
 import { readFile } from 'node:fs/promises';
-import { Injectable, NewInstance, ResolveException } from '@spinajs/di';
+import { OptionsSchema } from '@spinajs/configuration';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { attachmentFile, EmailConnectionOptions, EmailSender, IEmail } from '@spinajs/email';
@@ -89,6 +90,21 @@ interface HttpApiOptions {
 
 @Injectable(EmailSender)
 @NewInstance()
+@OptionsSchema({
+  type: 'object',
+  required: ['options'],
+  properties: {
+    defaults: { type: 'object' },
+    options: {
+      type: 'object',
+      required: ['endpoint', 'apiKey'],
+      properties: {
+        endpoint: { type: 'string', minLength: 1 },
+        apiKey: { type: 'string', minLength: 1 },
+      },
+    },
+  },
+})
 export class HttpApiEmailSender extends EmailSender {
   @Logger('email')
   protected Log: Log;
@@ -99,14 +115,6 @@ export class HttpApiEmailSender extends EmailSender {
 
   protected get Api(): HttpApiOptions {
     return this.Options.options as HttpApiOptions;
-  }
-
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    if (!this.Api?.endpoint || !this.Api?.apiKey) {
-      throw new ResolveException(`Email connection ${this.Options.name} needs options.endpoint and options.apiKey`);
-    }
   }
 
   public async send(email: IEmail): Promise<void> {
@@ -162,12 +170,20 @@ export default {
 Writes every mail as JSON to a filesystem, so developers read mails without an SMTP server.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, NewInstance, ResolveException } from '@spinajs/di';
 import { fs, getFs } from '@spinajs/fs';
 import { EmailConnectionOptions, EmailSender, IEmail } from '@spinajs/email';
 
 @Injectable(EmailSender)
 @NewInstance()
+@OptionsSchema({
+  type: 'object',
+  required: ['options'],
+  properties: {
+    options: { type: 'object', required: ['fs'], properties: { fs: { type: 'string', minLength: 1 } } },
+  },
+})
 export class OutboxEmailSender extends EmailSender {
   protected Outbox: fs;
 
@@ -178,7 +194,7 @@ export class OutboxEmailSender extends EmailSender {
   public async resolve(): Promise<void> {
     await super.resolve();
 
-    const name = (this.Options.options as { fs?: string } | undefined)?.fs;
+    const { fs: name } = this.Options.options as { fs: string };
     const outbox = getFs(name);
     if (!outbox) {
       throw new ResolveException(`Email connection ${this.Options.name}: options.fs must name a registered filesystem`);
@@ -208,7 +224,7 @@ export class OutboxEmailSender extends EmailSender {
 
 ## Best practices
 
-- Validate `Options` in `resolve()` and throw `ResolveException`: a typo then fails at boot, not on the first mail.
+- Describe the connection entry with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas): a typo then fails at boot, not on the first mail. Keep in `resolve()` only what a schema cannot check, such as whether a filesystem is registered, and throw `ResolveException` there.
 - Call `attachmentFile()` instead of reading `path` yourself, so an attachment the service already read is not read again as another principal.
 - Keep provider secrets (`password`, an API key) in environment variables referenced from the config file.
 

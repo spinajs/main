@@ -3,12 +3,12 @@
  * server the suite prints one line and is skipped; ORM_TEST_REQUIRE_MSSQL=1 makes a missing server fail it.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import '@spinajs/log';
 import { Connection, createQuery, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Orm, Primary, ServerResponseMapper } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import mssql from 'mssql';
 import 'mocha';
 import { MsSqlOrmDriver } from '../src/index.js';
@@ -26,16 +26,11 @@ const WIDE_COLUMNS = Array.from({ length: 1000 }, (_v, i) => `C${i}`);
 const wideRow = (Id: number, Name: string) => ({ Id, Name, ...Object.fromEntries(WIDE_COLUMNS.map((c) => [c, Id])) });
 
 class UpsertServerConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql', Name: CONNECTION, Database: DATABASE, ...SERVER }] },
-      },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql', Name: CONNECTION, Database: DATABASE, ...SERVER }] },
+    };
   }
 }
 

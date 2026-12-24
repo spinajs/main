@@ -71,7 +71,7 @@ fs: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `fsS3` | `'fs'` and `fsS3`; `PerInstanceCheck`, one instance per provider `name`, created by `fsService` at boot | `fsS3` | other `fs` providers: `fsNative`, `fsTemp`, `@spinajs/fs-ftp`, `@spinajs/fs-onedrive` | Subclass it with `@Injectable('fs')` and `@PerInstanceCheck()` and set `service` to the subclass name. See [Custom S3 provider](05-custom-s3-provider.md). |
+| `fsS3` | `'fs'` and `fsS3`; `PerInstanceCheck`, one instance per provider `name`, created by `fsService` at boot | `fsS3` | other `fs` providers: `fsNative`, `fsTemp`, `@spinajs/fs-ftp`, `@spinajs/fs-onedrive` | Subclass it with `@Injectable('fs')` and `@PerInstanceCheck()` and set `service` to the subclass name. See [Extending the S3 provider](05-custom-s3-provider.md). |
 | `FsMiddleware` (from `@spinajs/fs`) | `Array.ofType(FsMiddleware)`, resolved on every top-level action | none | `AuthzFsMiddleware` (`@spinajs/authz-fs`), auditing middlewares | Applies to `fsS3` like to any provider; `getFs()` returns the `fsS3` instance itself. See [Middlewares](../fs/07-middlewares.md). |
 
 ## Operations
@@ -104,7 +104,7 @@ fs: {
 
 ## Important behaviour
 
-- **One AWS client config for all buckets.** Every `fsS3` provider reads `fs.s3.config`. Buckets in other accounts or regions need a subclass; see [Custom S3 provider](05-custom-s3-provider.md).
+- **One AWS client config for all buckets.** Every `fsS3` provider reads `fs.s3.config`. Buckets in other accounts or regions need a subclass; see [Extending the S3 provider](05-custom-s3-provider.md).
 - **A missing bucket is created by default.** Set `createBucketIfNotExists: false` in production, where the bucket and its policies come from infrastructure code.
 - **`write` sets no `Content-Type`.** The object is stored as `application/octet-stream`, which browsers then receive from signed URLs. `writeStream()` sets it from `options.contentType`, and `upload()` from the detected `MimeType` when file info found one.
 - **`isDir` is always `false` and `dirExists` always `true`.** A middleware's `ctx.isDir(target)` is `false` for every key, so `AuthzFsMiddleware` asks `hasEntries` as well: on `rm` a path with keys under it loses the `fs_acl` rows at it and under it, like a directory ([File ACL](../authz-fs/03-file-acl.md)).
@@ -221,5 +221,5 @@ export async function describeAttachment(key: string) {
 - [Temporary files](02-temporary-files.md): the local filesystem behind `read`, `download`, `append`, `zip` and `unzip`.
 - [Object metadata](03-object-metadata.md): what `upload` and `write` store next to the object.
 - [Signed URLs](04-signed-urls.md): links to objects without exposing the bucket.
-- [Custom S3 provider](05-custom-s3-provider.md): subclassing `fsS3`.
+- [Extending the S3 provider](05-custom-s3-provider.md): subclassing `fsS3`.
 - [`@spinajs/fs`](../fs/README.md): `fsService`, `@FileSystem()`, `getFs()` and the `fs` contract.

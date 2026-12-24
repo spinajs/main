@@ -187,7 +187,7 @@ describe("logger tests", function () {
     const request = sinon
       .stub()
       .onCall(0)
-      .returns(Promise.reject({ response: { status: 503 } }))
+      .callsFake(() => Promise.reject({ response: { status: 503 } }))
       .onCall(1)
       .returns(Promise.resolve({ status: 200 }));
     sinon.stub(axios, "create").returns({ post: request } as any);

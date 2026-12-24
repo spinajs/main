@@ -1,14 +1,13 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import _ from 'lodash';
 import { OrmException } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { TEST_MIGRATION_TABLE_NAME, db } from './common.js';
-import { mergeArrays } from './util.js';
 import { bootUow, rows, UowOrder, UowOrderItem } from './uowFixture.js';
 
 const expect = chai.expect;
@@ -16,29 +15,23 @@ chai.use(chaiAsPromised);
 
 /** `default`, `shop` and `billing` all name the connection `sqlite`; `sqlite-other` is another database. */
 class AliasConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          StrictTableCheck: false,
-          MigrationCheck: 'off',
-          DefaultConnection: 'sqlite',
-          Aliases: { shop: 'sqlite', billing: 'sqlite' },
-          Connections: [
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: TEST_MIGRATION_TABLE_NAME } },
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-other' },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+      db: {
+        StrictTableCheck: false,
+        MigrationCheck: 'off',
+        DefaultConnection: 'sqlite',
+        Aliases: { shop: 'sqlite', billing: 'sqlite' },
+        Connections: [
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: TEST_MIGRATION_TABLE_NAME } },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-other' },
+        ],
+      },
+    };
   }
 }
 
