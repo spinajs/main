@@ -11,7 +11,7 @@ It implements the whole `fs` contract except `tmppath()`, `resolvePath()` and `s
 3. `DI.resolve(fsOneDrive, [options])` creates the instance with that copy as `Options`. `@PerInstanceCheck()` returns the existing instance when one with the same `name` exists.
 4. `fsOneDrive.resolve()` runs:
    1. creates `OneDriveCredentials`, a `ClientSecretCredential` from `tenantId`, `clientId` and `clientSecret`, with `fs.onedrive.aad_endpoint` as authority host;
-   2. creates `Client` with `Client.initWithMiddleware()`, with `debugLogging` set from `debug`, `fs.onedrive.graph_endpoint` as base URL (the client adds `v1.0`) and an auth provider that requests a token for `GRAPH_SCOPE` (`https://graph.microsoft.com/.default`, read from the instance's class, so a subclass can redeclare it) on every Graph call. The token is sent to the `graph_endpoint` host, also when it is not a Microsoft Graph host.
+   2. creates `Client` with `Client.initWithMiddleware()`, with `fs.onedrive.graph_endpoint` as base URL (the client adds `v1.0`) and an auth provider that requests a token for `GRAPH_SCOPE` (`https://graph.microsoft.com/.default`, read from the instance's class, so a subclass can redeclare it) on every Graph call. The token is sent to the `graph_endpoint` host, also when it is not a Microsoft Graph host.
 
    `TempFs` is not set in `resolve()`: it is looked up lazily from `fs-temp` when first used.
 5. `fsService` publishes the instance itself under its `name`. Nothing wraps it.
@@ -33,7 +33,7 @@ sequenceDiagram
   DI->>O: new fsOneDrive(options)
   DI->>O: resolve()
   O->>O: new ClientSecretCredential(tenantId, clientId, clientSecret)
-  O->>G: Client.initWithMiddleware({ debugLogging, authProvider })
+  O->>G: Client.initWithMiddleware({ middleware, baseUrl })
   S->>S: register the instance under entry.name
   Note over O,DI: TempFs is not resolved here: the first use of TempFs calls getFs('fs-temp')
 ```
@@ -52,7 +52,7 @@ Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types t
 | `fs.providers[].drive` | `string` | none | Graph drive id | `driveRoot()` builds `/drives/{drive}` from it. Not checked at boot, because a subclass that overrides `driveRoot()` needs none; without it every operation of `fsOneDrive` throws `InvalidArgument` |
 | `fs.providers[].simpleUploadLimit` | `integer` (bytes) | `4194304` (4 MiB) | `0` to `250000000` | Largest file stored with one `PUT`; larger files go through an upload session |
 | `fs.providers[].uploadFragmentSize` | `integer` (bytes) | `10485760` (10 MiB) | a multiple of `327680` (320 KiB), from `327680` to `62586880` (below 60 MiB) | Bytes per request of an upload session, and the memory one upload holds |
-| `fs.providers[].debug` | `boolean` | `false` | `true`, `false` | Passed as `debugLogging` to the Graph client |
+| `fs.providers[].debug` | `boolean` | `false` | `true`, `false` | `true` logs the method and URL of every Graph request, file names included, to the `fs-onedrive` logger at `debug` |
 | `fs.providers[].provider` | `string` | none | `'fs-temp'` | Not read by `fsOneDrive`; `fsService` creates the named provider first. Optional: `TempFs` is resolved lazily |
 | `fs.onedrive.aad_endpoint` | `string` | `'https://login.microsoftonline.com/'` | URL | Authority host of the credential |
 | `fs.onedrive.graph_endpoint` | `string` | `'https://graph.microsoft.com/'` | URL | Graph host; requests go to this URL plus `v1.0`, and the token is sent to its host, only over `https`: requests to an `http` URL carry no token. The token scope stays `GRAPH_SCOPE` |
@@ -194,7 +194,6 @@ sequenceDiagram
 - A missing item makes `exists()`, `dirExists()`, `isDir()` and `hasEntries()` return `false`. Every other failed Graph call rejects with `IOFail`.
 - The temp provider name `fs-temp` is hard-coded and resolved lazily on first `TempFs` access; a missing provider throws `ResolveException` then, not at boot.
 - The `Config` field (`@Config('fs.onedrive')`) holds the `{ aad_endpoint, graph_endpoint }` object (`IOnedriveEndpoints`), not provider options. Provider options come from `Options`.
-- `debug: true` makes the Graph client print the URL of every request, file names included, to `console`, past the logger. Keep it off in production.
 - The auth provider calls `ClientSecretCredential.getToken()` on each Graph request and sends an empty token when the call returns `null`.
 
 ## Best practices

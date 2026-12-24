@@ -173,7 +173,6 @@ export class fsOneDriveGov extends fsOneDrive {
 
     this.Client = Client.initWithMiddleware({
       baseUrl: this.Options.graphUrl,
-      debugLogging: this.Options.debug,
       authProvider: {
         getAccessToken: async () => (await this.OneDriveCredentials.getToken(scope))?.token ?? '',
       },
