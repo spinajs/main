@@ -109,13 +109,13 @@ describe('relation write paths are transactional', function () {
     expect(await rows('uow_order_tag')).to.have.length(0);
   });
 
-  it('SingleRelation.remove rolls the owner update back with the target delete', async () => {
+  it('SingleRelation.remove rolls the owner update back when the target delete fails', async () => {
     await UowOrder.insert({ Total: 10 });
     await UowOrderItem.insert({ Sku: 'A', Qty: 1, order_id: 1 });
 
     const item = await UowOrderItem.where({ Id: 1 }).populate('Order').first();
 
-    const restore = failOn('UPDATE');
+    const restore = failOn('DELETE');
     try {
       await expect(item.Order.remove()).to.be.rejectedWith('boom');
     } finally {
@@ -123,6 +123,7 @@ describe('relation write paths are transactional', function () {
     }
 
     expect(await rows('uow_order')).to.have.length(1);
+    expect((await UowOrderItem.getOrFail(1)).order_id).to.eq(1);
   });
 
   it('nests as a savepoint inside a caller transaction', async () => {
