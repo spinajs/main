@@ -78,7 +78,7 @@ In the default `'redrive'` mode:
 | Failure | `'redrive'` (default) | `'transport'` |
 | --- | --- | --- |
 | A job fails | Left for the visibility timeout; the redrive policy dead-letters it after `maxReceiveCount` receives, without headers | Decided by `decideDelivery()`: retried with the route's `backoff` until `maxRetries`, then dead-lettered with `x-error`, `x-retry-count` and `x-original-destination` |
-| A job throws `NonRetryableError` or `PermanentJobFailure` | Left; with `queue.deduplicate` (the default) the redelivered copy finds its row `dead` and is deleted without running | Dead-lettered at once |
+| A job throws `NonRetryableError` or `PermanentJobFailure` | Left; with `queue.deduplicate` (the default) the redelivered copy finds its row `dead` and is deleted without running, except a job with a repeat schedule, which runs again | Dead-lettered at once |
 | An event fails | Left, as a job | Deleted (`onEventFailure: 'drop'`, the default), or retried and dead-lettered as a job under `onEventFailure: 'retry'` |
 | The body is not a JSON object | Left, as a job | Dead-lettered as it is; the dead letter keeps the received `x-spinajs-message-id` attribute |
 | The queue's own `RedeliverLater` (an in-flight or failed dedup claim) | Left; its `delayMs` is not used, the visibility timeout is | Redelivered after `delayMs`, with `x-retry-count` unchanged and `x-forced-count` one higher; a failed claim waits 1 s, 2 s, 4 s ... 64 s. A FIFO queue writes no header, so a failed claim waits 1 s every time |
@@ -139,7 +139,7 @@ This is the one send the consume side makes, so the consumer needs `sqs:SendMess
 
 A FIFO queue takes no per-message delay, so the attribute is never sent there and is ignored on receipt. A value that is not a number, or that is later than now + 2^31 - 1 ms (the longest delay a producer writes), is ignored too, and the message is handled at once.
 
-For a `QueueJob` consumed through `QueueService`, a failed attempt marks the `queue_jobs` row `retrying` or, after `RetryCount` retries, `dead`, then rethrows. With `queue.deduplicate` on (the default), the next delivery of a `dead` job finds a terminal row, returns without running, and the transport deletes it. So a job runs at most `RetryCount + 1` times, or fewer if the queue's `maxReceiveCount` is lower.
+For a `QueueJob` consumed through `QueueService`, a failed attempt marks the `queue_jobs` row `retrying` or, after `RetryCount` retries, `dead`, then rethrows. With `queue.deduplicate` on (the default), the next delivery of a `dead` job finds a terminal row, returns without running, and the transport deletes it. So a job runs at most `RetryCount + 1` times, or fewer if the queue's `maxReceiveCount` is lower. A job with `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` is the exception, although SQS never repeats it: a delivery that finds its row `dead` runs it again, so a job that keeps failing comes back until `maxReceiveCount`, or, on a queue without a redrive policy, until the queue's retention period ends.
 
 ## Configuration
 

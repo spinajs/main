@@ -14,7 +14,7 @@ The broker applies the schedule fields:
 
 | Transport | `delay` | `cron`, `period`, `repeat` |
 | --- | --- | --- |
-| STOMP to ActiveMQ with `schedulerSupport` on | Yes | Yes, but only the first run renders; see [Render on a schedule](#render-a-monthly-statement-for-every-customer-at-0600-on-the-1st) |
+| STOMP to ActiveMQ with `schedulerSupport` on | Yes | Yes; every run renders and overwrites the same `output.path`. For a file per run, see [Render on a schedule](#render-a-monthly-statement-for-every-customer-at-0600-on-the-1st) |
 | SQS | Yes | Ignored |
 | AMQP | Ignored: delivered at once, with a warning in the log | Ignored, same warning |
 

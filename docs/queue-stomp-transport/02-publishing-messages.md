@@ -192,7 +192,7 @@ export class TenantStompClient extends StompQueueClient {
 ## Important behaviour
 
 - `emit()` resolves only after a broker receipt on **every** routed channel. With a list route, a failure on one channel rejects `emit()` while the others may already be published.
-- A retry re-sends the message with a new receipt id. A receipt that arrives after its timeout leaves a duplicate on the broker; consumers get it twice. `QueueService` skips a job whose tracking row is already terminal (`queue.deduplicate`, default `true`); make event handlers idempotent.
+- A retry re-sends the message with a new receipt id. A receipt that arrives after its timeout leaves a duplicate on the broker; consumers get it twice. `QueueService` skips a job whose tracking row is already terminal (`queue.deduplicate`, default `true`), except a repeating job: the duplicate of a `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` message is a second schedule, and [every occurrence runs twice](../queue/01-events-and-jobs.md#important-behaviour). Make event handlers idempotent.
 - Worst case, one `emit()` takes `(emitRetries + 1) × receiptTimeout` plus the backoff delays: about 21 s with the defaults.
 - A message emitted while disconnected is buffered with no limit and no timeout. Its promise stays pending until the next connect or until `dispose()`, which rejects it. With `reconnectDelay: 0` it stays pending.
 - Buffered messages are flushed concurrently on connect; their order on the broker is not guaranteed.
