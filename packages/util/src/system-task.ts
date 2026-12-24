@@ -1,8 +1,8 @@
 const SYSTEM_TASK = Symbol.for('spinajs:system-task');
 
 /**
- * Declares that a schedule, CLI command or queue job runs as SYSTEM, and why. The reason is what an audit, the manifest
- * and `spinajs authz coverage` show for the entry point. A subclass does not inherit it.
+ * Declares that a schedule, CLI command or queue job runs as SYSTEM, and why. `spinajs build` writes the reason into
+ * the manifest, and `spinajs doctor` warns about an entry point of the app without one. A subclass does not inherit it.
  */
 export function SystemTask(reason: string): ClassDecorator {
   if (typeof reason !== 'string' || reason.trim() === '') {
