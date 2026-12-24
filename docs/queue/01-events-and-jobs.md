@@ -73,7 +73,7 @@ sequenceDiagram
 | `Name` | `string` | `emit()`, constructor | Class name. Routing and consumer filtering use it |
 | `Type` | `QueueMessageType` | `emit()`, constructor | `JOB` or `EVENT` |
 | `CreatedAt` | `DateTime` | `emit()`, constructor | Creation time |
-| `Persistent` | `boolean` | caller; `true` for `QueueJob.emit()` | Asks the transport to persist the message |
+| `Persistent` | `boolean` | caller; `true` for a job, from `QueueJob.emit()` or the constructor | Asks the transport to persist the message |
 | `Priority` | `number` | caller | Broker priority, when the transport supports it |
 | `ScheduleDelay` | `number` | caller | Milliseconds before the broker delivers the message |
 | `SchedulePeriod` | `number` | caller | Milliseconds between repeated deliveries |
@@ -165,7 +165,7 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 ## Important behaviour
 
 - **One instance per delivery.** `consume()` builds each delivery with `DI.resolve(MessageClass)`, and `@Job()` and `@Event()` mark the class `@NewInstance()`. A lifetime decorator written above them, such as `@Singleton()`, wins: deliveries then share one object, so a field missing from a later message keeps an earlier message's value, `Initiator` included.
-- **`Persistent` defaults to `true` only in `QueueJob.emit()`.** A job instance passed to `ev()` or `QueueService.emit()` keeps whatever `Persistent` you set.
+- **A job is persistent by default, an event is not.** `QueueJob.emit()` and the `QueueJob` constructor set `Persistent: true`; set it to `false` to opt out. A plain object passed to `ev()` or `QueueService.emit()` keeps whatever `Persistent` you set.
 - **`emit()` mutates its argument.** `DefaultQueueService.emit()` writes `MessageId`, `JobId` and the trace `Headers` onto the message object you pass. Emitting the same instance twice therefore sends one `MessageId` and one `JobId` twice, and the second job is skipped once the first finished. Build a new instance for each emit.
 - **A caller-supplied `JobId` is kept.** Two emits with one `JobId` share one job row; the second is skipped once the first finished (see [deduplication](03-job-tracking.md#important-behaviour)).
 - **A repeated job runs once.** Every repeat of `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` carries the same `JobId`, so with `queue.deduplicate` on (the default) the repeats after the first finished run are skipped. For recurring work, emit a new job from a [scheduled task](../scheduler/README.md).
@@ -240,19 +240,18 @@ export class SendCartReminder extends QueueJob {
   }
 }
 
-// static emit: Persistent defaults to true
+// a job is persistent by default, through the static emit or as an instance
 export async function scheduleReminder(cartId: string) {
   return SendCartReminder.emit({ CartId: cartId, ScheduleDelay: ONE_HOUR });
 }
 
-// an instance: set Persistent yourself
 export async function scheduleReminderFromInstance(cartId: string) {
-  return ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR, Persistent: true }));
+  return ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR }));
 }
 
 // a thunk for a pipeline: nothing is emitted until it is called
 export function reminderStep(cartId: string): () => Promise<string | undefined> {
-  return _ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR, Persistent: true }));
+  return _ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR }));
 }
 ```
 
