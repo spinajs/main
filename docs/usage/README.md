@@ -1,6 +1,6 @@
 # `@spinajs/usage`
 
-Anonymous usage data: SpinaJS apps send one small event a day so the maintainers know how many projects use the framework and which packages they rely on. It decides which packages get attention and which versions still need support. [One setting turns it off](#turning-it-off).
+Anonymous usage data: SpinaJS apps send one small event a day so the maintainers know how many projects use the framework and which packages they rely on. It decides which packages get attention and which versions still need support. Set `SPINAJS_USAGE_DISABLED=1` to [turn it off](#turning-it-off).
 
 ## What is sent
 
