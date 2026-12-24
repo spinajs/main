@@ -25,14 +25,14 @@ Pick a transport:
 | [Events and jobs](01-events-and-jobs.md) | Write event and job classes, emit them, and handle them in a worker |
 | [Connections and routing](02-connections-and-routing.md) | Choose the broker, the channel and the dead-letter channel of each message in config |
 | [Job tracking](03-job-tracking.md) | Read the status, progress, result and attempts of a job; needs a database |
-| [Job retention](08-job-retention.md) | Delete old job rows on a timer; off by default |
+| [Job retention](08-job-retention.md) | Delete old job rows on a timer; off by default, needs `queue.retention.maxAge` |
 
 ### Delivery
 
 | Feature | What it does |
 | --- | --- |
-| [Delivery contract](11-delivery-contract.md) | Set per message when a failure is retried, dead-lettered or dropped |
-| [Event deduplication](12-event-deduplication.md) | Skip repeats of an event; off by default, needs `@spinajs/idempotency` |
+| [Delivery contract](11-delivery-contract.md) | Set how a failure is retried, dead-lettered or dropped; SQS needs `retryMode: 'transport'` |
+| [Event deduplication](12-event-deduplication.md) | Skip repeated events per `subscriptionId`; off by default, needs `@spinajs/idempotency` |
 | [Message ids and headers](13-message-ids-and-headers.md) | Follow a message across retries and brokers, and send metadata with it |
 | [Transactional outbox](10-outbox.md) | Send a message only when your database transaction commits; off by default |
 | [Outbox table and classes](14-outbox-table-and-classes.md) | Read and repair outbox rows, or drive the relay in a test or its own process |
@@ -50,7 +50,7 @@ Pick a transport:
 
 ## Quick start
 
-Define a job, consume it in a worker, emit it from the app. With the shipped config every message goes to `BlackHoleQueueClient`; route it to a real transport in `queue.connections` (see [Connections and routing](02-connections-and-routing.md)). The worker stores job rows on the ORM connection `queue`: name one, or point `db.Aliases.queue` at another connection ([Job tracking](03-job-tracking.md#configuration)).
+Define a job, consume it in a worker, emit it from the app. With the shipped config every message goes to `BlackHoleQueueClient`; route it to a real transport in `queue.connections` (see [Connections and routing](02-connections-and-routing.md)). The worker stores job rows on the ORM connection `queue`: name one, or point `db.Aliases.queue` at another connection ([Job tracking](03-job-tracking.md#configuration)) and apply the queue migrations (`npx spinajs migrate-up`).
 
 ```ts sample
 import { DI } from '@spinajs/di';

@@ -89,7 +89,7 @@ export class JobsDbTimeSource extends DbTimeSource {
 DI.register(JobsDbTimeSource).as(DbTimeSource);
 ```
 
-This changes the time source of every package in the process that uses `DbClock`.
+This changes the time source of every package in the process that uses `DbClock`: the scheduler, workflows, idempotency, the queue outbox, `@spinajs/http-socket` with `OrmIdempotencyStore`, and the tenant lifecycle of `@spinajs/tenancy-orm`.
 
 ## Retry
 
