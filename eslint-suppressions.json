@@ -4512,7 +4512,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 27
+      "count": 21
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3

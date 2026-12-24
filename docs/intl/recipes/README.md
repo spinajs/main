@@ -8,4 +8,4 @@ Task-first guides to `@spinajs/intl`: phrase files and the `Intl` service, plura
 | [Show counts with the right plural form](02-plural-forms.md) | A phrase holds a number and each language has its own plural forms |
 | [Translate in the language of the current request](03-translate-per-request.md) | Services, templates or jobs deep in the call stack need the caller's language |
 | [Load phrases from your own source](04-load-phrases-from-your-own-source.md) | Phrases come from a translation tool export, an API or the database, or must override the files |
-| [Find and handle missing translations](05-handle-missing-translations.md) | You want a coverage check before release and a default-language fallback at runtime |
+| [Find and handle missing translations](05-handle-missing-translations.md) | You want a coverage check before release and a log of missing phrases at runtime |

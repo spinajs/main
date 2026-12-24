@@ -111,7 +111,7 @@ See [Translating text](../01-translating-text.md) for the full lookup rules and 
 ## Pitfalls
 
 - **Setting `CurrentLocale` per request.** It lives on the singleton and is shared by every concurrent request. Pass the locale on the phrase, or read the request language as in [Translate in the language of the current request](03-translate-per-request.md).
-- **No per-phrase fallback to the default language.** A `pl` table without the phrase returns the English key, not the `intl.defaultLocale` translation. To change that, see [Find and handle missing translations](05-handle-missing-translations.md).
+- **A missing phrase shows the default language.** A `pl` table without the phrase gives the `intl.defaultLocale` translation, and the key only when that is missing too. Nothing is logged; to find the gaps, see [Find and handle missing translations](05-handle-missing-translations.md).
 - **Translating before `Intl` resolves.** The globals and the `__translate*` helpers call `DI.get(Intl)`, which is empty until the first resolve: they throw a `TypeError`.
 - **The name `Intl`.** The import shadows the ECMAScript `Intl` in that module. Import it under an alias when you also format numbers or dates: `import { Intl as Translator } from '@spinajs/intl'`.
 
