@@ -1,13 +1,13 @@
 # Session data codec
 
-`encodeSessionData` and `decodeSessionData` turn the `Data` map of a session into JSON text and back. Persistent stores (db, Redis, DynamoDB) use this one pair, so a value written by one store reads back the same in another, with `Map`, `Set` and luxon `DateTime` values intact. Use it in a store of your own; `MemorySessionStore` keeps live objects and does not use it.
+`encodeSessionData` and `decodeSessionData` turn the `Data` map of a session into JSON text and back. Persistent stores (db, Redis, DynamoDB) use this one pair, so a value written by one store reads back the same in another, with `Map`, `Set`, `Date` and luxon `DateTime` values intact. Use it in a store of your own; `MemorySessionStore` keeps live objects and does not use it.
 
 ## How it works
 
 ### Encode
 
 1. `encodeSessionData(data)` wraps the map as `{ dataType: 'Map', value: [[key, value], ...] }`.
-2. `JSON.stringify` runs with a replacer that tags luxon `DateTime` values as `{ dataType: 'DateTime', value: <ISO string> }`, and `Map` and `Set` values through the shared replacer of `@spinajs/util`.
+2. `JSON.stringify` runs with a replacer that tags luxon `DateTime` values as `{ dataType: 'DateTime', value: <ISO string> }`, and `Map`, `Set` and `Date` values through the shared replacer of `@spinajs/util`.
 3. The result is a string.
 
 ### Decode
@@ -19,7 +19,7 @@
 | A string | `encodeSessionData` output, read from a text column, Redis or DynamoDB | `JSON.parse` with the matching reviver |
 | A non-null object | A MySQL `json` column, which `mysql2` hands back already parsed | A walk over the object graph that applies the same tags |
 
-1. Tags are revived bottom-up, children before parents, in the same order on both paths: `DateTime` first, then `Map` and `Set`.
+1. Tags are revived bottom-up, children before parents, in the same order on both paths: `DateTime` first, then `Map`, `Set` and `Date`.
 2. Values that are already live `Map`, `Set` or `DateTime` instances pass through unchanged.
 3. A result that is not a `Map` (valid JSON of another shape) becomes an empty `Map`.
 4. Any other input (`null`, `undefined`, a number) throws `InvalidArgument('Cannot decode session data: ...')`.
@@ -36,11 +36,11 @@
 - **Symmetric.** What `encodeSessionData` writes, `decodeSessionData` reads back with the same types, from either the string or the parsed object form.
 - **Fails loudly.** A missing or malformed payload throws instead of decoding as an empty session. An empty session would read as signed-in-but-anonymous on every request and log out the whole user base without an error.
 - **`__proto__` is data.** A payload with a literal `__proto__` key gets it as an own property on both paths; the result's prototype never changes.
-- **Plain JSON types only otherwise.** Class instances other than `Map`, `Set` and `DateTime` come back as plain objects. A JS `Date` comes back as its ISO string.
+- **Plain JSON types only otherwise.** Class instances other than `Map`, `Set`, `Date` and `DateTime` come back as plain objects.
+- **Sessions stored by an older version.** It stored a JS `Date` as its ISO string. Such a session still loads, with a string for that value.
 
 ## Best practices
 
-- Store `DateTime` values from luxon, not JS `Date`, when a session entry must come back as a date.
 - Hand `decodeSessionData` the raw column value; do not `JSON.stringify` a parsed `json` column first.
 
 ## Patterns and antipatterns

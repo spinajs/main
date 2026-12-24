@@ -8,7 +8,7 @@ import { replacer as baseReplacer, reviver as baseReviver, ICustomDataType } fro
  * Persistent session stores (db / dynamodb / redis) use this pair so the
  * `replacer` used on write and the `reviver` used on read are symmetric and
  * structural types survive the round-trip:
- *  - `Map` / `Set` via the shared @spinajs/util replacer/reviver,
+ *  - `Map` / `Set` / `Date` via the shared @spinajs/util replacer/reviver,
  *  - luxon `DateTime` via a tagged wrapper.
  *
  * The in-memory store keeps live objects and does not use this codec.
@@ -26,7 +26,8 @@ function sessionReplacer(this: Record<string, unknown>, key: string, value: unkn
   if (raw instanceof DateTime) {
     return { dataType: DATETIME_TAG, value: raw.toISO() };
   }
-  return baseReplacer(key, value);
+  // Needs the holder as well: the Date arrives here already turned into a string by its toJSON.
+  return baseReplacer.call(this, key, value);
 }
 
 /**
@@ -41,6 +42,7 @@ function sessionReviver(key: string, value: ICustomDataType | unknown): unknown 
 
 const MAP_TAG = 'Map';
 const SET_TAG = 'Set';
+const DATE_TAG = 'Date';
 
 /**
  * {@link sessionReviver} for an already-parsed object graph (a MySQL `json` column comes back parsed), walked bottom-up
@@ -76,6 +78,10 @@ function reviveSessionValue(value: unknown): unknown {
     return new Set(members.map(reviveSessionValue));
   }
 
+  if (tag === DATE_TAG) {
+    return baseReviver('', value as ICustomDataType);
+  }
+
   const out: Record<string, unknown> = {};
 
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
@@ -92,7 +98,7 @@ function reviveSessionValue(value: unknown): unknown {
 
 /**
  * Serializes a session `Data` map to a JSON string, preserving `Map` / `Set` /
- * `DateTime` values.
+ * `Date` / `DateTime` values.
  *
  * @param data - the session data map
  */
