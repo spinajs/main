@@ -24,7 +24,7 @@ part is missing, add it to the file that owns it:
 | `src/styles/blocks.css` | Every Markdown block, badges, the kind chip, previous and next, cards and chips |
 | `src/styles/mermaid.css` | The box around a diagram |
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
-| `src/scripts/` | Code tabs, and the boxes that scroll sideways |
+| `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
 | `src/components/ui/` | The parts that pages are built from, see below |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `../model/src/markdown-conventions.ts` | The syntax of callouts, status lines, tabs and file trees, and their checks |
@@ -36,12 +36,17 @@ part is missing, add it to the file that owns it:
 | `Hero` | The top of a landing page. It holds the H1, so hide Starlight's page title there | Package and guide pages |
 | `Section` | A band of a landing page, with an H2 | A heading inside an article |
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
-| `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button |
+| `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
+| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group` | Search over pages |
+| `SearchButton` | Opening the search from the home or 404 page | Filtering a list |
+| `Button` | An action, or a link that must look like one | Links in text |
 
 - The page `/parts/` shows all of them: `npm run preview:fixture -w @docs-platform/site`, or the screenshots with `-- --page parts`. It is
   `test/fixtures/parts.astro` and never gets into the published site. Add a new part or variant there.
 - The text of a `Card` and the `lead` slots take inline content only; they stand in a `<p>`.
+- `SearchButton` clicks `site-search button[data-open-modal]` in the header. Who replaces the header search keeps that element or changes
+  `SearchButton.astro`; without it the button stays disabled.
 
 ## Design rules
 

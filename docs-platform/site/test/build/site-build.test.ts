@@ -150,6 +150,12 @@ describe('site build over a fixture repository', () => {
     expect((await listDist(fixture)).some((file) => file.startsWith('pagefind/filter/'))).toBe(true);
   });
 
+  it('keeps the button in the header that SearchButton.astro clicks, on every page', async () => {
+    for (const file of (await listDist(fixture)).filter((path) => path.endsWith('.html'))) {
+      expect(await readDist(fixture, file), file).toMatch(/<site-search(?:(?!<\/site-search>)[\s\S])*<button[^>]*\sdata-open-modal[\s>=]/);
+    }
+  });
+
   it('sets the stored theme before the page can paint', async () => {
     const html = await readDist(fixture, 'alpha/index.html');
     expect(html).toMatch(/<html[^>]*data-theme="dark"/);

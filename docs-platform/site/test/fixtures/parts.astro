@@ -1,11 +1,14 @@
 ---
 import { Code } from '@astrojs/starlight/components';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Button from '../../src/components/ui/Button.astro';
 import Card from '../../src/components/ui/Card.astro';
 import CardGrid from '../../src/components/ui/CardGrid.astro';
 import Chip from '../../src/components/ui/Chip.astro';
+import FilterRow from '../../src/components/ui/FilterRow.astro';
 import Hero from '../../src/components/ui/Hero.astro';
 import Icon from '../../src/components/ui/Icon.astro';
+import SearchButton from '../../src/components/ui/SearchButton.astro';
 import Section from '../../src/components/ui/Section.astro';
 
 const mcp = `{
@@ -28,12 +31,14 @@ const examples = [
   { part: 'Jobs', title: 'Queue job', text: 'Emit from the web process, run in a worker.', pkg: '@spinajs/queue', code: "@Job()\nexport class GenerateInvoicePdf extends QueueJob {\n  public InvoiceId: number;\n}\n\nawait GenerateInvoicePdf.emit({ InvoiceId: 7 }, { delay: '5m' });" },
   { part: 'HTTP', title: 'Validation from types', text: 'The DTO is the schema. JSDoc adds limits.', pkg: '@spinajs/validation', code: 'export class CreateUser {\n  /** @minLength 1 @maxLength 80 */\n  public name: string;\n}' },
 ];
+const parts = [...new Set(examples.map((example) => example.part))].map((part) => ({ value: part, label: part, count: examples.filter((example) => example.part === part).length }));
 const page = '/http/10-responses/';
 ---
 
 <StarlightPage frontmatter={{ title: 'Shared parts', template: 'splash', pagefind: false }}>
   <Hero label="Documentation" title="Everything spinajs does." soft="Find it, read it, run it." art="home">
     <Fragment slot="lead">Every package has a page with its features, options and samples that run. Start with the guide, jump to a package, or search.</Fragment>
+    <SearchButton text="Search packages, decorators, options…" />
     <ul class="dp-chips not-content" role="list">
       <li>Popular:</li>
       {['@Get and routes', 'DI.resolve', 'Model queries', 'spinajs build', 'createTestApp', 'problem+json'].map((text) => <li><Chip href={page}>{text}</Chip></li>)}
@@ -50,6 +55,7 @@ const page = '/http/10-responses/';
   </Section>
 
   <Section title="Examples by part.">
+    <FilterRow param="part" unit="examples" options={parts} count={examples.length} placeholder="Filter by name or description" />
     <CardGrid large>
       {
         examples.map((example) => (
@@ -117,6 +123,7 @@ const page = '/http/10-responses/';
       <Card chip="@spinajs/http" label="Closest match" title="Controllers and routing" href={page} note="/http/02-controllers-and-routing" action="Open"><code>BaseController</code>, <code>@BasePath</code> and the other route decorators.</Card>
       <Card chip="@spinajs/http" title="Route arguments" href={page} note="/http/04-route-arguments" action="Open"><code>@Query</code>, <code>@Param</code>, <code>@Body</code> and the rest.</Card>
     </CardGrid>
+    <SearchButton text="Search the docs" />
     <p><a href="/"><Icon name="arrow-left" /> Docs home</a></p>
   </Hero>
 
@@ -124,8 +131,9 @@ const page = '/http/10-responses/';
     <Fragment slot="lead">The compiler reads your code once and writes a manifest; the boot, validation, the docs and the typed client all come from it.</Fragment>
   </Hero>
 
-  <Section title="Icons.">
+  <Section title="Buttons and icons.">
     <div class="row">
+      <Button href="https://github.com/spinajs/main">GitHub</Button>
       <Icon name="arrow-right" />
       <Icon name="arrow-left" />
       <Icon name="arrow-down" />
