@@ -62,10 +62,45 @@ class GiveUpPrimaryTarget extends LogTarget<ICommonTargetOptions> {
   }
 }
 
+/** Stub PRIMARY that gives up its last entry only in dispose(), after its final flush. */
+@Singleton()
+@Injectable("GiveUpOnDisposeTarget")
+class GiveUpOnDisposeTarget extends LogTarget<ICommonTargetOptions> {
+  protected Last: ILogEntry;
+
+  public write(entry: ILogEntry): void {
+    this.Last = entry;
+  }
+
+  public async dispose(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    this.OnDropped?.(this.Last);
+  }
+}
+
+/** Stub fallback that, like FileTarget, ignores entries written after dispose(). */
+@Singleton()
+@Injectable("ClosableTarget")
+class ClosableTarget extends LogTarget<ICommonTargetOptions> {
+  public static Written: ILogEntry[] = [];
+  public static Closed = false;
+
+  public write(entry: ILogEntry): void {
+    if (!ClosableTarget.Closed) {
+      ClosableTarget.Written.push(entry);
+    }
+  }
+
+  public dispose(): Promise<void> {
+    ClosableTarget.Closed = true;
+    return Promise.resolve();
+  }
+}
+
 // Stub targets are registered purely via the @Injectable decorator side-effect
 // and resolved by DI string name; reference them so the classes are retained
 // ( and the decorators run ) and TS does not flag them as unused.
-void [FlakyThenOkTarget, AlwaysRejectTarget, GiveUpPrimaryTarget, MemoryTarget];
+void [FlakyThenOkTarget, AlwaysRejectTarget, GiveUpPrimaryTarget, GiveUpOnDisposeTarget, ClosableTarget, MemoryTarget];
 
 describe("RetryingTarget ( mechanism A / retry )", () => {
   beforeEach(() => {
@@ -173,5 +208,29 @@ describe("FallbackGroupTarget ( mechanism D / drop-hook )", () => {
     const records = mem.getRecords();
     expect(records).to.have.length(1);
     expect(records[0]).to.eq(e);
+  });
+
+  it("keeps the fallback open until the primary has given up its last entry in dispose()", async () => {
+    ClosableTarget.Written = [];
+    ClosableTarget.Closed = false;
+    const target = DI.resolve<FallbackGroupTarget>("FallbackGroupTarget", [
+      {
+        name: "Fallback",
+        type: "FallbackGroupTarget",
+        options: {
+          targets: [
+            { name: "GiveUpOnDispose", type: "GiveUpOnDisposeTarget" },
+            { name: "Closable", type: "ClosableTarget" },
+          ],
+        },
+      },
+    ]);
+
+    const e = entry("last batch");
+    await target.write(e);
+    await DI.dispose();
+
+    expect(ClosableTarget.Written).to.deep.eq([e]);
+    expect(ClosableTarget.Closed).to.eq(true);
   });
 });
