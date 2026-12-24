@@ -83,7 +83,7 @@ try {
 }
 ```
 
-The client is plain `fetch`, browser-safe, and throws `ProblemError` for every non-2xx reply. Options, and how to add behaviour to the generated types without editing them: [`@spinajs/client`](client/README.md#options).
+The client is plain `fetch`, browser-safe, and throws `ProblemError` for every non-2xx reply. Options, and how to add behaviour to the generated types without editing them: [`@spinajs/client`](client/README.md).
 
 `--zod` writes `client.zod.ts` with zod schemas that accept exactly what the server's validation accepts, checked against the server's own validator in the test suite, and a diagnostic wherever zod has to accept more. `routeSchemas` gives each route argument its schema for a form resolver. See [zod schemas](client/zod.md).
 

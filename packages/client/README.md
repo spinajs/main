@@ -14,4 +14,4 @@ Typed HTTP client for SpinaJS applications. The runtime (`@spinajs/client/runtim
 | `credentials` | not set | Passed to `fetch`; `include` sends cookies in a browser |
 | `onProblem` | none | Called with the problem document before `ProblemError` is thrown |
 
-A non-2xx reply rejects with `ProblemError` (`status`, `problem`). The generated file is build output: never edit it. To add behaviour to the DTOs, merge a class with the generated interface, wrap the client, or use plain functions; see [Extending generated types](../../docs/client/README.md#extending-generated-types).
+A non-2xx reply rejects with `ProblemError` (`status`, `problem`). The generated file is build output: never edit it. To add behaviour to the DTOs, merge a class with the generated interface, wrap the client, or use plain functions; see [Extending generated types](../../docs/client/extending-generated-types.md).
