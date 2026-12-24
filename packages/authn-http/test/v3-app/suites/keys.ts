@@ -62,8 +62,8 @@ export function keyGateSuite(): void {
     /** A container with a KeyRegistry and a configuration that holds `values` (config path → value) only. */
     const withConfig = (values: Record<string, unknown>): IContainer => {
       const c = new Container().child();
-      c.register({ StubKeyRegistry: () => ({}) }.StubKeyRegistry).as(KeyRegistry as never);
-      c.register({ StubConfiguration: () => ({ get: (path: string) => values[path] }) }.StubConfiguration).as(Configuration as never);
+      c.register({ StubKeyRegistry: () => ({}) }.StubKeyRegistry).as(KeyRegistry);
+      c.register({ StubConfiguration: () => ({ get: (path: string) => values[path] }) }.StubConfiguration).as(Configuration);
       return c;
     };
     const CHALLENGE = 'authn.keys.challenge.audience';

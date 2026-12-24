@@ -118,7 +118,7 @@ export async function rememberDevice(userId: number, fingerprint: string): Promi
 - `supportedFeatures().insertReturning` is `true` on this driver, so the model layer adds `RETURNING <primary key>` to every insert of a model with an `auto` key and reads one key per inserted row, in order.
 - `executeOnDb()` resolves an insert or upsert with `{ RowsAffected, LastInsertId: 0, Returning: rows }`. `LastInsertId` is always `0`.
 - `PostgresOnDuplicateQueryCompiler` writes each column to update as `"col" = EXCLUDED."col"`, which applies each row's own value in a multi-row upsert. A `RawQuery` entry is copied as is, with its bindings.
-- With `whenSame('owner_id')` each column becomes `"col" = CASE WHEN "t"."owner_id" = EXCLUDED."owner_id" THEN EXCLUDED."col" ELSE "t"."col" END` (`"t"` is the table or its alias), and `owner_id` itself is not assigned. A conflicting row of another owner keeps its values and still comes back from `RETURNING`. PGlite compiles the same. See [Guarded upserts](../../orm/05-query-builder.md#guarded-upserts).
+- With `whenSame('owner_id')` each column becomes `"col" = CASE WHEN "t"."owner_id" = EXCLUDED."owner_id" THEN EXCLUDED."col" ELSE "t"."col" END` (`"t"` is the table or its alias), and `owner_id` itself is not assigned. A conflicting row of another owner keeps its values and still comes back from `RETURNING`. PGlite compiles the same. See [Guarded upserts](../../orm/29-insert-update-and-delete.md#guarded-upserts).
 - An upsert returns `RETURNING *` unless `returning()` was called before `onDuplicate()`, as in `receiveDelivery`.
 - Errors are mapped by SQLSTATE:
 
@@ -156,6 +156,6 @@ The SQL of each builder call is listed in [Queries and inserts](../03-queries-an
 ## See also
 
 - [Queries and inserts](../03-queries-and-inserts.md)
-- [Connection and pooling: Errors](../01-connection-and-pooling.md#errors)
+- [Connection: Errors](../01-connection-and-pooling.md#errors)
 - [Model API: Insert](../../orm/03-model-api.md#insert)
-- [Query builder: Insert, update and delete](../../orm/05-query-builder.md#insert-update-and-delete)
+- [Insert, update and delete](../../orm/29-insert-update-and-delete.md)

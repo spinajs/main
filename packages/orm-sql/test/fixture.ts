@@ -6,20 +6,14 @@ import { SqlDropEventQueryCompiler, SqlDropTableQueryCompiler, SqlEventQueryComp
 import { CatalogReader, OrmDriver, IColumnDescriptor, InStatement, RawQueryStatement, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, OrderByQueryCompiler, OnDuplicateQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, GroupByStatement, DateTimeWrapper, DateWrapper, ITransactionContext, ITransactionOptions, AlterColumnQueryCompiler, TableCloneQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TableAliasCompiler, TruncateTableQueryCompiler, DatetimeValueConverter, DropTableCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, TimeValueConverter, RawSchemaQueryCompiler, ServerResponseMapper, InsertQueryBuilder, extractModelDescriptor, pkColumns, IdentifierQuoter, LiteralQuoter, InSetStatement, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler } from '@spinajs/orm';
 import { SqlInSetStatement, SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper } from '../src/statements.js';
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { NewInstance } from '@spinajs/di';
-import _ from 'lodash';
 import { join, normalize, resolve } from 'path';
 import { SqlDatetimeValueConverter, SqlTimeValueConverter } from '../src/converters.js';
 import { SqlDefaultValueBuilder } from './../src/builders.js';
 import { BacktickIdentifierQuoter, SqlDriver } from '../src/index.js';
 import { SqlLiteralQuoter } from '../src/literals.js';
 import { SqlCreateViewQueryCompiler } from '../src/views.js';
-
-export function mergeArrays(target: any, source: any) {
-  if (_.isArray(target)) {
-    return target.concat(source);
-  }
-}
 
 export function dir(path: string) {
   return resolve(normalize(join(process.cwd(), 'test', path)));
@@ -216,35 +210,29 @@ export class ConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [
+          {
+            name: 'Empty',
+            type: 'BlackHoleTarget',
+          },
+        ],
 
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [
-            {
-              name: 'Empty',
-              type: 'BlackHoleTarget',
-            },
-          ],
-
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          // FakeSqliteDriver.tableInfo() reports every table missing.
-          StrictTableCheck: false,
-          Connections: [
-            {
-              Driver: 'sqlite',
-              Filename: 'foo.sqlite',
-              Name: 'sqlite',
-            },
-          ],
-        },
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+      db: {
+        // FakeSqliteDriver.tableInfo() reports every table missing.
+        StrictTableCheck: false,
+        Connections: [
+          {
+            Driver: 'sqlite',
+            Filename: 'foo.sqlite',
+            Name: 'sqlite',
+          },
+        ],
+      },
+    };
   }
 }

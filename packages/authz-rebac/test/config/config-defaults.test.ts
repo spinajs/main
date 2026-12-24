@@ -1,7 +1,7 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { bootConfiguration } from '@spinajs/authz-testing';
+import { bootConfiguration, violationPaths } from '@spinajs/authz-testing';
 import type { IContainer } from '@spinajs/di';
 
 import shipped from '../../src/config/rebac.js';
@@ -28,5 +28,25 @@ describe('authz-rebac shipped config', () => {
 
   it('passes the schema unchanged', async () => {
     expect(await rebacAfterBoot({ authz: structuredClone(shipped.authz) })).to.deep.equal(shipped.authz.rebac);
+  });
+
+  it('keeps every form of a permission rewrite', async () => {
+    const permissions = {
+      shorthand: 'viewer',
+      computed: { computed: 'viewer' },
+      tupleToUserset: { tupleToUserset: { tupleset: 'parent', computed: 'viewer' } },
+      union: { union: ['viewer', { computed: 'editor' }] },
+      intersection: { intersection: ['viewer', 'editor'] },
+      exclusion: { exclusion: { base: 'viewer', subtract: 'blocked' } },
+    };
+    const rebac = (await rebacAfterBoot({ authz: { rebac: { namespaces: { doc: { permissions } } } } })) as { namespaces: { doc: { permissions: unknown } } };
+
+    expect(rebac.namespaces.doc.permissions).to.deep.equal(permissions);
+  });
+
+  it('refuses a rewrite with two forms or an unknown one', async () => {
+    for (const view of [{ union: ['viewer'], computed: 'viewer' }, { any: ['viewer'] }]) {
+      expect(await violationPaths(rebacAfterBoot({ authz: { rebac: { namespaces: { doc: { permissions: { view } } } } } }))).to.include('authz.rebac.namespaces.doc.permissions.view');
+    }
   });
 });

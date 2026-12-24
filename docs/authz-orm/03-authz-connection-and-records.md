@@ -15,7 +15,7 @@ authz-orm keeps the ancestor table and the scope attribute tables on the ORM con
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `db.Aliases.authz` | `string` | `'default'` (authz-orm, authz-rbac and authz-abac package config) | a connection `Name` from `db.Connections` | The database of every authz table: `authz_resource_ancestor`, `authz_scope_attribute`, `authz_scope_attribute_version`, and the RBAC and ABAC tables. It must also hold the `@AccessResource` tables. |
+| `db.Aliases.authz` | `string` | `'default'` (authz-orm package config) | a connection `Name` from `db.Connections` | The database of every authz table: `authz_resource_ancestor`, `authz_scope_attribute`, `authz_scope_attribute_version`, and the RBAC and ABAC tables. It must also hold the `@AccessResource` tables. |
 
 `db.Aliases.authz` is the only key that moves these tables. No package reads `authz.rbac.connection` or `authz.admin.connection`; such a key is ignored.
 

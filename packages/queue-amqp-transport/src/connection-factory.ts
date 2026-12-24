@@ -13,7 +13,7 @@ import type { IAmqpConnectionOptions } from './options.js';
  */
 DI.register(async (container, options: IQueueConnectionOptions) => {
   const cfg = container.get(Configuration)!;
-  const appName = cfg.get<string>('app.name', 'no-app');
+  const appName = cfg.get<string>('app.name');
   const env = cfg.get<string>('process.env.APP_ENV', 'development');
 
   // an entry of queue.connections is checked already, one given to DI.resolve() is not

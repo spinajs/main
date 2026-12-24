@@ -75,7 +75,7 @@ export class TestLog {
 /** Registers {@link TestLog} as the Log unless one is registered; the returned function undoes exactly that. */
 export function installTestLog(): () => void {
   if (DI.check(Log)) return () => {};
-  DI.register(TestLog).as(Log as never);
+  DI.register(TestLog).as(Log);
   TestLog.clear();
   return () => {
     DI.uncache(TestLog);

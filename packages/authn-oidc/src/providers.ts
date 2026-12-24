@@ -45,7 +45,7 @@ export class OidcProviders extends AsyncService {
   protected Oidc: ConfiguredOidc;
 
   @Config('authn.linking')
-  protected GlobalLinking: { jit: boolean; byVerifiedEmail: boolean } | undefined;
+  protected GlobalLinking: { jit: boolean; byVerifiedEmail: boolean };
 
   @Config('authn.http.publicOrigin')
   protected PublicOrigin: string | null | undefined;
@@ -58,8 +58,7 @@ export class OidcProviders extends AsyncService {
   public async resolve(): Promise<void> {
     // A @Config read needs the container's Configuration resolved; the env needs the object itself (SR-16).
     this.env = appEnvOf(this.Configuration);
-    // === true: the strategy reads these as truthy, and a value set at runtime never went through the schema.
-    this.linking = { jit: this.GlobalLinking?.jit === true, byVerifiedEmail: this.GlobalLinking?.byVerifiedEmail === true };
+    this.linking = { jit: this.GlobalLinking.jit, byVerifiedEmail: this.GlobalLinking.byVerifiedEmail };
     this.options = buildOidcOptions(this.Oidc, this.env, {
       linking: this.linking,
       log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)) },

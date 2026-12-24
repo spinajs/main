@@ -234,7 +234,7 @@ export async function recordCardPayment(customerId: number, amount: number, last
 ## Related
 
 - [Models](02-models.md): `@Model()`, descriptor inheritance and why each mapped class needs its own decorators.
-- [Query builder](05-query-builder.md): query middleware, `QueryMiddleware` and `IQueryMiddleware`.
+- [Query middlewares](30-query-middlewares.md): the hooks, `QueryMiddleware` and `IQueryMiddleware`.
 - [Relations](06-relations.md): `populate()` on a query and on a relation object.
 - [Unit of work](07-unit-of-work.md): identity map keyed by table.
 - [Converters and hydration](04-converters-and-hydration.md): the hydrators that build nested relation rows.

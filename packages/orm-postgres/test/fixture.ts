@@ -2,17 +2,11 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { NewInstance } from '@spinajs/di';
 import { CatalogReader, OrmDriver, IColumnDescriptor } from '@spinajs/orm';
-import _ from 'lodash';
 
 import { PostgresCatalogReader, PostgresOrmDriver } from '../src/index.js';
-
-export function mergeArrays(target: any, source: any) {
-  if (_.isArray(target)) {
-    return target.concat(source);
-  }
-}
 
 /**
  * The real driver with the database taken out: resolve() registers the full postgres
@@ -63,38 +57,32 @@ export class ConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [
-            {
-              name: 'Empty',
-              type: 'BlackHoleTarget',
-            },
-          ],
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          // FakePostgresDriver has no database: tableInfo() reports every table missing.
-          StrictTableCheck: false,
-          Connections: [
-            {
-              Driver: 'postgres',
-              Name: 'postgres',
-              Host: 'localhost',
-              Port: 15432,
-              User: 'postgres',
-              Password: 'postgres',
-              Database: 'test',
-            },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [
+          {
+            name: 'Empty',
+            type: 'BlackHoleTarget',
+          },
+        ],
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+      db: {
+        // FakePostgresDriver has no database: tableInfo() reports every table missing.
+        StrictTableCheck: false,
+        Connections: [
+          {
+            Driver: 'postgres',
+            Name: 'postgres',
+            Host: 'localhost',
+            Port: 15432,
+            User: 'postgres',
+            Password: 'postgres',
+            Database: 'test',
+          },
+        ],
+      },
+    };
   }
 }

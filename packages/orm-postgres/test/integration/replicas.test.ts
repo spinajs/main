@@ -1,10 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, Model, ModelBase, Orm, OrmDriver, Primary, QueryContext, readYourWrites } from '@spinajs/orm';
-import _ from 'lodash';
 import { randomBytes } from 'node:crypto';
 import { PostgresOrmDriver } from '../../src/index.js';
 import { adminQuery, PG_SERVER, requirePostgres } from './support.js';
@@ -12,28 +12,23 @@ import { adminQuery, PG_SERVER, requirePostgres } from './support.js';
 const database = `orm_replicas_${randomBytes(4).toString('hex')}`;
 
 class ReplicaConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [
-            {
-              Driver: 'orm-driver-postgres',
-              Name: 'pgrr',
-              ...PG_SERVER,
-              Database: database,
-              Options: { Schema: 'public' },
-              Replicas: [{ Options: { Schema: 'replica' } }],
-            },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [
+          {
+            Driver: 'orm-driver-postgres',
+            Name: 'pgrr',
+            ...PG_SERVER,
+            Database: database,
+            Options: { Schema: 'public' },
+            Replicas: [{ Options: { Schema: 'replica' } }],
+          },
+        ],
       },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+    };
   }
 }
 

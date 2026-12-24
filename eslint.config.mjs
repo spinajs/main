@@ -22,7 +22,7 @@ export default defineConfig(
       'fixtures/*/.next/**',
       'fixtures/*/generated/**',
       // Their tsconfig.json does not include test/, so the typed rules have no program for it.
-      'packages/{di,exceptions,fs-onedrive,orm-threading,session-provider-redis,templates-csv,threading,util}/test/**',
+      'packages/{di,orm-threading,session-provider-redis,util}/test/**',
       // Files copied into new apps; they compile only inside a generated app.
       'packages/create-spinajs/templates/**',
     ],

@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Class, DI, IContainer } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, ConnectionSessionSettings, ConnectionState, DataException, DefaultReplicaRouter, HasMany, Migration, Model, ModelBase, Orm, OrmDriver, OrmMigration, OrmMigrator, Primary, QueryContext, readYourWrites, Relation, ReplicaRouter, resolveMigrationTool } from '@spinajs/orm';
@@ -11,7 +12,6 @@ import { join } from 'node:path';
 import sinon from 'sinon';
 import sqlite3 from 'sqlite3';
 import { SqliteOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const PRIMARY_FILE = join(process.cwd(), 'test', 'routed-primary.sqlite');
 const REPLICA_FILE = join(process.cwd(), 'test', 'routed-replica.sqlite');
@@ -26,19 +26,14 @@ function removeFiles(): void {
 }
 
 class RoutedConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [{ Driver: 'orm-driver-sqlite', Name: 'routed', Filename: PRIMARY_FILE, Replicas: [{ Filename: REPLICA_FILE }] }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [{ Driver: 'orm-driver-sqlite', Name: 'routed', Filename: PRIMARY_FILE, Replicas: [{ Filename: REPLICA_FILE }] }],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 
@@ -689,10 +684,8 @@ describe('read replicas on sqlite', function () {
 
 /** sqlite holds a native cursor only on a WAL file it has read handles for; replicas inherit `Pool`. */
 class RoutedCursorConf extends RoutedConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    const connections = (this.Config as { db: { Connections: Array<Record<string, unknown>> } }).db.Connections;
-    Object.assign(connections.find((c) => c.Name === 'routed')!, { Pool: { Max: 3 } });
+  protected onLoad(): IConfigLike {
+    return _.merge(super.onLoad(), { db: { Connections: [{ Pool: { Max: 3 } }] } });
   }
 }
 
@@ -827,19 +820,14 @@ describe('read replicas on sqlite with a native stream cursor', function () {
 });
 
 class MixedDriverConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          Connections: [{ Driver: 'orm-driver-sqlite', Name: 'mixed', Filename: ':memory:', Replicas: [{ Driver: 'orm-driver-postgres' }] }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [{ Driver: 'orm-driver-sqlite', Name: 'mixed', Filename: ':memory:', Replicas: [{ Driver: 'orm-driver-postgres' }] }],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 
