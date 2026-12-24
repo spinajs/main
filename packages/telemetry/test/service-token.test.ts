@@ -71,8 +71,8 @@ describe('bridgeTelemetryToken', () => {
     ]);
   });
 
-  it('creates authz.http.services when it is missing', () => {
-    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } } });
+  it('adds both entries to the empty list the schema defaults to', () => {
+    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } }, authz: { http: { services: [] } } });
     bridgeTelemetryToken(config);
     expect(services(config)).to.have.length(2);
   });
@@ -88,7 +88,7 @@ describe('bridgeTelemetryToken', () => {
 
   it('adds no duplicates when it runs again', () => {
     const log = recordingLog();
-    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } } });
+    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } }, authz: { http: { services: [] } } });
     bridgeTelemetryToken(config, log);
     bridgeTelemetryToken(config, log);
     expect(services(config)).to.have.length(2);
@@ -104,12 +104,6 @@ describe('bridgeTelemetryToken', () => {
     expect(log.lines).to.have.length(1);
     expect(log.lines[0]).to.contain('telemetry.auth.token');
     expect(log.lines[0]).to.not.contain('secret');
-  });
-
-  it('leaves a malformed authz.http.services for authz-http to report', () => {
-    const config = memoryConfig({ telemetry: { auth: { token: 'secret' } }, authz: { http: { services: 'nope' } } });
-    bridgeTelemetryToken(config);
-    expect(services(config)).to.eq('nope');
   });
 });
 

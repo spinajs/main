@@ -50,6 +50,14 @@ describe('site build over a fixture repository', () => {
     }
   });
 
+  it('has a 404 page that works at every address and is in no list of pages', async () => {
+    const html = await readDist(fixture, '404.html');
+    expect(html).toContain('<title>Page not found | SpinaJS</title>');
+    // The template of a search hit has a placeholder as its address.
+    expect([...html.matchAll(/ (?:href|src)="([^"]*)"/g)].map(([, url]) => url).filter((url) => !/^(?:\/|#|https:|\{\{)/.test(url ?? ''))).toEqual([]);
+    for (const file of ['sitemap-0.xml', 'llms.txt', 'llms-full.txt']) expect(await readDist(fixture, file), file).not.toMatch(/\/404|Moved or renamed/);
+  });
+
   it('shows the title once and keeps GitHub heading anchors', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
@@ -305,7 +313,7 @@ describe('site build over a fixture repository', () => {
       },
     ]);
     expect([...html.matchAll(/<a href="#(core|data--storage)"/g)].map(([, id]) => id)).toEqual(['core', 'data--storage']);
-    expect([...html.matchAll(/<button[^>]*data-value(?:="([^"]*)")?/g)].map(([, value]) => value)).toEqual([undefined, 'Core', 'Driver', 'Integration']);
+    expect([...html.slice(html.indexOf('<main')).matchAll(/<button[^>]*data-value(?:="([^"]*)")?/g)].map(([, value]) => value)).toEqual([undefined, 'Core', 'Driver', 'Integration']);
     expect(html).not.toContain('data-pagefind-body');
   });
 

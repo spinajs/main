@@ -1,7 +1,6 @@
 ---
 /** One item of a CardGrid. Slots: the text (inline content only), and `code` for a code block that fills the width of the card. */
 import Chip from './Chip.astro';
-import Icon from './Icon.astro';
 
 interface Props {
   title: string;
@@ -54,7 +53,7 @@ const { title, id, href, label, chip, command, links, note, action, filter } = A
         {note && <span class="dp-card__note">{note}</span>}
         {action && (
           <span class="dp-card__action" aria-hidden="true">
-            {action} <Icon name="arrow-right" />
+            {action}
           </span>
         )}
       </div>

@@ -68,8 +68,7 @@ The generated application starts in `src/index.ts`.
 | `logger.targets` | `object[]` | one `ConsoleTarget` named `Console` | | Where log entries go. |
 | `logger.rules` | `object[]` | every logger at level `info` to `Console` | | Which entries reach which target. |
 
-```ts
-// src/config/http.ts
+```ts title="src/config/http.ts"
 import '../env.js';
 
 export default {

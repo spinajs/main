@@ -362,7 +362,7 @@ An `execute()` that needs only part of the built-in work returns one of these. E
 
 A class that writes the body itself applies the options with `_setHeaders(res, options)` and `_setCoockies(res, options)` before it writes. `_setCoockies` signs the cookies marked `signed` and adds the defaults of `http.cookie.options`.
 
-`mergeVary(...values)` joins `Vary` values into one without duplicates.
+`mergeVary(...values)` returns the field names of several `Vary` values (`VaryValue`, a header value or `undefined`), each name once.
 
 ## Important behaviour
 

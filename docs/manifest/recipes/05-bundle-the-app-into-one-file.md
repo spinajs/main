@@ -125,4 +125,4 @@ See [Bundle](../04-runtime-modes.md#bundle), [Package roots](../04-runtime-modes
 - [Ship a container image that boots from the manifest](04-ship-a-container-image.md)
 - [Deploying a manifest-built app](../deploying.md#one-file-bundle)
 - [Compile cache](../../http/README.md#compile-cache)
-- [`buildAppManifest`](../../compiler/README.md#buildappmanifest)
+- [`buildAppManifest`](../../compiler/01-build-api.md#build-an-application)

@@ -34,7 +34,7 @@ function typeNamed<T>(name: string, base: ServiceBase<T>, container: IContainer)
   return undefined;
 }
 
-function typeOf<T>(key: string, base: ServiceBase<T>, service: string | Function, container: IContainer): Constructor<T> {
+function typeOf<T>(key: string, base: ServiceBase<T>, service: unknown, container: IContainer): Constructor<T> {
   if (typeof service === 'string') {
     const type = typeNamed(service, base, container);
     if (!type) {

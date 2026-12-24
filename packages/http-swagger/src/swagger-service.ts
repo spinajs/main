@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AsyncService, Autoinject, Container, DI, LazyInject, Singleton, type IContainer } from '@spinajs/di';
 import { UnexpectedServerError } from '@spinajs/exceptions';
-import { Config, effectiveManifestOf, type EffectiveManifest } from '@spinajs/configuration';
+import { Config, effectiveManifestOf, type EffectiveManifest, type ManifestSettings } from '@spinajs/configuration';
 import { Controllers, PROBLEM_DETAILS_SCHEMA } from '@spinajs/http';
-import { loadRuntimeManifest, type ManifestMode } from '@spinajs/manifest';
+import { loadRuntimeManifest } from '@spinajs/manifest';
 import { manifestToOpenApi, type OpenApiOptions } from '@spinajs/openapi';
 import { Logger, Log } from '@spinajs/log';
 import { SwaggerDocCache } from './swagger-cache.js';
@@ -51,12 +51,12 @@ export class SwaggerService extends AsyncService {
    * or Swagger "Try it out" hits the wrong URL. Only used as a fallback when
    * an explicit swagger.basePath isn't configured.
    */
-  @Config('http.controllers.route.prefix', { defaultValue: '' })
+  @Config('http.controllers.route.prefix')
   protected RoutePrefix!: string;
 
   /** Read only by an app built without the configuration source, which decides the switch otherwise. */
-  @Config('system.manifest', { defaultValue: { path: 'app.manifest.json', mode: 'off' } })
-  protected ManifestConfig!: { path: string; mode: ManifestMode };
+  @Config('system.manifest')
+  protected ManifestConfig!: ManifestSettings;
 
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -133,7 +133,7 @@ export class SwaggerService extends AsyncService {
     // actual mounted URLs when no explicit swagger.basePath is set.
     const config = {
       ...baseConfig,
-      basePath: baseConfig.basePath || this.RoutePrefix || '',
+      basePath: baseConfig.basePath || this.RoutePrefix,
     };
 
     const { settings, manifest } = this.effectiveManifest();

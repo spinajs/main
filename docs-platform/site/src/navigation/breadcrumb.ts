@@ -27,3 +27,11 @@ export function breadcrumbOf(page: DocFileInfo, pagesById: ReadonlyMap<string, D
 export function underTab(tab: Crumb, above: readonly Crumb[]): Crumb[] {
   return [tab, ...above.slice(above.findIndex(({ url }) => url !== undefined && url === tab.url) + 1)];
 }
+
+/** The place of a page in a search hit, which has less room: an area is left out when a package follows it. */
+export function searchPlace(above: readonly Crumb[]): string {
+  return above
+    .filter(({ url }, index) => index === 0 || index === above.length - 1 || url !== undefined)
+    .map(({ label }) => label)
+    .join(' / ');
+}

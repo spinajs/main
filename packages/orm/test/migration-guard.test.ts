@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI, NewInstance } from '@spinajs/di';
 import * as chai from 'chai';
 import 'mocha';
@@ -93,9 +94,7 @@ class GuardTestConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
+  protected onLoad(): IConfigLike {
     const connection = (name: string) => ({
       Driver: 'guard-test-driver',
       Name: name,
@@ -107,7 +106,7 @@ class GuardTestConf extends FrameworkConfiguration {
       },
     });
 
-    this.Config = {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       db: {
         StrictTableCheck: false,

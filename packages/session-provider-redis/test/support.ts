@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { AbsoluteExpiration, DefaultSessionIssuer, SessionExpirationProvider, SessionProvider, SlidingCappedExpiration, SlidingExpiration } from '@spinajs/authn-session';
@@ -10,23 +11,23 @@ import { RedisSessionStore } from '../src/index.js';
 let sessionOverrides: Record<string, unknown> = {};
 
 export class RedisSessionTestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.merge(this.Config, {
-      authn: {
-        session: {
-          service: 'RedisSessionStore',
-          expiration: { service: 'SlidingExpiration', ttl: 60 },
-          redis: {},
+  protected onLoad(): IConfigLike {
+    return _.merge(
+      {
+        authn: {
+          session: {
+            service: 'RedisSessionStore',
+            expiration: { service: 'SlidingExpiration', ttl: 60 },
+            redis: {},
+          },
+        },
+        logger: {
+          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
         },
       },
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-    });
-    _.merge(this.Config, { authn: { session: sessionOverrides } });
+      { authn: { session: sessionOverrides } },
+    );
   }
 }
 

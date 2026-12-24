@@ -16,6 +16,7 @@ const THEMES = ['dark', 'light'] as const;
 const ASTRO_PAGES = [
   { id: 'packages', url: '/packages/' },
   { id: 'parts', url: '/parts/' },
+  { id: 'not-found', url: '/404.html' },
 ];
 
 type Viewport = (typeof VIEWPORTS)[number];

@@ -621,6 +621,18 @@ function isAggregateColumn(model: Constructor<ModelBase> | undefined, column: st
   return extractModelDescriptor(model)?.Columns.find((c) => c.Name === column)?.Aggregate ?? false;
 }
 
+function refuseUnmatchable(val: readonly unknown[] | undefined, not: boolean): void {
+  // A driver binds NaN as NULL, and `NOT IN (..., NULL)` matches no row at all.
+  if (val?.some((v) => Number.isNaN(v))) {
+    throw new InvalidArgument(`value cannot be NaN`);
+  }
+
+  // `IN (1, NULL)` still matches 1, so only the negated form is refused.
+  if (not && val?.some((v) => v === null || v === undefined)) {
+    throw new InvalidArgument('whereNotIn() cannot exclude null or undefined; filter them out, or for NULL rows group it: where(function () { this.whereNotIn(column, list).orWhere(column, null); })');
+  }
+}
+
 @NewInstance()
 export abstract class InStatement extends QueryStatement {
   protected _val: unknown[];
@@ -636,15 +648,7 @@ export abstract class InStatement extends QueryStatement {
   constructor(column: string | Wrap, val: any[], not: boolean, builder: SelectQueryBuilder<any>) {
     super();
 
-    // A driver binds NaN as NULL, and `NOT IN (..., NULL)` matches no row at all.
-    if (val?.some((v) => Number.isNaN(v))) {
-      throw new InvalidArgument(`value cannot be NaN`);
-    }
-
-    // `IN (1, NULL)` still matches 1, so only the negated form is refused.
-    if (not && val?.some((v) => v === null || v === undefined)) {
-      throw new InvalidArgument('whereNotIn() cannot exclude null or undefined; filter them out, or for NULL rows group it: where(function () { this.whereNotIn(column, list).orWhere(column, null); })');
-    }
+    refuseUnmatchable(val, not);
 
     // Checked only against a column list read from the table, and only when the query reads that table: a
     // many-to-many populate reads the junction table under the target model.

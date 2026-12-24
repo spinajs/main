@@ -81,8 +81,8 @@ export class SocketServer extends AsyncService {
   @Config('http.socket')
   protected Options: ISocketServerConfig;
 
-  /** `@spinajs/http`'s shutdown watchdog, with its default */
-  @Config('http.shutdownTimeout', { defaultValue: 10_000 })
+  /** `@spinajs/http`'s shutdown watchdog */
+  @Config('http.shutdownTimeout')
   protected HttpShutdownTimeout: number;
 
   @Autoinject(Container)

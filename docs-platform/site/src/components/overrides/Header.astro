@@ -1,10 +1,10 @@
 ---
 // Replaces Starlight 0.43's version, which has no place for tabs. On phones MobileMenu.astro holds the tabs and the buttons.
-import Search from '@astrojs/starlight/components/Search.astro';
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import { currentTab, repoUrl, siteTabs } from '../../navigation/shell.ts';
 import Button from '../ui/Button.astro';
 import VersionLabel from '../VersionLabel.astro';
+import Search from './Search.astro';
 import ThemeSelect from './ThemeSelect.astro';
 
 const active = currentTab(Astro.locals.starlightRoute.entry);
@@ -108,8 +108,19 @@ const active = currentTab(Astro.locals.starlightRoute.entry);
     height: 1.125rem;
   }
 
-  .tools :global(button[data-open-modal] > :is(span, kbd)) {
+  .tools :global(button[data-open-modal] > kbd) {
     display: none;
+  }
+
+  /* Out of sight, but still the name of the button. */
+  @media (width < 72rem) {
+    .tools :global(button[data-open-modal] > span) {
+      position: absolute;
+      width: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 
   /* Starlight's search does nothing without its script. */
@@ -170,10 +181,6 @@ const active = currentTab(Astro.locals.starlightRoute.entry);
       min-width: 2.25rem;
       padding-inline: 0.75rem 0.5rem;
       overflow: hidden;
-    }
-
-    .tools :global(button[data-open-modal] > span) {
-      display: block;
     }
 
     .tools :global(button[data-open-modal] > kbd) {

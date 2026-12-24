@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Orm, OrmDriver, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -12,30 +13,30 @@ import { DbSession } from '../src/models/DbSession.js';
 let sessionOverrides: Record<string, unknown> = {};
 
 export class DbSessionTestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.merge(this.Config, {
-      authn: {
-        session: {
-          service: 'DbSessionStore',
-          expiration: { service: 'SlidingExpiration', ttl: 60 },
-          db: { cleanupInterval: 1000 },
+  protected onLoad(): IConfigLike {
+    return _.merge(
+      {
+        authn: {
+          session: {
+            service: 'DbSessionStore',
+            expiration: { service: 'SlidingExpiration', ttl: 60 },
+            db: { cleanupInterval: 1000 },
+          },
+        },
+        db: {
+          DefaultConnection: 'sqlite',
+          Connections: [
+            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection' },
+            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
+          ],
+        },
+        logger: {
+          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
         },
       },
-      db: {
-        DefaultConnection: 'sqlite',
-        Connections: [
-          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection' },
-          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
-        ],
-      },
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-    });
-    _.merge(this.Config, { authn: { session: sessionOverrides } });
+      { authn: { session: sessionOverrides } },
+    );
   }
 }
 

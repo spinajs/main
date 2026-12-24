@@ -24,13 +24,14 @@ part is missing, add it to the file that owns it:
 | `src/styles/blocks.css` | Every Markdown block, the page title and lead, badges, previous and next, cards and chips |
 | `src/styles/mermaid.css` | The box around a diagram |
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
-| `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
-| `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
+| `src/scripts/` | Code tabs, the boxes that scroll sideways, the filter, the search window and the 404 page |
+| `src/navigation/tabs.ts` | Which header tab a page belongs to, the landing page of each tab, and the scopes and hit labels of the search |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
 | `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. Not in the search, because each package page says the same and more |
+| `src/pages/404.astro` | The page for every address without a page, see "Search" |
 | `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
-| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `HomePage.astro` the docs home, `WhatsNewPage.astro` the whole What's new page |
+| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `HomePage.astro` the docs home, `WhatsNewPage.astro` the whole What's new page, `LandingPage.astro` the pages Tooling and Examples |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `src/components/VersionLabel.astro` | The version in the header and the phone menu |
@@ -55,8 +56,8 @@ part is missing, add it to the file that owns it:
   `test/fixtures/parts.astro` and never gets into the published site. Add a new part or variant there.
 - The text of a `Card` and the `lead` slots take inline content only; they stand in a `<p>`.
 - A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id to `ASTRO_LANDINGS` in `src/navigation/shell.ts`.
-- `SearchButton` clicks `site-search button[data-open-modal]` in the header. Who replaces the header search keeps that element or changes
-  `SearchButton.astro`; without it the button stays disabled.
+- `SearchButton` clicks `site-search button[data-open-modal]` in the header; without it the button stays disabled. To open the search with
+  a query, set the `value` of the button: `document.querySelector('button[data-opens-search]').value = 'queue retry'`.
 
 ## Sidebars
 
@@ -94,6 +95,9 @@ heading gets.
 The What's new page: `WhatsNewPage.astro` makes a tour of each H2 with H3 topics and a band of any other H2. A topic is one piece of
 HTML; CSS puts its code block right of the text. `docs/README.md` lists the pages in the order of `whatsNew` in `src/navigation/shell.ts`.
 
+Tooling and Examples: `LandingPage.astro` makes a band of each H2 and a link to it at the top. A section with `data-filter` values gets the
+filter. A titled code block stands right of the text up to the first list.
+
 The package page: `src/markdown/remark-package-sections.ts` titles the command under `## Install` and makes the green box from
 `## Not in this package`. The facts go after `## Install`, or above the first section of a README without it. The version is the label
 `v4 (next)` until the release, then the number from `package.json`.
@@ -105,10 +109,21 @@ areas. The band for AI agents comes from `docs/ai-agents.md`: title, first parag
 that block there is no band. The page is not in the search index. Its sections keep the ids of their headings, because the docs MCP server links to them.
 
 Cards come from tables in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
-`Feature | What it does`. The first cell is the title with the link, the second the text. A table with other columns stays a table. The
-markup is that of `Card.astro`, except that the title is no heading, so it takes no anchor from a real one. Change both together.
-Cards of another page, with a command or a code block, are built there as well, chosen by the columns of the table. A component does
-not read cards out of HTML.
+`Feature | What it does`, and on any page a table with the columns of an entry in `LAYOUTS`, which says what each column is on the card.
+A table with other columns stays a table. The markup is that of `Card.astro`, except that the title is no heading, so it takes no anchor
+from a real one. Change both together. Cards of another page are a new entry there. A component does not read cards out of HTML.
+
+## Search
+
+`overrides/Search.astro` is the window, `src/scripts/search.ts` its script. The field, the list with its arrow keys and the count are
+elements of Pagefind's component UI. Each build writes them to `/pagefind/pagefind-component-ui.js`, so no package has to be installed.
+
+- `PageTitle.astro` gives a page its scope, its label and its place. A page without its spans is found only under "All".
+- Pagefind searches all metadata. New metadata needs a weight in `metaWeights` of `search.ts`: 0 when it is only for display.
+- A hit is the template in `Search.astro`. Its values are escaped, except `excerpt`, which Pagefind has escaped.
+- `data-state` of the dialog says which message shows: `empty`, `found`, `none` or `failed`.
+- The 404 page makes a query from the address and shows up to three cards: `src/scripts/not-found.ts`. It takes only hits with a word of the address in
+  their title or package name. The script fills the `Card` in the `<template>` of the page.
 
 ## Design rules
 
@@ -146,6 +161,11 @@ Blocks and facts
 - A box that scrolls can be reached with Tab. A box that fits is not a tab stop.
 - One H1 per page. Icons and decoration are hidden from screen readers.
 - The page works with the keyboard only and shows all its content without JavaScript.
+- A name that differs from the visible text breaks voice control. Prefer the text itself over `aria-label`.
+- `test/build/landing-pages.test.ts` runs axe with the WCAG 2.2 A and AA rules over the fixture pages in both themes, also in CI. A new kind of page goes
+  into its `PAGES`. Fix a finding in the part that owns it. Only for markup of Starlight or Pagefind: exclude that selector and rule, and say why.
+- axe does not judge the focus ring, the order of Tab, whether a name makes sense, or contrast in diagrams and on the titles of code blocks. Check these by hand;
+  `test/theme.test.ts` has the colours.
 
 ## Prove a change
 
@@ -155,6 +175,7 @@ Blocks and facts
 | A style or component | `npm run screenshots -w @docs-platform/site`, about 30 s, then look at `.cache/preview/screenshots/`. Less: `-- --page blocks --theme dark`. It fails on sideways scroll, a wrong header height and console errors |
 | A plugin in `src/markdown/` | Its own test, for example `npx vitest run test/remark-steps.test.ts` in `site/`, and an example in `blocks.md`. Raise `ENTRY_FORMAT` |
 | Header, sidebar, footer or page markup | `npm run test:build -w @docs-platform/site`, with `DOCS_TEST_PLAYWRIGHT=1` for the tests in the browser |
+| Markup, a label, a control or a colour on a page | `npx vitest run --config vitest.build.config.ts test/build/landing-pages.test.ts` in `site/` with `DOCS_TEST_PLAYWRIGHT=1`, about 75 s with its build. A finding names the page, the theme, the rule and the selector |
 | Text in `docs/` | `npm run check:docs -w @docs-platform/site`, about 1 minute |
 | Anything, once at the end | `npm run typecheck -w @docs-platform/site`, `npx eslint site`, `npm test -w @docs-platform/site` |
 
@@ -170,6 +191,6 @@ real `docs/`.
 - **One Astro command at a time per checkout.** `build`, `typecheck` and `npm run lint` write the same
   `node_modules/.astro/data-store.json` and break it side by side. Then delete the file. The two preview commands share `.cache/preview/`.
 - **CRLF.** On Windows the files in `docs/` can have CRLF line ends. A parser accepts them; a script that edits files keeps them.
-- **Search** has no index in `astro dev`. Use the preview.
+- **Search** has no index in `astro dev`: the window says "not available". Use the preview.
 - **`button.markdown-copy`** and its text "Copied" stay: `docs-platform/deploy/bin/csp-check.ts` looks for them. It takes the first one on the
   page, which has to be visible at 1280px, and compares all its text, so the icon stands next to the button.

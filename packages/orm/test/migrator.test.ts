@@ -2,6 +2,7 @@
 import { useTestApp, createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestAppOptions } from '@spinajs/testing';
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { AsyncService, Autoinject, Class, DI, NewInstance } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -172,12 +173,10 @@ class MigratorTestConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
+  protected onLoad(): IConfigLike {
     const migration = { Transaction: { Mode: MigrationTransactionMode.None } };
 
-    this.Config = {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       db: {
         ...(strictSetting === undefined ? {} : { StrictTableCheck: strictSetting }),

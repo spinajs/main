@@ -1,12 +1,6 @@
 # `@spinajs/durable`
 
-Building blocks for work that must survive a crash and run on several replicas: a clock you can replace, database time, retry backoff, a lease on a table row, a heartbeat that keeps the lease, replay of recorded steps, and named fault points for tests. The scheduler, workflows, the queue outbox and idempotency are built on them. The package has no tables, no configuration keys and starts no timers of its own.
-
-Use it when you write a work table of your own. For a job, use [`@spinajs/queue`](../queue/README.md); for a cron schedule, [`@spinajs/scheduler`](../scheduler/README.md); for a process of several steps, [`@spinajs/workflow`](../workflow/README.md). Durations such as `'30s'` are parsed by `parseDuration()` of [`@spinajs/util`](../util/README.md).
-
-## Recipes
-
-Step-by-step guides for work tables of your own, from fenced leases and heartbeats to retries, step replay, fake time and fault injection: [durable recipes](recipes/README.md).
+Building blocks for work that must survive a crash and run on several replicas: a clock you can replace, database time, retry backoff, a lease on a table row, a heartbeat that keeps the lease, replay of recorded steps, and fault points for tests.
 
 ## Install
 
@@ -14,42 +8,49 @@ Step-by-step guides for work tables of your own, from fenced leases and heartbea
 npm install @spinajs/durable
 ```
 
-## What it provides
+## Features
 
-| Export | What it does |
+| Feature | What it does |
 | --- | --- |
-| `Clock`, `DurableSystemClock` | Time and timers behind DI. `DurableSystemClock` is the registered default and uses the host's timers. |
-| `DbTimeSource`, `SqlDbTimeSource`, `DbClock` | `DbClock.sync()` reads the database time once and keeps the offset; `now()` is local time plus that offset. `SqlDbTimeSource` reads the `default` connection's time with `driver.clock().epochMillis()`, so it works on every SQL driver (SQLite, PGlite, PostgreSQL, MySQL, MSSQL). |
-| `computeBackoff`, `isRetryable`, `NonRetryableError`, `RetryPolicyOptions`, `NormalizedRetry` | When to try again, and whether to ([Retry](#retry)). |
-| `Heartbeat`, `HeartbeatOptions` | One timer that renews a lease and flushes progress, and reports the lease lost after `leaseTtlMs` without a successful renewal ([Heartbeat](#heartbeat)). |
-| `buildReplayMap`, `JournalRecord` | Recorded results by key from a journal, optionally cut from a key on ([Replay](#replay)). |
-| `RowLease`, `RowLeaseTarget`, `RowLeaseColumns` | A lease on one table row, fenced by an epoch ([RowLease](#rowlease)). |
-| `defaultSqlDriver(owner?)` | The ORM driver of the connection `default`. Throws `InvalidOperation` that starts with `owner` when there is none. For a package that keeps its table next to the application's data. |
-| `FaultInjector`, `NoFaults`, `FaultPointName` | Named points where production code lets the simulation harness inject a fault. `NoFaults` is the registered default and does nothing. |
+| [Clock](#clock) | Take time and timers from a service, so a test can move time by hand |
+| [Database time](#database-time) | Compare lease times on one clock that all replicas share: the database |
+| [Retry](#retry) | Compute the wait after a failed attempt, and tell which errors to retry |
+| [Heartbeat](#heartbeat) | Renew a lease and save progress while long work runs; hear when the lease is lost |
+| [Replay](#replay) | Skip the steps an earlier attempt finished; you store the journal |
+| [`RowLease`](#rowlease) | Let one replica at a time own a table row; needs three columns in your table |
+| [Testing with a fake clock](#testing-with-a-fake-clock) | Move time by hand in a test, and let the database clock run ahead or behind |
+| [Fault points](#fault-points) | Write an injector that crashes the outbox or a workflow at a named point, for tests |
+| [Recipes](recipes/README.md) | Step-by-step guides, from fenced leases and heartbeats to retries and fake time |
 
-The `@spinajs/durable/testing` subpath ships `FakeClock` (on `@sinonjs/fake-timers`, without touching the global timers) and `FakeDbTimeSource`, which reports the fake time plus `clock.dbSkewMs`.
+## Quick start
+
+Claim a row, write the result only while you still hold it, and release it. The `jobs` table needs the columns `ClaimedBy`, `ClaimedUntil` and `ClaimEpoch` ([`RowLease`](#rowlease)), and the application sets `db.DefaultConnection`.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Clock, DbClock, DbTimeSource } from '@spinajs/durable';
-import { FakeClock } from '@spinajs/durable/testing';
+import { Orm } from '@spinajs/orm';
+import { DbClock, RowLease } from '@spinajs/durable';
 
-export async function skewedDbClock(): Promise<number> {
-  const clock = new FakeClock('2026-01-05T10:00:00Z');
-  clock.dbSkewMs = 45_000;
-  DI.register(() => clock).as(Clock);
-  DI.register(() => clock.dbSource).as(DbTimeSource);
+export async function finishJob(id: string, replicaId: string): Promise<boolean> {
+  const driver = (await DI.resolve(Orm)).Connections.get('default')!;
+  const lease = new RowLease(driver);
+  const target = { table: 'jobs', key: { Id: id } };
+  const now = await DI.resolve(DbClock).sync();
 
-  const dbClock = DI.resolve(DbClock);
-  await dbClock.sync();
-  await clock.advance(1000);
-  return dbClock.now() - clock.now(); // 45000
+  const claim = await lease.claim(target, replicaId, 60_000, now, { Status: 'due' });
+  if (!claim) return false;
+  await driver.update().in('jobs').update({ Status: 'done' }).where(lease.fenced(target, replicaId, claim.epoch));
+  return lease.release(target, replicaId, claim.epoch);
 }
 ```
 
+## Not in this package
+
+It has no tables and no configuration keys, and it starts no timer by itself. Use it for a work table of your own. For a job, use [`@spinajs/queue`](../queue/README.md); for a cron schedule, [`@spinajs/scheduler`](../scheduler/README.md); for a process of several steps, [`@spinajs/workflow`](../workflow/README.md).
+
 ## Clock
 
-Take time and timers from an injected `Clock` instead of `Date.now()` and `setTimeout()`, and a test can move time by hand.
+Take time and timers from an injected `Clock` instead of `Date.now()` and `setTimeout()`, and a test can move time by hand. `DurableSystemClock` is the registered default and uses the timers of the host.
 
 | Member | Meaning |
 | --- | --- |
@@ -57,6 +58,8 @@ Take time and timers from an injected `Clock` instead of `Date.now()` and `setTi
 | `setTimeout(fn, ms)`, `clearTimeout(handle)` | A one-time timer. The handle is a `TimerHandle`: keep it, do not look inside |
 | `setInterval(fn, ms)`, `clearInterval(handle)` | A repeating timer |
 | `sleep(ms, signal?)` | Resolves after `ms`, or at once when `signal` aborts. It never rejects, so check `signal.aborted` afterwards |
+
+## Database time
 
 Replicas compare lease times with each other, so those times must come from one clock: the database. `DbClock` is a singleton that holds the difference between the database clock and `Clock`:
 
@@ -68,7 +71,7 @@ Replicas compare lease times with each other, so those times must come from one 
 
 Call `sync()` at the start of each pass over your table. `now()` is then cheap enough for every row.
 
-`SqlDbTimeSource` reads the ORM connection named `default`, so the application sets `db.DefaultConnection`. To read another database, register your own `DbTimeSource`:
+`SqlDbTimeSource` is the registered default. It reads the ORM connection named `default` with `driver.clock().epochMillis()`, on SQLite, PGlite, PostgreSQL, MySQL and MSSQL, so the application sets `db.DefaultConnection`. To read another database, register your own `DbTimeSource`:
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -86,11 +89,11 @@ export class JobsDbTimeSource extends DbTimeSource {
 DI.register(JobsDbTimeSource).as(DbTimeSource);
 ```
 
-This changes the time source of every package in the process that uses `DbClock`.
+This changes the time source of every package in the process that uses `DbClock`: the scheduler, workflows, idempotency, the queue outbox, `@spinajs/http-socket` with `OrmIdempotencyStore`, and the tenant lifecycle of `@spinajs/tenancy-orm`.
 
 ## Retry
 
-`RetryPolicyOptions` is what a caller writes: `attempts` (the first one included), `backoff`, `delay`, `maxDelay`, `retryOn`. `NormalizedRetry` is the same with the durations in milliseconds; the [retry recipe](recipes/03-retry-with-backoff.md) shows the conversion.
+`RetryPolicyOptions` is what a caller writes: `attempts` (the first one included), `backoff`, `delay`, `maxDelay`, `retryOn`. `NormalizedRetry` is the same with the durations in milliseconds; the [retry recipe](recipes/03-retry-with-backoff.md) shows the conversion with `parseDuration()` of [`@spinajs/util`](../util/README.md).
 
 - `computeBackoff(retry, attempt, random?)` returns the wait after failed attempt number `attempt` (the first is `1`). `'exponential'` doubles `delayMs` each time, adds up to 10 % jitter either way and never exceeds `maxDelayMs`. `'fixed'` always returns `delayMs`: no jitter and no cap.
 - `isRetryable(retry, error)` is `false` for a `NonRetryableError`, whatever `retryOn` says. Otherwise it asks `retryOn(error)`; without one the answer is `true`. A `retryOn` that throws counts as `false`.
@@ -144,23 +147,35 @@ A row is claimable when its owner column is `NULL` or its expiry is in the past.
 
 The default columns are `ClaimedBy`, `ClaimedUntil` and `ClaimEpoch`; pass a `RowLeaseColumns` (`{ owner, until, epoch }`) as the second constructor argument to use others. The epoch column must be `NOT NULL` with a default of `0`. Pass `now` from `DbClock`, never from the replica's own clock. On MySQL the connection must report found rows (mysql2's default): otherwise a renewal that writes identical values reads as a lost lease.
 
+`defaultSqlDriver(owner?)` returns the ORM driver of the connection `default`, for a package that keeps its table next to the application's data. Without that connection it throws an `InvalidOperation` whose message starts with `owner`.
+
+The [Quick start](#quick-start) shows a claim, a fenced write and a release.
+
+## Testing with a fake clock
+
+The `@spinajs/durable/testing` subpath ships `FakeClock` (on `@sinonjs/fake-timers`, without touching the global timers) and `FakeDbTimeSource`, which reports the fake time plus `clock.dbSkewMs`.
+
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
-import { DbClock, RowLease } from '@spinajs/durable';
+import { Clock, DbClock, DbTimeSource } from '@spinajs/durable';
+import { FakeClock } from '@spinajs/durable/testing';
 
-export async function finishJob(id: string, replicaId: string): Promise<boolean> {
-  const driver = (await DI.resolve(Orm)).Connections.get('default')!;
-  const lease = new RowLease(driver);
-  const target = { table: 'jobs', key: { Id: id } };
-  const now = await DI.resolve(DbClock).sync();
+export async function skewedDbClock(): Promise<number> {
+  const clock = new FakeClock('2026-01-05T10:00:00Z');
+  clock.dbSkewMs = 45_000;
+  DI.register(() => clock).as(Clock);
+  DI.register(() => clock.dbSource).as(DbTimeSource);
 
-  const claim = await lease.claim(target, replicaId, 60_000, now, { Status: 'due' });
-  if (!claim) return false;
-  await driver.update().in('jobs').update({ Status: 'done' }).where(lease.fenced(target, replicaId, claim.epoch));
-  return lease.release(target, replicaId, claim.epoch);
+  const dbClock = DI.resolve(DbClock);
+  await dbClock.sync();
+  await clock.advance(1000);
+  return dbClock.now() - clock.now(); // 45000
 }
 ```
+
+## Fault points
+
+`FaultPointName` lists every point: `outbox.after-insert`, `outbox.after-publish`, `outbox.before-mark`, `workflow.after-step-fn`, `workflow.before-journal`, `workflow.after-journal`, `workflow.lease-renew`, `scheduler.lease-renew`, `queue.before-ack` and `idempotency.after-claim`. Production code calls `await faults.point(name, detail)`; only a test harness registers a `FaultInjector` other than the default `NoFaults`, which does nothing.
 
 ## Services and extension points
 
@@ -173,20 +188,12 @@ export async function finishJob(id: string, replicaId: string): Promise<boolean>
 
 `RowLease` and `Heartbeat` are plain classes: build them with `new`.
 
-## Fault points
-
-`FaultPointName` lists every point: `outbox.after-insert`, `outbox.after-publish`, `outbox.before-mark`, `workflow.after-step-fn`, `workflow.before-journal`, `workflow.after-journal`, `workflow.lease-renew`, `scheduler.lease-renew`, `queue.before-ack` and `idempotency.after-claim`. Production code calls `await faults.point(name, detail)`; only a test harness registers an implementation other than `NoFaults`.
-
 ## The scheduler
 
 `@spinajs/scheduler` re-exports the clock, retry and heartbeat symbols, `FakeClock` and `FakeDbTimeSource` included, so a scheduler app does not need this package as a dependency. `DurableSystemClock` is named `SchedulerSystemClock` there. `RowLease`, `buildReplayMap()`, `defaultSqlDriver()` and the fault points come only from here.
 
-## Used by
+## Related packages
 
-- [`@spinajs/scheduler`](../scheduler/README.md): run leases, retries and the database clock.
-- [`@spinajs/workflow`](../workflow/README.md): instance leases, step retries, the replay map and fault points.
-- [`@spinajs/idempotency`](../idempotency/README.md): claim leases and the database clock.
-- [`@spinajs/queue`](../queue/10-outbox.md): the outbox's database clock, row claims, relay backoff and fault points; `NonRetryableError` in jobs.
-- [`@spinajs/http-socket`](../http-socket/README.md): database time for the leases in its shared store.
-- [`@spinajs/tenancy-orm`](../tenancy-orm/README.md): the lease on a tenant's lifecycle operation.
-- [`@spinajs/simulation`](../simulation/README.md): a fake clock and the fault points, to test the packages above.
+- [`@spinajs/orm`](../orm/README.md): the driver that `RowLease` and `SqlDbTimeSource` run their statements on.
+- [`@spinajs/scheduler`](../scheduler/README.md), [`@spinajs/workflow`](../workflow/README.md), [`@spinajs/idempotency`](../idempotency/README.md) and the outbox of [`@spinajs/queue`](../queue/10-outbox.md): built on this package.
+- [`@spinajs/simulation`](../simulation/README.md): a fake clock and the fault points, to test those packages.
