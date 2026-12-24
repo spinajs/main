@@ -27,12 +27,12 @@ You reach the API in four ways:
 | `writeStream(path, options?)` | `Promise<WriteStream \| PassThrough>` | Write stream to a file. `options` is an `IWriteStreamOptions` object or an encoding; see [Write stream options](#write-stream-options). |
 | `writeStream(path, readStream, options?)` | same | Pipes `readStream` into the file. |
 | `append(path, data, encoding?)` | `Promise<void>` | Appends to a file; creates it when it is missing. |
-| `exists(path)` | `Promise<boolean>` | File or directory exists. |
+| `exists(path)` | `Promise<boolean>` | File or directory exists; on `fsS3` and `fsFTP` files only. See [Provider differences](#provider-differences). |
 | `dirExists(path)` / `isDir(path)` | `Promise<boolean>` | Path is an existing directory. |
 | `stat(path)` | `Promise<IStat>` | `IsDirectory`, `IsFile`, `Size`, `CreationTime`, `ModifiedTime`, `AccessTime`, `Version`, `AdditionalData`. Fields a provider cannot supply stay `undefined`. |
-| `list(path)` | `Promise<string[]>` | Entry names of a directory (names, not paths). |
+| `list(path)` | `Promise<string[]>` | Entry names of a directory (names, not paths); full keys on `fsS3`. |
 | `mkdir(path)` | `Promise<void>` | Creates a directory with its parents. |
-| `rm(path)` | `Promise<void>` | Deletes a file, or a directory with its content. |
+| `rm(path)` | `Promise<void>` | Deletes a file, or a directory with its content. A missing path is fine, except on `fsFTP`. |
 | `copy(path, dest, dstFs?)` | `Promise<void>` | Copies a file or directory, into `dstFs` when given. |
 | `move(oldPath, newPath, dstFs?)` | `Promise<void>` | Moves a file or directory. With `dstFs` it uploads there, then deletes the source. |
 | `rename(oldPath, newPath)` | `Promise<void>` | Renames within the provider. |
@@ -51,6 +51,19 @@ You reach the API in four ways:
 | `BasePath` | `string \| undefined` | The root that absolute paths are made relative to. `undefined` when the provider has none. |
 | `ReadOnly` / `ScopedPaths` | `boolean` | What the provider allows: see [Capabilities](13-wrapping-providers.md#capabilities-readonly-and-scopedpaths). |
 | `Name` / `ServiceName` | `string` | The provider `name`. |
+
+## Provider differences
+
+`fsTemp` behaves as its backend does.
+
+| Call | `fsNative` | `fsS3` | `fsFTP` | `fsOneDrive` |
+| --- | --- | --- | --- | --- |
+| `exists()` of a directory | `true` | `false`: only an exact key exists, ask `hasEntries()` | `false`, ask `dirExists()` | `true` |
+| `list()` returns | names of files and directories | full keys (`reports/a.pdf`) directly under the path, without deeper prefixes | names of files and directories | names of files and directories |
+| `list()` of a missing directory | rejects with `IOFail` | `[]` | the server decides: a `550` error or `[]` | rejects with `IOFail` |
+| `rm()` of a missing path | succeeds | succeeds | rejects with the server's `550` reply | succeeds |
+
+Details: [S3](../fs-s3/01-s3-file-provider.md), [FTP](../fs-ftp/02-file-operations.md), [OneDrive](../fs-onedrive/01-onedrive-provider.md).
 
 ## Write stream options
 
@@ -206,7 +219,7 @@ try {
 - Every action normalises its paths with `normalizeFsPath` against `fs.BasePath`, with or without middlewares. `..` above the root, a NUL byte and a drive or UNC path outside the base path throw `InvalidArgument`. See [Path normalisation](07-middlewares.md#path-normalisation).
 - `fsNative.write()`, `append()`, `rename()` and a non-exclusive `writeStream()` do **not** create missing parent directories: the first three reject with `IOFail`, the stream emits `error`. An exclusive `writeStream()`, `copy()`, `move()` and `upload()` create them.
 - `write()` flushes to disk (`fsync`) before it resolves.
-- `rm()` does not fail on a missing path.
+- `rm()` does not fail on a missing path, except on `fsFTP`.
 - `move()` across devices (`EXDEV`) falls back to copy and delete.
 - `copy()` to another provider uploads the resolved local source path, so the source provider must have local paths.
 - `writeStream(path, readStream)` destroys the write stream when the source stream errors.
