@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FIXTURE_TRACKED } from './fixture-docs.ts';
-import { buildSite, createFixture, removeFixture, type SiteFixture } from './fixture.ts';
+import { buildSite, createFixture, readDist, removeFixture, type SiteFixture } from './fixture.ts';
 
 const ORIGIN = 'https://docs.test';
 const DOCS = {
@@ -39,7 +39,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
       const path = join(fixture.outDir, pathname.endsWith('/') ? `${pathname}index.html` : pathname);
       await access(path).then(
         () => route.fulfill({ path }),
-        () => route.fulfill({ status: 404 }),
+        () => route.fulfill({ status: 404, path: join(fixture.outDir, '404.html') }),
       );
     });
   });
@@ -195,5 +195,36 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
     expect(await dialog().boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
     await dialog().getByRole('button', { name: 'Cancel' }).click();
     expect(await dialog().isVisible()).toBe(false);
+  });
+
+  it('shows the best matches for an address without a page, and searches for its words', async () => {
+    await page.goto(`${ORIGIN}/docs/beta/03-tea-pot.md`);
+    const matches = page.getByRole('region', { name: 'Best matches' });
+    const first = matches.getByRole('listitem').first();
+    await first.getByText('Closest match').waitFor();
+    expect(await first.getByRole('link', { name: 'Tea' }).getAttribute('href')).toBe('/beta/01-tea/');
+    expect(await first.locator('.dp-card__text').textContent()).toContain('<img src=x onerror=');
+    expect(await page.locator('main img, header a[aria-current]').count()).toBe(0);
+    await page.locator('main').getByRole('button', { name: 'Search the docs for “beta tea pot”' }).click();
+    await expect.poll(() => field().inputValue()).toBe('beta tea pot');
+  });
+
+  it.each(['/qqzzyx', '/%3Cimg%20src=x%20onerror=alert(1)%3E', '/%E0%A4%A'])('shows %s as text, and no matches when no title has its words', async (path) => {
+    const loaded = page.waitForResponse('**/pagefind/pagefind.*.pf_meta');
+    await page.goto(ORIGIN + path);
+    await loaded;
+    await page.waitForLoadState('networkidle');
+    expect(await page.locator('main').innerText()).toContain(`No page at ${path}`);
+    expect(await page.getByText('Best matches').isVisible()).toBe(false);
+    expect(await page.locator('main img').count()).toBe(0);
+  });
+
+  it('keeps the links of the 404 page without JavaScript', async () => {
+    const plain = await browser.newPage({ javaScriptEnabled: false });
+    await plain.setContent(await readDist(fixture, '404.html'));
+    const main = plain.locator('main');
+    expect(await main.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(['/', '/packages/', 'https://github.com/spinajs/main/issues/new']);
+    expect(await main.innerText()).not.toMatch(/No page at|Best matches/);
+    await plain.close();
   });
 });

@@ -52,6 +52,8 @@ export default defineConfig({
       expressiveCode: codeBlocks,
       // Each tab and package has its own, see src/route-middleware.ts. Without this line Starlight makes one of all pages.
       sidebar: [],
+      // src/pages/404.astro replaces it.
+      disable404Route: true,
       routeMiddleware: './src/route-middleware.ts',
       markdown: { processedDirs: [processedDocsDir] },
       plugins: [
