@@ -145,6 +145,16 @@ describe('Internationalization tests', () => {
     expect(intl.__n('%d dogs', 2)).to.eq('2 dogs');
   });
 
+  it('should use the plural forms of the current locale when the requested one has no table', async () => {
+    const intl = await DI.resolve<Intl>(Intl);
+    const n = (count: number) => intl.__n({ phrase: '%d cats', locale: 'fr' }, count);
+
+    // the rule of fr has no `few`, the one of pl does
+    expect(n(1)).to.eq('1 kot');
+    expect(n(3)).to.eq('3 koty');
+    expect(n(10)).to.eq('10 kotów');
+  });
+
   it('should key hashed translations by locale', async () => {
     const intl = await DI.resolve<Intl>(Intl);
     expect(intl.__h('hello')).to.deep.include({ pl: 'witaj' });

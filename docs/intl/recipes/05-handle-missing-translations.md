@@ -118,7 +118,7 @@ async function main() {
 
   // pl.json lacks the phrase, en.json has it: the English translation is shown and logged once.
   console.log(intl.__({ phrase: 'Your daily digest', locale: 'pl' }));
-  // No de table at all: the plural phrase comes from en instead of printing the raw object.
+  // No de table at all: the plural phrase comes from en, and the miss is logged.
   console.log(intl.__n({ phrase: '%d new messages', locale: 'de' }, 3));
 
   console.log([...intl.Missing].map(([locale, phrases]) => `${locale}: ${phrases.size}`));

@@ -104,7 +104,7 @@ sequenceDiagram
 
 - **`Intl.__()` and the global `__()` ignore the store.** They use `CurrentLocale`. Only `guessLanguage()` reads the request language: pass its result on.
 - **A store created with `new AsyncLocalStorage()`.** `guessLanguage()` reads the instance registered in DI. Get it with `DI.resolve(AsyncLocalStorage)`.
-- **An unchecked language.** `IntlHttpMiddleware` accepts any 2 to 5 character value and `guessLanguage()` returns what it finds; neither checks `intl.locales`. `__()` falls back to the `CurrentLocale` table, but `__n()` prints the raw plural object (see [Show counts with the right plural form](02-plural-forms.md#pitfalls)). Check against `intl.Locales` as `supportedLanguage()` does.
+- **An unchecked language.** `IntlHttpMiddleware` accepts any 2 to 5 character value and `guessLanguage()` returns what it finds; neither checks `intl.locales`. `__()` and `__n()` fall back to the `CurrentLocale` table. To choose another language, check against `intl.Locales` as `supportedLanguage()` does.
 - **Setting `CurrentLocale` instead.** It is one value for the whole process: two concurrent requests overwrite each other.
 
 ## See also

@@ -162,24 +162,23 @@ export class SpineJsInternationalizationFromJson extends Intl {
    * @example use like `__n("%s cats", 1) returns '1 cat'`
    */
   public __n(text: string | IPhraseWithOptions, count: number): string {
-    let locTable;
     let toLocalize;
-    let locale;
+    let locale: string;
 
     if (!text) return '';
 
     if (_.isString(text)) {
       locale = this.CurrentLocale;
-      locTable = (this.Locales as any)[this.CurrentLocale];
       toLocalize = text;
     } else {
-      locale = text.locale ?? this.CurrentLocale;
-      locTable = (this.Locales as any)[text.locale] ?? (this.Locales as any)[this.CurrentLocale];
+      // the plural rule has to match the table the phrase is taken from
+      locale = (this.Locales as any)[text.locale] ? text.locale : this.CurrentLocale;
       toLocalize = text.phrase;
     }
 
-    if (/%/.test(toLocalize) && (this.Locales as any)[locale] && locTable[toLocalize]) {
-      const phrase = locTable[toLocalize];
+    const phrase = (this.Locales as any)[locale]?.[toLocalize];
+
+    if (/%/.test(toLocalize) && phrase) {
       const pluralVerb = _pluralRule(locale)?.(count) ?? 'other';
 
       if (pluralVerb !== 'other' && phrase[pluralVerb]) {
