@@ -42,15 +42,17 @@
 ```
 
 2. Call `__n()` with the count. Pin the language with `{ phrase, locale }` as for `__()`.
-3. Accept only languages that have a loaded table (see [Pitfalls](#pitfalls)).
+3. Accept only the languages listed in `intl.locales` (see [Pitfalls](#pitfalls)).
 
 ```ts sample
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Intl, defaultLanguage } from '@spinajs/intl';
 
 async function unreadBadge(count: number, language: string): Promise<string> {
   const intl = await DI.resolve(Intl);
-  const locale = language in intl.Locales ? language : defaultLanguage();
+  const supported = DI.get(Configuration)!.get<string[]>('intl.locales');
+  const locale = supported.includes(language) ? language : defaultLanguage();
 
   return intl.__n({ phrase: '%d new messages', locale }, count);
 }
@@ -94,7 +96,7 @@ See [Plural forms](../02-plural-forms.md) for the full rules and the interval ta
 
 ## Pitfalls
 
-- **A locale with no table answers in `CurrentLocale`.** `__n({ phrase, locale: 'de' }, 3)` with no `de` table uses the phrase and the plural rule of `CurrentLocale`. Check the language against `intl.Locales` first, as the sample does, to choose another one.
+- **A locale with no table answers in `CurrentLocale`.** `__n({ phrase, locale: 'de' }, 3)` with no `de` table uses the phrase and the plural rule of `CurrentLocale`. Check the language against `intl.locales` first, as the sample does, to choose another one.
 - **A phrase without `%` is never plural.** `__n('new messages', 3)` is `__('new messages', 3)`: the whole object, or the key with ` 3` appended.
 - **Missing categories.** A Polish phrase with only `one` and `other` gives `other` for 3. Write every category the language has.
 - **Intervals apply only after the categories.** In Polish, 0 is `many`: a `[0]` segment in `other` is reached only when the object has no `many` key. Handle zero with a separate phrase when the language has a category for it.

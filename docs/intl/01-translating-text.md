@@ -97,6 +97,7 @@ const config = {
 ## Important behaviour
 
 - **A missing phrase falls back to `intl.defaultLocale`.** When the table of the locale lacks the phrase, `__()` and `__n()` use the default language's translation, then the phrase itself. With English text as keys and another default language, keep the phrases in `en.json` too: a phrase it lacks shows in the default language, not as the English key.
+- **`Locales` is not the list of your languages.** Packages load tables too, `@spinajs/http` for `en` and `pl`. List the languages your application supports in `intl.locales` (default `['en']`) and check a requested language against that.
 - **`CurrentLocale` is process-wide.** It lives on the singleton, so setting it changes every concurrent request. `__()` does **not** read the request language; pass the locale (see [Request language](04-request-language.md)).
 - **Globals throw before resolve.** `__()` and the other globals call `DI.get(Intl)!`, which is `undefined` until `Intl` has been resolved: the call throws a `TypeError`.
 - **Extra arguments are appended.** `util.format` appends arguments that have no placeholder: `__('hello', 'Anna')` gives `'hello Anna'`.
@@ -159,16 +160,16 @@ main();
 ### List a phrase in every language for a language picker
 
 ```ts sample
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Intl } from '@spinajs/intl';
 
 async function languageLabels() {
   const intl = await DI.resolve(Intl);
-  const locales = Object.keys(intl.Locales);
-  const labels = intl.__l('language.name');
+  const supported = DI.get(Configuration)!.get<string[]>('intl.locales');
+  const labels: Record<string, string | undefined> = Object.assign({}, ...intl.__h('language.name'));
 
-  // __l() follows Locales key order, so zip the two arrays.
-  return locales.map((locale, index) => ({ locale, label: labels[index] ?? locale }));
+  return supported.map((locale) => ({ locale, label: labels[locale] ?? locale }));
 }
 
 languageLabels().then((labels) => console.log(labels));

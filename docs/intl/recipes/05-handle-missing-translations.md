@@ -14,10 +14,11 @@ New phrases reach the code before the translators finish, and a Polish user then
 
 ## Steps
 
-1. **Check coverage.** After `Intl` resolves, compare every table in `intl.Locales` with the reference table. For plural phrases, also check that every plural category of the language is there; the ECMAScript `Intl.PluralRules` lists them.
+1. **Check coverage.** After `Intl` resolves, compare the table of every language in `intl.locales` with the reference table. For plural phrases, also check that every plural category of the language is there; the ECMAScript `Intl.PluralRules` lists them.
 
 ```ts sample
 import '@spinajs/log';
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Intl, defaultLanguage } from '@spinajs/intl';
 
@@ -29,7 +30,8 @@ function missingPhrases(intl: Intl): string[] {
   const expected = Object.keys(tables[reference] ?? {});
   const problems: string[] = [];
 
-  for (const [locale, table] of Object.entries(tables)) {
+  for (const locale of DI.get(Configuration)!.get<string[]>('intl.locales')) {
+    const table = tables[locale] ?? {};
     // `Intl` here is the SpinaJS service; the ECMAScript one is on globalThis.
     const categories = new globalThis.Intl.PluralRules(locale).resolvedOptions().pluralCategories;
 

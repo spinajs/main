@@ -16,9 +16,10 @@ A browser app shows the same labels and messages as the server, in the user's la
 
 ## Steps
 
-1. Add a controller with two actions: the languages `Intl` has tables for, and the table of one language.
+1. Add a controller with two actions: the languages listed in `intl.locales`, and the table of one language.
 
 ```ts sample
+import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { BasePath, BaseController, Get, Ok } from '@spinajs/http';
 import { Intl } from '@spinajs/intl';
@@ -31,10 +32,13 @@ export class PhrasesController extends BaseController {
   @Autoinject()
   protected Intl!: Intl;
 
+  @Config('intl.locales')
+  protected Languages!: string[];
+
   // GET /i18n/languages -> ["en", "pl"]
   @Get()
   public languages() {
-    return new Ok(Object.keys(this.Intl.Locales));
+    return new Ok(this.Languages);
   }
 
   // GET /i18n/phrases?lang=pl -> { "Order %s shipped": "Zamówienie %s zostało wysłane", ... }

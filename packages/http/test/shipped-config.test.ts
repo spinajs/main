@@ -1,9 +1,14 @@
 import 'mocha';
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect } from 'chai';
 import chai from 'chai';
 import chaiHttp from 'chai-http';
 import express from 'express';
+import '@spinajs/log';
+import { Intl } from '@spinajs/intl';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 // The built config: ts-node's type check rejects the default helmet import that the build accepts.
@@ -39,6 +44,21 @@ describe('shipped http phrases', () => {
     const files = (path: string) => readdirSync(new URL(path, import.meta.url));
 
     expect(files('../lib/locales')).to.deep.eq(files('../src/locales'));
+  });
+
+  it('leave a phrase of the application in its default language, for a language only this package has a table for', async () => {
+    const locales = mkdtempSync(join(tmpdir(), 'http-phrases-'));
+    writeFileSync(join(locales, 'de.json'), JSON.stringify({ 'invoice.title': 'Rechnung' }));
+    try {
+      const app = await createTestApp({ config: { system: { dirs: { locales: [fileURLToPath(new URL('../lib/locales', import.meta.url)), locales] } }, intl: { defaultLocale: 'de' } } });
+      const intl = await app.resolve(Intl);
+
+      expect(intl.__({ phrase: 'Not found', locale: 'en' })).to.eq('Resource not found');
+      expect(intl.__({ phrase: 'invoice.title', locale: 'en' })).to.eq('Rechnung');
+    } finally {
+      await disposeTestApps();
+      rmSync(locales, { recursive: true, force: true });
+    }
   });
 });
 
