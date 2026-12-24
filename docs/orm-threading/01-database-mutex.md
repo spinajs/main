@@ -40,7 +40,7 @@ The update is atomic per row on every driver, so of many holders racing for a fr
 2. On each tick it reads the row with `this.get(name)`.
 3. It resolves `true` when the row is unlocked or its `LockedUntil` has passed on the database clock, and `false` when `timeout` ms have passed.
 4. A name with no row, or one deleted while waiting, counts as free: it resolves `true`.
-5. It rejects when the read throws.
+5. It rejects when the read throws, and stops checking.
 
 ### Clock
 
