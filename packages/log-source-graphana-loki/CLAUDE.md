@@ -12,6 +12,7 @@ Without `--no-config` the whole suite runs. Tests use a stub or localhost; never
 ## Invariants
 
 - **`send()` never rejects.** The timer of `BatchQueue` ignores the promise, so a rejection ends the process.
+- **After `dispose()` a failed batch goes to `OnDropped`**, not to `requeueFront`: the queue is stopped.
 - **`write()` copies the entry before it adds `n_timestamp`.** The logger hands the same object to every target.
 - **Never log or keep the axios error**: it holds the host and the `Authorization` header. `pushFailure` builds the
   error that `HasError` readers see; `test/redaction.test.ts` checks it.
