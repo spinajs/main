@@ -55,6 +55,8 @@ const lead = (await Astro.slots.render('lead'))?.trim();
   }
 
   .title {
+    /* A jump to the heading leaves room for the label. */
+    scroll-margin-top: 3rem;
     color: var(--docs-text);
     text-wrap: balance;
   }

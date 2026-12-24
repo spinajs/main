@@ -44,7 +44,6 @@ const hasCode = Astro.slots.has('code');
   /* In the dark theme the band has the colour of the code. In a card the code stands on the page colour. */
   .surface :global(.expressive-code:not(.dp-card *) .frame) {
     outline: 1px solid var(--docs-code-line);
-    outline-offset: -1px;
   }
 
   .text {
