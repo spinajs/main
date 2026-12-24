@@ -66,8 +66,7 @@ The scan reads one key, the `configPath` you pass. The framework uses these:
 
 Configuration files concatenate `system.dirs.*` arrays, so every package and the app can add a directory to the same key:
 
-```ts
-// src/config/import-jobs.ts in your application
+```ts title="src/config/import-jobs.ts"
 import { join, resolve } from 'path';
 
 export default {

@@ -2,16 +2,8 @@ import { HTTP_PUBLIC_COOKIE_SECRET } from '../cookie.js';
 import { defaultMiddlewares } from '../default-middlewares.js';
 import { DEFAULT_FATAL_TEMPLATE, DEFAULT_MAINTENANCE_MESSAGE } from '../default-texts.js';
 import { join } from 'path';
-import { packageLibDirs } from '@spinajs/util';
+import { packageLibDir, packageLibDirs } from '@spinajs/util';
 import os from 'os';
-
-function cwd(...path : string[]) { 
-  return join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), ...path);
-}
-
-function lib(...path: string[]) { 
-  return join(cwd(), 'node_modules', '@spinajs', 'http', 'lib', ...path);
-}
 
 const http = {
   system: {
@@ -32,7 +24,7 @@ const http = {
       {
         service: 'fsNative',
         name: '__fs_http_response_templates__',
-        basePath: lib('views', 'responses'),
+        basePath: packageLibDir('http', 'views/responses'),
       },
       {
         service: 'fsNative',
@@ -107,7 +99,7 @@ const http = {
     Static: [
       {
         Route: '/_static',
-        Path: lib('static'),
+        Path: packageLibDir('http', 'static'),
       },
     ],
 

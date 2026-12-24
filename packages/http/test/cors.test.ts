@@ -71,18 +71,18 @@ describe('CorsMiddleware (A31)', () => {
   it('A31 a listed origin is echoed with credentials and Vary: Origin', async () => {
     const res = await simple({ origins: [PARTNER] }, PARTNER);
     expect(res.status).to.eq(200);
-    expect(res.header['access-control-allow-origin']).to.eq(PARTNER);
-    expect(res.header['access-control-allow-credentials']).to.eq('true');
-    expect(res.header['vary']).to.match(/(^|,\s*)origin(\s*,|$)/i);
+    expect(res.get('access-control-allow-origin')).to.eq(PARTNER);
+    expect(res.get('access-control-allow-credentials')).to.eq('true');
+    expect(res.get('vary')).to.match(/(^|,\s*)origin(\s*,|$)/i);
   });
 
   it("A31 a listed origin's preflight is answered", async () => {
     const res = await preflight({ origins: [PARTNER] }, PARTNER);
     expect(res.status).to.eq(204);
-    expect(res.header['access-control-allow-origin']).to.eq(PARTNER);
-    expect(res.header['access-control-allow-credentials']).to.eq('true');
-    expect(res.header['access-control-allow-methods']).to.contain('POST');
-    expect(res.header['access-control-allow-headers']).to.eq('content-type');
+    expect(res.get('access-control-allow-origin')).to.eq(PARTNER);
+    expect(res.get('access-control-allow-credentials')).to.eq('true');
+    expect(res.get('access-control-allow-methods')).to.contain('POST');
+    expect(res.get('access-control-allow-headers')).to.eq('content-type');
   });
 
   it('A31 a listed origin matches exactly: scheme, host and port', async () => {
@@ -90,13 +90,13 @@ describe('CorsMiddleware (A31)', () => {
       const s = await simple({ origins: [PARTNER] }, origin);
       expect(s.status, origin).to.eq(200);
       expect(acHeaders(s), origin).to.deep.eq([]);
-      expect(s.header['vary'], origin).to.match(/origin/i);
+      expect(s.get('vary'), origin).to.match(/origin/i);
       expect(acHeaders(await preflight({ origins: [PARTNER] }, origin)), origin).to.deep.eq([]);
     }
   });
 
   it('A31 a listed origin compares as a URL origin: case of scheme and host, default port, trailing slash', async () => {
-    expect((await simple({ origins: ['HTTPS://Partner.Example.Test:443/'] }, PARTNER)).header['access-control-allow-origin']).to.eq(PARTNER);
+    expect((await simple({ origins: ['HTTPS://Partner.Example.Test:443/'] }, PARTNER)).get('access-control-allow-origin')).to.eq(PARTNER);
   });
 
   it('A31 a request without Origin gets no CORS headers', async () => {
@@ -107,28 +107,28 @@ describe('CorsMiddleware (A31)', () => {
 
   it("A31 '*' is never combined with credentials", async () => {
     const res = await simple({ origins: ['*'] }, EVIL);
-    expect(res.header['access-control-allow-origin']).to.eq('*');
-    expect(res.header['access-control-allow-credentials']).to.eq(undefined);
+    expect(res.get('access-control-allow-origin')).to.eq('*');
+    expect(res.get('access-control-allow-credentials')).to.eq(undefined);
     const p = await preflight({ origins: ['*'] }, EVIL);
-    expect(p.header['access-control-allow-origin']).to.eq('*');
-    expect(p.header['access-control-allow-credentials']).to.eq(undefined);
+    expect(p.get('access-control-allow-origin')).to.eq('*');
+    expect(p.get('access-control-allow-credentials')).to.eq(undefined);
   });
 
   it("A31 with '*' and explicit origins, only a listed origin gets credentials", async () => {
     const cors = { origins: ['*', PARTNER] };
     const listed = await simple(cors, PARTNER);
-    expect(listed.header['access-control-allow-origin']).to.eq(PARTNER);
-    expect(listed.header['access-control-allow-credentials']).to.eq('true');
+    expect(listed.get('access-control-allow-origin')).to.eq(PARTNER);
+    expect(listed.get('access-control-allow-credentials')).to.eq('true');
     const other = await simple(cors, EVIL);
-    expect(other.header['access-control-allow-origin']).to.eq('*');
-    expect(other.header['access-control-allow-credentials']).to.eq(undefined);
-    expect(other.header['vary']).to.match(/origin/i);
+    expect(other.get('access-control-allow-origin')).to.eq('*');
+    expect(other.get('access-control-allow-credentials')).to.eq(undefined);
+    expect(other.get('vary')).to.match(/origin/i);
   });
 
   it('A31 exposedHeaders and allowedHeaders apply to allowed origins only', async () => {
     const cors = { origins: [PARTNER], exposedHeaders: ['x-request-id', 'x-total'], allowedHeaders: ['content-type', 'x-csrf'] };
-    expect((await simple(cors, PARTNER)).header['access-control-expose-headers']).to.eq('x-request-id,x-total');
-    expect((await preflight(cors, PARTNER)).header['access-control-allow-headers']).to.eq('content-type,x-csrf');
+    expect((await simple(cors, PARTNER)).get('access-control-expose-headers')).to.eq('x-request-id,x-total');
+    expect((await preflight(cors, PARTNER)).get('access-control-allow-headers')).to.eq('content-type,x-csrf');
     expect(acHeaders(await simple(cors, EVIL))).to.deep.eq([]);
   });
 
@@ -138,13 +138,13 @@ describe('CorsMiddleware (A31)', () => {
 
     const echoed = await ask({ origins: [PARTNER] }, 'content-type, X-Forwarded-Host, x-forwarded-proto, forwarded, x-forwarded-for');
     expect(echoed.status).to.eq(204);
-    expect(echoed.header['access-control-allow-headers']).to.eq('content-type');
+    expect(echoed.get('access-control-allow-headers')).to.eq('content-type');
 
     const onlyProxy = await ask({ origins: [PARTNER] }, 'x-forwarded-host');
-    expect(onlyProxy.header['access-control-allow-headers']).to.eq(undefined);
+    expect(onlyProxy.get('access-control-allow-headers')).to.eq(undefined);
 
     const configured = await ask({ origins: [PARTNER], allowedHeaders: ['content-type', 'X-Forwarded-Host', 'Forwarded'] }, 'content-type, x-forwarded-host');
-    expect(configured.header['access-control-allow-headers']).to.eq('content-type');
+    expect(configured.get('access-control-allow-headers')).to.eq('content-type');
   });
 
   it('A31 echoes only the requested entries that are header names', async () => {
@@ -362,42 +362,42 @@ describe('@Cors per route', () => {
 
   it("the route's origins replace http.cors.origins for that route", async () => {
     const shop = await ask(GLOBAL, 'post', '/api/orders', SHOP);
-    expect(shop.header['access-control-allow-origin']).to.eq(SHOP);
-    expect(shop.header['access-control-allow-credentials']).to.eq('true');
-    expect(shop.header['access-control-expose-headers']).to.eq('x-request-id');
-    expect(shop.header['vary']).to.match(/origin/i);
+    expect(shop.get('access-control-allow-origin')).to.eq(SHOP);
+    expect(shop.get('access-control-allow-credentials')).to.eq('true');
+    expect(shop.get('access-control-expose-headers')).to.eq('x-request-id');
+    expect(shop.get('vary')).to.match(/origin/i);
     expect(acHeaders(await ask(GLOBAL, 'post', '/api/orders', PARTNER))).to.deep.eq([]);
   });
 
   it('a route without @Cors, and another method on the same path, keep the global policy', async () => {
-    expect((await ask(GLOBAL, 'get', '/api/orders', PARTNER)).header['access-control-allow-origin']).to.eq(PARTNER);
+    expect((await ask(GLOBAL, 'get', '/api/orders', PARTNER)).get('access-control-allow-origin')).to.eq(PARTNER);
     expect(acHeaders(await ask(GLOBAL, 'get', '/api/orders', SHOP))).to.deep.eq([]);
-    expect((await ask(GLOBAL, 'get', '/nowhere', PARTNER)).header['access-control-allow-origin']).to.eq(PARTNER);
+    expect((await ask(GLOBAL, 'get', '/nowhere', PARTNER)).get('access-control-allow-origin')).to.eq(PARTNER);
   });
 
   it("a preflight is answered by the policy of the route its Access-Control-Request-Method names, with the route's max age", async () => {
     const res = await askPreflight(GLOBAL, '/api/orders', SHOP);
     expect(res.status).to.eq(204);
-    expect(res.header['access-control-allow-origin']).to.eq(SHOP);
-    expect(res.header['access-control-max-age']).to.eq('600');
+    expect(res.get('access-control-allow-origin')).to.eq(SHOP);
+    expect(res.get('access-control-max-age')).to.eq('600');
     const partner = await askPreflight(GLOBAL, '/api/orders', PARTNER);
     expect(partner.status).to.not.eq(204);
     expect(acHeaders(partner)).to.deep.eq([]);
 
     const get = await askPreflight(GLOBAL, '/API/orders/', PARTNER, 'GET');
     expect(get.status).to.eq(204);
-    expect(get.header['access-control-allow-origin']).to.eq(PARTNER);
-    expect(get.header['access-control-max-age']).to.eq(undefined);
+    expect(get.get('access-control-allow-origin')).to.eq(PARTNER);
+    expect(get.get('access-control-max-age')).to.eq(undefined);
     expect(acHeaders(await askPreflight(GLOBAL, '/api/orders', SHOP, 'GET'))).to.deep.eq([]);
   });
 
   it("'*' answers any origin without credentials; credentials: false echoes without them", async () => {
     const open = await ask(GLOBAL, 'get', '/api/public', EVIL);
-    expect(open.header['access-control-allow-origin']).to.eq('*');
-    expect(open.header['access-control-allow-credentials']).to.eq(undefined);
+    expect(open.get('access-control-allow-origin')).to.eq('*');
+    expect(open.get('access-control-allow-credentials')).to.eq(undefined);
     const anonymous = await ask(GLOBAL, 'get', '/api/anonymous', SHOP);
-    expect(anonymous.header['access-control-allow-origin']).to.eq(SHOP);
-    expect(anonymous.header['access-control-allow-credentials']).to.eq(undefined);
+    expect(anonymous.get('access-control-allow-origin')).to.eq(SHOP);
+    expect(anonymous.get('access-control-allow-credentials')).to.eq(undefined);
   });
 
   it('an empty origins list takes the route out of CORS', async () => {
@@ -406,42 +406,42 @@ describe('@Cors per route', () => {
   });
 
   it('on a controller it applies to every route; a route-level @Cors wins', async () => {
-    expect((await ask(GLOBAL, 'get', '/shop/cart', SHOP)).header['access-control-allow-origin']).to.eq(SHOP);
+    expect((await ask(GLOBAL, 'get', '/shop/cart', SHOP)).get('access-control-allow-origin')).to.eq(SHOP);
     expect(acHeaders(await ask(GLOBAL, 'get', '/shop/cart', PARTNER))).to.deep.eq([]);
-    expect((await ask(GLOBAL, 'get', '/shop/partner', PARTNER)).header['access-control-allow-origin']).to.eq(PARTNER);
+    expect((await ask(GLOBAL, 'get', '/shop/partner', PARTNER)).get('access-control-allow-origin')).to.eq(PARTNER);
     expect(acHeaders(await ask(GLOBAL, 'get', '/shop/partner', SHOP))).to.deep.eq([]);
   });
 
   it('works without http.cors: only @Cors routes answer cross-origin', async () => {
     const res = await askPreflight(undefined, '/api/orders', SHOP);
     expect(res.status).to.eq(204);
-    expect(res.header['access-control-allow-origin']).to.eq(SHOP);
+    expect(res.get('access-control-allow-origin')).to.eq(SHOP);
     expect(acHeaders(await ask(undefined, 'get', '/api/orders', SHOP))).to.deep.eq([]);
   });
 
   it('applies to framework replies only: a reply written to res itself (a static file) keeps the global policy', async () => {
     expect(acHeaders(await ask(GLOBAL, 'post', '/api/orders', SHOP, { raw: true }))).to.deep.eq([]);
-    expect((await ask(GLOBAL, 'post', '/api/orders', PARTNER, { raw: true })).header['access-control-allow-origin']).to.eq(PARTNER);
+    expect((await ask(GLOBAL, 'post', '/api/orders', PARTNER, { raw: true })).get('access-control-allow-origin')).to.eq(PARTNER);
   });
 
   it('answers a preflight by a route policy only when every route that could serve it has the same one', async () => {
     expect(acHeaders(await askPreflight(GLOBAL, '/overlap/special', EVIL))).to.deep.eq([]);
     expect(acHeaders(await askPreflight(GLOBAL, '/overlap/special', SHOP))).to.deep.eq([]);
-    expect((await askPreflight(GLOBAL, '/overlap/special', PARTNER)).header['access-control-allow-origin']).to.eq(PARTNER);
+    expect((await askPreflight(GLOBAL, '/overlap/special', PARTNER)).get('access-control-allow-origin')).to.eq(PARTNER);
     const same = await askPreflight(GLOBAL, '/overlap/same/1', SHOP);
     expect(same.status).to.eq(204);
-    expect(same.header['access-control-allow-origin']).to.eq(SHOP);
+    expect(same.get('access-control-allow-origin')).to.eq(SHOP);
   });
 
   it('a non-preflight request gets the policy of the route the router serves it with', async () => {
-    expect((await ask(GLOBAL, 'post', '/overlap/special', SHOP)).header['access-control-allow-origin']).to.eq(SHOP);
+    expect((await ask(GLOBAL, 'post', '/overlap/special', SHOP)).get('access-control-allow-origin')).to.eq(SHOP);
     expect(acHeaders(await ask(GLOBAL, 'post', '/overlap/special', EVIL))).to.deep.eq([]);
   });
 
   it('http.cors.allowRoutePolicies: false ignores every @Cors', async () => {
     const off = { ...GLOBAL, allowRoutePolicies: false };
     expect(acHeaders(await ask(off, 'post', '/api/orders', SHOP))).to.deep.eq([]);
-    expect((await ask(off, 'post', '/api/orders', PARTNER)).header['access-control-allow-origin']).to.eq(PARTNER);
+    expect((await ask(off, 'post', '/api/orders', PARTNER)).get('access-control-allow-origin')).to.eq(PARTNER);
     expect(acHeaders(await askPreflight(off, '/api/orders', SHOP))).to.deep.eq([]);
   });
 
@@ -454,11 +454,11 @@ describe('@Cors per route', () => {
     }
     expect(acHeaders(await ask(GLOBAL, 'get', '/api/public', EVIL, { type: NoEvilCors }))).to.deep.eq([]);
     const shop = await ask(GLOBAL, 'post', '/api/orders', SHOP, { type: NoEvilCors });
-    expect(shop.header['access-control-allow-origin']).to.eq(SHOP);
-    expect(shop.header['access-control-allow-credentials']).to.eq(undefined);
+    expect(shop.get('access-control-allow-origin')).to.eq(SHOP);
+    expect(shop.get('access-control-allow-credentials')).to.eq(undefined);
     const preflight = await askPreflight(GLOBAL, '/api/orders', SHOP, 'POST', { type: NoEvilCors });
-    expect(preflight.header['access-control-allow-origin']).to.eq(SHOP);
-    expect(preflight.header['access-control-allow-credentials']).to.eq(undefined);
+    expect(preflight.get('access-control-allow-origin')).to.eq(SHOP);
+    expect(preflight.get('access-control-allow-credentials')).to.eq(undefined);
   });
 
   it('logs every mounted route with a @Cors policy, once per change of the mounted routes', async () => {

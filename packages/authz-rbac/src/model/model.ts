@@ -9,10 +9,11 @@ import type { IContainer } from '@spinajs/di';
 import { AdminRuleStore } from '../admin/ports.js';
 import { RbacOptions } from '../host/options.js';
 import { rbacStoreOptions, registerRbacServices } from '../host/wire.js';
-import { isDbRbacStore } from '../stores/db-store.js';
+// Type only: db-store.js registers the changelog models, and the CLI commands import this file.
+import type { DbRbacStore } from '../stores/db-store.js';
 import type { RbacStoreKind } from '../stores/defaults.js';
 import type { Assignment, AssignmentStore, AssignmentSubject, LinkStore, MembershipStore, RoleStore, RuleDef, RuleStore, SubjectResolver } from '../contracts.js';
-import { AssignmentCache, DEFAULT_ASSIGNMENTS_TTL_SECONDS, DEFAULT_MAX_CACHED_SUBJECTS, DEFAULT_ROLES_CHECK_SECONDS } from './cache.js';
+import { AssignmentCache } from './cache.js';
 import { RBAC_SUMMARY_STEPS, createRbacExtensions, liveAssignments, rbacTables, rbacState, readRbacInput, runRbacPipeline } from './evaluate.js';
 import { effectiveRole } from './ladder/steps.js';
 import { rbacListPlan } from './list/plan.js';
@@ -537,21 +538,24 @@ export class RbacModel extends AuthorizationModel {
 }
 
 // The configuration schema checks the shapes; whether a role exists and is assignable needs the role graph.
-// The fallbacks serve the test hosts, whose configuration holds no schema defaults.
 function anonymousRoles(ctx: ModelInitContext, graph: RoleGraph): readonly string[] {
-  const value = ctx.config<readonly string[]>('anonymousRoles', []);
+  const value = ctx.config<readonly string[]>('anonymousRoles');
   for (const role of value) refuseConfigRole(graph, role, 'authz.rbac.anonymousRoles');
   return Object.freeze([...value]);
 }
 
 function serviceRoles(ctx: ModelInitContext, graph: RoleGraph): ReadonlyMap<string, readonly string[]> {
-  const value = ctx.config<Readonly<Record<string, readonly string[]>>>('serviceRoles', {});
+  const value = ctx.config<Readonly<Record<string, readonly string[]>>>('serviceRoles');
   const out = new Map<string, readonly string[]>();
   for (const [key, roles] of Object.entries(value)) {
     for (const role of roles) refuseConfigRole(graph, role, `authz.rbac.serviceRoles['${key}']`);
     out.set(key, Object.freeze([...roles]));
   }
   return out;
+}
+
+function isDbRbacStore(store: unknown): store is DbRbacStore {
+  return typeof store === 'object' && store !== null && 'storageProblem' in store && typeof store.storageProblem === 'function';
 }
 
 /**
@@ -608,9 +612,9 @@ function configAssignments(loaded: Loaded, subjects: readonly AssignmentSubject[
 const SYSTEM_CLOCK = { now: () => new Date() };
 
 function cacheConfig(ctx: ModelInitContext): { ttlMs: number; maxEntries: number; rolesCheckMs: number } {
-  const ttl = ctx.config<number>('cache.assignmentsTtlSeconds', DEFAULT_ASSIGNMENTS_TTL_SECONDS);
-  const max = ctx.config<number>('cache.maxSubjects', DEFAULT_MAX_CACHED_SUBJECTS);
-  const check = ctx.config<number>('cache.rolesCheckSeconds', DEFAULT_ROLES_CHECK_SECONDS);
+  const ttl = ctx.config<number>('cache.assignmentsTtlSeconds');
+  const max = ctx.config<number>('cache.maxSubjects');
+  const check = ctx.config<number>('cache.rolesCheckSeconds');
   return { ttlMs: ttl * 1000, maxEntries: max, rolesCheckMs: check * 1000 };
 }
 

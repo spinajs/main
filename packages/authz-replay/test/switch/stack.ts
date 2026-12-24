@@ -15,7 +15,6 @@ import { DI } from '@spinajs/di';
 import { InsertQueryBuilder, createQuery } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { HistoryCoverage, OrmHistoryCoverage_2026_11_25_00_00_00 } from '@spinajs/orm-history';
-import { REPLAY_DEFAULTS } from '@spinajs/replay';
 import type { ChangeReader } from '@spinajs/replay';
 import { HistoryChangeReader } from '@spinajs/replay-orm';
 
@@ -172,7 +171,7 @@ export class TrailStack implements ReplayAgreementFixture<Scenario> {
     const config = testHost.config();
     // Before the migrations: the trail's migration reads its table from this entry.
     config.set(['audit', 'trails', AUTHZ_STATE_TRAIL], TRAIL);
-    config.set(['replay'], { ...REPLAY_DEFAULTS, domains: { authz: WINDOW } });
+    config.set(['replay', 'domains', 'authz'], WINDOW);
     config.set(['db', 'WriteCapture', 'Required'], REQUIRED_TABLES);
     this.hooks.window?.(WINDOW);
     db.orm.Connections.set(AUDIT_CONNECTION, this.driver);
@@ -190,7 +189,7 @@ export class TrailStack implements ReplayAgreementFixture<Scenario> {
   async after(): Promise<void> {
     if (!this.started) return;
     const config = testHost.config();
-    for (const key of [['audit', 'trails', AUTHZ_STATE_TRAIL], ['replay'], ['db', 'WriteCapture', 'Required']]) config.unset(key);
+    for (const key of [['audit', 'trails', AUTHZ_STATE_TRAIL], ['replay', 'domains', 'authz'], ['db', 'WriteCapture', 'Required']]) config.unset(key);
     this.hooks.dispose?.();
     this.harness.db().orm.Connections.delete(AUDIT_CONNECTION);
     await this.harness.afterAll?.();

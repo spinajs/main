@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm, QueryContext } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -8,7 +9,6 @@ import '@spinajs/log';
 import { execSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as net from 'node:net';
-import _ from 'lodash';
 import 'mocha';
 import pg from 'pg';
 
@@ -122,24 +122,19 @@ class PgIntegrationConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
     const { schema, options } = current;
 
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'error', target: 'Empty' }],
-        },
-        db: {
-          Migration: { Startup: false },
-          Connections: [suiteConnection(schema, options)],
-        },
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'error', target: 'Empty' }],
       },
-      (target: any, source: any) => (_.isArray(target) ? target.concat(source) : undefined),
-    );
+      db: {
+        Migration: { Startup: false },
+        Connections: [suiteConnection(schema, options)],
+      },
+    };
   }
 }
 

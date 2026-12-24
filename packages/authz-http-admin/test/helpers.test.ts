@@ -1,6 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 import { AuthzAdminFailure, GLOBAL } from '@spinajs/authz';
+// The RBAC commands join AuthzCommand through authz-rbac's types.
+import type {} from '../../authz-rbac/src/admin/commands.js';
 
 import { adminErrorStatus, decodeCommand, decodeCommands, parseAssignmentSubject, parseResourceRef, readAssignmentsQuery, readPageQuery, readWriteOptions, resultsStatus } from '../src/routes/index.js';
 

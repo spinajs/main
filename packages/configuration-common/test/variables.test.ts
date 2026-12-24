@@ -100,7 +100,13 @@ describe('Config variables', () => {
     it('user', () => {
       const v = new UserVariable();
       expect(v.Name).to.eq('user');
-      expect(v.Value()).to.eq(userInfo().username);
+      let expected = '';
+      try {
+        expected = userInfo().username;
+      } catch {
+        // a uid without a passwd entry, as in a container started with an arbitrary user
+      }
+      expect(v.Value()).to.eq(expected);
     });
 
     it('platform', () => {

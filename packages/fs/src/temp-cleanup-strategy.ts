@@ -22,6 +22,8 @@ export abstract class TempCleanupStrategy {
   @Logger('fs')
   protected Logger: Log;
 
+  private readonly running = new Set<Promise<void>>();
+
   /**
    * Performs single cleanup sweep on given filesystem.
    *
@@ -44,10 +46,24 @@ export abstract class TempCleanupStrategy {
   public abstract stop(): void;
 
   /**
+   * Resolves once every sweep started with `safeCleanup` has ended. `stop` only prevents new ones.
+   */
+  public async idle(): Promise<void> {
+    await Promise.all(this.running);
+  }
+
+  /**
    * Single sweep guarded against errors - remote backends can fail
    * ( network etc. ), scheduler tick must never crash.
    */
   protected async safeCleanup(fs: fs, options: IFsTempOptions): Promise<void> {
+    const sweep = this.guardedCleanup(fs, options);
+    this.running.add(sweep);
+    await sweep;
+    this.running.delete(sweep);
+  }
+
+  private async guardedCleanup(fs: fs, options: IFsTempOptions): Promise<void> {
     try {
       await this.cleanup(fs, options);
     } catch (err) {

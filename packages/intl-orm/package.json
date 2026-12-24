@@ -54,7 +54,8 @@
     "@spinajs/intl": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@spinajs/orm": "3.0.23",
-    "@spinajs/reflection": "3.0.23"
+    "@spinajs/reflection": "3.0.23",
+    "lodash": "^4.17.21"
   },
   "devDependencies": {
     "@spinajs/orm-sqlite": "3.0.23",

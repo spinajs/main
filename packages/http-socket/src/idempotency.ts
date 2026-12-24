@@ -17,7 +17,6 @@ import { untilAborted } from './limits.js';
 import { isStreamResult } from './stream.js';
 import { fromStoredReply, hasBinary, toStoredReply } from './stored-reply.js';
 
-const DEFAULT_LEASE = '30s';
 // An instance built with `new` ( tests, a hand-wired server ) has no injected clock.
 const SYSTEM_CLOCK = new DurableSystemClock();
 
@@ -93,7 +92,7 @@ export class SocketIdempotency {
   protected Store: LeasedIdempotencyStore;
 
   /** The lease when http.socket.idempotency.lease is not set; read as config, so IdempotencyService is not resolved for it. */
-  @Config('idempotency.lease', { defaultValue: DEFAULT_LEASE })
+  @Config('idempotency.lease')
   protected ServiceLease: string | number;
 
   @Config('http.socket.idempotency')
@@ -131,7 +130,7 @@ export class SocketIdempotency {
           store: this.Store,
           timers,
           now: () => time.now(),
-          leaseMs: this.Options.lease !== undefined ? parseDuration(this.Options.lease, 'http.socket.idempotency.lease') : parseDuration(this.ServiceLease ?? DEFAULT_LEASE, 'idempotency.lease'),
+          leaseMs: this.Options.lease !== undefined ? parseDuration(this.Options.lease, 'http.socket.idempotency.lease') : parseDuration(this.ServiceLease, 'idempotency.lease'),
           faults: this.Faults,
           onRenewError: (error, key) => this.Log.warn({ error, key }, 'Renewing the idempotency lease of socket key ${key} failed; it is retried'),
         }),

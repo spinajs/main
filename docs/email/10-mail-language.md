@@ -8,8 +8,7 @@
 2. The Handlebars, MJML and Pug engines use `email.lang` as the render language. Without it they use [`guessLanguage()`](../intl/04-request-language.md): the language of the current request, else `intl.defaultLocale`.
 3. `__` and `__n` in the template look the phrase up in the table of that language. A missing phrase prints as written; see [Translating text](../intl/01-translating-text.md#important-behaviour).
 
-```handlebars
-{{!-- welcome.handlebars --}}
+```handlebars title="welcome.handlebars"
 <p>{{__ "Hello %s" name}}</p>
 <p>{{__n "%d items" count}}</p>
 ```

@@ -3,7 +3,14 @@ import { expect } from "chai";
 import { DI, IContainer } from "@spinajs/di";
 import { Configuration, FrameworkConfiguration, InvalidConfiguration } from "@spinajs/configuration";
 import shipped from "../src/config/log.js";
+import { FrameworkLogger } from "../src/index.js";
 import CONFIGURATION_SCHEMA from "../src/schemas/log.configuration.js";
+
+class RoutedLogger extends FrameworkLogger {
+  public routes() {
+    return this.Targets.map((t) => ({ rule: t.rule.name, target: t.rule.target }));
+  }
+}
 
 describe("logger shipped config and schema defaults", () => {
   const children: IContainer[] = [];
@@ -56,6 +63,26 @@ describe("logger shipped config and schema defaults", () => {
     expect(config.get("logger.targets")).to.deep.eq([{ name: "Console", type: "ConsoleTarget" }]);
     expect(config.get("logger.rules")).to.deep.eq([{ name: "*", level: "trace", target: "Console" }]);
     expect(config.get("logger.filters")).to.deep.eq([]);
+  });
+
+  it("logs to the console without a schema check, as in the browser, whose configuration has none", async () => {
+    const child = DI.child();
+    children.push(child);
+    child
+      .register(
+        class extends FrameworkConfiguration {
+          protected loadSources(): void {
+            this.Sources = [];
+          }
+
+          protected validate(): void {}
+        },
+      )
+      .as(Configuration);
+    const config = await child.resolve(Configuration);
+    expect(config.get("logger")).to.eq(undefined);
+
+    expect(child.resolve(RoutedLogger, ["config-defaults"]).routes()).to.deep.eq([{ rule: "*", target: "Console" }]);
   });
 
   it("fills the default threshold when the app lists only its own", async () => {

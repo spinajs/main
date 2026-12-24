@@ -47,5 +47,5 @@ The options are a `ConfigDeclarationsOptions`, the result `{ source, warnings }`
 
 ## Related
 
-- [Generating typed config paths](../cli/README.md#generating-typed-config-paths): the command and how to use the result
+- [Generating typed config paths](../cli/08-command-reference.md#generateconfig-types): the command and how to use the result
 - [`@spinajs/configuration`](../configuration/README.md)

@@ -8,7 +8,7 @@ Importing `@spinajs/queue-stomp-transport` registers a factory under the `StompQ
 2. `@AutoinjectService('queue.connections', QueueClient)` matches `service: 'StompQueueClient'` to the class, then resolves the `StompQueueClient` key with the entry as options. The factory is the last registration under that key, so DI calls it instead of the constructor. `DI.resolve(StompQueueClient, [entry])` does the same.
 3. The factory reads `Configuration` with `container.get(Configuration)` from the resolving container. No resolved `Configuration` throws `InvalidOperation('Configuration service is not available, cannot resolve STOMP queue connection')`.
 4. It uses `entry.clientId` when set, else builds the client id `<app.name>-<APP_ENV>-<entry.name>`:
-   - `app.name` defaults to `'no-app'` here; `@spinajs/configuration`'s own config sets it to `'spinajs'`;
+   - `app.name` defaults to `'spinajs'` (from `@spinajs/configuration`);
    - `APP_ENV` is the config value `process.env.APP_ENV`, which `Configuration` fills from `--env`, the `APP_ENV` variable, `NODE_ENV`, or `'development'`, and defaults to `'development'` here.
 5. It checks the options against the schema of `StompQueueClient`, which changes nothing for an entry of `queue.connections` and refuses a bad object given to `DI.resolve()` with `InvalidConfiguration`. Then it calls `new StompQueueClient({ ...entry, clientId })`. The client appends `-<options.clientIdSuffix>`, else `-<QUEUE_INSTANCE_ID>` from the environment, when either is a non-empty string.
 6. It awaits `client.resolve()`, the first connect, and returns the client. A failed connect rejects the factory and with it the boot.
@@ -21,7 +21,7 @@ A client resolved directly with `DI.resolve(StompQueueClient, [options])` is not
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `app.name` | `string` | `'spinajs'` (from `@spinajs/configuration`), `'no-app'` when unset | | First part of the client id. |
+| `app.name` | `string` | `'spinajs'` (from `@spinajs/configuration`) | | First part of the client id. |
 | `process.env.APP_ENV` | `string` | `--env`, `APP_ENV`, `NODE_ENV`, else `'development'` | | Second part of the client id. |
 | `queue.connections[].name` | `string` | none, required | | Last part of the client id. |
 | `queue.connections[].clientId` | `string` | `undefined` | | Used as the client id base as is, without the app and environment. |
@@ -62,7 +62,7 @@ DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
     throw new InvalidOperation('Configuration is not resolved, cannot build a STOMP connection');
   }
 
-  const app = cfg.get<string>('app.name', 'no-app');
+  const app = cfg.get<string>('app.name');
   const env = cfg.get<string>('process.env.APP_ENV', 'development');
   const clientId = options.clientId ?? `${app}-${env}-${options.name}-${hostname()}-${process.pid}`;
 
@@ -96,7 +96,7 @@ export class AuditedStompClient extends StompQueueClient {
 
 DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
   const cfg = container.get(Configuration);
-  const app = cfg?.get<string>('app.name', 'no-app') ?? 'no-app';
+  const app = cfg?.get<string>('app.name') ?? 'no-app';
   const env = cfg?.get<string>('process.env.APP_ENV', 'development') ?? 'development';
 
   // `new`, not container.resolve(AuditedStompClient): that would call this factory again

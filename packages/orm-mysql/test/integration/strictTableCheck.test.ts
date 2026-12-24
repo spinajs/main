@@ -6,10 +6,10 @@
  * Connection settings come from ORM_TEST_MYSQL_* (see README).
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, extractModelDescriptor, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, PendingMigrationsException, Primary, QueryContext, resolveMigrationTool } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import 'mocha';
 import { randomUUID } from 'node:crypto';
 import * as sinon from 'sinon';
@@ -36,20 +36,14 @@ class StrictMySqlConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          ...(strictSetting === undefined ? {} : { StrictTableCheck: strictSetting }),
-          Connections: [{ Driver: 'orm-driver-mysql', Name: CONNECTION, ...SERVER, Database: database, Migration: { Table: 'orm_migrations' } }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        ...(strictSetting === undefined ? {} : { StrictTableCheck: strictSetting }),
+        Connections: [{ Driver: 'orm-driver-mysql', Name: CONNECTION, ...SERVER, Database: database, Migration: { Table: 'orm_migrations' } }],
       },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+    };
   }
 }
 

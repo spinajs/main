@@ -5,7 +5,7 @@ import '../register-schema.js';
 import '@spinajs/authn-session/register-schema';
 import { CsrfGuard, HTTP_STATUS_CODE, CSRF_REFUSED_BODY, RawJsonResponse, ServerMiddleware, parseAllowedOrigins, parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
 import type { OriginRefusal, ProxyTrust, Request, Response } from '@spinajs/http';
-import { SESSION_COOKIE_BASE_NAME, appEnvOf, sessionCookieSameSite } from '@spinajs/authn-session';
+import { appEnvOf, sessionCookieSameSite } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { Log, Logger } from '@spinajs/log';
 
@@ -82,7 +82,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   protected DeprecatedUnauthenticatedRoutes: readonly string[] | undefined;
 
   @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig;
+  protected SessionCookie: ISessionCookieConfig & { name: string };
 
   // An injected Configuration: appEnvOf reads its Env for the SR-16 rule, which @Config cannot express.
   @Autoinject(Configuration)
@@ -102,7 +102,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   protected ambientCookies(): readonly string[] {
     // authn-session adds the __Host- prefix only when its `hostPrefix` setting resolves on (`auto` is off in
     // development and test), so either form can be the session cookie.
-    const base = this.SessionCookie?.name ?? SESSION_COOKIE_BASE_NAME;
+    const base = this.SessionCookie.name;
     return [...super.ambientCookies(), base, `__Host-${base}`];
   }
 
@@ -116,7 +116,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   }
 
   public async resolve(): Promise<void> {
-    assertSameSiteNoneProtected({ sameSite: sessionCookieSameSite(this.SessionCookie ?? {}), csrfEnabled: this.enabled(), allowedOrigins: this.allowedOrigins(), env: appEnvOf(this.Configuration) });
+    assertSameSiteNoneProtected({ sameSite: sessionCookieSameSite(this.SessionCookie), csrfEnabled: this.enabled(), allowedOrigins: this.allowedOrigins(), env: appEnvOf(this.Configuration) });
     await super.resolve();
   }
 
