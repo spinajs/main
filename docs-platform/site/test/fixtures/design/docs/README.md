@@ -1,6 +1,6 @@
 # SpinaJS documentation
 
-SpinaJS is a TypeScript framework for Node.js backends. Every package has a page that lists its features and links to the details.
+SpinaJS is a TypeScript framework for Node.js backends. Every package has a page that says what it does and how to use it.
 
 ## Start here
 
