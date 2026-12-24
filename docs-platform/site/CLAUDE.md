@@ -30,7 +30,7 @@ part is missing, add it to the file that owns it:
 | `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. Not in the search, because each package page says the same and more |
 | `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
-| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead |
+| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `HomePage.astro` the docs home |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `src/components/VersionLabel.astro` | The version in the header and the phone menu |
@@ -94,6 +94,12 @@ heading gets.
 The package page: `src/markdown/remark-package-sections.ts` titles the command under `## Install` and makes the green box from
 `## Not in this package`. The facts go after `## Install`, or above the first section of a README without it. The version is the label
 `v4 (next)` until the release, then the number from `package.json`.
+
+The home page: `HomePage.astro` prints `docs/README.md` with `parseIndexPage` and `parseIndexGroups` of the model, from the Markdown and not from
+the default slot. The lead is also the description for search engines. The table under `## Start here` gives the links below the
+search button, each `###` with a paragraph and a list there gives a card, and each other table whose first header is `Page` gives the cards after the
+areas. The band for AI agents comes from `docs/ai-agents.md`: title, first paragraph and the code block with the title `.mcp.json`; without
+that block there is no band. The page is not in the search index. Its sections keep the ids of their headings, because the docs MCP server links to them.
 
 Cards come from tables in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
 `Feature | What it does`. The first cell is the title with the link, the second the text. A table with other columns stays a table. The

@@ -12,6 +12,7 @@
     "./site-origin": "./src/site-origin.ts",
     "./markdown-conventions": "./src/markdown-conventions.ts",
     "./index-groups": "./src/index-groups.ts",
+    "./index-page": "./src/index-page.ts",
     "./package-facts": "./src/package-facts.ts",
     "./release-line": "./src/release-line.ts",
     "./framework-version": "./src/framework-version.ts"

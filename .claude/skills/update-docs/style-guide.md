@@ -57,6 +57,22 @@ The text of a row:
 
 `docs-platform/model/src/readmes-not-in-new-shape.ts` names the READMEs whose shape `check:docs` does not check yet. To reshape one, remove its name first; [`check:docs`](#what-fails-the-build) then prints what is left. The list only shrinks: never add a name.
 
+## Docs index
+
+`docs/README.md` is also the home page of the docs site. The site finds each part by its heading or by the first header of its table. `check:docs` does **not** notice a renamed one: the part disappears from the page or moves.
+
+| Part | Keep | On the home page |
+| --- | --- | --- |
+| First paragraph | Before the first `##` | The lead, and the description for search engines |
+| `## Start here` | The exact heading | The start links and cards |
+| The table in it | First header `Page` | A link per row, below the search button |
+| Each `###` in it | One paragraph, then a list of links | A card. Paragraphs of about 85 characters keep the links of the cards in line |
+| Any other `##` with a table | First header `Page` | A card per row, after the areas |
+| An area: `##` with a table | First header `Package`, column [`Kind`](#package-kind) | A cell with the number of packages and the first names |
+
+- Under "Start here", link only to pages outside the package folders. `[Doctor](compiler/doctor.md)` there takes `compiler` out of its area and drops its kind. Only `## Guides` and `## What's new` may link into a package folder.
+- The band for AI agents comes from `docs/ai-agents.md`: its title, its first paragraph and the code block titled `.mcp.json`. Without that block there is no band.
+
 ## Tables
 
 - Configuration: `| Key | Type | Default | Allowed values | Meaning |`, full dotted key path (`authn.session.ttl`).
@@ -226,5 +242,6 @@ One package per row. Its text is one line of about 90 characters that says what 
 - A link to a missing page, heading or file.
 - An unknown alert marker; a `Status:` paragraph below a heading that matches none of the forms; a title that is not a safe relative path; a repeated title in one tab set; a `tree` fence that skips a level or indents with tabs; a package row with no or an unknown Kind.
 - In a package README: the order of sections, the columns and groups of the feature table, the length of the lead and of a row text, a page of the package without a row or with two. A subfolder needs one row, to its `README.md`.
+- In `docs/README.md`: a `###` under "Start here" without a paragraph, or without a link to a page in `docs/`.
 
 Anything else falls back to plain Markdown.

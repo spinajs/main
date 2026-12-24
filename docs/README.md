@@ -1,6 +1,6 @@
 # SpinaJS documentation
 
-One folder per package under `docs/`. Each package page lists its features and links to the detail pages.
+SpinaJS is a TypeScript framework for Node.js backends. Every package has a page that says what it does and how to use it. Start with a guide, or pick a package by area.
 
 ## Start here
 
@@ -28,7 +28,7 @@ Create an app with `npm create spinajs`, run it, read its first route and check 
 
 ### Core concepts
 
-Four ideas explain most of an app: the container, configuration, decorators with the manifest, and errors.
+The ideas behind every app: container, configuration, decorators, manifest and errors.
 
 - [Dependency injection](core-concepts.md#dependency-injection)
 - [Configuration](core-concepts.md#configuration)

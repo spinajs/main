@@ -3,6 +3,7 @@ import Default from '@astrojs/starlight/components/MarkdownContent.astro';
 import { readDocMeta } from '../../content/doc-meta.ts';
 import { splitLead } from '../../content/lead.ts';
 import ContentsBox from '../ContentsBox.astro';
+import HomePage from '../HomePage.astro';
 import PackagePage from '../PackagePage.astro';
 import Chip from '../ui/Chip.astro';
 
@@ -18,7 +19,7 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
   {
     isLanding ? (
       <div class="dp-landing">
-        <slot />
+        {meta?.pageTemplate === 'home' ? <HomePage /> : <slot />}
       </div>
     ) : html === undefined ? (
       <slot />
@@ -66,6 +67,7 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
     border-top: 0;
   }
 
+  /* Starlight's space below an article would part the last band from the footer. */
   main:has(.dp-landing) {
     --sl-main-pad: 0;
   }
