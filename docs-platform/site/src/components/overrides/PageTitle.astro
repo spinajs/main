@@ -36,6 +36,8 @@ const above = meta && tab ? underTab(tab, meta.breadcrumb) : [];
   )
 }
 {meta && <span data-pagefind-filter={`package:${meta.package}`} hidden></span>}
+{/* Without hyphens: Pagefind splits "orm-postgres" into two words, and each package with one of them would match as well. */}
+{isPackage && <span data-pagefind-meta="package[data-package]" data-package={meta.package.replaceAll('-', '')} hidden></span>}
 {
   tabId && (
     <span data-pagefind-filter={`scope:${tabId}`} data-pagefind-meta="type[data-type], place[data-place]" data-type={isPackage ? 'Pkg' : HIT_LABELS[tabId]} data-place={searchPlace(above)} hidden></span>

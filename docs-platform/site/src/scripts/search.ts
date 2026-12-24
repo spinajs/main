@@ -1,8 +1,14 @@
 /** Pagefind writes it into each build. `astro dev` has no such file. */
 const COMPONENT_UI = '/pagefind/pagefind-component-ui.js';
 
-/** An excerpt fits in one line of the window. The ranking is what Starlight sets for its own search window. */
-const OPTIONS = { excerptLength: 16, ranking: { pageLength: 0.1, termFrequency: 0.1, termSaturation: 2, termSimilarity: 9 } };
+/**
+ * An excerpt fits in one line of the window. The first four weights are what Starlight sets for its own search window. The label and the place
+ * of a page are no text to search in, and a package name puts the page of that package first.
+ */
+const OPTIONS = {
+  excerptLength: 16,
+  ranking: { pageLength: 0.1, termFrequency: 0.1, termSaturation: 2, termSimilarity: 9, metaWeights: { package: 10, type: 0, place: 0 } },
+};
 
 /** What the elements of the component UI share; only the members that are used here. */
 interface PagefindInstance {
@@ -40,6 +46,11 @@ export function initSearch(): void {
     instance?.on('error', () => {
       show('failed');
     });
+    dialog.addEventListener('keydown', ({ key, isComposing, target }) => {
+      if (key !== 'Enter' || isComposing || !(target instanceof HTMLInputElement)) return;
+      // A search starts a moment after the last letter. Until then the list has the hits of the old text.
+      if (instance?.searchTerm === target.value) dialog.querySelector<HTMLAnchorElement>('pagefind-results li:first-child a')?.click();
+    });
     const scopes = [...dialog.querySelectorAll<HTMLButtonElement>('button[data-value]')];
     for (const button of scopes) {
       button.addEventListener('click', () => {
@@ -59,6 +70,7 @@ export function initSearch(): void {
     const input = dialog.querySelector('input');
     if (input === null) return;
     input.focus();
+    input.select();
     if (query === '') return;
     input.value = query;
     input.dispatchEvent(new Event('input'));

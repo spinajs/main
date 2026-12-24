@@ -24,10 +24,11 @@ const HIT = `<li>
   </button>
 
   <dialog class="not-content" aria-label={label} data-state="empty">
-    <div class="field">
+    {/* It has the focus until Pagefind's field is there; on the button a space would close the window. */}
+    <div class="field" tabindex="-1" autofocus>
       <Icon name="search" />
       <pagefind-input placeholder={label} debounce="150"></pagefind-input>
-      <button type="button" data-close-modal><span class="key">Esc</span><span class="word">Cancel</span></button>
+      <button type="button" data-close-modal><span class="key dp-chip">Esc</span><span class="word">Cancel</span></button>
     </div>
     <div class="scopes" role="group" aria-label="Search in">
       <FilterButton value="" pressed>All</FilterButton>
@@ -50,7 +51,7 @@ const HIT = `<li>
       </div>
     </div>
     <div class="foot">
-      <p class="hints" aria-hidden="true"><kbd><Icon name="up-down" /></kbd> move <kbd><Icon name="enter" /></kbd> open</p>
+      <p class="hints" aria-hidden="true"><kbd class="dp-chip"><Icon name="up-down" /></kbd> move <kbd class="dp-chip"><Icon name="enter" /></kbd> open</p>
       {/* Pagefind has a live region too, but at the end of the page, where an open dialog hides it from screen readers. */}
       <pagefind-summary role="status"></pagefind-summary>
     </div>
@@ -133,6 +134,7 @@ const HIT = `<li>
   .field {
     gap: 0.75rem;
     height: 3.5rem;
+    outline: 0;
   }
 
   pagefind-input {
@@ -227,7 +229,6 @@ const HIT = `<li>
   }
 
   pagefind-results :global(ul) {
-    margin: 0;
     padding: 0;
     list-style: none;
   }
@@ -333,14 +334,6 @@ const HIT = `<li>
 
     .word {
       display: none;
-    }
-
-    .key,
-    .hints kbd {
-      padding: 0.1875rem 0.5rem;
-      border: var(--docs-border);
-      border-radius: var(--docs-radius);
-      font: var(--docs-type-chip);
     }
 
     .scopes {

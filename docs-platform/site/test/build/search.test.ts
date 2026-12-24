@@ -77,6 +77,46 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
     await page.waitForURL(ORIGIN + String(url));
   });
 
+  it('opens the first hit with Enter in the field, but never one of the text before', async () => {
+    await search('saucer');
+    await hits().first().waitFor();
+    await field().fill('teapot');
+    await page.keyboard.press('Enter');
+    await expect.poll(status).toBe('4 results for teapot');
+    expect(new URL(page.url()).pathname).toBe('/alpha/');
+    await hits().first().waitFor();
+    const url = await hits().first().getAttribute('href');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(ORIGIN + String(url));
+  });
+
+  it('puts the page of a package first for its name, and does not search in labels', async () => {
+    await search('gamma');
+    await expect.poll(() => hits().first().getAttribute('href')).toBe('/gamma/');
+    await field().fill('pkg');
+    await dialog().getByText('No results', { exact: true }).waitFor();
+  });
+
+  it('keeps the focus on the field while Pagefind loads, and selects the old query', async () => {
+    const loaded = Promise.withResolvers<undefined>();
+    await page.route(`${ORIGIN}/pagefind/pagefind-component-ui.js`, async (route) => {
+      await loaded.promise;
+      await route.fallback();
+    });
+    await page.goto(`${ORIGIN}/alpha/`);
+    const opener = page.locator('site-search button[data-open-modal]');
+    await opener.click();
+    await page.keyboard.press('Space');
+    expect(await dialog().isVisible()).toBe(true);
+    loaded.resolve(undefined);
+    await field().fill('teapot');
+    await hits().first().waitFor();
+    await dialog().getByRole('button', { name: 'Esc' }).click();
+    await opener.click();
+    await page.keyboard.type('saucer');
+    expect(await field().inputValue()).toBe('saucer');
+  });
+
   it.each(['Escape', 'Control+k'])('closes with %s and gives the focus back', async (key) => {
     await page.goto(`${ORIGIN}/alpha/`);
     const opener = page.locator('site-search button[data-open-modal]');
