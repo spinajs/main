@@ -11,7 +11,7 @@ const pages = (await getCollection('docs')).flatMap(({ data }) => {
 const sidebars = buildSidebars(pages, new Map((await getCollection('raw')).map(({ id, body }) => [id, body ?? ''])));
 
 /** `undefined` on a page that is not made from a file in `docs/`. */
-export function currentSidebar(entryData: unknown): Sidebar | undefined {
-  const tab = currentTab(entryData);
-  return tab && sidebars.get(sidebarKey(tab, readDocMeta(entryData)?.package ?? ''));
+export function currentSidebar(entry: { id: string; data: unknown }): Sidebar | undefined {
+  const tab = currentTab(entry);
+  return tab && sidebars.get(sidebarKey(tab, readDocMeta(entry.data)?.package ?? ''));
 }

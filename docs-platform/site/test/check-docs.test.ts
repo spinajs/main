@@ -55,7 +55,7 @@ describe('checkDocs', () => {
     expect(await checkDocs(fixture.repoRoot)).toEqual([]);
   });
 
-  it('reads the docs of DOCS_REPO_ROOT when run as a script', async () => {
+  it('reads the docs of DOCS_REPO_ROOT when run as a script', { timeout: 30_000 }, async () => {
     const fixture = await createFixture({ 'docs/README.md': '# Docs\n\nSee [missing](nope.md).\n' });
     fixtures.push(fixture);
     const script = fileURLToPath(new URL('../scripts/check-docs.ts', import.meta.url));

@@ -7,7 +7,7 @@ import { toStarlight } from './navigation/sidebar.ts';
 export const onRequest = defineRouteMiddleware((context) => {
   const route = context.locals.starlightRoute;
   const meta = readDocMeta(route.entry.data);
-  const sidebar = currentSidebar(route.entry.data);
+  const sidebar = currentSidebar(route.entry);
   if (meta && sidebar) {
     Object.assign(route, toStarlight(sidebar, meta.sourcePath));
     // A tab with one page, such as "What's new", has nothing to list.

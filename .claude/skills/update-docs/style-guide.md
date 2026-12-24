@@ -200,7 +200,7 @@ Status: Deprecated. Use [`<replacement>`](<page>.md) instead.
 
 ### Package kind
 
-A `Kind` column in the `docs/README.md` tables whose first header is `Package`. The site shows it as a chip on the package overview; `llms.txt` and the MCP `list_packages` tool print it.
+A `Kind` column in the `docs/README.md` tables whose first header is `Package`. The site shows it as a chip on the package overview and on `/packages/`, which lists these tables with the sentence above each one; `llms.txt` and the MCP `list_packages` tool print it.
 
 ```markdown
 | Package | What it covers | Kind |

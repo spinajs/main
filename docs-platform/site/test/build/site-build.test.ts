@@ -77,13 +77,13 @@ describe('site build over a fixture repository', () => {
   it('gives a package a sidebar of its own, and previous and next inside it', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     expect(sidebarLinks(html)).toEqual(['/alpha/', '/alpha/01-first/ current', '/alpha/02-conventions/']);
-    // Without a page `/packages/` the box is no link.
-    expect(html).toMatch(/<div class="package"[^>]*><span class="area"[^>]*>Core<\/span><span class="name"[^>]*>@spinajs\/alpha<\/span><\/div>/);
+    expect(html).toMatch(/<a class="back" href="\/packages\/"/);
+    expect(html).toMatch(/<a class="package" href="\/packages\/#core"[^>]*><span class="area"[^>]*>Core<\/span><span class="name"[^>]*>@spinajs\/alpha<\/span><\/a>/);
     expect(html).toMatch(/<a href="\/alpha\/" rel="prev"[\s\S]*?<span class="link-title[^>]*>@spinajs\/alpha</);
     expect(html).toMatch(/<a href="\/alpha\/02-conventions\/" rel="next"/);
     // The last page of a package, and a package that no area lists.
     expect(await readDist(fixture, 'alpha/02-conventions/index.html')).not.toContain('rel="next"');
-    expect(await readDist(fixture, 'beta/index.html')).toMatch(/<span class="area"[^>]*>Package<\/span>/);
+    expect(await readDist(fixture, 'beta/index.html')).toMatch(/<a class="package" href="\/packages\/"[^>]*><span class="area"[^>]*>Package<\/span>/);
   });
 
   it('shows no sidebar in a tab with one page', async () => {
@@ -212,8 +212,7 @@ describe('site build over a fixture repository', () => {
   it('shows the way to a page, its lead and its package above the text', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     const crumbs = /<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
-    // The fixture has no landing page for the tab "Packages".
-    expect(crumbs).toMatch(/<li[^>]*>Packages<\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
+    expect(crumbs).toMatch(/<li[^>]*><a href="\/packages\/"[^>]*>Packages<\/a><\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
     expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
     for (const page of ['index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
   });
@@ -248,8 +247,33 @@ describe('site build over a fixture repository', () => {
   it('shows the tabs that have a landing page and marks the one of the page', async () => {
     const tabs = async (page: string): Promise<string[]> =>
       [...(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(await readDist(fixture, page))?.[1] ?? '').matchAll(/<a [^>]*>/g)].map(([tag]) => tag.replace(/ data-astro-[^\s>]*/g, ''));
-    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/whats-new-4.0/" aria-current="true">']);
-    expect(await tabs('alpha/index.html')).toEqual(['<a href="/whats-new-4.0/">']);
+    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/packages/">', '<a href="/whats-new-4.0/" aria-current="true">']);
+    // The landing page itself has no docs entry.
+    for (const page of ['alpha/index.html', 'packages/index.html']) expect(await tabs(page)).toEqual(['<a href="/packages/" aria-current="true">', '<a href="/whats-new-4.0/">']);
+  });
+
+  it('lists the packages of docs/README.md by area, with kind, text and status, and keeps the page out of the search', async () => {
+    const html = await readDist(fixture, 'packages/index.html');
+    const text = (markup: string): string => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace('@spinajs/ ', '@spinajs/').trim();
+    const sections = [...html.matchAll(/<section id="([^"]*)"[^>]*data-filter-group[^>]*>([\s\S]*?)<\/section>/g)].map(([, id, body = '']) => ({
+      id,
+      head: text(body.slice(0, body.indexOf('<ul'))),
+      rows: [...body.matchAll(/<li [^>]*data-filter="([^"]*)"[^>]*>([\s\S]*?)<\/li>/g)].map(([, kind, row = '']) => [kind, /href="([^"]*)"/.exec(row)?.[1], text(row)]),
+    }));
+    expect(sections).toEqual([
+      { id: 'core', head: 'Core 1 The core of the fixture.', rows: [['Core', '/alpha/', '@spinajs/alpha The alpha package Core']] },
+      {
+        id: 'data--storage',
+        head: 'Data &amp; storage 2',
+        rows: [
+          ['Driver', '/gamma/', '@spinajs/gamma A driver on alpha Driver'],
+          ['Integration', '/delta/', '@spinajs/delta Experimental Joins both Integration'],
+        ],
+      },
+    ]);
+    expect([...html.matchAll(/<a href="#(core|data--storage)"/g)].map(([, id]) => id)).toEqual(['core', 'data--storage']);
+    expect([...html.matchAll(/<button[^>]*data-value(?:="([^"]*)")?/g)].map(([, value]) => value)).toEqual([undefined, 'Core', 'Driver', 'Integration']);
+    expect(html).not.toContain('data-pagefind-body');
   });
 
   it('names the version in the header and in the phone menu, before its release', async () => {
@@ -303,9 +327,9 @@ describe('site build over a fixture repository', () => {
 });
 
 describe('site build after the release of 4.0.0', () => {
-  it('shows the released version and links npm, but not for a private package, and links the package index', async () => {
+  it('shows the released version and links npm, but not for a private package', async () => {
     const tracked = Object.entries(FIXTURE_TRACKED).map(([path, content]) => [path, path.endsWith('package.json') ? content.replaceAll('1.2.3', '4.0.0') : content] as const);
-    const released = await createFixture({ ...Object.fromEntries(tracked), 'packages/beta/package.json': '{ "name": "@spinajs/beta", "version": "0.0.1", "private": true }\n', 'docs/packages/README.md': '# Packages\n' });
+    const released = await createFixture({ ...Object.fromEntries(tracked), 'packages/beta/package.json': '{ "name": "@spinajs/beta", "version": "0.0.1", "private": true }\n' });
     try {
       const { code, output } = await buildSite(released);
       expect(code, output).toBe(0);
@@ -314,9 +338,7 @@ describe('site build after the release of 4.0.0', () => {
       expect(cells(gamma)[0]).toBe('Version 4.0.0');
       expect(gamma).toMatch(/<ul class="links[^>]*>\s*<li[^>]*>\s*<a href="https:\/\/www\.npmjs\.com\/package\/@spinajs\/gamma"/);
       expect(gamma).toContain('View on npm');
-      expect(await readDist(released, 'alpha/index.html')).toMatch(/<a class="back" href="\/packages\/"[\s\S]*?<a class="package" href="\/packages\/#core"/);
       const beta = await readDist(released, 'beta/index.html');
-      expect(beta).toMatch(/<a class="package" href="\/packages\/"/);
       expect(cells(beta)[0]).toBe('Version 0.0.1');
       expect(beta).not.toContain('npmjs.com/package/');
       expect(beta).toContain('href="https://www.npmjs.com/org/spinajs"');

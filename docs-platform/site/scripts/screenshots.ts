@@ -12,8 +12,11 @@ const VIEWPORTS = [
   { width: 1440, height: 900, header: 64, sidebar: true },
 ] as const;
 const THEMES = ['dark', 'light'] as const;
-// The shared parts, from test/build/design.config.ts.
-const PARTS_PAGE = { id: 'parts', url: '/parts/' };
+// Not made from Markdown. The shared parts come from test/build/design.config.ts.
+const ASTRO_PAGES = [
+  { id: 'packages', url: '/packages/' },
+  { id: 'parts', url: '/parts/' },
+];
 
 type Viewport = (typeof VIEWPORTS)[number];
 type Theme = (typeof THEMES)[number];
@@ -31,7 +34,7 @@ const themes = THEMES.filter((theme) => values.theme === undefined || theme === 
 if (themes.length === 0) throw new Error(`--theme is ${THEMES.join(' or ')}`);
 if (!values['no-build']) await buildDesign();
 // Ids and not URLs: Git Bash rewrites an argument that starts with a slash.
-const allPages = [...(await loadDocsTree(DESIGN_FIXTURE.repoRoot)), PARTS_PAGE];
+const allPages = [...(await loadDocsTree(DESIGN_FIXTURE.repoRoot)), ...ASTRO_PAGES];
 const unknown = values.page?.filter((id) => !allPages.some((page) => page.id === id)) ?? [];
 if (unknown.length > 0) throw new Error(`no fixture page ${unknown.join(', ')}; the pages are ${allPages.map((page) => page.id).join(', ')}`);
 const pages = allPages.filter((page) => values.page?.includes(page.id) ?? true);

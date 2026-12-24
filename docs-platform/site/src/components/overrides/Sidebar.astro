@@ -4,23 +4,20 @@ import SidebarPersister from '@astrojs/starlight/components/SidebarPersister.ast
 import SidebarSublist from '@astrojs/starlight/components/SidebarSublist.astro';
 import { slug } from 'github-slugger';
 import { currentSidebar } from '../../navigation/current-sidebar.ts';
-import { siteTabs } from '../../navigation/shell.ts';
 import Icon from '../ui/Icon.astro';
 
 const { entry, sidebar } = Astro.locals.starlightRoute;
-const owner = currentSidebar(entry.data)?.package;
-const index = siteTabs.find(({ id }) => id === 'packages')?.url;
-const Box = index ? 'a' : 'div';
+const owner = currentSidebar(entry)?.package;
 ---
 
 <SidebarPersister>
-  {owner && index && <a class="back" href={index}><Icon name="arrow-left" /> All packages</a>}
+  {owner && <a class="back" href="/packages/"><Icon name="arrow-left" /> All packages</a>}
   {
     owner && (
-      <Box class="package" href={index && (owner.area ? `${index}#${slug(owner.area)}` : index)}>
+      <a class="package" href={owner.area ? `/packages/#${slug(owner.area)}` : '/packages/'}>
         <span class="area">{owner.area ?? 'Package'}</span>
         <span class="name">{owner.name}</span>
-      </Box>
+      </a>
     )
   }
   <SidebarSublist sublist={sidebar} />
@@ -58,7 +55,7 @@ const Box = index ? 'a' : 'div';
     overflow-wrap: anywhere;
   }
 
-  a.package:hover {
+  .package:hover {
     border-color: var(--docs-control-line);
   }
 
