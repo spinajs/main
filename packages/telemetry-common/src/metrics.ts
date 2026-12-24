@@ -80,6 +80,7 @@ export class Metrics {
   public defineMetrics(prefix: string, defs: MetricDef[]): MetricMap {
     const map: MetricMap = {};
     const removed: AnyMetric[] = [];
+    const names: string[] = [];
 
     try {
       for (const def of defs) {
@@ -93,6 +94,7 @@ export class Metrics {
           }
           this.registry.removeSingleMetric(name);
         }
+        names.push(name);
 
         const common = {
           name,
@@ -128,9 +130,10 @@ export class Metrics {
         map[def.name] = metric;
       }
     } catch (err) {
-      // All-or-nothing: drop what this call built and put back what it displaced.
-      for (const created of Object.values(map)) {
-        this.registry.removeSingleMetric((created as any).name);
+      // All-or-nothing: drop what this call built and put back what it displaced. By name, because prom-client
+      // registers a histogram or summary before it refuses the label `le` or `quantile`.
+      for (const name of names) {
+        this.registry.removeSingleMetric(name);
       }
       for (const old of removed) {
         this.registry.registerMetric(old);
