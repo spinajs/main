@@ -21,8 +21,13 @@ PGlite runs the SQL of the postgres driver on one session in your process. This 
   the PGlite session stayed busy for <n> ms`. All four isolation levels are accepted, but nothing runs beside the
   transaction, so they never show a difference. A test that needs a second, independent session (lock waits,
   isolation against a concurrent commit) needs a server.
-- **No reconnect.** A failed statement is never retried on a new connection, because that could be an empty database:
+- **No retry.** A failed statement is never sent again on a new connection, because that could be an empty database:
   `isRetryableError()` always answers `false`.
+- **A long transaction can lose the database.** The health check waits for the session too. When a transaction holds it
+  longer than `Pool.AcquireTimeout` (10 s by default) during a check, the check closes the instance and opens a new one:
+  the transaction fails with `PGlite is closed`, and an in-memory database starts empty. Set
+  `Resilience.HealthCheckInterval: 0`, or raise `Pool.AcquireTimeout`, when transactions run that long. A `Shared`
+  instance stays open while another connection holds it.
 - **The migration lock is the lock-table row.** The postgres session lock needs a second session; see
   [Locking](../orm/10-migrations.md#locking).
 - **A client released with an error is rolled back, not replaced.** Where the postgres driver destroys a pooled

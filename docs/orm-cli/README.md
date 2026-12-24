@@ -1,6 +1,6 @@
 # `@spinajs/orm-cli`
 
-Migration commands for the `spinajs` bin: apply, seed, roll back, show the status, resolve a failed run, and create a migration by hand or from the models. They add argument checks, messages and exit codes to the migration code of [`@spinajs/orm`](../orm/10-migrations.md#ormmigrator).
+Migration commands for the `spinajs` bin: apply, seed, roll back, show the status, resolve a failed run, and create a migration by hand or from the models. All but `migrate-create` run the migration code of [`@spinajs/orm`](../orm/10-migrations.md#ormmigrator); this package adds argument checks, messages and exit codes.
 
 ## Install
 
@@ -19,10 +19,10 @@ The package ships a config file that appends its command directory to `system.di
 | [Applying migrations](01-applying-migrations.md) | Apply pending migrations and their seeds with `migrate-up`, or list them first |
 | [Rolling back migrations](02-rolling-back-migrations.md) | Reverse the last applied batch with `migrate-down`, or one migration, or all of them |
 | [Migration status](03-migration-status.md) | See what is pending or failed with `migrate-status`; its exit code works as a deploy gate |
-| [Resolving failed migrations](04-resolving-failed-migrations.md) | Say whether a failed migration reached the database, so that the next run can start |
+| [Resolving failed migrations](04-resolving-failed-migrations.md) | Record with `migrate-resolve` whether a failed migration reached the database |
 | [Scaffolding migrations](05-scaffolding-migrations.md) | Create a timestamped migration class file with `migrate-create`, without a database |
-| [Generating migrations](09-generating-migrations.md) | Write the difference between models and database as a migration; needs a build manifest |
-| [Seeding](09-seeding.md) | Run the `data()` seeds of applied migrations again, or apply migrations without them |
+| [Generating migrations](09-generating-migrations.md) | Write a migration from model changes with `migrate-diff`; needs a build manifest |
+| [Seeding](09-seeding.md) | Run the `data()` seeds of applied migrations again with `migrate-seed`, or skip them |
 
 ### Customizing
 
