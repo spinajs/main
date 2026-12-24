@@ -21,8 +21,7 @@ Time the operations you care about, get a `warn` line only when one is slower th
 3. Set a threshold per metric name under `logger.perf.thresholds`, in milliseconds. A span at or over it is logged at `warn` on the `perf` logger. `0` means never slow.
 4. Route the `perf` logger like any other, or leave it to your catch-all rule.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 export default {
   logger: {
     perf: {

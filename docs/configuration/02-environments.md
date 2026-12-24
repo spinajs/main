@@ -42,8 +42,7 @@ if (!['dev', 'prod', 'test'].includes(normalizeEnvironment(name))) {
 
 The flags are ordinary config values, checked by `ENVIRONMENT_CONFIGURATION_SCHEMA` (module `configuration`): a value that is not a boolean (after coercion, so `'true'` passes) fails the boot. Override them in your own config file when a deployment needs it:
 
-```js
-// config/configuration.staging.js
+```js title="config/configuration.staging.js"
 export default {
   configuration: { isProduction: true },
 };

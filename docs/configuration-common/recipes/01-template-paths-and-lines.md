@@ -53,8 +53,7 @@ console.log(dbFile, logFile, exportFile, withOrder, withoutOrder);
 
 4. Put templates in configuration where a package expands them. A [file log target](../../log/05-file-target.md) expands `options.path` on every append, with `${logger}` set to the target name, so a date in the path starts a new file each day. The [SQLite driver](../../orm-sqlite/01-connection.md) expands `Filename` when it connects.
 
-```js
-// config/app.js
+```js title="config/app.js"
 module.exports = {
   logger: {
     targets: [{ name: 'orders', type: 'FileTarget', options: { path: 'logs/${logger}-${date:yyyy-MM-dd}.log' } }],
