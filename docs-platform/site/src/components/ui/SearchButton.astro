@@ -23,10 +23,10 @@ const { text } = Astro.props;
       const keys = button.querySelector('kbd');
       if (isApple && keys !== null) keys.textContent = '⌘ K';
       button.disabled = false;
-      button.addEventListener('click', (event) => {
-        // The dialog closes on every click outside of it that reaches the window, also on the one that opened it.
-        event.stopPropagation();
+      button.addEventListener('click', () => {
+        opener.value = button.value;
         opener.click();
+        opener.value = '';
       });
     }
   }
