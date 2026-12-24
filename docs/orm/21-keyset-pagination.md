@@ -25,4 +25,4 @@ const following = await Order.where('Status', 'open').paginate({ orderBy: [['Cre
 
 - [Streams](20-streams.md): read the whole result in one loop.
 - [Page and stream large result sets](recipes/06-page-and-stream-large-results.md): a paged endpoint, step by step.
-- [Query builder](05-query-builder.md): the conditions a page is built on.
+- [Filtering](28-filtering.md): the conditions a page is built on.

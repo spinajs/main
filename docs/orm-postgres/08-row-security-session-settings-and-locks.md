@@ -1,6 +1,6 @@
 # Row security, session settings and locks
 
-PostgreSQL can filter the rows of a table by itself, with row level security policies that read a setting of the transaction. This page shows the SQL this driver writes for policies, settings and locks, which roles policies do not stop, and how to replace each part. The builder API is shared: [policies](../orm/09-schema-builder.md#row-level-security-policies), [conditions](../orm/05-query-builder.md#conditions-on-session-settings), [providers of settings](../orm/34-session-settings.md). For tenants use [`@spinajs/tenancy-orm`](../tenancy-orm/06-row-level-security.md), which writes the policies for you. PGlite inherits everything here except the session advisory lock.
+PostgreSQL can filter the rows of a table by itself, with row level security policies that read a setting of the transaction. This page shows the SQL this driver writes for policies, settings and locks, which roles policies do not stop, and how to replace each part. The builder API is shared: [policies](../orm/09-schema-builder.md#row-level-security-policies), [conditions](../orm/28-filtering.md#conditions-on-session-settings), [providers of settings](../orm/34-session-settings.md). For tenants use [`@spinajs/tenancy-orm`](../tenancy-orm/06-row-level-security.md), which writes the policies for you. PGlite inherits everything here except the session advisory lock.
 
 ## How it works
 

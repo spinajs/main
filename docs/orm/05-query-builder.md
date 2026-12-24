@@ -262,7 +262,7 @@ The hooks, the registration for some queries, conditions on joined tables and th
 
 - A builder executes at most once. Awaiting it again resolves with the memoized result and runs no hook. Call `clone()` on a select for a second round trip.
 - A belongsTo populate joins its target and adds the target's aliased columns to the owner's column list. When the list is still empty at that point, the owner's `*` is added first, so `query()`, `select()` and `where()` all return full owners under a populate, a dotted `where('Relation.Column', ...)` included. An explicit `select('Id')`, before or after `populate()`, is kept as it is.
-- `getSort()` returns only the first sort. `SqliteOrderByCompiler` in `@spinajs/orm-sqlite` reads `getSort()`, so on SQLite only the first `ORDER BY` column reaches the SQL. See [`@spinajs/orm-sqlite`](../orm-sqlite/README.md).
+- `getSort()` returns only the first sort. A compiler of your own reads `getSorts()`, or the other `ORDER BY` columns are lost.
 
 ## Best practices
 
@@ -389,12 +389,14 @@ export async function invoiceByNumber(invoiceNumber: string): Promise<Invoice> {
 
 ## Related
 
+- [Filtering](28-filtering.md): the conditions of a select, an update or a delete.
+- [Insert, update and delete](29-insert-update-and-delete.md): the write builders.
+- [Query middlewares](30-query-middlewares.md): your code around the statements.
 - [Model API](03-model-api.md): model statics that create these builders.
 - [Scopes and builder extensions](16-scopes-and-builder-extensions.md): your own builder methods, per model or for every builder.
 - [Relations](06-relations.md): `populate()`, relation middlewares, exists handlers, relation sorting.
 - [Converters and hydration](04-converters-and-hydration.md): how rows become models after step 9.
 - [Transactions](08-transactions.md): `driver.transaction()` used by transactional middlewares.
-- [Session settings](34-session-settings.md): the provider behind the conditions on session settings.
 - [Schema builder](09-schema-builder.md): DDL builders, `truncate()`, `index()`.
 - [Architecture](12-architecture.md): how `toDB()` turns a builder into SQL.
 - [Discrimination maps](14-discrimination-maps.md): the middleware `createQuery()` adds to every model query.

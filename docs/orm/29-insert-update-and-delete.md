@@ -58,7 +58,7 @@ await driver.insert().into('tags').values([{ Name: 'new' }, { Name: 'sale' }]);
 ## Patterns and antipatterns
 
 ```ts
-// Don't: no WHERE - this archives every order in the table
+// Don't: no WHERE - this throws InvalidArgument when it compiles
 await Order.update({ Status: 'archived' });
 
 // Do

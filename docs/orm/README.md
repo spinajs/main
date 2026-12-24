@@ -30,7 +30,9 @@ Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-m
 | Feature | What it does |
 | --- | --- |
 | [Model API](03-model-api.md) | Read and write rows with static methods, or save and delete one loaded model |
-| [Query builder](05-query-builder.md) | Build select, insert, update and delete queries, and hook them with middlewares |
+| [Query builder](05-query-builder.md) | Build a select: columns, aggregates, joins, sorting and limits; run it with `await` |
+| [Filtering](28-filtering.md) | Choose rows by comparisons, lists, groups, sub-queries and literal text search |
+| [Query middlewares](30-query-middlewares.md) | Write code that runs around each statement, such as a tenant filter or an audit |
 | [Scopes and builder extensions](16-scopes-and-builder-extensions.md) | Write your own query methods, for one model or for a whole kind of builder |
 | [SQL helpers](17-sql-helpers.md) | Write raw SQL with bindings, match composite keys, insert and purge in batches |
 | [Typed queries](18-typed-queries.md) | Let the compiler reject wrong columns and values; strict mode is opt-in per package |
@@ -41,6 +43,7 @@ Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-m
 
 | Feature | What it does |
 | --- | --- |
+| [Insert, update and delete](29-insert-update-and-delete.md) | Insert many rows, upsert, and change or delete rows by condition without loading them |
 | [Transactions](08-transactions.md) | Commit or roll back several writes together, with savepoints and isolation levels |
 | [Unit of work](07-unit-of-work.md) | Save a model and its related models in one call; writes only what changed |
 | [Optimistic locking](22-optimistic-locking.md) | Refuse to overwrite a row someone else changed; needs a `@Version()` column |
