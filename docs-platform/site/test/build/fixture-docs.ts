@@ -60,7 +60,39 @@ export const FIXTURE_TRACKED: Record<string, string> = {
     '',
   ].join('\n'),
   'docs/beta/README.md': '# `@spinajs/beta`\n\nNot listed in the index.\n',
-  'packages/alpha/package.json': '{ "name": "@spinajs/alpha" }\n',
+  'docs/gamma/README.md': [
+    '# `@spinajs/gamma`',
+    '',
+    'The gamma package.',
+    '',
+    'More about gamma.',
+    '',
+    '## Install',
+    '',
+    '```sh',
+    'npm install @spinajs/gamma',
+    '```',
+    '',
+    'Then set `gamma.key`.',
+    '',
+    '## Quick start',
+    '',
+    'Text.',
+    '',
+    '## Not in this package',
+    '',
+    'It does not do alpha.',
+    '',
+  ].join('\n'),
+  'packages/alpha/package.json': '{ "name": "@spinajs/alpha", "version": "1.2.3", "dependencies": { "@spinajs/gamma": "1.2.3", "@spinajs/user-01": "1.2.3" } }\n',
+  'packages/gamma/package.json': '{ "name": "@spinajs/gamma", "version": "1.2.3", "license": "MIT", "engines": { "node": ">=22" } }\n',
+  // No pages of their own; with alpha they make 14 packages that use gamma.
+  ...Object.fromEntries(
+    Array.from({ length: 13 }, (_, index) => {
+      const name = `user-${String(index + 1).padStart(2, '0')}`;
+      return [`packages/${name}/package.json`, `{ "name": "@spinajs/${name}", "version": "1.2.3", "dependencies": { "@spinajs/gamma": "1.2.3" } }\n`];
+    }),
+  ),
   'packages/alpha/src/index.ts': 'export const alpha = 1;\n',
 };
 

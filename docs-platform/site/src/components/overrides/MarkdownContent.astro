@@ -3,6 +3,7 @@ import Default from '@astrojs/starlight/components/MarkdownContent.astro';
 import { readDocMeta } from '../../content/doc-meta.ts';
 import { splitLead } from '../../content/lead.ts';
 import ContentsBox from '../ContentsBox.astro';
+import PackagePage from '../PackagePage.astro';
 import Chip from '../ui/Chip.astro';
 
 const { entry } = Astro.locals.starlightRoute;
@@ -31,8 +32,14 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
             </li>
           </ul>
         )}
-        <ContentsBox />
-        <Fragment set:html={html.rest} />
+        {meta?.pageTemplate === 'package' ? (
+          <PackagePage html={html.rest} facts={meta.facts} />
+        ) : (
+          <>
+            <ContentsBox />
+            <Fragment set:html={html.rest} />
+          </>
+        )}
       </>
     )
   }

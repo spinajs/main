@@ -18,6 +18,7 @@ import { remarkCodeTabs } from './src/markdown/remark-code-tabs.ts';
 import { remarkFeatureCards } from './src/markdown/remark-feature-cards.ts';
 import { remarkFileTree } from './src/markdown/remark-file-tree.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
+import { remarkPackageSections } from './src/markdown/remark-package-sections.ts';
 import { remarkStatus } from './src/markdown/remark-status.ts';
 import { remarkSteps } from './src/markdown/remark-steps.ts';
 import { buildSidebar } from './src/navigation/sidebar.ts';
@@ -31,7 +32,7 @@ const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join
 const pages = await loadDocsTree(settings.repoRoot);
 const packageFolders = await listPackageFolders(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
-const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards];
+const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree, remarkFeatureCards, remarkPackageSections];
 if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
 
 export default defineConfig({
