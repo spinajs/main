@@ -56,12 +56,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'configuration-aws-secretmanager-protocol',
   'configuration-fs-protocol',
 
-  'queue',
-  'durable',
-  'email',
-  'email-smtp-transport',
-  'intl',
-
   'compiler-api',
   'eslint-plugin-authz',
   'eslint-plugin-orm',
