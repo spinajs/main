@@ -33,8 +33,8 @@ The package config leaves `mode` unset on purpose: a shipped value would disable
 
 `TEMPLATES_CONFIGURATION_SCHEMA` checks the section at boot: a `mode` outside the three values fails with `InvalidConfiguration`. It sets no default for the same reason, and leaves the section open for the renderer packages (`templates.pug`, `templates.pdf`).
 
-```ts
-// config/templates.ts in your application: edit templates on a running server
+```ts title="config/templates.ts"
+// Edit templates on a running server
 export default {
   templates: {
     cache: {
