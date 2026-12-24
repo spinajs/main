@@ -114,7 +114,7 @@ The full key list is in [MySQL driver: Configuration](../01-mysql-driver.md#conf
 - **Read replicas.** Add `Replicas: [{ Host: process.env.DB_REPLICA_HOST }]` to the entry; each replica is merged over the primary's options and opened as its own driver. See [Read replicas](../../orm/24-read-replicas.md).
 - **A `mysql2` option computed at runtime in the driver.** Subclass `MySqlOrmDriver`, override `poolConfig()` and register the class under a new driver string. See [Connection setup: custom implementation](../01-mysql-driver.md#connection-setup-custom-implementation).
 - **`DECIMAL` as numbers.** `Options: { decimalNumbers: true }` makes `mysql2` return numbers, which lose precision above 2^53. The generated response schema still says `string` until a driver subclass redeclares `ResponseSchemaTypes`; see [Response schema types: custom implementation](../05-table-reflection.md#response-schema-types-custom-implementation).
-- **A multi-primary cluster** (Galera, Percona XtraDB Cluster, Group Replication multi-primary). The migration lock uses `GET_LOCK`, which is local to one node. Set `Migration: { Lock: { Mode: 'table' } }` on the entry. See [Migration lock](../README.md#migration-lock).
+- **A multi-primary cluster** (Galera, Percona XtraDB Cluster, Group Replication multi-primary). The migration lock uses `GET_LOCK`, which is local to one node. Set `Migration: { Lock: { Mode: 'table' } }` on the entry. See [Migration lock](../01-mysql-driver.md#migration-lock).
 
 ## Pitfalls
 

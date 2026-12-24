@@ -41,7 +41,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `CatalogReader` | `MySqlCatalogReader` | yes | [Table reflection](05-table-reflection.md) |
 | `TableKeyOperations` | `MySqlTableKeyOperations` | yes | [Schema](06-schema-views-and-events.md) |
 | `Transactions` | `MySqlTransactions` | yes | [Transactions](03-transactions.md) |
-| `MigrationLock` | `MySqlMigrationLock` | yes | [Migration lock](README.md#migration-lock) |
+| `MigrationLock` | `MySqlMigrationLock` | yes | [Migration lock](01-mysql-driver.md#migration-lock) |
 | `ServerResponseMapper` | `MysqlServerResponseMapper` | yes | [Inserts](04-inserts-and-generated-keys.md) |
 | `InSetStatement` | `MySqlInSetStatement` | yes | [Set membership](07-set-membership-and-literals.md) |
 | `IdentifierQuoter` | `BacktickIdentifierQuoter` (`@spinajs/orm-sql`) | | [Set membership](07-set-membership-and-literals.md) |
