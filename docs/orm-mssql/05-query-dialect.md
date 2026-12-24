@@ -233,5 +233,6 @@ export async function editors() {
 - [Query compilers](../orm-sql/02-query-compilers.md): every compiler token and the shared classes.
 - [Statements](../orm-sql/03-statements.md): `InSetStatement` and the `clone()` contract.
 - [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md): the quoter contracts.
-- [Query builder](../orm/05-query-builder.md): `orderBy()`, `take()`, `skip()`, `whereInSet()`.
+- [Query builder](../orm/05-query-builder.md): `orderBy()`, `take()`, `skip()`.
+- [Filtering](../orm/28-filtering.md#conditions): `whereInSet()`.
 - [Extending the driver](08-extending-the-driver.md): the full token list and replacement rules.

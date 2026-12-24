@@ -112,7 +112,7 @@ What `SchedulerService`, the CLI and `@spinajs/scheduler-http` show and reach de
 - **With no tenant scope**: the global schedules, their runs and the error groups of schedules that hold no tenant. A tenant's run is `RunNotFound` for `getRun`, `cancel`, `retry` and `subscribe({ runId })`; `prune` deletes the orphaned global rows (the retention purge runs as before); naming a per-tenant schedule throws `ScheduleTenantRequired`.
 - **Across all tenants** (`runAcrossTenants(reason, …)`, `spinajs scheduler:list --all-tenants "<reason>"`): every instance, listed with its `tenant`, every run and error group; `prune` also deletes the orphaned instances of tenants. A per-tenant schedule named alone still needs a tenant.
 
-`@spinajs/scheduler-http` checks its permissions in the same scope: at `tenant:<id>` inside a tenant, at `$global` otherwise and for error groups, schedule streams and `prune` ([permissions](../../packages/scheduler-http/README.md#permissions)).
+`@spinajs/scheduler-http` checks its permissions in the same scope: at `tenant:<id>` inside a tenant, at `$global` otherwise and for error groups, schedule streams and `prune` ([permissions](../scheduler-http/README.md#permissions)).
 
 `ScheduleInfo.tenant` and `RunInfo.tenant` name the tenant of an instance and of its runs; they are absent for a global schedule. The refusals (`SchedulerScopeRefused`, an `InvalidArgument`, `ScheduleTenantRequired` among them) have the error code `tenant-scope`: HTTP 400, CLI exit code 5. Inline runs (`runInline`) record the instance of the caller's scope.
 

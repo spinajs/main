@@ -140,11 +140,11 @@ A schema is an attached database here. `driver.schema().schemaExists(schema)` is
 
 ## Configuration
 
-`db.Connections[].ForeignKeys: true` enforces the foreign keys this DDL declares; see [Connection and driver](01-connection.md#configuration). Migrations that run this DDL are configured under `db.Connections[].Migration`; see [Migrations](../orm/10-migrations.md).
+`db.Connections[].ForeignKeys: true` enforces the foreign keys this DDL declares; see [Connection](01-connection.md#configuration). Migrations that run this DDL are configured under `db.Connections[].Migration`; see [Migrations](../orm/10-migrations.md).
 
 ## Schema
 
-The driver creates no tables. It reads SQLite's catalogue: `sqlite_master` for `tableExists()`, and `PRAGMA table_info`, `index_list`, `index_info`, `foreign_key_list` for `schema().tableInfo()`, `tableIndexes()` and `tableForeignKeys()` (see [Connection and driver](01-connection.md#table-reflection)).
+The driver creates no tables. It reads SQLite's catalogue: `sqlite_master` for `tableExists()`, and `PRAGMA table_info`, `index_list`, `index_info`, `foreign_key_list` for `schema().tableInfo()`, `tableIndexes()` and `tableForeignKeys()` (see [Connection](01-connection.md#table-reflection)).
 
 ## Services and extension points
 

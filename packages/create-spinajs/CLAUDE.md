@@ -9,7 +9,10 @@ app that was already created.
 
 From `packages/create-spinajs`: `npx mocha test/<file>.test.ts --grep "<name>" --bail`. The unit tests write apps into a
 temporary folder and start no package manager; `run()` takes a fake `Runner`. `npm run test:templates` installs and
-boots each app over the network for minutes: leave it to the `create-spinajs` workflow.
+boots each app over the network for minutes: leave it to the `create-spinajs` workflow, which runs it on each pull request
+that touches `packages/**` and every night, also on PostgreSQL and MySQL. To run it yourself, build the repository first.
+`CREATE_SPINAJS_CASES=api-orm:sqlite` picks the cases (`template:db`, comma separated; by default `api:none`,
+`api-orm:sqlite` and `full:sqlite`), and `CREATE_SPINAJS_KEEP=1` keeps the apps to look at after the run.
 
 ## Invariants
 

@@ -115,5 +115,5 @@ Details: [Database mutex](../01-database-mutex.md), [Mutex table and migration](
 
 - [Database mutex](../01-database-mutex.md)
 - [Mutex table and migration](../03-mutex-table-and-migration.md)
-- [Migrations: deploying migrations](../../orm/10-migrations.md#deploying-migrations)
+- [Migrations: deploying migrations](../../orm/31-running-migrations.md#deploying-migrations)
 - [Run a job on one instance only](../../threading/recipes/01-run-a-job-on-one-instance.md)

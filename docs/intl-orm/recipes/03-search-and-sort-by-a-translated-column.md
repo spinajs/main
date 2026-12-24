@@ -76,7 +76,7 @@ export async function productPage(lang: string, page: number, perPage: number): 
 ## How it works
 
 - `IntlResource` is an ordinary model over `intl_resources`, one row per record, column and language. `Resource` is the class name and `ResourceId` the record's primary key, as a save in another language writes them.
-- `whereIn('Id', subQuery)` compiles `Id IN ( SELECT ResourceId FROM intl_resources WHERE ... )`. See [Sub-queries](../../orm/05-query-builder.md#sub-queries).
+- `whereIn('Id', subQuery)` compiles `Id IN ( SELECT ResourceId FROM intl_resources WHERE ... )`. See [Filtering](../../orm/28-filtering.md#conditions).
 - `IntlResource` has no `@Translate()` column and no relation, so the automatic translation leaves its queries alone.
 - `translate(lang)` on the final query loads the names for display, in one more select.
 

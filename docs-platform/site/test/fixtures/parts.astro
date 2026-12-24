@@ -1,0 +1,160 @@
+---
+import { Code } from '@astrojs/starlight/components';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Button from '../../src/components/ui/Button.astro';
+import Card from '../../src/components/ui/Card.astro';
+import CardGrid from '../../src/components/ui/CardGrid.astro';
+import Chip from '../../src/components/ui/Chip.astro';
+import FilterRow from '../../src/components/ui/FilterRow.astro';
+import Hero from '../../src/components/ui/Hero.astro';
+import Icon from '../../src/components/ui/Icon.astro';
+import SearchButton from '../../src/components/ui/SearchButton.astro';
+import Section from '../../src/components/ui/Section.astro';
+
+const mcp = `{
+  "mcpServers": {
+    "spinajs-docs": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["\${CLAUDE_PROJECT_DIR:-.}/node_modules/@spinajs/docs-mcp/bin/spinajs-docs-mcp.mjs"]
+    }
+  }
+}`;
+const ci = `steps:
+  - run: npm ci && npm run build
+  - run: npx spinajs build
+  - run: npx spinajs doctor --format github
+  - run: npm test`;
+const examples = [
+  { part: 'Core', title: 'Dependency injection', text: 'Register an implementation, inject it anywhere.', pkg: '@spinajs/di', code: "@Injectable(PasswordHasher)\nclass BcryptHasher extends PasswordHasher {}\n\nclass SignupService {\n  @Autoinject()\n  protected Hasher: PasswordHasher;\n}" },
+  { part: 'HTTP', title: 'REST controller', text: 'Routes, arguments and typed responses.', pkg: '@spinajs/http', code: "@BasePath('users')\nclass UsersController extends BaseController {\n  @Get(':id')\n  public get(@Param() id: number) {\n    return new Ok({ id });\n  }\n}" },
+  { part: 'Jobs', title: 'Queue job', text: 'Emit from the web process, run in a worker.', pkg: '@spinajs/queue', code: "@Job()\nexport class GenerateInvoicePdf extends QueueJob {\n  public InvoiceId: number;\n}\n\nawait GenerateInvoicePdf.emit({ InvoiceId: 7 }, { delay: '5m' });" },
+  { part: 'HTTP', title: 'Validation from types', text: 'The DTO is the schema. JSDoc adds limits.', pkg: '@spinajs/validation', code: 'export class CreateUser {\n  /** @minLength 1 @maxLength 80 */\n  public name: string;\n}' },
+];
+const parts = [...new Set(examples.map((example) => example.part))].map((part) => ({ value: part, label: part, count: examples.filter((example) => example.part === part).length }));
+const page = '/http/10-responses/';
+---
+
+<StarlightPage frontmatter={{ title: 'Shared parts', template: 'splash', pagefind: false }}>
+  <Hero label="Documentation" title="Everything spinajs does." soft="Find it, read it, run it." art="home">
+    <Fragment slot="lead">Every package has a page with its features, options and samples that run. Start with the guide, jump to a package, or search.</Fragment>
+    <SearchButton text="Search packages, decorators, options…" />
+    <ul class="dp-chips not-content" role="list">
+      <li>Popular:</li>
+      {['@Get and routes', 'DI.resolve', 'Model queries', 'spinajs build', 'createTestApp', 'problem+json'].map((text) => <li><Chip href={page}>{text}</Chip></li>)}
+      <li><Chip href={page} accent>Integrations</Chip></li>
+    </ul>
+  </Hero>
+
+  <Section label="Start here" title="Three ways in." surface>
+    <CardGrid large>
+      <Card label="01" title="Getting started" links={[{ title: 'Create a project', href: page }, { title: 'Your first route', href: page }, { title: 'Run it', href: page }]}>Create an app with <code>npm create spinajs</code>, run it, add a route and check it with doctor.</Card>
+      <Card label="02" title="Core concepts" links={[{ title: 'Dependency injection', href: page }, { title: 'Decorators and the manifest', href: page }]}>The container, configuration and the manifest. Everything else is built on these three.</Card>
+      <Card label="03" title="Examples" links={[{ title: 'How spinajs fits together', href: page }, { title: 'REST API with the ORM', href: page }, { title: 'Testing an app', href: page }]}>Short samples of each part of the framework, and a map of how the parts fit together.</Card>
+    </CardGrid>
+  </Section>
+
+  <Section title="Examples by part.">
+    <FilterRow param="part" unit="examples" options={parts} count={examples.length} placeholder="Filter by name or description" />
+    <CardGrid large>
+      {
+        examples.map((example) => (
+          <Card filter={example.part} label={example.part} title={example.title} href={page} note={example.pkg} action="Open example">
+            {example.text}
+            <Code slot="code" code={example.code} lang="ts" />
+          </Card>
+        ))
+      }
+    </CardGrid>
+  </Section>
+
+  <Section label="For AI agents" title="Docs your agent can read." surface>
+    <Fragment slot="lead">Every page is also served as Markdown and <code>llms.txt</code> lists them all. Install <code>@spinajs/docs-mcp</code> at your spinajs version.</Fragment>
+    <ul class="dp-chips not-content" role="list">
+      <li><Chip href="/llms.txt">llms.txt</Chip></li>
+      <li><Chip href="/llms-full.txt">llms-full.txt</Chip></li>
+    </ul>
+    <Code slot="code" code={mcp} lang="json" title=".mcp.json" />
+  </Section>
+
+  <Section label="Package page" title="Features." soft="Two columns in an article.">
+    <div class="article">
+      <CardGrid>
+        <Card title="Controllers and routing" href={page}><code>BaseController</code>, <code>@BasePath</code>, <code>@Get</code> and the other route decorators, path rules.</Card>
+        <Card title="Route arguments" href={page}><code>@Query</code>, <code>@Param</code>, <code>@Body</code>: converted, validated and hydrated.</Card>
+        <Card title="Error handling" href={page}>A thrown exception becomes <code>application/problem+json</code>; map your own.</Card>
+      </CardGrid>
+      <ul class="dp-chips not-content" role="list">
+        <li><Chip accent>Core</Chip></li>
+        <li><Chip>Driver</Chip></li>
+        <li><Chip href={page}>configuration</Chip></li>
+        <li><Chip href={page}>configuration-aws-secretmanager-protocol</Chip></li>
+      </ul>
+    </div>
+  </Section>
+
+  <Hero label="Tooling" title="Tools around the framework." soft="Open source, in the repo." art="band">
+    <Fragment slot="lead">The CLI, the compiler, generators, lint rules and test kits ship with spinajs under MIT.</Fragment>
+    <ul class="dp-chips not-content" role="list">
+      <li><Chip href="#ci">In CI</Chip></li>
+    </ul>
+  </Hero>
+
+  <Section label="In the repo · MIT" title="Open-source tooling." soft="Installed with npm, run from the terminal.">
+    <Fragment slot="lead">Each tool is a package of its own. Install the ones you use as dev dependencies.</Fragment>
+    <CardGrid large>
+      <Card label="CLI" title="spinajs CLI" href={page} command="$ spinajs doctor" note="cli">Builds, checks and inspects the app: <code>build</code>, <code>doctor</code>, <code>manifest:diff</code>.</Card>
+      <Card label="Lint" title="ESLint plugins" href={page} command="eslint.config.js" note="eslint-plugin-authz · eslint-plugin-orm">Flag queries on protected models that skip <code>.accessible()</code>, and check SQL templates against the manifest.</Card>
+      <Card label="Docs" title="Docs for agents" href={page} command="npm install --save-dev @spinajs/docs-mcp" note="docs · MCP">Markdown for every page and an MCP server for your editor.</Card>
+    </CardGrid>
+  </Section>
+
+  <Section id="ci" label="In CI" title="Catch it in the pull request." surface>
+    <ol>
+      <li><code>spinajs build</code> fails on a class it cannot read.</li>
+      <li><code>spinajs doctor</code> annotates wiring mistakes on the diff.</li>
+    </ol>
+    <Code slot="code" code={ci} lang="yaml" title="ci.yml" />
+  </Section>
+
+  <Hero label="404 · Page not found" title="Moved or renamed?" soft="This address has no page." art="band">
+    <h2>Best matches</h2>
+    <CardGrid large>
+      <Card chip="@spinajs/http" label="Closest match" title="Controllers and routing" href={page} note="/http/02-controllers-and-routing" action="Open"><code>BaseController</code>, <code>@BasePath</code> and the other route decorators.</Card>
+      <Card chip="@spinajs/http" title="Route arguments" href={page} note="/http/04-route-arguments" action="Open"><code>@Query</code>, <code>@Param</code>, <code>@Body</code> and the rest.</Card>
+    </CardGrid>
+    <SearchButton text="Search the docs" />
+    <p><a href="/"><Icon name="arrow-left" /> Docs home</a></p>
+  </Hero>
+
+  <Hero label="What's new · Release 4.0" title="spinajs 4.0." soft="Built around a build step." art="release">
+    <Fragment slot="lead">The compiler reads your code once and writes a manifest; the boot, validation, the docs and the typed client all come from it.</Fragment>
+  </Hero>
+
+  <Section title="Buttons and icons.">
+    <div class="row">
+      <Button href="https://github.com/spinajs/main">GitHub</Button>
+      <Icon name="arrow-right" />
+      <Icon name="arrow-left" />
+      <Icon name="arrow-down" />
+      <Icon name="external" />
+      <Icon name="caret-down" />
+      <Icon name="search" />
+    </div>
+  </Section>
+</StarlightPage>
+
+<style is:global>
+  .article {
+    display: grid;
+    gap: 1.25rem;
+    max-width: 48.5rem;
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+  }
+</style>

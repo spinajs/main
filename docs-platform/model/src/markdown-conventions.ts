@@ -28,7 +28,7 @@ export interface FileTreeEntry {
 
 export interface ConventionProblem {
   line: number;
-  rule: 'callout' | 'status' | 'code-title' | 'tabs' | 'tree' | 'kind';
+  rule: 'callout' | 'status' | 'code-title' | 'tabs' | 'tree' | 'kind' | 'lead' | 'section-order' | 'feature-table' | 'card-text' | 'pages' | 'start-group' | 'whats-new';
   message: string;
 }
 
@@ -42,7 +42,7 @@ export const ALERT_MARKERS: Readonly<Record<AlertMarker, { kind: CalloutKind; la
   CAUTION: { kind: 'danger', label: 'Caution' },
 };
 
-const ALERT_MARKER = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i;
+const ALERT_MARKER = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|$)/i;
 const ANY_ALERT_MARKER = /^\[!([A-Za-z]+)\]/;
 const TITLE_META = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/;
 // The status words end the line (a bare period allowed) or are followed by `. ` and a sentence.
@@ -223,7 +223,7 @@ function checkStatus(node: Paragraph, line: number, problems: ConventionProblem[
     problems.push({ line, rule: 'status', message: 'write "Status:" as plain text, without emphasis or code' });
     return;
   }
-  const written = text.split('\n', 1)[0] ?? text;
+  const written = text.split(/\r?\n/, 1)[0] ?? text;
   problems.push({
     line,
     rule: 'status',

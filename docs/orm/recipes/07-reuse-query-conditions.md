@@ -120,14 +120,14 @@ Details: [Scopes and builder extensions](../16-scopes-and-builder-extensions.md)
 
 - An extension for writes too: register an `UpdateQueryExtension` or `DeleteQueryExtension` with the same `methods`, and augment `IUpdateQueryBuilder` / `IDeleteQueryBuilder`.
 - Build the extension class from a plain object with `defineQueryExtension({ name, target: 'select', methods })` and register it with `DI.register(MyExtension).as(SelectQueryExtension)`.
-- A condition callers must not be able to forget (a tenant filter, a visibility rule) belongs in a `QueryMiddleware`, which runs on every query without a method call. See [QueryMiddleware hooks](../05-query-builder.md#query-middleware-hooks).
+- A condition callers must not be able to forget (a tenant filter, a visibility rule) belongs in a `QueryMiddleware`, which runs on every query without a method call. See [QueryMiddleware hooks](../30-query-middlewares.md#query-middleware-hooks).
 
 ## Pitfalls
 
 - Scope methods exist on builders made by model statics, their where groups and their clones. They are missing inside `populate()` and join callbacks and on `driver.select()`; repeat the condition there or use an extension.
 - Only methods are bound, those of parent scope classes included. Arrow-function properties are not.
 - An extension method name the builder already has, or that two extensions add, fails `Orm.resolve()` with `ExtensionMethodCollision`.
-- A property an extension sets on the builder is lost on `clone()`, which the ORM uses for relation loads and stream pages. Keep state in the builder's context (`this.Context.myMember = value`), which every clone copies. See [Builder context](../05-query-builder.md#builder-context).
+- A property an extension sets on the builder is lost on `clone()`, which the ORM uses for relation loads and stream pages. Keep state in the builder's context (`this.Context.myMember = value`), which every clone copies. See [Builder context](../30-query-middlewares.md#builder-context).
 
 ## See also
 
