@@ -141,3 +141,9 @@ Three doctor rules report the findings, one per code: `AUTHZ001` (`flowUnscopedR
 ## Relation to `require-accessible`
 
 Lint is the fast path: it runs in the editor and sees one file. The compiler follows calls across files, injected services, overrides and `DI.resolve`, at build time. Keep both.
+
+## Related
+
+- [Access lists on query builders](../authz-orm/01-access-lists.md): what `.accessible()` and `.unscoped()` do to a query.
+- [Declaration markers](markers.md): how the pass recognises builders, scopes and system runs.
+- [spinajs doctor](doctor.md): the command that prints the findings.
