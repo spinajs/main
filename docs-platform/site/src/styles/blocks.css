@@ -769,7 +769,8 @@ nav + .dp-page-title h1 {
 }
 
 .dp-cards:not(.dp-cards--large) .dp-card__title:has(a)::after,
-.dp-card__links a::after {
+.dp-card__links a::after,
+.dp-card__action::after {
   content: '';
   flex: none;
   width: 1rem;
@@ -882,9 +883,24 @@ nav + .dp-page-title h1 {
   overflow-wrap: anywhere;
 }
 
+.dp-card .dp-card__note code {
+  color: inherit;
+  font-size: inherit;
+}
+
+.dp-card .dp-card__note a {
+  color: var(--docs-link);
+}
+
 .dp-card__action {
+  display: inline-flex;
+  gap: 0.375rem;
   color: var(--docs-link);
   font: var(--docs-type-small-link);
+}
+
+.dp-card__action::after {
+  background-color: currentColor;
 }
 
 .dp-cards--large {
