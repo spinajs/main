@@ -1,243 +1,263 @@
 # What is new in 4.0
 
-SpinaJS 4.0 has a build step. `spinajs build` reads your TypeScript once, writes what the framework would otherwise discover at boot into `app.manifest.json`, and everything else in this page hangs off that file: validation derived from your types, a typed client, OpenAPI, a linter for the wiring, server-enforced socket contracts and contract tests.
+SpinaJS 4.0 adds a build step. `spinajs build` reads your TypeScript and writes a manifest, `app.manifest.json`: a list of what the app contains. Request validation, a typed client, API documents and checks of the wiring are all made from that file. To ship an app with it, see [From build to a running app](build-to-running-app.md).
 
-This page is a tour of SpinaJS 4.0 and the path from a new app to production. The index of all package docs is [docs/README.md](README.md).
-
-Nothing here is mandatory: with `system.manifest.mode` at `off` (the default) an app boots without a manifest.
+Do you have a 3.x app? Start with [Run the upgrade](codemods/01-run-the-upgrade.md).
 
 ## The tour
 
 ### Manifest and compiler
 
-`spinajs build` analyzes the app and the manifest fragments that its `@spinajs/*` dependencies ship, and writes `app.manifest.json`: services and their injected tokens, controllers and routes, models, socket controllers and contracts, schedules, commands, migrations, queue messages, config schemas and usages, and a JSON Schema derived from each type.
+`spinajs build` lists the controllers, routes, services, models, schedules, commands, migrations and socket contracts of your app and of the `@spinajs/*` packages it uses, with JSON Schemas made from your types. The compiler reads your code without running it. An app that uses the manifest reads these lists at boot instead of scanning folders. The manifest is optional: `system.manifest.mode` is `off` by default, and `prefer` in an app that `npm create spinajs` writes. `spinajs manifest:diff` compares two manifests and lists the changes that can break a client of your API.
 
 ```sh
-npm run build        # tsc: the build reads lib/config, not src/config
-spinajs build        # writes app.manifest.json and prints diagnostics and a summary
+npx spinajs build                                  # writes app.manifest.json
+SPINAJS_MANIFEST_MODE=prefer node lib/index.js     # boots from it
 ```
 
-With a manifest in effect, the boot reads the lists instead of scanning directories and parsing `.d.ts` files, and does not load `typescript`. The compiler never runs your code. See [`@spinajs/compiler`](compiler/README.md), [`spinajs build`](cli/README.md#build) and [`@spinajs/manifest`](manifest/README.md).
-
-- **Inherited routes.** A controller's entry lists the routes and socket handlers it inherits from its base classes, in its own package or a dependency, at the subclass's path and with the types the subclass binds, so `BaseCrud<ArticleDto>` validates `ArticleDto` and the generators, doctor and `manifest:diff` see those routes. See [What is extracted](compiler/README.md#what-is-extracted).
-- **What runs is what was reviewed.** `GET /telemetry/health` reports the hash of the manifest the app booted from, the hash `spinajs build` prints and `manifest:diff` shows in the pull request. See [Check what runs](manifest/deploying.md#check-what-runs).
+Read more: [`@spinajs/manifest`](manifest/README.md)
 
 ### Doctor
 
-`spinajs doctor` reads the manifest and reports wiring mistakes that would otherwise be a 500 at runtime: an injected token nothing registers (`DI001`), a dependency cycle (`DI002`), two routes with the same path (`HTTP001`), a route with no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` (`HTTP002`), a socket handler that disagrees with its contract (`SOCK001-003`).
+`spinajs doctor` reads the manifest and reports mistakes that would otherwise show up at run time: an injected token nothing registers, a dependency cycle, two routes with the same path, a route that does not say who may call it. A route that is open on purpose says why with `@Public('<reason>')`.
 
 ```sh
-spinajs doctor --format github   # annotations for a GitHub Actions run
+spinajs build
+spinajs doctor                       # text, fails on errors
+spinajs doctor --format github       # GitHub Actions annotations
+spinajs doctor --fail-on warning     # also fails on warnings of the app
 ```
 
-A route that is open on purpose says why, and doctor stops reporting it:
-
-```ts
-@Post('login')
-@Public('anyone may try to sign in; the credentials are the guard')
-public async login(@Body() body: LoginBody) {}
-```
-
-Rules, flags and exit codes: [spinajs doctor](compiler/doctor.md). `@Public`: [Policies](http/13-policies.md).
+Read more: [spinajs doctor](compiler/doctor.md)
 
 ### Validation from TypeScript types
 
-In `prefer` and `require`, an argument without an explicit schema is validated against the schema derived from its type, so a DTO needs no `@Schema` that repeats its class:
+With a manifest in use, a route argument without a schema of its own is checked against the schema derived from its type. A bad body answers 400 and the action does not run. Limits that a type cannot say come from JSDoc tags. An explicit `@Schema` still wins, and it can now be a Standard Schema object, for example from zod.
 
-```ts
-export class CreateItem {
+```ts title="src/dto/create-user.ts"
+export class CreateUser {
+  /**
+   * @minLength 1
+   * @maxLength 80
+   */
   public name: string;
-  public count: number;
-  public tags?: string[];
-}
 
-@Post()
-public create(@Body() item: CreateItem) {} // { "name": "a", "count": "x" } answers 400
+  /** @format email */
+  public email: string;
+
+  public newsletter?: boolean;
+
+  constructor(data: Partial<CreateUser>) {
+    Object.assign(this, data);
+  }
+}
 ```
 
-Limits that a type cannot say come from JSDoc tags (`@minLength 1`, `@format email`, `@pattern ...`): [DTO constraints with JSDoc tags](validation/09-dto-constraints-jsdoc.md). Precedence, coercion and closed objects: [Validation from the manifest](http/04-route-arguments.md#validation-from-the-manifest). An explicit `@Schema` still wins and may now be a Standard Schema object (for example zod or ArkType): [The `@Schema` decorator](validation/03-schema-decorator.md#standard-schema).
+Read more: [Validation from types](examples/04-validation-from-types.md)
 
 ### Generators
 
-Each generator is a `spinajs` command over a pure function of the manifest. The generator packages are optional peers of `@spinajs/cli`: install the one you use.
+Each generator is a `spinajs` command that reads the manifest and writes a file. Install only the packages you use: `@spinajs/openapi`, `@spinajs/asyncapi` or `@spinajs/client`. The configuration paths need `@spinajs/compiler`, which the build uses too.
 
-| Command | Writes | Docs |
-| --- | --- | --- |
-| `spinajs generate:openapi` | `openapi.json`, OpenAPI 3.1 | [`@spinajs/openapi`](openapi/README.md) |
-| `spinajs generate:asyncapi` | `asyncapi.json`, AsyncAPI 3.0 for socket commands and queue messages | [`@spinajs/asyncapi`](asyncapi/README.md) |
-| `spinajs generate:client` | `src/generated/client.ts`, typed HTTP client and socket contracts | [`@spinajs/client`](client/README.md) |
-| `spinajs generate:config-types` | `src/spinajs-config.d.ts`, the paths `Configuration.get()` and `@Config()` accept | [CLI](cli/README.md#generating-typed-config-paths) |
+```sh
+spinajs generate:openapi         # openapi.json, OpenAPI 3.1
+spinajs generate:asyncapi        # asyncapi.json, AsyncAPI 3.0
+spinajs generate:client          # src/generated/client.ts, typed HTTP client and socket contracts
+spinajs generate:config-types    # src/spinajs-config.d.ts, typed paths for Configuration.get()
+```
+
+Read more: [Command reference](cli/08-command-reference.md#generateopenapi)
 
 ### Typed client
 
-```ts
-import { createAppClient } from './generated/client.js';
-import { ProblemError } from '@spinajs/client/runtime';
+`spinajs generate:client` writes a client with one method per route, typed from your controllers. It uses `fetch`, runs in browsers and in Node, and throws `ProblemError` for every reply that is not 2xx. Flags add React Query and SWR hooks, zod schemas for forms, and mocks.
 
-const client = createAppClient({ baseUrl: 'https://api.example.com' });
+```ts
+import { ProblemError } from '@spinajs/client/runtime';
+import { createAppClient } from './generated/client.js';
+
+const api = createAppClient({ baseUrl: 'https://api.example.com' });
 
 try {
-  const user = await client.users.get(7); // typed from the controller
-} catch (e) {
-  if (e instanceof ProblemError) console.error(e.status, e.problem.title);
+  const user = await api.users.get(7); // UsersController.get(@Param() id: number)
+  console.log(user.email);
+} catch (err) {
+  if (err instanceof ProblemError) console.error(err.status, err.problem.title);
+  else throw err;
 }
 ```
 
-The client is plain `fetch`, browser-safe, and throws `ProblemError` for every non-2xx reply. Options, and how to add behaviour to the generated types without editing them: [`@spinajs/client`](client/README.md#options).
+Read more: [`@spinajs/client`](client/README.md)
 
-`--zod` writes `client.zod.ts` with zod schemas that accept exactly what the server's validation accepts, checked against the server's own validator in the test suite, and a diagnostic wherever zod has to accept more. `routeSchemas` gives each route argument its schema for a form resolver. See [zod schemas](client/zod.md).
+### Socket contracts
 
-### Socket contracts the server enforces
+One TypeScript type describes the commands and events of a socket, and `defineContract` turns it into a value that the server and the client share. With a manifest in use, the server compares its handlers with the contract at boot and checks each incoming payload before the handler runs. A bad payload answers `invalid_argument`. In `require` mode a handler that does not match stops the boot; in `prefer` it logs a warning.
 
-`@SocketController('docs', { contract: DOCS_CONTRACT })` binds a controller to a contract declared with `defineContract<C>('<id>')`. In `prefer` and `require` the server compares the handlers with the contract at startup and validates every incoming payload with Ajv against the contract schema before the handler runs. A bad payload answers `invalid_argument`. In `require` a mismatch fails the boot. The mode matrix is on [Server-enforced contracts](http-socket/02-controllers.md#server-enforced-contracts); the contract type itself is on [Typed contracts](http-socket-common/06-typed-contracts.md).
+```ts title="src/sockets/docs.ts"
+import { Authenticated } from '@spinajs/authn-http/socket';
+import { BaseSocketController, Command, Payload, SocketController, SocketPolicy } from '@spinajs/http-socket';
+import { DOCS } from '../contract.js';
+
+@SocketController('docs', { contract: DOCS })
+@SocketPolicy(Authenticated)
+export class DocsSocket extends BaseSocketController {
+  @Command('open')
+  public async open(@Payload() req: { id: string }) {
+    return { id: req.id, title: 'Release notes', revision: 3 };
+  }
+}
+```
+
+Read more: [Socket contract](examples/10-socket-contract.md)
 
 ### Testing
 
-`createTestApp` of `@spinajs/testing` boots an app and puts the DI container back on `dispose()`. With `contractTesting`, every JSON response is checked against the schema derived from the handler's return type, and `dispose()` fails the test on a violation:
+`@spinajs/testing` boots your app for a test and puts the DI container back afterwards, so tests do not see each other's services. With the option `contractTesting`, it also checks JSON responses against the return types of your handlers, and a response that does not match fails the test.
 
 ```ts
-const app = await createTestApp({
-  configuration: AppConfiguration,
-  contractTesting: { manifest: 'app.manifest.json', mode: 'throw' },
-  resolve: [Controllers],
+import { useTestApp } from '@spinajs/testing';
+import { expect } from 'chai';
+
+describe('my service', () => {
+  const app = useTestApp({ config: { app: { name: 'spec' } } });
+
+  it('reads configuration', () => {
+    expect(app().config.get('app.name')).to.equal('spec');
+  });
 });
 ```
 
-See [`@spinajs/testing`](testing/README.md), [createTestApp](testing/01-create-test-app.md) and [Contract tests](testing/02-contract-tests.md).
+Read more: [`@spinajs/testing`](testing/README.md)
 
-### Errors are `application/problem+json`
+### Errors are problem+json
 
-HTTP errors follow RFC 9457: `type`, `title`, `status`, `detail`, `instance` and, when present, `code` or `errors`. Other fields of an exception are not copied into the body; declare the ones a client needs in a static `problemFields`. In production an unmapped 500 answers `detail: "Internal server error"`. See [Error handling](http/11-error-handling.md).
+An error thrown in a route answers `application/problem+json` (RFC 9457) with `type`, `title`, `status`, `detail`, `instance` and, when present, `code` or `errors`. Other fields of the exception stay on the server unless its class lists them in `problemFields`. In production an error without a mapping answers 500 and hides its message. Guards that refuse a request before routing, such as the CSRF guard, keep a body of their own.
 
-### One middleware contract for routes and the server
+```ts
+import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 
-Route and server middlewares implement the same optional hooks with one context object: `onBefore(ctx)` (may answer with a `Response`), `onAfter(ctx)` on every framework reply, error replies included, `onFinish(ctx)` once the response finished or the client left, and `onAround(ctx, proceed)`. `http.routes.middlewares` mounts route middlewares on every route of the app. See [Route middlewares](http/14-route-middlewares.md) and [Server middlewares](http/15-server-middlewares.md).
+/** 404 */
+export class OrderNotFound extends ResourceNotFound {
+  public static problemFields = ['orderId'];
+
+  constructor(public readonly orderId: number) {
+    super(`order ${orderId} not found`);
+  }
+}
+
+/** 403, with a documented problem type */
+export class OrderAlreadyShipped extends Forbidden {
+  public static problemType = 'https://errors.example.com/order-shipped';
+  public static problemFields = ['orderId', 'shippedAt'];
+
+  constructor(
+    public readonly orderId: number,
+    public readonly shippedAt: string,
+  ) {
+    super(`order ${orderId} was shipped on ${shippedAt} and cannot change`);
+  }
+}
+```
+
+Read more: [Return consistent API errors](http/recipes/02-return-consistent-errors.md)
+
+### One middleware contract
+
+Route middlewares and server middlewares now have the same optional hooks: `onBefore`, `onAfter`, `onFinish` and `onAround`. `onBefore` can answer the request itself, and `onAfter` sees every reply the framework sends, errors included. The setting `http.routes.middlewares` puts a route middleware on every route of the app.
+
+```ts
+import { BaseController, BasePath, Get, IMiddlewareContext, Middleware, NoContent, Ok, Response, RouteMiddleware } from '@spinajs/http';
+
+/** Answers a probe from the load balancer without running the route. */
+export class ProbeShortcut extends RouteMiddleware {
+  public async onBefore({ req }: IMiddlewareContext): Promise<void | Response> {
+    if (req.headers['x-probe'] === '1') return new NoContent(null);
+  }
+}
+
+@BasePath('status')
+@Middleware(ProbeShortcut)
+export class StatusController extends BaseController {
+  @Get()
+  public index() {
+    return new Ok({ up: true });
+  }
+}
+```
+
+Read more: [Route middlewares](http/14-route-middlewares.md)
 
 ### Config arrays replace
 
-An array your app configures replaces the array a package sets, as a scalar does.
+An array in your config files replaces the array a package ships, as a single value does. A few lists that several packages fill, such as `system.dirs.*`, still add up. Check `http.middlewares` when you upgrade: a list of your own drops the shipped `helmet` unless it starts with `...defaultMiddlewares()`.
 
 ```js
 // @spinajs/http-socket ships  http: { socket: { transports: ['websocket', 'polling'] } }
-// config/http.js in your app:
-export default { http: { socket: { transports: ['websocket'] } } };
-// result: ['websocket']
+// config/http.js
+export default {
+  http: { socket: { transports: ['websocket'] } }, // ['websocket']
+  system: { dirs: { controllers: ['./lib/controllers'] } }, // added to the controller dirs of every package
+};
 ```
 
-Some lists keep concatenating (`system.dirs.*`, `COMPOSED_CONFIG_ARRAYS`). `http.middlewares` is the one to check: a list of your own drops the shipped `helmet` unless you start from `defaultMiddlewares()`. The body and cookie parsers are server middlewares configured in `http.bodyParsers`. The full rules are in [Arrays](configuration/01-configuration-service.md#arrays).
+Read more: [Arrays](configuration/01-configuration-service.md#arrays)
 
 ### Decorator metadata is optional
 
-With a manifest, `emitDecoratorMetadata` can be `false`: argument types and `@Autoinject()` types are recorded by the compiler. Keep `experimentalDecorators`. This lets you build with esbuild or `tsx`. See [Building without decorator metadata](manifest/README.md#building-without-decorator-metadata).
+With a manifest in use, an app can compile with `emitDecoratorMetadata` off. The build records the types of route arguments and of `@Autoinject()` properties, and the app reads them from the manifest. Keep `experimentalDecorators` on.
 
-### ESM and Node 22
+```json
+{
+  "compilerOptions": {
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": false
+  }
+}
+```
 
-Every package is ESM only with `engines.node >=22.0.0`, and builds into a flat `lib/`. Your app needs:
-
-- `"type": "module"` in its `package.json`;
-- `module` and `moduleResolution` set to `node16` or `nodenext` in its `tsconfig.json`;
-- `.js` extensions on relative imports;
-- Node 22 or later.
+Read more: [Building without decorator metadata](manifest/06-building-without-decorator-metadata.md)
 
 ### Durable workflows
 
-`@spinajs/workflow` runs durable workflows on the app's own database: journaled steps, sleeps, signals with
-permissions, sagas and `ctx.emit` through the transactional outbox. Steps run at least once; transactional steps run
-exactly once on the workflow connection; emits are delivered at-least-once with duplicate suppression (a stable
-`MessageId`, and `queue.deduplicateEvents` on the consumer). Journal keys are counted per branch, and `ctx.all` names
-the branches of a fan-out. `@spinajs/workflow-http` and `@spinajs/authz-workflow` add the operator API and authorized
-signals. See [the workflow docs](workflow/README.md).
+`@spinajs/workflow` runs long processes on the app's own database. Steps, sleeps and signals are written to a journal, so a workflow continues where it stopped after a restart. When the workflow fails, `compensate` undoes the steps that ran. A step runs at least once; the ORM writes of a transactional step, on the connection of the workflow, are saved exactly once.
 
-## From build to a running app
+```ts
+import { Workflow, WorkflowDefinition, type WorkflowContext } from '@spinajs/workflow';
 
-`npm create spinajs@latest my-app` writes a new app with all of the steps below already wired; see [Getting started](getting-started.md).
+interface Order { id: string; amount: number }
 
-For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/http` and so on) and `@spinajs/cli` and `@spinajs/compiler` as dev dependencies:
-
-1. **Compile.** `npm run build` (your `tsc`). Output goes where the tsconfig `outDir` says; the manifest records it.
-2. **Build the manifest**, from the folder the app runs from, with the `APP_ENV` and the `--app`, `--apppath` and `--config-path` of the deployment: `spinajs build`. Read its diagnostics. A class outside `system.dirs.*` is reported as `CMP006` and is not loaded from the manifest; see [The app's own classes](manifest/README.md#the-apps-own-classes).
-3. **Turn the manifest on**: `prefer` in a config file of the app, for example `src/config/system.ts` (compiled to `lib/config/system.js`), and `require` from the environment when the app starts:
-
-   ```ts
-   export default { system: { manifest: { mode: 'prefer' } } };
-   ```
-
-   ```sh
-   SPINAJS_MANIFEST_MODE=require node lib/index.js
-   ```
-
-   `spinajs build` loads the app's configuration too, and in `require` it stops with `ManifestMissing` while the manifest it is about to write does not exist yet. So keep `require` out of the config file and out of the environment of the build. The environment wins over the config file. `system.manifest.path` defaults to `app.manifest.json` and is relative to the working directory.
-4. **Run** the app. Ship `app.manifest.json` with `lib/`. Where the app's directory is not the one the manifest was built in, set `SPINAJS_MANIFEST_ROOT` ([Runtime modes](manifest/README.md#runtime-modes)).
-
-An app that ships without `node_modules` (a single-file bundle) is shown in [Bundle](manifest/README.md#bundle) and [the example app](http-socket-example/11-bundle.md).
-
-### When to rebuild the manifest
-
-The manifest is a snapshot. A class it does not list is not loaded, and a type it has an old schema for is validated against the old schema. Rebuild after:
-
-- adding, removing or changing a controller, route, route argument type, DTO, model, migration, schedule, socket controller or CLI command;
-- installing or upgrading an `@spinajs/*` package (their fragments are merged in);
-- changing `system.dirs`, or building for another `APP_ENV` (the manifest records it as `buildEnv`; a different running `APP_ENV` logs one warning in `prefer` and `require`).
-
-In `require`, a controller whose source file the manifest does not list fails registration with `NoControllerMetadata`. In `prefer` and `require`, a class the manifest lists but its module no longer exports fails with `ManifestMissing`. Both mean: rebuild.
-
-### `off`, `prefer` or `require`
-
-| | `off` | `prefer` | `require` |
-| --- | --- | --- | --- |
-| Manifest read | never | when the file exists | always; a missing file fails the boot with `ManifestMissing` |
-| Controllers, migrations, schedules, socket controllers, commands, package config files | directory scans and the `node_modules/@spinajs/*` walk | from the manifest, discovery for what it lacks | from the manifest only |
-| Validation from types, coercion of query/path/header values | no | yes | yes |
-| Socket contract enforcement | no | yes; what cannot be verified is skipped with a warning (fail-open) | yes; the boot fails on a contract it cannot verify |
-| A derived schema that cannot compile | not used | that argument is unchecked, with a warning | the boot fails |
-| Build without decorator metadata | arguments stay untyped, with named errors | supported, named errors for what the manifest cannot type | supported, the boot fails for what it cannot type |
-| `typescript` needed at runtime | for the controller cache, unless it is prebuilt | no, for controllers the manifest lists | no |
-
-How to pick:
-
-- **`off`** while you adopt the build, or for an app that must keep scanning. Nothing changes at runtime.
-- **`prefer`** in development and during migration. A missing manifest falls back to discovery instead of stopping the server. A stale one does not: classes it does not list are not loaded, and a listed class its module no longer exports fails with `ManifestMissing`. It never enforces what it could not verify, so it is not a security boundary.
-- **`require`** for production and CI. A stale manifest is an error at boot, not a silent difference between what you tested and what runs. Use it wherever a socket contract or request validation is a correctness or security boundary.
-
-Before you switch on, read [What changes when you switch manifest mode on](manifest/README.md#what-changes-when-you-switch-manifest-mode-on): query values are coerced, derived objects are closed, and undeclared root keys of a whole body are dropped.
-
-## CI
-
-A pipeline that builds, checks the wiring and fails when committed generated files are out of date:
-
-```yaml
-- run: npm ci
-- run: npm run build
-- run: npx spinajs build --fail-on-warning
-- run: npx spinajs doctor --format github
-- run: npx spinajs generate:client --out src/generated/client.ts --check   # generator drift
-- run: npx tsc --noEmit
+@Workflow('order')
+export class OrderWorkflow extends WorkflowDefinition<Order, string> {
+  public async run(ctx: WorkflowContext<Order>): Promise<string> {
+    const charge = await ctx.step('charge', () => ({ chargeId: `ch-${ctx.input.id}` }), { compensate: async () => undefined });
+    await ctx.sleep('1h', 'cool-off');
+    const approval = await ctx.waitForEvent<{ ok: boolean }>('approved', { timeout: '3d', permission: 'orders:approve' });
+    if (!approval?.payload.ok) ctx.fail('not approved');
+    return charge.chargeId;
+  }
+}
 ```
 
-- `spinajs build` exits 1 on an analyzer error, and with `--fail-on-warning` on a warning too. Run it with the `APP_ENV` and paths of the deployment.
-- `spinajs doctor` exits 1 on an error; `--fail-on warning` makes warnings fail too.
-- The client generator is deterministic for a given manifest, so a committed `src/generated/client.ts` can be diffed. The manifest itself is a build product: rebuild it in CI.
-- [Manifest diff and CI](manifest/diff-and-ci.md) covers `manifest:diff`, the PR comment workflow and a longer recipe; [Deploying a manifest-built app](manifest/deploying.md) covers the image build, the environment variables and the one-file bundle.
+Read more: [`@spinajs/workflow`](workflow/README.md)
+
+### ESM and Node 22
+
+Every package is an ES module and needs Node.js 22 or later; the CommonJS builds of 3.x are gone. Your app needs `"type": "module"` in `package.json`, `.js` at the end of relative imports, and the two `tsconfig.json` options of the sample. In a 3.x app, `spinajs upgrade --to 4` rewrites the old import paths and the CommonJS switch in config files. At middleware hooks and `@HandleException` it only writes a TODO comment: you change that code yourself.
+
+```json
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext"
+  }
+}
+```
+
+Read more: [`@spinajs/codemods`](codemods/README.md)
+
 ## Known limits in 4.0
 
-- **Derived validation reads types, not runtime code.** A model from a dependency package derives to an open object, and a nested class whose `@Schema` the compiler cannot evaluate accepts anything. See [Validation from the manifest](http/04-route-arguments.md#validation-from-the-manifest).
-- **`await import()` is not followed.** A class only such a call loads gets a `CMP006` warning, although it still runs.
-- **Cold start.** This page makes no promise about boot time.
-
-## Reference
-
-| Topic | Page |
-| --- | --- |
-| Manifest, modes, runtime | [`@spinajs/manifest`](manifest/README.md) |
-| Analyzer, diagnostics | [`@spinajs/compiler`](compiler/README.md), [spinajs doctor](compiler/doctor.md) |
-| CLI commands | [`@spinajs/cli`](cli/README.md), [command reference](cli/08-command-reference.md) |
-| Manifest diff, CI, deploying | [Manifest diff and CI](manifest/diff-and-ci.md), [Deploying](manifest/deploying.md) |
-| Route arguments and validation | [Route arguments](http/04-route-arguments.md), [DTO constraints](validation/09-dto-constraints-jsdoc.md), [`@spinajs/validation`](validation/README.md) |
-| Errors | [Error handling](http/11-error-handling.md) |
-| Client | [`@spinajs/client`](client/README.md) |
-| OpenAPI, AsyncAPI | [`@spinajs/openapi`](openapi/README.md), [`@spinajs/asyncapi`](asyncapi/README.md) |
-| Sockets | [`@spinajs/http-socket`](http-socket/README.md), [Typed contracts](http-socket-common/06-typed-contracts.md) |
-| Testing | [`@spinajs/testing`](testing/README.md) |
-| Configuration | [`@spinajs/configuration`](configuration/README.md) |
-| DI | [`@spinajs/di`](di/README.md) |
-| Durable workflows | [`@spinajs/workflow`](workflow/README.md), [guarantees](workflow/05-operations.md#guarantees) |
+- **Derived validation reads types, not runtime code.** A model from a dependency package derives to an open object, which accepts undeclared fields. A nested class whose `@Schema` the compiler cannot evaluate accepts anything.
+- **`await import()` is not followed.** A class that only such a call loads gets a `CMP006` warning, although it still runs.
+- **A manifest does not notice newer source code.** In `prefer` and `require`, a class added after the last build is not loaded and a changed type is checked against its old schema. Build after each change.
+- **No promise about boot time.** This release does not say how fast an app starts, with or without a manifest.

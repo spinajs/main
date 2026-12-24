@@ -118,8 +118,8 @@ export function workerLogger(): Log {
 
 ### Show the request id on every console line
 
-```js
-// config/logger.js; requestId comes from the @spinajs/http request context
+```js title="config/logger.js"
+// requestId comes from the @spinajs/http request context
 module.exports = {
   logger: {
     targets: [

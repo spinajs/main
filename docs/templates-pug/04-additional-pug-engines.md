@@ -21,8 +21,7 @@ Each engine reads the keys its `@Config` decorators name. A subclass inherits `t
 | `<your key>`, eg. `templates.pugMail` | `pug.Options` | unset | pug options | Options of a subclass that redeclares `@Config('<your key>') protected Options` |
 | `templates.cache.mode` | `'cache' \| 'revalidate' \| 'always'` | dev: `always`, else `cache` | | Shared by all engines; see [Rendering pug templates](01-rendering-pug-templates.md#configuration) |
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 export default {
   templates: {
     pug: { doctype: 'html' },
@@ -171,7 +170,7 @@ async function writeMailPreviews(templateNames: string[], language: string): Pro
 
 ## Related
 
-- [Customizing `PugRenderer`](03-customizing-pug-renderer.md): replace the default engine instead of adding one.
+- [Extending the renderer](03-customizing-pug-renderer.md): replace the default engine instead of adding one.
 - [Rendering pug templates](01-rendering-pug-templates.md): `render()` versus `compile()`.
 - [`@spinajs/templates`](../templates/README.md): `Templates` and the engines of other packages.
 - [`@spinajs/di`](../di/06-multiple-implementations.md): how `Array.ofType` builds the engine list.

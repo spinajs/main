@@ -35,8 +35,7 @@ sequenceDiagram
 | `email.connections[].service` | `string` | none, required | class name of an `EmailSender` registration | Selects the subclass for this connection. |
 | `email.connections[].<custom key>` | any | from your `@OptionsSchema` | any | Extra keys reach the instance in `this.Options`. Declare them with `@OptionsSchema` on the subclass: they are then checked and defaulted. An undeclared key is passed on with a warning. |
 
-```ts
-// config/email.ts
+```ts title="config/email.ts"
 export default {
   email: {
     connections: [

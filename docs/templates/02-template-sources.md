@@ -29,8 +29,7 @@ Engines use the helper that fits them:
 | --- | --- | --- | --- | --- |
 | `fs.providers` | `array` | set by `@spinajs/fs` | `{ service, name, basePath, ... }` entries | A provider named `templates` serves `fs://templates/...` |
 
-```ts
-// config/fs.ts in your application
+```ts title="config/fs.ts"
 export default {
   fs: {
     providers: [{ service: 'fsNative', name: 'templates', basePath: '/srv/app/views' }],

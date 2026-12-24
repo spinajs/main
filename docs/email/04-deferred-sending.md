@@ -55,8 +55,7 @@ sequenceDiagram
 
 Route all three to a real broker to make deferred mail work:
 
-```ts
-// config/queue.ts in your app
+```ts title="config/queue.ts"
 export default {
   queue: {
     routing: {

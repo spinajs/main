@@ -54,7 +54,7 @@ The renderer reads `templates.pdf`; see [Renderer configuration](02-renderer-con
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `PdfRenderer` | `TemplateRenderer` (list) and `PdfRenderer` (self), `@PerInstanceCheck` | `PdfRenderer` | `ImageRenderer` (`@spinajs/templates-image`) for screenshots | [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md) |
+| `PdfRenderer` | `TemplateRenderer` (list) and `PdfRenderer` (self), `@PerInstanceCheck` | `PdfRenderer` | `ImageRenderer` (`@spinajs/templates-image`) for screenshots | [Extending the renderer](06-customizing-the-pdf-renderer.md) |
 | `Templates` | `Templates`, singleton, injected lazily into the renderer | `Templates` | none | Compiles the `.pug` source; see [`@spinajs/templates`](../templates/README.md) |
 | Template engine for the source | `TemplateRenderer` with the source path's extension; `.pug` for a `.pdf` path | Pug (`@spinajs/templates-pug`) | Any registered text engine | Pass a path with that engine's extension to `compileToFile()` or `PdfRenderer.renderToFile()` |
 
