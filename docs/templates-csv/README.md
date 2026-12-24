@@ -58,9 +58,9 @@ It does not read template files. It does not stream to the caller: the whole CSV
 
 | Extension point | DI token and lifetime | Default | Page |
 | --- | --- | --- | --- |
-| The `.csv` / `csv` renderer | `TemplateRenderer` (and `Csv`), singleton, registered by `@Injectable(TemplateRenderer)` when the package is imported | `Csv` | [Extending and replacing](03-csv-renderer-service.md#replace-the-csv-renderer) |
-| Another delimited format | Your `Csv` subclass under `TemplateRenderer`, own `Type` and `Extension` | none | [Extending and replacing](03-csv-renderer-service.md#add-a-tsv-renderer) |
-| Row pre-processing | `Csv.render()` override in a subclass | rows passed as given | [Extending and replacing](03-csv-renderer-service.md#mask-personal-data-before-every-export) |
+| The `.csv` / `csv` renderer | `TemplateRenderer` (and `Csv`), singleton, registered by `@Injectable(TemplateRenderer)` when the package is imported | `Csv` | [Extending the renderer](03-csv-renderer-service.md#replace-the-csv-renderer) |
+| Another delimited format | Your `Csv` subclass under `TemplateRenderer`, own `Type` and `Extension` | none | [Extending the renderer](03-csv-renderer-service.md#add-a-tsv-renderer) |
+| Row pre-processing | `Csv.render()` override in a subclass | rows passed as given | [Extending the renderer](03-csv-renderer-service.md#mask-personal-data-before-every-export) |
 | Format options | `Csv.Options`, read from `templates.csv` on every render | json2csv defaults | [CSV format options](02-csv-format-options.md) |
 | Cell and header formatting | `templates.csv.formatters`, `templates.csv.transforms` | json2csv formatters | [CSV format options](02-csv-format-options.md#formatters-and-transforms) |
 
