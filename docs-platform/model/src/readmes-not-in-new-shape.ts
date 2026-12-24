@@ -16,8 +16,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
 
 
 
-  'client',
-  'http-socket-common',
 
 
 
