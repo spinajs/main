@@ -17,5 +17,7 @@ it.each([
   ['a second sample', page('Text.', CODE, CODE, MORE), 15, '"Doctor" has two code blocks'],
   ['a limit without a bold sentence', page(MORE, '## Known limits', '- No menu.'), 13, 'start the bullet with a short bold sentence'],
 ])('reports %s', (_name, markdown, line, message) => {
-  expect(whatsNewProblems(markdown)).toEqual([{ line, rule: 'whats-new', message: expect.stringContaining(message) as string }]);
+  const problems = whatsNewProblems(markdown);
+  expect(problems.map((problem) => [problem.rule, problem.line])).toEqual([['whats-new', line]]);
+  expect(problems[0]?.message).toContain(message);
 });
