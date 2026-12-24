@@ -49,7 +49,15 @@ export class BrowserFrameworkConfiguration extends Configuration {
   }
 
   public get<T>(path: string[] | string, defaultValue?: T): T {
-    return _.get(this.Config, path, defaultValue) as T;
+    const value = _.get(this.Config, path, defaultValue) as T;
+    return value === null && defaultValue !== undefined && this.isLazy(path) ? defaultValue : value;
+  }
+
+  private isLazy(path: string[] | string): boolean {
+    const segments = _.toPath(path);
+    const parent: unknown = segments.length === 1 ? this.Config : _.get(this.Config, segments.slice(0, -1));
+    // The proxy of load() traps reads only, so the descriptor still holds the ConfigVar.
+    return Object.getOwnPropertyDescriptor(parent, segments[segments.length - 1])?.value instanceof ConfigVar;
   }
 
   public set(path: string[] | string, value: unknown) {
