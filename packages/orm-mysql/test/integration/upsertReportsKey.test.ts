@@ -79,7 +79,8 @@ const sql = async (statement: string): Promise<void> => {
 };
 const rows = () => driver().select<Array<{ Id: number; Email: string; Name: string | null; owner_id: number | null }>>().from('uk_item').orderBy('Id');
 
-// The stored row differs from the column defaults (owner_id DEFAULT 7), so a conflict that wrote a default is seen.
+// The stored row differs from the column defaults (owner_id DEFAULT 7), so a conflict that wrote a default is seen. The
+// upserts that expect owner_id kept leave it out: a null the caller sets is written.
 describe('mysql upsert of a model with an AUTO_INCREMENT key reports the key (integration)', function () {
   this.timeout(60000);
 
@@ -119,7 +120,7 @@ describe('mysql upsert of a model with an AUTO_INCREMENT key reports the key (in
   });
 
   it('a conflict that changes no value still reports the key, so a later update() writes that row', async () => {
-    const item = new UkItem({ Email: 'e', Name: 'x', owner_id: null });
+    const item = new UkItem({ Email: 'e', Name: 'x' });
 
     const result = await item.insert(InsertBehaviour.InsertOrUpdate);
 
@@ -134,7 +135,7 @@ describe('mysql upsert of a model with an AUTO_INCREMENT key reports the key (in
   });
 
   it('a conflict that changes a value reports the key as before', async () => {
-    const item = new UkItem({ Email: 'e', Name: 'y', owner_id: null });
+    const item = new UkItem({ Email: 'e', Name: 'y' });
 
     const result = await item.insert(InsertBehaviour.InsertOrUpdate);
 
@@ -154,7 +155,7 @@ describe('mysql upsert of a model with an AUTO_INCREMENT key reports the key (in
 
   it('on the same connection, a later insert without a generated key reports no key of the upsert', async () => {
     await driver().transaction(async () => {
-      await new UkItem({ Email: 'e', Name: 'x', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);
+      await new UkItem({ Email: 'e', Name: 'x' }).insert(InsertBehaviour.InsertOrUpdate);
       const later = await driver().insert().into('uk_owner').values({ Id: 9 });
 
       expect(later.LastInsertId).to.eq(0);
