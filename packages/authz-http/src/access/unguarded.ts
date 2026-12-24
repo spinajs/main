@@ -35,7 +35,7 @@ export class UnguardedRoutesReport {
   @Logger('authz-http')
   protected Log: Log;
 
-  @Config('authz.http.unguardedRoutes', { defaultValue: 'warn' })
+  @Config('authz.http.unguardedRoutes')
   protected Mode: UnguardedRoutesMode;
 
   private readonly warned = new Set<string>();

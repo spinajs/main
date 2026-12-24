@@ -19,6 +19,18 @@ class TestCleanupStrategy extends MaxAgeTempCleanupStrategy {
   }
 }
 
+@Injectable(TempCleanupStrategy)
+@NewInstance()
+class SlowCleanupStrategy extends MaxAgeTempCleanupStrategy {
+  public static Events: ('start' | 'end')[] = [];
+
+  public async cleanup(): Promise<void> {
+    SlowCleanupStrategy.Events.push('start');
+    await sleep(200);
+    SlowCleanupStrategy.Events.push('end');
+  }
+}
+
 /**
  * fsService with config injected directly - lets us test provider creation
  * failure paths without touching globally registered test configuration
@@ -192,6 +204,25 @@ describe('fs temp generic ( any backend ) tests', function () {
 
     expect(countAfterDispose).to.be.greaterThan(0);
     expect(TestCleanupStrategy.Calls.length).to.eq(countAfterDispose);
+  });
+
+  it('should wait on dispose for a sweep that is still running', async () => {
+    SlowCleanupStrategy.Events = [];
+    const t = await DI.resolve<fsTemp>(fsTemp, [
+      tempOptions({
+        name: 'fs-temp-running-sweep',
+        provider: 'fs-temp-local',
+        cleanup: true,
+        cleanupInterval: 20,
+        cleanupStrategy: 'SlowCleanupStrategy',
+      }),
+    ]);
+
+    while (SlowCleanupStrategy.Events.length === 0) await sleep(5);
+    await t.dispose();
+
+    const events = SlowCleanupStrategy.Events;
+    expect(events.filter((e) => e === 'end').length).to.eq(events.filter((e) => e === 'start').length);
   });
 
   it('should not start cleanup scheduling when cleanup is disabled', async () => {

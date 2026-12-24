@@ -5,15 +5,17 @@ import _ from 'lodash';
 import * as sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { InsertQueryBuilder, Orm } from '@spinajs/orm';
 import { SqlInsertQueryCompiler } from '../src/compilers.js';
 import { ConnectionConf, FakeSqliteDriver, testTable2Info } from './fixture.js';
 import { UuidModel } from './Models/UuidModel.js';
 
 class QualifiedConnectionConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.set(this.Config, 'db.Connections[0].Database', 'acct');
+  protected onLoad(): IConfigLike {
+    const config = super.onLoad();
+    _.set(config, 'db.Connections[0].Database', 'acct');
+    return config;
   }
 }
 

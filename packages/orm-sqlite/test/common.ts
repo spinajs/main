@@ -5,10 +5,9 @@
 /* eslint-disable prettier/prettier */
 /* eslint-disable @typescript-eslint/no-floating-promises */
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm, MigrationRunner, MigrationTransactionMode } from '@spinajs/orm';
-import _ from 'lodash';
-import { mergeArrays } from './util.js';
 import '@spinajs/log';
 
 export const TEST_MIGRATION_TABLE_NAME = 'orm_migrations';
@@ -19,47 +18,41 @@ export class ConnectionConf2 extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [
-            {
-              name: 'Empty',
-              type: 'ConsoleTarget',
-            },
-          ],
-
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        db: {
-          // In-memory database: the tables come from migrations().up() or test DDL after the Orm boots.
-          StrictTableCheck: false,
-          MigrationCheck: 'off',
-          Migration: {
-            Startup: false,
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [
+          {
+            name: 'Empty',
+            type: 'ConsoleTarget',
           },
-          Connections: [
-            {
-              Driver: 'orm-driver-sqlite',
-              Filename: ':memory:',
-              Name: 'sqlite',
-              Migration: {
-                Table: TEST_MIGRATION_TABLE_NAME,
+        ],
 
-                Transaction: {
-                  Mode: MigrationTransactionMode.PerMigration,
-                },
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
+      },
+      db: {
+        // In-memory database: the tables come from migrations().up() or test DDL after the Orm boots.
+        StrictTableCheck: false,
+        MigrationCheck: 'off',
+        Migration: {
+          Startup: false,
+        },
+        Connections: [
+          {
+            Driver: 'orm-driver-sqlite',
+            Filename: ':memory:',
+            Name: 'sqlite',
+            Migration: {
+              Table: TEST_MIGRATION_TABLE_NAME,
+
+              Transaction: {
+                Mode: MigrationTransactionMode.PerMigration,
               },
             },
-          ],
-        },
+          },
+        ],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 
@@ -68,41 +61,35 @@ export class ConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [
+          {
+            name: 'Empty',
+            type: 'BlackHoleTarget',
+          },
+        ],
 
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [
-            {
-              name: 'Empty',
-              type: 'BlackHoleTarget',
-            },
-          ],
-
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-
-        db: {
-          // In-memory database: the tables come from migrations().up() or test DDL after the Orm boots.
-          StrictTableCheck: false,
-          MigrationCheck: 'off',
-          Connections: [
-            {
-              Driver: 'orm-driver-sqlite',
-              Filename: ':memory:',
-              Name: 'sqlite',
-              Migration: {
-                Table: TEST_MIGRATION_TABLE_NAME,
-              },
-            },
-          ],
-        },
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+
+      db: {
+        // In-memory database: the tables come from migrations().up() or test DDL after the Orm boots.
+        StrictTableCheck: false,
+        MigrationCheck: 'off',
+        Connections: [
+          {
+            Driver: 'orm-driver-sqlite',
+            Filename: ':memory:',
+            Name: 'sqlite',
+            Migration: {
+              Table: TEST_MIGRATION_TABLE_NAME,
+            },
+          },
+        ],
+      },
+    };
   }
 }
 

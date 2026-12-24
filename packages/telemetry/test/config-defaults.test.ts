@@ -52,3 +52,12 @@ describe('telemetry configuration defaults', () => {
     }
   });
 });
+
+describe('telemetry shipped paths', () => {
+  it('scans the controllers of the installed package', () => {
+    const normalized = (path: string) => path.replace(/\\/g, '/');
+
+    expect(fragment.system.dirs.controllers.map(normalized)).to.have.length(1);
+    expect(normalized(fragment.system.dirs.controllers[0])).to.match(/\/node_modules\/@spinajs\/telemetry\/lib\/controllers$/);
+  });
+});

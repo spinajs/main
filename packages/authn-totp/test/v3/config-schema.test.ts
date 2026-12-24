@@ -8,6 +8,7 @@ import { AuthnTotpConfigBootstrapper } from '../../src/bootstrap.js';
 import { registeredSchemasAfter } from '../support/registered-schemas.js';
 import { FakeMfaStep } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
+import '@spinajs/log';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import authnTotp from '../../src/config/authn-totp.js';

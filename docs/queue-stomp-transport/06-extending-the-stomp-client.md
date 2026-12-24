@@ -204,7 +204,7 @@ export class MeteredStompClient extends StompQueueClient {
 
 DI.register(async (container: IContainer, options: IQueueConnectionOptions) => {
   const cfg = container.get(Configuration);
-  const app = cfg?.get<string>('app.name', 'no-app') ?? 'no-app';
+  const app = cfg?.get<string>('app.name') ?? 'no-app';
   const env = cfg?.get<string>('process.env.APP_ENV', 'development') ?? 'development';
 
   const client = new MeteredStompClient({ ...options, clientId: options.clientId ?? `${app}-${env}-${options.name}` });

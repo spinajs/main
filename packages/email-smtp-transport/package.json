@@ -61,6 +61,7 @@
     "@spinajs/log": "3.0.23",
     "@spinajs/templates": "3.0.23",
     "@spinajs/util": "3.0.23",
+    "lodash": "^4.17.21",
     "luxon": "^3.6.1",
     "nodemailer": "^6.9.0"
   },

@@ -57,7 +57,7 @@ describe('InProcessChangeBus', () => {
     bus.subscribe(() => {
       throw new Error('sync-fail');
     });
-    bus.subscribe((() => Promise.reject(new Error('async-fail'))) as never);
+    bus.subscribe((): unknown => Promise.reject(new Error('async-fail')));
     await bus.publish(change());
     await new Promise((r) => setImmediate(r));
     const errors = TestLog.lines.filter((l) => l.level === 'error').map((l) => String((l.args[0] as { error?: Error }).error?.message));
@@ -120,16 +120,16 @@ describe('LogDecisionAudit', () => {
 
   it('logs deny at warn and the other kinds at info', () => {
     const log = new FakeLog();
-    const audit = new LogDecisionAudit(log as never);
+    const audit = new LogDecisionAudit(log);
     audit.record({ kind: 'deny', principal, permission: 'doc.read', reason: 'no grant' });
     audit.record({ kind: 'runAs', principal, reason: 'cron' });
     expect(log.lines.map((l) => l.level)).to.deep.equal(['warn', 'info']);
-    expect(log.lines[0]!.message).to.contain('deny').and.to.contain('doc.read');
+    expect(log.lines[0].message).to.contain('deny').and.to.contain('doc.read');
   });
 
   it('keeps only durationMs of the trace', () => {
     const log = new FakeLog();
-    const audit = new LogDecisionAudit(log as never);
+    const audit = new LogDecisionAudit(log);
     audit.record({ kind: 'explain', principal, trace: { durationMs: 12, secret: 'steps' } as never });
     const text = JSON.stringify(log.lines);
     expect(text).to.contain('12');
@@ -147,25 +147,25 @@ describe('LogDecisionAudit', () => {
 
   it('keeps raw newlines out of the line', () => {
     const log = new FakeLog();
-    const audit = new LogDecisionAudit(log as never);
-    audit.record({ kind: 'deny', principal: { type: 'user', id: 'a\nb\rc' }, permission: 'x\ny', reason: 'r\nz', resource: { type: 't\n', id: 'i\n' } as never });
-    expect(log.lines[0]!.message).to.not.match(/[\r\n]/);
+    const audit = new LogDecisionAudit(log);
+    audit.record({ kind: 'deny', principal: { type: 'user', id: 'a\nb\rc' }, permission: 'x\ny', reason: 'r\nz', resource: { type: 't\n', id: 'i\n' } });
+    expect(log.lines[0].message).to.not.match(/[\r\n]/);
   });
 
   it('quotes a value that could fake a field', () => {
     const log = new FakeLog();
-    const audit = new LogDecisionAudit(log as never);
+    const audit = new LogDecisionAudit(log);
     audit.record({ kind: 'deny', principal: { type: 'user', id: 'u1 permission=x' } });
-    expect(log.lines[0]!.message).to.contain('principal=user:"u1 permission=x"');
+    expect(log.lines[0].message).to.contain('principal=user:"u1 permission=x"');
   });
 
   it('names the command kind of an admin record', () => {
     const log = new FakeLog();
-    const audit = new LogDecisionAudit(log as never);
+    const audit = new LogDecisionAudit(log);
     audit.record({ kind: 'admin', principal, command: { kind: 'grant', x: 1 } });
     audit.record({ kind: 'admin', principal, command: 'oops' });
-    expect(log.lines[0]!.message).to.contain('command=grant');
-    expect(log.lines[1]!.message).to.not.contain('command=');
+    expect(log.lines[0].message).to.contain('command=grant');
+    expect(log.lines[1].message).to.not.contain('command=');
   });
 
   it('never throws, even when the logger does or the record is malformed', () => {
@@ -181,7 +181,7 @@ describe('LogDecisionAudit', () => {
         throw new Error('x');
       },
     };
-    const audit = new LogDecisionAudit(bad as never);
+    const audit = new LogDecisionAudit(bad);
     expect(() => audit.record({ kind: 'deny', principal })).to.not.throw();
     expect(() => audit.record(null as never)).to.not.throw();
   });
@@ -209,7 +209,7 @@ describe('default DecisionCache', () => {
       fields: { read: ['*'], write: ['*'] },
       roles: {},
       domain: 'default',
-    }) as Decision;
+    });
 
   it('gives a fresh LruDecisionCache per resolve', () => {
     const a = DI.resolve(DecisionCache);
@@ -288,11 +288,11 @@ describe('engineLog', () => {
       }
     }
     const log = engineLog('authz-test-late');
-    DI.register(LateLog as never).as(Log as never);
+    DI.register(LateLog as never).as(Log);
     try {
       log.warn('first');
     } finally {
-      DI.uncache(LateLog as never);
+      DI.uncache(LateLog);
       DI.unregister(LateLog as never);
     }
     expect(LateLog.lines).to.deep.equal(['first']);

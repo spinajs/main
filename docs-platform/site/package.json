@@ -11,7 +11,9 @@
     "check:docs": "node scripts/check-docs.ts",
     "test": "vitest run",
     "test:build": "vitest run --config vitest.build.config.ts",
-    "measure": "node scripts/measure-build.ts"
+    "measure": "node scripts/measure-build.ts",
+    "preview:fixture": "node scripts/preview-fixture.ts",
+    "screenshots": "node scripts/screenshots.ts"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "^7.3.10",

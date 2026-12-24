@@ -222,7 +222,7 @@ export function createPolicyGate(policies: IResolvedRoutePolicies, route: IRoute
         const blocking = scopeResults.find((groups) => !groups.some((results) => results.every((r) => r.status === 'fulfilled')));
         const rejections = (blocking ?? []).flat().filter((r): r is PromiseRejectedResult => r.status === 'rejected');
         const failed = rejections.find((r) => !(r.reason instanceof AuthenticationFailed)) ?? rejections[0];
-        next(failed ? failed.reason : new UnexpectedServerError('Policy evaluation produced no result'));
+        return next(failed ? failed.reason : new UnexpectedServerError('Policy evaluation produced no result'));
       })
       // Guard against unexpected throws in the settle/handler chain so the
       // request can never stall without a response.
@@ -259,6 +259,7 @@ export function createBeforeHandler(middleware: RouteMiddleware, route: IRoute, 
           answerEarly(res, answer);
           next();
         }
+        return undefined;
       })
       .catch((err: unknown) => {
         next(err);
@@ -281,7 +282,7 @@ function createReplayBeforePolicyHandler(middleware: RouteMiddleware & IReplaysB
         if (replay) {
           answerReplayBeforePolicy(res, replay);
         }
-        next();
+        return next();
       })
       .catch((error: unknown) => {
         log.error({ error, middleware: middleware.constructor.name, route: routeChainName(route, path) }, 'The replay check of ${middleware} on ${route} failed; the policies run');

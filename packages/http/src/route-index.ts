@@ -217,7 +217,7 @@ export class RouteIndex {
   public matchAll(method: string, path: string): IRouteMatch[] {
     const serving = this.root ? all(servingRoutes(this.root.stack, method, path)) : [];
     const known = serving.map((route) => this.routes.get(route));
-    return known.every((m) => m !== undefined) ? (known as IRouteMatch[]) : [];
+    return known.every((m) => m !== undefined) ? known : [];
   }
 
   /** Every mounted route the index knows, in router order. */
