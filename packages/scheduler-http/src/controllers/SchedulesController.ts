@@ -186,7 +186,7 @@ export class SchedulesController extends SchedulerControllerBase {
    * @param name Schedule name
    * @param lastEventId Global id of the last event the client received
    * @returns {SseResponse} Schedule event stream
-   * @response 400 Malformed Last-Event-ID
+   * @response 400 Malformed Last-Event-ID, or the tenant scope of the request cannot stream this schedule
    * @response 401 Unauthorized — authenticated caller required
    * @response 403 Forbidden — scheduler:read required
    * @response 404 Schedule not found
@@ -194,10 +194,8 @@ export class SchedulesController extends SchedulerControllerBase {
   @Get(':name/events')
   @Access(SCHEDULER_READ, PLATFORM)
   public async events(@Param() name: string, @Res() res: ServerResponse, @Header('last-event-id', LAST_EVENT_ID_SCHEMA) lastEventId?: string) {
-    await this.Scheduler.getSchedule(name);
-
-    // Subscribed before the response: the service may refuse the stream (inside a tenant scope), and once the stream is
-    // open the refusal could only be a 200 that closes at once.
+    // Subscribed before the response: the service may refuse the stream (an unknown schedule, inside a tenant scope), and
+    // once the stream is open the refusal could only be a 200 that closes at once.
     const pending = new PendingSink();
     // the response may go out without this stream (a deadline answer, a reply an onAfter hook replaced)
     if (res.destroyed || res.writableEnded) pending.close();
