@@ -27,10 +27,10 @@ You reach the API in four ways:
 | `writeStream(path, options?)` | `Promise<WriteStream \| PassThrough>` | Write stream to a file. `options` is an `IWriteStreamOptions` object or an encoding; see [Write stream options](#write-stream-options). |
 | `writeStream(path, readStream, options?)` | same | Pipes `readStream` into the file. |
 | `append(path, data, encoding?)` | `Promise<void>` | Appends to a file; creates it when it is missing. |
-| `exists(path)` | `Promise<boolean>` | File or directory exists. |
-| `dirExists(path)` / `isDir(path)` | `Promise<boolean>` | Path is an existing directory. |
+| `exists(path)` | `Promise<boolean>` | File or directory exists. Remote providers [differ](#where-providers-differ) for a directory. |
+| `dirExists(path)` / `isDir(path)` | `Promise<boolean>` | Path is an existing directory. `fsS3` has none and answers [a constant](#where-providers-differ). |
 | `stat(path)` | `Promise<IStat>` | `IsDirectory`, `IsFile`, `Size`, `CreationTime`, `ModifiedTime`, `AccessTime`, `Version`, `AdditionalData`. Fields a provider cannot supply stay `undefined`. |
-| `list(path)` | `Promise<string[]>` | Entry names of a directory (names, not paths). |
+| `list(path)` | `Promise<string[]>` | Entry names of a directory (names, not paths; `fsS3` answers [full keys](#where-providers-differ)). |
 | `mkdir(path)` | `Promise<void>` | Creates a directory with its parents. |
 | `rm(path)` | `Promise<void>` | Deletes a file, or a directory with its content. |
 | `copy(path, dest, dstFs?)` | `Promise<void>` | Copies a file or directory, into `dstFs` when given. |
@@ -51,6 +51,19 @@ You reach the API in four ways:
 | `BasePath` | `string \| undefined` | The root that absolute paths are made relative to. `undefined` when the provider has none. |
 | `ReadOnly` / `ScopedPaths` | `boolean` | What the provider allows: see [Capabilities](13-wrapping-providers.md#capabilities-readonly-and-scopedpaths). |
 | `Name` / `ServiceName` | `string` | The provider `name`. |
+
+## Where providers differ
+
+Four calls answer differently per storage. Check them before you move code from local disk to a remote provider.
+
+| Call | `fsNative` | `fsFTP` | `fsS3` | `fsOneDrive` |
+| --- | --- | --- | --- | --- |
+| `exists()` of a folder | `true` | `false` | `false`: only an exact key exists | `true` |
+| `dirExists()` | `true` for a folder | `true` for a folder, `false` for the root | always `true` | `true` for a folder |
+| `list()` | names of files and folders | names of files and folders | full keys of the objects directly under the path (`reports/a.pdf`), no folders | names of files and folders |
+| `rm()` of a missing path | succeeds | rejects with the server's error, usually `550` | succeeds | succeeds |
+
+`isDir()` is `true` for a folder too, except on `fsS3`, where it is always `false`. To ask whether a folder holds something, call `hasEntries()`: it works on all four, except for the root of `fsFTP`, where it is `false`.
 
 ## Write stream options
 
@@ -206,7 +219,7 @@ try {
 - Every action normalises its paths with `normalizeFsPath` against `fs.BasePath`, with or without middlewares. `..` above the root, a NUL byte and a drive or UNC path outside the base path throw `InvalidArgument`. See [Path normalisation](07-middlewares.md#path-normalisation).
 - `fsNative.write()`, `append()`, `rename()` and a non-exclusive `writeStream()` do **not** create missing parent directories: the first three reject with `IOFail`, the stream emits `error`. An exclusive `writeStream()`, `copy()`, `move()` and `upload()` create them.
 - `write()` flushes to disk (`fsync`) before it resolves.
-- `rm()` does not fail on a missing path.
+- `rm()` does not fail on a missing path, except on `fsFTP`: see [Where providers differ](#where-providers-differ).
 - `move()` across devices (`EXDEV`) falls back to copy and delete.
 - `copy()` to another provider uploads the resolved local source path, so the source provider must have local paths.
 - `writeStream(path, readStream)` destroys the write stream when the source stream errors.
