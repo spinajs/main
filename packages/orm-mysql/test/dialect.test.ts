@@ -3,7 +3,7 @@ import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { IDriverOptions, IdentifierQuoter, InSetStatement, SchemaQueryBuilder, WhereBoolean } from '@spinajs/orm';
+import { ICompilerOutput, IDriverOptions, IdentifierQuoter, InSetStatement, SchemaQueryBuilder, WhereBoolean } from '@spinajs/orm';
 import '@spinajs/log';
 
 import { MySqlOrmDriver, MySqlTransactions } from '../src/index.js';
@@ -50,6 +50,19 @@ describe('mysql dialect', function () {
    */
   it('registers its Transactions subclass', () => {
     expect(driver.Transactions).to.be.instanceOf(MySqlTransactions);
+  });
+
+  it('escapes the backslashes of comments, members and defaults in a column definition', () => {
+    const column = driver
+      .schema()
+      .createTable('files', (table) => {
+        const path = table.enum('Path', ['a\\', "it's", 1]);
+        path.comment('C:\\temp\\');
+        path.default().value('a\\');
+      })
+      .toDB() as ICompilerOutput[];
+
+    expect(column[0].expression).to.contain("`Path` ENUM('a\\\\','it\\'s','1') DEFAULT 'a\\\\' COMMENT 'C:\\\\temp\\\\'");
   });
 
   it('registers its own dialect classes', () => {
