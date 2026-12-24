@@ -27,8 +27,8 @@ You reach the API in four ways:
 | `writeStream(path, options?)` | `Promise<WriteStream \| PassThrough>` | Write stream to a file. `options` is an `IWriteStreamOptions` object or an encoding; see [Write stream options](#write-stream-options). |
 | `writeStream(path, readStream, options?)` | same | Pipes `readStream` into the file. |
 | `append(path, data, encoding?)` | `Promise<void>` | Appends to a file; creates it when it is missing. |
-| `exists(path)` | `Promise<boolean>` | File or directory exists. Remote providers [differ](#where-providers-differ) for a directory. |
-| `dirExists(path)` / `isDir(path)` | `Promise<boolean>` | Path is an existing directory. `fsS3` has none and answers [a constant](#where-providers-differ). |
+| `exists(path)` | `Promise<boolean>` | File or directory exists. For a directory, `fsFTP` and `fsS3` [answer `false`](#where-providers-differ). |
+| `dirExists(path)` / `isDir(path)` | `Promise<boolean>` | Path is an existing directory. On `fsS3`, `dirExists()` is always `true` and `isDir()` always `false`: see [Where providers differ](#where-providers-differ). |
 | `stat(path)` | `Promise<IStat>` | `IsDirectory`, `IsFile`, `Size`, `CreationTime`, `ModifiedTime`, `AccessTime`, `Version`, `AdditionalData`. Fields a provider cannot supply stay `undefined`. |
 | `list(path)` | `Promise<string[]>` | Entry names of a directory (names, not paths; `fsS3` answers [full keys](#where-providers-differ)). |
 | `mkdir(path)` | `Promise<void>` | Creates a directory with its parents. |
@@ -54,7 +54,7 @@ You reach the API in four ways:
 
 ## Where providers differ
 
-Four calls answer differently per storage. Check them before you move code from local disk to a remote provider.
+These calls answer differently per storage. Check them before you move code from local disk to a remote provider. They are not the only differences: see the pages of [fsFTP](../fs-ftp/02-file-operations.md), [fsS3](../fs-s3/01-s3-file-provider.md) and [fsOneDrive](../fs-onedrive/01-onedrive-provider.md).
 
 | Call | `fsNative` | `fsFTP` | `fsS3` | `fsOneDrive` |
 | --- | --- | --- | --- | --- |
@@ -63,7 +63,7 @@ Four calls answer differently per storage. Check them before you move code from 
 | `list()` | names of files and folders | names of files and folders | full keys of the objects directly under the path (`reports/a.pdf`), no folders | names of files and folders |
 | `rm()` of a missing path | succeeds | rejects with the server's error, usually `550` | succeeds | succeeds |
 
-`isDir()` is `true` for a folder too, except on `fsS3`, where it is always `false`. To ask whether a folder holds something, call `hasEntries()`: it works on all four, except for the root of `fsFTP`, where it is `false`.
+For a folder, `isDir()` answers like `dirExists()`, except on `fsS3`, where it is always `false`. To ask whether a folder holds something, call `hasEntries()`: it works on all four, except for the root of `fsFTP`, where it is `false`.
 
 ## Write stream options
 
