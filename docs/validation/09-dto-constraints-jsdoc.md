@@ -103,7 +103,7 @@ export interface PriceDto {
 }
 ```
 
-A property typed as a decimal.js `Decimal` or a big.js `Big` gets `format: 'decimal'` without a tag (see [Schema derivation](../compiler/README.md#schema-derivation)). By default both libraries write `toJSON()` and `toString()` in exponent notation when the absolute value is at least `1e21` or below `1e-7`: `new Decimal('1e21').toJSON()` is `'1e+21'`, and one satoshi, `new Big('0.00000001')`, is `'1e-8'`. The format rejects both, so such a value answers 400. Send it with `toFixed()`, or switch exponent notation off once at startup, on every side that serializes these values:
+A property typed as a decimal.js `Decimal` or a big.js `Big` gets `format: 'decimal'` without a tag (see [Schema derivation](../compiler/05-schema-derivation.md)). By default both libraries write `toJSON()` and `toString()` in exponent notation when the absolute value is at least `1e21` or below `1e-7`: `new Decimal('1e21').toJSON()` is `'1e+21'`, and one satoshi, `new Big('0.00000001')`, is `'1e-8'`. The format rejects both, so such a value answers 400. Send it with `toFixed()`, or switch exponent notation off once at startup, on every side that serializes these values:
 
 ```ts
 import Decimal from 'decimal.js';
@@ -124,5 +124,5 @@ Query, path and header values are coerced before the check (`?score=5` is the nu
 
 - [The `@Schema` decorator](03-schema-decorator.md): the explicit schema that overrides the derived one.
 - [Validation from the manifest](10-manifest-validation.md): the validator that enforces the derived schemas.
-- [Schema derivation](../compiler/README.md#schema-derivation): how schemas are derived and the `SCH*` diagnostics.
+- [Schema derivation](../compiler/05-schema-derivation.md): how schemas are derived and the `SCH*` diagnostics.
 - [What is new in 4.0](../whats-new-4.0.md): where derived validation fits.

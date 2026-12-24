@@ -7,7 +7,7 @@ There are two documents with almost the same sections:
 | Document | Type | Written by | Describes |
 | --- | --- | --- | --- |
 | Manifest, `app.manifest.json` | `Manifest` | `spinajs build` | The app and every package it uses, merged |
-| Fragment, `lib/manifest.fragment.json` | `ManifestFragment` | The build of one package | One package. Its `package.json` names the file in `spinajs.manifest` ([The fragment contract](../compiler/README.md#the-fragment-contract)) |
+| Fragment, `lib/manifest.fragment.json` | `ManifestFragment` | The build of one package | One package. Its `package.json` names the file in `spinajs.manifest` ([The fragment contract](../compiler/01-build-api.md#the-fragment-contract)) |
 
 The types below are exported by `@spinajs/manifest`. [What is extracted](../compiler/README.md#what-is-extracted) says which source code fills each section.
 
