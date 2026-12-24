@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
-import { IMAGE_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { IMAGE_TEMPLATES_CONFIGURATION_SCHEMA, ImageRenderer } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -89,6 +89,22 @@ describe('templates-image', function () {
     expect(exist).to.eq(true);
 
     fs.unlinkSync(file);
+  });
+
+  it('should write to the file of the render call when the screenshot options name a path', async () => {
+    const file = dir('templates/render_call_path.png');
+    const optionFile = dir('templates/option_path.png');
+    const renderer = await DI.resolve(ImageRenderer, [{ path: optionFile }]);
+
+    try {
+      await renderer.renderHtmlToFile('<h1>path</h1>', file);
+
+      expect(fs.existsSync(file)).to.eq(true);
+      expect(fs.existsSync(optionFile)).to.eq(false);
+    } finally {
+      fs.rmSync(file, { force: true });
+      fs.rmSync(optionFile, { force: true });
+    }
   });
 
   it('should fail when template not exists', async () => {
