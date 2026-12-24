@@ -81,8 +81,7 @@ public create(@Body() item: CreateItem) {} // { "name": "a", "count": "x" } answ
 
 The built-in body parsers (`http.bodyParsers`, see [Body and cookie parsers](01-http-server.md#body-and-cookie-parsers)) accept JSON and XML bodies up to 5mb and urlencoded bodies up to 100kb (the Express default; that parser sets no limit). `http.bodyLimits` sets a smaller limit under a path prefix:
 
-```ts
-// config/http.ts in your app
+```ts title="config/http.ts"
 export default {
   http: {
     bodyLimits: [

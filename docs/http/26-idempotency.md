@@ -298,3 +298,9 @@ The JSDoc builder of `@spinajs/http-swagger` reads them from the middleware `@Id
 builder of `@spinajs/openapi` reads them from the manifest's `RouteEntry.idempotency`. A route middleware of your own
 can document the request headers it reads through `documentation()`, with `requestHeaders`
 ([In API documents](14-route-middlewares.md#in-api-documents)).
+
+## Related
+
+- [`@spinajs/idempotency`](../idempotency/README.md): the stores that keep the keys and their configuration.
+- [Make a create route safe to retry](recipes/07-make-create-safe-to-retry.md): the same feature as a step-by-step guide.
+- [Route middlewares](14-route-middlewares.md): the stages a replay passes.
