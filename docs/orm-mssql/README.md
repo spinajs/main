@@ -85,7 +85,7 @@ export class AppConfiguration extends FrameworkConfiguration {
 | `BIGINT` columns | Read as a string; `@Int64()` picks the type |
 | Database errors | `UniqueViolation` (2627, 2601), `ConstraintViolation` (515, 547), `DataException` (a value the column cannot take), else `OrmException` |
 | Retries | None: a dropped connection fails the statement |
-| Statements inside one transaction | One at a time: never `Promise.all` |
+| Statements inside one transaction | One at a time, in call order, also when started together |
 | `INSERT IGNORE`, `INSERT OR REPLACE` | Throw `OrmException` |
 | Upsert | `MERGE ... WITH (HOLDLOCK)` on the unique columns (the primary key when none is unique), one row per statement: several rows throw `NotSupported` |
 | Paging | `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`; `ORDER BY (SELECT NULL)` when the query has no sort |

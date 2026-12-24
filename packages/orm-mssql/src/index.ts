@@ -34,6 +34,8 @@ export interface IMsSqlTransactionContext extends ITransactionContext {
   transaction: mssql.Transaction;
   /** Runs the savepoint statements only. A request keeps its declared parameters, so each statement gets a fresh one. */
   request: mssql.Request;
+  /** Settles once the statement sent last is done. `mssql` refuses a request of a transaction while another one runs. */
+  lastStatement?: Promise<unknown>;
 }
 
 const MSSQL_ISOLATION_LEVELS: Record<IsolationLevel, mssql.IIsolationLevel> = {
@@ -132,7 +134,11 @@ export class MsSqlOrmDriver extends SqlDriver {
     finalQuery = toNamedParameters(finalQuery, params?.length ?? 0);
     this.toDriverParams(params).forEach((value, index) => req.input(`p${index}`, value));
 
-    const result = await req.query(finalQuery).catch((err: unknown) => {
+    const send = () => req.query(finalQuery);
+    const sending = txContext ? (txContext.lastStatement ?? Promise.resolve()).then(send) : send();
+    if (txContext) txContext.lastStatement = sending.catch(() => undefined);
+
+    const result = await sending.catch((err: unknown) => {
       throw mapMsSqlError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params);
     });
 
