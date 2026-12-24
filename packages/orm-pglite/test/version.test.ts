@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, Model, ModelBase, OptimisticLockError, Orm, Primary, QueryContext, Version } from '@spinajs/orm';
@@ -11,12 +12,11 @@ const expect = chai.expect;
 chai.use(chaiAsPromised);
 
 class PgliteVersionConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    Object.assign(this.Config, {
+  protected onLoad(): IConfigLike {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
       db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-pglite', Name: 'pglite-version', Filename: ':memory:' }] },
-    });
+    };
   }
 }
 

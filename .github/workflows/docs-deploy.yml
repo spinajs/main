@@ -20,12 +20,14 @@ on:
     paths:
       - "docs/**"
       - "docs-platform/**"
+      - "packages/*/package.json"
       - ".github/workflows/docs-*.yml"
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
       - "docs/**"
       - "docs-platform/**"
+      - "packages/*/package.json"
       - ".github/workflows/docs-*.yml"
   workflow_dispatch:
 

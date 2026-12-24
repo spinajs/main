@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { checkOptions, InvalidConfiguration, OptionsSchema } from '@spinajs/configuration';
-import { ILogEntry, Log } from '@spinajs/log-common';
+import { Log } from '@spinajs/log-common';
 import { fsOneDrive } from '../src/index.js';
 import { boot } from './support/boot.js';
 
@@ -93,7 +93,7 @@ describe('fsOneDrive options schema', function () {
   it('warns about a misspelled key only', async () => {
     await boot();
     const write = sinon.spy(DI.resolve<Log>('__log__', ['Configuration']), 'write');
-    const warned = () => write.args.map(([entry]) => (entry as ILogEntry).Variables.path);
+    const warned = () => write.args.map(([entry]) => entry.Variables.path);
 
     checkOptions(fsOneDrive, { ...ENTRY, provider: 'fs-temp', debug: true, simpleUploadLimit: 1024, uploadFragmentSize: 327680 }, 'fs.providers.1');
     checkOptions(fsUserDrive, { ...ENTRY, provider: 'fs-temp', user: 'jane' }, 'fs.providers.2');

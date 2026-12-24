@@ -59,7 +59,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of every authz table and migration. The package config sets the default; the app's value wins. |
+| `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of every authz table and migration. The package config of `@spinajs/authz-orm` sets the default; the app's value wins. |
 | `authz.rbac.stores.assignments` | `string[]` | `['DbAssignmentStore']` | registered store class names | The assignment store. |
 | `authz.rbac.stores.membership` | `string[]` | `['DbMembershipStore']` when the assignment store is `DbAssignmentStore`, else `[]` | registered store class names | The closure of subject sets. |
 | `authz.rbac.stores.rules` | `string[]` | `['ConfigRuleStore']` | `ConfigRuleStore`, `DbRuleStore` | Add `DbRuleStore` for rules written through `AuthzAdmin`. |

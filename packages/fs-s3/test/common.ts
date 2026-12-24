@@ -1,8 +1,8 @@
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import chai from 'chai';
 import { generateKeyPairSync } from 'crypto';
 import { join, normalize, resolve } from 'path';
-import _ from 'lodash';
 import chaiHttp from 'chai-http';
 import chaiAsPromised from 'chai-as-promised';
 
@@ -42,10 +42,8 @@ export class TestConfiguration extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = {
+  protected onLoad(): IConfigLike {
+    return {
       logger: {
         targets: [
           {

@@ -1,6 +1,7 @@
 /** Test DB fixture: boots an Orm in a child DI container on sqlite `:memory:` or on a throwaway Postgres database. */
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Class, ClassInfo, DI, IContainer } from '@spinajs/di';
 import '@spinajs/log';
 import { DiRegistryMigrationSource, MIGRATION_DESCRIPTION_SYMBOL, MigrationSource, Orm, OrmDriver, OrmMigration, OrmMigrator, QueryContext, resolveMigrationTool } from '@spinajs/orm';
@@ -48,26 +49,10 @@ export interface BootOptions {
   database?: string;
 }
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
-}
-
-function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
-  for (const [key, value] of Object.entries(source)) {
-    target[key] = isPlainObject(value) && isPlainObject(target[key]) ? deepMerge({ ...(target[key] as Record<string, unknown>) }, value) : value;
-  }
-  return target;
-}
-
 function configurationFor(connection: Record<string, unknown>, extra: Record<string, unknown>) {
   return class TestDbConfiguration extends FrameworkConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-
-      const config = this.Config as Record<string, unknown>;
-      deepMerge(config, extra);
-      // replaced, not merged: package configs must not add connections here
-      config.db = { ...(config.db as object), DefaultConnection: connection.Name, Connections: [connection] };
+    protected onLoad(): IConfigLike {
+      return { ...extra, db: { ...(extra.db as object | undefined), DefaultConnection: connection.Name, Connections: [connection] } };
     }
   };
 }

@@ -156,6 +156,6 @@ The SQL of each builder call is listed in [Queries and inserts](../03-queries-an
 ## See also
 
 - [Queries and inserts](../03-queries-and-inserts.md)
-- [Connection and pooling: Errors](../01-connection-and-pooling.md#errors)
+- [Connection: Errors](../01-connection-and-pooling.md#errors)
 - [Model API: Insert](../../orm/03-model-api.md#insert)
 - [Query builder: Insert, update and delete](../../orm/05-query-builder.md#insert-update-and-delete)

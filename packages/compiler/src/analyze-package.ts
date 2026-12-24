@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import type { DefinedCompilerPlugin } from '@spinajs/compiler-api';
 import { MANIFEST_VERSION, type Diagnostic, type ManifestFragment } from '@spinajs/manifest';
-import { compareStrings } from '@spinajs/util';
+import { compareStrings, uniqueBy } from '@spinajs/util';
 import { compareSource } from './sort.js';
 import { createProgramFromTsconfig } from './program.js';
 import { createContext, pluginContext, type ExtractorContext } from './context.js';
@@ -147,7 +147,8 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
     socketControllers: marked('socketControllers', socketControllers),
     ...(socketControllerBases.length ? { socketControllerBases } : {}),
     socketContracts: result.list('socketContracts'),
-    configModules: result.list('configModules'),
+    // A package registers its schema at import and again in its Bootstrapper.
+    configModules: uniqueBy(result.list('configModules'), (m) => m.schemaId),
     configUsages: result.list('configUsages'),
     models: result.list('models'),
     migrations: marked('migrations', migrations),

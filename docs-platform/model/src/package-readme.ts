@@ -5,6 +5,7 @@ import { type DocLinkTarget, parseMarkdown, resolveDocLink, routeOf } from './co
 import { cellText } from './index-groups.ts';
 import type { SourceFile } from './index-types.ts';
 import { type ConventionProblem, readStatusLine } from './markdown-conventions.ts';
+import { templateOf } from './page-template.ts';
 import { READMES_NOT_IN_NEW_SHAPE } from './readmes-not-in-new-shape.ts';
 
 export interface FeatureRow {
@@ -38,6 +39,11 @@ export function parseFeatureGroups(readme: SourceFile): FeatureGroup[] {
   return featureTables(parseMarkdown(readme.markdown)).map(({ label, table }) => ({ label, rows: featureRows(readme.sourcePath, table) }));
 }
 
+/** The tables the site shows as cards. A table with other columns stays a table. */
+export function featureCardTables(root: Root): Table[] {
+  return featureTables(root).flatMap(({ table }) => (columnsOf(table) === FEATURE_COLUMNS ? [table] : []));
+}
+
 /** Checks every package README that is not listed in `unshaped`; `pages` is the whole docs tree. */
 export function packageReadmeProblems(
   pages: readonly SourceFile[],
@@ -46,7 +52,7 @@ export function packageReadmeProblems(
 ): ReadmeProblem[] {
   return pages.flatMap((page) => {
     const folder = routeOf(page.sourcePath).package;
-    if (page.sourcePath !== `${folder}/README.md` || !isPackage(folder) || unshaped.includes(folder)) return [];
+    if (templateOf(page.sourcePath, isPackage) !== 'package' || unshaped.includes(folder)) return [];
     const folderPages = pages.map(({ sourcePath }) => sourcePath).filter((path) => path !== page.sourcePath && path.startsWith(`${folder}/`));
     return validatePackageReadme(page, folderPages).map((problem) => ({ ...problem, sourcePath: page.sourcePath }));
   });
@@ -72,6 +78,10 @@ function featureTables(root: Root): { label: string | undefined; table: Table }[
     }
   }
   return tables;
+}
+
+function columnsOf(table: Table): string {
+  return (table.children[0]?.children ?? []).map((cell) => toString(cell).trim()).join(' | ');
 }
 
 function featureRows(sourcePath: string, table: Table): FeatureRow[] {
@@ -130,8 +140,8 @@ function checkFeatures(root: Root, sourcePath: string, folderPages: readonly str
   const linked = new Set<string>();
   tables.forEach(({ label, table }, index) => {
     const line = table.position?.start.line ?? 0;
-    const columns = table.children[0]?.children.map((cell) => toString(cell).trim()).join(' | ');
-    if (columns !== FEATURE_COLUMNS) problems.push({ line, rule: 'feature-table', message: `the columns are ${String(columns)}; use ${FEATURE_COLUMNS}, or move the table out of "${FEATURES}"` });
+    const columns = columnsOf(table);
+    if (columns !== FEATURE_COLUMNS) problems.push({ line, rule: 'feature-table', message: `the columns are ${columns}; use ${FEATURE_COLUMNS}, or move the table out of "${FEATURES}"` });
     if (index > 0 && tables[index - 1]?.label === label) {
       problems.push({ line, rule: 'feature-table', message: 'second table in one group; put a ### heading above it' });
     }

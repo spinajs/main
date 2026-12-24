@@ -29,8 +29,8 @@ describe('MfaSatisfied by login method (SEC-7)', () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { policy, steps: [{ name: 'totp', service: 'MethodsSuiteStep' }] } } } });
     const step = new FakeMfaStep({ name: 'totp' });
     if (enrolled) step.enrol(ALICE);
-    child.register({ MethodsSuiteStep: () => step }.MethodsSuiteStep).as(MfaStep as never);
-    child.register(DefaultMfaPolicy).as(MfaPolicy as never);
+    child.register({ MethodsSuiteStep: () => step }.MethodsSuiteStep).as(MfaStep);
+    child.register(DefaultMfaPolicy).as(MfaPolicy);
     const satisfied = bindConfigurationContainer(new MfaSatisfied(), child);
     Object.defineProperty(satisfied, 'Container', { value: child });
     return satisfied;

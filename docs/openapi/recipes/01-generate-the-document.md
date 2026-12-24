@@ -87,7 +87,7 @@ npx spinajs generate:openapi --title "Notes API" --doc-version 1.4.0 --server-ur
 - **Schemas** come from the TypeScript types the build derived: `Promise<Ok<UserDto>>` documents a `200` whose schema is `#/components/schemas/UserDto`. [Describe schemas and responses with types and JSDoc](02-describe-schemas-and-responses.md) shows what else lands in the document.
 - **Determinism.** `info.x-spinajs-manifest-hash` is the hash of the manifest. One manifest always gives one byte-equal document; every `$ref` is checked before the document is returned.
 
-The mapping tables are in [`@spinajs/openapi`](../README.md#how-the-manifest-maps-to-the-document).
+The mapping tables are in [How the manifest maps to the document](../02-how-the-manifest-maps.md).
 
 ## Variations
 
@@ -101,12 +101,13 @@ The mapping tables are in [`@spinajs/openapi`](../README.md#how-the-manifest-map
 - **Generating from a stale build.** `spinajs build` reads the compiled app. Run `npm run build` first, or the document describes yesterday's code.
 - **No security schemes from the CLI.** The command passes none, so the document has no `components.securitySchemes` and no document-wide `security`. Call `manifestToOpenApi()` from a script to add them: [Feed the document to clients, gateways and Swagger UI](03-feed-clients-and-gateways.md).
 - **`--version` is not the document version.** It belongs to the root command. Use `--doc-version`.
-- **`duplicate operation GET /...`.** Two routes with one method and path stop the generator; the message names both operation ids. Usually a base controller and its replacement registered conditionally. Register the override with `DI.register(Sub).as(Base)` at module top level ([`@spinajs/openapi`](../README.md)).
-- **A route that is missing.** A controller that only a registration mounts (a manifest entry with `mountedBy`) is left out, because nothing static says the registration runs. Put the controller in a `system.dirs.controllers` folder.
+- **`duplicate operation GET /...`.** Two routes with one method and path stop the generator; the message names both operation ids. Usually a base controller and its replacement registered conditionally. Register the override with `DI.register(Sub).as(Base)` at module top level ([Paths and operations](../02-how-the-manifest-maps.md#paths-and-operations)).
+- **A route that is missing.** A controller that only a registration mounts (a manifest entry with `mountedBy`) is left out, because nothing static says the registration runs. Put the controller in a `system.dirs.controllers` folder. The exception is a subclass that [replaces a loaded controller](../02-how-the-manifest-maps.md#paths-and-operations).
 
 ## See also
 
-- [`@spinajs/openapi`](../README.md): every option and the full mapping.
+- [Generate a document](../01-generate-a-document.md): every option of the command and the function.
+- [How the manifest maps to the document](../02-how-the-manifest-maps.md): the full mapping.
 - [Command reference: `generate:openapi`](../../cli/08-command-reference.md#generateopenapi)
 - [Spec and UI endpoints](../../http-swagger/01-spec-and-ui-endpoints.md): the runtime document and Swagger UI.
 - [Check the document in CI](04-check-the-document-in-ci.md)

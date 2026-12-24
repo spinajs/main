@@ -54,8 +54,7 @@ export async function stopWelcomeMails() {
 }
 ```
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   queue: {
     routing: { UserRegistered: '/topic/users' },

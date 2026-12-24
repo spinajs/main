@@ -5,12 +5,12 @@ import { CatalogReader, IColumnDescriptor, ColumnQueryCompiler, DropTableCompile
 import { OrmDriver } from './../src/driver.js';
 import { DbPropertyHydrator, NonDbPropertyHydrator, ModelHydrator, OneToOneRelationHydrator, OneToManyRelationHydrator, ModelInputHydrator, ColumnInputHydrator, RelationValueInputHydrator, OneToManyRelationInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Bootstrapper, DI, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import type { TestAppOptions } from '@spinajs/testing';
 import '@spinajs/log';
 import * as sinon from 'sinon';
-import _ from 'lodash';
 import { renderTemplate } from '@spinajs/log-common';
 import { ColumnStatement, JoinStatement } from '../src/statements.js';
 import { FakeColumnStatement, FakeJoinStatement } from './fakeStatements.js';
@@ -33,12 +33,6 @@ export function slowQueryMiddleware(): SlowQueryMiddleware {
   const found = DI.resolve(Array.ofType(QueryMiddleware)).find((m): m is SlowQueryMiddleware => m instanceof SlowQueryMiddleware);
   if (!found) throw new Error('SlowQueryMiddleware is not registered');
   return found;
-}
-
-export function mergeArrays(target: any, source: any) {
-  if (_.isArray(target)) {
-    return target.concat(source);
-  }
 }
 
 export function dir(path: string) {
@@ -1045,10 +1039,8 @@ export class ConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = {
+  protected onLoad(): IConfigLike {
+    return {
       logger: {
         targets: [
           {

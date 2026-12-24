@@ -12,6 +12,8 @@ const VIEWPORTS = [
   { width: 1440, height: 900, header: 64, sidebar: true },
 ] as const;
 const THEMES = ['dark', 'light'] as const;
+// The shared parts, from test/build/design.config.ts.
+const PARTS_PAGE = { id: 'parts', url: '/parts/' };
 
 type Viewport = (typeof VIEWPORTS)[number];
 type Theme = (typeof THEMES)[number];
@@ -29,7 +31,7 @@ const themes = THEMES.filter((theme) => values.theme === undefined || theme === 
 if (themes.length === 0) throw new Error(`--theme is ${THEMES.join(' or ')}`);
 if (!values['no-build']) await buildDesign();
 // Ids and not URLs: Git Bash rewrites an argument that starts with a slash.
-const allPages = await loadDocsTree(DESIGN_FIXTURE.repoRoot);
+const allPages = [...(await loadDocsTree(DESIGN_FIXTURE.repoRoot)), PARTS_PAGE];
 const unknown = values.page?.filter((id) => !allPages.some((page) => page.id === id)) ?? [];
 if (unknown.length > 0) throw new Error(`no fixture page ${unknown.join(', ')}; the pages are ${allPages.map((page) => page.id).join(', ')}`);
 const pages = allPages.filter((page) => values.page?.includes(page.id) ?? true);
@@ -42,7 +44,7 @@ try {
   const problems = (await Promise.all(runs)).flat();
   for (const problem of problems) console.log(problem);
   if (problems.length > 0) process.exitCode = 1;
-  console.log(`${pages.length * runs.length} pictures in ${join(DESIGN_ROOT, 'screenshots')}, ${problems.length} problems, ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  console.log(`${pages.length * runs.length} pictures and the open phone menu in ${join(DESIGN_ROOT, 'screenshots')}, ${problems.length} problems, ${((performance.now() - started) / 1000).toFixed(1)} s`);
 } finally {
   await browser.close();
   await server.stop();
@@ -72,6 +74,13 @@ async function shoot(browser: Browser, origin: string, theme: Theme, viewport: V
     for (const problem of await layoutProblems(page, theme, viewport)) report(problem);
     await page.screenshot({ path: join(dir, `${id.replaceAll('/', '_')}.png`), fullPage: true });
   }
+  const first = pages[0];
+  if (!viewport.sidebar && first !== undefined) {
+    current = 'menu';
+    await page.goto(new URL(first.url, origin).href, { waitUntil: 'networkidle' });
+    await page.click('.menu-button');
+    await page.screenshot({ path: join(dir, 'menu.png') });
+  }
   await context.close();
   return problems;
 }
@@ -83,15 +92,18 @@ async function layoutProblems(page: Page, theme: Theme, viewport: Viewport): Pro
       theme: document.documentElement.dataset.theme,
       scrollWidth: document.documentElement.scrollWidth,
       header: document.querySelector('header')?.getBoundingClientRect().height,
+      landingLeft: document.querySelector('.dp-landing')?.getBoundingClientRect().left,
       overflow: content === null ? 0 : content.scrollWidth - content.clientWidth,
     };
   });
+  const hasSidebar = viewport.sidebar && seen.landingLeft === undefined;
   const sidebar = await page.locator('#starlight__sidebar').isVisible();
   return [
     ...(seen.theme === theme ? [] : [`theme is ${String(seen.theme)}`]),
     ...(seen.scrollWidth <= viewport.width ? [] : [`page scrolls sideways, content is ${seen.scrollWidth} px wide`]),
     ...(seen.overflow <= 0 ? [] : [`content is ${seen.overflow} px wider than its column`]),
     ...(seen.header === viewport.header ? [] : [`header is ${String(seen.header)} px high, expected ${viewport.header}`]),
-    ...(sidebar === viewport.sidebar ? [] : [`sidebar is ${sidebar ? 'visible' : 'hidden'}`]),
+    ...((seen.landingLeft ?? 0) === 0 ? [] : [`landing page starts at ${String(seen.landingLeft)} px, expected 0`]),
+    ...(sidebar === hasSidebar ? [] : [`sidebar is ${sidebar ? 'visible' : 'hidden'}`]),
   ];
 }

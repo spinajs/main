@@ -1,15 +1,14 @@
 import 'mocha';
 import * as chai from 'chai';
-import _ from 'lodash';
 
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, InsertQueryBuilder, Model, ModelBase, Orm, OrmDriver, Primary, QueryContext, RawQuery, ServerResponseMapper, WriteObserver, createQuery } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 
 import { MsSqlOrmDriver, MsSqlServerResponseMapper, toNamedParameters } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const expect = chai.expect;
 
@@ -66,17 +65,11 @@ class KeysMsSqlDriver extends MsSqlOrmDriver {
 }
 
 class KeysConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: { Connections: [{ Driver: 'orm-driver-mssql-keys-fake', Name: CONNECTION, Database: 'test' }] },
-      },
-      mergeArrays,
-    );
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: { Connections: [{ Driver: 'orm-driver-mssql-keys-fake', Name: CONNECTION, Database: 'test' }] },
+    };
   }
 }
 

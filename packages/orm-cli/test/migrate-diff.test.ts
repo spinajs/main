@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { META_OPTION, type IOption } from '@spinajs/cli';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -51,16 +52,17 @@ function manifestOf(models: ModelEntry[], packages: string[] = []): Manifest {
 }
 
 class DiffCliConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
-    this.Config.db = {
-      StrictTableCheck: false,
-      DefaultConnection: 'pg',
-      Connections: [
-        { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'pg' },
-        { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'lite' },
-      ],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        DefaultConnection: 'pg',
+        Connections: [
+          { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'pg' },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'lite' },
+        ],
+      },
     };
   }
 }

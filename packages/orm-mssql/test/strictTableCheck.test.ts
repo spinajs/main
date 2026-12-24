@@ -1,15 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import 'mocha';
 import * as chai from 'chai';
-import _ from 'lodash';
 
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, Model, ModelBase, Orm, OrmDriver, OrmException, Primary } from '@spinajs/orm';
 
 import { MsSqlOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const expect = chai.expect;
 
@@ -47,19 +46,13 @@ class StrictMsSqlConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: {
-          Connections: [{ Driver: 'orm-driver-mssql-strict-fake', Name: CONNECTION, Database: 'test' }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        Connections: [{ Driver: 'orm-driver-mssql-strict-fake', Name: CONNECTION, Database: 'test' }],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 

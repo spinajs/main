@@ -1,4 +1,4 @@
-import { join, normalize, resolve } from 'path';
+import { packageLibDirs } from '@spinajs/util';
 
 /**
  * Mirrors `@spinajs/cli`'s own config: `Cli` discovers commands by scanning `system.dirs.cli`,
@@ -6,20 +6,10 @@ import { join, normalize, resolve } from 'path';
  * classes are never handed to commander. `system.dirs.cli` is merged by concatenation, so this
  * appends to whatever `@spinajs/cli` and the application already declared.
  */
-function dir(path: string) {
-
-  return [
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'orm-cli', 'lib', path))),
-
-    // one up, for when the process runs from an app or build folder
-    resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), '../', 'node_modules', '@spinajs', 'orm-cli', 'lib', path))),
-  ];
-}
-
 const ormCli = {
   system: {
     dirs: {
-      cli: [...dir('cli')],
+      cli: packageLibDirs('orm-cli', 'cli'),
     },
   },
 };
