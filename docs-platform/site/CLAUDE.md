@@ -119,6 +119,7 @@ from a real one. Change both together. Cards of another page are a new entry the
 elements of Pagefind's component UI. Each build writes them to `/pagefind/pagefind-component-ui.js`, so no package has to be installed.
 
 - `PageTitle.astro` gives a page its scope, its label and its place. A page without its spans is found only under "All".
+- Pagefind searches all metadata. New metadata needs a weight in `metaWeights` of `search.ts`: 0 when it is only for display.
 - A hit is the template in `Search.astro`. Its values are escaped, except `excerpt`, which Pagefind has escaped.
 - `data-state` of the dialog says which message shows: `empty`, `found`, `none` or `failed`.
 - The 404 page makes a query from the address and shows up to three cards: `src/scripts/not-found.ts`. It takes only hits with a word of the address in

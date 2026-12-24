@@ -313,7 +313,7 @@ describe('site build over a fixture repository', () => {
       },
     ]);
     expect([...html.matchAll(/<a href="#(core|data--storage)"/g)].map(([, id]) => id)).toEqual(['core', 'data--storage']);
-    expect([...html.matchAll(/<button[^>]*data-value(?:="([^"]*)")?/g)].map(([, value]) => value)).toEqual([undefined, 'Core', 'Driver', 'Integration']);
+    expect([...html.slice(html.indexOf('<main')).matchAll(/<button[^>]*data-value(?:="([^"]*)")?/g)].map(([, value]) => value)).toEqual([undefined, 'Core', 'Driver', 'Integration']);
     expect(html).not.toContain('data-pagefind-body');
   });
 
