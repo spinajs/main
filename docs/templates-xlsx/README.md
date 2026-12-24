@@ -1,8 +1,6 @@
 # `@spinajs/templates-xlsx`
 
-Renders Excel `.xlsx` templates to `.xlsx` files. The package adds one engine, `XlsxRenderer`, to the `@spinajs/templates` renderer list; you call it through the `Templates` facade like any other engine. Cell placeholders and loops come from [`xlsx-renderer`](https://www.npmjs.com/package/xlsx-renderer), the workbook I/O from [`exceljs`](https://www.npmjs.com/package/exceljs).
-
-It does **not** render to memory: `render()` and `compile()` reject with `NotSupported`; only `renderToFile()` and `compileToFile()` work. It does **not** cache templates and ignores `language` and `onProgress`. [Custom XLSX renderer](02-custom-xlsx-renderer.md) shows how to add progress reporting.
+Renders Excel `.xlsx` templates to `.xlsx` files. You call it through the `Templates` facade like any other engine. Cell placeholders and loops come from [`xlsx-renderer`](https://www.npmjs.com/package/xlsx-renderer), the workbook I/O from [`exceljs`](https://www.npmjs.com/package/exceljs).
 
 ## Install
 
@@ -14,12 +12,9 @@ npm install @spinajs/templates-xlsx
 
 | Feature | What it does |
 | --- | --- |
-| [Rendering XLSX files](01-rendering-xlsx-files.md) | `Templates.renderToFile()` with a `.xlsx` template: the flow, template cell syntax, errors and limits. |
-| [Custom XLSX renderer](02-custom-xlsx-renderer.md) | The `TemplateRenderer` slot `XlsxRenderer` fills: replace it, subclass it, add progress reporting or custom cell commands. |
-
-## Recipes
-
-Step-by-step guides for common tasks, from an Excel download with live totals to a workbook with one sheet per group: [templates-xlsx recipes](recipes/README.md).
+| [Rendering XLSX files](01-rendering-xlsx-files.md) | Fill an Excel template with a model and write the result to a new `.xlsx` file |
+| [Extending the renderer](02-custom-xlsx-renderer.md) | Write a subclass to report progress, return the workbook or add cell commands |
+| [Recipes](recipes/README.md) | Step-by-step guides: a download with live totals, a workbook with one sheet per group |
 
 ## Quick start
 
@@ -39,6 +34,10 @@ export async function exportMonthlySales(month: string, rows: { region: string; 
   return output;
 }
 ```
+
+## Not in this package
+
+It does not render to memory: `render()` and `compile()` reject with `NotSupported`; only `renderToFile()` and `compileToFile()` work. It does not cache templates, and it ignores `language` and `onProgress`. [Extending the renderer](02-custom-xlsx-renderer.md#report-progress) shows how to add progress reporting.
 
 ## Extension points at a glance
 

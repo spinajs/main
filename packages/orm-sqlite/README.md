@@ -59,7 +59,7 @@ Full documentation lives in **[docs/orm-sqlite](../../docs/orm-sqlite/README.md)
 
 | | Page |
 | --- | --- |
-| 01 | [Connection and driver](../../docs/orm-sqlite/01-connection.md) |
+| 01 | [Connection](../../docs/orm-sqlite/01-connection.md) |
 | 02 | [Read handle pool](../../docs/orm-sqlite/02-read-pool.md) |
 | 03 | [Transactions](../../docs/orm-sqlite/03-transactions.md) |
 | 04 | [Schema and DDL](../../docs/orm-sqlite/04-schema-and-ddl.md) |

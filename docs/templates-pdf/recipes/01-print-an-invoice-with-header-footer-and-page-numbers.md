@@ -18,8 +18,7 @@ Resolve a `PdfRenderer` with Puppeteer `PDFOptions` that set the paper, the marg
 
 1. Write the template. The `title` element is what the header prints through its `title` class, so each invoice gets its own number in the header without its own options.
 
-```pug
-//- templates/invoice/invoice.pug
+```pug title="templates/invoice/invoice.pug"
 doctype html
 html
   head
@@ -123,8 +122,7 @@ The full flow is in [Rendering PDFs](../01-rendering-pdfs.md#how-it-works). Opti
 
 - **The same layout for every `.pdf` path of `Templates`.** `templates.pdf.options` applies to every render, also to `Templates.renderToFile('x.pdf', ...)`, whose renderer has no options of its own. Options passed to `DI.resolve()` override its keys.
 
-```ts
-// src/config/pdf.ts
+```ts title="src/config/pdf.ts"
 export default {
   templates: {
     pdf: {

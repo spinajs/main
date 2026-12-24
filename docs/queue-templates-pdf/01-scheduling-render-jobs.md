@@ -54,8 +54,8 @@ This package has no configuration keys of its own. Scheduling uses the queue key
 | `queue.deduplicate` | `boolean` | `true` | `true`, `false` | `false`: a delivery whose job already finished renders again |
 | `queue.default` | `string` | none | a connection name | Connection used when the job has no routing entry |
 
-```ts
-// config/queue.ts: send PDF renders to their own job connection
+```ts title="config/queue.ts"
+// Send PDF renders to their own job connection
 export default {
   queue: {
     default: 'jobs',

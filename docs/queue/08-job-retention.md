@@ -31,8 +31,7 @@ A `JobRetentionService` deletes old rows from `queue_jobs` on a timer, so the ta
 
 The whole block is passed to the implementation, so a custom implementation can read its own extra keys.
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   queue: {
     retention: {
