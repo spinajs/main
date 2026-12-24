@@ -2,7 +2,7 @@
 
 An app built with `spinajs build` boots from `app.manifest.json` instead of scanning directories. This page is the recipe for shipping it: what the image build does and in which order, which environment variables the runtime reads, how to bundle the app into one file, which probes an orchestrator calls, how the app shuts down, and what to do when a deploy fails.
 
-It assumes you know what the manifest is and what `off`, `prefer` and `require` mean; see [What is new in 4.x](../whats-new-4.0.md#from-build-to-a-running-app) and [Runtime modes](04-runtime-modes.md). It does **not** cover process management or the database. Before the first deploy, go through the [production checklist](production-checklist.md).
+It assumes you know what the manifest is and what `off`, `prefer` and `require` mean; see [From build to a running app](../build-to-running-app.md) and [Runtime modes](04-runtime-modes.md). It does **not** cover process management or the database. Before the first deploy, go through the [production checklist](production-checklist.md).
 
 ## Build the image
 

@@ -393,4 +393,4 @@ Notes on the drift check:
 - [Command reference](../cli/08-command-reference.md): every option of `build`, `doctor`, `manifest:diff` and the generators.
 - [spinajs doctor](../compiler/doctor.md): the rules and formats behind the `doctor` step.
 - [Deploying a manifest-built app](deploying.md): the image build and the environment variables.
-- [What is new in 4.x](../whats-new-4.0.md#ci): the short form of the CI recipe.
+- [From build to a running app](../build-to-running-app.md#ci): the short form of the CI recipe.

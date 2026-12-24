@@ -218,7 +218,7 @@ Some arrays collect entries from several packages and the app, so they concatena
 // config/http.js
 export default {
   http: { socket: { transports: ['websocket'] } }, // ['websocket']
-  system: { dirs: { controllers: ['./src/controllers'] } }, // added to the controller dirs of every package
+  system: { dirs: { controllers: ['./lib/controllers'] } }, // added to the controller dirs of every package
 };
 ```
 

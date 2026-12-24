@@ -71,7 +71,7 @@ It registers the result, loads the manifest with `loadRuntimeManifest`, and sets
 | `prefer` | discovery | warning, then discovery | yes; what cannot be verified is skipped with a warning |
 | `require` | `ManifestMissing` | the boot fails | yes; the boot fails on what cannot be verified |
 
-See [One switch](../04-runtime-modes.md#one-switch) and [`off`, `prefer` or `require`](../../whats-new-4.0.md#off-prefer-or-require).
+See [One switch](../04-runtime-modes.md#one-switch) and [`off`, `prefer` or `require`](../../build-to-running-app.md#off-prefer-or-require).
 
 ## Variations
 

@@ -90,6 +90,6 @@ See [Runtime](../04-runtime-modes.md#runtime), [Runtime modes](../04-runtime-mod
 ## See also
 
 - [Run prefer in development and require in production](02-pick-a-mode-per-environment.md)
-- [What is new in 4.x](../../whats-new-4.0.md#from-build-to-a-running-app)
+- [From build to a running app](../../build-to-running-app.md)
 - [`@spinajs/compiler`](../../compiler/README.md)
 - [Command reference: build](../../cli/08-command-reference.md#build)
