@@ -4,6 +4,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { HTTP_STATUS_CODE, IResponseOptions, Response } from '../interfaces.js';
 // import from the defining module, not the package barrel ( see file.ts: the barrel re-forms an import cycle )
 import { _setCoockies, _setHeaders } from '../responses.js';
+import { errorReplyFactory } from '../error.js';
 
 export const SSE_DEFAULT_HEARTBEAT_MS = 15_000;
 
@@ -176,8 +177,9 @@ export class SseResponse extends Response {
     try {
       await this.handler(stream, req);
     } catch (err) {
-      // headers are already sent, so the http error handler can no longer answer
-      stream.send({ event: 'stream-error', data: { message: (err as Error).message } });
+      // headers are already sent, so the http error handler can no longer answer: the event carries what its reply would
+      const { problem } = errorReplyFactory()(err, req);
+      stream.send({ event: 'stream-error', data: { message: problem.detail } });
       stream.close();
     }
   }
