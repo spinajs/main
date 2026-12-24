@@ -85,7 +85,7 @@ main();
 
 - Importing `@spinajs/intl` in Node registers `SpineJsInternationalizationFromJson` under the `Intl` key and two translation sources: `JsonTranslationSource` and `JsTranslationSource`.
 - `await DI.resolve(Intl)` sets `CurrentLocale` from `intl.defaultLocale`, runs every source once and merges the results into `intl.Locales`, keyed by locale (`{ pl: { 'Order %s shipped': '...' } }`).
-- `__({ phrase, locale })` reads `Locales[locale]`. When that locale has no table at all, it uses the `CurrentLocale` table. When the table exists but lacks the phrase, it returns the phrase itself, formatted.
+- `__({ phrase, locale })` reads `Locales[locale]`. When that locale has no table at all, it uses the `CurrentLocale` table. When the table exists but lacks the phrase, it uses the `intl.defaultLocale` table, and returns the phrase itself, formatted, when that lacks it too.
 - A plain string, `__('Order %s shipped', id)`, always uses `CurrentLocale`.
 
 See [Translating text](../01-translating-text.md) for the full lookup rules and [Translation sources](../03-translation-sources.md) for how files are found and merged.
