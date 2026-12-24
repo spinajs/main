@@ -64,9 +64,6 @@ export class TestConfiguration extends FrameworkConfiguration {
       },
       fs: {
         defaultProvider: 'fs-temp',
-        // This in-memory configuration applies no schema defaults.
-        hasher: { defaultAlgorithm: 'sha256' },
-        fileInfo: { timeout: 30000, args: ['-n'] },
         providers: [
           {
             service: 'fsNative',

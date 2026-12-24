@@ -92,15 +92,6 @@ describe('LinkPrincipalSource (B38 http)', function () {
     expect(calls[0].companion).to.deep.include({ type: 'user', id: 'alice' });
   });
 
-  it('produces no link principal without an authz.http.links section', async () => {
-    testHost.config().set(['authz', 'http', 'links'], null);
-    const res = await app.request().get('/links?link=tok-l1').set('x-user', 'alice');
-
-    expect(res.status).to.eq(200);
-    expect(res.body.principal).to.deep.include({ type: 'user', id: 'alice' });
-    expect(calls).to.deep.eq([]);
-  });
-
   it('a token longer than 512 characters yields the link principal that denies everything, without asking the resolver', async () => {
     for (const req of [app.request().get(`/links?link=${'t'.repeat(513)}`), app.request().get('/links').set('X-Authz-Link', 't'.repeat(513))]) {
       const { principal } = (await req.set('x-user', 'alice')).body as { principal: Record<string, unknown> };

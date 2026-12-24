@@ -69,6 +69,12 @@ function socketResourceOf(options: ts.Expression, ctx: ExtractorContext): Access
   return resource;
 }
 
+function socketOptionsOf(options: ts.Expression, ctx: ExtractorContext): AccessOptions {
+  const unfilteredInput = socketUnfilteredInputOf(options, ctx);
+  const resource = socketResourceOf(options, ctx);
+  return { ...(socketAllowAnonymousOf(options, ctx) ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...(unfilteredInput !== undefined ? { unfilteredInput } : {}) };
+}
+
 /**
  * The options argument, through a spread of an array constant. A spread the build cannot follow stands for the options:
  * it reads as options that may set every member, so the entry is recorded open and skipping the input filter.
@@ -83,17 +89,12 @@ export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: Extract
   const decorator = node && findDecorator(node, ...decorators);
   const options = decorator && optionsArgOf(decorator, ctx);
   if (!decorator || !options) return {};
-  const unfilteredInput = decorator.name === 'SocketAccess' ? socketUnfilteredInputOf(options, ctx) : undefined;
-  const unfiltered = unfilteredInput !== undefined ? { unfilteredInput } : {};
-  if (decorator.name === 'SocketAccess') {
-    const resource = socketResourceOf(options, ctx);
-    return { ...(socketAllowAnonymousOf(options, ctx) ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...unfiltered };
-  }
-  if (!ts.isObjectLiteralExpression(options)) return unfiltered;
+  if (decorator.name === 'SocketAccess') return socketOptionsOf(options, ctx);
+  if (!ts.isObjectLiteralExpression(options)) return {};
   const resourceExpr = propertyInitializer(options, 'resource');
   const resource = resourceExpr && extractorOf(resourceExpr, ctx);
   const anonymous = propertyInitializer(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
-  return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...unfiltered };
+  return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}) };
 }
 
 /** The class-level options as the runtime inherits them: the nearest class of the chain that declares `@Access` / `@SocketAccess`. */

@@ -3,12 +3,7 @@
  * left. Never add one. Packages of one group are reshaped together, so parallel branches do not touch neighbouring lines.
  */
 export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
-  'configuration',
-  'configuration-common',
 
-  'log',
-  'log-common',
-  'internal-logger',
 
   'http',
 
@@ -28,19 +23,7 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'orm-pglite',
   'orm-cli',
 
-  'templates',
-  'templates-csv',
-  'templates-handlebars',
-  'templates-xlsx',
-  'templates-pug',
-  'template-mjml',
-  'templates-puppeteer',
-  'templates-pdf',
-  'templates-image',
-  'queue-templates-pdf',
 
-  'openapi',
-  'asyncapi',
 
 
   'log-otlp',

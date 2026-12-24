@@ -711,7 +711,7 @@ const checkLogin = (value: unknown): string => _check_arg(_trim(), _non_empty(),
 /** The roles a create grants: those asked for, or `authz.rbac.defaultRoles` when none are. */
 function rolesToGrant(asked: string[]): string[] {
   if (asked.length > 0) return asked;
-  return [...new Set(cfg<string[]>(DEFAULT_ROLES_KEY, []))];
+  return [...new Set(cfg<string[]>(DEFAULT_ROLES_KEY))];
 }
 
 /** What {@link create} inserts and grants once its checks passed. */

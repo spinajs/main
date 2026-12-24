@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { AbsoluteExpiration, DefaultSessionIssuer, SessionExpirationProvider, SessionProvider, SlidingCappedExpiration, SlidingExpiration } from '@spinajs/authn-session';
@@ -11,23 +12,23 @@ import { FakeDynamo } from './fake-dynamo.js';
 let sessionOverrides: Record<string, unknown> = {};
 
 export class DynamoSessionTestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.merge(this.Config, {
-      authn: {
-        session: {
-          service: 'DynamoDbSessionProvider',
-          expiration: { service: 'SlidingExpiration', ttl: 60 },
-          aws: { table: 'rbac_sessions' },
+  protected onLoad(): IConfigLike {
+    return _.merge(
+      {
+        authn: {
+          session: {
+            service: 'DynamoDbSessionProvider',
+            expiration: { service: 'SlidingExpiration', ttl: 60 },
+            aws: { table: 'rbac_sessions' },
+          },
+        },
+        logger: {
+          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
         },
       },
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-    });
-    _.merge(this.Config, { authn: { session: sessionOverrides } });
+      { authn: { session: sessionOverrides } },
+    );
   }
 }
 

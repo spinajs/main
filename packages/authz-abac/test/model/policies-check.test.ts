@@ -67,7 +67,7 @@ describe('authz-abac: AbacModel checks its stores (cache.policiesCheckSeconds)',
   async function initialised(store: MemoryPolicyStore | ConfigPolicyStore, config: Readonly<Record<string, unknown>> = {}): Promise<AbacModel> {
     const m = new AbacModel({ stores: [store] });
     models.push(m);
-    await m.init(fakeModelInitContext({ permissions: REGISTRY, config }));
+    await m.init(fakeModelInitContext({ model: 'abac', permissions: REGISTRY, config }));
     return m;
   }
 
@@ -188,7 +188,7 @@ describe('authz-abac: the store check when a version cannot be read', () => {
   async function initialised(store: MemoryPolicyStore): Promise<AbacModel> {
     const m = new AbacModel({ stores: [store] });
     models.push(m);
-    await m.init(fakeModelInitContext({ permissions: REGISTRY, config: {} }));
+    await m.init(fakeModelInitContext({ model: 'abac', permissions: REGISTRY, config: {} }));
     return m;
   }
 
@@ -317,7 +317,7 @@ describe('authz-abac: the store check when its warning cannot be written', () =>
     const store = new MemoryPolicyStore([open]);
     const state = outage(store);
     const m = new AbacModel({ stores: [store] });
-    await m.init(fakeModelInitContext({ permissions: REGISTRY, config: {} }));
+    await m.init(fakeModelInitContext({ model: 'abac', permissions: REGISTRY, config: {} }));
     try {
       state.down = true;
       await clock.tickAsync(2 * CHECK_MS);
@@ -337,7 +337,7 @@ describe('authz-abac: a version read that never settles', () => {
     clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     const store = new MemoryPolicyStore([open]);
     const m = new AbacModel({ stores: [store] });
-    await m.init(fakeModelInitContext({ permissions: REGISTRY, config: {} }));
+    await m.init(fakeModelInitContext({ model: 'abac', permissions: REGISTRY, config: {} }));
     try {
       store.version = () => new Promise(() => undefined);
       store.delete('open');
@@ -359,7 +359,7 @@ describe('authz-abac: a version read that never settles', () => {
     clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     const store = new MemoryPolicyStore([open]);
     const m = new AbacModel({ stores: [store] });
-    await m.init(fakeModelInitContext({ permissions: REGISTRY, config: {} }));
+    await m.init(fakeModelInitContext({ model: 'abac', permissions: REGISTRY, config: {} }));
     try {
       store.version = () => new Promise(() => undefined);
       store.delete('open');
@@ -378,7 +378,7 @@ describe('authz-abac: a version read that never settles', () => {
 describe('authz-abac: a model initialised again after dispose', () => {
   let clock: sinon.SinonFakeTimers;
   const models: AbacModel[] = [];
-  const ctx = () => fakeModelInitContext({ permissions: REGISTRY, config: {} });
+  const ctx = () => fakeModelInitContext({ model: 'abac', permissions: REGISTRY, config: {} });
   const warned = (): string[] => TestLog.lines.filter((l) => l.level === 'warn' && l.logger === 'authz-abac').map((l) => l.message);
 
   async function initialised(store: MemoryPolicyStore, options: { retryMs?: number } = {}): Promise<AbacModel> {
@@ -681,7 +681,7 @@ describe('authz-abac: the store check in a process of its own', () => {
       registry.freeze();
       const store = new MemoryPolicyStore([{ id: 'open', effect: 'permit', permissions: ['file:read'], source: 'test' }]);
       const model = new AbacModel({ stores: [store] });
-      await model.init(fakeModelInitContext({ permissions: registry, config: { cache: { policiesCheckSeconds: 0.05 } } }));
+      await model.init(fakeModelInitContext({ model: 'abac', permissions: registry, config: { cache: { policiesCheckSeconds: 0.05 } } }));
       const now = new Date();
       const ctx = fakeEvaluationContext({ now, permissions: registry, conditions: new DefaultConditionCompiler() });
       const req = { principal: userPrincipal('alice'), permission: 'file:read', resource: { type: 'file', id: 'f1' }, env: { now } };

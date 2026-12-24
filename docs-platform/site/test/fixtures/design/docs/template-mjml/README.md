@@ -12,7 +12,7 @@ npm install @spinajs/templates-mjml
 
 | Feature | What it does |
 | --- | --- |
-| Rendering MJML templates | `Templates.render()` on a `.mjml` file: the Handlebars pass, then the MJML compile |
+| [Rendering MJML templates](#quick-start) | `Templates.render()` on a `.mjml` file: the Handlebars pass, then the MJML compile |
 
 ## Quick start
 

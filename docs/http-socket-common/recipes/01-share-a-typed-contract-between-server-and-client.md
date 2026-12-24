@@ -246,7 +246,7 @@ SPINAJS_MANIFEST_MODE=require npm start   # or system.manifest.mode in the app c
 - `interface Commands { ... }` used as the `commands` map does not satisfy `ContractShape`; declare the maps as type literals or `type` aliases.
 - A contract without `clientEvents` makes `emit()` accept no name at all. Declare the client events you need.
 - With `system.manifest.mode` `off` (the default) the `{ contract }` option does nothing and payloads are not validated against the contract. Either turn the manifest on or give each `@Command` its own `schema`.
-- `spinajs build --no-schemas` writes contracts without payload schemas: `require` then fails the boot. Rebuild the manifest after every contract change: in `require` a stale manifest is a boot error, not a silent fallback.
+- `spinajs build --no-schemas` writes contracts without payload schemas: `require` then fails the boot. Rebuild the manifest after every contract change. With an older manifest `require` fails the boot only when a handler it lists is gone or the contract id differs. It does not notice a changed payload type, which is still checked against the old schema, or a new command, whose payload is not checked against the contract.
 - Extend `SocketException` for a domain error, not a spinajs exception (`Forbidden`, `ResourceNotFound`, ...): the mapping of that exception sends its code and message and drops your fields.
 - A plain `command()` on a stream command such as `chat.history` type-checks but is refused at runtime with `failed_precondition`; read stream commands with `stream()`.
 

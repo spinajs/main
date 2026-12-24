@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, InvalidCursor, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
@@ -15,12 +16,11 @@ chai.use(chaiAsPromised);
 const CONNECTION = 'pglite-cursor-values';
 
 class CursorValuesConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    Object.assign(this.Config, {
+  protected onLoad(): IConfigLike {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
       db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-pglite', Name: CONNECTION, Filename: ':memory:' }] },
-    });
+    };
   }
 }
 

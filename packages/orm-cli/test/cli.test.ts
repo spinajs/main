@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Class, DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Connection, MIGRATION_FILE_REGEXP, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, PendingMigrationsException, Primary, resolveMigrationTool } from '@spinajs/orm';
@@ -23,25 +24,18 @@ class NoSourcesConfiguration extends FrameworkConfiguration {
 }
 
 /**
- * Writes one sqlite connection plus a logger wired to nothing into a configuration object.
+ * A logger wired to nothing and the given connections.
  *
- * Kept as a function over `this.Config` rather than living in a base class, because the suites
- * below need configuration classes with distinct NAMES: `DI.register()` deduplicates by type
- * name, so two classes handed back by the same factory - both anonymous - would collapse into
- * one registration and the second config would silently never take effect.
+ * A function rather than a base class, because the suites below need configuration classes with
+ * distinct NAMES: `DI.register()` deduplicates by type name, so two classes handed back by the
+ * same factory - both anonymous - would collapse into one registration and the second config
+ * would silently never take effect.
  */
-function applyConnectionConf(config: any, connection: Record<string, unknown>) {
-  // Targets are APPENDED and rules REPLACED: appending a rule would leave the packaged
-  // console rule matching as well, and every framework log line would land in the mocha
-  // reporter on top of the `console.log` output these tests actually assert on.
-  const logger = (config.logger ?? {}) as Record<string, unknown>;
-  logger.targets = [...((logger.targets as unknown[]) ?? []), { name: 'Empty', type: 'BlackHoleTarget' }];
-  logger.rules = [{ name: '*', level: 'trace', target: 'Empty' }];
-  config.logger = logger;
-
-  const db = (config.db ?? {}) as Record<string, unknown>;
-  db.Connections = [...((db.Connections as unknown[]) ?? []), connection];
-  config.db = db;
+function connectionsConfig(...connections: Record<string, unknown>[]): IConfigLike {
+  return {
+    logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+    db: { Connections: connections },
+  };
 }
 
 /**
@@ -49,10 +43,8 @@ function applyConnectionConf(config: any, connection: Record<string, unknown>) {
  */
 function connectionConf(name: string, table: string): Class<FrameworkConfiguration> {
   return class extends NoSourcesConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-
-      applyConnectionConf(this.Config, {
+    protected onLoad(): IConfigLike {
+      return connectionsConfig({
         Driver: 'orm-driver-sqlite',
         Filename: ':memory:',
         Name: name,
@@ -492,11 +484,11 @@ describe('orm-cli --connection', function () {
   const SECOND_MIGRATION = 'OrmCliConnTwo_2021_07_02_00_00_00';
 
   class TwoConnectionConf extends NoSourcesConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-
-      applyConnectionConf(this.Config, { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: FIRST_CONNECTION, Migration: { Table: FIRST_TABLE } });
-      applyConnectionConf(this.Config, { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: SECOND_CONNECTION, Migration: { Table: SECOND_TABLE } });
+    protected onLoad(): IConfigLike {
+      return connectionsConfig(
+        { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: FIRST_CONNECTION, Migration: { Table: FIRST_TABLE } },
+        { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: SECOND_CONNECTION, Migration: { Table: SECOND_TABLE } },
+      );
     }
   }
 
@@ -769,10 +761,8 @@ describe('orm-cli against a FAILED row', function () {
   let dbFile = '';
 
   class StartupFailedConf extends NoSourcesConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-
-      applyConnectionConf(this.Config, {
+    protected onLoad(): IConfigLike {
+      return connectionsConfig({
         Driver: 'orm-driver-sqlite',
         Filename: dbFile,
         Name: CONNECTION_NAME,
@@ -1425,11 +1415,11 @@ describe('migrate-status pending order across connections', function () {
   const SECOND_CONNECTION = 'orm-cli-order-two';
 
   class OrderConf extends NoSourcesConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-
-      applyConnectionConf(this.Config, { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: FIRST_CONNECTION, Migration: { Table: 'orm_cli_order_one' } });
-      applyConnectionConf(this.Config, { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: SECOND_CONNECTION, Migration: { Table: 'orm_cli_order_two' } });
+    protected onLoad(): IConfigLike {
+      return connectionsConfig(
+        { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: FIRST_CONNECTION, Migration: { Table: 'orm_cli_order_one' } },
+        { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: SECOND_CONNECTION, Migration: { Table: 'orm_cli_order_two' } },
+      );
     }
   }
 
@@ -1657,9 +1647,8 @@ describe('migrate-seed, migrate-up --skip-seed and migrate-up --dry-run', functi
   const SECOND = 'OrmCliSeedB_2021_10_02_00_00_00';
 
   const Conf = class OrmCliSeedConf extends NoSourcesConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-      applyConnectionConf(this.Config, { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: CONNECTION_NAME, Migration: { Table: TRACKING_TABLE } });
+    protected onLoad(): IConfigLike {
+      return connectionsConfig({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: CONNECTION_NAME, Migration: { Table: TRACKING_TABLE } });
     }
   };
 
@@ -1803,9 +1792,8 @@ describe('migrate-up --dry-run against a FAILED migration', function () {
   const NEXT = 'OrmCliDryNext_2021_11_02_00_00_00';
 
   const Conf = class OrmCliDryFailedConf extends NoSourcesConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
-      applyConnectionConf(this.Config, { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: CONNECTION_NAME, Migration: { Table: 'orm_cli_dry_failed_migrations' } });
+    protected onLoad(): IConfigLike {
+      return connectionsConfig({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: CONNECTION_NAME, Migration: { Table: 'orm_cli_dry_failed_migrations' } });
     }
   };
 

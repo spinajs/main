@@ -91,7 +91,7 @@ export class OrmMigrationGuard {
 
   // A custom Migration.Service may report a connection name the Orm does not know: it gets the global mode.
   protected mode(driver: OrmDriver | undefined): MigrationCheckMode {
-    return driver?.Options.Migration?.Check ?? this.Configuration.get<MigrationCheckMode>('db.MigrationCheck', 'fail');
+    return driver?.Options.Migration?.Check ?? this.Configuration.get<MigrationCheckMode>('db.MigrationCheck');
   }
 
   protected logWarned(report: Findings): void {

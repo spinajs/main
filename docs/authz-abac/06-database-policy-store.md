@@ -53,7 +53,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of `authz_policy` and its migration. The package config sets the default; the app's value wins. |
+| `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of `authz_policy` and its migration. The package config of `@spinajs/authz-orm` sets the default; the app's value wins. |
 | `authz.abac.stores` | `string[]` | `['ConfigPolicyStore']` | `ConfigPolicyStore`, `DbPolicyStore` | Stores `new AbacModel()` builds when no `stores` option is passed. |
 | `authz.abac.policies` | `Policy[]` | `[]` | policy objects | Policies `ConfigPolicyStore` reads. |
 | `authz.abac.cache.policiesCheckSeconds` | `number` | `60` | 0 or more | How soon a policy changed past this process's change bus takes effect. Each check reads every row once (`version()`). |
@@ -164,7 +164,7 @@ export class DenyOnlyPolicyStore extends DbPolicyStore {
 
 ## Best practices
 
-- Keep `db.Aliases.authz` the same for every authz package; `authz-rbac`, `authz-orm` and `authz-abac` each ship the default `'default'`.
+- Keep `db.Aliases.authz` the same for every authz package; `authz-orm` ships the default `'default'`.
 - Register exactly one writable store as `PolicyStore` per domain.
 
 ## Patterns and antipatterns
