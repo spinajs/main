@@ -68,6 +68,11 @@ function errnoOf(err: unknown): unknown {
   return typeof err === 'object' && err !== null && 'errno' in err ? err.errno : undefined;
 }
 
+/** Only an error packet of the server carries an sqlState; mysql2's own errors and those of the socket have none. */
+function answeredByServer(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && 'sqlState' in err;
+}
+
 export class MysqlServerResponseMapper extends ServerResponseMapper {
   public read(data: any) {
     // MySQL has no RETURNING; the identity value is all it reports.
@@ -128,8 +133,6 @@ export class MySqlOrmDriver extends SqlDriver {
   };
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport failures,
-    // where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
     return this.Transactions.withSessionSettings(() => this.Lifecycle.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
@@ -144,7 +147,7 @@ export class MySqlOrmDriver extends SqlDriver {
   public isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and replaying
     // one statement would silently apply it OUTSIDE the transaction, so the error must surface.
-    if (this.Transactions.Current) {
+    if (this.Transactions.Current || (err instanceof Error && this.UnansweredWrites.has(err))) {
       return false;
     }
 
@@ -177,19 +180,20 @@ export class MySqlOrmDriver extends SqlDriver {
     const txContext = this.Transactions.Current as IMySqlTransactionContext | undefined;
 
     return new Promise((resolve, reject) => {
-      const fail = (err: unknown) =>
-        reject(
-          mapMySqlError(
-            err,
-            {
-              Host: self.Options.Host,
-              User: self.Options.User,
-              Name: self.Options.Name,
-            },
-            stmt,
-            params,
-          ),
+      const fail = (err: unknown, sent = false) => {
+        const mapped = mapMySqlError(
+          err,
+          {
+            Host: self.Options.Host,
+            User: self.Options.User,
+            Name: self.Options.Name,
+          },
+          stmt,
+          params,
         );
+        if (sent && !answeredByServer(err) && !self.isRead(stmt, context)) self.UnansweredWrites.add(mapped);
+        reject(mapped);
+      };
 
       const run = (queryable: mysql.Pool | PoolConnection, done: () => void) => {
         try {
@@ -198,10 +202,10 @@ export class MySqlOrmDriver extends SqlDriver {
 
             if (err) {
               if (txContext !== undefined && queryable === txContext.connection) {
-                void self.noteServerRollback(txContext, err).finally(() => fail(err));
+                void self.noteServerRollback(txContext, err).finally(() => fail(err, true));
                 return;
               }
-              return fail(err);
+              return fail(err, true);
             }
 
             self.noteAutoIncrementStep(queryable, results);

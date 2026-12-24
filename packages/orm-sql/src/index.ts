@@ -24,6 +24,14 @@ export * from './clock.js';
 export abstract class SqlDriver extends OrmDriver {
   public abstract executeOnDb(stmt: string | object, params: any[], context: QueryContext): Promise<any[] | any>;
 
+  /** The errors of writes that were sent and got no answer: the server may have run them, so `isRetryableError()` refuses them. */
+  protected readonly UnansweredWrites = new WeakSet<Error>();
+
+  /** Whether `stmt` can be sent twice. `executeSql()` runs any text as a select, so the context alone does not tell. */
+  protected isRead(stmt: string, context: QueryContext): boolean {
+    return context === QueryContext.Select && (/^[\s(]*(select|show)\b[^;]*;?\s*$/i.test(stmt) || isExplainable(stmt));
+  }
+
   /**
    * Writes the statement to this connection's OWN log source (`orm-driver-<name>`),
    * which is what a query log is routed by - independent of `Perf`, which exists to

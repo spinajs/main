@@ -73,7 +73,7 @@ export async function bootstrap(): Promise<Orm> {
 | `RETURNING` | not supported; `returning()` throws `NotSupported` |
 | Batch insert keys | from `LAST_INSERT_ID()` by the session's `auto_increment_increment`, plain multi-row inserts only; otherwise none |
 | Isolation levels | all four |
-| Retries | transport failures only, never inside a transaction; a write whose answer was lost [can be applied twice](01-mysql-driver.md#retries) |
+| Retries | transport failures only, never inside a transaction; a write whose answer was lost [is not sent again](01-mysql-driver.md#retries) |
 | DDL in a transaction | no: implicit commit |
 | Events | supported (`event_scheduler` must be `ON`) |
 | Views | `OR REPLACE`, `ALGORITHM`, `SQL SECURITY`, every `CHECK OPTION`; no `IF NOT EXISTS`, no `TEMPORARY` |

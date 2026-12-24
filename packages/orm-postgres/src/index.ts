@@ -213,8 +213,6 @@ export class PostgresOrmDriver extends SqlDriver {
   };
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport
-    // failures, where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
     return this.Transactions.withSessionSettings(() => this.Lifecycle.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
@@ -226,7 +224,7 @@ export class PostgresOrmDriver extends SqlDriver {
   public isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and
     // replaying one statement would silently apply it OUTSIDE the transaction.
-    if (this.Transactions.Current) {
+    if (this.Transactions.Current || (err instanceof Error && this.UnansweredWrites.has(err))) {
       return false;
     }
 
@@ -256,21 +254,21 @@ export class PostgresOrmDriver extends SqlDriver {
     }
   }
 
-  private async queryOnPooledClient(sql: string, params: unknown[]): Promise<pg.QueryResult> {
-    const client = await this.acquireClient();
-    let abandoned = false;
+  private async queryOnPooledClient(client: pg.PoolClient, sql: string, params: unknown[]): Promise<pg.QueryResult> {
+    let destroy = false;
 
     try {
       return await client.query(sql, params);
     } catch (err) {
       // Without the server's answer (pg's query_timeout) the statement may still run on this session: pooled, the next caller would queue behind it.
-      abandoned = !(err instanceof pg.DatabaseError);
+      const abandoned = !(err instanceof pg.DatabaseError);
       if (abandoned) {
         void this.cancelAbandoned(client);
       }
+      destroy = abandoned || !answeredByServer(err);
       throw err;
     } finally {
-      client.release(abandoned);
+      client.release(destroy);
     }
   }
 
@@ -280,6 +278,7 @@ export class PostgresOrmDriver extends SqlDriver {
     // The context comes from the base driver; only this driver's `_begin` ever populates
     // it, and it always puts a PoolClient in. An ended transaction's context is none.
     const txContext = this.Transactions.Current as IPostgresTransactionContext | undefined;
+    let sent = false;
 
     try {
       let result: pg.QueryResult;
@@ -289,7 +288,9 @@ export class PostgresOrmDriver extends SqlDriver {
         // land on another pooled connection.
         result = await this.queryInTransaction(txContext, finalQuery, params);
       } else {
-        result = await this.queryOnPooledClient(finalQuery, params);
+        const client = await this.acquireClient();
+        sent = true;
+        result = await this.queryOnPooledClient(client, finalQuery, params);
       }
 
       switch (context) {
@@ -323,8 +324,13 @@ export class PostgresOrmDriver extends SqlDriver {
         params,
       );
       if (txContext) txContext.failure ??= mapped;
+      if (sent) this.noteUnanswered(mapped, err, stmt, context);
       throw mapped;
     }
+  }
+
+  private noteUnanswered(mapped: Error, err: unknown, stmt: string, context: QueryContext): void {
+    if (!answeredByServer(err) && !this.isRead(stmt, context)) this.UnansweredWrites.add(mapped);
   }
 
   public async *executeStreamOnDb(stmt: string, params: unknown[], options: { batchSize: number }): AsyncGenerator<unknown> {
