@@ -71,5 +71,5 @@ Not seen:
 ## Related
 
 - [`@spinajs/cache-http`](../cache-http/README.md) and [`@spinajs/cache-orm`](../cache-orm/README.md)
-- [`CacheControl`](../http/14-route-middlewares.md#built-in-cachecontrol-and-nostore)
+- [`CacheControl`](../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore)
 - [spinajs doctor](doctor.md)

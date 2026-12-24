@@ -22,7 +22,7 @@ The memory stores lose everything on restart and are not shared between processe
 
 ## Migration
 
-`AuthnWebauthn_2026_10_21_00_00_00` creates both tables on the `default` connection. It runs with the app's other migrations: [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) (from `@spinajs/orm-cli`) in the deploy step. The `Orm` refuses to resolve until it is applied.
+`AuthnWebauthn_2026_10_21_00_00_00` creates both tables on the `default` connection. It runs with the app's other migrations: [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) (from `@spinajs/orm-cli`) in the deploy step. The `Orm` refuses to resolve until it is applied.
 
 The ORM stores inject the `Orm`, so resolving one binds the models; it never applies the migration.
 

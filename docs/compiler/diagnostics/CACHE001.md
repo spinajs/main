@@ -62,5 +62,5 @@ warning CACHE001 src/controllers/prices.ts:6:3  PricesController.search declares
 ## Related
 
 - [Limits of the cache rules](../12-cache-rules.md#cache001-and-cache004): return types that are not recognised.
-- [`CacheControl`](../../http/14-route-middlewares.md#built-in-cachecontrol-and-nostore) and [`@ResponseCache`](../../cache-http/README.md).
+- [`CacheControl`](../../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore) and [`@ResponseCache`](../../cache-http/README.md).
 - [All diagnostic codes](README.md).

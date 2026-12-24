@@ -1,10 +1,6 @@
 # `@spinajs/queue-templates-pdf`
 
-A queue job, `RenderPdfJob`, that renders a PDF from a template or raw HTML in a forked worker process, uploads it to an `@spinajs/fs` provider and reports progress (percent, phase, message) to the queue job row.
-
-The job in the queue consumer only supervises the worker. Chromium, template compilation and the upload run in the child process, so a crash or hang there never takes the consumer down, and the worker's memory is freed after every render.
-
-It does **not** configure a queue, a template engine or a file provider: it uses the ones your app configures. It does **not** expose HTTP routes; [`@spinajs/queue-http-progress`](../queue-http-progress/README.md) serves the job status.
+A queue job, `RenderPdfJob`, that renders a PDF from a template or raw HTML and uploads it to an `@spinajs/fs` provider. Chromium runs in a forked worker process, so a crash or hang there never takes the queue consumer down. The job row shows the progress.
 
 ## Install
 
@@ -18,31 +14,14 @@ It needs a configured queue (a transport and the `queue_jobs` table, see [`@spin
 
 | Feature | What it does |
 | --- | --- |
-| [Scheduling render jobs](01-scheduling-render-jobs.md) | `scheduleRenderPdf()` and `RenderPdfJob.emit()`: render now, later or on a schedule; the payload fields; retries and repeated deliveries |
-| [Job supervision](02-job-supervision.md) | `RenderPdfJob.execute()`: forks the worker, relays progress, enforces the timeout, maps worker failures to job failures |
-| [Render worker](03-render-worker.md) | The child process and `renderPdfToProvider()`: config bootstrap, template or raw HTML render, upload to the output provider |
-| [Progress reporting](04-progress-reporting.md) | Phases and percent bands, the IPC progress messages, the job row and the in-page task protocol |
-| [Extending `RenderPdfJob`](05-extending-render-pdf-job.md) | Subclass the job and register it in DI: request defaults, failure alerts, injected services |
-| [Custom worker entry](06-custom-worker-entry.md) | Fork your own worker script: load extra fs providers and template engines, forward CLI flags, speak the `WorkerMessage` protocol |
-| [Worker services](07-worker-services.md) | The DI services the worker resolves (`PdfRenderer`, `Templates`, fs providers, `Configuration`) and how to replace each |
-
-## Extension points at a glance
-
-| Extension point | DI token and lifetime | Default | Page |
-| --- | --- | --- | --- |
-| The job class | `RenderPdfJob`, resolved by `QueueService.consume()` per delivery; `@NewInstance()` | `RenderPdfJob` | [Extending `RenderPdfJob`](05-extending-render-pdf-job.md) |
-| Worker process | `RenderPdfJob.spawnWorker()` (protected) | `fork()` of the shipped `render-worker.js` | [Custom worker entry](06-custom-worker-entry.md) |
-| Worker request | `RenderPdfJob.buildRequest()` (protected) | the job's payload fields | [Extending `RenderPdfJob`](05-extending-render-pdf-job.md#add-defaults-to-every-request) |
-| Render core | `renderPdfToProvider()` (function) | used by the shipped worker | [Render worker](03-render-worker.md) |
-| PDF renderer | `PdfRenderer`, `PerInstanceCheck` per `pdfOptions`, resolved in the worker | `PdfRenderer` (`@spinajs/templates-pdf`) | [Worker services](07-worker-services.md#pdfrenderer-custom-implementation) |
-| Output provider | `'__file_provider__'` factory, by `output.provider` name | providers from `fs.providers` | [Worker services](07-worker-services.md#output-provider-any-fs-backend) |
-| Template engine | `TemplateRenderer`, chosen by file extension | Pug (`@spinajs/templates-pug`) | [Worker services](07-worker-services.md#template-engines-beyond-pug) |
-| Worker configuration | `Configuration`, singleton | `FrameworkConfiguration`, or an inline `config` from the payload | [Worker services](07-worker-services.md#worker-configuration) |
-| Page-driven progress | console lines `__spinajs_progress__:{...}` from the page | resource counting | [Progress reporting](04-progress-reporting.md#report-progress-from-the-page) |
-
-## Recipes
-
-Step-by-step guides for common tasks, from a PDF rendered into storage to notifying users when it is ready: [queue-templates-pdf recipes](recipes/README.md).
+| [Scheduling render jobs](01-scheduling-render-jobs.md) | Queue a render now, or later where the broker supports delays; set retries |
+| [Job supervision](02-job-supervision.md) | See how a job runs its worker, enforces the timeout and reports a failure |
+| [Render worker](03-render-worker.md) | Configure the worker process, or run the same render from your own script |
+| [Progress reporting](04-progress-reporting.md) | Show percent, phase and message of a render; report exact progress from the page |
+| [Extending `RenderPdfJob`](05-extending-render-pdf-job.md) | Write a subclass to add request defaults, alert on failures or inject services |
+| [Custom worker entry](06-custom-worker-entry.md) | Write your own worker script to load more fs providers and template engines |
+| [Worker services](07-worker-services.md) | Replace the PDF renderer, an engine, a provider or the configuration in your own worker |
+| [Recipes](recipes/README.md) | Step-by-step guides: a PDF rendered into storage, a message when it is ready |
 
 ## Quick start
 
@@ -70,6 +49,24 @@ async function issueInvoicePdf(invoiceNo: string, total: number): Promise<string
   });
 }
 ```
+
+## Not in this package
+
+It does not configure a queue or a file provider: it uses the ones of your app's configuration. The shipped worker compiles only `.pug` templates; other engines need a [custom worker entry](06-custom-worker-entry.md). It does not expose HTTP routes; [`@spinajs/queue-http-progress`](../queue-http-progress/README.md) serves the job status.
+
+## Extension points at a glance
+
+| Extension point | DI token and lifetime | Default | Page |
+| --- | --- | --- | --- |
+| The job class | `RenderPdfJob`, resolved by `QueueService.consume()` per delivery; `@NewInstance()` | `RenderPdfJob` | [Extending `RenderPdfJob`](05-extending-render-pdf-job.md) |
+| Worker process | `RenderPdfJob.spawnWorker()` (protected) | `fork()` of the shipped `render-worker.js` | [Custom worker entry](06-custom-worker-entry.md) |
+| Worker request | `RenderPdfJob.buildRequest()` (protected) | the job's payload fields | [Extending `RenderPdfJob`](05-extending-render-pdf-job.md#add-defaults-to-every-request) |
+| Render core | `renderPdfToProvider()` (function) | used by the shipped worker | [Render worker](03-render-worker.md) |
+| PDF renderer | `PdfRenderer`, `PerInstanceCheck` per `pdfOptions`, resolved in the worker | `PdfRenderer` (`@spinajs/templates-pdf`) | [Worker services](07-worker-services.md#pdfrenderer-custom-implementation) |
+| Output provider | `'__file_provider__'` factory, by `output.provider` name | providers from `fs.providers` | [Worker services](07-worker-services.md#output-provider-any-fs-backend) |
+| Template engine | `TemplateRenderer`, chosen by file extension | Pug (`@spinajs/templates-pug`) | [Worker services](07-worker-services.md#template-engines-beyond-pug) |
+| Worker configuration | `Configuration`, singleton | `FrameworkConfiguration`, or an inline `config` from the payload | [Worker services](07-worker-services.md#worker-configuration) |
+| Page-driven progress | console lines `__spinajs_progress__:{...}` from the page | resource counting | [Progress reporting](04-progress-reporting.md#report-progress-from-the-page) |
 
 ## Related packages
 

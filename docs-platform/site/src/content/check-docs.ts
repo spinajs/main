@@ -1,5 +1,9 @@
-import { INDEX_SOURCE, validateIndex } from '@docs-platform/model/index-groups';
+import { validateIndex } from '@docs-platform/model/index-groups';
+import { validateStartGroups } from '@docs-platform/model/index-page';
 import { validateConventions, type ConventionProblem } from '@docs-platform/model/markdown-conventions';
+import { packageReadmeProblems } from '@docs-platform/model/package-readme';
+import { templateOf, type PageTemplate } from '@docs-platform/model/page-template';
+import { whatsNewProblems } from '@docs-platform/model/whats-new-page';
 import type { Root } from 'mdast';
 import { buildLinkIndex, rewriteLinks, type LinkTargets } from './links.ts';
 import { listTrackedPaths } from './repo-paths.ts';
@@ -21,24 +25,35 @@ export async function checkDocs(repoRoot: string): Promise<string[]> {
     repoRawBase: 'https://example.invalid/raw/HEAD/',
     repoPathExists: (path) => tracked.has(path),
   };
+  const isPackage = (folder: string): boolean => tracked.has(`packages/${folder}/package.json`);
   const index = buildLinkIndex(pages);
   const findings: Finding[] = [];
   for (const page of pages) {
     for (const problem of rewriteLinks(page, index, targets).problems) {
       findings.push({ sourcePath: page.sourcePath, line: problem.line, text: `docs/${page.sourcePath}:${problem.line} link ${problem.href}: ${problem.reason}` });
     }
-    for (const problem of pageConventionProblems(page)) {
+    for (const problem of pageConventionProblems(page.markdown, templateOf(page.sourcePath, isPackage))) {
       findings.push({ sourcePath: page.sourcePath, line: problem.line, text: formatConventionProblem(page.sourcePath, problem) });
     }
+  }
+  for (const problem of packageReadmeProblems(pages, isPackage)) {
+    findings.push({ sourcePath: problem.sourcePath, line: problem.line, text: formatConventionProblem(problem.sourcePath, problem) });
   }
   findings.sort((a, b) => (a.sourcePath === b.sourcePath ? a.line - b.line : a.sourcePath < b.sourcePath ? -1 : 1));
   return findings.map((finding) => finding.text);
 }
 
-/** The docs index (`docs/README.md`) also gets the Kind check on its package tables. */
-export function pageConventionProblems(page: { sourcePath: string; markdown: string }, tree?: Root): ConventionProblem[] {
-  const problems = validateConventions(tree ?? page.markdown);
-  return page.sourcePath === INDEX_SOURCE ? [...problems, ...validateIndex(page.markdown)].sort((a, b) => a.line - b.line) : problems;
+/** What the Markdown of a page needs for its template. The rules of `package` look at the whole folder: packageReadmeProblems. */
+const TEMPLATE_RULES: Record<PageTemplate, ((markdown: string) => ConventionProblem[]) | undefined> = {
+  article: undefined,
+  home: (markdown) => [...validateIndex(markdown), ...validateStartGroups(markdown)],
+  landing: undefined,
+  package: undefined,
+  'whats-new': whatsNewProblems,
+};
+
+export function pageConventionProblems(markdown: string, template: PageTemplate, tree?: Root): ConventionProblem[] {
+  return [...validateConventions(tree ?? markdown), ...(TEMPLATE_RULES[template]?.(markdown) ?? [])].sort((a, b) => a.line - b.line);
 }
 
 export function formatConventionProblem(sourcePath: string, problem: ConventionProblem): string {

@@ -129,13 +129,13 @@ Every error answer is `application/problem+json` with a `$ref` to `ProblemDetail
 - **Errors.** `@response` tags, then the statuses the route implies: `400` when it reads request parameters, `401` and `403` under a non-anonymous `@Access` (the route's own, else its controller's), and the status of each `@HandleException` response class declared in the controller's source file. The build reads that status from the response class, here `Conflict` (409).
 - **Access.** `@AllowAnonymous` gives `x-authz-anonymous: true` and `security: []`; `@Public('reason')` without `@Access` gives `security: []`. These are the same extensions `@spinajs/authz-http` writes into the runtime document.
 
-The full tables are in [`@spinajs/openapi`](../README.md#responses-and-problemjson), the tags in [Documenting routes](../../http-swagger/02-documenting-routes.md).
+The full tables are in [How the manifest maps to the document](../02-how-the-manifest-maps.md#responses-and-problemjson), the tags in [Documenting routes](../../http-swagger/02-documenting-routes.md).
 
 ## Variations
 
 - **Responses limited by permission.** A route with `@Access(…, { fields })` documents its `200` as an inline copy of the schema: every property optional and marked `x-spina-fields` with the permission, because the server filters the fields per caller.
 - **Secrets.** `@Middleware(NoStore)` documents `Cache-Control: no-store` and `Pragma: no-cache` instead of a caching example.
-- **Other bodies.** `@FromXml` documents `application/xml`, `@RawBody` and `@RequestStream` a binary body, `@File` and `@Files` a `multipart/form-data` form, and `@QueryField` one query parameter per DTO property ([Parameters and bodies](../README.md#parameters-and-bodies)).
+- **Other bodies.** `@FromXml` documents `application/xml`, `@RawBody` and `@RequestStream` a binary body, `@File` and `@Files` a `multipart/form-data` form, and `@QueryField` one query parameter per DTO property ([Parameters and bodies](../02-how-the-manifest-maps.md#parameters-and-bodies)).
 
 ## Pitfalls
 
@@ -149,7 +149,7 @@ The full tables are in [`@spinajs/openapi`](../README.md#responses-and-problemjs
 
 ## See also
 
-- [`@spinajs/openapi`](../README.md#how-the-manifest-maps-to-the-document)
+- [How the manifest maps to the document](../02-how-the-manifest-maps.md)
 - [DTO constraints with JSDoc tags](../../validation/09-dto-constraints-jsdoc.md)
 - [Policies](../../http/13-policies.md) and [Route middlewares](../../http/14-route-middlewares.md)
 - [Feed the document to clients, gateways and Swagger UI](03-feed-clients-and-gateways.md)

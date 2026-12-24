@@ -47,8 +47,7 @@ void main();
 
 4. Route the `Configuration` logger. Its messages go through your `logger.rules` like any other logger. A rule at `trace` shows every file the configuration tries to load; put it before the catch-all `*` rule.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 export default {
   logger: {
     targets: [{ name: 'Console', type: 'ConsoleTarget' }],
