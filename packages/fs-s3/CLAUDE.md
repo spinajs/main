@@ -14,7 +14,7 @@ Without `--no-config` the whole suite runs.
   of pending tests, or set `FS_S3_LOCALSTACK=required`.
 - Start LocalStack from the repository root: `docker compose -f packages/fs-s3/test/docker-compose.yml up -d localstack`.
   The image stays at 3.8.1, because newer ones exit without `LOCALSTACK_AUTH_TOKEN`. `FS_S3_TEST_ENDPOINT` points the
-  tests at another endpoint.
+  tests at another LocalStack (default `http://localhost:4566`); an endpoint without `/_localstack/health` counts as absent.
 - LocalStack lets two concurrent exclusive multipart writes of one key both succeed. The test for that case skips unless
   `FS_S3_ATOMIC_ENDPOINT` (with `FS_S3_ATOMIC_ACCESS_KEY`, `FS_S3_ATOMIC_SECRET_KEY`, `FS_S3_ATOMIC_REGION`) names an S3
   that refuses the second write, such as AWS or MinIO.
