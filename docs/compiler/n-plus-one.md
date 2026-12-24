@@ -25,3 +25,9 @@ for (const id of ids) out.push(await User.get(id));
 ```
 
 The reason after the colon is required; a comment without one suppresses nothing. It is not an `eslint-disable` and does not touch lint suppressions.
+
+## Related
+
+- [Catch N+1 queries and unloaded relations at build time](recipes/03-catch-n-plus-one-queries.md): the same checks step by step.
+- [Relations](../orm/06-relations.md): how `populate()` loads a relation.
+- [ORM101](diagnostics/ORM101.md) and [ORM102](diagnostics/ORM102.md): an example, the printed line and the fix of each code.
