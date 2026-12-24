@@ -51,7 +51,7 @@ An app that `npm create spinajs` writes has these steps in its npm scripts; see 
 
 ### Where to set the mode and the file
 
-The environment variable wins over the config file. Set `require` only where the app starts, not in the config file and not for the build: `spinajs build` loads the same configuration, and in `require` mode it stops with `ManifestMissing` as long as there is no manifest.
+The environment variable wins over the config file, so a config file can say `prefer` for development while the start command of production sets `require`. The mode does not matter to `spinajs build`: it never reads the manifest it is about to write.
 
 The app looks for `app.manifest.json` in the working directory; `system.manifest.path` or `SPINAJS_MANIFEST` names another file. If you start the app from another folder than its own, set `SPINAJS_MANIFEST_ROOT` to the app's folder.
 
@@ -85,14 +85,6 @@ The manifest is a snapshot of the code. Build again after you:
 - add, remove or change a controller, route, argument type, DTO, model, migration, schedule, socket controller or command;
 - install or upgrade an `@spinajs/*` package;
 - change `system.dirs`, or build for another `APP_ENV`.
-
-If you renamed or removed a CLI command, run that build with the manifest off:
-
-```sh
-SPINAJS_MANIFEST_MODE=off npx spinajs build
-```
-
-In `prefer` the CLI takes its list of commands from the old manifest. It does not find the class there any more and stops with `does not export class` before the build starts.
 
 > [!WARNING]
 > No mode compares the manifest with your source code. The hash check finds a manifest that somebody edited, not one that is older than the code. A new controller in a scanned folder is then not loaded, and a changed DTO is checked against its old schema, without an error.
