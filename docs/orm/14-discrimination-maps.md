@@ -53,8 +53,8 @@ sequenceDiagram
 | --- | --- |
 | A query on the model, `get()`, `stream()` | yes |
 | `await order.Payments.populate()` on a loaded `@HasMany` or `@BelongsTo` | yes |
-| `query.populate()` of a `@HasManyToMany`, and of a recursive `@HasMany` | yes |
-| `query.populate()` of a `@HasMany` or a `@BelongsTo` | no, the declared target class |
+| `query.populate()` of a `@HasMany` (recursive too) or a `@HasManyToMany` | yes |
+| `query.populate()` of a `@BelongsTo` | no, the declared target class |
 | `await order.Payments.populate()` on a loaded `@HasManyToMany` | no, the declared target class |
 
 ## Decorators

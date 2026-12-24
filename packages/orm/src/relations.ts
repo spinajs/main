@@ -419,7 +419,7 @@ export class OneToManyRelation extends NativeOrmRelation {
 
     this._relationQuery.Relations.forEach((r) => r.compile());
 
-    this._query.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
+    this._relationQuery.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
     this._query.attachMiddleware(new HasManyRelationMiddleware(this._relationQuery, this._description, ''));
 
     this._compiled = true;
