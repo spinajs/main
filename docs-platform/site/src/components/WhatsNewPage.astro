@@ -28,7 +28,7 @@ const bands = sections.map((section) => {
 const page = whatsNew.find((candidate) => candidate.sourcePath === sourcePath);
 const others = whatsNew.filter((candidate) => candidate !== page);
 // The numbers are those of the checkout, so an older page does not show them.
-const packages = sourcePath === release?.whatsNew ? (await getCollection('docs')).flatMap(({ data }) => readDocMeta(data)?.facts ?? []).filter((facts) => !facts.private) : [];
+const packages = sourcePath === release?.whatsNew ? (await getCollection('docs')).flatMap(({ data }) => readDocMeta(data)?.facts ?? []) : [];
 // scripts/check-engines.mjs keeps `engines.node` the same in all packages.
 const node = packages[0]?.node?.replace(/^>=(\d+)[.\d]*$/, '$1+');
 ---
