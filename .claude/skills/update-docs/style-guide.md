@@ -40,7 +40,7 @@ Leave out a section that has nothing to say. Facts for contributors go to `packa
 
 ### Feature table
 
-- The table is the sidebar of the package: the same groups, the same order. A page without a row stands at the end, under "More". The sidebar shows the title of the page, not the text of the link.
+- The table is the sidebar of the package: the same groups, the same order. A row that links elsewhere, to another package or a section of this page, makes a card only. A page without a row stands at the end, under "More". The sidebar shows the title of the page, not the text of the link.
 - The columns are `Feature | What it does`. One row per page, in reading order: a link and one line of text. The site shows each row as a card, and the link covers the card, so the first cell holds one link and nothing else.
 - Most packages need one plain table. A package with many pages gets groups: `###` headings, one table each. A group name says what is in it; "Guide" does not.
 - The last row of the last group is `[Recipes](recipes/README.md)`, when the package has recipes. It replaces a `## Recipes` section. It makes a card only: in the sidebar the folder `recipes/` is a group of its own after the others.

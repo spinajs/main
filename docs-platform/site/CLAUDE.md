@@ -59,8 +59,8 @@ part is missing, add it to the file that owns it:
 
 ## Sidebars
 
-`src/route-middleware.ts` gives each page its sidebar, and previous and next, which follow it and never lead out of it. Starlight's own
-`sidebar` option stays empty.
+`src/route-middleware.ts` gives each page its sidebar, and previous and next, which follow its order. They skip a page that opens another
+sidebar, so they never lead out of a package or a tab. Starlight's own `sidebar` option stays empty.
 
 | Sidebar | Shown on | Groups and order |
 | --- | --- | --- |

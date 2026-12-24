@@ -1,6 +1,6 @@
 import { describeDocFile } from '@docs-platform/model/content-rules';
 import { describe, expect, it } from 'vitest';
-import { buildSidebars, toStarlight, type SidebarGroup } from '../src/navigation/sidebar.ts';
+import { buildSidebars, toStarlight, type Sidebar } from '../src/navigation/sidebar.ts';
 
 const table = (...rows: string[]): string => `| Feature | What it does |\n| --- | --- |\n${rows.map((row) => `| ${row} | Text |\n`).join('')}\n`;
 
@@ -54,8 +54,12 @@ const sidebars = buildSidebars(
   Object.entries(SOURCES).map(([path, markdown]) => describeDocFile(path, markdown)),
   new Map(Object.entries(SOURCES)),
 );
-const groupsOf = (key: string): SidebarGroup[] => sidebars.get(key)?.groups ?? [];
-const titles = (key: string): [string | undefined, string[]][] => groupsOf(key).map(({ label, pages }) => [label, pages.map((page) => page.title)]);
+const sidebarOf = (key: string): Sidebar => {
+  const sidebar = sidebars.get(key);
+  if (sidebar === undefined) throw new Error(key);
+  return sidebar;
+};
+const titles = (key: string): [string | undefined, string[]][] => sidebarOf(key).groups.map(({ label, pages }) => [label, pages.map((page) => page.title)]);
 
 describe('buildSidebars', () => {
   it.each([
@@ -108,7 +112,7 @@ describe('buildSidebars', () => {
 
 describe('toStarlight', () => {
   it('marks the page and names it "Overview" in the list, but by its title in previous and next', () => {
-    const { sidebar, pagination } = toStarlight(groupsOf('packages/grouped'), 'grouped/02-b.md');
+    const { sidebar, pagination } = toStarlight(sidebarOf('packages/grouped'), 'grouped/02-b.md');
     expect(sidebar.slice(0, 2)).toMatchObject([
       { type: 'link', label: 'Overview', href: '/grouped/', isCurrent: false },
       { type: 'group', label: 'Second first', entries: [{ label: 'B', href: '/grouped/02-b/', isCurrent: true }], collapsed: false },
@@ -117,8 +121,23 @@ describe('toStarlight', () => {
   });
 
   it('has no previous before the first page and no next after the last one', () => {
-    expect(toStarlight(groupsOf('packages/grouped'), 'grouped/README.md').pagination.prev).toBeUndefined();
-    expect(toStarlight(groupsOf('packages/grouped'), 'grouped/03-forgotten.md').pagination.next).toBeUndefined();
-    expect(toStarlight(groupsOf('docs'), 'README.md').pagination).toEqual({ prev: undefined, next: undefined });
+    expect(toStarlight(sidebarOf('packages/grouped'), 'grouped/README.md').pagination.prev).toBeUndefined();
+    expect(toStarlight(sidebarOf('packages/grouped'), 'grouped/03-forgotten.md').pagination.next).toBeUndefined();
+    expect(toStarlight(sidebarOf('docs'), 'README.md').pagination).toEqual({ prev: undefined, next: undefined });
+  });
+
+  it('skips pages that open the sidebar of another tab', () => {
+    const next = (key: string, page: string): string | undefined => toStarlight(sidebarOf(key), page).pagination.next?.label;
+    expect(next('packages/manifest', 'manifest/README.md')).toBe('Format');
+    expect(next('packages/manifest', 'manifest/01-format.md')).toBeUndefined();
+    expect(next('packages/compiler', 'compiler/README.md')).toBeUndefined();
+    expect(next('docs', 'manifest/deploying.md')).toBe('Checklist');
+  });
+
+  it('folds a group of more than 30 pages', () => {
+    const pages = Array.from({ length: 31 }, (_, index) => describeDocFile(`big/${String(index)}.md`, '# Page'));
+    const folded = (count: number): unknown => toStarlight({ groups: [{ label: 'Big', pages: pages.slice(0, count) }], order: [] }, '').sidebar;
+    expect(folded(30)).toMatchObject([{ collapsed: false }]);
+    expect(folded(31)).toMatchObject([{ collapsed: true }]);
   });
 });

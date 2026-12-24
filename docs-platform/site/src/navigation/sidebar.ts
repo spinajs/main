@@ -14,6 +14,8 @@ export interface SidebarGroup {
 
 export interface Sidebar {
   groups: SidebarGroup[];
+  /** The pages that previous and next lead through: those that open this sidebar. */
+  order: DocFileInfo[];
   /** Only in the sidebar of a package. The area is its section in `docs/README.md`. */
   package?: { name: string; area: string | undefined };
 }
@@ -30,19 +32,20 @@ export function buildSidebars(pages: readonly DocFileInfo[], markdown: ReadonlyM
   const areas = parseIndexGroups(index);
   const guides = sectionPages(index, GUIDES);
   const guideSet = new Set(guides);
+  const tab = (page: DocFileInfo): TabId => tabOf(page, guideSet);
   const inTab = Map.groupBy(
     pages.filter((page) => page.sourcePath !== INDEX_SOURCE),
-    (page) => tabOf(page, guideSet),
+    tab,
   );
   const sidebars = new Map<string, Sidebar>();
-  for (const [tab, own] of inTab) {
-    if (tab !== 'packages') sidebars.set(sidebarKey(tab, ''), { groups: tabGroups(own, guides, areas) });
+  for (const [id, own] of inTab) {
+    if (id === 'packages') continue;
+    const groups = tabGroups(own, guides, areas);
+    sidebars.set(sidebarKey(id, ''), { groups, order: groups.flatMap((group) => group.pages) });
   }
-  // The compiler has more than 100 pages in the tab "Tooling". Its own sidebar shows those that its README links.
-  const tooling = new Set(inTab.get('tooling'));
   const folders = Map.groupBy(pages, (page) => page.package);
   for (const folder of new Set(inTab.get('packages')?.map((page) => page.package))) {
-    sidebars.set(sidebarKey('packages', folder), packageSidebar(folder, folders.get(folder) ?? [], tooling, markdown.get(`${folder}/README.md`) ?? '', areas));
+    sidebars.set(sidebarKey('packages', folder), packageSidebar(folder, folders.get(folder) ?? [], tab, markdown.get(`${folder}/README.md`) ?? '', areas));
   }
   return sidebars;
 }
@@ -51,8 +54,8 @@ export function sidebarKey(tab: TabId, folder: string): string {
   return tab === 'packages' ? `packages/${folder}` : tab;
 }
 
-/** The feature table of the README sets the groups and the order. Pages in `elsewhere` appear only when it links them. */
-function packageSidebar(folder: string, pages: readonly DocFileInfo[], elsewhere: ReadonlySet<DocFileInfo>, readme: string, areas: readonly IndexGroup[]): Sidebar {
+/** The feature table of the README sets the groups and the order. */
+function packageSidebar(folder: string, pages: readonly DocFileInfo[], tab: (page: DocFileInfo) => TabId, readme: string, areas: readonly IndexGroup[]): Sidebar {
   const sourcePath = `${folder}/README.md`;
   const isRecipe = (page: DocFileInfo): boolean => page.sourcePath.startsWith(`${folder}/recipes/`);
   const sorted = [...pages].sort(byFileOrder);
@@ -77,10 +80,15 @@ function packageSidebar(folder: string, pages: readonly DocFileInfo[], elsewhere
   place(RECIPES, sorted.filter(isRecipe));
   place(
     features.length === 0 ? undefined : NOT_IN_TABLE,
-    sorted.filter((page) => !elsewhere.has(page)),
+    // The compiler has more than 100 pages in that tab.
+    sorted.filter((page) => tab(page) !== 'tooling'),
   );
   const area = areas.find(({ members }) => members.some((member) => member.kind === 'package' && member.name === folder))?.label;
-  return { groups: [...groups].map(([label, own]) => ({ label, pages: own })), package: { name: overview?.title ?? folder, area } };
+  return {
+    groups: [...groups].map(([label, own]) => ({ label, pages: own })),
+    order: [...groups.values()].flat().filter((page) => tab(page) === 'packages'),
+    package: { name: overview?.title ?? folder, area },
+  };
 }
 
 /** Each folder with a README in this tab is a group. The order is that of `docs/README.md`, inside a folder that of the file names. */
@@ -96,15 +104,14 @@ function tabGroups(pages: readonly DocFileInfo[], guides: readonly string[], are
   return [...Map.groupBy(sorted, (page) => (guides.includes(page.sourcePath) ? GUIDES : folderTitles.get(folderOf(page))))].map(([label, own]) => ({ label, pages: own }));
 }
 
-export function toStarlight(groups: readonly SidebarGroup[], current: string): Pick<StarlightRouteData, 'sidebar' | 'pagination'> {
+export function toStarlight({ groups, order }: Sidebar, current: string): Pick<StarlightRouteData, 'sidebar' | 'pagination'> {
   const sidebar = groups.flatMap(({ label, pages }): StarlightSidebar => {
     const links = pages.map((page) => link(page, isOverview(page) ? 'Overview' : page.title, current));
     return label === undefined ? links : [{ type: 'group', label, entries: links, collapsed: links.length > MAX_OPEN, badge: undefined }];
   });
-  const pages = groups.flatMap((group) => group.pages);
-  const place = pages.findIndex((page) => page.sourcePath === current);
+  const place = order.findIndex((page) => page.sourcePath === current);
   const neighbour = (page: DocFileInfo | undefined): StarlightRouteData['pagination']['prev'] => page && link(page, page.title, current);
-  return { sidebar, pagination: place === -1 ? { prev: undefined, next: undefined } : { prev: neighbour(pages[place - 1]), next: neighbour(pages[place + 1]) } };
+  return { sidebar, pagination: place === -1 ? { prev: undefined, next: undefined } : { prev: neighbour(order[place - 1]), next: neighbour(order[place + 1]) } };
 }
 
 function link(page: DocFileInfo, label: string, current: string): Extract<StarlightSidebar[number], { type: 'link' }> {

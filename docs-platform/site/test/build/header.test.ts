@@ -13,7 +13,8 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
   let browser: Browser;
 
   beforeAll(async () => {
-    fixture = await createFixture({ ...FIXTURE_TRACKED, 'docs/getting-started.md': '# Getting started\n\nText.\n', 'docs/examples/README.md': '# Examples\n\nText.\n', 'docs/tooling.md': '# Tooling\n\nText.\n', 'docs/beta/01-long.md': `# Long\n\n## One\n\n${'Text.\n\n'.repeat(40)}## Two\n\n${'Text.\n\n'.repeat(40)}` });
+    const recipes = Array.from({ length: 25 }, (_, index) => [`docs/alpha/recipes/${String(index + 10)}-recipe.md`, `# Recipe ${String(index + 10)}\n\nText.\n`] as const);
+    fixture = await createFixture({ ...FIXTURE_TRACKED, ...Object.fromEntries(recipes), 'docs/getting-started.md': '# Getting started\n\nText.\n', 'docs/examples/README.md': '# Examples\n\nText.\n', 'docs/tooling.md': '# Tooling\n\nText.\n', 'docs/beta/01-long.md': `# Long\n\n## One\n\n${'Text.\n\n'.repeat(40)}## Two\n\n${'Text.\n\n'.repeat(40)}` });
     const { code, output } = await buildSite(fixture);
     expect(code, output).toBe(0);
     browser = await chromium.launch();
@@ -87,6 +88,25 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
     await list.locator('[aria-current]', { hasText: 'Two' }).waitFor();
     await page.goBack();
     await list.locator('[aria-current]:visible').waitFor({ state: 'detached' });
+    await page.close();
+  });
+
+  it('scrolls the sidebar to the current page, but not after a click in it', async () => {
+    const page = await open('/alpha/recipes/34-recipe/', { viewport: { width: 1440, height: 600 } });
+    const sidebar = page.locator('#starlight__sidebar');
+    const current = sidebar.locator('[aria-current="page"]');
+    const scrollTop = (): Promise<number> => sidebar.evaluate((element) => element.scrollTop);
+    const box = await current.boundingBox();
+    expect(box?.y).toBeGreaterThan(64);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(600);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await sidebar.evaluate((element) => {
+      element.scrollTop = 300;
+    });
+    await sidebar.getByRole('link', { name: 'Recipe 20' }).click();
+    await page.waitForURL('**/20-recipe/');
+    expect(await current.textContent()).toBe('Recipe 20');
+    expect(await scrollTop()).toBe(300);
     await page.close();
   });
 

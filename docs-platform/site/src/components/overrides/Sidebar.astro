@@ -26,6 +26,11 @@ const Box = index ? 'a' : 'div';
   <SidebarSublist sublist={sidebar} />
 </SidebarPersister>
 
+{/* Inline, so the list does not move after the first paint. The persister above has already put back the scroll position. */}
+<script is:inline aria-hidden="true">
+  document.querySelector('#starlight__sidebar [aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+</script>
+
 <style>
   .back {
     display: flex;
@@ -119,7 +124,6 @@ const Box = index ? 'a' : 'div';
     }
 
     summary {
-      min-height: 1.5rem;
       color: var(--docs-text-soft);
       letter-spacing: var(--docs-tracking-label);
       text-transform: uppercase;
@@ -147,6 +151,10 @@ const Box = index ? 'a' : 'div';
   @media (min-width: 50rem) {
     .sidebar-content {
       padding: 2rem 1.25rem 2.5rem 2rem;
+    }
+
+    .sidebar-content .top-level summary {
+      min-height: 1.5rem;
     }
   }
 </style>

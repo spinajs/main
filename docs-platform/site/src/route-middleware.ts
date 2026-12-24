@@ -9,9 +9,9 @@ export const onRequest = defineRouteMiddleware((context) => {
   const meta = readDocMeta(route.entry.data);
   const sidebar = currentSidebar(route.entry.data);
   if (meta && sidebar) {
-    Object.assign(route, toStarlight(sidebar.groups, meta.sourcePath));
+    Object.assign(route, toStarlight(sidebar, meta.sourcePath));
     // A tab with one page, such as "What's new", has nothing to list.
-    if (sidebar.package === undefined && sidebar.groups.flatMap(({ pages }) => pages).length === 1) route.hasSidebar = false;
+    if (sidebar.package === undefined && sidebar.order.length === 1) route.hasSidebar = false;
   }
   // PackagePage.astro prints these headings, so Starlight does not find them in the Markdown.
   if (meta?.facts) route.toc?.items.push(...refSections(meta.facts).map(({ id, label }) => ({ depth: 2, slug: id, text: label, children: [] })));
