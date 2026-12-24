@@ -90,6 +90,20 @@ Read more: [<page title>](<path>)
 - Add a line under `## What's new` in `docs/README.md`, newest first.
 - The version label, the package count and the links to other releases are computed. Do not write them. No note that the release is not on npm yet either: the label says "(next)" until it is.
 
+## Pages of cards
+
+The site shows a table with exactly these columns as cards, one card per row. With other columns it stays a table.
+
+| Columns | Page |
+| --- | --- |
+| `Tool`, `What you get`, `Command`, `Packages` | `docs/tooling.md` |
+| `Example`, `What it shows`, `Part`, `Packages` | `docs/examples/README.md` |
+| `Tool`, `How`, `What it does`, `Where` | `docs/integrations/README.md` |
+
+- The first cell of a tool or an example is one link and nothing else: it covers the card. An integration has its links under `Where`.
+- `Part` makes the filter above the examples. Use a part that is there; a new one adds a button.
+- The code of an example card stands under `## The code at a glance`: an H3 that is the same link as in the table, then one short `ts` block. Copy it from the example; lines up to about 50 characters show without scrolling. A row without one is a card without code.
+
 ## Docs index
 
 `docs/README.md` is also the home page of the docs site. The site finds each part by its heading or by the first header of its table. `check:docs` does **not** notice a renamed one: the part disappears from the page or moves.

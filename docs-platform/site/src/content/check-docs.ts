@@ -47,6 +47,7 @@ export async function checkDocs(repoRoot: string): Promise<string[]> {
 const TEMPLATE_RULES: Record<PageTemplate, ((markdown: string) => ConventionProblem[]) | undefined> = {
   article: undefined,
   home: (markdown) => [...validateIndex(markdown), ...validateStartGroups(markdown)],
+  landing: undefined,
   package: undefined,
   'whats-new': whatsNewProblems,
 };

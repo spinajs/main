@@ -4,6 +4,7 @@ import { readDocMeta } from '../../content/doc-meta.ts';
 import { splitLead } from '../../content/lead.ts';
 import ContentsBox from '../ContentsBox.astro';
 import HomePage from '../HomePage.astro';
+import LandingPage from '../LandingPage.astro';
 import PackagePage from '../PackagePage.astro';
 import Chip from '../ui/Chip.astro';
 import WhatsNewPage from '../WhatsNewPage.astro';
@@ -24,6 +25,8 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
           <HomePage />
         ) : meta?.pageTemplate === 'whats-new' ? (
           <WhatsNewPage html={await Astro.slots.render('default')} sourcePath={meta.sourcePath} />
+        ) : meta?.pageTemplate === 'landing' ? (
+          <LandingPage html={await Astro.slots.render('default')} />
         ) : (
           <slot />
         )}

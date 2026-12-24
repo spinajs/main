@@ -20,10 +20,10 @@ import { removeTitle } from './title.ts';
 import { loadDocsTree, type DocSource } from './tree.ts';
 
 /** Bump when the stored entry shape or the rendering pipeline changes, so cached entries are rendered again. */
-const ENTRY_FORMAT = 9;
+const ENTRY_FORMAT = 10;
 
 /** `splash` is a landing page. Its component in MarkdownContent.astro prints the H1. */
-const STARLIGHT_TEMPLATES: Record<PageTemplate, 'doc' | 'splash'> = { article: 'doc', home: 'splash', package: 'doc', 'whats-new': 'splash' };
+const STARLIGHT_TEMPLATES: Record<PageTemplate, 'doc' | 'splash'> = { article: 'doc', home: 'splash', landing: 'splash', package: 'doc', 'whats-new': 'splash' };
 
 interface PreparedPage {
   page: DocSource;
