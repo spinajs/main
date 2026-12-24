@@ -1,8 +1,6 @@
 # `@spinajs/tracing`
 
-OpenTelemetry bootstrap for SpinaJS: context manager, W3C propagation and one tracer provider with pluggable span processors.
-
-This page shows what the framework traces by default, where each span comes from and how spans relate. The feature pages are the API reference, the recipes cover configuration, export and tests.
+OpenTelemetry tracing for SpinaJS apps. The framework starts spans for requests, queries, messages and jobs and continues the trace of an incoming request; you add spans around your own code. Trace ids work at once, but spans are recorded only when you attach a span processor.
 
 ## Install
 
@@ -14,14 +12,11 @@ npm install @spinajs/tracing
 
 | Feature | What it does |
 | --- | --- |
-| [Span attribute names](01-span-attributes.md) | `SpinaAttr`: the `spina.*` attribute keys, with the packages that set each; `spina.tenant.id` is set by `@spinajs/tenancy-tracing` |
-| [Provider, sampling and processors](02-provider-sampling-and-processors.md) | Who owns the tracer provider, `TracingOptions`, the samplers, the `SpanProcessorHub`, what runs with tracing off |
-| [Spans and trace context](03-spans-and-trace-context.md) | `withSpan`, the trace id helpers, inject and extract, where the active span follows your code, what must not go into an attribute |
-| [Where each span comes from](#where-each-span-comes-from) | Every span the framework starts: name, kind, package |
-
-## Recipes
-
-Step-by-step guides for common tasks, from spans around your own code to sampling, exporters, trace propagation and span assertions in tests: [tracing recipes](recipes/README.md).
+| [Framework spans](04-framework-spans.md) | Look up the spans SpinaJS starts by itself, how they nest and how they record errors |
+| [Spans and trace context](03-spans-and-trace-context.md) | Add your own spans, read the current trace id, pass a trace to another process |
+| [Provider, sampling and processors](02-provider-sampling-and-processors.md) | Choose which traces are recorded, attach span processors, or use your own SDK |
+| [Span attribute names](01-span-attributes.md) | Reuse the `spina.*` attribute keys of the framework on your own spans |
+| [Recipes](recipes/README.md) | Step-by-step guides, from your first span to sampling, exporters and span tests |
 
 ## Quick start
 
@@ -36,13 +31,17 @@ export async function renderInvoice(invoiceId: number): Promise<void> {
 }
 ```
 
+## Not in this package
+
+It does not send spans to a backend: [`@spinajs/telemetry-otel`](../telemetry-otel/README.md) exports them over OTLP/HTTP, or you [attach a processor of your own](recipes/03-export-spans.md). It does not put the tenant on spans: [`@spinajs/tenancy-tracing`](../tenancy-tracing/README.md) does.
+
 ## What is on by default
 
-Started without a span processor, tracing runs in **id-only mode**. Every span gets a trace id and a span id, an inbound `traceparent` is continued, outbound calls and messages carry one, every HTTP response has a `traceparent` header, and log lines carry `traceId` and `spanId`. Nothing is recorded or exported: attributes and events set on a span are dropped. The first processor you attach turns recording on; see [Configure tracing](recipes/02-configure-tracing.md#how-it-works) and [Send spans to a backend or the console](recipes/03-export-spans.md).
+Started without a span processor, tracing runs in **id-only mode**. Every span gets a trace id and a span id, an inbound `traceparent` is continued, queue messages and commands of `@spinajs/http-socket-client` carry one, every HTTP response has a `traceparent` header, and log lines carry `traceId` and `spanId`. Nothing is recorded or exported: attributes and events set on a span are dropped. The first processor you attach that is not an enricher turns recording on; see [Configure tracing](recipes/02-configure-tracing.md#how-it-works) and [Send spans to a backend or the console](recipes/03-export-spans.md). An HTTP call of your own carries the trace only when you [inject it](03-spans-and-trace-context.md#inject-and-extract).
 
 ## Related packages
 
 - [`@spinajs/tenancy`](../tenancy/README.md): the tenant scope whose id `SpinaAttr.Tenant` names.
 - [`@spinajs/tenancy-tracing`](../tenancy-tracing/README.md): sets `SpinaAttr.Tenant` on every span from that scope.
 - [`@spinajs/log`](../log/12-async-context-and-tracing.md): the same tenant as the `Tenant` field of log lines.
-- [`@spinajs/telemetry-otel`](../telemetry-otel/README.md): tracing service and span processors.
+- [`@spinajs/telemetry-otel`](../telemetry-otel/README.md): sends the spans to a backend over OTLP/HTTP.
