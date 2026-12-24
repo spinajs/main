@@ -48,4 +48,14 @@ describe("loki delivery", () => {
 
     expect(dropped).to.deep.eq(["last"]);
   });
+
+  it("does not push entries of its own logger", async () => {
+    const target = new StubbedLokiTarget();
+    target.post.resolves({});
+
+    target.write(entry("LogLokiTarget", "Wrote buffered messages"));
+    await target.forceFlush();
+
+    expect(target.post.called).to.eq(false);
+  });
 });

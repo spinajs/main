@@ -119,7 +119,7 @@ The full rules are in [Delivery, retry and buffering](../02-delivery-and-retry.m
 - **Slow shutdown during an outage.** A flush against an unreachable Loki retries for up to about 25 s with the default `timeout`, and `forceFlush()` waits for a running flush first. Give your shutdown that much time, or lower `timeout`.
 - **`500` is not retried.** Loki answering `500` drops the batch to the spill at once.
 - **`RetryingTarget` around Loki does nothing.** The Loki target never rejects a write, so a retrying wrapper never retries.
-- **A `*` rule that also matches `LogLokiTarget`.** Without the `final` rule before it, the target's own error lines go back into the Loki buffer they report on.
+- **No rule for `LogLokiTarget`.** The Loki target ignores its own error lines, and the group counts them as accepted. When `*` routes only to the group, a failing push shows up nowhere.
 - **Repeated entries.** A request that reached Loki but timed out is sent again, so a line can appear twice.
 
 ## See also
