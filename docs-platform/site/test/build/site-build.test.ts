@@ -80,9 +80,9 @@ describe('site build over a fixture repository', () => {
     expect(html).toMatch(/<a class="back" href="\/packages\/"/);
     expect(html).toMatch(/<a class="package" href="\/packages\/#core"[^>]*><span class="area"[^>]*>Core<\/span><span class="name"[^>]*>@spinajs\/alpha<\/span><\/a>/);
     expect(html).toMatch(/<a href="\/alpha\/" rel="prev"[\s\S]*?<span class="link-title[^>]*>@spinajs\/alpha</);
-    expect(html).toMatch(/<a href="\/alpha\/02-conventions\/" rel="next"/);
-    // The last page of a package, and a package that no area lists.
-    expect(await readDist(fixture, 'alpha/02-conventions/index.html')).not.toContain('rel="next"');
+    expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<a href="\/alpha\/01-first\/" rel="next"/);
+    // The page after it is a guide and opens the sidebar of the Docs tab.
+    expect(html).not.toContain('rel="next"');
     expect(await readDist(fixture, 'beta/index.html')).toMatch(/<a class="package" href="\/packages\/"[^>]*><span class="area"[^>]*>Package<\/span>/);
   });
 
