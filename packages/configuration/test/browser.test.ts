@@ -98,6 +98,7 @@ describe('Browser configuration tests', () => {
     expect(config.get(['nested', 'lazy'], 'fallback')).to.eq('fallback');
     expect(config.get('nested.lazy')).to.eq(null);
     expect(config.get('nested.empty', 'fallback')).to.eq(null);
+    expect(config.get('missing.path', null)).to.eq(null);
 
     value = 'ready';
     expect(config.get('root', 'fallback')).to.eq('ready');

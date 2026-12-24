@@ -50,7 +50,7 @@ export class BrowserFrameworkConfiguration extends Configuration {
 
   public get<T>(path: string[] | string, defaultValue?: T): T {
     const value = _.get(this.Config, path, defaultValue) as T;
-    return value === null && defaultValue !== undefined && this.isLazy(path) ? defaultValue : value;
+    return value === null && defaultValue !== undefined && defaultValue !== null && this.isLazy(path) ? defaultValue : value;
   }
 
   private isLazy(path: string[] | string): boolean {
