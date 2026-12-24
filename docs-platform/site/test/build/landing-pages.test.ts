@@ -1,14 +1,22 @@
+import { join } from 'node:path';
+import { AxeBuilder } from '@axe-core/playwright';
+import { chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildSite, createFixture, readDesignTree, readDist, removeFixture, type SiteFixture } from './fixture.ts';
 
-describe('landing pages with cards', () => {
+const ORIGIN = 'https://docs.test';
+const PLAYWRIGHT = process.env.DOCS_TEST_PLAYWRIGHT === '1';
+// One of each kind. /parts/ has every variant of the shared parts.
+const PAGES = ['/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/integrations/', '/parts/', '/404.html'];
+
+describe('pages of the design fixture', () => {
   let fixture: SiteFixture;
   let examples: string;
   let tooling: string;
 
   beforeAll(async () => {
     fixture = await createFixture(await readDesignTree());
-    const { code, output } = await buildSite(fixture);
+    const { code, output } = await buildSite(fixture, { DOCS_MERMAID: PLAYWRIGHT ? 'svg' : 'source' }, ['--config', 'test/build/design.config.ts']);
     expect(code, output).toBe(0);
     [examples, tooling] = await Promise.all([readDist(fixture, 'examples/index.html'), readDist(fixture, 'tooling/index.html')]);
   });
@@ -43,5 +51,43 @@ describe('landing pages with cards', () => {
     const markdown = await readDist(fixture, 'examples/README.md');
     expect(markdown).toContain('| Example | What it shows | Part | Packages |');
     expect(markdown).toContain('## The code at a glance');
+  });
+
+  // Needs `npx playwright install chromium`; CI and local runs opt in with DOCS_TEST_PLAYWRIGHT=1.
+  it.runIf(PLAYWRIGHT)('has nothing that breaks a WCAG 2.2 A or AA rule of axe', async () => {
+    const browser = await chromium.launch();
+    const problems: string[] = [];
+    const checkTheme = async (theme: string): Promise<void> => {
+      const context = await browser.newContext();
+      await context.addInitScript(`localStorage.setItem('starlight-theme', '${theme}')`);
+      const page = await context.newPage();
+      await page.route(`${ORIGIN}/**`, (route) => {
+        const { pathname } = new URL(route.request().url());
+        return route.fulfill({ path: join(fixture.outDir, pathname.endsWith('/') ? `${pathname}index.html` : pathname) });
+      });
+      const check = async (name: string): Promise<void> => {
+        const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+        problems.push(...violations.flatMap(({ id, nodes }) => nodes.map(({ target, failureSummary }) => `${name} (${theme}): ${id} at ${target.join(' ')}: ${(failureSummary ?? '').replace(/\s+/g, ' ')}`)));
+      };
+      for (const path of PAGES) {
+        await page.goto(ORIGIN + path, { waitUntil: 'networkidle' });
+        await check(path);
+      }
+      await page.keyboard.press('Control+k');
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('searchbox').fill('controller');
+      await dialog.getByRole('listitem').getByRole('link').first().waitFor();
+      await check('search window');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${ORIGIN}/http/`);
+      await page.click('.menu-button');
+      await check('phone menu');
+    };
+    try {
+      await Promise.all(['dark', 'light'].map(checkTheme));
+    } finally {
+      await browser.close();
+    }
+    expect(problems.join('\n')).toBe('');
   });
 });
