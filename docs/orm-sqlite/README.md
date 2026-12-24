@@ -85,7 +85,7 @@ It does not create databases or the directory a database file lives in, run sche
 | Upsert | `ON CONFLICT(...) DO UPDATE SET c = excluded.c`, one or more rows |
 | Insert or ignore | `INSERT OR IGNORE`, one or more rows |
 | Isolation levels | `SERIALIZABLE` only |
-| Retries | `SQLITE_BUSY` only, on the same handle, never inside a transaction |
+| Retries | `SQLITE_BUSY` only, without reopening the database, never inside a transaction |
 | DDL in a transaction | Rolls back with the transaction |
 | Datetime columns | `TEXT`, written as ISO 8601 in UTC |
 | `BIGINT` and `DECIMAL` read back | Both as numbers; a whole number is exact up to 2^53 - 1 |

@@ -10,6 +10,7 @@ From this directory, no server needed:
 `npx mocha --config ../orm-sqlite/.mocharc.json test/errors.test.ts --grep "23505" --bail`. The own `.mocharc.json` adds
 the whole suite to a file argument.
 
+- `npm test` needs no server: the unit suites compile against `FakePostgresDriver` (`test/fixture.ts`).
 - **Never run `npm run test:integration`**: `infra.test.ts` runs `docker restart` on the shared container.
 - The integration suites use the container of `docker compose --profile test up -d postgres` (repository root) on port
   15432; `ORM_TEST_POSTGRES_PORT` moves it.
