@@ -134,7 +134,7 @@ export default {
 
 ## How it works
 
-- `PgliteOrmDriver` extends `PostgresOrmDriver`. Every compiler, value converter, type parser and error mapping of the postgres driver runs unchanged, so a unique key failure is a `UniqueViolation` and `numeric` comes back as a string, as on a server. See [What matches a server](../README.md#what-matches-a-server).
+- `PgliteOrmDriver` extends `PostgresOrmDriver`. Every compiler, value converter, type parser and error mapping of the postgres driver runs unchanged, so a unique key failure is a `UniqueViolation` and `numeric` comes back as a string, as on a server. See [What matches a server](../02-differences-from-a-server.md#what-matches-a-server).
 - `connect()` calls `PGlite.create()` with `Filename` as the data directory, runs `SET TimeZone TO 'UTC'`, creates `Options.Schema` and sets the `search_path`. The instance is wrapped in a pool with one client: the one PGlite session.
 - The migration lock is the lock-table row (`spinajs_migration_lock`). The postgres session lock needs a second session, which PGlite does not have.
 
@@ -165,7 +165,8 @@ What differs from `orm-driver-postgres` on a server:
 
 ## See also
 
-- [`@spinajs/orm-pglite`](../README.md): every connection option, what matches and what differs from a server
-- [`@spinajs/orm-postgres`: Connection and pooling](../../orm-postgres/01-connection-and-pooling.md)
+- [Connection](../01-connection.md): every connection option
+- [Differences from a server](../02-differences-from-a-server.md): what matches and what does not
+- [`@spinajs/orm-postgres`: Connection](../../orm-postgres/01-connection-and-pooling.md)
 - [Map a table to a model and query it](../../orm/recipes/01-model-a-table-and-query-it.md)
 - [Change the schema with a migration](../../orm/recipes/08-change-the-schema-with-a-migration.md)

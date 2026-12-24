@@ -251,7 +251,7 @@ Registered under `'orm-driver-mysql'`, it replaces the stock driver for every co
 
 ## Migration lock
 
-The driver registers `MySqlMigrationLock` as the migration run lock ([Locking](../orm/10-migrations.md#locking)). `mySqlLockName(key)` (exported) returns the `GET_LOCK` name it takes for a lock key.
+The driver registers `MySqlMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)). `mySqlLockName(key)` (exported) returns the `GET_LOCK` name it takes for a lock key.
 
 1. It takes `GET_LOCK('spinajs_mig_<sha1 of the lock key>', 0)`, polled, on a connection of its own from `openDedicatedConnection()`, outside the pool, with the connection attribute `program_name` set to `spinajs-migration-lock:<Name>` and `wait_timeout` raised to 2147483 s (about 24 days, the largest value every platform accepts), so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`. GET_LOCK names are server-wide and limited to 64 characters, so the key, which names the database, is hashed. `MySqlSSHOrmDriver` opens that connection through its own SSH channel (`dedicatedConnectionOptions()`).
 2. After `GET_LOCK` it also takes the lock-table row, so a process that takes only the row is kept out.

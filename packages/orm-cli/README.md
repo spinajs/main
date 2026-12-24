@@ -1,7 +1,7 @@
 # @spinajs/orm-cli
 
-Command line front end for spinajs ORM migrations. Six commands — apply, seed, roll back,
-report, force a state, scaffold — over `OrmMigrator` and its `Runner` in `@spinajs/orm`.
+Command line front end for spinajs ORM migrations. Seven commands: apply, seed, roll back, report,
+force a state, scaffold, and generate from the models. All but `migrate-create` run on `@spinajs/orm`.
 
 `npx spinajs migrate-up` is the deploy step. The application never migrates: its `Orm.resolve()`
 fails with `PendingMigrationsException` while a migration is pending or failed, so run
@@ -26,6 +26,7 @@ Full documentation lives in **[docs/](../../docs/orm-cli/README.md)**.
 | 06 | [The CLI migrator](../../docs/orm-cli/06-cli-orm.md) |
 | 07 | [Command discovery](../../docs/orm-cli/07-command-discovery.md) |
 | 08 | [Customizing commands](../../docs/orm-cli/08-customizing-commands.md) |
+| 09 | [Generating migrations](../../docs/orm-cli/09-generating-migrations.md) |
 | 09 | [Seeding](../../docs/orm-cli/09-seeding.md) |
 
 ## Install
@@ -92,6 +93,7 @@ Worth knowing:
 | `migrate-status` | `-c, --connection [connection]`, `--json` | Prints one line per migration per connection, with its applied-at time, and the pending list; the deploy gate |
 | `migrate-resolve` | `-n, --name [name]` (required), `--applied`, `--rolled-back` | Records the outcome of a FAILED migration |
 | `migrate-create` | `-n, --name [name]` (required), `-d, --dir [dir]`, `-c, --connection [connection]` | Scaffolds a migration file |
+| `migrate-diff` | `[name]`, `-c, --connection [connection]`, `--check`, `--sql`, more on [its page](../../docs/orm-cli/09-generating-migrations.md) | Writes a migration from the difference between the models and the database; needs a build manifest |
 
 ### `migrate-up`
 
@@ -235,6 +237,7 @@ files are re-exported elsewhere in spinajs.
 | `migrate-status` | every migration is applied | anything is pending or failed |
 | `migrate-resolve` | the state was recorded | both/neither flag given; the row is neither failed nor interrupted |
 | `migrate-create` | file written | invalid name or connection; the file already exists |
+| `migrate-diff` | file written, DDL printed, or no difference | `--check` with a difference; an error diagnostic; invalid name, connection, package or manifest |
 
 `migrate-status` is meant to be a deploy gate — "is this database current?" — so an un-run
 migration is a "no", not just a failed one.
