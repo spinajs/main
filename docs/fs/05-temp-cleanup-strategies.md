@@ -9,7 +9,7 @@ A cleanup strategy decides which temp files are stale, deletes them, and owns th
 3. It resolves the class. Strategies are `@NewInstance()`, so each temp provider gets its own instance and schedule.
 4. When `cleanup` is `true`, it calls `start(backend, options)`. `backend` is the backend provider; `options` is the whole temp provider entry, custom keys included, after the [check](01-providers-and-configuration.md#provider-options): `cleanupInterval` and `maxFileAge` always have a value.
 5. The schedule calls `safeCleanup(backend, options)`, which runs `cleanup()` and logs a warning instead of throwing.
-6. `fsTemp.dispose()` calls `stop()`.
+6. `fsTemp.dispose()` calls `stop()`, then waits in `idle()` for a sweep that is still running.
 
 ## Configuration
 
@@ -37,6 +37,7 @@ The sweep takes the age from `CreationTime`, or from `ModifiedTime` when `Creati
 | `cleanup(fs, options)` | One sweep over the backend. |
 | `start(fs, options)` | Starts the schedule. Must not leak an earlier schedule when called twice. |
 | `stop()` | Stops the schedule. Safe to call more than once. |
+| `idle()` | Not abstract. Resolves once every sweep started with `safeCleanup()` has ended. |
 | `safeCleanup(fs, options)` | Protected. Wraps `cleanup()` in a try/catch with a warning log; call it from your schedule. |
 | `Logger` | Protected `Log` for the `fs` logger. |
 
@@ -142,7 +143,7 @@ export class SweepOnStartTempCleanupStrategy extends MaxAgeTempCleanupStrategy {
 
 ## Best practices
 
-- Call `safeCleanup()`, not `cleanup()`, from your schedule: a remote backend that fails must not crash a timer callback.
+- Call `safeCleanup()`, not `cleanup()`, from your schedule: a remote backend that fails must not crash a timer callback, and `dispose()` waits only for sweeps started with `safeCleanup()`.
 - Call `this.stop()` at the start of `start()`, and `unref()` your timer so it does not hold the process open.
 - Put custom keys of your strategy in the temp provider entry, declare them with `@OptionsSchema` on a subclass of `fsTemp`, and type them with an interface extending `IFsTempOptions`.
 

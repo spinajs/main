@@ -13,7 +13,7 @@
 5. It resolves a new strategy instance. With `cleanup: false` it logs that cleanup is off and stops here.
 6. Otherwise it calls `strategy.start(backend, options)`. A strategy may throw here, eg. `CronTempCleanupStrategy` without `cleanupCronExpression`, which fails the boot.
 7. Every file call (`read`, `write`, `zip`, ...) runs the backend's public method from the temp provider's `doX` hook. That call happens inside the action frame, so [middlewares](07-middlewares.md#important-behaviour) check it once, as the temp fs; `upload` options are forwarded. `zip()` and `unzip()` default their destination to the temp provider, not the backend.
-8. `dispose()` stops the strategy. It does **not** dispose the backend.
+8. `dispose()` stops the strategy and waits for a running sweep to end. It does **not** dispose the backend.
 
 ## Configuration
 
