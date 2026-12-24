@@ -9,7 +9,7 @@ function compiled(query: { toDB(): ICompilerOutput | ICompilerOutput[] }): IComp
   return query.toDB() as ICompilerOutput;
 }
 
-describe('mssql Wrapper.Text', function () {
+describe('mssql Wrapper', function () {
   this.timeout(15000);
 
   let driver: MsSqlOrmDriver;
@@ -20,6 +20,11 @@ describe('mssql Wrapper.Text', function () {
 
   afterEach(() => {
     DI.clearCache();
+  });
+
+  it('casts Wrapper.DateTime() and the UTC day of Wrapper.Date(): T-SQL has no DATETIME() and DATE()', () => {
+    expect(compiled(driver.select().from('t', 'i').where(Wrapper.DateTime('At'), '<', 'x')).expression).to.contain('CAST([i].[At] AS DATETIMEOFFSET) < ?');
+    expect(compiled(driver.select().from('t').where(Wrapper.Date('At'), '=', 'x')).expression).to.contain("CAST(SWITCHOFFSET(CAST([At] AS DATETIMEOFFSET), '+00:00') AS DATE) = ?");
   });
 
   it('casts to NVARCHAR(4000) in where() and whereIn(), a long list through OPENJSON', () => {

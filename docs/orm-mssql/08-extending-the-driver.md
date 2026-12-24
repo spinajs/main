@@ -90,6 +90,7 @@ Methods a subclass overrides:
 | `StartsWithStatement` | `MsSqlStartsWithStatement` | `SqlStartsWithStatement` | [Query dialect](05-query-dialect.md) |
 | `WhereStatement` | `MsSqlWhereStatement` (escapes `[` in a `LikeLiteral`) | `SqlWhereStatement` | [Query dialect](05-query-dialect.md) |
 | `TextWrapper` | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` | [Query dialect](05-query-dialect.md) |
+| `DateWrapper`, `DateTimeWrapper` | `MsSqlDateWrapper` (the UTC date), `MsSqlDateTimeWrapper` (`DATETIMEOFFSET`) | `SqlDateWrapper`, `SqlDateTimeWrapper` | [Query dialect](05-query-dialect.md) |
 | `InsertQueryCompiler` | `MsSqlInsertQueryCompiler` | `SqlInsertQueryCompiler` | [Inserts and upserts](04-inserts-and-upserts.md) |
 | `OnDuplicateQueryCompiler` | `MsSqlOnDuplicateQueryCompiler` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#upsert-compiler-custom-implementation) |
 | `TableExistsCompiler` | `MsSqlTableExistsCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
