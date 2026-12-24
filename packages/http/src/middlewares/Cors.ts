@@ -244,22 +244,24 @@ export class CorsMiddleware extends ServerMiddleware {
     if (allowance.credentials) res.setHeader('Access-Control-Allow-Credentials', 'true');
 
     const headers = this.corsHeaders();
-    if (preflight) {
-      res.setHeader('Access-Control-Allow-Methods', ALLOWED_METHODS);
-      const requested = req.headers['access-control-request-headers'];
-      if (headers.allowed) {
-        res.setHeader('Access-Control-Allow-Headers', headers.allowed);
-      } else if (requested) {
-        res.vary('Access-Control-Request-Headers');
-        const echoed = withoutProxyHeaders(requested, isFieldName);
-        if (echoed) res.setHeader('Access-Control-Allow-Headers', echoed);
-      }
-      if (policy.maxAge !== undefined) res.setHeader('Access-Control-Max-Age', policy.maxAge);
-      return new PreflightResponse();
-    }
+    if (preflight) return this.answerPreflight({ req, res }, policy, headers.allowed);
 
     if (headers.exposed) res.setHeader('Access-Control-Expose-Headers', headers.exposed);
     return undefined;
+  }
+
+  private answerPreflight({ req, res }: Pick<IMiddlewareContext, 'req' | 'res'>, policy: ICorsPolicy, allowedHeaders: string | undefined): Response {
+    res.setHeader('Access-Control-Allow-Methods', ALLOWED_METHODS);
+    const requested = req.headers['access-control-request-headers'];
+    if (allowedHeaders) {
+      res.setHeader('Access-Control-Allow-Headers', allowedHeaders);
+    } else if (requested) {
+      res.vary('Access-Control-Request-Headers');
+      const echoed = withoutProxyHeaders(requested, isFieldName);
+      if (echoed) res.setHeader('Access-Control-Allow-Headers', echoed);
+    }
+    if (policy.maxAge !== undefined) res.setHeader('Access-Control-Max-Age', policy.maxAge);
+    return new PreflightResponse();
   }
 
   /** A framework reply of a `@Cors` route: its policy replaces the global answer `onBefore` gave. */

@@ -154,7 +154,7 @@ export function createOnErrorHandler(
           next();
           return;
         }
-        next(error);
+        return next(error);
       })
       .catch(() => next(err));
   };
