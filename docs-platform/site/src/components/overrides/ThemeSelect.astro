@@ -1,0 +1,41 @@
+---
+// Replaces Starlight 0.43's three-way select. The header and the mobile menu each render one.
+---
+
+<button type="button" class="theme-button">
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+    <circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
+    <path d="M7 1a6 6 0 0 1 0 12z" fill="currentColor"></path>
+  </svg>
+  <span class="sr-only light:sl-hidden">Switch to the light theme</span>
+  <span class="sr-only dark:sl-hidden">Switch to the dark theme</span>
+</button>
+
+<script>
+  const root = document.documentElement;
+  for (const button of document.querySelectorAll('button.theme-button')) {
+    button.addEventListener('click', () => {
+      root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+      localStorage.setItem('starlight-theme', root.dataset.theme);
+    });
+  }
+</script>
+
+<style>
+  .theme-button {
+    display: inline-grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: var(--docs-border);
+    border-radius: var(--docs-radius);
+    background: none;
+    color: var(--docs-text);
+    cursor: pointer;
+  }
+
+  .theme-button:hover {
+    border-color: var(--docs-control-line);
+  }
+</style>

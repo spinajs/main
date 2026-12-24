@@ -132,6 +132,15 @@ Next steps:
   cd my-app
 ```
 
+Arrows and box drawing keep their columns:
+
+```
+request ──→ policy ──→ controller   łódź
+  ├── ok        → 200               abc
+  └── forbidden → 403               abc
+request --> policy --> controller   lodz
+```
+
 ## File tree
 
 ```tree

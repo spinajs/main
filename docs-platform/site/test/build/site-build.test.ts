@@ -147,9 +147,37 @@ describe('site build over a fixture repository', () => {
     expect((await listDist(fixture)).some((file) => file.startsWith('pagefind/filter/'))).toBe(true);
   });
 
-  it('uses the theme module: logo and footer links to the llms files', async () => {
+  it('sets the stored theme before the page can paint', async () => {
     const html = await readDist(fixture, 'alpha/index.html');
-    expect(html).toMatch(/<img[^>]*src="\/_astro\/logo\.[^"]*\.svg"/);
+    expect(html).toMatch(/<html[^>]*data-theme="dark"/);
+    const script = html.indexOf("localStorage.getItem('starlight-theme') === 'light'");
+    expect(script).toBeGreaterThan(0);
+    expect(html.lastIndexOf('<script', script)).toBe(html.lastIndexOf('<script>', script));
+    expect(script).toBeLessThan(html.indexOf('rel="stylesheet"'));
+    expect(script).toBeLessThan(html.indexOf('<body'));
+    expect(html).not.toContain('prefers-color-scheme');
+  });
+
+  it('serves the fonts itself and preloads the text font', async () => {
+    const html = await readDist(fixture, 'alpha/index.html');
+    const fonts = [...html.matchAll(/url\("?([^")]+\.woff2)"?\)/g)].map((match) => match[1] ?? '');
+    expect(new Set(fonts).size).toBe(5);
+    const files = await listDist(fixture);
+    for (const font of fonts) expect(files).toContain(font.slice(1));
+    expect(html.match(/<link rel="preload"[^>]*as="font"/g)).toHaveLength(2);
+  });
+
+  it('gives code one set of colours and highlights every language without a warning', async () => {
+    const html = await readDist(fixture, 'alpha/02-conventions/index.html');
+    expect(html).toContain('--0:');
+    expect(html).not.toContain('--1:');
+    expect(result.output).not.toContain('promql');
+  });
+
+  it('uses the theme module: logos and footer links to the llms files', async () => {
+    const html = await readDist(fixture, 'alpha/index.html');
+    expect(html).toMatch(/<img[^>]*src="\/_astro\/logo-dark\.[^"]*\.svg"/);
+    expect(html).toMatch(/<img[^>]*src="\/_astro\/logo-light\.[^"]*\.svg"/);
     expect(html).toContain('href="/llms.txt"');
     expect(html).toContain('href="/llms-full.txt"');
   });

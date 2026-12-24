@@ -19,7 +19,8 @@ import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
 import { remarkStatus } from './src/markdown/remark-status.ts';
 import { remarkSteps } from './src/markdown/remark-steps.ts';
 import { buildSidebar } from './src/navigation/sidebar.ts';
-import { SITE_TITLE, themeComponents, themeCss, themeLogo } from './src/theme/index.ts';
+import { codeBlocks } from './src/theme/code-theme.ts';
+import { SITE_TITLE, themeComponents, themeCss, themeFonts, themeLogo } from './src/theme/index.ts';
 
 const siteDir = fileURLToPath(new URL('.', import.meta.url));
 const settings = readSiteSettings(process.env, siteDir);
@@ -41,12 +42,14 @@ export default defineConfig({
     // GitHub renders the same files without smart punctuation; "a--b" must keep the anchor GitHub gives it.
     processor: unified({ smartypants: false, remarkPlugins, rehypePlugins: [rehypeHeadingIds, rehypeDropTitle, rehypeStatusBadges] }),
   },
+  fonts: themeFonts,
   integrations: [
     starlight({
       title: SITE_TITLE,
       logo: themeLogo,
       customCss: themeCss,
       components: themeComponents,
+      expressiveCode: codeBlocks,
       social: [{ icon: 'github', label: 'GitHub', href: settings.repoUrl }],
       sidebar: buildSidebar(pages, indexGroups, packageFolders),
       routeMiddleware: './src/route-middleware.ts',
