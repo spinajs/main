@@ -50,6 +50,7 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'telemetry-common',
   'tracing',
 
+
   'queue',
   'durable',
   'email',
