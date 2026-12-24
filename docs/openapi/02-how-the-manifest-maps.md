@@ -54,7 +54,7 @@ Every problem response uses `application/problem+json` and a `$ref` to `ProblemD
 
 ## Caching headers
 
-A route with `@Middleware(CacheControl, …)` on it or on its controller documents, on its `2xx` responses, what [`CacheControl`](../http/14-route-middlewares.md) sends:
+A route with `@Middleware(CacheControl, …)` on it or on its controller documents, on its `2xx` responses, what [`CacheControl`](../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore) sends:
 
 - `Cache-Control`, with the exact value as `example` when the arguments are literals in the source (`public, max-age=300, stale-while-revalidate=60`). The route's declaration wins over its controller's, as at run time. The description says what the example cannot: a reply to a request with `Authorization`, or one that sets a cookie, goes out `private`, and a `Cache-Control` set before (the `no-store` `@spinajs/authn-http` puts on an authenticated reply) is kept.
 - `Vary`, when a declaration names `vary`: the fields of the route's and the controller's declarations, each once, as both hooks add them.

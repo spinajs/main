@@ -120,7 +120,7 @@ export default {
 | `@RequestId()` | parameter | none | `req.storage.requestId`, the value of the `x-request-id` response header. |
 | `@UserAgent()` | parameter | none | `User-Agent` header. |
 | `@Referer()` | parameter | none | `Referer` header, or `Referrer`. |
-| `@AcceptType()` | parameter | none | An `HttpAcceptHeaders` value from the `Accept` header; see [Route middlewares](14-route-middlewares.md#accepts). |
+| `@AcceptType()` | parameter | none | An `HttpAcceptHeaders` value from the `Accept` header; see [`@Accepts`](33-built-in-route-middlewares.md#accepts). |
 | `@FromDI()` | parameter | none | `container.resolve(<parameter type>)`: a service from the root container, per request. |
 | `@Req()` | parameter | none | The Express request. |
 | `@Res()` | parameter | none | The Express response. |

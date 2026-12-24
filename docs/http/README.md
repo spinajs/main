@@ -58,6 +58,8 @@ Most parts are DI services or abstract classes. The "Services and extension poin
 | --- | --- |
 | [HTTP server](01-http-server.md) | Start and stop the server; set the port, HTTPS, static files and body parsers |
 | [Route middlewares](14-route-middlewares.md) | Run code around one route, a controller or the whole app: before, on the reply and after |
+| [Built-in route middlewares](33-built-in-route-middlewares.md) | Set cache headers, check content types, time a route or announce that it is deprecated |
+| [Around middlewares](34-around-middlewares.md) | Write a middleware that wraps the whole route: answer in its place or see how it ended |
 | [Server middlewares](15-server-middlewares.md) | Run code on requests before routing, in the order you set; replace one that ships |
 | [Request storage and tracing](19-request-storage-and-tracing.md) | Read the request id, client address and trace ids in your services; access log and timings |
 | [Cookies](20-cookies.md) | Read plain and signed cookies and set them on a response; set your own signing secret |
