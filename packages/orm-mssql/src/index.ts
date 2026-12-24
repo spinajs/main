@@ -221,7 +221,7 @@ export class MsSqlOrmDriver extends SqlDriver {
       requestTimeout: options.RequestTimeout,
       connectionTimeout: options.ConnectionTimeout,
       options: {
-        trustServerCertificate: (options.TrustServerCertificate as boolean) ?? true,
+        trustServerCertificate: (options.TrustServerCertificate as boolean) ?? false,
         cryptoCredentialsDetails: options.CryptoCredentialsDetails ? options.CryptoCredentialsDetails : {},
         // set only when configured: an undefined key here would override mssql's own default
         ...(options.Encrypt !== undefined ? { encrypt: options.Encrypt as boolean } : {}),

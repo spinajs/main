@@ -19,6 +19,12 @@ describe('mssql connection configuration', () => {
 
     expect(config.options?.useUTC).to.eq(true);
   });
+
+  it('validates the server certificate unless TrustServerCertificate turns it off', () => {
+    const trust = (Options?: Record<string, unknown>) => new ProbeDriver({ Driver: 'orm-driver-mssql', Name: 'x', Host: 'h', Database: 'd', Options }).probe().options?.trustServerCertificate;
+
+    expect([trust(), trust({ Schema: 'dbo' }), trust({ TrustServerCertificate: true })]).to.deep.eq([false, false, true]);
+  });
 });
 
 describe('mssql dedicated lock pool configuration', () => {
