@@ -1,5 +1,9 @@
 # Built-in route middlewares
 
+The package ships route middlewares that check the request's `Accept` and `Content-Type` headers, set cache headers, keep replies uncompressed, time a route, change its slow-request threshold or announce that it is deprecated. Put one on a route, or on a controller for all its routes, with its decorator or with `@Middleware`.
+
+The decorators `@Deadline`, `@BotCheck`, `@Idempotent` and `@RateLimit` have pages of their own: see the [list of decorators](14-route-middlewares.md#decorators).
+
 ## `@Accepts`
 
 The `Accept` header is matched with Express's `req.accepts()`, which honours lists, wildcards and `q` values. The value is the OR of the flag of every type the header allows:
@@ -194,3 +198,9 @@ The route documentation says so too:
 
 - The compiler records `@Deprecated` on a route or a controller in the manifest as `doc.deprecated` of the route, as the JSDoc `@deprecated` tag does, so the OpenAPI document `@spinajs/openapi` generates from the manifest marks the operation `deprecated: true`. It does not see a `DeprecationMiddleware` mounted with `@Middleware`, nor the inherited routes of a `@Deprecated` subclass.
 - At runtime both controller metadata providers (`ManifestControllerMetadata` and `CacheControllerMetadata`, which http-swagger reads) mark every route whose own or controller middlewares include a `DeprecationMiddleware`, however it was mounted and inherited ones included, through `withDeprecatedRoutes(controller, documentation)`. A metadata provider of your own calls it on the documentation it returns.
+
+## Related
+
+- [Route middlewares](14-route-middlewares.md): the hooks and the order they run in, and how to mount a middleware on every route.
+- [Server middlewares](15-server-middlewares.md): `Compression`, `SlowRequestWarning` and `ServerTiming`, which three of these work with.
+- [Request deadlines](29-request-deadlines.md): answer 504 when a route takes too long.

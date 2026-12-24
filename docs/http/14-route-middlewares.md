@@ -52,7 +52,7 @@ Every hook is optional; a middleware implements only those it needs.
 | `onBefore?(ctx): void \| Response \| Promise<void \| Response>` | before the action, in chain order | `IMiddlewareContext` | change `req`, set headers, throw to refuse, return a `Response` to answer |
 | `onAfter?(ctx): void \| Promise<void>` | in the reply pipeline, before the reply is sent | `IReplyContext` | read or change the reply: `ctx.response`, its `data`, the headers on `ctx.res`; read `ctx.error` |
 | `onFinish?(ctx): void \| Promise<void>` | once the response finished or the client went away | `IFinishContext` | log, record metrics; a throw is logged on the `http` logger |
-| `onAround?(invocation, proceed): Promise<void>` | wraps the rest of the chain | `IRouteInvocation` and `proceed` | see [Around middlewares](#around-middlewares) |
+| `onAround?(invocation, proceed): Promise<void>` | wraps the rest of the chain | `IRouteInvocation` and `proceed` | see [Around middlewares](34-around-middlewares.md) |
 | `documentation?(route): IRouteMiddlewareDoc \| undefined` | when an API document is generated, on the instance mounted on the route (`BaseController.MountedMiddlewares(method)`) | the route | describe the answers it gives instead of the route (`responses`), the headers it sets on the route's own success answers (`headers`) and `x-` extensions, and the request headers it reads (`requestHeaders`); see [In API documents](#in-api-documents) |
 
 ### Contexts
@@ -68,7 +68,7 @@ A route middleware's hooks get the route fields set. The fields are optional on 
 
 ### Reading and changing the reply
 
-To read or change the reply of a route, write a middleware and do it in `onAfter(ctx)`: read or replace `ctx.response.data`, set `ctx.response.statusCode`, call `ctx.response.setHeader(name, value)`, or replace `ctx.response`. To observe the reply that was sent, read the `reply` of the `IRouteOutcome` that `proceed()` resolves with in an [`onAround`](#around-middlewares). The response capture behind `proceed()` and `@Idempotent` is internal to `@spinajs/http`: nothing else can attach to it.
+To read or change the reply of a route, write a middleware and do it in `onAfter(ctx)`: read or replace `ctx.response.data`, set `ctx.response.statusCode`, call `ctx.response.setHeader(name, value)`, or replace `ctx.response`. To observe the reply that was sent, read the `reply` of the `IRouteOutcome` that `proceed()` resolves with in an [`onAround`](34-around-middlewares.md). The response capture behind `proceed()` and `@Idempotent` is internal to `@spinajs/http`: nothing else can attach to it.
 
 ### Answering in `onBefore`
 
@@ -175,18 +175,18 @@ On a route that mounts such a middleware, the validator of `@ResponseCache` neve
 | --- | --- | --- | --- |
 | `@Middleware(type, ...options)` | class or method | `type`: a `RouteMiddleware` class; `options`: constructor arguments | Adds the middleware to the controller (class) or the route (method). |
 | `@Deadline(ms)` | class or method | positive milliseconds | Adds `DeadlineMiddleware`, which moves the request's deadline earlier, never later; see [Request deadlines](29-request-deadlines.md). |
-| `@Accepts(types)` | class or method | `HttpAcceptHeaders` flags, eg. `HttpAcceptHeaders.JSON \| HttpAcceptHeaders.HTML` | Adds `AcceptsMiddleware`, which refuses the request with `ExpectedResponseUnacceptable`, answered as `NotAcceptable` (406), when the `Accept` header allows none of `types`. |
-| `@Consumes(...types)` | class or method | media types as `req.is()` takes them: `'application/json'`, `'text/*'`, `'json'` | Adds `ConsumesMiddleware`, which refuses a request with a body of none of `types` with `UnsupportedMediaTypeException`, answered as `UnsupportedMediaType` (415). See [`@Consumes`](#consumes). |
-| `@NoCompression()` | class or method | none | Adds `NoCompressionMiddleware`, which keeps the `Compression` server middleware off the replies. See [`@NoCompression`](#nocompression). |
-| `@SlowThreshold(ms)` | class or method | milliseconds, `Infinity` for never | Adds `SlowThresholdMiddleware`: the `SlowRequestWarning` server middleware judges the route's requests against `ms` in place of `http.slowRequest.thresholdMs`. See [`@SlowThreshold`](#slowthreshold). |
+| `@Accepts(types)` | class or method | `HttpAcceptHeaders` flags, eg. `HttpAcceptHeaders.JSON \| HttpAcceptHeaders.HTML` | Adds `AcceptsMiddleware`, which refuses the request with `ExpectedResponseUnacceptable`, answered as `NotAcceptable` (406), when the `Accept` header allows none of `types`. See [`@Accepts`](33-built-in-route-middlewares.md#accepts). |
+| `@Consumes(...types)` | class or method | media types as `req.is()` takes them: `'application/json'`, `'text/*'`, `'json'` | Adds `ConsumesMiddleware`, which refuses a request with a body of none of `types` with `UnsupportedMediaTypeException`, answered as `UnsupportedMediaType` (415). See [`@Consumes`](33-built-in-route-middlewares.md#consumes). |
+| `@NoCompression()` | class or method | none | Adds `NoCompressionMiddleware`, which keeps the `Compression` server middleware off the replies. See [`@NoCompression`](33-built-in-route-middlewares.md#nocompression). |
+| `@SlowThreshold(ms)` | class or method | milliseconds, `Infinity` for never | Adds `SlowThresholdMiddleware`: the `SlowRequestWarning` server middleware judges the route's requests against `ms` in place of `http.slowRequest.thresholdMs`. See [`@SlowThreshold`](33-built-in-route-middlewares.md#slowthreshold). |
 | `@BotCheck(name)` | class or method | a key of `http.bot.checks` | Adds `BotCheckMiddleware`, which asks a captcha or score service before the arguments are read. See [Bot checks](23-bot-check.md). |
 | `@Idempotent(options?)` | method | see [Idempotency-Key](26-idempotency.md#options) | Adds `IdempotencyMiddleware` (`'outer'`), which runs the route once per `Idempotency-Key`. |
-| `@Deprecated(options)` | class or method | `{ since: Date, sunset?: Date, link?: string }` | Adds `DeprecationMiddleware`, which sets `Deprecation`, `Sunset` and `Link: rel="deprecation"` on every reply. See [Built-in: `@Deprecated`](#built-in-deprecated). |
+| `@Deprecated(options)` | class or method | `{ since: Date, sunset?: Date, link?: string }` | Adds `DeprecationMiddleware`, which sets `Deprecation`, `Sunset` and `Link: rel="deprecation"` on every reply. See [`@Deprecated`](33-built-in-route-middlewares.md#deprecated). |
 | `@RateLimit(limit, windowSeconds, by?)` | class or method | `limit` per `windowSeconds`, counted per client address (`'ip'`, default) or per authenticated principal (`'principal'`) | Adds `RateLimitMiddleware` (`'outer'`), which answers 429 with `Retry-After` over the limit; one counter per route. See [Throttling](18-throttling.md#per-route-limits-ratelimit). |
 
 ## Built-in route middlewares
 
-[Built-in route middlewares](33-built-in-route-middlewares.md)
+`@Accepts`, `@Consumes`, `@NoCompression`, `@SlowThreshold`, `RouteTiming`, `CacheControl`, `NoStore` and `@Deprecated` are described in [Built-in route middlewares](33-built-in-route-middlewares.md).
 
 ## Global route middlewares
 
@@ -254,7 +254,7 @@ export default { http: { routes: { middlewares } } };
 | `onBefore?(ctx): void \| Response \| Promise<void \| Response>` | Before the action. A returned `Response` answers. |
 | `onAfter?(ctx): void \| Promise<void>` | On every reply, before it is sent: `ctx.response`, `ctx.error`. |
 | `onFinish?(ctx): void \| Promise<void>` | After the response finished, or the client went away (`ctx.aborted`). |
-| `onAround?(invocation, proceed): Promise<void>` | Wraps the rest of the chain. See [Around middlewares](#around-middlewares). |
+| `onAround?(invocation, proceed): Promise<void>` | Wraps the rest of the chain. See [Around middlewares](34-around-middlewares.md). |
 | `documentation?(route): IRouteMiddlewareDoc \| undefined` | What the middleware adds to the route's API document. See [In API documents](#in-api-documents). |
 
 ### `RouteMiddleware`: custom implementation
@@ -306,7 +306,7 @@ Headers set in `onAfter`, on `ctx.res` or with `ctx.response.setHeader()`, win o
 
 ## Around middlewares
 
-[Around middlewares](34-around-middlewares.md)
+A middleware with an `onAround` hook wraps the rest of the chain: see [Around middlewares](34-around-middlewares.md), also for [state shared between the hooks](34-around-middlewares.md#state-between-stages).
 
 ## In API documents
 

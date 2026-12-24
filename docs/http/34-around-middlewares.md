@@ -1,6 +1,8 @@
 # Around middlewares
 
-`onAround(invocation, proceed)` wraps everything after the middleware: the later middlewares, the action, the error handlers and the reply pipeline. Use it when the code before and after the route needs one scope, when the middleware may answer instead of the route, or when it must see every outcome; `onBefore`, `onAfter` and `onFinish` are enough for the rest.
+An around middleware is a [route middleware](14-route-middlewares.md) with an `onAround(invocation, proceed)` hook. The hook wraps everything after the middleware: the later middlewares, the action, the error handlers and the reply pipeline.
+
+Use it when the code before and after the route needs one scope, when the middleware may answer instead of the route, or when it must see every outcome; `onBefore`, `onAfter` and `onFinish` are enough for the rest.
 
 ## How it works
 
@@ -19,7 +21,7 @@ When an error handler turns the error into another one, `error` is the last one.
 
 ## Idempotent replays
 
-`@Idempotent` replays a stored reply through `sendReply` as a `ReplayedResponse`: the `onAfter` of the middlewares entered before the idempotency gate run for a replay too. Those are the `'beforePolicy'` and `'outer'` ones applied before it: global and controller ones, and route ones written below `@Idempotent` (decorators apply bottom-up, see [Entered middlewares](#entered-middlewares)). The inner middlewares and the action do not run, so they see nothing of it. A replay for an authenticated, unrestricted principal on a route with policies is answered earlier, right after the `'beforePolicy'` stage and before the policy gate: only the `'beforePolicy'` middlewares are entered for it, so a middleware that decorates replies belongs in `'beforePolicy'` ([Middlewares on an early replay](26-idempotency.md#middlewares-on-an-early-replay)).
+`@Idempotent` replays a stored reply through `sendReply` as a `ReplayedResponse`: the `onAfter` of the middlewares entered before the idempotency gate run for a replay too. Those are the `'beforePolicy'` and `'outer'` ones applied before it: global and controller ones, and route ones written below `@Idempotent` (decorators apply bottom-up, see [Entered middlewares](14-route-middlewares.md#entered-middlewares)). The inner middlewares and the action do not run, so they see nothing of it. A replay for an authenticated, unrestricted principal on a route with policies is answered earlier, right after the `'beforePolicy'` stage and before the policy gate: only the `'beforePolicy'` middlewares are entered for it, so a middleware that decorates replies belongs in `'beforePolicy'` ([Middlewares on an early replay](26-idempotency.md#middlewares-on-an-early-replay)).
 
 On a replay `ctx.response.data` is the stored JSON body, which those outer hooks already shaped on the first answer. A hook that changes data checks `ctx.response instanceof ReplayedResponse` and leaves a replay alone; otherwise it applies itself a second time, and the client gets that. The stored bytes are sent unless a hook changed `data`; then the stored `ETag` is dropped. Headers a hook adds are never stored, except `Content-Type`, `Location` and `ETag`, which describe the body: a replay restores the route's own headers only ([Idempotency](26-idempotency.md#headers-of-a-replay)).
 
@@ -71,3 +73,9 @@ export class ReportsController extends BaseController {
   }
 }
 ```
+
+## Related
+
+- [Route middlewares](14-route-middlewares.md): the other hooks, and the [stage](14-route-middlewares.md#stage) a middleware runs in.
+- [Error handling](11-error-handling.md): the handlers that turn an error into the reply `proceed()` resolves with.
+- [Idempotency-Key](26-idempotency.md): what is stored of a reply, and what a replay sends.

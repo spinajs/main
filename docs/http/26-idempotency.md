@@ -76,7 +76,7 @@ route middlewares and the server middlewares see it (see
 the stored body they already shaped on the first answer. The entered server middlewares' `onAfter` run on it too, after
 the route's: `x-response-time`, `Server-Timing` and `X-Access-Epoch` are set on a replay as on any reply. A hook that changes data checks
 `ctx.response instanceof ReplayedResponse`; a data change it makes is sent, and the stored bytes otherwise. See
-[Route middlewares](14-route-middlewares.md#around-middlewares).
+[Idempotent replays](34-around-middlewares.md#idempotent-replays).
 
 An optional route (`required: false`) without a key runs as usual. If its client left during the policy stage, before
 the route started, the route does not run either.
