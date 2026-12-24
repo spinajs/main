@@ -85,8 +85,7 @@ export default {
 
 The `@spinajs` packages ship their controllers through this key. The configuration file of the package adds its compiled controllers directory:
 
-```ts
-// packages/billing-http/src/config/billing-http.ts
+```ts title="packages/billing-http/src/config/billing-http.ts"
 import { packageLibDirs } from '@spinajs/util';
 
 export default {
