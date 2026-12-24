@@ -56,7 +56,7 @@ console.log(target.Lines); // [ 'INFO auth: User u-42 signed in' ]
 
 ## Not in this package
 
-It does not route, configure or write logs by itself. Rules, configuration, the shipped targets and `FrameworkLogger` are in [`@spinajs/log`](../log/README.md), which re-exports everything from here. While nothing is registered for `Log` in DI, `DI.resolve(Log)` and `@Logger()` have no logger to build.
+It does not route, configure or write logs by itself. Rules, configuration, the shipped targets and `FrameworkLogger` are in [`@spinajs/log`](../log/README.md), which re-exports everything from here. While nothing is registered for `Log` in DI, `DI.resolve(Log)` and `@Logger()` give a bare object without the level methods, so the first log call throws.
 
 ## Extension points at a glance
 
