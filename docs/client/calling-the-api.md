@@ -1,6 +1,6 @@
 # Calling the API
 
-`createAppClient(options)` of the generated `client.ts` returns one object per controller with one method per route. This page covers what a call sends, what it gives back, and what an app adds itself: authentication, retries, timeouts and cancelling.
+`createAppClient(options)` of the generated `client.ts` returns one object per controller with one method per route. This page covers the options of the client, what a call sends, what it gives back, and what an app adds itself: authentication, retries, timeouts and cancelling.
 
 ## Create the client
 
@@ -15,7 +15,23 @@ export const api = createAppClient({
 const user = await api.users.get(7); // UserDto
 ```
 
-The client holds its options and no other state: no cache, no open connection. Creating a second one with other options costs nothing. The options are in the [table on the package page](README.md#options). On a server that renders pages use `createServerAppClient` of `client.server.ts`, one per request ([Server rendering](ssr.md#the-server-client)).
+The client holds its options and no other state: no cache, no open connection. Creating a second one with other options costs nothing. The options are [below](#options). On a server that renders pages use `createServerAppClient` of `client.server.ts`, one per request ([Server rendering](ssr.md#the-server-client)).
+
+## Options
+
+`createAppClient(options)` of the generated file and `createClient(definition, options)` of the runtime take the same `ClientOptions`:
+
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `baseUrl` | `string` | required | Prefix of every request. Trailing slashes are removed. `http.controllers.route.prefix` is not added for you: include it here. |
+| `fetch` | `typeof fetch` | `globalThis.fetch`, looked up on every call | Any fetch-compatible function: a test double, `undici`, a wrapper that adds tracing or retries. |
+| `headers` | `() => Record<string, string> \| Promise<Record<string, string>>` | none | Called before every request, so a token can be read fresh. Names are lower-cased; a header argument of the route replaces an option header of the same name. |
+| `credentials` | `RequestCredentials` | not set | Passed to `fetch`. In a browser, `include` sends the cookies the browser holds for the API origin. |
+| `onProblem` | `(problem: ProblemDetails) => void` | none | Called with the problem document of a non-2xx reply, just before `ProblemError` is thrown. For logging or a global 401 handler; it does not swallow the error. |
+| `parseReply` | `(route: { controller: string; name: string }, value: unknown) => unknown` | none | Gets every parsed JSON reply; its result is what the call returns, and a throw rejects the call. See [Reply parsing](reply-parsing-and-forms.md#reply-parsing). |
+| `init` | `(route: { controller: string; name: string; method: string }) => RequestInit` | none | Called before every request with the route's controller key, handler name and lower-case method. What it returns is merged into the fetch options, so it can add a `signal` and replace `credentials`; `method`, `headers` and `body` stay the client's. Members `fetch` does not know pass through, such as Next.js's `next`. |
+
+`createAppClient` generated with `--models` also takes `formats` and `models` ([Client models](models.md)), and `createServerAppClient` has [options of its own](ssr.md#the-server-client).
 
 ## Arguments
 
@@ -239,6 +255,6 @@ A definition without `args` takes positional slots instead, each present only wh
 
 ## Related
 
-- [Options](README.md#options), [Generator](generator.md), [Client models](models.md)
+- [Generator](generator.md), [Client models](models.md)
 - [React hooks](hooks.md) and [Mocks](mocks.md)
 - [Error handling on the server](../http/11-error-handling.md)

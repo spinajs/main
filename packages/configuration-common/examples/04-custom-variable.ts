@@ -12,7 +12,7 @@
  *     register the class only as itself and `${appname}` would expand to ''.
  *   - The decorator runs when this module is imported. In a SpinaJS app the
  *     framework loads your modules for you; standalone you must import the file
- *     (a side-effect import is enough) before the format() call that uses it.
+ *     (a side-effect import is enough) before a format() call can use it.
  *
  * Run:
  *   npx ts-node examples/04-custom-variable.ts

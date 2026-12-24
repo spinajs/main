@@ -14,8 +14,7 @@ A request asks for an invoice PDF and returns at once with a job id. A consumer 
 - A Chromium that Puppeteer can launch; see [`@spinajs/templates-pdf`](../../templates-pdf/README.md).
 - An `fs` section with `fs.defaultProvider` and the provider the PDFs go to. The worker reads the same config files as the app:
 
-```ts
-// config/pdf.ts
+```ts title="config/pdf.ts"
 export default {
   fs: {
     defaultProvider: 'documents',
@@ -34,8 +33,8 @@ export default {
 
 1. Write the template, with its images in the same folder. The shipped worker compiles `.pug` templates only.
 
-```pug
-//- templates/invoices/invoice.pug, with templates/invoices/logo.png next to it
+```pug title="templates/invoices/invoice.pug"
+//- With templates/invoices/logo.png next to it
 html
   body
     img(src="logo.png")

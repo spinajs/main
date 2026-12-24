@@ -357,4 +357,4 @@ To run model queries against it, register it under a test string (`DI.register(R
 - [Extending an existing dialect](../orm-sql/08-extending-an-existing-dialect.md): the same mechanism across all SQL dialects.
 - [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md): the full driver contract, for comparison.
 - [Customizing dialect compilers](07-customizing-dialect-compilers.md): the compilers you register from `resolve()`.
-- [Connection and pooling](01-connection-and-pooling.md): what the stock `connect()` and retry logic do.
+- [Connection](01-connection-and-pooling.md): what the stock `connect()` and retry logic do.

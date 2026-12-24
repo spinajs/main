@@ -26,8 +26,7 @@ In `StompQueueClient`:
 | --- | --- | --- | --- | --- |
 | `queue.connections[].credentialProvider` | `string` | unset | a DI registration name | Provider to ask before each connect. Its `login` and `passcode` replace the configured `login` and `password` |
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   queue: {
     connections: [{ service: 'StompQueueClient', name: 'broker', host: 'wss://mq.example.com/ws', credentialProvider: 'brokerCredentials' }],

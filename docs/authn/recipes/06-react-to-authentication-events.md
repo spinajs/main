@@ -12,7 +12,7 @@ Every login, failed code, throttle refusal, token use and impersonation becomes 
 
 - Packages: `@spinajs/authn`, `@spinajs/di`.
 - The listener module imported before the app boots: `AuthnAudit` lists the listeners when it resolves.
-- To keep a record of every event, also install [`@spinajs/audit-authn`](../../../packages/audit-authn/README.md). `@spinajs/authn` records nothing by itself.
+- To keep a record of every event, also install [`@spinajs/audit-authn`](../../audit-authn/README.md). `@spinajs/authn` records nothing by itself.
 
 ## Steps
 
