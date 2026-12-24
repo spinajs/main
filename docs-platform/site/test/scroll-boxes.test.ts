@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markScrollBox } from '../src/scripts/scroll-boxes.ts';
+import { markScrollBox, widenScrollBox } from '../src/scripts/scroll-boxes.ts';
 
 function fakeBox(scrollWidth: number) {
   const attrs = new Map<string, string>();
@@ -31,5 +31,18 @@ describe('markScrollBox', () => {
     box.scrollWidth = 351;
     markScrollBox(box);
     expect(box.attrs.size).toBe(0);
+  });
+});
+
+describe('widenScrollBox', () => {
+  it.each([
+    ['much too wide', 500, true],
+    ['nearly fits', 380, false],
+  ])('decides by the narrow width of a table that is wide already: %s', (_, narrow, wide) => {
+    const box = fakeBox(900);
+    box.setAttribute('data-wide', '');
+    Object.defineProperty(box, 'scrollWidth', { get: () => (box.attrs.has('data-wide') ? 900 : narrow) });
+    widenScrollBox(box);
+    expect(box.attrs.has('data-wide')).toBe(wide);
   });
 });

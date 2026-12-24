@@ -2,12 +2,13 @@ import { relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseMarkdown } from '@docs-platform/model/content-rules';
 import { packageReadmeProblems } from '@docs-platform/model/package-readme';
-import { INDEX_SOURCE, packageKinds, type PackageKind } from '@docs-platform/model/index-groups';
+import { INDEX_SOURCE, packageKinds, parseIndexGroups, type PackageKind } from '@docs-platform/model/index-groups';
 import { readRootStatus, type StatusLine } from '@docs-platform/model/markdown-conventions';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { readSiteSettings, resolveRepoRef, type SiteSettings } from '../env.ts';
 import { mermaidAsCode, mermaidBlocks, mermaidCacheFor, prerenderDiagrams, readDiagram } from '../markdown/mermaid.ts';
 import { playwrightRenderBatch } from '../markdown/mermaid-render.ts';
+import { breadcrumbOf, type Crumb } from '../navigation/breadcrumb.ts';
 import { DIAGRAM_CONFIG } from '../theme/diagram-theme.ts';
 import { formatConventionProblem, pageConventionProblems } from './check-docs.ts';
 import { buildLinkIndex, formatLinkProblems, rewriteLinks, type LinkProblem, type LinkTargets } from './links.ts';
@@ -16,7 +17,7 @@ import { removeTitle } from './title.ts';
 import { loadDocsTree, type DocSource } from './tree.ts';
 
 /** Bump when the stored entry shape or the rendering pipeline changes, so cached entries are rendered again. */
-const ENTRY_FORMAT = 6;
+const ENTRY_FORMAT = 7;
 
 interface PreparedPage {
   page: DocSource;
@@ -24,6 +25,7 @@ interface PreparedPage {
   llmsMarkdown: string;
   status: Pick<StatusLine, 'status' | 'since'> | undefined;
   kind: PackageKind | undefined;
+  breadcrumb: Crumb[];
 }
 
 export function docsTreeLoader(): Loader {
@@ -69,14 +71,17 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
   const index = buildLinkIndex(pages);
   const problems: LinkProblem[] = [];
   const conventionProblems = packageReadmeProblems(pages, (folder) => tracked.has(`packages/${folder}/package.json`)).map((problem) => formatConventionProblem(problem.sourcePath, problem));
-  const kinds = packageKinds(pages.find((page) => page.sourcePath === INDEX_SOURCE)?.markdown ?? '');
+  const readme = pages.find((page) => page.sourcePath === INDEX_SOURCE)?.markdown ?? '';
+  const kinds = packageKinds(readme);
+  const groups = parseIndexGroups(readme);
+  const pagesById = new Map(pages.map((page) => [page.id, page]));
   const prepared = pages.map((page) => {
     const forSite = rewriteLinks(page, index, site);
     problems.push(...forSite.problems);
     const forLlms = rewriteLinks({ sourcePath: page.sourcePath, markdown: removeTitle(page.markdown) }, index, llms);
     const tree = parseMarkdown(page.markdown);
     conventionProblems.push(...pageConventionProblems(page, tree).map((problem) => formatConventionProblem(page.sourcePath, problem)));
-    return { page, siteMarkdown: forSite.markdown, llmsMarkdown: forLlms.markdown, status: readRootStatus(tree), kind: kinds.get(page.package) };
+    return { page, siteMarkdown: forSite.markdown, llmsMarkdown: forLlms.markdown, status: readRootStatus(tree), kind: kinds.get(page.package), breadcrumb: breadcrumbOf(page, pagesById, groups) };
   });
   const messages = [
     ...(problems.length > 0 ? [formatLinkProblems(problems)] : []),
@@ -88,9 +93,9 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
 
 async function storePages(context: LoaderContext, settings: SiteSettings, siteDir: string, prepared: readonly PreparedPage[]): Promise<void> {
   const ids = new Set<string>();
-  for (const { page, siteMarkdown, llmsMarkdown, status, kind } of prepared) {
+  for (const { page, siteMarkdown, llmsMarkdown, status, kind, breadcrumb } of prepared) {
     ids.add(page.id);
-    const input = entryData(page, settings, status, kind);
+    const input = { ...entryData(page, settings, status, kind), breadcrumb };
     const digest = context.generateDigest(JSON.stringify([ENTRY_FORMAT, settings.mermaid, DIAGRAM_CONFIG, input, siteMarkdown, llmsMarkdown]));
     if (context.store.get(page.id)?.digest === digest) continue;
     const data = await context.parseData({ id: page.id, data: input });

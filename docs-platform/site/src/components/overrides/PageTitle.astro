@@ -2,15 +2,24 @@
 import Default from '@astrojs/starlight/components/PageTitle.astro';
 import { statusLabel } from '@docs-platform/model/markdown-conventions';
 import { readDocMeta } from '../../content/doc-meta.ts';
-import MarkdownActions from '../MarkdownActions.astro';
+import { underTab, type Crumb } from '../../navigation/breadcrumb.ts';
+import { currentTab, siteTabs } from '../../navigation/shell.ts';
+import { TAB_LABELS } from '../../navigation/tabs.ts';
+import Breadcrumb from '../Breadcrumb.astro';
+import Chip from '../ui/Chip.astro';
 
 const { entry } = Astro.locals.starlightRoute;
 const meta = readDocMeta(entry.data);
+const tabId = currentTab(entry.data);
+const tab: Crumb | undefined = tabId && (siteTabs.find(({ id }) => id === tabId) ?? { label: TAB_LABELS[tabId] });
+// Nothing is above the landing page of a tab and the home page, whose id is empty in Starlight.
+const hasBreadcrumb = entry.id !== '' && tab?.url !== `/${entry.id}/`;
 ---
 
+{meta && tab && hasBreadcrumb && <Breadcrumb above={underTab(tab, meta.breadcrumb)} current={entry.data.title} />}
 <div class="dp-page-title">
   <Default />
-  {meta?.kind && entry.id === meta.package && <span class="dp-kind" data-pagefind-ignore>{meta.kind}</span>}
+  {meta?.kind && entry.id === meta.package && <span data-pagefind-ignore><Chip accent={meta.kind === 'Core'}>{meta.kind}</Chip></span>}
   {meta?.status && <span class={`dp-badge dp-badge--${meta.status.status}`} data-pagefind-ignore>{statusLabel(meta.status)}</span>}
 </div>
-{meta && <MarkdownActions rawUrl={meta.rawUrl} pkg={meta.package} />}
+{meta && <span data-pagefind-filter={`package:${meta.package}`} hidden></span>}

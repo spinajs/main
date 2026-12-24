@@ -224,6 +224,7 @@
   --sl-content-width: 48.5rem;
   --sl-content-pad-x: 1.25rem;
   --sl-content-gap-y: var(--docs-article-gap);
+  --sl-mobile-toc-height: 0rem; /* ContentsBox.astro scrolls with the article. */
 }
 
 @media (min-width: 50rem) {
@@ -258,7 +259,7 @@ html {
 }
 
 /* Code is dark in the light theme too, where the ring colour of the page is too dark for it. */
-.expressive-code .copy button:focus-visible {
+.expressive-code :is(pre, .copy button):focus-visible {
   outline-color: var(--docs-code-accent);
 }
 
@@ -278,6 +279,26 @@ html {
   }
 }
 
+/* Title and text of an article are two panels in Starlight, with a line between them. */
+[data-has-toc] .content-panel {
+  padding-block: 1.5rem 0;
+}
+
+[data-has-toc] .content-panel + .content-panel {
+  padding-block: var(--docs-article-gap) 3rem;
+  border: 0;
+}
+
+@media (min-width: 50rem) {
+  [data-has-toc] .content-panel {
+    padding-top: 2.5rem;
+  }
+
+  [data-has-toc] .content-panel + .content-panel {
+    padding-bottom: 4.5rem;
+  }
+}
+
 /* Starlight gives both side columns one width; the design has 288px left and 264px right. */
 @media (min-width: 72rem) {
   .right-sidebar-container {
@@ -290,5 +311,9 @@ html {
     --sl-content-margin-inline: auto;
 
     width: calc(100% - var(--docs-toc-width));
+  }
+
+  .right-sidebar {
+    border: 0;
   }
 }

@@ -84,8 +84,8 @@ describe('site build over a fixture repository', () => {
   });
 
   it('shows the package kind on the package overview only and in the llms.txt set description', async () => {
-    expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<span class="dp-kind"[^>]*>Core<\/span>/);
-    expect(await readDist(fixture, 'alpha/01-first/index.html')).not.toContain('dp-kind');
+    expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<span class="dp-chip dp-chip--accent">Core<\/span>/);
+    expect(await readDist(fixture, 'alpha/01-first/index.html')).not.toContain('dp-chip--accent');
     expect(await readDist(fixture, 'llms.txt')).toContain('Core. The alpha package');
   });
 
@@ -142,10 +142,32 @@ describe('site build over a fixture repository', () => {
     expect(full).not.toContain('Secret plan');
   });
 
-  it('offers Markdown actions and tags pages with their package for search', async () => {
+  it('shows the way to a page, its lead and its package above the text', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
-    expect(html).toContain('Copy page as Markdown');
-    expect(html).toMatch(/class="markdown-view"[^>]*href="\/alpha\/01-first\.md"|href="\/alpha\/01-first\.md"[^>]*class="markdown-view"/);
+    const crumbs = /<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+    // The fixture has no landing page for the tab "Packages".
+    expect(crumbs).toMatch(/<li[^>]*>Packages<\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
+    expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
+    for (const page of ['index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
+  });
+
+  it('lists the headings in the side column and in the article', async () => {
+    const html = await readDist(fixture, 'alpha/01-first/index.html');
+    expect(html.match(/<a href="#details"/g)).toHaveLength(3);
+    expect(html).toContain('2 sections');
+    expect(html).not.toContain('mobile-starlight-toc');
+    // No heading, no list; the actions stay.
+    const beta = await readDist(fixture, 'beta/index.html');
+    expect(beta).not.toContain('On this page');
+    expect(beta).toContain('Copy page as Markdown');
+  });
+
+  it('offers the page actions and tags pages with their package for search', async () => {
+    const html = await readDist(fixture, 'alpha/01-first/index.html');
+    // One place per window width. csp-check.ts takes the first, which must be the one of the side column.
+    expect(html.match(/<button[^>]*class="markdown-copy"[^>]*data-raw-url="\/alpha\/01-first\.md"[^>]*>Copy page as Markdown<\/button>/g)).toHaveLength(2);
+    expect(html.indexOf('markdown-copy')).toBeLessThan(html.indexOf('<main'));
+    expect(html.match(/Edit this page on GitHub/g)).toHaveLength(2);
     expect(html).toContain('data-pagefind-filter="package:alpha"');
     expect((await listDist(fixture)).some((file) => file.startsWith('pagefind/filter/'))).toBe(true);
   });
@@ -195,12 +217,11 @@ describe('site build over a fixture repository', () => {
     expect(result.output).not.toContain('promql');
   });
 
-  it('uses the theme module: logos and footer links to the llms files', async () => {
+  it('uses the theme module: logos and the link to llms.txt', async () => {
     const html = await readDist(fixture, 'alpha/index.html');
     expect(html).toMatch(/<img[^>]*src="\/_astro\/logo-dark\.[^"]*\.svg"/);
     expect(html).toMatch(/<img[^>]*src="\/_astro\/logo-light\.[^"]*\.svg"/);
     expect(html).toContain('href="/llms.txt"');
-    expect(html).toContain('href="/llms-full.txt"');
   });
 });
 
