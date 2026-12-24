@@ -77,5 +77,5 @@ export class ReportsController extends BaseController {
 ## Related
 
 - [Route middlewares](14-route-middlewares.md): the other hooks, and the [stage](14-route-middlewares.md#stage) a middleware runs in.
-- [Server middlewares](15-server-middlewares.md): the same hook around requests before routing.
+- [Server middlewares](15-server-middlewares.md): the same hook, around everything after a server middleware, the route included.
 - [Idempotency-Key](26-idempotency.md): what is stored of a reply, and what a replay sends.

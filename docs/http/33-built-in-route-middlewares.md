@@ -6,6 +6,8 @@ The decorators `@Deadline`, `@BotCheck`, `@Idempotent` and `@RateLimit` have pag
 
 ## `@Accepts`
 
+`@Accepts(types)` refuses a request with 406 when its `Accept` header allows none of `types`, which are `HttpAcceptHeaders` flags such as `HttpAcceptHeaders.JSON | HttpAcceptHeaders.HTML`.
+
 The `Accept` header is matched with Express's `req.accepts()`, which honours lists, wildcards and `q` values. The value is the OR of the flag of every type the header allows:
 
 | Type allowed by `Accept` | `HttpAcceptHeaders` |
