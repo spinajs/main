@@ -21,7 +21,7 @@ It depends on `typescript` and `@spinajs/manifest` only.
 
 | Feature | What it does |
 | --- | --- |
-| [The plugin contract](01-plugin-contract.md) | Declare a plugin and the sections it fills, read a dependency's fragment, write doctor rules |
+| [The plugin contract](01-plugin-contract.md) | Declare a plugin and the sections it fills, read a dependency's fragment, add doctor rules |
 | [Source helpers](02-source-helpers.md) | Match a name to the package that declares it; read literal values, base classes, markers |
 
 ## Quick start
