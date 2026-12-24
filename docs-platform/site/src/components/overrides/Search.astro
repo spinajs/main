@@ -319,6 +319,11 @@ const label = 'Search the docs';
       border-radius: var(--docs-radius);
     }
 
+    /* With hits the height is fixed, or the window would jump with each letter. */
+    dialog:not([data-state='found']) {
+      height: fit-content;
+    }
+
     .field {
       height: 3.75rem;
     }
