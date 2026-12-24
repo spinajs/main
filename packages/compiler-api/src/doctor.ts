@@ -14,7 +14,7 @@ export interface DoctorContext {
   libMtime(pkg: string): number | undefined;
   /** `package.json#spinajs.orm.dialects` of the app (D6): a profile name or driver token per connection. */
   sqlDialects?: Readonly<Record<string, string>>;
-  /** `package.json#spinajs.doctor.ownPackages` of the app: packages whose AUTHZ findings and undecidable registrations (CFG003) doctor reports as the app's own. */
+  /** `package.json#spinajs.doctor.ownPackages` of the app: packages that count as the app's own. Some rules report only findings of own code, and only its warnings fail a run on warnings. */
   ownPackages?: readonly string[];
 }
 
