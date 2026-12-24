@@ -1,4 +1,4 @@
-# Connection and configuration
+# Connection
 
 `MsSqlOrmDriver` is the connection class for SQL Server. A `db.Connections` entry with `Driver: 'orm-driver-mssql'` gets one driver instance, which opens a connection pool from the `mssql` package and answers every query on that connection.
 
@@ -138,7 +138,7 @@ Then set `Driver: 'orm-driver-mssql-ntlm'` and `Options: { Domain: 'CORP' }` on 
 
 ## Migration lock
 
-The driver registers `MsSqlMigrationLock` as the migration run lock ([Locking](../orm/10-migrations.md#locking)).
+The driver registers `MsSqlMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)).
 
 1. It runs `sp_getapplock` with `@LockMode = 'Exclusive'`, `@LockOwner = 'Session'` and `@LockTimeout = 0`, polled. `msSqlLockResource(key)` gives the resource: the key itself up to 255 characters, `spinajs_migration:<sha256>` above. It runs on a pool of exactly one connection from `openDedicatedPool()`, so the session that owns the lock is the one every check runs on. The connection's application name is `spinajs-migration-lock:<Name>` (`program_name` in `sys.dm_exec_sessions`). SQL Server ends no idle session; to keep a proxy or gateway in front of it from doing so, the lock session is queried every `min(StaleAfter / 3, 30 s)` while held.
 2. After the app lock it also takes the lock-table row, so a process that takes only the row is kept out.

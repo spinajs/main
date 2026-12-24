@@ -32,6 +32,13 @@ describe('orm configuration schema defaults', () => {
     expect(app().config.get('db')).to.deep.equal(shipped.db);
   });
 
+  it('fills the db keys of a configuration that resolved before the package was imported', async () => {
+    const root = (app().config as FrameworkConfiguration).RootConfig;
+    delete root.db;
+    await import(new URL('../src/configuration-schema.js?late', import.meta.url).href);
+    expect(app().config.get('db')).to.deep.equal(shipped.db);
+  });
+
   it('refuses a db.WriteCapture.Required that is not a list of table names', () => {
     const config = app().config as FrameworkConfiguration;
     for (const value of ['invoice', { invoice: true }, null, 0, ['']]) {

@@ -166,7 +166,7 @@ sequenceDiagram
 - **Settings changed at run time.** Database-stored values with an HTTP API: [Change settings at runtime safely](../configuration/recipes/06-change-settings-at-runtime.md).
 - **One file, no `node_modules`.** The bundle recipe builds `app.mjs` with esbuild and boots it in `require` mode; see [One-file bundle](../manifest/deploying.md#one-file-bundle).
 - **The manifest diff as a PR comment.** See [Manifest diff and CI](../manifest/diff-and-ci.md).
-- **Typed config paths.** `spinajs generate:config-types` writes the paths `Configuration.get()` and `@Config()` accept, so a typo fails the compile; see [`@spinajs/cli`](../cli/README.md#generating-typed-config-paths).
+- **Typed config paths.** `spinajs generate:config-types` writes the paths `Configuration.get()` and `@Config()` accept, so a typo fails the compile; see [`@spinajs/cli`](../cli/08-command-reference.md#generateconfig-types).
 - **More CI gates.** See [Gate a CI pipeline on spinajs commands](../cli/recipes/08-gate-ci.md).
 
 ## Pitfalls

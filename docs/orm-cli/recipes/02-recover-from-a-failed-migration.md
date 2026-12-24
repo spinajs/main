@@ -91,7 +91,7 @@ flowchart TD
 
 A migration whose `up()` throws keeps its row in the tracking table with `FinishedAt` empty and the error in `Logs`. That row blocks every later `migrate-up` on its connection, and the application's boot check refuses it. `migrate-resolve` runs on `resolveCliMigrator()`, which boots without that check, so it can reach the blocked connection. It takes the connection's run lock, accepts only a failed or interrupted row, and stamps it applied or rolled back.
 
-Details: [Resolving failed migrations](../04-resolving-failed-migrations.md), [Migrations: migration states](../../orm/10-migrations.md#migration-states), [Migrations: recovering from a failed run](../../orm/10-migrations.md#recovering-from-a-failed-run).
+Details: [Resolving failed migrations](../04-resolving-failed-migrations.md), [Migrations: migration states](../../orm/31-running-migrations.md#migration-states), [Migrations: recovering from a failed run](../../orm/31-running-migrations.md#recovering-from-a-failed-run).
 
 ## Variations
 

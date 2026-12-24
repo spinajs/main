@@ -5,12 +5,12 @@
  *   npx ts-mocha -p tsconfig.json test/integration/stream.test.ts
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Relation, StreamNotSupported } from '@spinajs/orm';
 import '@spinajs/log';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import _ from 'lodash';
 import 'mocha';
 import { randomUUID } from 'node:crypto';
 import sinon from 'sinon';
@@ -31,16 +31,11 @@ const SERVER = {
 const TX_DATABASE = `orm_stream_tx_${randomUUID().slice(0, 8)}`;
 
 class StreamMySqlConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mysql', Name: 'mysql-stream', ...SERVER, Database: TX_DATABASE }] },
-      },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mysql', Name: 'mysql-stream', ...SERVER, Database: TX_DATABASE }] },
+    };
   }
 }
 

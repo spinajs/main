@@ -61,8 +61,7 @@ Reading any other route option, in `QueueClient.getRouteOption(message, key)`: t
 
 Each transport decides which connection keys it reads; check its docs.
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   queue: {
     default: 'broker',

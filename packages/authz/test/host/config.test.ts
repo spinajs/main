@@ -5,6 +5,7 @@ import ajvFormats from 'ajv-formats';
 import ajvKeywords from 'ajv-keywords';
 
 import { AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_DEFAULTS, readDomainConfig, configAt, AuthzConfigBootstrapper } from '@spinajs/authz';
+import { testHost } from '@spinajs/authz-testing';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -21,6 +22,13 @@ function newAjv(): any {
   (ajvKeywords as any).default(ajv);
   ajv.addKeyword('$configurationModule');
   return ajv;
+}
+
+/** `tree` with the schema defaults, as a booted Configuration holds it. */
+function booted(tree: object): unknown {
+  const configuration = new testHost.TestConfiguration();
+  configuration.set('authz', tree);
+  return configuration.get('authz');
 }
 
 const validConfig = () => ({
@@ -126,8 +134,8 @@ describe('authz defaults', () => {
 });
 
 describe('readDomainConfig', () => {
-  it('returns the defaults without an authz tree', () => {
-    const c = readDomainConfig(undefined, ['root']);
+  it('returns the schema defaults for an empty authz section', () => {
+    const c = readDomainConfig(booted({}), ['root']);
     expect(c.domain).to.equal('root');
     expect(c.parent).to.equal(undefined);
     expect(c.permissions).to.deep.equal({});
@@ -142,7 +150,7 @@ describe('readDomainConfig', () => {
   });
 
   it('reads root-only values', () => {
-    const c = readDomainConfig(validConfig(), ['root']);
+    const c = readDomainConfig(booted(validConfig()), ['root']);
     expect(Object.keys(c.permissions)).to.deep.equal(['fs.read', 'fs.list']);
     expect(c.combine.types!.File.algorithm).to.equal('first-applicable');
     expect(c.engine).to.deep.equal({ explain: true, modelTimeoutMs: 1000, maxDelegation: 0 });
@@ -155,7 +163,7 @@ describe('readDomainConfig', () => {
   });
 
   it('lets a child override one key and inherit the rest', () => {
-    const c = readDomainConfig(validConfig(), ['root', 'fs']);
+    const c = readDomainConfig(booted(validConfig()), ['root', 'fs']);
     expect(c.domain).to.equal('fs');
     expect(c.parent).to.equal('root');
     expect(c.engine).to.deep.equal({ explain: true, modelTimeoutMs: 500, maxDelegation: 0 });
@@ -204,8 +212,7 @@ describe('readDomainConfig', () => {
   });
 
   it('only merges: the schema checks the types, and a level that is not an object is skipped', () => {
-    expect(readDomainConfig('x', ['root']).engine).to.deep.equal(AUTHZ_DEFAULTS.engine);
-    expect(readDomainConfig({ domains: { fs: 5 } }, ['root', 'fs']).cache).to.deep.equal(AUTHZ_DEFAULTS.cache);
+    expect(readDomainConfig({ cache: { ttlSeconds: 1 }, domains: { fs: 5 } }, ['root', 'fs']).cache).to.deep.equal({ ttlSeconds: 1 });
     expect(readDomainConfig({ engine: { modelTimeoutMs: 'x' } }, ['root']).engine.modelTimeoutMs).to.equal('x');
   });
 
@@ -213,12 +220,12 @@ describe('readDomainConfig', () => {
     for (const name of ['constructor', 'toString', 'valueOf', '__proto__', 'hasOwnProperty']) {
       const domains = JSON.parse(`{"${name}":{"engine":{"modelTimeoutMs":7}}}`);
       expect(readDomainConfig({ domains }, ['root', name]).engine.modelTimeoutMs, name).to.equal(7);
-      expect(readDomainConfig({}, ['root', name]).engine.modelTimeoutMs, name).to.equal(2000);
+      expect(readDomainConfig(booted({}), ['root', name]).engine.modelTimeoutMs, name).to.equal(2000);
     }
   });
 
   it('does not resolve a prototype-named domain absent from a non-empty domains map', () => {
-    const authz = { domains: { other: { engine: { modelTimeoutMs: 7 } } } };
+    const authz = booted({ domains: { other: { engine: { modelTimeoutMs: 7 } } } });
     for (const name of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
       const c = readDomainConfig(authz, ['root', name]);
       expect(c.engine.modelTimeoutMs, name).to.equal(2000);
@@ -228,7 +235,7 @@ describe('readDomainConfig', () => {
   });
 
   it('ignores bus and principals.anonymous set at domain level', () => {
-    const authz = { domains: { fs: { bus: { service: 'X' }, principals: { anonymous: { enabled: false } } } } };
+    const authz = booted({ domains: { fs: { bus: { service: 'X' }, principals: { anonymous: { enabled: false } } } } });
     const c = readDomainConfig(authz, ['root', 'fs']);
     expect(c.bus).to.deep.equal({});
     expect(c.principals).to.deep.equal({ anonymousEnabled: true, companions: 'allow' });

@@ -267,7 +267,7 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
       const res = { status: () => res, json: () => res };
       const next = sinon.spy();
       const req = { method: 'POST', path: ROUTE, headers: { host: 'app.example.test', ...headers }, socket: { remoteAddress: '127.0.0.1' }, storage: {} } as any;
-      mounted(guard())!(req, res as any, next);
+      mounted(guard())!(req, res, next);
       return next.calledOnce;
     }
 

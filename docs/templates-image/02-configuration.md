@@ -59,7 +59,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Renderer options | Config section `templates.image`, read through the `@Config` getter `ImageRenderer.Options` (type `IPuppeteerRendererOptions` from `@spinajs/templates-puppeteer`) | The package config file | `templates.pdf` for `PdfRenderer` | Override keys in your config files; redeclare `Options` with another `@Config` path in a subclass to give it its own section ([Custom image renderers](04-custom-image-renderers.md#give-a-renderer-its-own-config-section)) |
+| Renderer options | Config section `templates.image`, read through the `@Config` getter `ImageRenderer.Options` (type `IPuppeteerRendererOptions` from `@spinajs/templates-puppeteer`) | The package config file | `templates.pdf` for `PdfRenderer` | Override keys in your config files; redeclare `Options` with another `@Config` path in a subclass to give it its own section ([Extending the renderer](04-custom-image-renderers.md#give-a-renderer-its-own-config-section)) |
 
 ## Important behaviour
 

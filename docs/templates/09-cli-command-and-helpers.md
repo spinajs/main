@@ -34,14 +34,12 @@ spinajs template-render ./views/invoice.pdf -m ./fixtures/invoice.json -f ./out/
 
 The CLI does not import your application, so no engine is registered by default and the command answers `No renderer for file ...`. Import the engines in a module of your own and list its built file:
 
-```ts
-// src/templates.ts
+```ts title="src/templates.ts"
 import '@spinajs/templates-handlebars';
 import '@spinajs/templates-pdf';
 ```
 
-```ts
-// src/config/cli.ts
+```ts title="src/config/cli.ts"
 export default {
   system: {
     cli: {

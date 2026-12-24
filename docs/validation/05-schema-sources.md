@@ -44,8 +44,7 @@ A bad file never stops the others.
 | --- | --- | --- | --- | --- |
 | `system.dirs.schemas` | `string[]` | not set: `FileSystemSource` loads nothing | Directory paths | Directories searched recursively for schema files. Missing directories are skipped. |
 
-```ts
-// config/app.ts
+```ts title="config/app.ts"
 import { join } from 'path';
 
 export default {

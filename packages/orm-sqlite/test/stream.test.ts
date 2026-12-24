@@ -1,4 +1,5 @@
 import { Configuration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
@@ -7,6 +8,7 @@ import type { ICompilerOutput, ISelectQueryBuilder, QueryBuilder } from '@spinaj
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { existsSync, unlinkSync } from 'fs';
+import _ from 'lodash';
 import 'mocha';
 import sinon from 'sinon';
 import sqlite3 from 'sqlite3';
@@ -32,10 +34,8 @@ const POOL_FILE = dir('./stream-pool.sqlite');
 
 /** sqlite streams natively only from a read handle, and `:memory:` has none. */
 class PoolConnectionConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    const connections = (this.Config as { db: { Connections: Array<Record<string, unknown>> } }).db.Connections;
-    Object.assign(connections.find((c) => c.Name === 'sqlite')!, { Filename: POOL_FILE, Pool: { Max: 3 } });
+  protected onLoad(): IConfigLike {
+    return _.merge(super.onLoad(), { db: { Connections: [{ Filename: POOL_FILE, Pool: { Max: 3 } }] } });
   }
 }
 

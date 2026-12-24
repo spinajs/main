@@ -4,11 +4,11 @@
  * ORM_TEST_REQUIRE_MSSQL=1 makes a missing server fail it.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, HasMany, Model, ModelBase, Orm, OrmException, Primary, Recursive, Relation } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import mssql from 'mssql';
 import 'mocha';
 import { randomBytes } from 'node:crypto';
@@ -23,16 +23,11 @@ const CHAIN = 1100;
 const dropDatabase = (name: string) => `IF DB_ID(N'${name}') IS NOT NULL BEGIN ALTER DATABASE [${name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [${name}] END`;
 
 class RecursiveServerConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql', Name: CONNECTION, Database: DATABASE, ...SERVER, Options: { TrustServerCertificate: true } }] },
-      },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql', Name: CONNECTION, Database: DATABASE, ...SERVER, Options: { TrustServerCertificate: true } }] },
+    };
   }
 }
 

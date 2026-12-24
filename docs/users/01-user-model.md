@@ -231,4 +231,4 @@ export async function savePhone(uuid: string, phone: string): Promise<void> {
 - [User actions](03-user-actions.md): the functions that change account state.
 - [Metadata models](../orm/15-metadata-models.md): how the `Metadata` relation reads and writes.
 - [Scopes and builder extensions](../orm/16-scopes-and-builder-extensions.md): how `UserQueryScopes` is bound.
-- [Migrations](../orm/10-migrations.md): how the shipped migration runs.
+- [Running migrations](../orm/31-running-migrations.md): how the shipped migration runs.

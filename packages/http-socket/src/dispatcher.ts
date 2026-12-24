@@ -27,14 +27,11 @@ import './stages/index.js';
 /** At most one warn per connection in this window about dropped events and command frames; the rest go to debug. */
 export const EVENT_WARN_WINDOW_MS = 10_000;
 
-function aborted(signal: AbortSignal): Promise<never> {
-  return new Promise((_resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-  });
+async function aborted(signal: AbortSignal): Promise<never> {
+  if (!signal.aborted) {
+    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+  }
+  throw signal.reason;
 }
 
 /** Packets engine.io holds for the connection's transport; it has no public gauge, so this reads its private write buffer. */
@@ -318,7 +315,7 @@ export class SocketDispatcher extends AsyncService {
       })
       .finally(() => ctx.trace?.span.end());
     this.track(this.replies, replied);
-    if (chain.some((middleware) => middleware.onFinish)) {
+    if (chain.some((middleware) => middleware.onFinish !== undefined)) {
       this.track(
         this.chains,
         replied.then(() => this.finish(ctx)),
@@ -794,7 +791,7 @@ export class SocketDispatcher extends AsyncService {
       if (runtime.running.get(ctx.request.id) === ctx) {
         runtime.running.delete(ctx.request.id);
       }
-      this.streamEnded(ctx, stream, outcome, performance.now() - started);
+      return this.streamEnded(ctx, stream, outcome, performance.now() - started);
     });
     // after run(): settled waits for its outcome. A source that ignores its signal still runs, so it keeps its slot until it settles
     void stream.settled.then(() => runtime.streams--);

@@ -27,15 +27,13 @@ config/
   mailer.local.js     APP_ENV=local, kept out of git
 ```
 
-```js
-// config/mailer.js
+```js title="config/mailer.js"
 export default {
   mailer: { fromAddress: 'no-reply@shop.example.com', smtp: { host: 'localhost', port: 1025 } },
 };
 ```
 
-```js
-// config/mailer.prod.js
+```js title="config/mailer.prod.js"
 export default {
   mailer: { smtp: { host: 'smtp-relay.internal', port: 587 } },
 };
@@ -77,8 +75,7 @@ See [Environments](../02-environments.md) and [Config files](../03-config-files.
 
 - **A staging build that counts as production.** Override the flag in the staging file:
 
-  ```js
-  // config/configuration.staging.js
+  ```js title="config/configuration.staging.js"
   export default {
     configuration: { isProduction: true },
   };
