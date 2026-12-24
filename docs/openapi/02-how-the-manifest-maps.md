@@ -1,5 +1,7 @@
 # How the manifest maps to the document
 
+The generator documents what `spinajs build` recorded in `app.manifest.json`. These tables show what each recorded fact becomes in the OpenAPI document.
+
 ## Paths and operations
 
 | Manifest | OpenAPI |
@@ -40,7 +42,7 @@ A parameter without `wire` throws: the manifest was built by a compiler that doe
 | Return type `void` or `undefined` | `204 No content` |
 | `file` routes | `200` with `application/octet-stream`, `type: string`, `format: binary` |
 | Any other return type | `200` with the derived schema as `application/json`; with no schema, a `200` that has a description only |
-| `@response` JSDoc tags | The status they name. With a type, `application/json`; without one, a problem response |
+| `@response` JSDoc tags | The status they name, as a problem response. A type in the tag gives no schema: the build records its text only |
 | Status of each entry in the controller's `__http_error_map__` | That status, unless a row above gave it |
 | A route with an `@Access` rule, its own or its controller's, that is not anonymous | `401` and `403` unless a row above gave them, also when the build could not read the rule's permissions |
 | `RouteEntry.idempotency` (`@Idempotent`) | `400`, `409` with a `Retry-After` header and `422`, each only when no row above gave that status; `Idempotent-Replayed` on the `2xx` responses |
@@ -82,3 +84,9 @@ The extensions are the ones `@spinajs/authz-http` writes into the runtime docume
 - Only HTTP routes are described. Socket commands and queue messages belong to the [AsyncAPI document](../asyncapi/README.md); policies are left out.
 - The document is as precise as the derived types. [JSDoc constraint tags](../validation/09-dto-constraints-jsdoc.md) on DTO properties carry `format`, `minLength` and the like into the schemas.
 - The document has no middleware answers other than the caching headers above: the manifest holds route middlewares by name and literal arguments only, so there is no `429` of `@RateLimit`, no `X-RateLimit-*` header and no `x-rate-limit`. Document such an answer with `@response` when a generated client needs it ([middleware answers](../http-swagger/07-openapi-builder.md#important-behaviour)).
+
+## Related
+
+- [Describe schemas and responses with types and JSDoc](recipes/02-describe-schemas-and-responses.md): a controller and the document it gives.
+- [Generate a document](01-generate-a-document.md): the command, the function and their options.
+- [Manifest format](../manifest/01-manifest-format.md#controllers-and-routes): the entries on the left side of the tables.

@@ -36,10 +36,9 @@ Commit `asyncapi.json`, regenerate it in CI and fail the pull request when the c
 - run: git diff --exit-code asyncapi.json
 ```
 
-3. To add an error reply, call `manifestToAsyncApi` from a script. `errorSchemaId` is the `$id` of a schema in the manifest; every command channel then gets an `error` message, and every command's `receive` operation lists it next to `reply`. The script also validates the result with `@asyncapi/parser` before it writes the file.
+3. To add an error reply, call `manifestToAsyncApi` from a script that runs after `spinajs build`. `errorSchemaId` is the `$id` of a schema in the manifest; every command channel then gets an `error` message, and every command's `receive` operation lists it next to `reply`. The script also validates the result with `@asyncapi/parser` before it writes the file.
 
-```ts sample
-// scripts/asyncapi.ts, run after spinajs build
+```ts sample title="scripts/asyncapi.ts"
 import { writeFile } from 'node:fs/promises';
 import { DiagnosticSeverity, Parser } from '@asyncapi/parser';
 import { manifestToAsyncApi } from '@spinajs/asyncapi';

@@ -1,6 +1,10 @@
 # Generate a document
 
+Write the AsyncAPI document with `spinajs generate:asyncapi`, or call `manifestToAsyncApi(manifest, options)` from your own script. The function is pure: no DI, no filesystem, deterministic output.
+
 ## With the command
+
+`@spinajs/asyncapi` is an optional peer of `@spinajs/cli`; without it `generate:asyncapi` fails with `install @spinajs/asyncapi to use generate:asyncapi`.
 
 ```sh
 spinajs build
@@ -11,12 +15,12 @@ spinajs generate:asyncapi --title "Notes" --doc-version 1.2.0 --server-url ws://
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-m, --manifest <path>` | `app.manifest.json` | Manifest to read |
-| `-o, --out <path>` | `asyncapi.json` | File to write |
+| `-o, --out <path>` | `asyncapi.json` | File to write; its folder must exist |
 | `--title <title>` | the app name | `info.title` |
 | `--doc-version <version>` | `1.0.0` | `info.version` (`--version` belongs to the root command) |
 | `--server-url <url>` | none | Adds `servers.default`: the part before `://` becomes `protocol`, the rest `host` |
 
-A socket controller served only by a registration (a manifest entry with `mountedBy`) is left out.
+A socket controller or a workflow served only by a registration (a manifest entry with `mountedBy`) is left out.
 
 ## Sample output
 
@@ -77,6 +81,12 @@ const doc = manifestToAsyncApi(manifest, {
 });
 ```
 
+| Option | Meaning |
+| --- | --- |
+| `title`, `version` | Required. `info.title` and `info.version` |
+| `serverUrl` | As the CLI option `--server-url` above |
+| `errorSchemaId` | The `$id` of a schema in the manifest; adds an `error` message to every command ([Errors](02-how-the-manifest-maps.md#errors)). The CLI does not set it |
+
 ### Add or override something
 
 There is no hook in the generator. Change the code the manifest is built from ([Describe socket messages through TypeScript types](recipes/02-describe-messages-through-types.md)), or change the returned object before you write it:
@@ -101,3 +111,8 @@ Validate a changed document with `@asyncapi/parser`, as the [script of recipe 3]
 ### Check for drift
 
 `info.x-spinajs-manifest-hash` holds the hash of the manifest, so a committed document can be checked for drift in CI ([A CI recipe](../manifest/diff-and-ci.md#a-ci-recipe)).
+
+## Related
+
+- [How the manifest maps to the document](02-how-the-manifest-maps.md): what each manifest fact becomes.
+- [Keep the AsyncAPI document in step with the app](recipes/03-keep-the-document-in-step.md): a script with an error reply and a validity check, and the CI step.

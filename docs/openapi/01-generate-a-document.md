@@ -1,6 +1,10 @@
 # Generate a document
 
+Write the OpenAPI document with `spinajs generate:openapi`, or call `manifestToOpenApi(manifest, options)` from your own script. The function is pure: no DI, no filesystem, deterministic output.
+
 ## With the command
+
+`@spinajs/openapi` is an optional peer of `@spinajs/cli`; without it `generate:openapi` fails with `install @spinajs/openapi to use generate:openapi`.
 
 ```sh
 spinajs build
@@ -20,7 +24,7 @@ spinajs generate:openapi --title "Notes API" --doc-version 1.2.0 --server-url ht
 
 The command also reads `http.etag` of the configuration: with `false` it passes `etag: false`, so the document shows no `ETag` and no 304 ([Caching headers](02-how-the-manifest-maps.md#caching-headers)).
 
-A route served only by a registration (a manifest entry with `mountedBy`) is left out: nothing static says that the registration runs.
+A route served only by a registration (a manifest entry with `mountedBy`) is left out: nothing static says that the registration runs. The exception is a subclass that [replaces a loaded controller](02-how-the-manifest-maps.md#paths-and-operations).
 
 ## Sample output
 
@@ -99,9 +103,11 @@ const doc = manifestToOpenApi(manifest, {
 
 The CLI passes no security schemes: call the function to add them.
 
-`info.x-spinajs-manifest-hash` holds the hash of the manifest the document came from, so two documents from one manifest are equal and a CI step can diff a committed file ([A CI recipe](../manifest/diff-and-ci.md#a-ci-recipe)).
+The options are an `OpenApiOptions`.
 
-The options are an `OpenApiOptions`. There is no hook in the generator: to say more, use the JSDoc tags above, and for what they cannot say change the returned object, which is plain data, before you write it. References are checked before the function returns, so a `$ref` that you add is yours to check:
+### Add or override something
+
+There is no hook in the generator: to say more, use the [JSDoc tags](02-how-the-manifest-maps.md#paths-and-operations), and for what they cannot say change the returned object, which is plain data, before you write it. References are checked before the function returns, so a `$ref` that you add is yours to check:
 
 ```ts sample
 import type { Manifest } from '@spinajs/manifest';
@@ -113,3 +119,13 @@ export function describeApi(manifest: Manifest, options: OpenApiOptions) {
   return { ...doc, externalDocs: { url: 'https://docs.example.com' } };
 }
 ```
+
+### Check for drift
+
+`info.x-spinajs-manifest-hash` holds the hash of the manifest the document came from, so two documents from one manifest and the same options are equal and a CI step can diff a committed file ([A CI recipe](../manifest/diff-and-ci.md#a-ci-recipe)).
+
+## Related
+
+- [How the manifest maps to the document](02-how-the-manifest-maps.md): what each manifest fact becomes.
+- [Feed the document to clients, gateways and Swagger UI](recipes/03-feed-clients-and-gateways.md): a full script around `manifestToOpenApi()`.
+- [Check the document in CI](recipes/04-check-the-document-in-ci.md): fail a pull request when the committed file is stale.

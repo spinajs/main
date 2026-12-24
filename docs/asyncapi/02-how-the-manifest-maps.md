@@ -1,5 +1,7 @@
 # How the manifest maps to the document
 
+The generator documents what `spinajs build` recorded in `app.manifest.json`. These tables show what each recorded fact becomes in the AsyncAPI document.
+
 ## Channels and operations
 
 The document has no annotations of its own. Channels, messages and extensions come from the [socket controllers, queue messages and workflows](../manifest/01-manifest-format.md#socket-controllers-and-contracts) of the manifest, and payload schemas from its `schemas`. Channels are named after the transport:
@@ -13,7 +15,7 @@ The document has no annotations of its own. Channels, messages and extensions co
 
 A command channel carries a `request` and a `reply` message; an event channel an `event` message; a queue channel a `message`; a workflow channel a `signal`. Message names are `<prefix>.<command>.request`, `<prefix>.<command>.reply`, `<prefix>.events.<event>`, the class name and `workflow.<name>.<signal>`. Each points at a schema under `components.schemas`; a type without a derived schema, a signal included, gets an empty payload.
 
-Queue routing keys come from configuration at runtime, so a queue channel carries `x-spinajs-routing: queue.routing.<className>` pointing at the key that holds the real one, and `x-spinajs-kind` with the message kind (`job` or `event` in the sample).
+Queue routing keys come from configuration at runtime, so a queue channel carries `x-spinajs-routing: queue.routing.<className>` pointing at the key that holds the real one, and `x-spinajs-kind` with the message kind (`job` or `event`).
 
 ## Extensions
 
@@ -40,3 +42,9 @@ There is no tag or `@Public` mapping in AsyncAPI output: socket authorization ap
 - Only the commands and events of socket controllers, queue messages and workflow signals are described. Left out: messages the server pushes to rooms or connections, a payload schema given to `@Payload(schema)` or `@Command(name, { schema })`, socket policies and middleware, and HTTP routes, which belong to the OpenAPI document.
 - A schema component is named after its type only. Two different types with the same name, for example from two packages, share one component, and the first one is written. Give message types of one app different names.
 - The reply of a stream command is described as one item; the frames are named by the extension, not modelled as messages.
+
+## Related
+
+- [Describe socket messages through TypeScript types](recipes/02-describe-messages-through-types.md): a controller and the document it gives.
+- [Generate a document](01-generate-a-document.md): the command, the function and their options.
+- [Manifest format](../manifest/01-manifest-format.md#socket-controllers-and-contracts): the entries on the left side of the tables.

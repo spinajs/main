@@ -22,8 +22,7 @@ npm install --save-dev @spinajs/asyncapi @spinajs/cli @spinajs/compiler
 
 1. Write a socket controller. Give payloads and results named types: a named type becomes a schema of the same name in the document.
 
-```ts sample
-// src/socket/notes.ts
+```ts sample title="src/socket/notes.ts"
 import { Authenticated } from '@spinajs/authn-http/socket';
 import { BaseSocketController, Command, OnEvent, Payload, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
@@ -63,8 +62,7 @@ export class NotesSocket extends BaseSocketController {
 
 2. Write the queue messages. The public fields of a `@Job()` or `@Event()` class are the payload the document shows.
 
-```ts sample
-// src/queue/messages.ts
+```ts sample title="src/queue/messages.ts"
 import { Event, Job, QueueEvent, QueueJob } from '@spinajs/queue';
 
 @Event()
