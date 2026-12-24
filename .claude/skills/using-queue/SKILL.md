@@ -18,7 +18,7 @@ loop: one of these exists.
 | Stop retrying | Throw `NonRetryableError` of `@spinajs/durable` | `queue/03-job-tracking.md` |
 | Handle each event once per subscriber | `queue.deduplicateEvents` and a `subscriptionId` | `queue/recipes/06-handle-each-event-once.md` |
 | Tenant, user or trace around every handler | `QueueMessageHook` | `queue/06-message-hooks.md` |
-| Repeat on a cron or an interval; run on one replica | `ScheduledTask` of `@spinajs/scheduler`; a job with `ScheduleCron` runs only once | `scheduler/recipes/README.md` |
+| Repeat on a cron or an interval; run on one replica | `ScheduledTask` of `@spinajs/scheduler`; `ScheduleCron` on a job needs a broker with a scheduler and keeps one row for all runs | `scheduler/recipes/README.md` |
 | Several steps, long waits, signals, undo | `@spinajs/workflow` | `workflow/README.md` |
 | Only a lease, a backoff or a journal in your own table | `@spinajs/durable` | `durable/README.md` |
 | Test without a broker | `MemoryQueueClient` in deferred mode, with `FakeClock` | `queue/recipes/08-test-without-a-broker.md` |
