@@ -17,7 +17,7 @@
     "changeset": "changeset",
     "version": "changeset version && npm install --package-lock-only",
     "release": "changeset publish",
-    "copy-static": "cpx \"packages/http/src/views/**/*\" packages/http/lib/views && cpx \"packages/http/src/static/**/*\" packages/http/lib/static && cpx \"packages/http-swagger/src/views/**/*.{pug,js}\" packages/http-swagger/lib/views && cpx \"packages/email/src/templates/**/*\" packages/email/lib/templates",
+    "copy-static": "cpx \"packages/http/src/views/**/*\" packages/http/lib/views && cpx \"packages/http/src/static/**/*\" packages/http/lib/static && cpx \"packages/http/src/locales/**/*\" packages/http/lib/locales && cpx \"packages/http-swagger/src/views/**/*.{pug,js}\" packages/http-swagger/lib/views && cpx \"packages/email/src/templates/**/*\" packages/email/lib/templates",
     "docs:check": "node scripts/check-doc-samples.mjs",
     "docs:gitignore": "node scripts/sync-docs-gitignore.mjs",
     "lint": "node node_modules/typescript-7/lib/tsc.js -b packages/eslint-plugin-authz/tsconfig.build.json packages/eslint-plugin-orm/tsconfig.build.json && node scripts/lint.mjs --cache",

@@ -1,4 +1,5 @@
 import 'mocha';
+import { readdirSync } from 'node:fs';
 import { expect } from 'chai';
 import chai from 'chai';
 import chaiHttp from 'chai-http';
@@ -30,6 +31,14 @@ describe('shipped http config', () => {
     expect(res.header['x-content-type-options']).to.eq('nosniff');
     expect(res.header['content-security-policy']).to.be.a('string');
     expect(res.header['strict-transport-security']).to.be.a('string');
+  });
+});
+
+describe('shipped http phrases', () => {
+  it('are in the built package, where system.dirs.locales looks for them', () => {
+    const files = (path: string) => readdirSync(new URL(path, import.meta.url));
+
+    expect(files('../lib/locales')).to.deep.eq(files('../src/locales'));
   });
 });
 
