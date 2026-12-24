@@ -56,12 +56,24 @@ export function initFilter(row: HTMLElement): void {
     text: searchText(element),
   }));
 
+  const counts = [...document.querySelectorAll<HTMLElement>('[data-filter-count]')].map((element) => ({
+    element,
+    link: element.closest('li'),
+    members: items.filter((item) => item.element.closest('[data-filter-group]')?.id === element.dataset.filterCount),
+  }));
+
   const show = (filter: Filter): void => {
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.value === filter.value));
     let shown = 0;
     for (const item of items) {
       item.element.hidden = !matchesFilter(filter, item);
       if (!item.element.hidden) shown += 1;
+    }
+    for (const { element, link, members } of counts) {
+      const left = members.filter((item) => !item.element.hidden).length;
+      element.textContent = String(left);
+      // A link to a hidden group goes nowhere.
+      if (link !== null) link.hidden = left === 0;
     }
     if (status !== null) status.textContent = resultText(shown, items.length, unit, filter);
     if (clear !== null) clear.hidden = shown > 0;

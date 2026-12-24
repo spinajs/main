@@ -207,8 +207,7 @@ describe('site build over a fixture repository', () => {
   it('shows the way to a page, its lead and its package above the text', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     const crumbs = /<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
-    // The fixture has no landing page for the tab "Packages".
-    expect(crumbs).toMatch(/<li[^>]*>Packages<\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
+    expect(crumbs).toMatch(/<li[^>]*><a href="\/packages\/"[^>]*>Packages<\/a><\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
     expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
     for (const page of ['index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
   });
@@ -243,8 +242,33 @@ describe('site build over a fixture repository', () => {
   it('shows the tabs that have a landing page and marks the one of the page', async () => {
     const tabs = async (page: string): Promise<string[]> =>
       [...(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(await readDist(fixture, page))?.[1] ?? '').matchAll(/<a [^>]*>/g)].map(([tag]) => tag.replace(/ data-astro-[^\s>]*/g, ''));
-    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/whats-new-4.0/" aria-current="true">']);
-    expect(await tabs('alpha/index.html')).toEqual(['<a href="/whats-new-4.0/">']);
+    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/packages/">', '<a href="/whats-new-4.0/" aria-current="true">']);
+    // The landing page itself has no docs entry.
+    for (const page of ['alpha/index.html', 'packages/index.html']) expect(await tabs(page)).toEqual(['<a href="/packages/" aria-current="true">', '<a href="/whats-new-4.0/">']);
+  });
+
+  it('lists the packages of docs/README.md by area, with kind, text and status, and keeps the page out of the search', async () => {
+    const html = await readDist(fixture, 'packages/index.html');
+    const text = (markup: string): string => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace('@spinajs/ ', '@spinajs/').trim();
+    const sections = [...html.matchAll(/<section id="([^"]*)"[^>]*data-filter-group[^>]*>([\s\S]*?)<\/section>/g)].map(([, id, body = '']) => ({
+      id,
+      head: text(body.slice(0, body.indexOf('<ul'))),
+      rows: [...body.matchAll(/<li [^>]*data-filter="([^"]*)"[^>]*>([\s\S]*?)<\/li>/g)].map(([, kind, row = '']) => [kind, /href="([^"]*)"/.exec(row)?.[1], text(row)]),
+    }));
+    expect(sections).toEqual([
+      { id: 'core', head: 'Core 1 The core of the fixture.', rows: [['Core', '/alpha/', '@spinajs/alpha The alpha package Core']] },
+      {
+        id: 'data--storage',
+        head: 'Data &amp; storage 2',
+        rows: [
+          ['Driver', '/gamma/', '@spinajs/gamma A driver on alpha Driver'],
+          ['Integration', '/delta/', '@spinajs/delta Experimental Joins both Integration'],
+        ],
+      },
+    ]);
+    expect([...html.matchAll(/<a href="#(core|data--storage)"/g)].map(([, id]) => id)).toEqual(['core', 'data--storage']);
+    expect([...html.matchAll(/<button[^>]*data-value(?:="([^"]*)")?/g)].map(([, value]) => value)).toEqual([undefined, 'Core', 'Driver', 'Integration']);
+    expect(html).not.toContain('data-pagefind-body');
   });
 
   it('names the version in the header and in the phone menu, before its release', async () => {

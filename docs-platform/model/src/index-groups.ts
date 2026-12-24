@@ -15,6 +15,8 @@ export type IndexMember =
 
 export interface IndexGroup {
   label: string;
+  /** The paragraph above the first link of the section. */
+  description?: string;
   members: IndexMember[];
 }
 
@@ -35,6 +37,7 @@ export function parseIndexGroups(readme: string): IndexGroup[] {
       if (current !== undefined) groups.push(current);
     } else if (current !== undefined) {
       collectMembers(node, current, claimed);
+      if (node.type === 'paragraph' && current.members.length === 0) current.description ??= toString(node).trim();
     }
   }
   return groups.filter((group) => group.members.length > 0);

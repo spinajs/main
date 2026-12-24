@@ -84,4 +84,50 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('filter row in the brow
     await expect.poll(shown).toEqual(['Dependency injection']);
     expect(await page.getAttribute('button[data-value="Core"]', 'aria-pressed')).toBe('true');
   });
+
+  describe('on the package index', () => {
+    const rows = (): Promise<string[]> => page.locator('[data-filter]:visible a').allTextContents();
+    const headings = (): Promise<string[]> => page.locator('section h2:visible').allTextContents();
+    const areaLinks = async (): Promise<string[]> => (await page.locator('nav a[href^="#"]:visible').allTextContents()).map((text) => text.replace(/\s+/g, ' ').trim());
+
+    beforeEach(async () => {
+      await page.goto(`${ORIGIN}/packages/`);
+    });
+
+    it('counts what is left in an area, and hides an empty one with its link', async () => {
+      expect(await areaLinks()).toEqual(['Core 1', 'Data & storage 2']);
+      await page.getByRole('searchbox').fill('delta');
+      expect(await rows()).toEqual(['@spinajs/delta']);
+      expect(await headings()).toEqual(['Data & storage']);
+      expect(await areaLinks()).toEqual(['Data & storage 1']);
+      expect(await page.locator('section:visible .count').textContent()).toBe('1');
+    });
+
+    it('works with the keyboard and offers a way back when nothing is found', async () => {
+      await page.getByRole('searchbox').focus();
+      await page.keyboard.type('nothing has this');
+      expect(await status()).toBe('No packages match “nothing has this”.');
+      expect(await rows()).toEqual([]);
+      expect(await page.getByRole('heading', { name: 'Areas' }).isVisible()).toBe(false);
+      await page.getByRole('button', { name: 'Clear filter' }).press('Enter');
+      expect(await status()).toBe('3 packages');
+      // From the text field over All and Core to Driver.
+      for (const key of ['Tab', 'Tab', 'Tab', 'Enter']) await page.keyboard.press(key);
+      expect(await rows()).toEqual(['@spinajs/gamma']);
+      expect(new URL(page.url()).search).toBe('?kind=Driver');
+    });
+
+    it('lists everything without JavaScript and hides the filter', async () => {
+      const context = await browser.newContext({ javaScriptEnabled: false });
+      const plain = await context.newPage();
+      await plain.route(`${ORIGIN}/**`, (route) => {
+        const { pathname } = new URL(route.request().url());
+        return route.fulfill({ path: join(fixture.outDir, pathname.endsWith('/') ? `${pathname}index.html` : pathname) });
+      });
+      await plain.goto(`${ORIGIN}/packages/?q=delta`);
+      expect(await plain.locator('[data-filter]:visible').count()).toBe(3);
+      expect(await plain.locator('.filter').isVisible()).toBe(false);
+      await context.close();
+    });
+  });
 });

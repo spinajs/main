@@ -27,6 +27,7 @@ part is missing, add it to the file that owns it:
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, and the filter |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, and the landing page of each tab |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
+| `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. Not in the search, because each package page says the same and more |
 | `src/components/ui/` | The parts that pages are built from, see below |
 | `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
@@ -45,14 +46,14 @@ part is missing, add it to the file that owns it:
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
-| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group` | Search over pages |
+| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group`, a number that follows the filter with `data-filter-count="<id of the group>"` | Search over pages |
 | `SearchButton` | Opening the search from the home or 404 page | Filtering a list |
 | `Button` | An action, or a link that must look like one | Links in text |
 
 - The page `/parts/` shows all of them: `npm run preview:fixture -w @docs-platform/site`, or the screenshots with `-- --page parts`. It is
   `test/fixtures/parts.astro` and never gets into the published site. Add a new part or variant there.
 - The text of a `Card` and the `lead` slots take inline content only; they stand in a `<p>`.
-- A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id in `src/navigation/shell.ts`.
+- A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id to `ASTRO_LANDINGS` in `src/navigation/shell.ts`.
 - `SearchButton` clicks `site-search button[data-open-modal]` in the header. Who replaces the header search keeps that element or changes
   `SearchButton.astro`; without it the button stays disabled.
 
