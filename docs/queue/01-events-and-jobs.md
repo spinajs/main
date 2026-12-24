@@ -52,7 +52,7 @@ sequenceDiagram
 
 | Export | Kind | Meaning |
 | --- | --- | --- |
-| `QueueMessage` | abstract class | Base of every message. `hydrate(payload)` copies the payload onto the instance with `Object.assign`. Has an index signature, so extra fields are allowed |
+| `QueueMessage` | abstract class | Base of every message. `hydrate(payload)` copies the payload onto the instance with `Object.assign` and turns an ISO string in `CreatedAt` into a `DateTime`. Has an index signature, so extra fields are allowed |
 | `QueueEvent` | abstract class | Broadcast message. `static emit(values, options?): Promise<void>` |
 | `QueueJob` | abstract class | Tracked message. `abstract execute(progress)`, `onFailed(err, ctx)`, `static emit(values, options?): Promise<string \| undefined>` |
 | `QueueMessageType` | enum | `Job = 'JOB'`, `Event = 'EVENT'` |
