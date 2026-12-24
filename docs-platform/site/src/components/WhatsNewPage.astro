@@ -203,7 +203,7 @@ const node = packages[0]?.node?.replace(/^>=(\d+)[.\d]*$/, '$1+');
     content: none;
   }
 
-  .band :global(li > strong:first-child) {
+  .band :global(:is(li, li > p:first-child) > strong:first-child) {
     display: block;
     margin-bottom: 0.25rem;
     font: var(--docs-type-item);
@@ -219,7 +219,7 @@ const node = packages[0]?.node?.replace(/^>=(\d+)[.\d]*$/, '$1+');
       padding-inline-start: 24.5rem;
     }
 
-    .band :global(li > strong:first-child) {
+    .band :global(:is(li, li > p:first-child) > strong:first-child) {
       float: inline-start;
       width: 22.5rem;
       margin: 0 0 0 -24.5rem;

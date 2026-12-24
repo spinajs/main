@@ -23,6 +23,14 @@ test("the minor in package.json has its What's new page", () => {
   assert.ok(page === undefined || pages.includes(page), `the packages are at ${version}: write docs/${page}, see "What's new page" in .claude/skills/update-docs/style-guide.md`);
 });
 
+test("no What's new page says that its release is not on npm yet", () => {
+  // The label of the page says "(next)" and changes by itself; a sentence would stay after the release.
+  assert.deepEqual(
+    pages.filter((page) => /not on npm yet/i.test(readFileSync(join(ROOT, 'docs', page), 'utf8'))),
+    [],
+  );
+});
+
 test("docs/README.md lists every What's new page, newest first", () => {
   const [, section = ''] = readFileSync(join(ROOT, 'docs', 'README.md'), 'utf8').split(/^## What's new\s*$/m);
   const listed = [...section.split(/^## /m)[0].matchAll(/^- \[[^\]]+\]\((whats-new-[\d.]+\.md)\)/gm)].map(([, page]) => page);

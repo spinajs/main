@@ -4,9 +4,6 @@ SpinaJS 4.0 adds a build step. `spinajs build` reads your TypeScript and writes 
 
 Do you have a 3.x app? Start with [Run the upgrade](codemods/01-run-the-upgrade.md).
 
-> [!NOTE]
-> SpinaJS 4.0.0 is not on npm yet. Until it is, installing a package that is new in 4.0, such as `@spinajs/compiler`, ends with a 404 error.
-
 ## The tour
 
 ### Manifest and compiler

@@ -42,4 +42,5 @@ Read more: [Controllers and routing](http/02-controllers-and-routing.md)
 ## Known limits in 4.0
 
 - **The build reads compiled config.** It looks in `lib/config`, so compile before you build.
+
 - **`await import()` is not followed.** A class that only such a call loads gets a warning.

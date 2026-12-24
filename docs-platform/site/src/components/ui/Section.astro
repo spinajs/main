@@ -41,11 +41,6 @@ const hasCode = Astro.slots.has('code');
     background-color: var(--docs-surface);
   }
 
-  /* In the dark theme the band has the colour of the code. In a card the code stands on the page colour. */
-  .surface :global(.expressive-code:not(.dp-card *) .frame) {
-    outline: 1px solid var(--docs-code-line);
-  }
-
   .text {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

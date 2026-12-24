@@ -102,7 +102,7 @@ const lead = (await Astro.slots.render('lead'))?.trim();
     line-height: 1;
   }
 
-  .lead :global(a:is(a, :hover)) {
+  .lead :global(a) {
     color: var(--docs-link);
   }
 

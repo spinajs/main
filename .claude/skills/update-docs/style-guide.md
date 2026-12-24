@@ -86,7 +86,7 @@ Read more: [<page title>](<path>)
 - How the feature works in full belongs on the linked page, not here.
 - Other pages link to a topic by its heading, so a published heading keeps its text.
 - Add a line under `## What's new` in `docs/README.md`, newest first.
-- The version label, the package count and the links to other releases are computed. Do not write them.
+- The version label, the package count and the links to other releases are computed. Do not write them. No note that the release is not on npm yet either: the label says "(next)" until it is.
 
 ## Tables
 

@@ -1,4 +1,4 @@
-import type { Code, Paragraph, RootContent } from 'mdast';
+import type { Code, RootContent } from 'mdast';
 import { toString } from 'mdast-util-to-string';
 import { parseMarkdown } from './content-rules.ts';
 import type { ConventionProblem } from './markdown-conventions.ts';
@@ -37,7 +37,7 @@ function lineOf(node: RootContent): number {
   return node.position?.start.line ?? 0;
 }
 
-function isReadMore(node: RootContent | undefined): node is Paragraph {
+function isReadMore(node: RootContent | undefined): boolean {
   if (node?.type !== 'paragraph') return false;
   const [label, link, ...rest] = node.children;
   return label?.type === 'text' && label.value === 'Read more: ' && link?.type === 'link' && rest.length === 0;
