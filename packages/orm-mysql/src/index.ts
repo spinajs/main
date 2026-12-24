@@ -13,7 +13,7 @@ import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
-import { ConnectionOptions, OkPacket, PoolConnection, PoolOptions } from 'mysql2';
+import { ConnectionOptions, OkPacket, PoolConnection, PoolOptions, RowDataPacket } from 'mysql2';
 import type { Connection as PromiseConnection } from 'mysql2/promise';
 import { MySqlMigrationLock } from './migration-lock.js';
 import { MySqlTableKeyOperations } from './table-key-operations.js';
@@ -591,8 +591,17 @@ export class MySqlOrmDriver extends SqlDriver {
           return;
         }
 
-        connection!.release();
-        resolve(pool);
+        // mysql2 escapes bound values with backslashes in every mode; under this one the server reads them as text
+        connection!.query<RowDataPacket[]>('SELECT @@sql_mode AS mode', (modeErr, rows) => {
+          connection!.release();
+          const refused = modeErr ?? (String(rows[0]?.mode).includes('NO_BACKSLASH_ESCAPES') ? new OrmException(`connection ${this.Options.Name}: the sql_mode of the server contains NO_BACKSLASH_ESCAPES, under which mysql2 cannot escape bound values; remove it from sql_mode`) : null);
+          if (refused) {
+            pool.end(() => reject(refused));
+            return;
+          }
+
+          resolve(pool);
+        });
       }, pool);
     });
   }

@@ -8,7 +8,7 @@ import { join } from 'path';
 import * as mysql from 'mysql2';
 import ssh2 from 'ssh2';
 import { DI } from '@spinajs/di';
-import { CatalogReader, ConnectionState } from '@spinajs/orm';
+import { CatalogReader, ConnectionState, OrmException } from '@spinajs/orm';
 import { MySqlCatalogReader, MySqlOrmDriver, MySqlSSHOrmDriver } from '../src/index.js';
 
 const expect = chai.expect;
@@ -71,6 +71,9 @@ interface FakeServerConnection {
   serverHandshake(options: object): void;
   on(event: string, listener: (sql: string) => void): void;
   writeOk(): void;
+  writeColumns(columns: object[]): void;
+  writeTextRow(row: string[]): void;
+  writeEof(): void;
   writeError(error: { code: number; message: string }): void;
 }
 
@@ -81,7 +84,7 @@ interface FakeServerConnection {
 async function fakeMySqlServer() {
   const clients: FakeServerConnection[] = [];
   const statements: string[][] = [];
-  const state = { refuseSet: false };
+  const state = { refuseSet: false, sqlMode: 'STRICT_TRANS_TABLES' };
   // createServer and its wrapped net server are not in mysql2's public typings
   const server: { on(event: 'connection', listener: (conn: FakeServerConnection) => void): void; listen(port: number, host: string, cb: () => void): void; _server: Server } = (mysql as any).createServer();
 
@@ -92,6 +95,12 @@ async function fakeMySqlServer() {
     conn.on('error', () => undefined);
     conn.on('query', (sql: string) => {
       received.push(sql);
+      if (sql.includes('@@sql_mode')) {
+        conn.writeColumns([{ catalog: 'def', schema: '', table: '', orgTable: '', name: 'mode', orgName: '', characterSet: 33, columnLength: 1024, columnType: 253, flags: 0, decimals: 0 }]);
+        conn.writeTextRow([state.sqlMode]);
+        conn.writeEof();
+        return;
+      }
       conn.writeOk();
     });
     // mysql2's server emits a SET query (the driver's per-connection `SET time_zone`) as stmt_prepare, not query
@@ -149,6 +158,15 @@ describe('connect', function () {
     expect(server.clients[0].clientHelloReply.charsetNumber).to.equal(8);
     expect(server.clients[0].clientHelloReply.connectAttributes.app).to.equal('shop');
     expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
+  });
+
+  it('refuses a server whose sql_mode has NO_BACKSLASH_ESCAPES and closes the pool', async () => {
+    server.state.sqlMode = 'STRICT_TRANS_TABLES,NO_BACKSLASH_ESCAPES';
+    driver = silenced(new MySqlOrmDriver(options()));
+
+    await expect(driver.connect()).to.be.rejectedWith(OrmException, 'connection x: the sql_mode of the server contains NO_BACKSLASH_ESCAPES');
+    expect(driver.Lifecycle.State).to.equal(ConnectionState.Disconnected);
+    expect(driver.poolMetrics().Size).to.equal(0);
   });
 
   it('ends the replaced pool once its borrowed connection is back', async () => {

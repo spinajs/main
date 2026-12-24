@@ -46,7 +46,7 @@ No keys. Two flags of the server's `sql_mode` matter:
 | `sql_mode` flag | Effect on `MySqlLiteralQuoter` |
 | --- | --- |
 | default | correct |
-| `NO_BACKSLASH_ESCAPES` | **Not supported.** `mysql2` writes every bound value of every query into the SQL text with backslash escapes, and in this mode the server does not read them as escapes: a value with a quote ends its literal. Remove the mode from the server's `sql_mode`. |
+| `NO_BACKSLASH_ESCAPES` | **Not supported.** `mysql2` writes every bound value of every query into the SQL text with backslash escapes, and in this mode the server does not read them as escapes: a value with a quote ends its literal. `connect()` refuses such a server with an `OrmException`; remove the mode from the server's `sql_mode`. |
 | `ANSI_QUOTES` | identifiers in backticks still work; double quotes become identifiers, which neither quoter writes |
 
 ## Services and extension points
@@ -149,7 +149,7 @@ export class CaseInsensitiveSetsMySqlDriver extends MySqlOrmDriver {
 
 - Prefer a join table over `@Set()` when you filter by membership on large tables.
 - Keep set members free of commas and spaces; `FIND_IN_SET` compares whole members.
-- Run `SELECT @@GLOBAL.sql_mode` once per environment and make sure `NO_BACKSLASH_ESCAPES` is not in it.
+- Keep `NO_BACKSLASH_ESCAPES` out of the server's `sql_mode` in every environment: the connection does not open with it.
 
 ## Patterns and antipatterns
 
