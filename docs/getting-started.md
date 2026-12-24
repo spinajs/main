@@ -1,113 +1,133 @@
 # Getting started
 
-Five commands take you from nothing to a running SpinaJS API: `npm create spinajs@latest my-app`, `cd my-app`, `npm run build`, `npm test` and `npm start`. After that you repeat one loop for every change: build, doctor, test. This page walks through both, then shows how to add a route, validate a request body, add a database, deploy, and let a coding agent work on the app.
+SpinaJS is a TypeScript framework for Node.js backends. `npm create spinajs` writes a small HTTP API with a health route, a todo list that validates its input, and tests. On this page you create it, run it, read its first route, check it and test it.
 
 ## Requirements
 
-- Node.js 22 or later.
-- npm, pnpm or Yarn.
-- Docker, only for `--db postgres` or `--db mysql`: the app comes with a `docker-compose.yml` that starts a local database.
+- **Node.js 22 or later.** The creator stops with a message on an older version.
+- **npm, pnpm or Yarn.**
+- **git**, optional. With it the app starts as a repository with a first commit.
+- **Docker**, only for `--db postgres` or `--db mysql`: the app comes with a `docker-compose.yml` that starts a local database.
 
-## Create an app
+## Create a project
 
 ```sh
 npm create spinajs@latest my-app
 ```
 
-In a terminal it asks for every value you did not give as a flag, with the default in brackets:
+> [!NOTE]
+> `create-spinajs` is first published with SpinaJS 4.0.0. Until that release is on npm, this command ends with a 404 error.
 
-| Question | Default |
-| --- | --- |
-| Project directory | `spinajs-app` (asked only when you give no directory) |
-| Template | `api` |
-| Database (templates with a database only) | `sqlite` |
-| Package manager | the one running the command |
-| Install dependencies now? | yes |
-| Create a git repository? | yes |
+In a terminal it asks for what you did not give as a flag. Press Enter to take the value in brackets:
 
-To create an app without a question, give the flags and `--yes`:
+```text
+Template (api, api-orm, full) [api]:
+Package manager (npm, pnpm, yarn) [npm]:
+Install dependencies now? (y/n) [y]:
+Create a git repository? (y/n) [y]:
+```
+
+With `--yes` it asks nothing. The same happens without a terminal and in CI:
 
 ```sh
 npm create spinajs@latest my-app -- --template api-orm --db sqlite --yes
 ```
 
-npm reads flags after the package name as its own options, so `--` is needed to pass them on to the creator. `pnpm create spinajs my-app --template api-orm` and `yarn create spinajs my-app --template api-orm` need no `--`. Without a terminal, or with the `CI` environment variable set to anything but an empty string, `0` or `false`, it asks nothing and takes the defaults, as with `--yes`. Every flag is listed in [`create-spinajs`](create-spinajs/README.md#options).
+npm needs the `--` before the creator's flags; `pnpm create spinajs` and `yarn create spinajs` do not. [`create-spinajs`](create-spinajs/README.md#options) lists every flag.
 
-When it is done it prints the next steps; for the `api` template:
+### Templates
 
+| Template | What you get | Pick it when |
+| --- | --- | --- |
+| `api` (default) | A health route, a todo list in memory, request validation, tests | You want to try the framework, or the service has no database |
+| `api-orm` | `api` with the todo list in SQLite, PostgreSQL or MySQL: a model, a migration, `migrate` scripts | You build a CRUD service |
+| `full` | `api-orm` with password sign-in, database sessions, roles and a scheduled task | You need users, permissions and background work |
+
+The rest of this page uses `api`.
+
+## Project layout
+
+```tree
+my-app/
+  src/
+    config/  # settings, one object per file
+    controllers/  # HTTP routes
+    dto/  # request bodies
+    app.ts  # boot order
+    index.ts  # entry
+  test/  # mocha suites
+  AGENTS.md  # the rules, for coding agents
+  package.json
 ```
-Next steps:
-  cd my-app
-  npm run build      compile and write app.manifest.json
-  npm run doctor     check routes, injections and configuration
-  npm run test
-  npm run start      then open http://localhost:3000/health
 
-AGENTS.md describes this loop for coding agents.
+[Project layout](project-layout.md) shows every file and where new code goes.
+
+## Run it
+
+If you answered `n` to "Install dependencies now?", run `npm install` in `my-app` first.
+
+```sh
+cd my-app
+npm run dev
 ```
 
-With `--no-install` it starts with `npm install`. A database template adds `npm run migrate    create the tables` before `npm run start`, and `--db postgres` or `--db mysql` adds `docker compose up -d   start the database` before the build.
+In a second terminal:
 
-Then open <http://localhost:3000/health>.
+```sh
+curl http://localhost:3000/health
+```
 
-## Pick a template
+It answers `{"status":"ok"}`. Set `PORT` in `.env` to use another port.
 
-| Template | Packages | What you get | Pick it when |
-| --- | --- | --- | --- |
-| `api` (default) | `@spinajs/http` and its base set | One health route, an in-memory todo controller with a validated DTO, tests | You want to try the framework in a minute, or the service owns no database |
-| `api-orm` | `api` plus `@spinajs/orm`, `@spinajs/orm-cli` and a driver (`--db sqlite`, `postgres` or `mysql`; default `sqlite`) | A `Todo` model, a migration, a model-backed todo controller, `migrate` scripts | You build a CRUD service |
-| `full` | `api-orm` plus `users`, `authn`, `authn-http`, `authn-local`, `authn-orm`, `authn-session`, `session-provider-db`, `authz`, `authz-http`, `authz-rbac` and `scheduler` | Password sign-in with database sessions, every todo route guarded by `@Access`, an hourly schedule | You need sign-in, roles and background work |
-
-The file tree of each template is in [`create-spinajs`](create-spinajs/README.md#templates).
-
-## The loop
-
-| Command | What it does |
+| Script | What it does |
 | --- | --- |
-| `npm run build` | `tsc` compiles `src/` to `lib/`, then `spinajs build` writes `app.manifest.json`. It fails on any analyzer error or warning. |
-| `npm run doctor` | `spinajs doctor` checks the manifest: routes without an access rule, injections nothing provides, configuration problems. It fails on any error or warning. |
-| `npm test` | Builds, compiles `test/` to `lib-test/` and runs mocha. |
-| `npm start` | Starts the server from `lib/`. |
+| `npm run build` | Compiles `src/` to `lib/`, then `spinajs build` reads the source and writes `app.manifest.json`, the manifest: a list of the app's routes, schemas and services. Fails on an error or warning. |
+| `npm run doctor` | Checks the manifest: routes that do not say who may call them, missing services, settings without a schema. Fails on an error or warning. |
+| `npm test` | Builds, compiles `test/` and runs mocha. |
+| `npm start` | Starts the server from `lib/`. Does not build. |
+| `npm run dev` | Builds, then starts. Run it again after a change: it does not watch files. |
 
-The manifest is a snapshot of the code. A controller, route or DTO you add after the last build is not loaded, and a body is validated against the schema of the last build. Run `npm run build` after every code change, before you start or test the app ([When to rebuild the manifest](whats-new-4.0.md#when-to-rebuild-the-manifest)).
-
-The generated `src/config/system.ts` sets the manifest mode to `prefer`: in development a missing manifest falls back to discovery. In production set `SPINAJS_MANIFEST_MODE=require`, so a missing or stale manifest stops the boot instead of serving something you did not test ([`off`, `prefer` or `require`](whats-new-4.0.md#off-prefer-or-require)).
+With a database, run `npm run build` and `npm run migrate` before the first `npm start`; `npm run dev` does both. For PostgreSQL and MySQL run `docker compose up -d` first.
 
 ## Your first route
 
-Add `src/controllers/HelloController.ts`:
+Open `src/controllers/TodoController.ts`. A controller is a class in `src/controllers/`, and each decorated method is a route:
 
-```ts
-import { BaseController, BasePath, Get, Ok, Param, Public } from '@spinajs/http';
+```ts title="src/controllers/TodoController.ts"
+import { BaseController, BasePath, Body, Created, Get, Ok, Post, Public } from '@spinajs/http';
+import { CreateTodoDto } from '../dto/CreateTodoDto.js';
 
-@BasePath('hello')
-@Public('Greeting open to everyone')
-export class HelloController extends BaseController {
+interface Todo {
+  id: number;
+  title: string;
+}
+
+@BasePath('todos')
+@Public('Starter API without authentication: replace with @Access once @spinajs/authz-http is installed')
+export class TodoController extends BaseController {
+  private readonly todos: Todo[] = [];
+
   @Get('/')
-  public greet() {
-    return new Ok({ message: 'Hello' });
+  public list() {
+    return new Ok(this.todos);
   }
 
-  @Get(':name')
-  public greetName(@Param() name: string) {
-    return new Ok({ message: `Hello ${name}` });
+  @Post('/')
+  public create(@Body() dto: CreateTodoDto) {
+    const todo = { id: this.todos.length + 1, title: dto.title };
+    this.todos.push(todo);
+    return new Created(todo);
   }
 }
 ```
 
-Every route needs an access rule: `@Public('<reason>')`, `@Access('<permission>')`, `@Policy(...)` or `@AllowAnonymous()`, on the route or on its class. Leave `@Public` out and `npm run doctor` fails with `HTTP002`, which names the route with no access rule. Rebuild and call it:
+1. `@BasePath` with `@Get` and `@Post` gives the paths `GET /todos` and `POST /todos`.
+2. `@Public` is the access rule: it says who may call the route. Every route needs one: `@Public('<reason>')`, `@Access('<permission>')`, `@Policy(...)` or `@AllowAnonymous()`, on the method or on the class.
+3. `@Body() dto: CreateTodoDto` takes the request body and checks it against that type.
 
-```sh
-npm run build
-npm start
-curl http://localhost:3000/hello/ada
-```
+The limits are JSDoc tags on the type. You write no schema:
 
-## Validation from types
-
-The `api` template's `src/dto/CreateTodoDto.ts`:
-
-```ts
+```ts title="src/dto/CreateTodoDto.ts"
 export class CreateTodoDto {
   /**
    * @minLength 1
@@ -121,7 +141,57 @@ export class CreateTodoDto {
 }
 ```
 
-`spinajs build` turns the type and its JSDoc tags into a schema in the manifest. A route that takes `@Body() dto: CreateTodoDto` refuses a body that does not match: `POST /todos` with `{}` answers `400` with an `application/problem+json` body whose `errors` list the failing field. The tags you can use are listed in [DTO constraints with JSDoc tags](validation/09-dto-constraints-jsdoc.md).
+Send a good body and a bad one:
+
+```sh
+curl -X POST http://localhost:3000/todos -H "content-type: application/json" -d '{"title":"Write docs"}'
+curl -X POST http://localhost:3000/todos -H "content-type: application/json" -d '{}'
+```
+
+The first answers `201` with the todo. The second answers `400` with an `application/problem+json` body whose `errors` list names the missing field. [DTO constraints with JSDoc tags](validation/09-dto-constraints-jsdoc.md) lists the tags.
+
+Now make a change yourself: [Add a route and its test](create-spinajs/recipes/03-add-a-route-to-the-generated-app.md) adds `GET /todos/:id` to this controller.
+
+## Build the manifest and check it
+
+```sh
+npm run build
+npm run doctor
+```
+
+`build` writes `app.manifest.json`: the routes, the schemas of the request bodies and the services of your app. The app boots from this list. `doctor` reads it and reports what would otherwise fail at run time. Remove `@Public` from the controller, build again, and it reports [HTTP002](compiler/diagnostics/HTTP002.md), a route without an access rule.
+
+> [!WARNING]
+> The manifest is a snapshot of the code. A controller, route or request type you add after the last build is not used. Build before you start or test the app.
+
+`src/config/system.ts` sets the manifest mode to `prefer`: without a manifest the app scans its folders, and request bodies are not checked against their types. In production use `require`, which stops the start when the manifest is missing. [Decorators and the manifest](core-concepts.md#decorators-and-the-manifest) explains the modes.
+
+## Test it
+
+```sh
+npm test
+```
+
+`useTestApp` from `@spinajs/testing` boots a fresh app for each test and disposes it afterwards. `startServer` from `test/support/app.ts` starts the server on a free port:
+
+```ts title="test/health.test.ts"
+import assert from 'node:assert/strict';
+import { useTestApp } from '@spinajs/testing';
+import { startServer, TestConfiguration } from './support/app.js';
+
+describe('health', () => {
+  const app = useTestApp({ configuration: TestConfiguration });
+
+  it('answers ok', async () => {
+    const base = await startServer(app());
+    const res = await fetch(`${base}/health`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { status: 'ok' });
+  });
+});
+```
+
+The app now builds, passes `doctor` and has green tests. The sections below are for later.
 
 ## Add a database later
 
@@ -158,14 +228,18 @@ An app created from `api` gets a database by hand in the same shape `api-orm` ha
 
 ## Deploy
 
-1. Build in CI: `npm ci`, `npm run build`, `npm run doctor`, `npm test`.
-2. Ship `lib/`, `app.manifest.json`, `package.json` and the lock file.
-3. On the server install the runtime packages only: `npm ci --omit=dev`.
-4. Set the environment `.env` gave you in development, because `.env` is not shipped: `PORT`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` for PostgreSQL and MySQL, and `COOKIE_SECRET` (a long random value) for `full`, which refuses to boot without it.
-5. Apply migrations as a release step, before the new version starts: `npx spinajs migrate-up`.
-6. Start with `SPINAJS_MANIFEST_MODE=require node lib/index.js`.
+1. Check in CI: `npm ci`, then `npm test`.
+2. Build for production: `APP_ENV=production npm run build`, then `npm run doctor`. Build after the tests, because `npm test` writes the manifest again.
+3. Ship `lib/`, `app.manifest.json`, `package.json` and the lock file.
+4. On the server install the runtime packages only: `npm ci --omit=dev`.
+5. Set the environment. `.env` is not shipped.
+   - `APP_ENV=production`. Without it and without `NODE_ENV` the app runs as `development`, and a 500 answer shows the error message.
+   - `PORT`, and for PostgreSQL and MySQL `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`.
+   - `COOKIE_SECRET`, a long random value, for `full`. It does not start without one.
+6. With a database, apply migrations before the new version starts: `npx spinajs migrate-up`.
+7. Start with `SPINAJS_MANIFEST_MODE=require node lib/index.js`.
 
-Build the manifest with the `APP_ENV` and paths of the deployment. [Deploying](manifest/deploying.md) covers images, bundles and a manifest built in another directory.
+[Deploying](manifest/deploying.md) covers images, bundles and health checks. Go through the [production checklist](manifest/production-checklist.md) before the first release.
 
 ## Working with coding agents
 
@@ -175,8 +249,9 @@ Give an agent the loop as its definition of done: a change is finished when `npm
 
 ## Next steps
 
-- [HTTP](http/README.md): controllers, routes, responses and middleware.
-- [ORM](orm/README.md): models, queries, relations and migrations.
-- [Access control for routes](authz-http/README.md): `@Access`, policies and roles.
-- [Testing](testing/README.md): `useTestApp` and the test helpers.
-- [`create-spinajs`](create-spinajs/README.md): every option of the creator, the templates and how they are tested.
+- [Core concepts](core-concepts.md): the container, the configuration, the manifest and errors.
+- [Project layout](project-layout.md): every file, and where new code goes.
+- [Examples](examples/README.md): one short sample per part, and a REST API with the ORM.
+- [Recipes](recipes/README.md): sign-in, jobs, uploads, emails and other features, step by step.
+- [All packages](README.md): every `@spinajs/*` package with its guide.
+- [Using the docs with AI agents](ai-agents.md): connect the docs to your coding agent.
