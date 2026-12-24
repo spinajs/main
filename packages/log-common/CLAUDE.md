@@ -19,5 +19,5 @@ Without `--no-config` the whole suite runs.
   `addTarget()` has, does not break custom loggers of apps.
 - **`@Logger` is read by name** in `packages/compiler/src/extractors/injections.ts`. Rename or add such a decorator in
   both places.
-- **`renderValue()` escapes `$` in field values,** for a target of an application that formats a finished message again.
-  The text targets of SpinaJS expand their layout only; keep the escape anyway.
+- **A target expands its layout once.** `renderValue()` leaves `$` in field values as it is, so a target must never pass
+  a finished message or line to `format()` as the layout.
