@@ -203,7 +203,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
     await page.goto(`${ORIGIN}/docs/beta/03-tea-pot.md`);
     const matches = page.getByRole('region', { name: 'Best matches' });
     const first = matches.getByRole('listitem').first();
-    await first.getByText('Closest match').waitFor();
+    await first.waitFor();
     expect(await first.getByRole('link', { name: 'Tea' }).getAttribute('href')).toBe('/beta/01-tea/');
     expect(await first.locator('.dp-card__text').textContent()).toContain('<img src=x onerror=');
     expect(await page.locator('main img, header a[aria-current]').count()).toBe(0);

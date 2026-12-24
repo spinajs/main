@@ -13,18 +13,19 @@ import { repoUrl } from '../navigation/shell.ts';
 <StarlightPage frontmatter={{ title: 'Page not found', template: 'splash', pagefind: false }}>
   <Hero label="404 · Page not found" title="Moved or renamed?" soft="This address has no page." art="band">
     <Fragment slot="lead"><span class="address" data-address hidden>No page at <Chip /></span>Look for the page by its package or its topic, or start again from the docs home.</Fragment>
-    <section class="not-content" aria-labelledby="matches-label" data-matches hidden>
-      <h2 id="matches-label">Best matches</h2>
-      <CardGrid large>
-        <template><Card chip="Place" label="Closest match" title="Title" href="/" note="/" action="Open" /></template>
-      </CardGrid>
-    </section>
     <SearchButton text="Search the docs" />
     <ul class="dp-chips links not-content" role="list">
       <li><a href="/"><Icon name="arrow-left" /> Docs home</a></li>
       <li><a href="/packages/">All packages</a></li>
       <li><a href={`${repoUrl}/issues/new`}>Report a broken link on GitHub</a></li>
     </ul>
+    {/* Below the links: the cards arrive late and must not move them. */}
+    <section class="not-content" aria-labelledby="matches-label" data-matches hidden>
+      <h2 id="matches-label">Best matches</h2>
+      <CardGrid large>
+        <template><Card chip="Place" title="Title" href="/" note="/" action="Open" /></template>
+      </CardGrid>
+    </section>
   </Hero>
 </StarlightPage>
 
@@ -81,7 +82,7 @@ import { repoUrl } from '../navigation/shell.ts';
   }
 
   @media (min-width: 72rem) {
-    /* Two lines, as in the design. With one, the cards would cover the pattern. */
+    /* Two lines, as in the design. */
     :global(.hero:has([data-address]) h1) {
       max-width: 44rem;
     }
