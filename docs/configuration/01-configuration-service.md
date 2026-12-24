@@ -113,8 +113,7 @@ Other keys under `system` are allowed, so a package can add its own.
 
 A top-level section may carry a `configure` function. It runs after validation, with `this` bound to the `Configuration`. Use it to set up third-party libraries from config, or to derive values.
 
-```js
-// config/locale.js
+```js title="config/locale.js"
 export default {
   locale: {
     default: 'pl',
