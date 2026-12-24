@@ -132,7 +132,7 @@ sequenceDiagram
 3. `release()` clears the owner and the expiry and keeps the epoch, so the next claim moves past it.
 4. `now` comes from `DbClock`: every replica compares expiries against the same database time, not against its own clock. `sync()` reads the database time once and keeps the offset; `now()` adds that offset to local time without a query.
 
-See [`RowLease`](../README.md#rowlease) and [What it provides](../README.md#what-it-provides).
+See [`RowLease`](../README.md#rowlease) and [Database time](../README.md#database-time).
 
 ## Variations
 
