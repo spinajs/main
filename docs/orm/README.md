@@ -33,7 +33,7 @@ Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-m
 | [Query builder](05-query-builder.md) | Build select, insert, update and delete queries, and hook them with middlewares |
 | [Scopes and builder extensions](16-scopes-and-builder-extensions.md) | Write your own query methods, for one model or for a whole kind of builder |
 | [SQL helpers](17-sql-helpers.md) | Write raw SQL with bindings, match composite keys, insert and purge in batches |
-| [Typed queries](18-typed-queries.md) | Let the compiler reject wrong columns and values; strict mode is opt-in per package |
+| [Typed queries](18-typed-queries.md) | Have the compiler reject wrong columns and values; needs strict mode, set per package |
 | [Streams](20-streams.md) | Read a large result in batches without holding it in memory |
 | [Keyset pagination](21-keyset-pagination.md) | Page with `next` and `previous` cursors that stay right while rows are added |
 
@@ -51,7 +51,7 @@ Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-m
 
 | Feature | What it does |
 | --- | --- |
-| [Schema builder](09-schema-builder.md) | Create and alter tables, columns, indexes, foreign keys, views and events |
+| [Schema builder](09-schema-builder.md) | Create and alter tables, columns, indexes, foreign keys and views; events on MySQL |
 | [Migrations](10-migrations.md) | Write ordered schema changes and seeds, and run them as a deploy step |
 | [Schema diff](19-schema-diff.md) | Compare your models with a live database and get the changes it is missing |
 
@@ -59,7 +59,7 @@ Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-m
 
 | Feature | What it does |
 | --- | --- |
-| [Observability and resilience](13-observability-and-resilience.md) | Watch connection health, pools and slow queries; some drivers retry a lost connection |
+| [Observability and resilience](13-observability-and-resilience.md) | Watch connections and pools; opt-in slow query log; some drivers retry lost connections |
 | [Read replicas](24-read-replicas.md) | Send model selects to read-only copies of the database, writes to the primary |
 | [Query result cache seams](27-query-result-cache.md) | Write a cache for query results on the port and accessors the ORM provides |
 | [Session settings](34-session-settings.md) | Write a provider that tells PostgreSQL who is asking, for row level security |
