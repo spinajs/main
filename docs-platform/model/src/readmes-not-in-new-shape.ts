@@ -25,9 +25,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'orm-mssql',
   'orm-sqlite',
 
-  'orm-pglite',
-  'orm-cli',
-
   'templates',
   'templates-csv',
   'templates-handlebars',
