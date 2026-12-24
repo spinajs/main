@@ -30,6 +30,16 @@ export class TransactionAborted extends OrmException {
 }
 
 /**
+ * A write was sent and the server's answer never came (a lost connection, a client-side timeout): the server may have run it, so the
+ * driver does not send it again. Check whether the write happened before you repeat it. `inner` is what ended the wait.
+ */
+export class WriteOutcomeUnknown extends OrmException {
+  constructor(driver: Partial<IDriverOptions>, query: string, bindings: unknown, inner: unknown) {
+    super('the server did not answer the write, it may have been applied', driver, query, bindings, inner);
+  }
+}
+
+/**
  * Exception thrown when functionality is not supported
  */
 export class OrmNotFoundException extends OrmException {}

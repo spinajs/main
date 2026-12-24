@@ -181,6 +181,14 @@ describe('MySQL transaction primitives', () => {
     expect(driver.LastConnection.statements[0]).to.equal('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
   });
 
+  it('destroys the connection when the isolation level cannot be set, so no waiting caller gets a dead one', async () => {
+    const driver = new TestableMySqlDriver();
+    driver.FakePool.failing.add('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+
+    await expect(driver.transaction(async () => 'ok', { isolation: 'SERIALIZABLE' })).to.be.rejectedWith('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE failed');
+    expect(driver.LastConnection.events).to.deep.equal(['destroy']);
+  });
+
   it('declares support for all four standard isolation levels', () => {
     const driver = new TestableMySqlDriver();
 

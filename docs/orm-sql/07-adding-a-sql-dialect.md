@@ -169,7 +169,7 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 - Register after `super.resolve()`: the container returns the last registration of a token.
 - Registrations live in `this.Container`, the driver's child container; other connections are unaffected.
 - `executeOnDb()` must read `this.Transactions.Current`: inside `driver.transaction()` every statement, including those `driver.Transactions` sends for nested savepoints, must use the transaction's connection.
-- `Lifecycle.withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it. Return `false` also for the errors in `UnansweredWrites`: add the error of a write that was sent (`!isRead(stmt, context)`) and got no answer, because the server may have run it.
+- `Lifecycle.withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it. Return `false` also for `WriteOutcomeUnknown`, and throw it for a write that was sent (`!isRead(stmt, context)`) and got no answer, because the server may have run it.
 - `ITransactionContext.depth` is owned by the base class. A single-handle driver (SQLite) returns `{ depth: 0 }` from `_begin()` and declares `concurrentTransactions: false`, so the core never opens a second transaction on its handle.
 - The reader's `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.
 - The reader's `tableInfo()` must return `null` for a missing table, and never throw for one: `Orm.reloadTableInfo()` and the migration service read a missing table from the `null`, and `db.StrictTableCheck` turns it into the boot error.
@@ -255,6 +255,7 @@ import {
   Transactions,
   TruncateTableQueryCompiler,
   UniqueViolation,
+  WriteOutcomeUnknown,
 } from '@spinajs/orm';
 import type { IntervalUnit, RowLockMode, SqlFragment } from '@spinajs/orm';
 import {
@@ -580,12 +581,11 @@ export class AnsiDbOrmDriver extends SqlDriver {
           return result.rows;
       }
     } catch (err) {
-      const mapped = mapAnsiError(err, this.Options, stmt, params);
-      // sent on a pooled connection: the server may have run the write although its answer was lost
-      if (release && !this.isRead(stmt, context)) {
-        this.UnansweredWrites.add(mapped);
+      // the transport failed after the write was sent: the server may have run it
+      if (release && !this.isRead(stmt, context) && super.isRetryableError(err)) {
+        throw new WriteOutcomeUnknown(this.Options, stmt, params, err);
       }
-      throw mapped;
+      throw mapAnsiError(err, this.Options, stmt, params);
     } finally {
       if (release) {
         connection?.release();
@@ -594,7 +594,7 @@ export class AnsiDbOrmDriver extends SqlDriver {
   }
 
   public isRetryableError(err: unknown): boolean {
-    if (this.Transactions.Current || (err instanceof Error && this.UnansweredWrites.has(err))) {
+    if (this.Transactions.Current || err instanceof WriteOutcomeUnknown) {
       return false;
     }
     return super.isRetryableError(err);

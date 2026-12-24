@@ -106,7 +106,7 @@ this.Config = _.merge(this.Config, {
 `executeOnDb()` runs every statement through `Lifecycle.withReconnect()`. It re-runs a statement when `isRetryableError()` says the connection failed: a read always, a write only while it has no client yet, so was not sent.
 
 > [!WARNING]
-> A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is not sent again: `executeOnDb()` rejects with an `OrmException` whose `inner` is the lost connection. Check for the result before you repeat it, or put the write in `transaction()`.
+> A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or put the write in `transaction()`.
 
 A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 
@@ -156,6 +156,8 @@ All three are `0` before `connect()` and after `disconnect()`. The health check 
 | any other `23xxx` | `ConstraintViolation`, `kind: 'other'` | same |
 | `22xxx` (a value the type cannot take: out of range, too long, malformed) | `DataException` (extends `OrmException`) | `driver`, `query`, `bindings` |
 | anything else | `OrmException('Error executing orm command ', { Host, User, Name }, stmt, params, err)` | `driver`, `query`, `bindings` |
+
+A write outside a transaction that got no answer from the server is not mapped: the driver throws `WriteOutcomeUnknown` (extends `OrmException`) in its place, see [Retries](#retries).
 
 In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintViolation` keep its message.
 

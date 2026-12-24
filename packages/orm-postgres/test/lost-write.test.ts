@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { OrmException, QueryContext } from '@spinajs/orm';
+import { QueryContext, WriteOutcomeUnknown } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -55,7 +55,7 @@ describe('postgres statement whose connection is lost (unit)', function () {
       for (const context of [QueryContext.Insert, QueryContext.InsertReturning, QueryContext.Upsert, QueryContext.Update, QueryContext.Delete, QueryContext.Schema]) {
         const { sent, release } = usePool({ statement: [lost] });
 
-        await expect(driver.executeOnDb(UPDATE, [], context)).to.be.rejectedWith(OrmException).and.eventually.have.property('inner', lost);
+        await expect(driver.executeOnDb(UPDATE, [], context)).to.be.rejectedWith(WriteOutcomeUnknown).and.eventually.have.property('inner', lost);
         expect(sent, QueryContext[context]).to.deep.equal([UPDATE]);
         expect(release.args).to.deep.equal([[true]]);
       }
@@ -66,7 +66,7 @@ describe('postgres statement whose connection is lost (unit)', function () {
     for (const write of [UPDATE, 'WITH moved AS (DELETE FROM jobs RETURNING *) SELECT * FROM moved', 'SELECT 1; DELETE FROM jobs']) {
       const { sent } = usePool({ statement: [RESET] });
 
-      await expect(driver.executeOnDb(write, [], QueryContext.Select)).to.be.rejectedWith(OrmException);
+      await expect(driver.executeOnDb(write, [], QueryContext.Select)).to.be.rejectedWith(WriteOutcomeUnknown);
       expect(sent).to.deep.equal([write]);
     }
   });
