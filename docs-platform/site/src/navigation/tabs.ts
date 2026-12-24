@@ -10,6 +10,12 @@ export interface Tab {
 
 export const TAB_LABELS: Readonly<Record<TabId, string>> = { docs: 'Docs', packages: 'Packages', examples: 'Examples', tooling: 'Tooling', 'whats-new': "What's new" };
 
+/** The scopes of the search window. A page is in the scope of its tab; the other tabs are found under "All". */
+export const SEARCH_SCOPES = ['docs', 'packages', 'examples'] as const satisfies readonly TabId[];
+
+/** The label of a search hit, by the tab of its page. The overview page of a package has its own, "Pkg". */
+export const HIT_LABELS: Readonly<Record<TabId, string>> = { docs: 'Doc', packages: 'Doc', examples: 'Ex', tooling: 'Tool', 'whats-new': 'New' };
+
 /** The folders of `docs/` that are no package. */
 const FOLDER_TABS: ReadonlyMap<string, TabId> = new Map([
   [GENERAL_PACKAGE, 'docs'],

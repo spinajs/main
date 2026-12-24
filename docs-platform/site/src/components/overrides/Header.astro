@@ -1,10 +1,10 @@
 ---
 // Replaces Starlight 0.43's version, which has no place for tabs. On phones MobileMenu.astro holds the tabs and the buttons.
-import Search from '@astrojs/starlight/components/Search.astro';
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import { currentTab, repoUrl, siteTabs } from '../../navigation/shell.ts';
 import Button from '../ui/Button.astro';
 import VersionLabel from '../VersionLabel.astro';
+import Search from './Search.astro';
 import ThemeSelect from './ThemeSelect.astro';
 
 const active = currentTab(Astro.locals.starlightRoute.entry.data);
