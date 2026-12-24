@@ -1,6 +1,6 @@
 # Render worker
 
-The render worker is the child process `RenderPdfJob` forks. It bootstraps configuration and DI, turns the request into HTML, renders the PDF to a temp file with `PdfRenderer`, uploads it to the output provider and exits. `renderPdfToProvider()` is the exported core of that work, usable from your own worker or a script.
+The render worker is the child process `RenderPdfJob` forks. It bootstraps configuration and DI, turns the request into HTML, renders the PDF to a temp file with `PdfRenderer`, uploads it to the output provider and exits, which frees its memory after every render. `renderPdfToProvider()` is the exported core of that work, usable from your own worker or a script.
 
 ## How it works
 
@@ -53,8 +53,8 @@ The keys the worker uses:
 
 Ports, timeouts and the other `templates.pdf` keys are in [Renderer configuration](../templates-pdf/02-renderer-configuration.md#configuration), the provider keys in [`@spinajs/fs`](../fs/01-providers-and-configuration.md).
 
-```ts
-// config/pdf.ts, read by the worker as well as by the app
+```ts title="config/pdf.ts"
+// Read by the worker as well as by the app
 export default {
   fs: {
     defaultProvider: 'documents',

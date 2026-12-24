@@ -69,7 +69,7 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ImageRenderer` as a template engine | `TemplateRenderer` list (`@Injectable(TemplateRenderer)`), `@PerInstanceCheck()`; `Templates` injects the list with `@Autoinject(TemplateRenderer)` when it is first resolved | `ImageRenderer`, `Type` `image`, `Extension` `.png` | `PdfRenderer` (`@spinajs/templates-pdf`, `.pdf`), `PugRenderer` (`.pug`), your own renderers | Add a renderer for another extension, or unregister `ImageRenderer` and register a subclass. See [Custom image renderers](04-custom-image-renderers.md) |
+| `ImageRenderer` as a template engine | `TemplateRenderer` list (`@Injectable(TemplateRenderer)`), `@PerInstanceCheck()`; `Templates` injects the list with `@Autoinject(TemplateRenderer)` when it is first resolved | `ImageRenderer`, `Type` `image`, `Extension` `.png` | `PdfRenderer` (`@spinajs/templates-pdf`, `.pdf`), `PugRenderer` (`.pug`), your own renderers | Add a renderer for another extension, or unregister `ImageRenderer` and register a subclass. See [Extending the renderer](04-custom-image-renderers.md) |
 | `ImageRenderer` by class | `ImageRenderer` (registered as self by `@Injectable`), `@PerInstanceCheck()`; `DI.resolve(ImageRenderer, [screenshotOptions])` returns a `Promise` | `ImageRenderer` | none shipped | `DI.register(MySubclass).as(ImageRenderer)`. The `render-image` command resolves this token |
 | Screenshot options | Constructor argument `screenshotOptions: ScreenshotOptions` (Puppeteer type), the first element of the `resolve()` options | `undefined` in the `Templates` instance | Any `ScreenshotOptions`: `type`, `quality`, `fullPage`, `clip`, `omitBackground` | Pass them to `DI.resolve()`, or fix them in a subclass constructor |
 | Browser and asset server | `BrowserPool` and `LocalAssetServer` from `@spinajs/templates-puppeteer`, created lazily per renderer instance; not in DI | One Chromium per renderer instance | none | Override the protected `browserPool` or `assetServer` getters in a subclass |
@@ -101,14 +101,14 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - **Everything in the served directory is reachable** from the page while it renders. The server listens on `127.0.0.1` only and closes after each render. Keep secrets out of template and asset directories.
 - **CSP is bypassed** on every page (`setBypassCSP(true)`), so inline scripts and styles in templates run. For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - **Timeouts close the page, not the browser.** When `renderTimeout` passes, the watchdog closes the page and the pending Puppeteer call rejects. Other renders on the same browser continue.
-- **Progress callbacks are fire-and-forget.** `onProgress` is never awaited and its errors are swallowed. Phases: `starting`, `preparing`, `loading`, `rendering`, `done` or `failed`. See [`@spinajs/templates-puppeteer`](../templates-puppeteer/README.md) for the counters and the `__spinajs_progress__:` console protocol.
+- **Progress callbacks are fire-and-forget.** `onProgress` is never awaited and its errors are swallowed. Phases: `starting`, `preparing`, `loading`, `rendering`, `done` or `failed`. See [Render progress](../templates-puppeteer/02-render-progress.md) for the counters and the `__spinajs_progress__:` console protocol.
 
 ## Best practices
 
 - Reference assets in templates with `__http_template_address__`: ``img(src=`${__http_template_address__}/logo.png`)``. A relative URL does not resolve in a template.
 - Pass `viewport` to `renderHtmlToFile()` for captures you compare across runs; the default viewport is Puppeteer's.
 - Keep the screenshot options constant; each distinct set owns a Chromium process until `DI.dispose()`.
-- Wait for web fonts before the screenshot when a template uses `@font-face`: override `performRender()` ([Custom image renderers](04-custom-image-renderers.md)).
+- Wait for web fonts before the screenshot when a template uses `@font-face`: override `performRender()` ([Extending the renderer](04-custom-image-renderers.md)).
 - When the model carries a secret, pass its values in `redact`: a failed template compile then reports none of them, in the log lines and progress messages too. A later error, eg. from your own `performRender()`, is logged without the list. See [Secret redaction](../templates/05-secret-redaction.md#important-behaviour).
 
 ## Patterns and antipatterns
@@ -198,7 +198,7 @@ void chartSnapshot('<html><body><div id="chart"></div></body></html>', 'reports/
 ## Related
 
 - [Configuration](02-configuration.md): the `templates.image` keys the renderer reads.
-- [Custom image renderers](04-custom-image-renderers.md): subclass, replace or add renderers.
+- [Extending the renderer](04-custom-image-renderers.md): subclass, replace or add renderers.
 - [`@spinajs/templates`](../templates/README.md): `Templates`, `TemplateRenderer`, `IRenderOptions` and progress types.
 - [`@spinajs/templates-puppeteer`](../templates-puppeteer/README.md): the base class, browser pool and asset server.
 - [Lifetimes](../di/04-lifetimes.md): how `@PerInstanceCheck()` picks an instance.
