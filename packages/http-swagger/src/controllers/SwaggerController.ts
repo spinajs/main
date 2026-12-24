@@ -36,7 +36,7 @@ export class SwaggerController extends BaseController {
     if (!this.Swagger.IsEnabled || !this._cfg.get<boolean>('http.swagger.enabled')) return;
 
     // Config arrays concatenate: an app's own /docs/ui entry comes after the package's, which stays in the list.
-    const entries = this._cfg.get<IHttpStaticFileConfiguration[]>('http.Static', []).filter((s) => s.Route === '/docs/ui');
+    const entries = this._cfg.get<IHttpStaticFileConfiguration[]>('http.Static').filter((s) => s.Route === '/docs/ui');
     const { cssUrl, bundleUrl, presetUrl } = this.UiConfig;
     const loadsFromUi = [cssUrl, bundleUrl, presetUrl].some((url) => url.startsWith('/docs/ui/'));
     if (entries.length === 0 || !loadsFromUi || entries.some((s) => s.Enabled !== false && existsSync(s.Path))) return;
