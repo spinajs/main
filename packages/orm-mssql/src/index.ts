@@ -260,26 +260,30 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   public async connect(): Promise<OrmDriver> {
+    // A pool of its own: `mssql.connect()` hands every caller the one package-global pool.
+    const pool = new mssql.ConnectionPool(this.connectionConfig());
+
     try {
-      // A pool of its own: `mssql.connect()` hands every caller the one package-global pool.
-      this._connectionPool = new mssql.ConnectionPool(this.connectionConfig());
-
-      await this._connectionPool.connect();
-
-      await this.executeOnDb(`USE ${msSqlEscapeIdentifier(this.Options.Database!)}`, [], QueryContext.Schema);
-
-      return this;
+      await pool.connect();
+      await pool.request().query(`USE ${msSqlEscapeIdentifier(this.Options.Database!)}`);
     } catch (err) {
-      // Clean up connection pool if connection fails
-      if (this._connectionPool) {
-        try {
-          await this._connectionPool.close();
-          this._connectionPool = null as any;
-        } catch (closeErr) {
-          this.Log.warn({ error: closeErr, connection: this.Options.Name }, 'Error cleaning up failed MSSQL connection pool for ${connection}');
-        }
-      }
+      await this.closePool(pool);
       throw err;
+    }
+
+    const previous = this._connectionPool;
+    this._connectionPool = pool;
+    // not awaited: it waits for the statements and transactions still running on that pool
+    if (previous) void this.closePool(previous);
+
+    return this;
+  }
+
+  private async closePool(pool: mssql.ConnectionPool): Promise<void> {
+    try {
+      await pool.close();
+    } catch (err) {
+      this.Log?.warn({ error: err, connection: this.Options.Name }, 'closing an MSSQL connection pool of ${connection} failed');
     }
   }
 

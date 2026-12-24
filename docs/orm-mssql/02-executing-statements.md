@@ -172,11 +172,9 @@ export async function revenueByMonth(year: number): Promise<Array<{ Month: numbe
 
 Retry reads only. The answer of a write can be lost after the server ran it, and a second run writes twice. Never retry inside a transaction: the retried statement would run outside it.
 
-The stock `connect()` opens a new pool without closing the previous one, so this subclass closes it once the new pool is open.
-
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { OrmDriver, QueryContext } from '@spinajs/orm';
+import { QueryContext } from '@spinajs/orm';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 
 const LOST_CONNECTION = new Set(['ESOCKET', 'ECONNCLOSED', 'ENOTOPEN']);
@@ -184,15 +182,6 @@ const LOST_CONNECTION = new Set(['ESOCKET', 'ECONNCLOSED', 'ENOTOPEN']);
 @Injectable('orm-driver-mssql-resilient')
 @NewInstance()
 export class ResilientMsSqlDriver extends MsSqlOrmDriver {
-  public async connect(): Promise<OrmDriver> {
-    const previous = this._connectionPool;
-    await super.connect();
-    // not awaited: it waits for the statements still running on the old pool
-    void previous?.close().catch(() => undefined);
-
-    return this;
-  }
-
   public async executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
     const run = () => super.executeOnDb(stmt, params, context);
 
