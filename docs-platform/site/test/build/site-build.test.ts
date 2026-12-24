@@ -19,6 +19,12 @@ function cells(html: string): string[] {
   return [...html.matchAll(/<dt[^>]*>(.*?)<\/dt>\s*<dd[^>]*>(.*?)<\/dd>/g)].map(([, label, value]) => `${String(label)} ${String(value).replace('&gt;', '>')}`);
 }
 
+/** The links in the list of the sidebar, without the box of the package. */
+function sidebarLinks(html: string): string[] {
+  const list = /<sl-sidebar-state-persist[\s\S]*?(<ul[\s\S]*?)<\/sl-sidebar-state-persist>/.exec(html)?.[1] ?? '';
+  return [...list.matchAll(/<a href="([^"]+)"([^>]*)>/g)].map(([, href, rest]) => `${String(href)}${String(rest).includes('aria-current="page"') ? ' current' : ''}`);
+}
+
 describe('site build over a fixture repository', () => {
   it('builds', () => {
     expect(result.code, result.output).toBe(0);
@@ -68,20 +74,20 @@ describe('site build over a fixture repository', () => {
     expect(await readDist(fixture, 'whats-new-4.0/index.html')).toContain('href="/upgrading/4.0/#breaking-changes"');
   });
 
-  it('groups the sidebar like docs/README.md and puts unlisted folders into Other', async () => {
-    const html = await readDist(fixture, 'beta/index.html');
-    expect(html).toContain('Start here');
-    expect(html).toContain('Core');
-    expect(html).toContain('Other');
-    expect(html).toContain('href="/beta/"');
+  it('gives a package a sidebar of its own, and previous and next inside it', async () => {
+    const html = await readDist(fixture, 'alpha/01-first/index.html');
+    expect(sidebarLinks(html)).toEqual(['/alpha/', '/alpha/01-first/ current', '/alpha/02-conventions/']);
+    expect(html).toMatch(/<a class="back" href="\/packages\/"/);
+    expect(html).toMatch(/<a class="package" href="\/packages\/#core"[^>]*><span class="area"[^>]*>Core<\/span><span class="name"[^>]*>@spinajs\/alpha<\/span><\/a>/);
+    expect(html).toMatch(/<a href="\/alpha\/" rel="prev"[\s\S]*?<span class="link-title[^>]*>@spinajs\/alpha</);
+    expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<a href="\/alpha\/01-first\/" rel="next"/);
+    // The page after it is a guide and opens the sidebar of the Docs tab.
+    expect(html).not.toContain('rel="next"');
+    expect(await readDist(fixture, 'beta/index.html')).toMatch(/<a class="package" href="\/packages\/"[^>]*><span class="area"[^>]*>Package<\/span>/);
   });
 
-  it('expands only the current package in the sidebar', async () => {
-    const beta = await readDist(fixture, 'beta/index.html');
-    expect(beta).toContain('href="/alpha/"');
-    expect(beta).not.toContain('href="/alpha/01-first/"');
-    const first = await readDist(fixture, 'alpha/01-first/index.html');
-    expect(first).toMatch(/href="\/alpha\/01-first\/"[^>]*aria-current="page"/);
+  it('shows no sidebar in a tab with one page', async () => {
+    expect(await readDist(fixture, 'whats-new-4.0/index.html')).not.toContain('sl-sidebar-pane');
   });
 
   it('renders callouts and status badges', async () => {
@@ -112,7 +118,7 @@ describe('site build over a fixture repository', () => {
     expect(html).toContain('role="tab"');
     expect(html).toContain('class="dp-steps"');
     expect(html).toContain('dp-file-tree');
-    expect(await readDist(fixture, 'index.html')).toMatch(/<div class="dp-table"><div class="dp-table-scroll"><table>/);
+    expect(html).toMatch(/<div class="dp-table"><div class="dp-table-scroll"><table>/);
     // Starlight and the Markdown actions bring module scripts of their own; only the tabs script names .dp-code-tabs.
     const inline = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '');
     const bundled = await Promise.all([...html.matchAll(/<script[^>]*src="\/([^"]+)"/g)].map((match) => readDist(fixture, match[1] ?? '')));
@@ -124,6 +130,26 @@ describe('site build over a fixture repository', () => {
     expect(html).toMatch(/<li class="dp-card">\s*<p class="dp-card__title"><a href="\/alpha\/01-first\/">Configuration<\/a><\/p>/);
     expect(html).not.toContain('<table>');
     for (const file of ['alpha/README.md', '_llms-txt/alpha.txt']) expect(await readDist(fixture, file)).toContain('| Feature | What it does |');
+  });
+
+  it('builds the home page from the index: start pages, start cards, areas with a count, other page tables, and the MCP config', async () => {
+    const html = await readDist(fixture, 'index.html');
+    const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+    const text = main.replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+    expect(text).toMatch(/Docs for v4 \(next\) Fixture documentation The docs of alpha \. Search the docs Ctrl K Upgrading Start here 01 Read first Run alpha once\. Breaking changes For agents Packages Browse by area 3 packages in 2 areas Core 1 packages alpha Data &amp; storage 2 packages gamma · delta Guides Guides Conventions alpha in production For AI agents Docs for agents/);
+    for (const link of ['/upgrading/4.0/#breaking-changes', '/ai-agents/', '/alpha/02-conventions/', '/packages/#core', '/ai-agents/#mcp-server']) expect(main).toContain(`href="${link}"`);
+    // The docs MCP server cites the sections of the index with these.
+    for (const id of ['start-here', 'read-first', 'guides', 'core']) expect(main).toContain(`id="${id}"`);
+    expect(main).not.toContain('@spinajs/alpha');
+  });
+
+  it('gives the home page a title and description of its own, keeps it out of the search and its Markdown as it is', async () => {
+    const html = await readDist(fixture, 'index.html');
+    expect(html).toContain('<title>Fixture documentation</title>');
+    expect(html).toMatch(/<meta name="description" content="The docs of alpha\."/);
+    expect(html).toMatch(/<meta property="og:description" content="The docs of alpha\."/);
+    expect(html).not.toContain('data-pagefind-body');
+    expect((await readDist(fixture, 'llms-full.txt')).match(/The docs of/g)).toHaveLength(1);
   });
 
   it('puts the facts of a package after Install, or above the first section, and keeps all text in its place', async () => {
@@ -206,8 +232,7 @@ describe('site build over a fixture repository', () => {
   it('shows the way to a page, its lead and its package above the text', async () => {
     const html = await readDist(fixture, 'alpha/01-first/index.html');
     const crumbs = /<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
-    // The fixture has no landing page for the tab "Packages".
-    expect(crumbs).toMatch(/<li[^>]*>Packages<\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
+    expect(crumbs).toMatch(/<li[^>]*><a href="\/packages\/"[^>]*>Packages<\/a><\/li><li[^>]*>Core<\/li><li[^>]*><a href="\/alpha\/"[^>]*>@spinajs\/alpha<\/a><\/li><li aria-current="page"[^>]*>Configuration<\/li>/);
     expect(html).toMatch(/<div class="dp-lead">\s*<p>Intro\.<\/p><\/div>\s*<ul class="dp-chips[^>]*>\s*<li>\s*<a href="\/alpha\/" class="dp-chip">@spinajs\/alpha<\/a>/);
     for (const page of ['index.html', 'whats-new-4.0/index.html']) expect(await readDist(fixture, page)).not.toContain('aria-label="Breadcrumb"');
   });
@@ -219,8 +244,8 @@ describe('site build over a fixture repository', () => {
     const list = /<starlight-toc[\s\S]*?<\/starlight-toc>/.exec(html)?.[0] ?? '';
     expect([...list.matchAll(/href="#([^"]+)"/g)].map((match) => match[1])).toEqual(['doctor--build', 'no-sample']);
     expect(html).toContain('Text below the lead.');
-    // Only alpha and gamma have a page and a package.json; alpha names no Node.js version.
-    expect([...html.matchAll(/<span class="dp-chip">([^<]*)<\/span>/g)].map((match) => match[1])).toEqual(['2 packages']);
+    // Alpha, delta and gamma have a page and a package.json; alpha names no Node.js version.
+    expect([...html.matchAll(/<span class="dp-chip">([^<]*)<\/span>/g)].map((match) => match[1])).toEqual(['3 packages']);
     expect(html).not.toContain('Other releases');
     expect(html).not.toContain('starlight__on-this-page');
   });
@@ -255,8 +280,33 @@ describe('site build over a fixture repository', () => {
   it('shows the tabs that have a landing page and marks the one of the page', async () => {
     const tabs = async (page: string): Promise<string[]> =>
       [...(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(await readDist(fixture, page))?.[1] ?? '').matchAll(/<a [^>]*>/g)].map(([tag]) => tag.replace(/ data-astro-[^\s>]*/g, ''));
-    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/whats-new-4.0/" aria-current="true">']);
-    expect(await tabs('alpha/index.html')).toEqual(['<a href="/whats-new-4.0/">']);
+    expect(await tabs('whats-new-4.0/index.html')).toEqual(['<a href="/packages/">', '<a href="/whats-new-4.0/" aria-current="true">']);
+    // The landing page itself has no docs entry.
+    for (const page of ['alpha/index.html', 'packages/index.html']) expect(await tabs(page)).toEqual(['<a href="/packages/" aria-current="true">', '<a href="/whats-new-4.0/">']);
+  });
+
+  it('lists the packages of docs/README.md by area, with kind, text and status, and keeps the page out of the search', async () => {
+    const html = await readDist(fixture, 'packages/index.html');
+    const text = (markup: string): string => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace('@spinajs/ ', '@spinajs/').trim();
+    const sections = [...html.matchAll(/<section id="([^"]*)"[^>]*data-filter-group[^>]*>([\s\S]*?)<\/section>/g)].map(([, id, body = '']) => ({
+      id,
+      head: text(body.slice(0, body.indexOf('<ul'))),
+      rows: [...body.matchAll(/<li [^>]*data-filter="([^"]*)"[^>]*>([\s\S]*?)<\/li>/g)].map(([, kind, row = '']) => [kind, /href="([^"]*)"/.exec(row)?.[1], text(row)]),
+    }));
+    expect(sections).toEqual([
+      { id: 'core', head: 'Core 1 The core of the fixture.', rows: [['Core', '/alpha/', '@spinajs/alpha The alpha package Core']] },
+      {
+        id: 'data--storage',
+        head: 'Data &amp; storage 2',
+        rows: [
+          ['Driver', '/gamma/', '@spinajs/gamma A driver on alpha Driver'],
+          ['Integration', '/delta/', '@spinajs/delta Experimental Joins both Integration'],
+        ],
+      },
+    ]);
+    expect([...html.matchAll(/<a href="#(core|data--storage)"/g)].map(([, id]) => id)).toEqual(['core', 'data--storage']);
+    expect([...html.matchAll(/<button[^>]*data-value(?:="([^"]*)")?/g)].map(([, value]) => value)).toEqual([undefined, 'Core', 'Driver', 'Integration']);
+    expect(html).not.toContain('data-pagefind-body');
   });
 
   it('names the version in the header and in the phone menu, before its release', async () => {

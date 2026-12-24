@@ -4,6 +4,7 @@ import Chip from './Chip.astro';
 
 interface Props {
   title: string;
+  id?: string;
   /** Makes the whole card one link. */
   href?: string;
   label?: string;
@@ -19,10 +20,10 @@ interface Props {
   filter?: string;
 }
 
-const { title, href, label, chip, command, links, note, action, filter } = Astro.props;
+const { title, id, href, label, chip, command, links, note, action, filter } = Astro.props;
 ---
 
-<li class="dp-card" data-filter={filter}>
+<li id={id} class="dp-card" data-filter={filter}>
   {
     (label ?? chip) && (
       <div class="dp-card__head">

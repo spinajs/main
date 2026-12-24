@@ -68,6 +68,12 @@ describe('parseIndexGroups', () => {
   });
 });
 
+it('takes the paragraph above the first link as the description of a section', () => {
+  const [mail, core] = parseIndexGroups(['## Mail', '', 'Sends `mail`.', '', 'More.', '', '| Package |', '| --- |', '| [e](email/README.md) |', '', '## Core', '', '[di](di/README.md)', '', 'After it.', ''].join('\n'));
+  expect(mail?.description).toBe('Sends mail.');
+  expect(core?.description).toBeUndefined();
+});
+
 describe('page lists of the index', () => {
   const index = [
     '## Guides',
