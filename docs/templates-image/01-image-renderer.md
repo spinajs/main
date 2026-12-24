@@ -16,7 +16,7 @@ Two ways in:
 3. `ImageRenderer.renderToFile()` (inherited from `PuppeteerRenderer`) finds the source: `templates/card.png` becomes the Pug file next to it, `templates/card.pug`. A path with the extension of a registered text engine is the source itself.
 4. `PuppeteerRenderer.renderContentToFile()` runs the shared render:
    1. reports the `starting` phase to `options.onProgress`;
-   2. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` for the template's directory, on a port from `templates.image.static.portRange`;
+   2. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` for the template's directory, on a port the OS assigns, or one from `templates.image.static.portRange`;
    3. `BrowserPool.acquire()` returns the renderer's Chromium, launching it on first use with `templates.image.args` and `executablePath`;
    4. `browser.newPage()` opens a fresh page; timeouts and the render watchdog are armed unless `debug.close` is `false`;
    5. page `console`, `pageerror`, `response` and `requestfailed` events are logged to the `puppeteer-templates` logger.

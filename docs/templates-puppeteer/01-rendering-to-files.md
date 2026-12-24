@@ -122,7 +122,7 @@ export default {
 - With `debug.close: false` the page and its asset server stay open after the render, so the page can be reloaded. The server is never closed and the page only by `dispose()`; use it only while debugging. Combine it with `args.headless: false` to see the window.
 - Concurrent renders on one renderer share one Chromium. Each render gets its own page and its own asset server on its own port.
 - The browser stays alive between renders. A one-shot script must call `dispose()` on the renderer, or `DI.dispose()`, or the process does not exit.
-- An array in your app config replaces the package default, also `static.portRange` and `args.args` (see [Arrays](../configuration/01-configuration-service.md#arrays)). Package configs concatenate among themselves, so a range that a second package adds to a shipped one makes the list longer; the asset server reads the **last** two elements.
+- An array in your app config replaces the package default, also `static.portRange` and `args.args` (see [Arrays](../configuration/01-configuration-service.md#arrays)). Package configs concatenate among themselves, so ranges set by two packages make the list longer; the asset server reads the **last** two elements.
 
 ## Best practices
 

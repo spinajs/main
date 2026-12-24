@@ -116,7 +116,6 @@ async function renderAnnualReportCover(year: number): Promise<void> {
 
   // The cover loads large photos; give it two minutes. Read on the next render.
   configuration.set('templates.image.renderTimeout', 120000);
-  configuration.set('templates.image.static.portRange', []);
 
   const templates = await DI.resolve(Templates);
   await templates.renderToFile('templates/reports/cover.png', { year }, `out/report-${year}-cover.png`);
