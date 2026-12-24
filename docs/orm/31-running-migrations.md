@@ -4,7 +4,7 @@ Migrations and their seeds run in a deploy step, `npx spinajs migrate-up`, befor
 
 `OrmMigrator` applies the pending migrations in timestamp order across every connection, re-reads the table info of the models they touched, runs their `data()` seeds, records each run in a tracking table, and guards runs with a cross-process lock. The command is in [`@spinajs/orm-cli`](../orm-cli/01-applying-migrations.md).
 
-The application never migrates. `Orm.resolve()` discovers the migrations and checks, through `OrmMigrationGuard`, that none is pending or failed on any connection; while one is, it fails with `PendingMigrationsException` and applies nothing.
+`Orm.resolve()` discovers the migrations and checks, through `OrmMigrationGuard`, that none is pending or failed on any connection; while one is, it fails with `PendingMigrationsException` and applies nothing.
 
 ## Deploying migrations
 
