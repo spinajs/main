@@ -492,17 +492,16 @@ export class Orm extends AsyncService {
 
       desc.Relations.forEach((rel) => {
         // Skip relations without TargetModelType (e.g., Query relations)
-        if (!rel.TargetModelType) {
+        const declared = rel.TargetModelType;
+        if (!declared) {
           return;
         }
 
-        const found = this.Models.find((y) => {
-          const type = _.isString(rel.TargetModelType) ? rel.TargetModelType : rel.TargetModelType.name;
-          return y.name === type;
-        });
+        const type = _.isString(declared) ? declared : (extractModelDescriptor(declared)?.Name ?? declared.name);
+        const found = this.Models.find((y) => y.name === type);
 
         if (!found) {
-          throw new OrmException(`type ${rel.TargetModelType} not found for relation ${rel.Name} in model ${x.name} in file ${x.file}`);
+          throw new OrmException(`type ${type} not found for relation ${rel.Name} in model ${x.name} in file ${x.file}`);
         }
 
         rel.TargetModel = found.type;
