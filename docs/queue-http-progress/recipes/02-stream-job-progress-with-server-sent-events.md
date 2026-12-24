@@ -141,7 +141,7 @@ sequenceDiagram
 - `DI.register(LiveJobsController).as(JobsController)` makes `Controllers` mount the subclass in place of the package's controller. It inherits `GET :jobId/status` and adds `GET :jobId/events`, both under `jobs/v1` ([Customising the status route](../02-customising-the-status-route.md#how-it-works)).
 - `getStatus()` uses `authzOf(req)` and `canRead(req, row)`, so the stream answers exactly what the status route would: overrides of those hooks apply to both routes.
 - `SseResponse` sends the `text/event-stream` headers at once and a `: ping` comment every 15 seconds, so proxies keep the idle connection open. When the browser goes away, `stream.Closed` turns `true` and the loop ends at its next turn. When the HTTP server stops, it closes every open stream.
-- If the handler throws after the stream opened, `SseResponse` sends a `stream-error` event with the error message and closes the stream; no HTTP status can be sent any more.
+- If the handler throws after the stream opened, `SseResponse` logs the error, sends a `stream-error` event and closes the stream; no HTTP status can be sent any more. The event carries the error message; in production an unexpected error reads `Internal server error`.
 - After a dropped connection the browser reconnects to the same URL. The new stream sends the current status first, so the page never misses the end of a job.
 
 The stream still reads the row once a second per open page. It saves requests and client code, not database reads.
