@@ -6,7 +6,7 @@ The SQL a select, insert or upsert compiles to on a PostgreSQL connection, and h
 
 1. **Build.** A query builder (`driver.select()`, `Model.insert()`, ...) resolves its compiler from the driver's container, for example `InsertQueryCompiler`, which on this driver is `PostgresInsertQueryCompiler`.
 2. **Compile.** `builder.toDB()` produces SQL with `?` placeholders and a bindings array. Identifiers are quoted by `DoubleQuoteIdentifierQuoter`; see [Quoting and parameters](05-quoting-and-parameters.md).
-3. **Send.** `PostgresOrmDriver.executeOnDb()` rewrites `?` to `$1..$n` and runs the statement; see [Connection and pooling](01-connection-and-pooling.md#how-it-works).
+3. **Send.** `PostgresOrmDriver.executeOnDb()` rewrites `?` to `$1..$n` and runs the statement; see [Connection](01-connection-and-pooling.md#how-it-works).
 4. **Read keys.** For an insert, `executeOnDb()` returns `{ RowsAffected, LastInsertId: 0, Returning: rows }`. The model layer passes it to `PostgresServerResponseMapper.read(data, pkNames)` and assigns primary keys from the `RETURNING` rows.
 
 ### Select

@@ -1,4 +1,4 @@
-# Connection and driver
+# Connection
 
 `SqliteOrmDriver` is the connection class behind every `db.Connections` entry with `Driver: 'orm-driver-sqlite'`. It opens the database file, sends each compiled statement to the right `sqlite3` handle, shapes the result per `QueryContext`, and reflects tables for model metadata. Subclass it to change how a connection opens, sends or reports.
 

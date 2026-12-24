@@ -1,4 +1,4 @@
-# MySQL driver
+# Connection
 
 `MySqlOrmDriver` connects `@spinajs/orm` to MySQL or MariaDB through a `mysql2` connection pool. Select it with `Driver: 'orm-driver-mysql'` on a connection; subclass it to change how it connects, retries or reflects tables.
 
@@ -6,7 +6,7 @@
 
 1. **Registration.** Importing `@spinajs/orm-mysql` runs `@Injectable('orm-driver-mysql') @NewInstance()` on `MySqlOrmDriver`: the class is registered in the root container under the string `orm-driver-mysql` and under itself.
 2. **Resolve.** `Orm.createConnections()` reads `db.Connections`, checks `Container.hasRegistered(c.Driver)`, and resolves `orm-driver-mysql` with the connection entry. `OrmDriver`'s constructor merges the entry into `Options`.
-3. **Dialect.** The container calls `MySqlOrmDriver.resolve()`: `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and the child container `this.Container`, `SqlDriver.resolve()` registers the shared SQL classes, and `MySqlOrmDriver.resolve()` registers the MySQL dialect. See [Customizing the dialect](08-customizing-the-dialect.md#what-mysqlormdriverresolve-registers).
+3. **Dialect.** The container calls `MySqlOrmDriver.resolve()`: `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and the child container `this.Container`, `SqlDriver.resolve()` registers the shared SQL classes, and `MySqlOrmDriver.resolve()` registers the MySQL dialect. See [Extending the driver](08-customizing-the-dialect.md#what-mysqlormdriverresolve-registers).
 4. **Connect.** `Orm` calls `connect()`. `openPool()` builds a `mysql2` pool from `poolConfig()` (`Options`, then `Host`, `User`, `Password`, `Port`, `Database`, `Encoding`, the resolved `Pool.*` values and the `timezone` of the connection's `TimeZone`), pins the session zone of every new connection with `pinSessionZone()` when `TimeZone` is not `SYSTEM` (eg. `SET time_zone = '+00:00'`), and proves the link by taking one connection with `acquire()` and releasing it. `connect()` then makes the pool `this.Pool` and sets `State` to `Connected`. A pool it replaces (a reconnect) is ended once every connection it lent out is back. A failed test connection, including a failed `SET time_zone`, ends the new pool, keeps the previous one and rejects; on the first connect `Orm` then calls `disconnect()` and throws `OrmException('Failed to connect to database for connection <Name> ...')`.
 5. **Health probe.** `Orm` calls `Lifecycle.startHealthCheck()`. Every `Resilience.HealthCheckInterval` ms, `ping()` runs `SELECT 1` once, outside the retry loop. A failed probe sets `Degraded` and calls `connect()` again.
 6. **Execute.** An awaited builder calls `SqlDriver.execute()`, which compiles and calls `MySqlOrmDriver.executeOnDb(stmt, params, context)`:
@@ -397,7 +397,7 @@ export async function unpaidOrderCount(): Promise<number> {
 
 - [SSH tunnel](02-ssh-tunnel.md): the `MySqlSSHOrmDriver` variant.
 - [Transactions](03-transactions.md): how statements find the transaction's connection.
-- [Customizing the dialect](08-customizing-the-dialect.md): every class the driver registers and how to swap one.
+- [Extending the driver](08-customizing-the-dialect.md): every class the driver registers and how to swap one.
 - [`SqlDriver`](../orm-sql/01-sql-driver.md): the base class, `execute()` and the driver contract.
 - [Connections](../orm/01-connections.md): `db.Connections`, `Orm.Connections`, `@Connection`.
 - [Observability and resilience](../orm/13-observability-and-resilience.md): health probe, retry loop, pool metrics.

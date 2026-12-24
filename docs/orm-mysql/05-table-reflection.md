@@ -230,4 +230,4 @@ export const total = parseColumnDefault('0.00', 'decimal');
 - [Models](../orm/02-models.md): how reflected columns merge with decorator metadata.
 - [JSON schema](../orm/11-json-schema.md): `Schema` and `ResponseSchema`, where `ResponseSchemaTypes` applies.
 - [Migrations](../orm/10-migrations.md): `createTableIfAbsent` and the tracking-table probe.
-- [MySQL driver](01-mysql-driver.md): where `decimalNumbers` is set.
+- [Connection](01-mysql-driver.md): where `decimalNumbers` is set.

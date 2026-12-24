@@ -180,6 +180,6 @@ export async function assertReadPool(expected: number) {
 
 ## Related
 
-- [Connection and driver](01-connection.md): `connect()`, `executeOnDb()` and the other overridable members.
+- [Connection](01-connection.md): `connect()`, `executeOnDb()` and the other overridable members.
 - [Transactions](03-transactions.md): why everything inside a transaction stays on the writer.
 - [Observability and resilience](../orm/13-observability-and-resilience.md): the `orm_pool_size` gauge fed by `poolMetrics()`.

@@ -1,4 +1,4 @@
-# Customizing the dialect
+# Extending the driver
 
 Every SQL fragment MySQL emits comes from a class registered in the driver's own child container. Subclass `MySqlOrmDriver`, register a replacement after `super.resolve()`, and select the subclass for one connection or for all of them. Nothing else about the driver changes.
 
@@ -55,8 +55,8 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | | [Schema](06-schema-views-and-events.md) |
 | `SqlExpressions` | `MySqlSqlExpressions`: `castText()`, `datetimeText()`, `contains()`, `equalsExactly()`, `readableDatetime()`, `concat()`, `rowLock()` | yes | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
-| `ClockQueryCompiler` | `MySqlClockQueryCompiler`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionClockQueryCompiler`: `NOW(3)`. The SQL of `driver.clock()` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
-| `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
+| `ClockQueryCompiler` | `MySqlClockQueryCompiler`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionClockQueryCompiler`: `NOW(3)`. The SQL of `driver.clock()` | yes | [Connection](01-mysql-driver.md#dates-and-time-zone) |
+| `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [Connection](01-mysql-driver.md#dates-and-time-zone) |
 | `TextWrapper` | `MySqlTextWrapper`: extends `SqlTextWrapper` and casts to `CHAR`, because `TEXT` is no `CAST` target in MySQL | yes | [Statements](../orm-sql/03-statements.md) |
 | `LimitQueryCompiler` | `SqlLimitQueryCompiler` | | [Query compilers](../orm-sql/02-query-compilers.md) |
 | `SelectQueryCompiler` | `MySqlSelectQueryCompiler`: `SqlSelectQueryCompiler` that refuses `distinct()` on a recursive query | yes | [Query compilers](../orm-sql/02-query-compilers.md) |
@@ -84,7 +84,7 @@ db: {
 | --- | --- | --- | --- | --- |
 | MySQL driver | `'orm-driver-mysql'`; `@NewInstance()` per connection | `MySqlOrmDriver` | `MySqlSSHOrmDriver` (`'orm-driver-mysql-ssh'`) | Subclass; `@Injectable('orm-driver-mysql')` for all connections, or a new string for some. |
 | Dialect classes | the tokens above, in `driver.Container` | the table above | per-page alternatives | `this.Container.register(X).as(Token)` after `super.resolve()`. |
-| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isRetryableError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `executeStreamOnDb()`, `openDedicatedConnection()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [MySQL driver](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
+| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isRetryableError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `executeStreamOnDb()`, `openDedicatedConnection()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [Connection](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
 | Transactions | `Transactions`, one per driver (`driver.Transactions`) | `MySqlTransactions` (`lockTableShared()`) | | Extend `MySqlTransactions` and register it `.as(Transactions)` after `super.resolve()`. See [Transactions](../orm/08-transactions.md#services-and-extension-points). |
 
 ### What other packages read from the driver
@@ -230,4 +230,4 @@ export async function reportingViewSql(): Promise<string> {
 - [Extending an existing dialect](../orm-sql/08-extending-an-existing-dialect.md): the same mechanism for every shipped driver.
 - [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md#what-each-shipped-driver-registers): MySQL's registrations next to the other drivers'.
 - [Connections](../orm/01-connections.md): driver strings in `db.Connections`.
-- [MySQL driver](01-mysql-driver.md): the driver hooks.
+- [Connection](01-mysql-driver.md): the driver hooks.

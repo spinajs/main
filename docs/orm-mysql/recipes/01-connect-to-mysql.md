@@ -128,7 +128,7 @@ The full key list is in [MySQL driver: Configuration](../01-mysql-driver.md#conf
 
 ## See also
 
-- [MySQL driver](../01-mysql-driver.md)
+- [Connection](../01-mysql-driver.md)
 - [Connections](../../orm/01-connections.md): every `db.Connections` key and `@Connection`
 - [Migrations](../../orm/10-migrations.md)
 - [Reach MySQL through an SSH bastion](02-connect-through-ssh-bastion.md)
