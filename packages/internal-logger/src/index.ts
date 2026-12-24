@@ -72,7 +72,8 @@ function createEntry(err: unknown, message: unknown, level: LogLevel, name: stri
     // `error` key still runs the serializer ).
     const fields = err as Record<string, unknown>;
     const fmt = typeof message === "string" ? renderTemplate(message, fields, args.length !== 0) : "";
-    return createLogMessageObject(null as any, fmt, level, name, { ...vars, ...fields }, ...args);
+    // core fields stay owned by the entry; a `logger` field would also send it to another logger
+    return createLogMessageObject(null as any, fmt, level, name, { ...vars, ..._.omit(fields, ["logger", "level", "message"]) }, ...args);
   }
 
   return createLogMessageObject(err as string, null as any, level, name, vars, ...(message !== undefined ? [message, ...args] : args));
