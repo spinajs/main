@@ -10,8 +10,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'log-common',
   'internal-logger',
 
-  'http',
-
   'orm',
   'orm-sql',
 
