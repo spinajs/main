@@ -159,6 +159,7 @@ flushCompileCache();
 - `flushCompileCache()` writes the cache once the app listens: Node writes it at exit, which a server stopped by a signal never reaches. The first start with an empty cache writes every entry there, so its first requests wait for that write; later starts only read.
 - The cache lives in a per-user folder. It stays off, without a message, when that folder cannot be created or, on Linux and macOS, when others can write to it; see [Which dir](../util/15-compile-cache.md#which-dir).
 - `NODE_COMPILE_CACHE=<dir>` puts the cache in a folder of your choice. Make sure that only the app's user can write to it: Node trusts what it finds there. `NODE_DISABLE_COMPILE_CACHE=1` turns the cache off.
+- Node keys entries by file content and Node version, so a changed file is compiled again. Do not call Node's own `module.enableCompileCache()` without a folder: on Linux its default is a temp folder that every user shares.
 - A container starts with an empty cache unless its image has one: set `NODE_COMPILE_CACHE` to a folder in the image and start the app once while you build the image.
 
 ## Related packages
