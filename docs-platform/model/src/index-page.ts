@@ -13,7 +13,8 @@ export interface TextPart {
 
 export interface PageLink {
   title: string;
-  url: string;
+  /** Address on the site. */
+  href: string;
 }
 
 /** An H3 under `## Start here`, its paragraph and its list of links. */
@@ -81,7 +82,7 @@ function pageLinks(node: List | TableCell): PageLink[] {
     const target = resolveDocLink(INDEX_SOURCE, link.url);
     if (target.kind !== 'doc') return;
     const anchor = target.anchor === undefined ? '' : `#${target.anchor}`;
-    links.push({ title: toString(link), url: routeOf(target.sourcePath).url + anchor });
+    links.push({ title: toString(link), href: routeOf(target.sourcePath).url + anchor });
   });
   return links;
 }

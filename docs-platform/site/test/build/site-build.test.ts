@@ -131,8 +131,8 @@ describe('site build over a fixture repository', () => {
     const html = await readDist(fixture, 'index.html');
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
     const text = main.replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-    expect(text).toMatch(/Docs for v4 \(next\) Fixture documentation The docs of alpha .*What is new Upgrading Start here 01 Read first Run alpha once\. Breaking changes Configuration Packages Browse by area 1 packages in 1 areas Core 1 packages alpha Guides Guides Conventions alpha in production For AI agents Docs for agents/);
-    for (const link of ['/upgrading/4.0/#breaking-changes', '/alpha/01-first/', '/alpha/02-conventions/', '/alpha/', '/ai-agents/#mcp-server']) expect(main).toContain(`href="${link}"`);
+    expect(text).toMatch(/Docs for v4 \(next\) Fixture documentation The docs of alpha \. Search the docs Ctrl K What is new Upgrading Start here 01 Read first Run alpha once\. Breaking changes For agents Packages Browse by area 1 packages in 1 areas Core 1 packages alpha Guides Guides Conventions alpha in production For AI agents Docs for agents/);
+    for (const link of ['/upgrading/4.0/#breaking-changes', '/ai-agents/', '/alpha/02-conventions/', '/alpha/', '/ai-agents/#mcp-server']) expect(main).toContain(`href="${link}"`);
     // The docs MCP server cites the sections of the index with these.
     for (const id of ['start-here', 'read-first', 'guides', 'core']) expect(main).toContain(`id="${id}"`);
     expect(main).not.toContain('@spinajs/alpha');

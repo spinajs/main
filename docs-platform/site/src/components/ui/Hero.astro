@@ -103,9 +103,9 @@ const { label, title, soft, art } = Astro.props;
     }
 
     /* Keeps the text out of the pattern on a window that is narrower than the design. */
-    .home .text > :global(:first-child),
-    .band .text > :global(:first-child),
-    .release .text > :global(:first-child) {
+    .home .text > :global(:is(:first-child, .dp-chips)),
+    .band .text > :global(:is(:first-child, .dp-chips)),
+    .release .text > :global(:is(:first-child, .dp-chips)) {
       max-width: min(59.625rem, 100% - 17rem);
     }
   }

@@ -50,8 +50,8 @@ describe('parseIndexPage', () => {
           title: 'Getting started',
           text: [{ text: 'Create an app.', code: false }],
           links: [
-            { title: 'Create', url: '/start/#create' },
-            { title: 'Examples', url: '/examples/' },
+            { title: 'Create', href: '/start/#create' },
+            { title: 'Examples', href: '/examples/' },
           ],
           line: 14,
         },
@@ -60,14 +60,14 @@ describe('parseIndexPage', () => {
         {
           section: 'Start here',
           title: 'Tour',
-          url: '/tour/',
+          href: '/tour/',
           text: [
             { text: 'Run ', code: false },
             { text: 'npm', code: true },
             { text: ' first', code: false },
           ],
         },
-        { section: 'Guides', title: 'Deploying', url: '/manifest/deploying/', text: [{ text: 'Steps', code: false }] },
+        { section: 'Guides', title: 'Deploying', href: '/manifest/deploying/', text: [{ text: 'Steps', code: false }] },
       ],
     });
   });

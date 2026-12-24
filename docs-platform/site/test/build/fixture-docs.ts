@@ -16,7 +16,7 @@ export const FIXTURE_TRACKED: Record<string, string> = {
     'Run `alpha` once.',
     '',
     '- [Breaking changes](upgrading/4.0.md#breaking-changes)',
-    '- [Configuration](alpha/01-first.md)',
+    '- [For agents](ai-agents.md)',
     '',
     '## Guides',
     '',
