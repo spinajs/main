@@ -15,7 +15,8 @@ Plain, direct, scannable. A reader finds the answer in seconds.
 ## Structure
 
 - Package README: see [Package page](#package-page). Feature page H1: the feature name.
-- A new feature page gets the next free number: `NN-<feature>.md`. Existing files keep their names, because the name is the URL.
+- A new feature page gets the next free number: `NN-<feature>.md`. The number does not set its place: the sidebar of a package follows the [feature table](#feature-table). In `recipes/`, `docs/examples/`, `docs/recipes/` and a package without a feature table the sidebar follows the numbers.
+- Existing files keep their names, because the name is the URL.
 - A guide shows the first command before the explanation. A reference page shows the table before the details.
 - Bullets by default. A numbered list for how something works, [steps](#steps) for actions the reader does in order.
 - Execution flows are numbered steps; each step names the class or method that runs it. A flow with several actors also gets a ` ```mermaid ` `sequenceDiagram`.
@@ -39,9 +40,10 @@ Leave out a section that has nothing to say. Facts for contributors go to `packa
 
 ### Feature table
 
+- The table is the sidebar of the package: the same groups, the same order. A row that links elsewhere, to another package or a section of this page, makes a card only. A page without a row stands at the end, under "More". The sidebar shows the title of the page, not the text of the link.
 - The columns are `Feature | What it does`. One row per page, in reading order: a link and one line of text. The site shows each row as a card, and the link covers the card, so the first cell holds one link and nothing else.
 - Most packages need one plain table. A package with many pages gets groups: `###` headings, one table each. A group name says what is in it; "Guide" does not.
-- The last row of the last group is `[Recipes](recipes/README.md)`, when the package has recipes. It replaces a `## Recipes` section.
+- The last row of the last group is `[Recipes](recipes/README.md)`, when the package has recipes. It replaces a `## Recipes` section. It makes a card only: in the sidebar the folder `recipes/` is a group of its own after the others.
 
 The text of a row:
 
@@ -87,6 +89,22 @@ Read more: [<page title>](<path>)
 - Other pages link to a topic by its heading, so a published heading keeps its text.
 - Add a line under `## What's new` in `docs/README.md`, newest first.
 - The version label, the package count and the links to other releases are computed. Do not write them. No note that the release is not on npm yet either: the label says "(next)" until it is.
+
+## Docs index
+
+`docs/README.md` is also the home page of the docs site. The site finds each part by its heading or by the first header of its table. `check:docs` does **not** notice a renamed one: the part disappears from the page or moves.
+
+| Part | Keep | On the home page |
+| --- | --- | --- |
+| First paragraph | Before the first `##` | The lead, and the description for search engines |
+| `## Start here` | The exact heading | The start links and cards |
+| The table in it | First header `Page` | A link per row, below the search button |
+| Each `###` in it | One paragraph, then a list of links | A card. Paragraphs of about 85 characters keep the links of the cards in line |
+| Any other `##` with a table | First header `Page` | A card per row, after the areas |
+| An area: `##` with a table | First header `Package`, column [`Kind`](#package-kind) | A cell with the number of packages and the first names |
+
+- Under "Start here", link only to pages outside the package folders. `[Doctor](compiler/doctor.md)` there takes `compiler` out of its area and drops its kind. Only `## Guides` and `## What's new` may link into a package folder.
+- The band for AI agents comes from `docs/ai-agents.md`: its title, its first paragraph and the code block titled `.mcp.json`. Without that block there is no band.
 
 ## Tables
 
@@ -231,7 +249,7 @@ Status: Deprecated. Use [`<replacement>`](<page>.md) instead.
 
 ### Package kind
 
-A `Kind` column in the `docs/README.md` tables whose first header is `Package`. The site shows it as a chip on the package overview; `llms.txt` and the MCP `list_packages` tool print it.
+A `Kind` column in the `docs/README.md` tables whose first header is `Package`. The site shows it as a chip on the package overview and on `/packages/`, which lists these tables with the sentence above each one; `llms.txt` and the MCP `list_packages` tool print it.
 
 ```markdown
 | Package | What it covers | Kind |
@@ -258,5 +276,6 @@ One package per row. Its text is one line of about 90 characters that says what 
 - An unknown alert marker; a `Status:` paragraph below a heading that matches none of the forms; a title that is not a safe relative path; a repeated title in one tab set; a `tree` fence that skips a level or indents with tabs; a package row with no or an unknown Kind.
 - In a package README: the order of sections, the columns and groups of the feature table, the length of the lead and of a row text, a page of the package without a row or with two. A subfolder needs one row, to its `README.md`.
 - In a What's new page: no topic under `## The tour`, a topic with two samples or without its last line `Read more:`, a bullet outside the tour that does not start in bold.
+- In `docs/README.md`: a `###` under "Start here" without a paragraph, or without a link to a page in `docs/`.
 
 Anything else falls back to plain Markdown.

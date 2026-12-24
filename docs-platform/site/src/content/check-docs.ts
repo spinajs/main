@@ -1,4 +1,5 @@
 import { validateIndex } from '@docs-platform/model/index-groups';
+import { validateStartGroups } from '@docs-platform/model/index-page';
 import { validateConventions, type ConventionProblem } from '@docs-platform/model/markdown-conventions';
 import { packageReadmeProblems } from '@docs-platform/model/package-readme';
 import { templateOf, type PageTemplate } from '@docs-platform/model/page-template';
@@ -45,7 +46,7 @@ export async function checkDocs(repoRoot: string): Promise<string[]> {
 /** What the Markdown of a page needs for its template. The rules of `package` look at the whole folder: packageReadmeProblems. */
 const TEMPLATE_RULES: Record<PageTemplate, ((markdown: string) => ConventionProblem[]) | undefined> = {
   article: undefined,
-  home: validateIndex,
+  home: (markdown) => [...validateIndex(markdown), ...validateStartGroups(markdown)],
   package: undefined,
   'whats-new': whatsNewProblems,
 };

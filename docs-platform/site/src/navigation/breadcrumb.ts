@@ -3,7 +3,7 @@ import type { IndexGroup } from '@docs-platform/model/index-groups';
 
 export interface Crumb {
   label: string;
-  /** Missing when nothing is published at that place: an area, a folder without README, a tab without landing page. */
+  /** Missing for an area, and when nothing is published at that place: a folder without README, a tab without landing page. */
   url?: string;
 }
 
