@@ -181,8 +181,8 @@ export class CorsMiddleware extends ServerMiddleware {
   @Config('http.cors')
   protected Cors: { origins?: readonly string[] | null; exposedHeaders?: unknown; allowedHeaders?: unknown } | boolean | null | undefined;
 
-  @Config('http.cors.allowRoutePolicies', { defaultValue: true })
-  protected AllowRoutePolicies: unknown;
+  @Config('http.cors.allowRoutePolicies')
+  protected AllowRoutePolicies: boolean | undefined;
 
   @Logger('http')
   protected Log!: Log;
