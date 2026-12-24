@@ -4,6 +4,7 @@ import { currentTab, repoUrl, siteTabs } from '../navigation/shell.ts';
 import ThemeSelect from './overrides/ThemeSelect.astro';
 import Button from './ui/Button.astro';
 import Icon from './ui/Icon.astro';
+import VersionLabel from './VersionLabel.astro';
 
 const active = currentTab(Astro.locals.starlightRoute.entry.data);
 ---
@@ -12,7 +13,7 @@ const active = currentTab(Astro.locals.starlightRoute.entry.data);
   <ul role="list">
     {siteTabs.map(({ id, label, url }) => <li><a href={url} aria-current={id === active ? 'true' : undefined}>{label}<Icon name="arrow-right" /></a></li>)}
   </ul>
-  <div class="tools"><ThemeSelect withText /><Button href={repoUrl}>GitHub <Icon name="external" /></Button></div>
+  <div class="tools"><VersionLabel /><ThemeSelect withText /><Button href={repoUrl}>GitHub <Icon name="external" /></Button></div>
 </div>
 
 <style>
@@ -58,7 +59,7 @@ const active = currentTab(Astro.locals.starlightRoute.entry.data);
     border-block: var(--docs-border);
   }
 
-  .tools :global(:is(.button, .theme-button)) {
+  .tools :global(:is(.button, .theme-button, .version)) {
     gap: 0.5rem;
     height: 2.75rem;
   }

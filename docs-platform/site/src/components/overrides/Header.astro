@@ -4,6 +4,7 @@ import Search from '@astrojs/starlight/components/Search.astro';
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import { currentTab, repoUrl, siteTabs } from '../../navigation/shell.ts';
 import Button from '../ui/Button.astro';
+import VersionLabel from '../VersionLabel.astro';
 import ThemeSelect from './ThemeSelect.astro';
 
 const active = currentTab(Astro.locals.starlightRoute.entry.data);
@@ -18,7 +19,7 @@ const active = currentTab(Astro.locals.starlightRoute.entry.data);
   </nav>
   <div class="tools">
     <Search />
-    <div class="buttons"><ThemeSelect /><Button href={repoUrl}>GitHub</Button></div>
+    <div class="buttons"><VersionLabel /><ThemeSelect /><Button href={repoUrl}>GitHub</Button></div>
   </div>
 </div>
 
@@ -51,7 +52,8 @@ const active = currentTab(Astro.locals.starlightRoute.entry.data);
   }
 
   .tabs,
-  .buttons {
+  .buttons,
+  .buttons :global(.version) {
     display: none;
   }
 
@@ -151,6 +153,10 @@ const active = currentTab(Astro.locals.starlightRoute.entry.data);
   @media (min-width: 72rem) {
     .bar {
       gap: 2.5rem;
+    }
+
+    .buttons :global(.version) {
+      display: inline-flex;
     }
 
     ul {

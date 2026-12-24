@@ -1,4 +1,4 @@
-import { GENERAL_PACKAGE, type DocFileInfo } from '@docs-platform/model/content-rules';
+import { GENERAL_PACKAGE, routeOf, type DocFileInfo } from '@docs-platform/model/content-rules';
 
 export type TabId = 'docs' | 'packages' | 'examples' | 'tooling' | 'whats-new';
 
@@ -31,15 +31,14 @@ export function tabOf(page: Pick<DocFileInfo, 'sourcePath' | 'package'>, guides:
   return FOLDER_TABS.get(page.package) ?? 'packages';
 }
 
-/** The tabs whose landing page is in `pageIds`, in reading order. */
-export function visibleTabs(pageIds: ReadonlySet<string>): Tab[] {
-  const newest = [...pageIds].filter((id) => id.startsWith(WHATS_NEW)).sort(new Intl.Collator('en', { numeric: true }).compare).at(-1);
+/** The tabs whose landing page is in `pageIds`, in reading order. `whatsNew` is the path of the What's new page to open. */
+export function visibleTabs(pageIds: ReadonlySet<string>, whatsNew: string | undefined): Tab[] {
   const landings: [TabId, string | undefined][] = [
     ['docs', 'getting-started'],
     ['packages', 'packages'],
     ['examples', 'examples'],
     ['tooling', 'tooling'],
-    ['whats-new', newest],
+    ['whats-new', whatsNew === undefined ? undefined : routeOf(whatsNew).id],
   ];
   return landings.flatMap(([id, landing]) => (landing !== undefined && pageIds.has(landing) ? [{ id, label: TAB_LABELS[id], url: `/${landing}/` }] : []));
 }

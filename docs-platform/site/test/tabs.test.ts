@@ -29,10 +29,10 @@ describe('tabOf', () => {
 
 describe('visibleTabs', () => {
   it('leaves out a tab without a landing page', () => {
-    expect(visibleTabs(new Set(['index', 'getting-started', 'examples/01-a', 'tooling'])).map((tab) => tab.url)).toEqual(['/getting-started/', '/tooling/']);
+    expect(visibleTabs(new Set(['index', 'getting-started', 'examples/01-a', 'tooling']), undefined).map((tab) => tab.url)).toEqual(['/getting-started/', '/tooling/']);
   });
 
-  it('opens the newest What is new page', () => {
-    expect(visibleTabs(new Set(['whats-new-4.9', 'whats-new-4.10', 'whats-new-4.0']))).toEqual([{ id: 'whats-new', label: "What's new", url: '/whats-new-4.10/' }]);
+  it("opens the given What's new page, not the newest one", () => {
+    expect(visibleTabs(new Set(['whats-new-4.0', 'whats-new-4.1']), 'whats-new-4.0.md')).toEqual([{ id: 'whats-new', label: "What's new", url: '/whats-new-4.0/' }]);
   });
 });
