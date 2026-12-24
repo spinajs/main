@@ -228,7 +228,7 @@ See [the verify command](../authz-verify/03-cli.md).
 spinajs authz:export [--ir <path>] [--format openfga] [-o, --out <path>] [--strict]
 ```
 
-Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.json`) as an OpenFGA model, to stdout or to the `--out` file; missing folders are created. A part of the policy with no exact OpenFGA form is logged as a warning, and with `--strict` it fails the command.
+Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.json`) as an OpenFGA model, to stdout or to the `--out` file; missing folders are created. A part of the policy with no exact OpenFGA form is printed as a warning on stderr, and with `--strict` it fails the command.
 
 ### `authz:import`
 
@@ -236,7 +236,7 @@ Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.js
 spinajs authz:import <model> [--format openfga] [-o, --out <path>] [--strict]
 ```
 
-Reads the OpenFGA model file `<model>` and writes the config fragment `{ "authz": { "rebac": { ... } } }` to `--out` (default `authz.rebac.json`); missing folders are created. A part of the model with no `authz.rebac` form is logged as a warning. With `--strict` it fails the command and nothing is written.
+Reads the OpenFGA model file `<model>` and writes the config fragment `{ "authz": { "rebac": { ... } } }` to `--out` (default `authz.rebac.json`); missing folders are created. A part of the model with no `authz.rebac` form is printed as a warning on stderr. With `--strict` it fails the command and nothing is written.
 
 The options and the mapping of both commands: [OpenFGA](../authz-ir/04-openfga.md).
 
