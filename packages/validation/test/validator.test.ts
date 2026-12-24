@@ -282,6 +282,20 @@ describe('validator tests', function () {
       expect(func).to.throw(InvalidArgument, 'data is null or undefined');
     });
 
+    it('a class without data fails, whatever its schema says', async () => {
+      // no `type`: the class itself, checked as data, would satisfy this schema
+      @Schema({ properties: { email: { type: 'string' } } })
+      class NoTypeDto {}
+
+      const v = await val();
+      const [result, errors] = v.tryValidate(NoTypeDto);
+
+      expect(result).to.be.false;
+      expect(errors![0].keyword).to.equal('invalid_argument');
+      expect(() => v.validate(NoTypeDto)).to.throw(InvalidArgument, 'data is null or undefined');
+      expect(v.tryValidate(new NoTypeDto())).to.deep.equal([true, null]);
+    });
+
     it('validate with unknown schema id throws InvalidArgument', async () => {
       const v = await val();
 

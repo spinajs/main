@@ -10,7 +10,7 @@
    - a string: the schema registered under that `$id`;
    - a class: its `@Schema` metadata;
    - any other object: used as the schema itself, a JSON Schema or a [Standard Schema](03-schema-decorator.md#standard-schema).
-3. No data (`null` or `undefined`, in either form): the result is `[false, [{ keyword: 'invalid_argument', message: 'data is null or undefined' }]]`.
+3. No data (`null` or `undefined` in either form, or a class as the only argument): the result is `[false, [{ keyword: 'invalid_argument', message: 'data is null or undefined' }]]`.
 4. No schema found: the result is `[false, [{ keyword: 'empty_schema', message: 'objects schema is not set' }]]`.
 5. Ajv validates. On failure each Ajv error goes through [`sanitizeError()`](07-validation-errors.md#sanitizeerror) and the result is `[false, errors]`; on success `[true, null]`.
 6. `validate()` runs the same steps and turns a failure into an exception by the keyword of the first error:
@@ -71,7 +71,7 @@ Consumers in the monorepo resolve it by type: `BaseController._validator` and `R
 ## Patterns and antipatterns
 
 ```ts
-// Don't: this validates the constructor function itself. `type: 'object'` always fails; a schema without `type` passes
+// Don't: the class is the schema and the data is missing, so this always fails with `invalid_argument`
 const [ok] = validator.tryValidate(SignUpDto);
 
 // Do: validate an instance, or pass the class and the data
