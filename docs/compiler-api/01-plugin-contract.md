@@ -8,6 +8,7 @@ The types and functions a compiler plugin is declared with, and the ones the com
 
 | Export | Meaning |
 | --- | --- |
+| `CompilerPlugin` | The type of the object you write and pass to `defineCompilerPlugin()` |
 | `defineCompilerPlugin(plugin)` | Returns a `DefinedCompilerPlugin`. The members are copied with a spread, so pass an object literal: methods of a class instance get lost |
 | `API_STAMP` | The `CompilerApiStamp` of this copy |
 | `isCompilerPlugin(value)` | `true` when `value` was built on this copy |

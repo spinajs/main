@@ -107,7 +107,7 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 - Migration runs are locked with `sp_getapplock` on a pool of one connection, so two deploys never migrate the same database at once. See [Migration lock](../01-configuration.md#migration-lock).
 - `Orm` runs `ping()` every `Resilience.HealthCheckInterval` and marks the connection `Degraded` when it fails.
 
-The full key list is in [Connection and configuration](../01-configuration.md#configuration); the health probe in [Observability and resilience](../../orm/13-observability-and-resilience.md).
+The full key list is in [Connection](../01-configuration.md#configuration); the health probe in [Observability and resilience](../../orm/13-observability-and-resilience.md).
 
 ## Variations
 
@@ -128,7 +128,7 @@ The full key list is in [Connection and configuration](../01-configuration.md#co
 
 ## See also
 
-- [Connection and configuration](../01-configuration.md)
+- [Connection](../01-configuration.md)
 - [Connections](../../orm/01-connections.md): every `db.Connections` key and `@Connection`
 - [Change the schema with a migration](../../orm/recipes/08-change-the-schema-with-a-migration.md)
 - [Write migrations for SQL Server](03-write-migrations-for-sql-server.md)

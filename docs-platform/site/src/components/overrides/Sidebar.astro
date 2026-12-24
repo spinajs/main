@@ -1,0 +1,157 @@
+---
+// Replaces Starlight 0.43's version: adds the package above the list, and has no footer for the phone menu, see MobileMenu.astro.
+import SidebarPersister from '@astrojs/starlight/components/SidebarPersister.astro';
+import SidebarSublist from '@astrojs/starlight/components/SidebarSublist.astro';
+import { slug } from 'github-slugger';
+import { currentSidebar } from '../../navigation/current-sidebar.ts';
+import Icon from '../ui/Icon.astro';
+
+const { entry, sidebar } = Astro.locals.starlightRoute;
+const owner = currentSidebar(entry)?.package;
+---
+
+<SidebarPersister>
+  {owner && <a class="back" href="/packages/"><Icon name="arrow-left" /> All packages</a>}
+  {
+    owner && (
+      <a class="package" href={owner.area ? `/packages/#${slug(owner.area)}` : '/packages/'}>
+        <span class="area">{owner.area ?? 'Package'}</span>
+        <span class="name">{owner.name}</span>
+      </a>
+    )
+  }
+  <SidebarSublist sublist={sidebar} />
+</SidebarPersister>
+
+{/* Inline, so the list does not move after the first paint. The persister above has already put back the scroll position. */}
+<script is:inline aria-hidden="true">
+  document.querySelector('#starlight__sidebar [aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+</script>
+
+<style>
+  .back {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3125rem 0.75rem;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+    text-decoration: none;
+  }
+
+  .back:hover {
+    color: var(--docs-text);
+  }
+
+  .package {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0.625rem 0.75rem;
+    border: var(--docs-border);
+    border-radius: var(--docs-radius);
+    background-color: var(--docs-surface);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .package:hover {
+    border-color: var(--docs-control-line);
+  }
+
+  .area {
+    color: var(--docs-text-soft);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .name {
+    color: var(--docs-text);
+    font: var(--docs-type-package-name);
+    font-variant-ligatures: none;
+  }
+</style>
+
+<style is:global>
+  .sidebar-content {
+    gap: 1.25rem;
+  }
+
+  .sidebar-content .top-level {
+    &,
+    ul {
+      --sl-sidebar-item-padding-inline: 0.75rem;
+    }
+
+    ul li {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    li + li {
+      margin-top: 0.125rem;
+    }
+
+    > li + li:has(> details) {
+      margin-top: 1.5rem;
+    }
+
+    a {
+      padding-block: 0.3125rem;
+      border-radius: 0;
+      color: var(--docs-text-muted);
+      font: var(--docs-type-small);
+    }
+
+    a > span {
+      color: inherit;
+      font: inherit;
+    }
+
+    a:is(:hover, [aria-current]) {
+      background: none;
+      color: var(--docs-text);
+    }
+
+    a[aria-current] {
+      background-color: var(--docs-selected);
+      box-shadow: inset 2px 0 var(--docs-accent-ui);
+    }
+
+    summary {
+      color: var(--docs-text-soft);
+      letter-spacing: var(--docs-tracking-label);
+      text-transform: uppercase;
+    }
+
+    summary:hover {
+      color: var(--docs-text);
+    }
+
+    summary .large {
+      color: inherit;
+      font: var(--docs-type-label);
+    }
+
+    :is(a, summary):focus-visible {
+      outline-offset: -2px;
+    }
+
+    /* The design draws no sign on an open group. */
+    details[open] > summary:not(:hover, :focus-visible) > .caret {
+      opacity: 0;
+    }
+  }
+
+  @media (min-width: 50rem) {
+    .sidebar-content {
+      padding: 2rem 1.25rem 2.5rem 2rem;
+    }
+
+    .sidebar-content .top-level summary {
+      min-height: 1.5rem;
+    }
+  }
+</style>

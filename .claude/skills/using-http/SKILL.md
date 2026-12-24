@@ -18,7 +18,7 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
 | An argument from the request or its context | `RouteArgs` and a decorator; `ArgHydrator` to build an object from a value | `05-custom-route-arguments.md`, `06-argument-hydrators.md` |
 | Permission on a resource | `@Access` from `@spinajs/authz-http` | `docs/authz-http/01-protecting-routes.md` |
 | Any other allow or refuse decision | `BasePolicy`, `@Policy` | `13-policies.md` |
-| Code around one route or controller | `RouteMiddleware`, `@Middleware` | `14-route-middlewares.md` |
+| Code around one route or controller | `RouteMiddleware`, `@Middleware` | `14-route-middlewares.md`; shipped ones: `33-built-in-route-middlewares.md` |
 | Code around every request | `ServerMiddleware` with an `Order` | `15-server-middlewares.md` |
 | A reply, page of a list, file or stream | `Ok`, `Page<T>`, `FileResponse`, `SseResponse`, own `Response` | `10-responses.md`, `30-server-sent-events.md` |
 | A thrown error with its own status or code | `@HandleException`, `@OnError`, `CodedHttpException` | `11-error-handling.md` |
