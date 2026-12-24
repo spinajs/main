@@ -42,7 +42,7 @@ The driver container resolves these converters for model columns, `where()` valu
 | --- | --- | --- | --- |
 | `DatetimeValueConverter` | `SqliteDatetimeValueConverter`, an `IsoDatetimeValueConverter` from `@spinajs/orm-sql` | `2026-10-19T12:00:00.123Z`: UTC, milliseconds, `Z`; Unix seconds into a numeric column, see below; milliseconds under `@DateTime({ unit: 'milliseconds' })` | any ISO or SQL text, `Date`, `DateTime` or a number in the declared unit, as a `DateTime` in UTC |
 | `BooleanValueConverter` | `SqlBooleanValueConverter` (shared) | `1` / `0` | `true` for `1`, `1n`, `true` and `'1'` |
-| `SetValueConverter` | `SqlSetConverter` (shared) | comma-joined text | split on `,` |
+| `SetValueConverter` | `SqlSetConverter` (shared) | comma-joined text | split on `,`; `''` gives `[]` |
 
 `SqliteDatetimeValueConverter` writes Unix seconds when the column is declared with a numeric type: `INT`, `INTEGER`, `TINYINT`, `SMALLINT`, `MEDIUMINT`, `BIGINT`, `UNSIGNED BIG INT`, `INT2`, `INT8`, `REAL`, `DOUBLE`, `DOUBLE PRECISION`, `FLOAT`, `NUMERIC` or `DECIMAL`. SQLite reports the type as declared, so the name is compared in any case, without a `(...)` size and without `unsigned`, `signed` and `zerofill`: `Integer`, `BIGINT(20)` and `INTEGER UNSIGNED` match. `DATETIME`, `TIMESTAMP`, `DATE` and `TEXT` columns receive ISO text. This holds for every decorator that attaches the converter: `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()`.
 

@@ -434,6 +434,15 @@ describe('sqlite: a column declaring a subclass of a shipped converter', functio
     });
   });
 
+  it('@Set() reads an empty set as [] and NULL as null', async () => {
+    await new SubclassDoc({ Id: 37, Kinds: [] }).insert();
+    await driver().insert().into('converter_subclass_doc').values({ Id: 38, Kinds: null });
+
+    expect((await raw(37)).Kinds).to.eq('');
+    expect((await read(37)).Kinds).to.deep.eq([]);
+    expect((await read(38)).Kinds).to.eq(null);
+  });
+
   it('Int64ValueConverter: a subclass runs on write and read', async () => {
     await new SubclassDoc({ Id: 11, Big: '9007199254740993' }).insert();
 

@@ -60,7 +60,7 @@ The column text comes from one protected method, `write(dt)`, which receives a v
 ### `SqlSetConverter`
 
 - `toDB(array)` joins with `,`; anything else passes through.
-- `fromDB(string)` splits on `,`; a non-string returns `value ?? [value]`.
+- `fromDB(string)` splits on `,`: the empty text an empty array is stored as gives `[]`. `null` and `undefined` give `null`, an array passes through.
 
 ### `SqlDefaultValueBuilder`
 
