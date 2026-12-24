@@ -275,7 +275,7 @@ The third argument is an `IRuntimeConnectionLifetime`:
 
 ## Important behaviour
 
-- Connections open one after another, in `db.Connections` order. The first failure aborts `Orm.resolve()`; connections opened before it stay open.
+- Connections open one after another, in `db.Connections` order. The first failure aborts `Orm.resolve()`. A boot that fails, here or in a later step, disconnects every connection it opened.
 - `Orm.resolve()` applies no migration and runs no `data()` seed. With `db.MigrationCheck` at `'fail'` (the default) it rejects with `PendingMigrationsException` until `npx spinajs migrate-up` has applied everything; the message names the migrations, their connections and the command.
 - A configuration that still sets `db.Connections[].Migration.OnStartup`, with any value, fails the boot with an `OrmException` naming the key and `npx spinajs migrate-up`.
 - `OrmMigrationGuard` is cached per container and keeps the options it was first resolved with. After `DI.uncache(Orm)`, uncache `OrmMigrationGuard` (and `OrmMigrator`) as well, or the next resolve reuses the old guard.
