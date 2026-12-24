@@ -5,7 +5,7 @@ Start with how SpinaJS fits together, then open the part you need. The files on 
 ## How SpinaJS fits together
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph build["Build time"]
     code["Your code"] --> compiler["spinajs build (@spinajs/compiler, does not run your code)"]
     compiler --> manifest["app.manifest.json"]
@@ -16,6 +16,7 @@ flowchart LR
     container --> bootstrappers["Bootstrappers"]
   end
   subgraph run["Run time"]
+    direction TB
     entries["Entry points: HTTP server, sockets, queue workers, scheduler, CLI"]
     cross["Cross-cutting: authn, authz, validation, audit, tenancy, intl"]
     data["Data: ORM, fs, cache, email, templates"]
@@ -24,10 +25,10 @@ flowchart LR
     entries --> observe
   end
   manifest --> container
-  bootstrappers --> entries
+  bootstrappers --> run
 ```
 
-The build reads your code without running it and writes the manifest; the app reads the manifest at boot instead of scanning folders. See [What is new in 4.x](../whats-new-4.0.md#manifest-and-compiler).
+The build reads your code without running it and writes the manifest; the app reads the manifest at boot instead of scanning folders. See [What is new in 4.0](../whats-new-4.0.md#manifest-and-compiler).
 
 ### A request, end to end
 
@@ -68,7 +69,10 @@ export class SignupService {
   protected Hasher: PasswordHasher;
 
   public signup(email: string, password: string) {
-    return { email, passwordHash: this.Hasher.hash(password) };
+    return {
+      email,
+      passwordHash: this.Hasher.hash(password),
+    };
   }
 }
 ```
@@ -78,7 +82,9 @@ export class SignupService {
 ```ts
 @Injectable()
 export class Mailer {
-  @Config('mailer.fromAddress', { defaultValue: 'no-reply@localhost' })
+  @Config('mailer.fromAddress', {
+    defaultValue: 'no-reply@localhost',
+  })
   protected FromAddress: string;
   // …
 }
@@ -90,7 +96,9 @@ export class Mailer {
 @Get(':id')
 public get(@Param() id: number) {
   const user = USERS.find((u) => u.id === id);
-  return user ? new Ok(user) : new NotFound({ message: `no user ${id}` });
+  return user
+    ? new Ok(user)
+    : new NotFound({ message: `no user ${id}` });
 }
 ```
 
@@ -117,7 +125,9 @@ export class Invoice extends ModelBase<Invoice> {
 }
 
 export async function unpaidInvoices(): Promise<Invoice[]> {
-  return await Invoice.where('Status', 'unpaid').take(50);
+  return await Invoice
+    .where('Status', 'unpaid')
+    .take(50);
 }
 ```
 
@@ -125,7 +135,9 @@ export async function unpaidInvoices(): Promise<Invoice[]> {
 
 ```ts
 @Get(':id')
-@Access('invoice:read', { resource: fromParam('id', 'invoice') })
+@Access('invoice:read', {
+  resource: fromParam('id', 'invoice'),
+})
 public get(@Param() id: string) {
   return new Ok({ id, status: 'unpaid' });
 }
@@ -138,9 +150,16 @@ public get(@Param() id: string) {
 export class GenerateInvoicePdf extends QueueJob {
   public InvoiceId: number;
 
-  public async execute(progress: JobProgressCallback) {
-    await progress(50, { phase: 'render', message: `invoice ${this.InvoiceId}` });
-    return { file: `invoices/${this.InvoiceId}.pdf` };
+  public async execute(
+    progress: JobProgressCallback,
+  ) {
+    await progress(50, {
+      phase: 'render',
+      message: `invoice ${this.InvoiceId}`,
+    });
+    return {
+      file: `invoices/${this.InvoiceId}.pdf`,
+    };
   }
 }
 ```
@@ -148,10 +167,17 @@ export class GenerateInvoicePdf extends QueueJob {
 ### [Scheduled task](08-scheduled-task.md)
 
 ```ts
-@Schedule('rebuild-index', { cron: '0 3 * * *', timezone: 'Europe/Warsaw', overlap: 'skip' })
+@Schedule('rebuild-index', {
+  cron: '0 3 * * *',
+  timezone: 'Europe/Warsaw',
+  overlap: 'skip',
+})
 export class RebuildIndex extends ScheduledTask {
   public async execute(ctx: RunContext) {
-    const ids = await ctx.step('load documents', () => loadDocumentIds());
+    const ids = await ctx.step(
+      'load documents',
+      () => loadDocumentIds(),
+    );
     // …
     return { documents: ids.length };
   }
@@ -162,12 +188,21 @@ export class RebuildIndex extends ScheduledTask {
 
 ```ts
 await audit().record(
-  { kind: 'action', action: 'invoice.paid', subject: { type: 'invoice', id: invoiceId }, data: { method } },
+  {
+    kind: 'action',
+    action: 'invoice.paid',
+    subject: { type: 'invoice', id: invoiceId },
+    data: { method },
+  },
   { trail: 'billing' },
 );
 
 export async function paymentsBy(actor: string) {
-  return audit().trail('billing').byActor(actor, { actions: ['invoice.paid'], order: 'desc', limit: 50 });
+  return audit().trail('billing').byActor(actor, {
+    actions: ['invoice.paid'],
+    order: 'desc',
+    limit: 50,
+  });
 }
 ```
 
@@ -176,7 +211,14 @@ export async function paymentsBy(actor: string) {
 ```ts
 export type Docs = {
   commands: {
-    'docs.open': [{ id: string }, { id: string; title: string; revision: number }];
+    'docs.open': [
+      { id: string },
+      {
+        id: string;
+        title: string;
+        revision: number;
+      },
+    ];
   };
   // …
 };
@@ -187,11 +229,21 @@ export const DOCS = defineContract<Docs>('docs');
 ### [CLI command](11-cli-command.md)
 
 ```ts
-@Command('sessions:purge', 'Purge sessions older than a number of days')
+@Command(
+  'sessions:purge',
+  'Purge sessions older than a number of days',
+)
 @Argument('days', true, 'age in days')
-@Option('-d, --dry-run', false, 'count the sessions without deleting them')
+@Option(
+  '-d, --dry-run',
+  false,
+  'count the sessions without deleting them',
+)
 export class PurgeSessions extends CliCommand {
-  public async execute(days: string, options: { dryRun?: boolean }): Promise<void> {
+  public async execute(
+    days: string,
+    options: { dryRun?: boolean },
+  ): Promise<void> {
     // …
   }
 }
@@ -205,6 +257,13 @@ const app = useTestApp({
 });
 
 it('reads its configuration', () => {
-  assert.equal(app().config.get('app.name'), 'billing');
+  assert.equal(
+    app().config.get('app.name'),
+    'billing',
+  );
 });
 ```
+
+## Recipes
+
+Most examples show one part. A [recipe](../recipes/README.md) builds a whole feature from several packages: sign-in with protected routes, a multi-tenant app, background jobs, uploads to S3, live updates and more.

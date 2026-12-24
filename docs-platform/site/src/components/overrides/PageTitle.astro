@@ -10,7 +10,7 @@ import Chip from '../ui/Chip.astro';
 
 const { entry } = Astro.locals.starlightRoute;
 const meta = readDocMeta(entry.data);
-const tabId = currentTab(entry.data);
+const tabId = currentTab(entry);
 const tab: Crumb | undefined = tabId && (siteTabs.find(({ id }) => id === tabId) ?? { label: TAB_LABELS[tabId] });
 const isPackage = meta?.pageTemplate === 'package';
 const SCOPE = '@spinajs/';

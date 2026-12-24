@@ -2,8 +2,8 @@
 const COMPONENT_UI = '/pagefind/pagefind-component-ui.js';
 
 /**
- * An excerpt fits in one line of the window. The first four weights are what Starlight sets for its own search window. The label and the place
- * of a page are no text to search in, and a package name puts the page of that package first.
+ * An excerpt fits in one line of the window. The first four weights are what Starlight sets for its own search window. A package name
+ * puts the page of that package first. Pagefind also searches the label and the place of a page; a page found only there comes last.
  */
 const OPTIONS = {
   excerptLength: 16,

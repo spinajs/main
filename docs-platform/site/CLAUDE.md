@@ -27,8 +27,10 @@ part is missing, add it to the file that owns it:
 | `src/scripts/` | Code tabs, the boxes that scroll sideways, the filter and the search window |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, the landing page of each tab, and the scopes and hit labels of the search |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
+| `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. Not in the search, because each package page says the same and more |
+| `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
-| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `WhatsNewPage.astro` the whole What's new page |
+| `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `HomePage.astro` the docs home, `WhatsNewPage.astro` the whole What's new page, `LandingPage.astro` the pages Tooling and Examples |
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `src/components/VersionLabel.astro` | The version in the header and the phone menu |
@@ -45,16 +47,30 @@ part is missing, add it to the file that owns it:
 | `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
-| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group` | Search over pages |
+| `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, groups with `data-filter-group`, a number that follows the filter with `data-filter-count="<id of the group>"` | Search over pages |
 | `SearchButton` | Opening the search from the home or 404 page | Filtering a list |
 | `Button` | An action, or a link that must look like one | Links in text |
 
 - The page `/parts/` shows all of them: `npm run preview:fixture -w @docs-platform/site`, or the screenshots with `-- --page parts`. It is
   `test/fixtures/parts.astro` and never gets into the published site. Add a new part or variant there.
 - The text of a `Card` and the `lead` slots take inline content only; they stand in a `<p>`.
-- A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id in `src/navigation/shell.ts`.
+- A header tab shows only when its landing page exists. For a landing page in `src/pages/` add its id to `ASTRO_LANDINGS` in `src/navigation/shell.ts`.
 - `SearchButton` clicks `site-search button[data-open-modal]` in the header; without it the button stays disabled. To open the search with
   a query, set the `value` of the button: `document.querySelector('button[data-opens-search]').value = 'queue retry'`.
+
+## Sidebars
+
+`src/route-middleware.ts` gives each page its sidebar, and previous and next, which follow its order. They skip a page that opens another
+sidebar, so they never lead out of a package or a tab. Starlight's own `sidebar` option stays empty.
+
+| Sidebar | Shown on | Groups and order |
+| --- | --- | --- |
+| A package | Its pages, except those that `tabOf` puts into another tab | The tables under `## Features` of its README, then `recipes/`, then "More" for pages without a row. No feature table: the numbers of the files |
+| A tab | The other pages of the tab | Pages directly in `docs/`, the guides, then one group per folder with a README. Order of `docs/README.md`, in a folder the numbers of the files |
+
+- To move a page, change the table, not the site. A guide such as `manifest/deploying.md` stands in the tab "Docs" and in its package.
+- A page with one link in the sidebar of its tab, such as What's new, shows none. A `splash` page never has one.
+- The box and "All packages" link to `/packages/`, the box to the area of the package.
 
 ## Templates
 
@@ -78,15 +94,23 @@ heading gets.
 The What's new page: `WhatsNewPage.astro` makes a tour of each H2 with H3 topics and a band of any other H2. A topic is one piece of
 HTML; CSS puts its code block right of the text. `docs/README.md` lists the pages in the order of `whatsNew` in `src/navigation/shell.ts`.
 
+Tooling and Examples: `LandingPage.astro` makes a band of each H2 and a link to it at the top. A section with `data-filter` values gets the
+filter. A titled code block stands right of the text up to the first list.
+
 The package page: `src/markdown/remark-package-sections.ts` titles the command under `## Install` and makes the green box from
 `## Not in this package`. The facts go after `## Install`, or above the first section of a README without it. The version is the label
 `v4 (next)` until the release, then the number from `package.json`.
 
+The home page: `HomePage.astro` prints `docs/README.md` with `parseIndexPage` and `parseIndexGroups` of the model, from the Markdown and not from
+the default slot. The lead is also the description for search engines. The table under `## Start here` gives the links below the
+search button, each `###` with a paragraph and a list there gives a card, and each other table whose first header is `Page` gives the cards after the
+areas. The band for AI agents comes from `docs/ai-agents.md`: title, first paragraph and the code block with the title `.mcp.json`; without
+that block there is no band. The page is not in the search index. Its sections keep the ids of their headings, because the docs MCP server links to them.
+
 Cards come from tables in `src/markdown/remark-feature-cards.ts`: under `## Features`, a table with the columns
-`Feature | What it does`. The first cell is the title with the link, the second the text. A table with other columns stays a table. The
-markup is that of `Card.astro`, except that the title is no heading, so it takes no anchor from a real one. Change both together.
-Cards of another page, with a command or a code block, are built there as well, chosen by the columns of the table. A component does
-not read cards out of HTML.
+`Feature | What it does`, and on any page a table with the columns of an entry in `LAYOUTS`, which says what each column is on the card.
+A table with other columns stays a table. The markup is that of `Card.astro`, except that the title is no heading, so it takes no anchor
+from a real one. Change both together. Cards of another page are a new entry there. A component does not read cards out of HTML.
 
 ## Search
 

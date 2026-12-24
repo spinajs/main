@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseMarkdown } from '@docs-platform/model/content-rules';
 import { packageReadmeProblems } from '@docs-platform/model/package-readme';
 import { INDEX_SOURCE, packageKinds, parseIndexGroups, type PackageKind } from '@docs-platform/model/index-groups';
+import { parseIndexPage } from '@docs-platform/model/index-page';
 import { templateOf, type PageTemplate } from '@docs-platform/model/page-template';
 import { readRootStatus, type StatusLine } from '@docs-platform/model/markdown-conventions';
 import { readPackageFacts, type PackageFacts } from '@docs-platform/model/package-facts';
@@ -19,10 +20,10 @@ import { removeTitle } from './title.ts';
 import { loadDocsTree, type DocSource } from './tree.ts';
 
 /** Bump when the stored entry shape or the rendering pipeline changes, so cached entries are rendered again. */
-const ENTRY_FORMAT = 9;
+const ENTRY_FORMAT = 10;
 
 /** `splash` is a landing page. Its component in MarkdownContent.astro prints the H1. */
-const STARLIGHT_TEMPLATES: Record<PageTemplate, 'doc' | 'splash'> = { article: 'doc', home: 'doc', package: 'doc', 'whats-new': 'splash' };
+const STARLIGHT_TEMPLATES: Record<PageTemplate, 'doc' | 'splash'> = { article: 'doc', home: 'splash', landing: 'splash', package: 'doc', 'whats-new': 'splash' };
 
 interface PreparedPage {
   page: DocSource;
@@ -144,8 +145,17 @@ function entryData({ page, template, status, kind, facts, breadcrumb }: Prepared
     pageTemplate: template,
     template: STARLIGHT_TEMPLATES[template],
     editUrl: settings.editBranch === undefined ? false : `${settings.repoUrl}/edit/${settings.editBranch}/docs/${page.sourcePath}`,
-    head: [{ tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: page.rawUrl } }],
+    // Every page it lists is in the index itself; as a hit it would come before the package a reader looks for.
+    ...(template === 'home' ? { pagefind: false } : {}),
+    head: [{ tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: page.rawUrl } }, ...(template === 'home' ? homeHead(page) : [])],
   };
+}
+
+/** Not the `description` of the entry: starlight-llms-txt would print that above the same sentence of the page. */
+function homeHead({ title, markdown }: DocSource): Record<string, unknown>[] {
+  const content = parseIndexPage(markdown).lead.map(({ text }) => text).join('');
+  const names = content === '' ? [] : [{ name: 'description' }, { property: 'og:description' }];
+  return [{ tag: 'title', content: title }, ...names.map((name) => ({ tag: 'meta', attrs: { ...name, content } }))];
 }
 
 export function rawDocsLoader(): Loader {

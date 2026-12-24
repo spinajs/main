@@ -1,7 +1,8 @@
 ---
 /**
  * Filters every element of the page that has `data-filter="<value>"`, so a page holds one row. An element with
- * `data-filter-group` hides when nothing in it is left.
+ * `data-filter-group` hides when nothing in it is left. An element with `data-filter-count="<id of the group>"` shows how many
+ * are left in it; in a list of links to the groups, its `<li>` hides with the group.
  */
 import Button from './Button.astro';
 import FilterButton from './FilterButton.astro';

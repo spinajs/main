@@ -6,7 +6,7 @@ The tools around the framework: they create an app, build and check it, generate
 npm install --save-dev @spinajs/cli @spinajs/compiler
 ```
 
-This gives you `spinajs build` and `spinajs doctor`. An app that `npm create spinajs` writes has both packages, and `@spinajs/testing`. For any other row, install the packages in its last column first.
+This gives you `spinajs build` and `spinajs doctor`. An app that `npm create spinajs` writes has both packages, and `@spinajs/testing`. For any other tool except `create-spinajs`, first install the packages listed with it.
 
 > [!NOTE]
 > Most of these packages are first published with SpinaJS 4.0.0, `create-spinajs` and `@spinajs/compiler` among them. Until that release is on npm, installing them ends with a 404 error. The others install 3.x, whose `spinajs` has no `build` or `doctor`.
@@ -44,7 +44,7 @@ All but Swagger UI read `app.manifest.json`, so run `npx spinajs build` first.
 
 ## Lint and test
 
-The two ESLint rows need ESLint, a parser and a config file; the page of each plugin has the setup. The SQL rule reads `app.manifest.json`, so run `npx spinajs build` first.
+The two ESLint plugins need ESLint, a parser and a config file; the page of each plugin has the setup. The SQL rule reads `app.manifest.json`, so run `npx spinajs build` first.
 
 | Tool | What you get | Command | Packages |
 | --- | --- | --- | --- |
