@@ -6,6 +6,7 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'configuration',
   'configuration-common',
 
+
   'http',
 
   'orm',
