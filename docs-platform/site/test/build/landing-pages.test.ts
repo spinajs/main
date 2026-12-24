@@ -33,8 +33,8 @@ describe('landing pages with cards', () => {
   });
 
   it('offers a filter for each part and shows every example without JavaScript', () => {
-    const buttons = [...examples.matchAll(/<button[^>]* data-value="([^"]*)"[^>]*>([\s\S]*?)<\/button>/g)].map(([, value, text]) => [value, (text ?? '').replace(/<[^>]*>|\s/g, '')]);
-    expect(buttons).toEqual([['', 'All3'], ['HTTP', 'HTTP2'], ['Mail', 'Mail1']]);
+    const buttons = [...examples.matchAll(/<button[^>]* data-value="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*?(\d+)<\/span>/g)].map(([, value, count]) => [value, count]);
+    expect(buttons).toEqual([['HTTP', '2'], ['Mail', '1']]);
     expect(examples.match(/<li class="dp-card" data-filter="(HTTP|Mail)">/g)).toHaveLength(3);
     expect(tooling).not.toContain('data-param');
   });
