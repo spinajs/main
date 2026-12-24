@@ -10,7 +10,8 @@ const DOCS = {
   'docs/getting-started.md': '# Getting started\n\nWhere a teapot begins.\n',
   'docs/examples/README.md': '# Examples\n\nA teapot to copy.\n',
   'docs/gamma/README.md': '# `@spinajs/gamma`\n\nMakes a teapot.\n',
-  'docs/beta/01-tea.md': '# Tea\n\nThe teapot takes `<img src=x onerror="document.title = 1">` as text.\n',
+  'docs/beta/01-tea.md': '# Tea\n\nThe teapot of a pkg takes `<img src=x onerror="document.title = 1">` as text.\n',
+  'docs/beta/02-gamma.md': '# Gamma\n\nGamma, a spoon.\n',
   ...Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`docs/beta/${index + 10}-cup.md`, `# Cup ${index}\n\nA saucer.\n`])),
 };
 
@@ -90,11 +91,12 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
     await page.waitForURL(ORIGIN + String(url));
   });
 
-  it('puts the page of a package first for its name, and does not search in labels', async () => {
+  it('puts the page of a package first for its name, and a page with the word in its text before one with it in the label', async () => {
     await search('gamma');
     await expect.poll(() => hits().first().getAttribute('href')).toBe('/gamma/');
+    // Pages of packages have "Pkg" as their label.
     await field().fill('pkg');
-    await dialog().getByText('No results', { exact: true }).waitFor();
+    await expect.poll(() => hits().first().getAttribute('href')).toBe('/beta/01-tea/');
   });
 
   it('keeps the focus on the field while Pagefind loads, and selects the old query', async () => {
@@ -130,10 +132,10 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
 
   it('limits the hits to the tab of the chosen scope', async () => {
     await search('teapot');
-    await expect.poll(async () => (await hits().allTextContents()).sort()).toEqual(['Doc Getting started Docs', 'Doc Tea Packages / @spinajs/beta', 'Ex Examples Examples', 'Pkg @spinajs/gamma Packages']);
+    await expect.poll(async () => (await hits().allTextContents()).sort()).toEqual(['Doc Getting started Docs', 'Doc Tea Packages / @spinajs/beta', 'Ex Examples Examples', 'Pkg @spinajs/gamma Packages / Data & storage']);
     const scope = dialog().getByRole('button', { name: 'Packages' });
     await scope.click();
-    await expect.poll(async () => (await hits().allTextContents()).sort()).toEqual(['Doc Tea Packages / @spinajs/beta', 'Pkg @spinajs/gamma Packages']);
+    await expect.poll(async () => (await hits().allTextContents()).sort()).toEqual(['Doc Tea Packages / @spinajs/beta', 'Pkg @spinajs/gamma Packages / Data & storage']);
     expect(await scope.getAttribute('aria-pressed')).toBe('true');
     expect(await dialog().locator('[aria-pressed="true"]').count()).toBe(1);
   });
