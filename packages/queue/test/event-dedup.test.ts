@@ -132,6 +132,30 @@ describe('queue: event deduplication by MessageId', function () {
     expect(handled).to.deep.equal(['p1']);
   });
 
+  // a broker's scheduler hands out the same body, so the same MessageId, on every repeat
+  it('runs the handler for every repeat of a repeating event', async () => {
+    const env = await boot();
+    const handled: string[] = [];
+    await env.queue.consume<PaymentCaptured>(PaymentCaptured, async (m) => void handled.push(m.PaymentId), 'ledger');
+    const message = new PaymentCaptured({ PaymentId: 'p1', ScheduleCron: '0 6 * * *' });
+    await env.queue.emit(message);
+    await env.client.deliverAll();
+    await env.client.emit(wireCopy(message));
+    await env.client.deliverAll();
+    expect(handled).to.deep.equal(['p1', 'p1']);
+  });
+
+  it('runs the handler once for a duplicate of an event with only a ScheduleDelay', async () => {
+    const env = await boot();
+    const handled: string[] = [];
+    await env.queue.consume<PaymentCaptured>(PaymentCaptured, async (m) => void handled.push(m.PaymentId), 'ledger');
+    const message = new PaymentCaptured({ PaymentId: 'p1', ScheduleDelay: 1000 });
+    await env.queue.emit(message);
+    await env.client.emit(wireCopy(message));
+    await env.client.deliverAll();
+    expect(handled).to.deep.equal(['p1']);
+  });
+
   it('runs once per subscription', async () => {
     const env = await boot();
     const handled: string[] = [];
