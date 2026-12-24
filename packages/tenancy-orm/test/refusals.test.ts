@@ -86,7 +86,7 @@ describe('TenantScopeMiddleware, what it refuses', function () {
   });
 
   it('refuses an upsert on a tenant model inside a tenant and takes an insert-or-ignore', async () => {
-    const refused = 'tenancy-orm: insert into invoice with onDuplicate() or orReplace() could change a row of another tenant; upserts on tenant models land with v4-td-03c-row-mode-writes';
+    const refused = 'tenancy-orm: insert into invoice with onDuplicate() or orReplace() could change a row of another tenant; upserts on tenant models are refused inside a tenant, so read the row first, then insert or update it';
     const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
     await expect(inTenant('t1', () => Invoice.insert({ code: 'A-9', status: 'open' }, InsertBehaviour.InsertOrUpdate))).to.be.rejectedWith(NotSupported, refused);
     await expect(inTenant('t1', () => Invoice.insert({ Id: b1.Id, code: 'A-9', status: 'open' }, InsertBehaviour.InsertOrReplace))).to.be.rejectedWith(NotSupported, refused);
