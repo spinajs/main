@@ -48,9 +48,10 @@ describe('puppeteer renderer configuration schema', () => {
     }
   }
 
+  // a shipped range such as 3000-4000 holds 3659, which Chromium refuses to open; the OS assigns no such port
   it('fills every option a renderer reads when the section is unset', async () => {
     expect((await boot({})).section).to.deep.equal({
-      static: { portRange: [3000, 4000] },
+      static: { portRange: [] },
       args: { headless: true },
       renderDurationWarning: 5000,
       navigationTimeout: 30000,

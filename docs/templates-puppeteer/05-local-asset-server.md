@@ -19,7 +19,7 @@ After 10 failed attempts `serve()` logs an error and throws the last `EADDRINUSE
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, both inclusive, integers `0`..`65535`; `[]` for an OS port | Port range for the server; only the last two elements are read |
+| `<key>.static.portRange` | `number[]` | `[]` | `[min, max]`, both inclusive, integers `0`..`65535`; `[]` for an OS port | Port range for the server; only the last two elements are read |
 
 `<key>` is the renderer's config path. A `portRange` in your config files replaces the shipped one; package configs concatenate among themselves, so the server reads the last two elements. You can also set it at runtime:
 

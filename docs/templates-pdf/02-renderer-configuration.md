@@ -17,7 +17,7 @@
 | --- | --- | --- | --- | --- |
 | `templates.pdf.args` | `LaunchOptions` (Puppeteer) | `{ headless: true }` | Any Puppeteer launch options | Passed to `puppeteer.launch()` for the pooled browser |
 | `templates.pdf.executablePath` | `string` | not set | Absolute path to a Chrome / Chromium binary | Overrides `args.executablePath`; use it where Puppeteer cannot download Chromium |
-| `templates.pdf.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. A random port is tried up to 10 times on `EADDRINUSE`. An empty array uses an OS-assigned port |
+| `templates.pdf.static.portRange` | `number[]` | `[]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. An empty array uses an OS-assigned port. A random port in a range is tried up to 10 times on `EADDRINUSE` |
 | `templates.pdf.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
 | `templates.pdf.renderTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it and the watchdog | `page.setDefaultTimeout()` and the watchdog that closes the page of a render running longer |
 | `templates.pdf.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | A render longer than this logs a `warn` |
@@ -93,7 +93,7 @@ export async function printAnnualReport(html: string): Promise<void> {
 
 - In containers set `executablePath` and pass `--no-sandbox` and `--disable-dev-shm-usage` in `args.args`; the default `/dev/shm` is too small for large documents.
 - Raise `renderTimeout` for documents with hundreds of images, and keep `navigationTimeout` short to fail fast on unreachable remote assets.
-- Use `static.portRange: []`: the OS picks a free port, and never one of the few in `3000`..`4000` that Chromium refuses to open (see [Local asset server](../templates-puppeteer/05-local-asset-server.md)).
+- Keep `static.portRange: []`, the default: the OS picks a free port, and never one that Chromium refuses to open (see [Local asset server](../templates-puppeteer/05-local-asset-server.md)).
 
 ## Related
 

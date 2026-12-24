@@ -71,7 +71,7 @@ The asset server serves the template's own directory. A model key with the same 
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random; the last two elements are read |
+| `<key>.static.portRange` | `number[]` | `[]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random; the last two elements are read |
 | `<key>.args` | `LaunchOptions` (puppeteer) | `{ headless: true }` | Any puppeteer launch options | Passed to `puppeteer.launch()` |
 | `<key>.executablePath` | `string` | none | Path to Chrome or Chromium | Overrides `args.executablePath` |
 | `<key>.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
