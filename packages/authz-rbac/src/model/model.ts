@@ -9,7 +9,8 @@ import type { IContainer } from '@spinajs/di';
 import { AdminRuleStore } from '../admin/ports.js';
 import { RbacOptions } from '../host/options.js';
 import { rbacStoreOptions, registerRbacServices } from '../host/wire.js';
-import { isDbRbacStore } from '../stores/db-store.js';
+// Type only: db-store.js registers the changelog models, and the CLI commands import this file.
+import type { DbRbacStore } from '../stores/db-store.js';
 import type { RbacStoreKind } from '../stores/defaults.js';
 import type { Assignment, AssignmentStore, AssignmentSubject, LinkStore, MembershipStore, RoleStore, RuleDef, RuleStore, SubjectResolver } from '../contracts.js';
 import { AssignmentCache, DEFAULT_ASSIGNMENTS_TTL_SECONDS, DEFAULT_MAX_CACHED_SUBJECTS, DEFAULT_ROLES_CHECK_SECONDS } from './cache.js';
@@ -552,6 +553,10 @@ function serviceRoles(ctx: ModelInitContext, graph: RoleGraph): ReadonlyMap<stri
     out.set(key, Object.freeze([...roles]));
   }
   return out;
+}
+
+function isDbRbacStore(store: unknown): store is DbRbacStore {
+  return typeof store === 'object' && store !== null && 'storageProblem' in store && typeof store.storageProblem === 'function';
 }
 
 /**
