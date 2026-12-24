@@ -39,8 +39,7 @@ CMD ["node", "lib/index.js"]
 
 2. Point `templates.pdf` at that Chromium and pass the container flags.
 
-```ts sample
-// src/config/templates.ts
+```ts sample title="src/config/templates.ts"
 const config = {
   templates: {
     pdf: {

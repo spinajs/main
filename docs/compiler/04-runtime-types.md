@@ -56,7 +56,7 @@ A package built with `emitDecoratorMetadata: false` also gets `classProperties`:
 - `tokenRef` is the declared type, for a property under `@Autoinject`, `@LazyInject`, `@AutoinjectService`, `@HasMany`, `@HasManyToMany`, `@Virtual` or `@JunctionTable` that names no type itself.
 - A property under a decorator of your own has `array` alone, because the decorator may wrap `@Autoinject(X)`.
 
-A package built with metadata has no `classProperties`. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata) for the switch and its limits.
+A package built with metadata has no `classProperties`. See [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md) for the switch and its limits.
 
 ## Related
 

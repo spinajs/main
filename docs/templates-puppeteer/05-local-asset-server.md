@@ -128,4 +128,4 @@ Register `BrandedPdfRenderer` in place of `PdfRenderer` as shown in [Extend a sh
 
 - [Rendering to files](01-rendering-to-files.md): `__http_template_address__` and `<base href>` injection.
 - [Browser pool](04-browser-pool.md): the remote-browser case, where this loopback server is unreachable.
-- [Custom Puppeteer renderers](03-custom-renderers.md): registering the renderer that owns your server.
+- [Extending the renderer](03-custom-renderers.md): registering the renderer that owns your server.
