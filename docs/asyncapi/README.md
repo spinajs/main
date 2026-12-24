@@ -15,7 +15,7 @@ npm install --save-dev @spinajs/asyncapi @spinajs/cli @spinajs/compiler
 | Feature | What it does |
 | --- | --- |
 | [Generate a document](01-generate-a-document.md) | Write `asyncapi.json` with one command, or from a script that adds an error reply |
-| [How the manifest maps to the document](02-how-the-manifest-maps.md) | Find what each command, event, message and workflow signal gives in the document |
+| [How the manifest maps to the document](02-how-the-manifest-maps.md) | See what commands, events, queue messages and workflow signals become in the document |
 | [Recipes](recipes/README.md) | Step-by-step guides, from the first document to a CI drift check |
 
 ## Quick start

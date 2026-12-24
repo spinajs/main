@@ -114,5 +114,5 @@ Validate a changed document with `@asyncapi/parser`, as the [script of recipe 3]
 
 ## Related
 
-- [How the manifest maps to the document](02-how-the-manifest-maps.md): what each manifest fact becomes.
+- [How the manifest maps to the document](02-how-the-manifest-maps.md): what the manifest facts become.
 - [Keep the AsyncAPI document in step with the app](recipes/03-keep-the-document-in-step.md): a script with an error reply and a validity check, and the CI step.

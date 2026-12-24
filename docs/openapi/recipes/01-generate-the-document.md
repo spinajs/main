@@ -102,7 +102,7 @@ The mapping tables are in [How the manifest maps to the document](../02-how-the-
 - **No security schemes from the CLI.** The command passes none, so the document has no `components.securitySchemes` and no document-wide `security`. Call `manifestToOpenApi()` from a script to add them: [Feed the document to clients, gateways and Swagger UI](03-feed-clients-and-gateways.md).
 - **`--version` is not the document version.** It belongs to the root command. Use `--doc-version`.
 - **`duplicate operation GET /...`.** Two routes with one method and path stop the generator; the message names both operation ids. Usually a base controller and its replacement registered conditionally. Register the override with `DI.register(Sub).as(Base)` at module top level ([Paths and operations](../02-how-the-manifest-maps.md#paths-and-operations)).
-- **A route that is missing.** A controller that only a registration mounts (a manifest entry with `mountedBy`) is left out, because nothing static says the registration runs. Put the controller in a `system.dirs.controllers` folder.
+- **A route that is missing.** A controller that only a registration mounts (a manifest entry with `mountedBy`) is left out, because nothing static says the registration runs. Put the controller in a `system.dirs.controllers` folder. The exception is a subclass that [replaces a loaded controller](../02-how-the-manifest-maps.md#paths-and-operations).
 
 ## See also
 

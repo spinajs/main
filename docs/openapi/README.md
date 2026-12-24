@@ -15,7 +15,7 @@ npm install --save-dev @spinajs/openapi @spinajs/cli @spinajs/compiler
 | Feature | What it does |
 | --- | --- |
 | [Generate a document](01-generate-a-document.md) | Write `openapi.json` with one command, or from a script that adds security schemes |
-| [How the manifest maps to the document](02-how-the-manifest-maps.md) | Find what each route, type, decorator and JSDoc tag gives in the document |
+| [How the manifest maps to the document](02-how-the-manifest-maps.md) | See what routes, types, decorators and JSDoc tags become in the document |
 | [Recipes](recipes/README.md) | Step-by-step guides, from the first file to security schemes and a CI check |
 
 ## Quick start
@@ -33,12 +33,12 @@ Each route in the document is one operation: `get()` of a `UsersController` is `
 
 ## Not in this package
 
-It does not serve the document: [`@spinajs/http-swagger`](../http-swagger/README.md) does that in a running app, with the Swagger UI. Socket commands and queue messages belong to [`@spinajs/asyncapi`](../asyncapi/README.md). For what the document leaves out, see [Known limits](02-how-the-manifest-maps.md#known-limits).
+It does not serve the document: [`@spinajs/http-swagger`](../http-swagger/README.md) does that in a running app when `system.manifest.mode` is `prefer` or `require`; by default it serves its own. Socket commands and queue messages belong to [`@spinajs/asyncapi`](../asyncapi/README.md). For what the document leaves out, see [Known limits](02-how-the-manifest-maps.md#known-limits).
 
 ## Related packages
 
 - [`@spinajs/cli`](../cli/08-command-reference.md#generateopenapi): the command reference of `generate:openapi`.
 - [`@spinajs/manifest`](../manifest/README.md): the input of the generator. See the [format](../manifest/01-manifest-format.md#controllers-and-routes), [reading a manifest](../manifest/02-reading-a-manifest.md) and [tools over a manifest](../manifest/03-tools-over-a-manifest.md).
-- [`@spinajs/http-swagger`](../http-swagger/README.md): serves the document of a running app; it can take it from this generator.
+- [`@spinajs/http-swagger`](../http-swagger/README.md): serves API docs with the Swagger UI in a running app.
 - [`@spinajs/client`](../client/README.md): a typed client from the same manifest.
 - [`@spinajs/asyncapi`](../asyncapi/README.md): the socket and queue counterpart.

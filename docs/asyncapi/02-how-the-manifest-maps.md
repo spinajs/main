@@ -1,6 +1,6 @@
 # How the manifest maps to the document
 
-The generator documents what `spinajs build` recorded in `app.manifest.json`. These tables show what each recorded fact becomes in the AsyncAPI document.
+The generator documents what `spinajs build` recorded in `app.manifest.json`. These tables show what the recorded facts become in the AsyncAPI document.
 
 ## Channels and operations
 

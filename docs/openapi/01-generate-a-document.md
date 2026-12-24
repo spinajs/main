@@ -126,6 +126,6 @@ export function describeApi(manifest: Manifest, options: OpenApiOptions) {
 
 ## Related
 
-- [How the manifest maps to the document](02-how-the-manifest-maps.md): what each manifest fact becomes.
+- [How the manifest maps to the document](02-how-the-manifest-maps.md): what the manifest facts become.
 - [Feed the document to clients, gateways and Swagger UI](recipes/03-feed-clients-and-gateways.md): a full script around `manifestToOpenApi()`.
 - [Check the document in CI](recipes/04-check-the-document-in-ci.md): fail a pull request when the committed file is stale.
