@@ -28,10 +28,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'client',
   'http-socket-common',
 
-  'log-otlp',
-  'log-source-graphana-loki',
-  'telemetry-common',
-  'tracing',
 
   'fs-ftp',
   'fs-s3',
