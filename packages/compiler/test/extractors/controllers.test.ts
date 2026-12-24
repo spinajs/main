@@ -93,6 +93,16 @@ describe('extractControllers', () => {
       expect(fake.routes[0]).to.not.have.property('public');
     });
   });
+  it('records the @security tag of a route as its security requirements', () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const [session] = extractControllers(createContext(unit, 'unit', 'test/fixtures/unit'), unit.sourceFiles.find((f) => f.fileName.endsWith('doc-security.ts'))!);
+    const docOf = (handler: string) => session.routes.find((r) => r.handler === handler)!.doc;
+
+    expect(docOf('whoami')).to.deep.equal({ description: 'Who is signed in', security: [{ cookieAuth: [] }] });
+    expect(docOf('either')).to.deep.equal({ security: [{ cookieAuth: [] }, { bearerAuth: [] }] });
+    expect(docOf('open')).to.deep.equal({ security: [] });
+    expect(docOf('blank')).to.equal(undefined);
+  });
   describe('@Deprecated', () => {
     const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
     const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');

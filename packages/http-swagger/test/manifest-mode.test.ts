@@ -99,6 +99,20 @@ describe('SwaggerService with a manifest', function () {
     expect(json).to.not.include('"source"');
   });
 
+  it('warns at the build about a scheme that a @security tag names and the config does not declare', async () => {
+    const service = await boot({ path: manifestPath, mode: 'prefer' });
+    const manifest = structuredClone(loadRuntimeManifest({ path: manifestPath, mode: 'prefer' })!);
+    for (const route of manifest.controllers.flatMap((c) => c.routes)) route.doc = { ...route.doc, security: [{ misspelt: [] }, { cookieAuth: [] }] };
+    DI.uncache(MANIFEST.key);
+    registerManifest(DI.RootContainer, manifest);
+    const warned: unknown[] = [];
+    Object.defineProperty(service, 'Log', { value: { info: () => undefined, warn: (message: unknown) => warned.push(message) } });
+    await service.getSpec();
+    await service.getSpec();
+    expect(warned).to.have.length(1);
+    expect(warned[0]).to.include("'misspelt'");
+  });
+
   it('logs which builder served the docs when prefer falls back', async () => {
     const service = await boot({ path: `${manifestPath}.missing`, mode: 'prefer' });
     const lines: string[] = [];

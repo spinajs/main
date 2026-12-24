@@ -248,6 +248,61 @@ describe('top-level security', () => {
   it('emits no top-level security without schemes', () => {
     expect(manifestToOpenApi(manifest, { title: 't', version: '1' })).to.not.have.property('security');
   });
+
+  describe('the @security tag of a route', () => {
+    type Requirements = NonNullable<NonNullable<RouteEntry['doc']>['security']>;
+    const cookie = [{ cookieAuth: [] }];
+
+    /** The security of the user route, which carries `security` and only the marks given; undefined inherits the document's. */
+    const securityOf = (security: Requirements, marks: Pick<RouteEntry, 'access' | 'allowAnonymous' | 'public'> = {}, declared: Record<string, (typeof schemes)[keyof typeof schemes]> = schemes): unknown => {
+      const m = structuredClone(manifest);
+      const route = m.controllers.flatMap((c) => c.routes).find((r) => r.fullPath === '/users/:id')!;
+      delete route.access;
+      delete route.allowAnonymous;
+      Object.assign(route, marks, { doc: { ...route.doc, security } });
+      return manifestToOpenApi(m, { title: 't', version: '1', securitySchemes: declared, security: [{ other: [] }] }).paths!['/users/{id}']!.get!.security;
+    };
+
+    it('wins over @Public, which only says why no guard is declared', () => {
+      expect(securityOf(cookie, { public: 'the action checks the session' })).to.deep.equal(cookie);
+    });
+
+    it('names the scheme of an unmarked and of a guarded route', () => {
+      expect(securityOf([...cookie, { other: [] }])).to.deep.equal([...cookie, { other: [] }]);
+      expect(securityOf(cookie, { access: ['user:read'] })).to.deep.equal(cookie);
+    });
+
+    it('opens a route with [], but not one its guard still refuses', () => {
+      expect(securityOf([])).to.deep.equal([]);
+      expect(securityOf([], { access: ['user:read'] })).to.equal(undefined);
+    });
+
+    it('leaves an anonymous route open', () => {
+      expect(securityOf(cookie, { allowAnonymous: true })).to.deep.equal([]);
+    });
+
+    it('warns once for each scheme the document does not declare, and only for a tag it reads', () => {
+      const m = structuredClone(manifest);
+      const tag = (path: string, security: Requirements, marks: Pick<RouteEntry, 'allowAnonymous'> = {}) => {
+        const route = m.controllers.flatMap((c) => c.routes).find((r) => r.fullPath === path)!;
+        Object.assign(route, marks, { doc: { ...route.doc, security } });
+      };
+      tag('/users/:id', [...cookie, { misspelt: [] }, { other: [] }]);
+      tag('/users/create', cookie);
+      tag('/health/get', [{ unread: [] }], { allowAnonymous: true });
+      const warned: string[] = [];
+      manifestToOpenApi(m, { title: 't', version: '1', securitySchemes: { other: schemes.other }, warn: (message) => warned.push(message) });
+
+      expect(warned).to.have.length(2);
+      expect(warned.find((w) => w.includes("'cookieAuth'"))).to.include('2 operation(s)');
+      expect(warned.find((w) => w.includes("'misspelt'"))).to.include('Users_get');
+    });
+
+    it('drops a scheme the document does not declare, and never opens the route for it', () => {
+      expect(securityOf([...cookie, { other: [] }], {}, { other: schemes.other })).to.deep.equal([{ other: [] }]);
+      expect(securityOf(cookie, { public: 'the action checks the session' }, { other: schemes.other })).to.equal(undefined);
+    });
+  });
 });
 
 describe('inherited routes', () => {

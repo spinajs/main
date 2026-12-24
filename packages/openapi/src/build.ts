@@ -2,9 +2,10 @@ import { publishedManifest } from '@spinajs/manifest';
 import type { Manifest } from '@spinajs/manifest';
 import type { OpenAPIV3_1 } from 'openapi-types';
 import { createComponentRegistry } from './components.js';
-import { buildPaths } from './paths.js';
+import { buildPaths, operationId } from './paths.js';
 import { FALLBACK_PROBLEM_SCHEMA } from './problem.js';
 import { validateRefs } from './refs.js';
+import { undeclaredSchemes } from './security.js';
 
 export interface OpenApiOptions {
   title: string;
@@ -23,6 +24,8 @@ export interface OpenApiOptions {
   routePrefix?: string;
   /** false when the app runs with `http.etag: false`: no `ETag` and no 304 are documented. Default true. */
   etag?: boolean;
+  /** Told once for each scheme that `@security` tags name and `securitySchemes` does not declare. */
+  warn?: (message: string) => void;
 }
 
 const DEFAULT_ERROR_SCHEMA_ID = 'spinajs/http/ProblemDetails';
@@ -38,11 +41,20 @@ function topLevelSecurity(options: OpenApiOptions): OpenAPIV3_1.SecurityRequirem
   return first === undefined ? undefined : [{ [first]: [] }];
 }
 
+function warnUndeclaredSchemes(manifest: Manifest, schemes: ReadonlySet<string>, warn: (message: string) => void): void {
+  for (const [name, used] of undeclaredSchemes(manifest, schemes)) {
+    const [first] = used;
+    warn(`@security names the scheme '${name}', which securitySchemes does not declare: left out of ${used.length} operation(s), such as ${operationId(first.controller, first.route)}`);
+  }
+}
+
 export function manifestToOpenApi(fullManifest: Manifest, options: OpenApiOptions): OpenAPIV3_1.Document {
   const manifest = publishedManifest(fullManifest);
   const errorSchemaId = options.errorSchemaId ?? DEFAULT_ERROR_SCHEMA_ID;
   const registry = createComponentRegistry(schemasWithError(manifest, errorSchemaId, options.errorSchema));
-  const paths = buildPaths(manifest, registry, { errorSchemaId, basePath: options.basePath ?? '', routePrefix: options.routePrefix, etag: options.etag !== false });
+  const securitySchemes = new Set(Object.keys(options.securitySchemes ?? {}));
+  const paths = buildPaths(manifest, registry, { errorSchemaId, basePath: options.basePath ?? '', routePrefix: options.routePrefix, etag: options.etag !== false, securitySchemes });
+  if (options.warn) warnUndeclaredSchemes(manifest, securitySchemes, options.warn);
   const tagNames = manifest.controllers.flatMap((c) => [c.className.replace(/Controller$/, ''), ...c.routes.flatMap((r) => r.doc?.tags ?? [])]);
   const tags = [...new Set(tagNames)].sort().map((name) => ({ name }));
   const security = topLevelSecurity(options);

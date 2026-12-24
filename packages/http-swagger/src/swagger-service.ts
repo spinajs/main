@@ -149,6 +149,7 @@ export class SwaggerService extends AsyncService {
         basePath: baseConfig.basePath,
         routePrefix: this.RoutePrefix,
         errorSchema: PROBLEM_DETAILS_SCHEMA,
+        warn: (message) => this.Log.warn(message),
       });
       return stripInternals(spec) as IOpenApiDocument;
     }
