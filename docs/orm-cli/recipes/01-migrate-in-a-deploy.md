@@ -109,7 +109,7 @@ Rely on the exit code, not on words in the output. `--json` prints the same repo
 
 Every command resolves its migrator through `resolveCliMigrator()`, which boots the `Orm` in tool mode: no boot check, nothing applied on its own. The commands then call `OrmMigrator`: `plan()` for `--dry-run`, `migrate()` for `migrate-up`, `Runner.status()` for `migrate-status`. Ordering, batches, locks and transactions belong to `@spinajs/orm`; `@spinajs/orm-cli` adds argument checks, operator messages and exit codes. The application's own `DI.resolve(Orm)` runs the boot check and fails with `PendingMigrationsException` while anything is pending or failed.
 
-Details: [Applying migrations](../01-applying-migrations.md), [Migration status](../03-migration-status.md), [The CLI migrator](../06-cli-orm.md), [Migrations: locking](../../orm/10-migrations.md#locking).
+Details: [Applying migrations](../01-applying-migrations.md), [Migration status](../03-migration-status.md), [The CLI migrator](../06-cli-orm.md), [Migrations: locking](../../orm/31-running-migrations.md#locking).
 
 ## Variations
 
@@ -125,7 +125,7 @@ Details: [Applying migrations](../01-applying-migrations.md), [Migration status]
 - **A narrowed run skips the table check.** `migrate-up --name` or `--connection` never exits `1` for a model without a table. Run the deploy step without them.
 - **A seed that throws after the migrations were applied.** `migrate-up` exits `255`, but the migrations stay recorded and the next run finds nothing pending. Fix the seed and run `migrate-seed --name <migration>`.
 - **A different environment.** Without `--env` the command reads the default configuration and may migrate another database. Pass the same `--env` to every step.
-- **PgBouncer in transaction pooling, or a mysql multi-primary cluster.** Set `Migration.Lock.Mode: 'table'` on the connection before the first parallel run ([Migrations: locking](../../orm/10-migrations.md#locking)).
+- **PgBouncer in transaction pooling, or a mysql multi-primary cluster.** Set `Migration.Lock.Mode: 'table'` on the connection before the first parallel run ([Migrations: locking](../../orm/31-running-migrations.md#locking)).
 
 ## See also
 

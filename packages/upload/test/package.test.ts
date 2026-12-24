@@ -17,7 +17,7 @@ const sources = (dir: string): string[] =>
 const REFERENCE = /['"]@spinajs\/scheduler['"]/;
 
 const manifest = JSON.parse(read(join(ROOT, 'package.json'))) as Record<string, Record<string, unknown>>;
-// Internal pins follow the lockstep version, which bump-all.mjs moves on every release.
+// Internal pins follow the lockstep version, which changesets moves on every release.
 const VERSION = manifest.version as unknown as string;
 
 describe('@spinajs/upload package', () => {

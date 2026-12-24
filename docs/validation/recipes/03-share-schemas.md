@@ -117,8 +117,7 @@ See [Schema sources](../05-schema-sources.md) and [The `@Schema` decorator](../0
 
 - **Schemas as files.** List directories in `system.dirs.schemas`; the shipped `FileSystemSource` loads every `.json` file and the `default` export of every `.js`, `.cjs` and `.mjs` file below them.
 
-```ts
-// config/app.ts
+```ts title="config/app.ts"
 import { join } from 'path';
 
 export default {

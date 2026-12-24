@@ -181,7 +181,7 @@ export class StrictMigrationsMySqlDriver extends MySqlOrmDriver {
 ## Best practices
 
 - Set `Database` on every MySQL connection; reflection, `tableExists()` and the migration table depend on it.
-- Apply migrations before the app serves ([`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) in the deploy step): models then reflect the migrated columns. The app refuses to boot while a migration is pending, and `migrate-up` re-reads the tables its migrations touched.
+- Apply migrations before the app serves ([`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) in the deploy step): models then reflect the migrated columns. The app refuses to boot while a migration is pending, and `migrate-up` re-reads the tables its migrations touched.
 - Declare `@Bool()`, `@DateTime()` and similar converters on columns whose `DATA_TYPE` does not say their JS type.
 
 ## Patterns and antipatterns
@@ -229,5 +229,5 @@ export const total = parseColumnDefault('0.00', 'decimal');
 
 - [Models](../orm/02-models.md): how reflected columns merge with decorator metadata.
 - [JSON schema](../orm/11-json-schema.md): `Schema` and `ResponseSchema`, where `ResponseSchemaTypes` applies.
-- [Migrations](../orm/10-migrations.md): `createTableIfAbsent` and the tracking-table probe.
-- [MySQL driver](01-mysql-driver.md): where `decimalNumbers` is set.
+- [Migrations](../orm/10-migrations.md): how to write a migration that creates or changes a table.
+- [Connection](01-mysql-driver.md): where `decimalNumbers` is set.

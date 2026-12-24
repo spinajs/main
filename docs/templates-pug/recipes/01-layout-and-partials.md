@@ -18,8 +18,7 @@ Write the page frame once, in a layout with named blocks, and let every page or 
 
 1. Set `basedir` in `templates.pug`, so templates can name layouts and partials by an absolute path (`/layouts/main`) that does not depend on their own folder.
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 import { join } from 'path';
 
 export default {
@@ -33,8 +32,7 @@ export default {
 
 2. Write the layout. Each `block` is a slot a page can replace, append to or prepend to; the indented content is the default.
 
-```pug
-//- views/layouts/main.pug
+```pug title="views/layouts/main.pug"
 doctype html
 html
   head
@@ -53,24 +51,24 @@ html
 
 3. Write the partials and a mixin file. Partials see the same locals as the page, translation helpers included.
 
-```pug
-//- views/partials/header.pug
+```pug title="views/partials/header.pug"
 header
   a(href='/') Acme
+```
 
-//- views/partials/footer.pug
+```pug title="views/partials/footer.pug"
 footer
   p= __('Questions? Write to %s', supportEmail)
+```
 
-//- views/mixins/money.pug
+```pug title="views/mixins/money.pug"
 mixin money(amount, currency)
   span.money= amount.toFixed(2) + ' ' + currency
 ```
 
 4. Write the page. `extends` must be the first line; at the top level a child template holds only blocks, mixin definitions and includes of mixin files.
 
-```pug
-//- views/orders/confirmation.pug
+```pug title="views/orders/confirmation.pug"
 extends /layouts/main
 include /mixins/money
 

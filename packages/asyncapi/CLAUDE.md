@@ -11,7 +11,7 @@ From `packages/asyncapi`, one file or one test (without `--no-config` the whole 
 
 - The input is `packages/compiler/test/fixtures/app-basic/app.manifest.json`: a change there makes the snapshot here
   and the one of `packages/openapi` stale. A missing snapshot is written and passes: delete it, run the test and
-  review the diff. The docs README quotes parts of it.
+  review the diff. `docs/asyncapi/01-generate-a-document.md` quotes parts of it.
 
 ## Invariants
 

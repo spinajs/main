@@ -1,6 +1,6 @@
 # `create-spinajs`
 
-The SpinaJS application creator: `npm create spinajs@latest my-app` writes a new app from a template, installs its dependencies with your package manager, creates a git repository with an initial commit and prints the next steps. It writes a new app; it does not change an existing one. It has no runtime dependencies and needs Node.js 22 or later.
+The SpinaJS application creator: `npm create spinajs@latest my-app` writes a new app from a template, installs its dependencies with your package manager, creates a git repository with an initial commit and prints the next steps. It needs Node.js 22 or later.
 
 To learn the framework through the generated app, start with [Getting started](../getting-started.md).
 
@@ -8,14 +8,13 @@ To learn the framework through the generated app, start with [Getting started](.
 
 | Feature | What it does |
 | --- | --- |
-| [Command-line flags](01-command-line-flags.md) | `parseCliArgs()` reads the directory and the flags from an argument list; `HELP_TEXT` is the usage text. |
-| [Options and combination rules](02-options.md) | The allowed values, the defaults, `checkCombination()`, `detectPackageManager()` and `appName()`. |
-| [Scaffolding](03-scaffolding.md) | `scaffold()` writes the application; template layers, `{{token}}` filling, `.env` secrets and package manager files. |
-| [Generated `package.json`](04-generated-package-json.md) | `appPackageJson()` and `appScripts()`: the scripts and the exactly pinned `@spinajs/*` packages. |
-| [The `api` template](05-api-template.md) | The application `scaffold()` creates: files, routes, configuration, scripts and tests. |
-| [The create command](06-the-create-command.md) | `run()`, its exit codes, the questions, install, git and the next steps, for a creator or a test of your own. |
-
-Step-by-step guides, from the first `npm create spinajs` to CI use and a team creator: [create-spinajs recipes](recipes/README.md).
+| [Command-line flags](01-command-line-flags.md) | Read the directory and the flags from an argument list, in a creator of your own |
+| [Options and combination rules](02-options.md) | The allowed values, the defaults, and which template goes with which database |
+| [Scaffolding](03-scaffolding.md) | Write an app from code; how template layers, tokens and `.env` secrets work |
+| [Generated `package.json`](04-generated-package-json.md) | The scripts of the app and its exactly pinned `@spinajs/*` packages |
+| [The `api` template](05-api-template.md) | What the smallest app holds: files, routes, configuration, scripts and tests |
+| [The create command](06-the-create-command.md) | Run the command or its steps from code, for a creator or a test of your own |
+| [Recipes](recipes/README.md) | Step-by-step guides, from the first `npm create spinajs` to CI use and a team creator |
 
 ## Quick start
 
@@ -26,6 +25,10 @@ yarn create spinajs my-app
 ```
 
 npm reads flags after the package name as its own options, so it needs `--` before the creator's flags: `npm create spinajs@latest my-app -- --template full --yes`. pnpm and Yarn pass them on as they are.
+
+## Not in this package
+
+It does not change an existing app: the directory must not exist or be empty. It has no runtime dependencies.
 
 ## Options
 
@@ -128,19 +131,6 @@ console.log(`Created ${files.length} files in ${root}`);
 ```
 
 `run(argv)` is the whole command, as the bin calls it; it resolves to the exit code ([The create command](06-the-create-command.md)).
-
-## How the templates are tested
-
-`test/e2e/templates.e2e.ts` generates every case into a temporary directory, packs this checkout's `@spinajs/*` packages with `npm pack` and installs the tarballs, then runs the app's own scripts: `npm run build`, `npm run doctor`, `npm run migrate` (templates with a database), `npm test`, and starts the app with `SPINAJS_MANIFEST_MODE=require` until `/health` answers.
-
-```sh
-npm run test:templates -w create-spinajs
-```
-
-- `CREATE_SPINAJS_CASES=api-orm:sqlite,full:sqlite` picks the cases (`template:db`); by default `api:none`, `api-orm:sqlite` and `full:sqlite` run.
-- `CREATE_SPINAJS_KEEP=1` keeps the generated apps to look at after the run.
-
-A case takes several minutes. The `create-spinajs` GitHub workflow runs every case on each pull request that touches `packages/**` and every night, and the `api-orm` cases on PostgreSQL and MySQL against service containers.
 
 ## Related packages
 

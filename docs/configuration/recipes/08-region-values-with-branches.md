@@ -17,13 +17,11 @@ One process serves several regions, and the EU needs a different sender address 
 
 1. Put the shared values in the usual file, and the regional ones in a branch folder `branches/<kind>/<id>/` of your config dir. A branch file has the shape of the shared one and holds only what differs:
 
-```json
-// config/mail.json
+```json title="config/mail.json"
 { "mail": { "from": "noreply@shop.example.com", "vatNote": "" } }
 ```
 
-```json
-// config/branches/region/eu/mail.json
+```json title="config/branches/region/eu/mail.json"
 { "mail": { "from": "noreply@eu.shop.example.com", "vatNote": "Prices include EU VAT." } }
 ```
 

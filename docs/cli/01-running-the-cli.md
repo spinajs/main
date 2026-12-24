@@ -87,8 +87,7 @@ The shell sees `-1` as `255` on POSIX. Where the message goes:
 
 List the modules whose import registers what your commands need: the module that imports your ORM driver, your models, a package whose migrations `migrate-up` must apply. Without them the bin loads your config files and its command directories, nothing else, so `migrate-up` fails with `ORM connection driver ... not registered` or applies the migrations of only the modules something else happened to import.
 
-```ts
-// src/config/cli.ts, built to lib/config/cli.js
+```ts title="src/config/cli.ts"
 export default {
   system: {
     cli: {
@@ -99,8 +98,7 @@ export default {
 };
 ```
 
-```ts
-// src/db.ts
+```ts title="src/db.ts"
 import '@spinajs/orm-sqlite';
 ```
 
