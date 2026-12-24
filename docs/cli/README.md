@@ -67,40 +67,11 @@ export class PurgeSessionsCommand extends CliCommand {
 
 ## Generating typed config paths
 
-`spinajs generate:config-types` reads an application manifest and writes the `ConfigPaths` declarations that type `Configuration.get()` and `@Config()`.
-
-```bash
-spinajs generate:config-types --manifest app.manifest.json --out src/spinajs-config.d.ts --modules hooks
-```
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `-m, --manifest <path>` | `app.manifest.json` | Manifest to read |
-| `-o, --out <path>` | `src/spinajs-config.d.ts` | Declaration file to write |
-| `--modules <list>` | all | Comma separated config modules to include; a name the manifest lacks is reported as a warning |
-
-The command needs `@spinajs/compiler`, an optional peer dependency of `@spinajs/cli`; install it to use this command.
+`spinajs generate:config-types` reads the manifest and writes the `ConfigPaths` declarations that type `Configuration.get()` and `@Config()`. Options: [`generate:config-types`](08-command-reference.md#generateconfig-types).
 
 ## `build`
 
-Analyzes the application and writes its manifest.
-
-```sh
-spinajs build --tsconfig tsconfig.json --out app.manifest.json
-```
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `--tsconfig <path>` | `tsconfig.json` | Application `tsconfig`; its folder is the application root and must hold the `package.json` |
-| `-o, --out <path>` | `app.manifest.json` | Manifest to write |
-| `--schemas` / `--no-schemas` | `--schemas` | Derive JSON Schemas from TypeScript types, or skip derivation. Without schemas the app's socket contracts are not validated: a `require` boot fails and `prefer` warns |
-| `--fail-on-warning` | off | Exit with code 1 when the analyzer reports a warning of the app |
-| `--allow-no-dirs` | off | Build an app whose `system.dirs` name none of its folders. Without it that build fails. With it, nothing loads from the manifest except migrations under the default dirs: classes run only if something registers them |
-| `--authz-ir <path>` | `authz.ir.json` | Policy IR written by `spinajs authz:compile`, relative to the application root. Its canonical text and SHA-256 go into the manifest's `authz` section as `ir` and `policyHash`. A missing file gives the info `AUTHZ010`; a file that is not a valid policy IR gives the warning `AUTHZ011` and is left out. Needs `@spinajs/authz-ir` |
-
-Diagnostics are printed as `severity CODE file:line message`, followed by a summary of services, controllers, routes, models, schemas and diagnostics by severity. An analyzer error always exits with code 1; a warning does so only with `--fail-on-warning`, and only a warning of the app: one with no source, or whose source is the app or a package `spinajs.doctor.ownPackages` lists. A warning from the fragment of another installed package (`CFG010` in `@spinajs/configuration`, say) is printed with `(from package <name>)` and counted apart in the summary, as `package warning(s)`. The command reads `system.dirs` from the booted configuration. An app class that discovery would not load stays in the manifest with `mountedBy`, is not loaded from it, and gets a `CMP006` warning. When no configured dir maps into the app, the command prints `CMP007`, exits with code 1 and writes nothing. It warns with `CLI001` when the working directory is not the `tsconfig` folder. It checks the written manifest against the manifest JSON Schema, which the boot skips for a manifest whose hash matches: a manifest that fails is removed, with `CLI002` and exit code 1. The manifest reflects the config of the build's `APP_ENV`; see [The app's own classes](../manifest/README.md#the-apps-own-classes). The `summary` counts what the manifest loads, plus a `not loaded` row, and ends with the `hash` of the manifest it wrote: the value `manifest:diff` and `/telemetry/health` show. The manifest merges the fragments (`lib/manifest.fragment.json`) that the app's `@spinajs/*` dependencies ship. The command needs `@spinajs/compiler`, an optional peer dependency of `@spinajs/cli`; install it to use this command.
-
-See [Manifest diff and CI](../manifest/diff-and-ci.md) for `manifest:diff` and a CI recipe, and [Deploying a manifest-built app](../manifest/deploying.md) for the image build.
+`spinajs build` analyzes the application and writes its manifest. Options, diagnostics and exit codes: [`build`](08-command-reference.md#build). A CI recipe is in [Manifest diff and CI](../manifest/diff-and-ci.md), the image build in [Deploying a manifest-built app](../manifest/deploying.md).
 
 ## Related packages
 
@@ -110,11 +81,3 @@ See [Manifest diff and CI](../manifest/diff-and-ci.md) for `manifest:diff` and a
 - `@spinajs/log`: once it is loaded, commander errors and the bin's messages go through the framework logger.
 - `@spinajs/intl`: optional; when its global `__` works, help text is translated.
 - [`@spinajs/orm`](../orm/README.md): its migration commands ship in `@spinajs/orm-cli`, built on this package.
-
-## Built-in generators
-
-| Command | What it does |
-| --- | --- |
-| `generate:asyncapi` | Reads an application manifest (`--manifest`, default `app.manifest.json`) and writes an AsyncAPI 3.0 document (`--out`, default `asyncapi.json`). Also `--title`, `--doc-version` (`--version` is taken by the root command) and `--server-url`. See [`@spinajs/asyncapi`](../asyncapi/README.md). |
-| `generate:client` | Reads an application manifest (`--manifest`) and writes a typed HTTP client and socket contracts (`--out`, default `src/generated/client.ts`). Also `--module` (import path of the runtime), `--no-socket` and `--check` (exit 1 when a generated file is missing or stale). Flags for the hooks, zod, models, server, mocks and MSW generators are accepted once the installed `@spinajs/client` ships them; see the [command reference](08-command-reference.md#generateclient). Needs `@spinajs/client`. See [`@spinajs/client`](../client/README.md). |
-| `generate:openapi` | Reads an application manifest (`--manifest`) and writes an OpenAPI 3.1 document (`--out`, default `openapi.json`). Also `--title`, `--doc-version`, `--server-url`, `--base-path` (literal prefix) and `--route-prefix` (default: `http.controllers.route.prefix` from the configuration). Needs `@spinajs/openapi`. See [`@spinajs/openapi`](../openapi/README.md). |
