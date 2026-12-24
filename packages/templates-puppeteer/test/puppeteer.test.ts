@@ -34,6 +34,10 @@ class TestPuppeteerRenderer extends PuppeteerRenderer {
     return '.png';
   }
 
+  public get pool() {
+    return this.browserPool;
+  }
+
   protected async performRender(page: Page, filePath: string): Promise<void> {
     await page.screenshot({ path: filePath });
   }
@@ -194,6 +198,21 @@ describe('PuppeteerRenderer engine', function () {
 
     expect((r as any).browserPool.browser).to.be.null;
     expect(browser.connected).to.eq(false);
+  });
+
+  it('should close a browser that is still launching on dispose()', async () => {
+    const r = await renderer();
+    const launching = r.pool.acquire();
+
+    await r.dispose();
+    const browser = await launching;
+
+    try {
+      expect(browser.connected).to.eq(false);
+      expect(r.pool.browser).to.eq(null);
+    } finally {
+      await browser.close();
+    }
   });
 
   it('should render a raw HTML string to a file', async () => {
