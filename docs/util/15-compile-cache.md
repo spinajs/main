@@ -35,3 +35,7 @@ Node accepts any cache entry whose source length and hash match, and it opens th
 Node's own default, `<os temp dir>/node-compile-cache`, fails these checks by design: on Linux every user shares it. The default `~/.cache` passes them on a usual system (`/` and `/home` belong to root with mode `755`, the home dir to the user). A home dir or `~/.cache` that the user's group can write to, as with umask `002`, leaves the cache off.
 
 On Windows nothing is checked: the dir is created and used. What keeps it private is the ACL of the user profile, which grants access to the user, `SYSTEM` and the Administrators only, so `LOCALAPPDATA` must point at a per-user dir. One pointed at a shared dir such as `C:\Users\Public` is used as it is.
+
+## Related
+
+- [Running the CLI](../cli/01-running-the-cli.md): where the `spinajs` bin turns the cache on.

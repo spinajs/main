@@ -79,3 +79,7 @@ SpinaJS works with the tools a team already runs. Some have a package of their o
 ## What you keep
 
 Whichever library answers the query or sends the mail, the rest of the request path is SpinaJS: arguments validated from their types, errors as `application/problem+json`, policies and `@Access` on the routes, the HTTP audit of requests and the typed client generated from the manifest.
+
+## Missing an integration?
+
+[Open an issue](https://github.com/spinajs/main/issues/new) with the name of the library and what you want to do with it.

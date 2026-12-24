@@ -11,6 +11,11 @@ From `packages/orm-pglite`, no server needed:
 `npx mocha --config ../orm-sqlite/.mocharc.json --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`. The own
 `.mocharc.json` adds the whole suite. `orm-postgres` loads from `lib/`: rebuild it first.
 
+The `orm-postgres` integration suite also runs on PGlite, from `packages/orm-postgres`:
+`ORM_TEST_POSTGRES_DRIVER=pglite npm run test:integration`. Never leave out the variable: the plain command restarts the
+shared container. Suites that need a server are skipped, each with its reason in
+`packages/orm-postgres/test/integration/pglite-mode.ts`.
+
 ## Invariants
 
 - **Nothing may wait for a second lease while it holds the session.** `dumpDataDir()`, `explain()`, a plain statement
