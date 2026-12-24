@@ -15,7 +15,7 @@ npm install @spinajs/configuration-common
 | Feature | What it does |
 | --- | --- |
 | [Templating with `format()`](01-templating.md) | Fill `${name}` placeholders in a text, and leave out a part when its value is missing |
-| [Built-in variables](02-built-in-variables.md) | Use the date, an environment variable, a system directory or a UUID in any template |
+| [Built-in variables](02-built-in-variables.md) | Use the date in any template; in Node also an environment variable, a directory or a UUID |
 | [Custom variables](03-custom-variables.md) | Add your own `${...}` variable for every template; replace or remove a built-in one |
 
 ### Contracts
