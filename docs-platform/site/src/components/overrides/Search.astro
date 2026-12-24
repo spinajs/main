@@ -17,10 +17,10 @@ const HIT = `<li>
 ---
 
 <site-search>
-  <button type="button" data-open-modal disabled aria-label={label} aria-keyshortcuts="Control+K">
+  <button type="button" data-open-modal disabled aria-keyshortcuts="Control+K">
     <Icon name="search" />
-    <span aria-hidden="true">{label}</span>
-    <kbd><kbd>Ctrl</kbd><kbd>K</kbd></kbd>
+    <span>{label}</span>
+    <kbd aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></kbd>
   </button>
 
   <dialog class="not-content" aria-label={label} data-state="empty">

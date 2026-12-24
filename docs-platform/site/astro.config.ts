@@ -12,6 +12,7 @@ import { rehypeDropTitle } from './src/markdown/drop-title.ts';
 import { mermaidCacheFor } from './src/markdown/mermaid.ts';
 import { rehypeStatusBadges } from './src/markdown/rehype-status-badges.ts';
 import { rehypeTables } from './src/markdown/rehype-tables.ts';
+import { rehypeTaskLists } from './src/markdown/rehype-task-lists.ts';
 import { remarkAlerts } from './src/markdown/remark-alerts.ts';
 import { remarkCodeTabs } from './src/markdown/remark-code-tabs.ts';
 import { remarkFeatureCards } from './src/markdown/remark-feature-cards.ts';
@@ -40,7 +41,7 @@ export default defineConfig({
   ...(settings.astroCacheDir === undefined ? {} : { cacheDir: settings.astroCacheDir }),
   markdown: {
     // GitHub renders the same files without smart punctuation; "a--b" must keep the anchor GitHub gives it.
-    processor: unified({ smartypants: false, remarkPlugins, rehypePlugins: [rehypeHeadingIds, rehypeDropTitle, rehypeStatusBadges, rehypeTables] }),
+    processor: unified({ smartypants: false, remarkPlugins, rehypePlugins: [rehypeHeadingIds, rehypeDropTitle, rehypeStatusBadges, rehypeTables, rehypeTaskLists] }),
   },
   fonts: themeFonts,
   integrations: [

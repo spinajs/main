@@ -161,6 +161,11 @@ Blocks and facts
 - A box that scrolls can be reached with Tab. A box that fits is not a tab stop.
 - One H1 per page. Icons and decoration are hidden from screen readers.
 - The page works with the keyboard only and shows all its content without JavaScript.
+- A name that differs from the visible text breaks voice control. Prefer the text itself over `aria-label`.
+- `test/build/landing-pages.test.ts` runs axe with the WCAG 2.2 A and AA rules over the fixture pages in both themes, also in CI. A new kind of page goes
+  into its `PAGES`. Fix a finding in the part that owns it. Only for markup of Starlight or Pagefind: exclude that selector and rule, and say why.
+- axe does not judge the focus ring, the order of Tab, whether a name makes sense, or contrast in diagrams and on the titles of code blocks. Check these by hand;
+  `test/theme.test.ts` has the colours.
 
 ## Prove a change
 
@@ -170,6 +175,7 @@ Blocks and facts
 | A style or component | `npm run screenshots -w @docs-platform/site`, about 30 s, then look at `.cache/preview/screenshots/`. Less: `-- --page blocks --theme dark`. It fails on sideways scroll, a wrong header height and console errors |
 | A plugin in `src/markdown/` | Its own test, for example `npx vitest run test/remark-steps.test.ts` in `site/`, and an example in `blocks.md`. Raise `ENTRY_FORMAT` |
 | Header, sidebar, footer or page markup | `npm run test:build -w @docs-platform/site`, with `DOCS_TEST_PLAYWRIGHT=1` for the tests in the browser |
+| Markup, a label, a control or a colour on a page | `npx vitest run --config vitest.build.config.ts test/build/landing-pages.test.ts` in `site/` with `DOCS_TEST_PLAYWRIGHT=1`, about 75 s with its build. A finding names the page, the theme, the rule and the selector |
 | Text in `docs/` | `npm run check:docs -w @docs-platform/site`, about 1 minute |
 | Anything, once at the end | `npm run typecheck -w @docs-platform/site`, `npx eslint site`, `npm test -w @docs-platform/site` |
 
