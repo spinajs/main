@@ -42,9 +42,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'openapi',
   'asyncapi',
 
-  'client',
-  'http-socket-common',
-
   'log-otlp',
   'log-source-graphana-loki',
   'telemetry-common',
