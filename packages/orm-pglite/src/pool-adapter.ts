@@ -112,7 +112,7 @@ export class PglitePool {
   public readonly totalCount = 1;
 
   private busy = false;
-  private ended = false;
+  public ended = false;
   private failedRollback: { cause: unknown } | undefined;
   private readonly waiting: Waiter[] = [];
   private searchPath: string | undefined;
@@ -247,13 +247,17 @@ export class PglitePool {
 
 /** One connection's handle on a shared pool: its leases run in its own search path, and end() lets go instead of closing. */
 export class PglitePoolView {
-  private ended = false;
+  private released = false;
 
   public constructor(
     private readonly pool: PglitePool,
     private readonly searchPath: string,
     private readonly onEnd: () => void,
   ) {}
+
+  public get ended(): boolean {
+    return this.released || this.pool.ended;
+  }
 
   public get totalCount(): number {
     return this.pool.totalCount;
@@ -268,7 +272,7 @@ export class PglitePoolView {
   }
 
   public connect(): Promise<PglitePoolClient> {
-    return this.ended ? Promise.reject(new Error(ENDED)) : this.pool.connect(this.searchPath);
+    return this.released ? Promise.reject(new Error(ENDED)) : this.pool.connect(this.searchPath);
   }
 
   public on(): this {
@@ -280,8 +284,8 @@ export class PglitePoolView {
   }
 
   public end(): Promise<void> {
-    if (!this.ended) {
-      this.ended = true;
+    if (!this.released) {
+      this.released = true;
       this.onEnd();
     }
     return Promise.resolve();

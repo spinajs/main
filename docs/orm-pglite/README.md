@@ -103,6 +103,8 @@ The keys of a server connection change nothing here: `Host`, `Port`, `User`, `Pa
   the PGlite session stayed busy for <n> ms`. All four isolation levels are accepted, but nothing runs beside the
   transaction, so they never show a difference. A test that needs a second, independent session (lock waits,
   isolation against a concurrent commit) needs a server.
+- **The health check never waits for the session.** `ping()` answers `true` while the instance is open, also when a long
+  transaction holds the session, so a busy database is never replaced.
 - **No reconnect.** A failed statement is never retried on a new connection, because that could be an empty database:
   `isRetryableError()` always answers `false`.
 - **The migration lock is the lock-table row.** The postgres session lock needs a second session; see

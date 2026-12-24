@@ -4,6 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { PGlite } from '@electric-sql/pglite';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { Class } from '@spinajs/di';
 import '@spinajs/log';
@@ -188,6 +189,23 @@ describe('PgliteOrmDriver', function () {
     });
   });
 
+  it('keeps the database when a transaction holds the session longer than a health check waits', async () => {
+    await withDriver({ Pool: { AcquireTimeout: 50 }, Resilience: { HealthCheckInterval: 20 } }, async ({ driver }) => {
+      await driver.schema().createTable('pgl_busy', (t) => {
+        t.int('Id').primaryKey();
+      });
+
+      await driver.transaction(async () => {
+        await driver.executeOnDb('INSERT INTO pgl_busy ("Id") VALUES (?)', [1], QueryContext.Insert);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await driver.executeOnDb('INSERT INTO pgl_busy ("Id") VALUES (?)', [2], QueryContext.Insert);
+      });
+
+      expect(await select(driver, 'SELECT "Id" FROM pgl_busy ORDER BY "Id"')).to.deep.equal([{ Id: 1 }, { Id: 2 }]);
+      expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
+    });
+  });
+
   it('starts from a dumped data directory given as a file path', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'orm-pglite-')), 'template.tar');
 
@@ -237,6 +255,22 @@ describe('PgliteOrmDriver', function () {
     await withDriver({}, async ({ driver }) => {
       expect(driver.supportedFeatures().sessionSettings).to.equal(true);
       expect(() => driver.Container.resolve(SessionSettingsQueryBuilder, [driver, { 'app.a': 'b' }]).toDB()).to.not.throw();
+    });
+  });
+
+  it('answers ping() with false once a failed ROLLBACK broke the session', async () => {
+    await withDriver({}, async ({ driver }) => {
+      const pool = (driver as unknown as { Pool: PglitePool }).Pool;
+      const db = (pool as unknown as { db: PGlite }).db;
+      const client = await pool.connect();
+      expect(await driver.ping()).to.equal(true);
+
+      db.exec = () => Promise.reject(new Error('the session is broken'));
+      const waiting = pool.connect();
+      client.release(true);
+      await expect(waiting).to.be.rejectedWith(/failed to roll back/);
+
+      expect(await driver.ping()).to.equal(false);
     });
   });
 
