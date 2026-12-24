@@ -1,5 +1,3 @@
-// Kept out of cli/MigrateCreate.ts: Cli discovery takes the first export of each command file,
-// and these names sort before the command class.
 /**
  * The prefix half of `Prefix_yyyy_MM_dd_HH_mm_ss`. Deliberately narrower than what a TS class
  * name allows: underscores and digits are how the runner finds the timestamp - `MIGRATION_FILE_REGEXP`
@@ -32,18 +30,8 @@ export const ENV_NAME_REGEXP = /^[A-Za-z][A-Za-z0-9-]*$/;
 export const RESERVED_ENV_NAMES = ['test', 'spec', 'd'];
 
 /**
- * Reads `--env` directly off `process.argv`, deliberately more flexible than `Configuration`'s own
- * `parseArgv` ( `packages/configuration/src/util.ts` - not exported from that package's public surface,
- * so this logic is duplicated rather than imported ).
- *
- * `parseArgv` handles only the space-separated form ( `--env local` ), but this helper also accepts
- * the equals form ( `--env=local` ). This is correct here: `packages/cli/src/args.ts` strips both
- * forms from commander's argv, because `Configuration` consumes the framework-level `--env` directly.
- * With `--env=local`, the value is stripped but `Configuration`'s `parseArgv` cannot recognize the
- * equals form, so the CLI process boots under the default environment while the scaffolded file gets
- * its `.local` suffix — harmless for this command, which uses the value only as a filename tag and
- * a decorator string. `-e` is untouched by the strip and reaches commander normally, so it needs no
- * duplicate handling here.
+ * Reads `--env local` or `--env=local` off `process.argv`: the `spinajs` bin strips both before commander
+ * parses, because `Configuration` takes the environment of the process from them. `-e` reaches commander.
  */
 export function parseEnvArgv(argv: string[] = process.argv): string | undefined {
   for (let i = 0; i < argv.length; i++) {
