@@ -56,7 +56,7 @@ The command reads `system.dirs` from the booted configuration. An app class that
 
 It warns with `CLI001` when the working directory is not the `tsconfig` folder. It checks the written manifest against the manifest JSON Schema, which the boot skips for a manifest whose hash matches: a manifest that fails is removed, with `CLI002` and exit code 1.
 
-The manifest reflects the config of the build's `APP_ENV`; see [The app's own classes](../manifest/README.md#the-apps-own-classes).
+The manifest reflects the config of the build's `APP_ENV`; see [The app's own classes](../manifest/05-the-apps-own-classes.md).
 
 The `summary` counts what the manifest loads, plus a `not loaded` row, and ends with the `hash` of the manifest it wrote: the value `manifest:diff` and `/telemetry/health` show. The manifest merges the fragments (`lib/manifest.fragment.json`) that the app's `@spinajs/*` dependencies ship.
 
