@@ -52,6 +52,7 @@ When a package has a `CLAUDE.md`, read it before editing that package. When anot
 - Check DI lifecycle and configuration functions before adding public API.
 - Read `docs/<package>/`, when it exists, before changing a package or using its API in another one.
 - Read `docs-platform/site/CLAUDE.md` before changing the docs site: a page, block or style.
+- Before a minor or major release, prepare the docs with the `release-docs` skill.
 - A change that makes a line in a `CLAUDE.md`, skill or docs page false corrects it in the same PR.
 
 ## Architecture

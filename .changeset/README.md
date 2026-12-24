@@ -6,3 +6,6 @@ type (all `@spinajs/*` packages are versioned in lockstep) and commit the genera
 A release takes two manual runs of the `release` workflow with `confirm: publish`: the first collects the pending
 changesets into a "version packages" PR, the second, after that PR is merged, publishes to npm and creates the GitHub
 Release `vX.Y.Z`.
+
+A minor or major release needs its What's new page, `docs/whats-new-X.Y.md`, before that PR is merged. The `release-docs`
+skill (`.claude/skills/release-docs/`) describes how to prepare it.
