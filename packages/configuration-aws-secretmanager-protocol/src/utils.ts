@@ -292,7 +292,8 @@ export function extractWithFallback(value: string | Buffer | undefined, jsonPath
 }
 
 /**
- * Builds an AWS SDK compatible logger that forwards to {@link InternalLogger}.
+ * Builds an AWS SDK compatible logger that forwards to {@link InternalLogger}. The output of a request is left out:
+ * it holds the values, and the SDK does not mask the ones inside a list.
  *
  * @param source - the log source label eg. `AwsSecretsManagerVarProtocol`
  */
@@ -300,7 +301,7 @@ export function createSdkLogger(source: string) {
   return {
     trace: (msg: unknown) => InternalLogger.trace(msg as string, source),
     debug: (msg: unknown) => InternalLogger.debug(msg as string, source),
-    info: (msg: unknown) => InternalLogger.info(msg as string, source),
+    info: (entry: object) => InternalLogger.info({ ...entry, output: undefined }, source, source),
     warn: (msg: unknown) => InternalLogger.warn(msg as string, source),
     error: (msg: unknown) => InternalLogger.error(msg as string, source),
   };
