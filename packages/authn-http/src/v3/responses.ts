@@ -55,7 +55,7 @@ export function authnFailureResponse(retryAfterSeconds?: number, cookies: readon
   return new Unauthorized({ error: { ...AUTHN_FAILURE_BODY.error }, message: AUTHN_FAILURE_BODY.message }, { Headers: headers, Coockies: [...cookies] });
 }
 
-const cookieConfig = (config: Configuration): ISessionCookieConfig => config.get<ISessionCookieConfig>('authn.session.cookie', {}) ?? {};
+const cookieConfig = (config: Configuration): ISessionCookieConfig => config.get<ISessionCookieConfig>('authn.session.cookie');
 
 /**
  * The session cookie for `handle`, for the `Coockies` response option: signed with http.cookie.secret, a
