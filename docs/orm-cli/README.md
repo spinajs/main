@@ -1,8 +1,8 @@
 # `@spinajs/orm-cli`
 
-Migration commands for the `spinajs` bin: apply, seed, roll back, report, record the outcome of a failed run, scaffold a new migration, and generate one from the models. Each command is a thin wrapper over `OrmMigrator` and its `Runner` ([`@spinajs/orm`](../orm/10-migrations.md#ormmigrator)); this package adds argument checks, operator-facing wording and exit codes.
+Migration commands for the `spinajs` bin: apply, seed, roll back, report, record the outcome of a failed run, scaffold a new migration, and generate one from the models. Each command is a thin wrapper over `OrmMigrator` and its `Runner` ([`@spinajs/orm`](../orm/31-running-migrations.md#ormmigrator)); this package adds argument checks, operator-facing wording and exit codes.
 
-`migrate-up` is the deploy step. The application never migrates: its `Orm.resolve()` checks the tracking tables and fails with `PendingMigrationsException` while a migration is pending or failed ([Migrations: boot check](../orm/10-migrations.md#boot-check-diresolveorm)). Run `npx spinajs migrate-up` before the application starts; see [Applying migrations: in a deploy](01-applying-migrations.md#in-a-deploy).
+`migrate-up` is the deploy step. The application never migrates: its `Orm.resolve()` checks the tracking tables and fails with `PendingMigrationsException` while a migration is pending or failed ([Migrations: boot check](../orm/31-running-migrations.md#boot-check-diresolveorm)). Run `npx spinajs migrate-up` before the application starts; see [Applying migrations: in a deploy](01-applying-migrations.md#in-a-deploy).
 
 It does **not** decide what a migration run does: ordering, batching, locking, transactions and the tracking table all live in `@spinajs/orm`. The dependency runs one way, `orm-cli` to `orm`, so the ORM has no CLI in its dependency tree.
 

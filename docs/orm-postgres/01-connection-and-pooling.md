@@ -159,7 +159,7 @@ In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintVi
 
 ## Migration lock
 
-The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/10-migrations.md#locking)).
+The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)).
 
 1. It takes `pg_try_advisory_lock(k1, k2)`, polled, where `(k1, k2)` is `advisoryKeyPair(migrationLockKey(driver, table))`. It runs on a `pg.Client` of its own from `openDedicatedClient()`, outside the pool, with the pool's settings and `search_path`, `application_name` `spinajs-migration-lock:<Name>`, and on postgres 14+ `idle_session_timeout = 0`, so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`.
 2. After the advisory lock it also takes the lock-table row, so a process that takes only the row is kept out.

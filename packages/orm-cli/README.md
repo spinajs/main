@@ -181,7 +181,7 @@ warning to `FAILED`: it blocks nothing, and the next `migrate-up` re-runs it fro
 or not anybody looked. Under the default `Transaction.Mode: None` that means non-idempotent data
 changes get applied twice, silently. The same two `migrate-resolve` invocations are printed for
 it. See "Migration states" in
-[the ORM migration docs](../../docs/orm/10-migrations.md#migration-states).
+[the ORM migration docs](../../docs/orm/31-running-migrations.md#migration-states).
 
 `[checksum mismatch]` marks a migration whose source changed after it was applied. It is
 reported but does **not** on its own make the command exit non-zero — only pending and failed

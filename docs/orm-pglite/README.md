@@ -106,7 +106,7 @@ The keys of a server connection change nothing here: `Host`, `Port`, `User`, `Pa
 - **No reconnect.** A failed statement is never retried on a new connection, because that could be an empty database:
   `isRetryableError()` always answers `false`.
 - **The migration lock is the lock-table row.** The postgres session lock needs a second session; see
-  [Locking](../orm/10-migrations.md#locking).
+  [Locking](../orm/31-running-migrations.md#locking).
 - **A client released with an error is rolled back, not replaced.** Where the postgres driver destroys a pooled
   client (a transaction that failed to open, a failed `ROLLBACK`), the pool adapter runs `ROLLBACK` on the one session
   before the next lease, so it leaves the failed transaction instead of refusing every later statement (25P02). If

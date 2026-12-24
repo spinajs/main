@@ -1,6 +1,6 @@
 # Row level security
 
-A row level security policy makes the database itself decide which rows a role may read or write, whatever query is sent. You create policies and switch them on with the schema builder, in a migration. PostgreSQL and PGlite only: other drivers throw `NotSupported`.
+A row level security policy makes the database itself decide which rows a role may read or write, whatever query it sends. You create policies and switch them on with the schema builder, in a migration. PostgreSQL and PGlite only: other drivers throw `NotSupported`.
 
 ## Policies
 

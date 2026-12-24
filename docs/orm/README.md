@@ -55,7 +55,9 @@ Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-m
 | Feature | What it does |
 | --- | --- |
 | [Schema builder](09-schema-builder.md) | Create and alter tables, columns, indexes, foreign keys, views and events |
-| [Migrations](10-migrations.md) | Write ordered schema changes and seeds, and run them as a deploy step |
+| [Row level security](32-row-level-security.md) | Write policies that filter rows per role in the database; PostgreSQL and PGlite only |
+| [Migrations](10-migrations.md) | Write ordered schema changes and seed data, per connection and environment |
+| [Running migrations](31-running-migrations.md) | Apply migrations as a deploy step, roll back, seed, recover from a failed run |
 | [Schema diff](19-schema-diff.md) | Compare your models with a live database and get the changes it is missing |
 
 ### Operations and internals
