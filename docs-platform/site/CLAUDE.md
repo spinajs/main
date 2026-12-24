@@ -24,10 +24,11 @@ part is missing, add it to the file that owns it:
 | `src/styles/blocks.css` | Every Markdown block, the page title and lead, badges, previous and next, cards and chips |
 | `src/styles/mermaid.css` | The box around a diagram |
 | `src/markdown/` | The plugins that turn Markdown into blocks. `astro.config.ts` sets their order |
-| `src/scripts/` | Code tabs, the boxes that scroll sideways, the filter and the search window |
+| `src/scripts/` | Code tabs, the boxes that scroll sideways, the filter, the search window and the 404 page |
 | `src/navigation/tabs.ts` | Which header tab a page belongs to, the landing page of each tab, and the scopes and hit labels of the search |
 | `src/navigation/shell.ts` | What the header, the phone menu and the footer share: the tabs, and `release`, the version of the docs. `release?.state === 'released'` once the packages have reached the first documented minor, 4.0.0. `npmUrl` and `npmOrgUrl` are `undefined` until then; never write an npm address elsewhere |
 | `src/pages/packages.astro` | The package index at `/packages/`: the tables of `docs/README.md`, read by `src/content/package-index.ts`. Not in the search, because each package page says the same and more |
+| `src/pages/404.astro` | The page for every address without a page, see "Search" |
 | `src/navigation/sidebar.ts` | The sidebars, one per tab and one per package, see below. `current-sidebar.ts` finds the one of a page |
 | `src/components/ui/` | The parts that pages are built from, see below |
 | `src/components/` | The frame of an article: breadcrumb, contents box for phones, page actions. `PackagePage.astro` is the package page below its lead, `HomePage.astro` the docs home, `WhatsNewPage.astro` the whole What's new page, `LandingPage.astro` the pages Tooling and Examples |
@@ -120,6 +121,8 @@ elements of Pagefind's component UI. Each build writes them to `/pagefind/pagefi
 - `PageTitle.astro` gives a page its scope, its label and its place. A page without its spans is found only under "All".
 - A hit is the template in `Search.astro`. Its values are escaped, except `excerpt`, which Pagefind has escaped.
 - `data-state` of the dialog says which message shows: `empty`, `found`, `none` or `failed`.
+- The 404 page makes a query from the address and shows up to three cards: `src/scripts/not-found.ts`. It takes only hits with a word of the address in
+  their title or package name. The script fills the `Card` in the `<template>` of the page.
 
 ## Design rules
 

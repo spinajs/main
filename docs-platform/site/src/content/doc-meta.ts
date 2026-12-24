@@ -33,7 +33,7 @@ export const docMetaSchema = z.object({
 
 export type DocMeta = z.infer<typeof docMetaSchema>;
 
-/** Optional in the collection schema: Starlight builds its own 404 entry without these fields. */
+/** Optional in the collection schema: a page from `src/pages/` has none of these fields. */
 export const docMetaExtension = docMetaSchema.partial();
 
 export function readDocMeta(data: unknown): DocMeta | undefined {

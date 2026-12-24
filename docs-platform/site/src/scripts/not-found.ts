@@ -38,8 +38,8 @@ async function findMatches(pagefind: Pagefind, query: string): Promise<Hit[]> {
   const [name = '', ...words] = query.split(' ');
   for (const search of [() => pagefind.search(words.join(' '), { filters: { package: name } }), () => pagefind.search(query), () => pagefind.search(name)]) {
     const { results } = await search();
-    // Pagefind shortens a word until some text has it. Only a hit in a title or a package name is worth a card.
-    const named = results.filter(({ matchedMetaFields }) => matchedMetaFields !== undefined).slice(0, MATCHES);
+    // Pagefind shortens a word until some text has it, so a hit in the text alone can have nothing to do with the address.
+    const named = results.filter(({ matchedMetaFields }) => matchedMetaFields?.some((field) => field === 'title' || field === 'package')).slice(0, MATCHES);
     if (named.length > 0) return Promise.all(named.map((result) => result.data()));
   }
   return [];
