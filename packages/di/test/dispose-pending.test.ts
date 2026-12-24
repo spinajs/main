@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AsyncService, Container, PerInstanceCheck } from '../src/index.js';
+import { AsyncService, Autoinject, Container, PerInstanceCheck, SyncService } from '../src/index.js';
 import type { IInstanceCheck } from '../src/index.js';
 
 const outcome = (p: Promise<unknown>) =>
@@ -71,6 +71,37 @@ describe('dispose with a resolution in flight', () => {
 
     expect((await pending).disposed).to.equal(1);
     expect(c.isResolved(Slow)).to.equal(false);
+  });
+
+  it('disposes such a service before the services it depends on', async () => {
+    const order: string[] = [];
+    class Db extends SyncService {
+      public async dispose(): Promise<void> {
+        order.push('Db');
+      }
+    }
+    class Late extends Slow {
+      @Autoinject(Db)
+      protected Db!: Db;
+
+      public async dispose(): Promise<void> {
+        order.push('Late');
+      }
+    }
+    class Early extends AsyncService {
+      public async dispose(): Promise<void> {
+        order.push('Early');
+        Slow.release();
+        await pending;
+      }
+    }
+    const c = new Container();
+    const pending = c.resolve(Late);
+    await c.resolve(Early);
+
+    await c.dispose();
+
+    expect(order).to.deep.equal(['Early', 'Late', 'Db']);
   });
 
   it('a resolve started after clearCache() gets its own instance, not the one started before', async () => {
