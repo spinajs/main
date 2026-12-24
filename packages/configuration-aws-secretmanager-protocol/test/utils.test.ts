@@ -2,6 +2,7 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
+import { inspect } from 'util';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { parseAwsPath, extractValue, resolveFallback, TtlCache, assignNested, extractWithFallback, parseBoolParam, warnUnknownParams } from '../src/utils.js';
 
@@ -91,6 +92,17 @@ describe('utils', () => {
 
     it('Should throw a clear error when the value is not valid JSON', () => {
       expect(() => extractValue('not json', 'a')).to.throw(/not valid JSON/);
+    });
+
+    it('Should not repeat the value in the error', () => {
+      let error: unknown;
+      try {
+        extractValue('made-up-value', 'a');
+      } catch (err) {
+        error = err;
+      }
+      expect(error).to.be.instanceOf(Error);
+      expect(inspect(error)).to.not.include('made-up');
     });
   });
 
@@ -213,6 +225,17 @@ describe('utils', () => {
   describe('extractWithFallback', () => {
     it('Should apply ?default= when the value is not valid JSON', () => {
       expect(extractWithFallback('nope', 'a', new URLSearchParams('default=d'), 'X', 'id')).to.eq('d');
+    });
+
+    it('Should not log the value when it applies the fallback', () => {
+      const warn = sinon.stub(InternalLogger, 'warn');
+      try {
+        extractWithFallback('made-up-value', 'a', new URLSearchParams('default=d'), 'X', 'id');
+        expect(warn.calledOnce).to.be.true;
+        expect(inspect(warn.args)).to.not.include('made-up');
+      } finally {
+        warn.restore();
+      }
     });
 
     it('Should throw on invalid JSON without a fallback', () => {

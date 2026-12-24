@@ -269,8 +269,9 @@ export function extractValue(value: string | Buffer | undefined, jsonPath?: stri
   let parsed: unknown;
   try {
     parsed = JSON.parse(value.toString());
-  } catch (err) {
-    throw new Error(`Cannot extract '${jsonPath}': value is not valid JSON (${err instanceof Error ? err.message : String(err)})`);
+  } catch {
+    // the message of JSON.parse quotes the value, which is a secret
+    throw new Error(`Cannot extract '${jsonPath}': value is not valid JSON`);
   }
   return getByPath(parsed, jsonPath);
 }
