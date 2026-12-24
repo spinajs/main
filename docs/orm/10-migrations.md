@@ -233,7 +233,7 @@ A migration belongs to every environment unless it is tagged:
 
 ### Discovery directories
 
-`FilesystemMigrationSource` scans the directories in `system.dirs.migrations`. When the key is absent or empty, it scans `DEFAULT_MIGRATION_DIRS`: `src/migrations`, `lib/migrations`, `dist/migrations`, `build/migrations` and `migrations`, under `process.cwd()`. A migration found at the same path, relative to its directory and without the extension, in more than one default directory (`src/migrations/X.ts` and `lib/migrations/X.js`) is imported once, from the first directory whose copy imports. Configured directories are all imported.
+`FilesystemMigrationSource` scans the directories in `system.dirs.migrations`. While the list is empty, it scans `DEFAULT_MIGRATION_DIRS`: `src/migrations`, `lib/migrations`, `dist/migrations`, `build/migrations` and `migrations`, under `process.cwd()`. A migration found at the same path, relative to its directory and without the extension, in more than one default directory (`src/migrations/X.ts` and `lib/migrations/X.js`) is imported once, from the first directory whose copy imports. Configured directories are all imported.
 
 The scan is for the application's own migrations. An installed package registers its migrations when it is imported: its index exports them and `DiRegistryMigrationSource` returns them, so no package adds a directory to `system.dirs.migrations`. Such an entry would also turn the fallback directories off for every application that installs the package. In `migrate-up`, list the module that imports your packages in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration).
 
