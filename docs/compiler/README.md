@@ -32,7 +32,7 @@ The commands `spinajs build` and `spinajs doctor` are part of [`@spinajs/cli`](.
 | [Route wire format](03-route-wire-format.md) | See the full path of a route and how a client sends each argument |
 | [Runtime types](04-runtime-types.md) | See the types the manifest keeps for an app built without decorator metadata |
 | [Schema derivation](05-schema-derivation.md) | Get JSON Schemas from the TypeScript types of arguments, replies and messages |
-| [Declaration markers](markers.md) | Write a JSDoc tag that tells the compiler what a declaration of your package is |
+| [Declaration markers](markers.md) | Write a JSDoc tag that tells the compiler what a declaration is, in apps that allow it |
 
 ### APIs for scripts and packages
 
@@ -65,7 +65,7 @@ Continue with [Find and fix wiring mistakes with spinajs doctor](recipes/01-fix-
 
 ## Not in this package
 
-It has no command of its own: `@spinajs/cli` holds `spinajs build` and `spinajs doctor`. It reads your source and never runs it, and it never starts the DI container. An app reads its manifest at boot with `@spinajs/manifest`, so production does not need this package.
+It has no command of its own: `@spinajs/cli` holds `spinajs build` and `spinajs doctor`. It reads your source and never runs it, and it never starts the DI container. An app with `system.manifest.mode` set to `prefer` or `require` reads its manifest at boot with `@spinajs/manifest`, so production does not need this package.
 
 ## What is extracted
 
