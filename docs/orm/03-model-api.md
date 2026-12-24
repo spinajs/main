@@ -55,7 +55,7 @@ Every method below is bound by `Orm`. Before `Orm` resolves, or on a class witho
 | `truncate()` | truncate builder | Clears the table. |
 | `create(data)` | `Promise<model>` | `new Model(data)`, then `insert()`. |
 | `getOrCreate(pk, data?)` | `Promise<model>` | Looks up by `pk` (skipped when `null`) and by every `Unique` column with its value from `data`; without `pk`, also by the key `data` carries. A `Unique` column missing from `data` rejects with `InvalidArgument`. Inserts `new Model(data)` when nothing matches. |
-| `getOrNew(data?)` | `Promise<model>` | Looks up by every unique column (composite constraints included) and primary-key column present in `data`. Returns `new Model(data)` without saving when nothing matches; an auto-increment key is then deleted from the `data` object you passed. |
+| `getOrNew(data?)` | `Promise<model>` | Looks up by every unique column (composite constraints included) and primary-key column present in `data`. Returns `new Model(data)` without saving when nothing matches; an auto-increment key in `data` is then left out of the model. |
 | `populate(relation, owner)` | select builder | Rows of one relation of `owner`. See [Relations](06-relations.md). |
 | `whereExists(relation \| query, callback?)` / `whereNotExists(...)` | select builder | Filters by a related row. See [Relations](06-relations.md). |
 | `transaction(callback, options?)` | `Promise<R>` | Runs `callback` in a transaction on the model's connection. See [Transactions](08-transactions.md). |
