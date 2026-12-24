@@ -154,8 +154,7 @@ process.exit(1);
 
 ### Spill undelivered entries to a local NDJSON file
 
-```ts sample
-// config/logger.js
+```ts sample title="src/config/logger.ts"
 export default {
   logger: {
     targets: [

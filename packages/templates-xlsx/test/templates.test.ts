@@ -1,7 +1,7 @@
 import { Templates } from '@spinajs/templates';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { join, normalize, resolve } from 'path';
-import _ from 'lodash';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
@@ -10,12 +10,6 @@ import '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
-
-export function mergeArrays(target: any, source: any) {
-  if (_.isArray(target)) {
-    return target.concat(source);
-  }
-}
 
 export function dir(path: string) {
   return resolve(normalize(join(process.cwd(), 'test', path)));
@@ -27,38 +21,32 @@ export class ConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
+    return {
+      intl: {
+        defaultLocale: 'pl',
 
-    _.mergeWith(
-      this.Config,
-      {
-        intl: {
-          defaultLocale: 'pl',
-
-          // supported locales
-          locales: ['en'],
-        },
-        logger: {
-          targets: [
-            {
-              name: 'Empty',
-              type: 'BlackHoleTarget',
-              layout: '{datetime} {level} {message} {error} duration: {duration} ({logger})',
-            },
-          ],
-
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-        system: {
-          dirs: {
-            locales: [dir('./lang')],
-            templates: [dir('./templates')],
+        // supported locales
+        locales: ['en'],
+      },
+      logger: {
+        targets: [
+          {
+            name: 'Empty',
+            type: 'BlackHoleTarget',
+            layout: '{datetime} {level} {message} {error} duration: {duration} ({logger})',
           },
+        ],
+
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
+      },
+      system: {
+        dirs: {
+          locales: [dir('./lang')],
+          templates: [dir('./templates')],
         },
       },
-      mergeArrays,
-    );
+    };
   }
 }
 

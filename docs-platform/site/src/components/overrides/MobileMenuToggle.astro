@@ -1,0 +1,37 @@
+---
+// Replaces Starlight 0.43's version: other icons, and no filled circle.
+import Icon from '../ui/Icon.astro';
+---
+
+<button type="button" popovertarget="starlight__sidebar" class="menu-button md:sl-hidden print:hidden">
+  <span class="open"><Icon name="menu" /></span>
+  <span class="close"><Icon name="close" /></span>
+  <span class="sr-only">{Astro.locals.t('menuButton.accessibleLabel')}</span>
+</button>
+
+<style>
+  .menu-button {
+    position: fixed;
+    /* The icon, not the button around it, lines up with the text below. */
+    inset: calc((var(--sl-nav-height) - var(--sl-menu-button-size)) / 2) calc(var(--sl-nav-pad-x) - 0.75rem) auto auto;
+    z-index: var(--sl-z-index-navbar);
+    width: var(--sl-menu-button-size);
+    height: var(--sl-menu-button-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--docs-radius);
+    background: none;
+    color: var(--docs-text);
+    cursor: pointer;
+  }
+
+  .menu-button :global(svg) {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  .menu-button:has(~ :popover-open) .open,
+  .menu-button:not(:has(~ :popover-open)) .close {
+    display: none;
+  }
+</style>

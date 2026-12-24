@@ -59,7 +59,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of every authz table and migration. The package config sets the default; the app's value wins. |
+| `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of every authz table and migration. The package config of `@spinajs/authz-orm` sets the default; the app's value wins. |
 | `authz.rbac.stores.assignments` | `string[]` | `['DbAssignmentStore']` | registered store class names | The assignment store. |
 | `authz.rbac.stores.membership` | `string[]` | `['DbMembershipStore']` when the assignment store is `DbAssignmentStore`, else `[]` | registered store class names | The closure of subject sets. |
 | `authz.rbac.stores.rules` | `string[]` | `['ConfigRuleStore']` | `ConfigRuleStore`, `DbRuleStore` | Add `DbRuleStore` for rules written through `AuthzAdmin`. |
@@ -282,7 +282,7 @@ policy and show no rows).
 | `AuthzAdminIdempotency_2026_10_02_00_01_00` | `authz` | Creates `authz_admin_idempotency`. |
 | `AuthzRbacBinaryIds_2026_11_26_00_00_00` | `authz` | On MySQL, gives the id columns a binary collation; elsewhere nothing. |
 
-Apply them with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations); the app and the CLI commands refuse to boot while they are pending.
+Apply them with [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations); the app and the CLI commands refuse to boot while they are pending.
 
 The first two migrations create tables only; none reads, copies or alters another table. Roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)).
 

@@ -20,7 +20,7 @@ The manifest describes the compiled app, and it records the configuration the bu
 3. **Optionally run `spinajs doctor`** on the manifest: `spinajs doctor --format github` in CI, plain `spinajs doctor` in a Dockerfile.
 4. **Optionally pre-build the controller cache** if the image also runs with `system.manifest.mode` `off`: `spinajs http:controllers:cache`. With a manifest in effect the cache is not read for parameter names ([Controller cache and CLI](../http/21-controller-cache-and-cli.md)).
 5. **Ship** `lib/`, `app.manifest.json`, `package.json` and a production `node_modules`. In `require` mode the runtime loads neither `typescript` nor the compiler, and `glob` only for a translation or schema dir that exists, a package fragment without `configFiles` or a config dir with glob syntax in its path ([Modes](04-runtime-modes.md#modes)). Keep `glob` installed: the packages still depend on it.
-6. **Start the app with the manifest on:** `SPINAJS_MANIFEST_MODE=require`, or `system.manifest.mode` in a config file of the app.
+6. **Start the app with the manifest on:** set `SPINAJS_MANIFEST_MODE=require` where the app starts. `system.manifest.mode` in a config file works too, but `spinajs build` reads the same file and with `require` it stops while there is no manifest: then run step 2 with `SPINAJS_MANIFEST_MODE=off`.
 
 A Dockerfile that follows these steps (an illustration of the order, not a tested image):
 
@@ -81,7 +81,7 @@ To check a deployed app against its pull request:
 
 1. Take the hash from the `hash` row of the CI build that made the image. That build is the authoritative source. The pull request's manifest diff is a preview: on `pull_request`, `actions/checkout` builds the merge of the head into the base as it was then (`refs/pull/<n>/merge`), so its head hash matches the image only if the base did not move before the merge.
 2. Read the running one: `curl -s https://<host>/telemetry/health | jq -r .manifest.hash`.
-3. Compare. The diff's 12 characters are the start of the full hash. A hash that differs from the image build's means the app runs a manifest from another build; one that differs only from the pull request's diff may come from a base that moved. `null` means it booted without a manifest: `off`, or `prefer` with a missing or stale file, which `prefer` falls back from. Run production in `require`, where neither can happen.
+3. Compare. The diff's 12 characters are the start of the full hash. A hash that differs from the image build's means the app runs a manifest from another build; one that differs only from the pull request's diff may come from a base that moved. `null` means it booted without a manifest: `off`, or `prefer` with a missing or edited file, which `prefer` falls back from. Run production in `require`, where neither can happen.
 
 The hash leaves out `app.root`, `generatedAt` and `compilerVersion`, so building in another folder or at another time gives the same hash. It covers `buildEnv` and the dirs the build read, so the build that the pull request diffs and the build of the image must run under the same `APP_ENV` and with the same `--app`, `--apppath` and `--config-path`, from the folder the app runs from, or the hashes differ for that reason alone. Use the same compiler version too: the compiler decides the content, although its version is outside the hash. The hash names the manifest, not the compiled code: a `lib/` from another build that still exports every listed class boots with it.
 

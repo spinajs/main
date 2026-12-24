@@ -23,9 +23,6 @@
     }
   },
   "packages/authn-http/test/v3-app/app.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
@@ -111,9 +108,6 @@
     }
   },
   "packages/authn-http/test/v3/authn-middleware.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 49
     },
@@ -162,11 +156,6 @@
     }
   },
   "packages/authn-http/test/v3/http-config.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3/n8b-gate-config.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -318,9 +307,6 @@
     }
   },
   "packages/authn-local/test/kit-harness.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-function-type": {
       "count": 3
     }
@@ -508,9 +494,6 @@
     }
   },
   "packages/authn-orm/test/support/db.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "preserve-caught-error": {
       "count": 1
     }
@@ -542,7 +525,7 @@
   },
   "packages/authn-session/test/support.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 1
     }
   },
   "packages/authn-testing/src/behaviour/A07-session-ids.spec.ts": {
@@ -679,11 +662,6 @@
     }
   },
   "packages/authn-totp/test/v3/harness.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/authn-totp/test/v3/support/sqlite.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -1301,7 +1279,7 @@
   },
   "packages/authz-http/test/link-source.test.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 10
+      "count": 9
     }
   },
   "packages/authz-http/test/principals.test.ts": {
@@ -1402,11 +1380,6 @@
   "packages/authz-orm/test/ancestors/middleware.test.ts": {
     "promise/param-names": {
       "count": 1
-    }
-  },
-  "packages/authz-orm/test/ancestors/reparent.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
     }
   },
   "packages/authz-orm/test/audit.test.ts": {
@@ -1925,9 +1898,6 @@
   "packages/authz-rbac/test/stores/config-role-store.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 4
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/authz-rbac/test/stores/db-assignment-store.test.ts": {
@@ -2451,7 +2421,7 @@
   },
   "packages/authz/src/contracts/filter.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 17
+      "count": 16
     },
     "complexity": {
       "count": 3
@@ -2530,9 +2500,6 @@
     }
   },
   "packages/authz/src/engine/validate.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     }
@@ -2874,9 +2841,6 @@
     }
   },
   "packages/authz/test/host/defaults.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 15
-    },
     "promise/param-names": {
       "count": 1
     }
@@ -3396,11 +3360,8 @@
     }
   },
   "packages/email/test/redact.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
+      "count": 2
     }
   },
   "packages/email/test/redirect.service.test.ts": {
@@ -3787,11 +3748,6 @@
       "count": 1
     }
   },
-  "packages/http-socket/src/registry.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/http-socket/src/server.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
@@ -4118,9 +4074,6 @@
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-enum-comparison": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
@@ -4314,7 +4267,7 @@
       "count": 4
     },
     "promise/always-return": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/http/src/server.ts": {
@@ -4388,11 +4341,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3
-    }
-  },
-  "packages/http/test/cors.test.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 23
     }
   },
   "packages/http/test/dto/index.ts": {
@@ -5198,14 +5146,8 @@
     "@typescript-eslint/no-floating-promises": {
       "count": 2
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 39
+      "count": 7
     },
     "@typescript-eslint/unbound-method": {
       "count": 10
@@ -5276,11 +5218,6 @@
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 2
-    }
-  },
-  "packages/orm-mssql/test/util.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/orm-mssql/test/view.test.ts": {
@@ -5358,7 +5295,7 @@
   },
   "packages/orm-mysql/test/pool.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 12
+      "count": 10
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
@@ -5381,11 +5318,6 @@
       "count": 3
     },
     "prettier/prettier": {
-      "count": 1
-    }
-  },
-  "packages/orm-mysql/test/util.ts": {
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
@@ -5422,7 +5354,7 @@
   },
   "packages/orm-postgres/test/fixture.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/orm-postgres/test/models/exists.ts": {
@@ -5520,7 +5452,7 @@
       "count": 4
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 2
+      "count": 1
     },
     "prettier/prettier": {
       "count": 1
@@ -6064,11 +5996,6 @@
       "count": 1
     },
     "prettier/prettier": {
-      "count": 1
-    }
-  },
-  "packages/orm-sqlite/test/util.ts": {
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
@@ -6750,9 +6677,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 6
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     },
     "prettier/prettier": {
       "count": 1
@@ -7774,11 +7698,6 @@
       "count": 6
     }
   },
-  "packages/templates-xlsx/test/templates.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/templates/src/renderHelpers.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -7787,12 +7706,6 @@
   "packages/templates/test/templates.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 11
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -8036,7 +7949,7 @@
   },
   "packages/users/src/actions.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1

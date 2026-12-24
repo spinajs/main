@@ -34,7 +34,6 @@ export default {
     ],
   },
   http: { cookie: { secret: process.env.COOKIE_SECRET } },
-  system: { manifest: { mode: 'require' } },
 };
 ```
 
@@ -167,7 +166,7 @@ sequenceDiagram
 - **Settings changed at run time.** Database-stored values with an HTTP API: [Change settings at runtime safely](../configuration/recipes/06-change-settings-at-runtime.md).
 - **One file, no `node_modules`.** The bundle recipe builds `app.mjs` with esbuild and boots it in `require` mode; see [One-file bundle](../manifest/deploying.md#one-file-bundle).
 - **The manifest diff as a PR comment.** See [Manifest diff and CI](../manifest/diff-and-ci.md).
-- **Typed config paths.** `spinajs generate:config-types` writes the paths `Configuration.get()` and `@Config()` accept, so a typo fails the compile; see [`@spinajs/cli`](../cli/README.md#generating-typed-config-paths).
+- **Typed config paths.** `spinajs generate:config-types` writes the paths `Configuration.get()` and `@Config()` accept, so a typo fails the compile; see [`@spinajs/cli`](../cli/08-command-reference.md#generateconfig-types).
 - **More CI gates.** See [Gate a CI pipeline on spinajs commands](../cli/recipes/08-gate-ci.md).
 
 ## Pitfalls
@@ -175,6 +174,7 @@ sequenceDiagram
 - **`spinajs build` reads `lib/`, not `src/`.** Compile first; a build that finds no `system.dirs` mapping to the app stops with `CMP007`.
 - **Build where the app runs.** Run it from the app's folder with the same `APP_ENV`, `--app`, `--apppath` and `--config-path` as the deployment, or the hashes differ and classes outside the scanned dirs are missing (`CMP006`).
 - **Rebuild the manifest after every change** to a controller, DTO, model, migration, schedule or `@spinajs/*` version. No mode notices every source change made after the build: a new controller is not loaded, and a changed DTO is checked against its old schema ([When to build again](../build-to-running-app.md#when-to-build-again)).
+- **`require` before the manifest exists.** `spinajs build` loads the same configuration as the app, so with `system.manifest.mode: 'require'` in `app.prod.ts` it stops with `ManifestMissing`. Set `SPINAJS_MANIFEST_MODE=require` only where the app starts, as the second stage of the Dockerfile does.
 - **`prefer` is not a safety net.** It falls back to discovery when the file is missing and skips what it cannot verify. Run production and CI in `require`.
 - **Config arrays replace.** Your `http.middlewares` list drops the shipped ones; start from `defaultMiddlewares()` when you change it.
 - **The public cookie secret.** `http.cookie.secret` keeps a public default; outside development and test the session cookie refuses it. Set it from the environment.

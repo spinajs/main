@@ -7,7 +7,7 @@ import { Logger, Log } from '@spinajs/log';
 import { DataValidator } from '@spinajs/validation';
 import { Configuration } from '@spinajs/configuration';
 import { configuredMountPath, controllerMountPath } from '@spinajs/manifest';
-import { IController, IControllerDescriptor, IActionLocalStoregeContext, IRoute, ParameterType, RouteMiddleware } from './interfaces.js';
+import { IController, IControllerDescriptor, IActionLocalStoregeContext, IRoute, ParameterType, RouteMiddleware, RouteType } from './interfaces.js';
 import { CONTROLLED_DESCRIPTOR_SYMBOL } from './decorators.js';
 import { RouteRegistrationException } from './exceptions.js';
 import { __handle_error__ } from './error.js';
@@ -22,7 +22,9 @@ import { RouteIndex } from './route-index.js';
 // Own metadata only: an undecorated class would report the file of the base whose descriptor it reads.
 const ownSourceFile = (type: object): string | undefined => (Reflect.getOwnMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, (type as { prototype: object }).prototype) as IControllerDescriptor | undefined)?.SourceFile;
 
-const takesUpload = (route: IRoute): boolean => [...(route.Parameters?.values() ?? [])].some((p) => p.Type === ParameterType.FromFile || p.Type === ParameterType.FromJSONFile);
+const UPLOAD_PARAMETERS: ReadonlySet<string> = new Set([ParameterType.FromFile, ParameterType.FromJSONFile]);
+
+const takesUpload = (route: IRoute): boolean => [...(route.Parameters?.values() ?? [])].some((p) => UPLOAD_PARAMETERS.has(p.Type));
 
 export abstract class BaseController extends AsyncService implements IController {
   /**
@@ -135,7 +137,7 @@ export abstract class BaseController extends AsyncService implements IController
       // Fail fast: an unknown route type means the route decorator never set a
       // valid express method — mounting the rest of the controller while
       // silently dropping this route would hide the bug.
-      if (route.InternalType === 'unknown') {
+      if (route.InternalType === RouteType.UNKNOWN) {
         throw new RouteRegistrationException(`Unknown route type for ${controller}::${String(route.Method)}`);
       }
 

@@ -14,10 +14,46 @@ Plain, direct, scannable. A reader finds the answer in seconds.
 
 ## Structure
 
-- Package README H1: `` # `@spinajs/<pkg>` ``. Feature page H1: the feature name.
-- Feature pages are numbered in reading order: `01-<feature>.md`, `02-<feature>.md`.
+- Package README: see [Package page](#package-page). Feature page H1: the feature name.
+- A new feature page gets the next free number: `NN-<feature>.md`. Existing files keep their names, because the name is the URL.
+- A guide shows the first command before the explanation. A reference page shows the table before the details.
+- Bullets by default. A numbered list for how something works, [steps](#steps) for actions the reader does in order.
 - Execution flows are numbered steps; each step names the class or method that runs it. A flow with several actors also gets a ` ```mermaid ` `sequenceDiagram`.
 - Link with relative paths (`../authz/README.md#anchor`). Link another package's docs instead of restating them.
+
+## Package page
+
+`docs/<pkg>/README.md` has one shape for all packages. Start from [templates/package-readme.md](templates/package-readme.md).
+
+| Order | Section | Content |
+| --- | --- | --- |
+| 1 | `` # `@spinajs/<pkg>` `` | The lead: one paragraph that says what the package does. About 260 characters, 400 at most |
+| 2 | `## Install` | The command and what the first sample needs. The rest goes after Quick start |
+| 3 | `## Features` | The feature table |
+| 4 | `## Quick start` | The smallest working sample |
+| 5 | `## Not in this package` | One short paragraph: what a reader would expect here, and where it is |
+| 6 | Other sections | "At a glance", extension points and similar |
+| 7 | `## Related packages` | One line per package: why it matters here |
+
+Leave out a section that has nothing to say. Facts for contributors go to `packages/<pkg>/CLAUDE.md`.
+
+### Feature table
+
+- The columns are `Feature | What it does`. One row per page, in reading order: a link and one line of text. The site shows each row as a card, and the link covers the card, so the first cell holds one link and nothing else.
+- Most packages need one plain table. A package with many pages gets groups: `###` headings, one table each. A group name says what is in it; "Guide" does not.
+- The last row of the last group is `[Recipes](recipes/README.md)`, when the package has recipes. It replaces a `## Recipes` section.
+
+The text of a row:
+
+- It says what the reader can do, in at most 90 characters.
+- It keeps the condition without which the feature does nothing: "needs a build manifest", "needs `@spinajs/http`".
+- It starts with "Write" or "Add your own" when the reader has to write the code.
+- "All", "every" and "the other packages" need a check. Otherwise write "most".
+- Nothing in "Not in this package" contradicts it.
+
+### READMEs in the old shape
+
+`docs-platform/model/src/readmes-not-in-new-shape.ts` names the READMEs whose shape `check:docs` does not check yet. To reshape one, remove its name first; [`check:docs`](#what-fails-the-build) then prints what is left. The list only shrinks: never add a name.
 
 ## Tables
 
@@ -25,6 +61,7 @@ Plain, direct, scannable. A reader finds the answer in seconds.
 - Decorators: `| Decorator | Target | Options | Effect |`.
 - Services: `| Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |`.
 - Schema: one table per DB table, `| Column | Type | Meaning |`.
+- A wide table scrolls inside its box on the site. Do not split it for its width.
 
 ## Code
 
@@ -51,15 +88,15 @@ A GitHub alert: the marker alone on the first quote line, the body below. Marker
 
 Pick the marker by what the reader risks:
 
-| Marker | Site box | Use it for |
+| Marker | Colour | Use it for |
 | --- | --- | --- |
-| `[!CAUTION]` | Danger | Data loss, a security hole, or an action that cannot be undone. |
-| `[!WARNING]` | Caution | A default or behaviour that silently does something else than a reader expects and breaks a production app. |
-| `[!NOTE]` | Note | Context a reader needs right at a code sample or table, for example "needs `system.manifest.mode` `prefer` or `require`". |
-| `[!TIP]` | Tip | At most one per page, in a README Quick start, when it saves real work. |
-| `[!IMPORTANT]` | Note, titled "Important" | Valid, but the criteria above decide; prefer `[!NOTE]`. |
+| `[!CAUTION]` | Red | Data loss, a security hole, or an action that cannot be undone. |
+| `[!WARNING]` | Orange | A default or behaviour that silently does something else than a reader expects and breaks a production app. |
+| `[!NOTE]` | Green | Context a reader needs right at a code sample or table, for example "needs `system.manifest.mode` `prefer` or `require`". |
+| `[!TIP]` | Green | At most one per page, in a README Quick start, when it saves real work. |
+| `[!IMPORTANT]` | Green | Valid, but the criteria above decide; prefer `[!NOTE]`. |
 
-The box title is always the GitHub word (Warning, Caution); the Site box column names only the box colour.
+The label of the box is the marker's word.
 
 - At most two callouts per page. Zero is a good result.
 - A callout sits directly after the paragraph, table or code it qualifies.
@@ -77,12 +114,12 @@ The box title is always the GitHub word (Warning, Caution); the Site box column 
 
 - The title is a relative path: `/` separators, no `..`, no leading `/` or drive letter. Double or single quotes.
 - On a ` ```ts sample ` the title also names a `.ts` file, has no spaces and no `./` segment, and is unique on the page.
-- GitHub hides it; the site shows it as the frame title. The sample checker writes titled samples of one page into one project folder, so they import each other (`../models/invoice.js`).
+- GitHub hides it; the site shows it in a bar above the code. A block without a title has no bar. The sample checker writes titled samples of one page into one project folder, so they import each other (`../models/invoice.js`).
 - A page that shows two versions of one file uses untitled fences with a first-line comment (`// src/index.ts`): two equal titles clash.
 
 ### Tabs
 
-Two or more titled fences in a row, with nothing between them, become one tab set. The tab labels are the titles, unique within the set.
+Two or more titled fences in a row, with nothing between them, become one code block with tabs. The tab labels are the titles, unique within the set.
 
 ````markdown
 ```ts sample title="src/controllers/invoices.ts"
@@ -96,9 +133,13 @@ Two or more titled fences in a row, with nothing between them, become one tab se
 - Tabs only for files that belong together: a controller and the `src/index.ts` that boots it.
 - To show two titled files one after the other without tabs, put a sentence between them.
 
+### Diffs
+
+A ` ```diff ` fence: lines that start with `-` are red, lines that start with `+` are green.
+
 ### Steps
 
-A heading whose text is exactly `Steps`, followed by a numbered list, renders as a numbered steps rail.
+A heading whose text is exactly `Steps`, followed by a numbered list, renders as numbered boxes joined by a line.
 
 ````markdown
 ## Steps
@@ -113,6 +154,7 @@ A heading whose text is exactly `Steps`, followed by a numbered list, renders as
 ````
 
 - Code and paragraphs between items belong to the step above. Continue the numbering after a code block (`2.`).
+- A block after the last item stays below the list, for example the complete sample of a recipe. Indent it to make it part of the last step.
 - A `Steps` section that does not start with a numbered list stays a plain section.
 
 ### File trees
@@ -132,6 +174,14 @@ my-app/
 
 - One entry per line. Depth by two-space indentation or by box-drawing guides (`├── `, `└── `, `│   `); never skip a level.
 - Folders end with `/`. ` # text` after a name is a comment.
+
+### Diagrams
+
+A ` ```mermaid ` fence. The site draws it once per theme, at its real size; a wide one scrolls.
+
+- Set no colours in it: they would be the same in both themes.
+- Say in the paragraph before it what it shows.
+- `check:docs` does not parse diagrams. The site build shows a broken one as code and prints a warning.
 
 ### Status lines
 
@@ -169,4 +219,10 @@ One package per row. Its text is one line of about 90 characters that says what 
 
 ### What fails the build
 
-An unknown alert marker; a `Status:` paragraph below a heading that matches none of the forms; a title that is not a safe relative path; a repeated title in one tab set; a `tree` fence that skips a level; a package row with no or an unknown Kind. Anything else falls back to plain Markdown.
+`npm run check:docs -w @docs-platform/site`, run in `docs-platform/`, prints each problem with file and line, and nothing else when the docs are clean. It reads only files git tracks: `git add` a new page first. For the folder of a new package, run `npm run docs:gitignore` in the repository root before that.
+
+- A link to a missing page, heading or file.
+- An unknown alert marker; a `Status:` paragraph below a heading that matches none of the forms; a title that is not a safe relative path; a repeated title in one tab set; a `tree` fence that skips a level or indents with tabs; a package row with no or an unknown Kind.
+- In a package README: the order of sections, the columns and groups of the feature table, the length of the lead and of a row text, a page of the package without a row or with two. A subfolder needs one row, to its `README.md`.
+
+Anything else falls back to plain Markdown.

@@ -4,7 +4,7 @@ import { configAt, type DoctorContext } from '../rule.js';
 import { withoutIgnoredBy } from './authz-entries.js';
 import { ownPackage } from '../own-packages.js';
 
-/** What `@spinajs/tenancy-orm` uses where neither the model nor `tenancy.orm` states a column (`TENANCY_ORM_DEFAULTS`). */
+/** The `tenancy.orm.column` default of `@spinajs/tenancy-orm`'s configuration schema. */
 const DEFAULT_COLUMN = 'tenant_id';
 
 export type Isolation = 'row' | 'schema';

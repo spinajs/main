@@ -193,9 +193,8 @@ export class Orm extends AsyncService {
   @Autoinject()
   protected Configuration: Configuration;
 
-  /** `db.StrictTableCheck`: only an explicit `false` turns it off, so a configuration replaced after validation keeps it on. */
   public get StrictTableCheck(): boolean {
-    return this.Configuration.get<boolean>('db.StrictTableCheck', true) !== false;
+    return this.Configuration.get<boolean>('db.StrictTableCheck');
   }
 
   /**
@@ -354,7 +353,7 @@ export class Orm extends AsyncService {
   // A warning, not a refusal: a process may lack the models of a table that another process of the application writes.
   protected warnUnmatchedRequiredTables(): void {
     const tables = this.Models.flatMap((m) => extractModelDescriptor(m.type)?.TableName ?? []);
-    for (const table of unmatchedTables(this.Configuration.get<string[]>('db.WriteCapture.Required', []), tables)) {
+    for (const table of unmatchedTables(this.Configuration.get<string[]>('db.WriteCapture.Required'), tables)) {
       this.Log.warn({ table }, 'db.WriteCapture.Required lists ${table}, and no model of this process has that table: here only its writes that go past a model are refused');
     }
   }
@@ -623,7 +622,7 @@ export class Orm extends AsyncService {
   }
 
   private async createConnections() {
-    const cConnections = this.Configuration.get<IDriverOptions[]>('db.Connections', []);
+    const cConnections = this.Configuration.get<IDriverOptions[]>('db.Connections');
 
     for (const c of cConnections) {
       const parameters = _.pick(c, CFG_PROPS);

@@ -7,6 +7,7 @@
  * with `_a` and `_b` appended.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, createQuery, HasMany, InsertQueryBuilder, Model, ModelBase, Orm, OrphanPolicy, Primary, QueryContext, Relation, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
@@ -65,20 +66,20 @@ class Recorder extends WriteObserver {
 }
 
 class SharedServerConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = {
-      ...(this.Config.db as object),
-      Migration: { Startup: false },
-      StrictTableCheck: false,
-      DefaultConnection: 'shared-a',
-      Connections: [
-        { Driver: 'orm-driver-mysql', Name: 'shared-a', ...SERVER, Database: ROOT_DATABASE, SharedServer: 'mysql' },
-        // One pooled connection keeps the session's lock wait timeout set below, and no retry: a lock wait timeout is
-        // retried outside a transaction, so a key select waiting on the save's own lock would wait several times.
-        { Driver: 'orm-driver-mysql', Name: 'shared-b', ...SERVER, Database: ITEM_DATABASE, SharedServer: 'mysql', Pool: { Max: 1 }, Resilience: { MaxRetries: 0 } },
-      ],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        Migration: { Startup: false },
+        StrictTableCheck: false,
+        DefaultConnection: 'shared-a',
+        Connections: [
+          { Driver: 'orm-driver-mysql', Name: 'shared-a', ...SERVER, Database: ROOT_DATABASE, SharedServer: 'mysql' },
+          // One pooled connection keeps the session's lock wait timeout set below, and no retry: a lock wait timeout is
+          // retried outside a transaction, so a key select waiting on the save's own lock would wait several times.
+          { Driver: 'orm-driver-mysql', Name: 'shared-b', ...SERVER, Database: ITEM_DATABASE, SharedServer: 'mysql', Pool: { Max: 1 }, Resilience: { MaxRetries: 0 } },
+        ],
+      },
     };
   }
 }

@@ -117,7 +117,7 @@ export interface IHttpServerConfiguration {
   static: {
     /** false: the StaticFiles middleware serves no `Static` entry. Default true. */
     enabled: boolean;
-    /** The `Order` of the StaticFiles server middleware. Default 4.5; `Infinity` mounts it after all of them. */
+    /** The `Order` of the StaticFiles server middleware. Default 4.5; a number above every other `Order` mounts it last. */
     order: number;
   };
 

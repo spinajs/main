@@ -54,13 +54,17 @@ Full documentation lives in **[docs/](../../docs/orm/)**.
 | [Models](../../docs/orm/02-models.md) | Declares a model class over a table: primary keys, timestamps, soft delete, archiving and hidden columns |
 | [Model API](../../docs/orm/03-model-api.md) | Static and instance methods on `ModelBase`: get, find, where, insert, update, destroy, scopes |
 | [Converters and hydration](../../docs/orm/04-converters-and-hydration.md) | Converts column values between the database and JS, and maps rows to models and back |
-| [Query builder](../../docs/orm/05-query-builder.md) | Builds select, insert, update and delete queries, and hooks query and model middleware |
+| [Query builder](../../docs/orm/05-query-builder.md) | Builds selects: columns, joins, sorting, limits |
+| [Filtering](../../docs/orm/28-filtering.md) | Chooses rows by conditions |
+| [Insert, update and delete](../../docs/orm/29-insert-update-and-delete.md) | Writes rows by condition, upserts |
+| [Query middlewares](../../docs/orm/30-query-middlewares.md) | Runs code around each statement |
 | [Scopes and builder extensions](../../docs/orm/16-scopes-and-builder-extensions.md) | Adds your own methods to query builders: per-model scopes, prototype extensions, builder subclasses |
 | [Relations](../../docs/orm/06-relations.md) | Declares belongs-to, one-to-many and many-to-many relations, populates them and queries by them |
 | [Unit of work](../../docs/orm/07-unit-of-work.md) | Saves a model graph in dependency order with dirty tracking, an identity map and orphan policies |
 | [Transactions](../../docs/orm/08-transactions.md) | Runs queries and saves atomically, with isolation levels |
 | [Schema builder](../../docs/orm/09-schema-builder.md) | Creates and alters tables, columns, indexes, foreign keys, views, events and databases |
-| [Migrations](../../docs/orm/10-migrations.md) | Discovers, orders, locks and runs migrations, per environment, from `migrate-up`; the boot check |
+| [Migrations](../../docs/orm/10-migrations.md) | Writes and discovers migrations, per environment |
+| [Running migrations](../../docs/orm/31-running-migrations.md) | Applies, locks, rolls back; the boot check |
 | [JSON schema](../../docs/orm/11-json-schema.md) | Builds a JSON schema from a model for validation |
 | [Architecture](../../docs/orm/12-architecture.md) | How a query becomes SQL, and the extension points a dialect driver implements |
 | [Observability and resilience](../../docs/orm/13-observability-and-resilience.md) | Pool metrics, connection state and retry with backoff |

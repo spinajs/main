@@ -98,7 +98,7 @@ Register a schema in one of three ways:
 
 ### Schemas: register for a module
 
-Register at import, so a late-loaded module is still checked, and again in a `Bootstrapper`, because `DI.clearCache()` drops the import-time registration and a module's top level runs once per process.
+Register at import, so a late-loaded module is still checked, and again in a `Bootstrapper`, because `DI.uncache('__configurationSchema__')` drops the import-time registration and a module's top level runs once per process. `DI.clearCache()` keeps it: it clears resolved instances, not registered values.
 
 ```ts sample
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';

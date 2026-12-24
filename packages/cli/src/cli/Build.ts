@@ -153,7 +153,7 @@ export class Build extends CliCommand {
    */
   private appDirs(options: BuildOptions): AppDirs | undefined {
     if (!this.Config) return undefined;
-    const dirs = this.Config.get<Record<string, unknown>>(['system', 'dirs'], {});
+    const dirs = this.Config.get<Record<string, unknown>>(['system', 'dirs']);
     const paths = (value: unknown): string[] => [value].flat().filter((d) => typeof d === 'string').map(dirOf);
     const effectiveDirs = Object.fromEntries(Object.entries(dirs).map(([key, value]) => [key, paths(value)]));
     const { RunApp, AppBaseDir } = this.Config;

@@ -73,16 +73,16 @@ describe('a replace that deletes a resource row', function () {
     undo.push(testHost.registerInRoot(ScopeForgetter, testHost.instance(store)));
     await createAncestorTable(db, 'sqlite');
     // Each names no parent and no @Parent names it: the types whose inserts had no observer work.
-    Memo = (await db.define({
+    Memo = await db.define({
       name: 'Memo',
       columns: { code: 'TEXT UNIQUE', title: 'TEXT', deleted_at: 'TEXT' },
       decorate: (c, proto) => {
         AccessResource('memo')(c);
         (SoftDelete() as PropertyDecorator)(proto, 'deleted_at');
       },
-    })) as M;
-    Plain = (await db.define({ name: 'Plain', columns: { code: 'TEXT UNIQUE' }, decorate: (c) => AccessResource('plain')(c) })) as M;
-    Pair = (await db.define({ name: 'Pair', columns: { code: 'TEXT', kind: 'TEXT' }, decorate: (c) => AccessResource('pair')(c) })) as M;
+    });
+    Plain = await db.define({ name: 'Plain', columns: { code: 'TEXT UNIQUE' }, decorate: (c) => AccessResource('plain')(c) });
+    Pair = await db.define({ name: 'Pair', columns: { code: 'TEXT', kind: 'TEXT' }, decorate: (c) => AccessResource('pair')(c) });
     await db.raw(`CREATE UNIQUE INDEX "ux_${db.table(Pair)}" ON "${db.table(Pair)}" ("code", "kind")`);
     await (await testHost.domains()).service('root');
     bus.subscribe((change) => published.push(change));

@@ -4,6 +4,7 @@ import { Configuration, cfg as configured } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { BlackHoleQueueClient, QueueService } from '@spinajs/queue';
+import type { IMessageRoutingOption } from '@spinajs/queue';
 
 import { AuditBatchRecorded } from './event.js';
 import type { WireAuditEvent } from './event.js';
@@ -13,18 +14,15 @@ import { batchSignature, signingKey } from './signing.js';
 // Room for the message envelope (name, type, ids, headers, trail, source) around the events.
 const ENVELOPE_BYTES = 512;
 
-function connectionOf(route: unknown): string | undefined {
-  if (typeof route !== 'object' || route === null || !('connection' in route)) return undefined;
-  return typeof route.connection === 'string' ? route.connection : undefined;
-}
+// A string route names a channel on the default connection.
+type Route = string | IMessageRoutingOption;
 
 /** The connections QueueService sends an event of this name to: `queue.routing.<name>`, else `queue.default`. */
 export function routedConnections(eventName: string): string[] {
-  const cfg = DI.get(Configuration);
-  const fallback = cfg?.get<unknown>(['queue', 'default']);
-  const route = cfg?.get<unknown>(['queue', 'routing', eventName]);
-  const routes: unknown[] = Array.isArray(route) ? route : [route];
-  return [...new Set(routes.map((r) => connectionOf(r) ?? (typeof fallback === 'string' ? fallback : '')))];
+  const fallback = configured<string>('queue.default');
+  const route = DI.get(Configuration)!.get<Route | Route[] | undefined>(['queue', 'routing', eventName]);
+  const routes = Array.isArray(route) ? route : [route];
+  return [...new Set(routes.map((r) => (typeof r === 'object' ? r.connection : undefined) ?? fallback))];
 }
 
 /**

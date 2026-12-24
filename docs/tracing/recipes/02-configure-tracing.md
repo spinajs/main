@@ -80,12 +80,12 @@ export async function tracingStatus(): Promise<string> {
 2. Bootstrappers run before the configuration resolves, so the bootstrapper waits for the `di.resolved.Configuration` event, then calls `readTracingOptions()` and `ensureTracing()`.
 3. `ensureTracing()` does nothing when tracing is disabled or already started. When another OpenTelemetry SDK is already registered, it leaves that SDK in place and reports owner `'external'`.
 4. Otherwise it registers a `BasicTracerProvider` with the service name and resource attributes, an `AsyncLocalStorage` context manager, and the W3C propagator (`traceparent`, `tracestate`, `baggage`). Its only processor is the `SpanProcessorHub`, which exporters attach to.
-5. The sampler is wrapped in `HubSampler`. While the hub has no processor other than enrichers, it answers "do not record" without asking your sampler. This is the **id-only mode**: spans get trace and span ids, `traceparent` headers flow in and out, and nothing is recorded or exported.
+5. The sampler is wrapped in `HubSampler`. While the hub has no processor other than enrichers, it answers "do not record" without asking your sampler. This is the **id-only mode**: spans get trace and span ids, an inbound `traceparent` is continued, `injectTraceContext()` passes it on, and nothing is recorded or exported.
 6. Once a processor is attached, your sampler decides for each new span.
 
 ## Variations
 
-- **Turn tracing off.** `tracing: { enabled: false }`. `withSpan` still runs your code; its spans are no-ops with an all-zero trace id, and outgoing calls carry no `traceparent`. See [Who owns tracing](../02-provider-sampling-and-processors.md#who-owns-tracing).
+- **Turn tracing off.** `tracing: { enabled: false }`. `withSpan` still runs your code; its spans are no-ops with an all-zero trace id, queue messages get no `traceparent` and `injectTraceContext(headers)` writes nothing. See [Who owns tracing](../02-provider-sampling-and-processors.md#who-owns-tracing).
 - **Bring your own OpenTelemetry SDK.** Register your provider (for example the Node SDK) before the app boots. SpinaJS detects it, reports owner `'external'` and starts nothing of its own; every SpinaJS span goes to your SDK through the global API. There is no hub then, so `@spinajs/telemetry-otel` stays inactive: add your exporters, and `TenantSpanProcessor` of [`@spinajs/tenancy-tracing`](../../tenancy-tracing/README.md), to your SDK.
 - **Set values per environment.** Put the sampler in an environment file such as `config/tracing.prod.js`; see [Environments](../../configuration/02-environments.md).
 - **Start tracing without the bootstrapper.** A script that does not run bootstrappers can call `ensureTracing(readTracingOptions(configuration))` itself. It is idempotent: the first call wins.

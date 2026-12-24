@@ -6,9 +6,10 @@ A route middleware that records HTTP requests in the audit trail of `@spinajs/au
 
 ```sh
 npm install @spinajs/audit-http @spinajs/audit-orm
+npx spinajs migrate-up
 ```
 
-The `default` trail is a table of `@spinajs/audit-orm`. To write to the log only, leave that package out and [set the store of the trail](01-audit.md#the-default-trail-needs-a-store).
+The `default` trail is the table `audit_event` of `@spinajs/audit-orm`. Import that package, or the application does not start. To write to the log only, leave it out and [set the store of the trail](01-audit.md#the-default-trail-needs-a-store).
 
 ## Features
 
@@ -21,6 +22,7 @@ The `default` trail is a table of `@spinajs/audit-orm`. To write to the log only
 
 ```ts sample
 import { Audit } from '@spinajs/audit-http';
+import '@spinajs/audit-orm'; // the store of the default trail
 import { BaseController, BasePath, Del, Middleware, NoContent, Param } from '@spinajs/http';
 
 @BasePath('admin/users')

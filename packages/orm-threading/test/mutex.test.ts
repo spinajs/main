@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { _modelProxyFactory, MigrationTransactionMode, Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { __mutex__, OrmMutex, dbNowMs } from '../src/index';
@@ -6,7 +7,6 @@ import { __mutex__, OrmMutex, dbNowMs } from '../src/index';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
-import _ from 'lodash';
 import { DI } from '@spinajs/di';
 import { join, normalize, resolve } from 'path';
 import { Mutex, mutex_create, mutex_get, mutex_delete, mutex_acquire, mutex_release, mutex_wait, mutex_renew, processIdentity } from '@spinajs/threading';
@@ -27,10 +27,8 @@ export class ConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(this.Config, {
+  protected onLoad(): IConfigLike {
+    return {
       logger: {
         targets: [
           {
@@ -58,7 +56,7 @@ export class ConnectionConf extends FrameworkConfiguration {
           },
         ],
       },
-    });
+    };
   }
 }
 

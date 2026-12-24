@@ -33,7 +33,7 @@ export async function start(): Promise<void> {
 }
 ```
 
-Give a role the permissions:
+Give a role the permissions. Roles and `authz:assign` need `@spinajs/authz-rbac`:
 
 ```ts sample
 // config/authz.ts
@@ -61,6 +61,8 @@ Content-Type: application/json
 { "wait": true }
 ```
 
+Without `-s` the role holds everywhere, also inside [every tenant](#permissions) the user can enter.
+
 ## Not in this package
 
 - Defining schedules, retries and steps: [`@spinajs/scheduler`](../scheduler/README.md).
@@ -71,19 +73,21 @@ Content-Type: application/json
 
 | Permission | Allows |
 | --- | --- |
-| `scheduler:read` | Lists, details, error groups, live events |
+| `scheduler:read` | Lists, details, error groups, live events, with [the data of the runs](01-endpoints.md#what-a-run-shows) |
 | `scheduler:run` | Run now, cancel, retry, retry failed |
 | `scheduler:manage` | Pause, resume, error status, prune |
 
 A route checks one permission only, so a role that runs schedules needs `scheduler:read` too to see them. With `@spinajs/authz-rbac`, the role `admin` holds all three through the sub-role `admin.scheduler`.
 
-The permission is checked where the request runs:
+The permission is checked where the request runs. This needs `import '@spinajs/tenancy/scheduler'`. Without it every check is at `$global`, and a request reaches the schedules and runs of no tenant:
 
 | Request | Checked at | Reaches |
 | --- | --- | --- |
 | Without a tenant | `$global` | The schedules and runs of no tenant |
 | Inside a tenant | `tenant:<id>` | The runs of that tenant, of schedules with `tenancy: 'each'` |
-| Across all tenants (`@AllTenants(reason)`) | `$global` | Everything |
+| Across all tenants (`@AllTenants(reason)`) | `$global` | Everything; a schedule with `tenancy: 'each'` named in the path answers 400 |
+
+A role held at `$global` passes in every tenant the user can enter, unless a deny role or a token limited to another tenant bars it. A role assigned at `tenant:acme` passes inside acme only.
 
 Error groups, prune and the event stream of a schedule are always checked at `$global`, because their data is not kept per tenant.
 
@@ -109,7 +113,7 @@ How schedules run per tenant: [Per-tenant schedules](../scheduler/README.md#per-
 
 ## Who took an action
 
-Each action records its caller on the run and in the log, as `triggeredBy`:
+Each action writes a log line with its caller as `triggeredBy`. A run started or retried by hand also stores it:
 
 | Caller | `kind` |
 | --- | --- |

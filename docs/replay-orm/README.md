@@ -67,7 +67,7 @@ A domain also needs a `RecordingSource` that loads its past decisions. The recip
 | `registerReplayState(Model, options)` | Nothing tracks the model yet; the options are those of [`registerHistory`](../orm-history/01-tracking-models.md) |
 | `declareReplayState(Model, { entity?, trail? })` | The model is tracked already, by `@History()` or `audit.data.rules` |
 
-`entity` is the table of the model and `trail` is `history` unless set. One entity has one model: a second model for the same entity throws `InvalidOperation`.
+`entity` is the table of the model and `trail` is `history` unless set. Both must be the ones the model is tracked under. One entity has one model: a second model for the same entity throws `InvalidOperation`.
 
 Register the model before the decisions you want to replay. The history starts at the [first boot that tracks the model](../orm-history/05-coverage.md), and an older decision is `unreplayable`.
 
@@ -80,12 +80,16 @@ Importing the package registers `HistoryStateSource`, the `StateSource` of the p
 | `view.keys(entity, ids)` | For each id its state at the instant, or `known: false` with the reason |
 | `view.select(entity, where)` | The `rows` whose columns matched `where` at the instant, and the `gaps` |
 
-A row is a gap, never a wrong value, when the history cannot prove it. This is so when:
+A row is a gap when:
 
 - the row was written past the model, by raw SQL, and its state does not fit its last recorded change;
 - it changed too close to the instant, see [the window](../replay/03-replay-service.md#how-it-works);
 - its history was erased with `forget`;
 - its trail does not use `TableAuditStore`, or it masks, hashes or omits the payload.
+
+Raw SQL on a row with no recorded change goes unnoticed: the replay takes the row as it is now, and misses a deleted one.
+
+The view adds no tenant filter. A replayer of a `@Tenant` model puts the tenant column into every `select`, and checks it on every row that `keys` answers.
 
 > [!WARNING]
 > A transaction that writes a tracked model and stays open longer than `replay.commitLagMs` can be counted on the wrong side of a decision. Set the key above your longest writing transaction.
@@ -104,7 +108,7 @@ spinajs replay <domain> <id> [-f text|json] [--max-changes <n>] [--fail-on diver
 | `--max-changes <n>` | How many history changes the replay may read |
 | `--fail-on` | Exit code 1 at this verdict or a worse one; default `divergent` |
 
-The order of the verdicts is `faithful`, `divergent`, `unreplayable`, so the default fails on the last two. The command prints the whole report and checks no permission.
+The order of the verdicts is `faithful`, `divergent`, `unreplayable`, so the default fails on the last two. An unknown id, or any error, exits with 1 too, also with `never`. The command prints the whole report and checks no permission.
 
 A CLI process loads command files, not the modules of your application. Give a domain its own command that extends `ReplayCliCommand` of `@spinajs/replay-orm/cli` and imports the domain: see [Replay a batch of recordings](../replay/recipes/02-replay-a-batch-by-verdict.md#variations).
 

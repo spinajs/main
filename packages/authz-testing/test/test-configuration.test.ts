@@ -57,6 +57,28 @@ describe('testHost.TestConfiguration', () => {
     expect(config.get('fixture.needy')).to.equal(undefined);
   });
 
+  it('fills what a section set in part leaves out, and keeps every key the test set', () => {
+    const partial = {
+      $id: 'authz-testing/test-configuration-partial.schema.json',
+      $configurationModule: 'fixture.partial',
+      type: 'object',
+      properties: { level: { type: 'integer', default: 3 }, name: { type: ['string', 'null'], default: 'x' }, nested: { type: 'object', default: {}, properties: { on: { type: 'boolean', default: true }, off: { type: 'boolean', default: false } } }, entries: { type: 'object', additionalProperties: { type: 'object', properties: { ttl: { type: 'integer', default: 1 } } } }, rows: { type: 'array', items: { type: 'object', properties: { ttl: { type: 'integer', default: 2 } } } } },
+    };
+    registerConfigurationSchema(partial);
+    const config = new testHost.TestConfiguration();
+    const set = { name: null, nested: { on: false }, extra: 1 };
+    config.set('fixture.partial', set);
+    expect(config.get('fixture.partial')).to.deep.equal({ level: 3, name: null, nested: { on: false, off: false }, extra: 1 });
+    expect(config.get('fixture.partial.nested')).to.deep.equal({ on: false, off: false });
+    expect(config.get('fixture.partial.name', 'y')).to.equal(null);
+    expect(set).to.deep.equal({ name: null, nested: { on: false }, extra: 1 });
+    config.set('fixture.partial', { entries: { a: {}, b: { ttl: 5 } }, rows: [{}, { ttl: 6 }] });
+    expect(config.get('fixture.partial')).to.deep.include({ entries: { a: { ttl: 1 }, b: { ttl: 5 } }, rows: [{ ttl: 2 }, { ttl: 6 }] });
+    expect(config.get('fixture.partial.entries.a')).to.deep.equal({ ttl: 1 });
+    config.set('fixture.partial', { level: 4 });
+    expect(config.get<{ partial: unknown }>('fixture').partial).to.deep.equal({ level: 4, name: 'x', nested: { on: true, off: false } });
+  });
+
   it('refuses writes through __proto__, constructor and prototype', () => {
     const config = new testHost.TestConfiguration();
     for (const path of ['__proto__.polluted', ['a', '__proto__', 'polluted'], 'constructor.prototype.polluted']) {

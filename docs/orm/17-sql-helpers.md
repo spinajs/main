@@ -57,7 +57,7 @@ Every other error rejects as `OrmException` with the client's error as `inner`.
 | `rowLock(mode)` | The clause after a `SELECT` that locks the rows it reads; `mode` is `'update'` or `'share'`. `forUpdate()` and `forShare()` of the [query builder](05-query-builder.md) use it | empty: no row locks | `FOR UPDATE`, `FOR SHARE` | `FOR UPDATE`, `LOCK IN SHARE MODE` | empty: the lock is a table hint, which the select compiler writes |
 | `readableDatetime(expression)` | True where the datetime column holds a value the driver's converter reads as a valid date; false for NULL | `julianday(x) IS NOT NULL` and checks for the text the converter does not parse | `x IS NOT NULL AND isfinite(x) AND x <= '275760-09-13T00:00:00Z'` | `x IS NOT NULL AND DAYOFMONTH(x) <> 0 AND MONTH(x) <> 0` | `x IS NOT NULL` (its datetime types hold no unreadable value) |
 
-`equalsExactly` alone does not seek an index on `left`: the MySQL cast and the MSSQL `COLLATE` hide the column from it. Beside an indexed column, keep the plain `where(column, value)` too: the plain equality seeks, `equalsExactly` decides. On a builder, [`whereExactly(column, value)`](05-query-builder.md) emits both, and [`whereReadableDatetime(column)`](05-query-builder.md) emits `readableDatetime` with the column quoted and qualified.
+`equalsExactly` alone does not seek an index on `left`: the MySQL cast and the MSSQL `COLLATE` hide the column from it. Beside an indexed column, keep the plain `where(column, value)` too: the plain equality seeks, `equalsExactly` decides. On a builder, [`whereExactly(column, value)`](28-filtering.md#conditions) emits both, and [`whereReadableDatetime(column)`](28-filtering.md#conditions) emits `readableDatetime` with the column quoted and qualified.
 
 PGlite follows the PostgreSQL column. The base `SqlExpressions` throws `NotSupported` from every method, so a driver that registers none fails loudly instead of emitting another dialect's SQL. To add or fix one, subclass a shipped implementation and register it `.as(SqlExpressions)` in the driver's `resolve()`; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
 
@@ -161,4 +161,10 @@ statement joins the transaction in scope. It always runs on the primary, and it 
 [read-your-writes scope](24-read-replicas.md#read-your-writes) even when it only reads. `spinajs build` records every
 `sql` template in the manifest (`sqlQueries`) so `spinajs doctor` can check it against the models. A template that
 interpolates another fragment or `sql.raw` is dynamic and is not checked. Put `-- spinajs-sql-ignore` in a template to
-skip it.
+skip it. The [`typed-sql`](../eslint-plugin-orm/01-typed-sql.md) rule of `@spinajs/eslint-plugin-orm` makes the same check in ESLint.
+
+## Related
+
+- [Query builder](05-query-builder.md): the methods that take a `RawQuery`.
+- [Transactions](08-transactions.md): run several of these writes together.
+- [Typed queries](18-typed-queries.md): column and value checks for the query builder.
