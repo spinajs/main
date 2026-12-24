@@ -120,12 +120,10 @@ Details: [Rendering CSV](../01-rendering-csv.md), [HTTP responses](../../http/10
 
   ```ts
   import { Readable } from 'stream';
-  import { finished } from 'stream/promises';
 
   const data = Readable.from(Order.where('Status', status).orderBy('Id').stream({ batchSize: 500 }));
-  // `finished()` rejects when a query fails half way; the render alone would not
-  const [csv] = await Promise.all([this.Templates.render('orders-export.csv', { fields: ORDER_COLUMNS, data }), finished(data)]);
-  return csv;
+  // rejects when a query fails half way
+  return await this.Templates.render('orders-export.csv', { fields: ORDER_COLUMNS, data });
   ```
 
   See [Page and stream large result sets](../../orm/recipes/06-page-and-stream-large-results.md).

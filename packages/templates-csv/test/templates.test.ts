@@ -6,6 +6,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import * as fs from 'fs';
+import { Readable } from 'stream';
 import '../src/index.js';
 
 const expect = chai.expect;
@@ -106,5 +107,43 @@ describe('templates-csv', () => {
 
     expect(result).to.contain('"First"');
     expect(result).to.not.contain('"b"');
+  });
+
+  describe('stream as data', () => {
+    async function* failing() {
+      yield { a: 1, b: 2 };
+      throw new Error('query failed');
+    }
+
+    it('should render one row per object', async () => {
+      const t = await tp();
+      const result = await t.render('data.csv', { fields: ['a', 'b'], data: Readable.from(MODEL.data) });
+
+      expect(result.split(/\r?\n/)).to.deep.eq(['"a","b"', '1,2', '3,4']);
+    });
+
+    it('should reject when the source fails', async () => {
+      const t = await tp();
+
+      await expect(t.render('data.csv', { fields: ['a', 'b'], data: Readable.from(failing()) })).to.be.rejectedWith('query failed');
+    });
+
+    it('should reject when the source closes before its end', async () => {
+      const t = await tp();
+      const data = new Readable({ objectMode: true, read: () => undefined });
+      const result = t.render('data.csv', { fields: ['a', 'b'], data });
+      data.push({ a: 1, b: 2 });
+      data.destroy();
+
+      await expect(result).to.be.rejectedWith('Premature close');
+    });
+
+    it('should reject when the source failed before the render', async () => {
+      const t = await tp();
+      const data = Readable.from(failing());
+      await expect(data.toArray()).to.be.rejectedWith('query failed');
+
+      await expect(t.render('data.csv', { fields: ['a', 'b'], data })).to.be.rejectedWith('query failed');
+    });
   });
 });
