@@ -57,7 +57,7 @@ In-memory stand-ins for everything a model reads and the host writes to: resourc
 | `check` | `(req) => Promise<Decision>` | rejects | The delegate a model calls through `ctx.check`. |
 | `cache` | `Map` | a new `Map` | `ctx.cache`, shared by every check of one request. |
 
-`fakeModelInitContext` takes `domain`, `config` (the model's `authz.<model>` section; `config(path)` reads a dotted path in it), `permissions` and `model`. Permissions the model registers get `source: 'model:<model>'` and are added to the registry when it is a `FakePermissionRegistry`.
+`fakeModelInitContext` takes `domain`, `config` (the model's `authz.<model>` section; `config(path)` reads a dotted path in it, and a key it leaves out reads as its schema default), `permissions` and `model`. Permissions the model registers get `source: 'model:<model>'` and are added to the registry when it is a `FakePermissionRegistry`.
 
 ## Important behaviour
 

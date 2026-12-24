@@ -68,7 +68,7 @@ Use it with `Driver: 'orm-driver-sqlite-immediate'`.
 - `SupportedIsolationLevels` is `['SERIALIZABLE']`: `sqlite3` outside shared-cache mode serializes access to the file. Other levels are rejected, not ignored.
 - `PRAGMA foreign_keys` cannot change inside a transaction. `driver.Transactions.schemaChange(run)` turns enforcement off around a transaction and checks the keys before it commits; see [Change a referenced table](04-schema-and-ddl.md#change-a-referenced-table-with-foreign-keys-enforced).
 - DDL is transactional in SQLite: `CREATE TABLE` and `ALTER TABLE` inside a rolled-back transaction are undone.
-- A failed `Transaction` statement is mapped like any other: `OrmException` with the `sqlite3` error in `inner`, or `ConstraintViolation` for a constraint checked at `COMMIT` (see [Connection and driver](01-connection.md#errors)).
+- A failed `Transaction` statement is mapped like any other: `OrmException` with the `sqlite3` error in `inner`, or `ConstraintViolation` for a constraint checked at `COMMIT` (see [Connection](01-connection.md#errors)).
 - Statements inside a transaction are never retried; a statement that is still locked out after `sqlite3`'s busy timeout (1000 ms) fails with `SQLITE_BUSY` and the transaction rolls back.
 
 ## Best practices

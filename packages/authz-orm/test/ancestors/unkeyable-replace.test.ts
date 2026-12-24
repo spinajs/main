@@ -75,17 +75,17 @@ describe('an orReplace() whose rows the write capture cannot read', function () 
     undo.push(testHost.registerInRoot(ScopeForgetter, testHost.instance(store)));
     await createAncestorTable(db, 'sqlite');
     // A unique index over two columns: the capture cannot read the rows a replace conflicts with.
-    Solo = (await db.define({ name: 'Solo', columns: { code: 'TEXT', kind: 'TEXT' }, decorate: (c) => AccessResource('solo')(c) })) as M;
-    Leaf = (await db.define({
+    Solo = await db.define({ name: 'Solo', columns: { code: 'TEXT', kind: 'TEXT' }, decorate: (c) => AccessResource('solo')(c) });
+    Leaf = await db.define({
       name: 'Leaf',
       columns: { code: 'TEXT', kind: 'TEXT', org_id: 'TEXT' },
       decorate: (c, proto) => {
         AccessResource('leaf')(c);
         Parent('org')(proto, 'org_id');
       },
-    })) as M;
-    Plain = (await db.define({ name: 'Plain', columns: { code: 'TEXT', kind: 'TEXT' } })) as M;
-    Keyed = (await db.define({ name: 'Keyed', columns: { code: 'TEXT UNIQUE' }, decorate: (c) => AccessResource('keyed')(c) })) as M;
+    });
+    Plain = await db.define({ name: 'Plain', columns: { code: 'TEXT', kind: 'TEXT' } });
+    Keyed = await db.define({ name: 'Keyed', columns: { code: 'TEXT UNIQUE' }, decorate: (c) => AccessResource('keyed')(c) });
     for (const m of [Solo, Leaf, Plain]) await db.raw(`CREATE UNIQUE INDEX "ux_${db.table(m)}" ON "${db.table(m)}" ("code", "kind")`);
     await (await testHost.domains()).service('root');
     bus.subscribe((change) => published.push(change));

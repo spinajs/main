@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Migration, MigrationLock, OrmMigration, TableMigrationLock } from '@spinajs/orm';
@@ -12,12 +13,11 @@ import { PgliteOrmDriver } from '../src/index.js';
 const expect = chai.expect;
 
 class PgliteLockConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    Object.assign(this.Config, {
+  protected onLoad(): IConfigLike {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
       db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-pglite', Name: 'pglite-lock', Filename: ':memory:' }] },
-    });
+    };
   }
 }
 

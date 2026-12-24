@@ -1,8 +1,6 @@
 # `@spinajs/email`
 
-Sends email through named connections, at once or through the queue. The package owns the sending pipeline: connection lookup, attachment reads, recipient redirection, secret redaction, metrics, the `EmailSent` and `EmailSendFailed` events, and the deferred `EmailSend` job.
-
-It does **not** talk SMTP and does **not** render templates. A transport does both: install [`@spinajs/email-smtp-transport`](../email-smtp-transport/README.md) or write your own `EmailSender`. The only transports shipped here are black holes.
+Sends email through named connections, at once or from a queue worker. It reads attachments with the rights of the caller, redirects mail on test stacks, keeps secrets out of queues and logs, and emits an event for each sent mail.
 
 ## Install
 
@@ -18,27 +16,37 @@ npm install @spinajs/email-smtp-transport
 
 ## Features
 
+### Sending
+
 | Feature | What it does |
 | --- | --- |
-| [Sending email](01-sending-email.md) | `EmailService.send()`, the `IEmail` shape, connections config, the send pipeline and the `EmailSent` event. |
-| [Transports (`EmailSender`)](02-transports.md) | One `EmailSender` per configured connection, picked by class name; write and register your own transport. |
-| [Replacing or extending `EmailService`](03-email-service.md) | The `EmailService` DI token, `DefaultEmailService` and its overridable steps. |
-| [Deferred sending](04-deferred-sending.md) | `sendDeferred()`, the `EmailSend` job, retry, schedules, `EmailSendFailed`, the `email-server` worker. |
-| [Attachments](05-attachments.md) | Attachments read through `@spinajs/fs` as the sending principal before the transport runs. |
-| [Recipient redirect](06-recipient-redirect.md) | `redirectTo` sends every mail of a dev or staging connection to a test inbox; refused on production. |
-| [Secret redaction](07-secret-redaction.md) | `IEmail.redact` keeps reset tokens and links out of the queue, events, logs and errors. |
-| [Password mails](08-password-mailer.md) | `EmailPasswordMailer` sends the password, sign-in code and address mails of `@spinajs/authn-local` from built-in MJML templates a project can replace. |
-| [CLI commands](09-cli-commands.md) | `email-send` and `email-server`. |
-| [Mail language](10-mail-language.md) | `IEmail.lang`: one template for every language, the default language, what a deferred mail keeps. |
+| [Sending email](01-sending-email.md) | Send a mail now, from a template or plain text, on the connection you name |
+| [Deferred sending](04-deferred-sending.md) | Let a worker send the mail later, with retries or on a schedule; needs a broker |
+| [Attachments](05-attachments.md) | Attach files from a local disk, S3 or another `@spinajs/fs` file system |
+| [Password mails](08-password-mailer.md) | Send reset, invite and sign-in code mails; needs `@spinajs/users` or your own registration |
+| [CLI commands](09-cli-commands.md) | Send one mail from the shell, or run the worker for deferred mails |
+| [Mail language](10-mail-language.md) | Render one template in the language of each mail; you translate the subject |
 
-Task-first guides: [Recipes](recipes/README.md).
+### Safety
+
+| Feature | What it does |
+| --- | --- |
+| [Recipient redirect](06-recipient-redirect.md) | Send every mail of a dev or staging connection to a test inbox; off on production |
+| [Secret redaction](07-secret-redaction.md) | List the tokens and links of a mail to keep them out of queues, events and logs |
+
+### Extending
+
+| Feature | What it does |
+| --- | --- |
+| [Transports (`EmailSender`)](02-transports.md) | Write a transport for another mail provider and choose it per connection |
+| [Replacing or extending `EmailService`](03-email-service.md) | Write a subclass that changes one step of sending, or replace the service in tests |
+| [Recipes](recipes/README.md) | Step-by-step guides, from a templated mail to background sending and your own transport |
 
 ## Quick start
 
-Configure a connection (here with the SMTP transport):
+Configure a connection, here with the SMTP transport, and send a mail on it. Import `@spinajs/email-smtp-transport` once in your app: the import registers the class named in `service`.
 
-```ts
-// config/email.ts in your app
+```ts title="config/email.ts"
 export default {
   email: {
     defaultConnection: 'main',
@@ -56,12 +64,7 @@ export default {
   },
 };
 ```
-
-The shipped `email.templateFs` is `'email-templates'`. Register an `fs` provider with that name and resolve `fsService` before `EmailService`, or set `email.templateFs: ''` when no mail uses a template file; see [Transports](02-transports.md#important-behaviour).
-
-Send a mail:
-
-```ts sample
+```ts sample title="src/invoice-notice.ts"
 import { DI } from '@spinajs/di';
 import { EmailService } from '@spinajs/email';
 
@@ -77,6 +80,12 @@ export async function sendInvoiceNotice(customer: string, invoiceNo: string): Pr
   });
 }
 ```
+
+The shipped `email.templateFs` is `'email-templates'`. Register an `fs` provider with that name and resolve `fsService` before `EmailService`, or set `email.templateFs: ''` when no mail uses a template file; see [Transports](02-transports.md#important-behaviour).
+
+## Not in this package
+
+It does not talk SMTP and does not render templates: the transport of the connection does both. Install [`@spinajs/email-smtp-transport`](../email-smtp-transport/README.md) or write your own `EmailSender`. The transports shipped here send nothing.
 
 ## Extension points at a glance
 

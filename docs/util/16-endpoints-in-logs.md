@@ -27,3 +27,9 @@ const reason = redactSecrets(loggableReason(err, endpoint), [options.login, opti
 | `isHostName(host)` | `true` for an IPv4 or IPv6 address (no brackets, a zone id allowed), or a non-empty name without `@ : / \ ? #` or whitespace | So `user:password@smtp.example.com`, `smtp://smtp.example.com`, `smtp.example.com:587` and `[::1]` are refused. An internationalised name and a trailing dot are accepted |
 | `loggableHost(scheme, host, port?)` | `scheme://host:port`, an IPv6 host in brackets | The host is printed as written. A host that `isHostName` refuses prints as `<not a host name>` |
 | `redactSecrets(text, secrets, mask = '***')` | `text` with each secret, as written and percent-encoded, replaced by `mask` | `undefined`, empty and shorter-than-4 secrets are skipped. The longest secret is replaced first, so a login that is part of the password leaves nothing readable |
+
+## Related
+
+- [Call an unreliable service](recipes/02-call-an-unreliable-service.md): `loggableEndpoint` and `loggableReason` in the hooks of a pipeline.
+- [HTTP and network helpers](17-http-and-network-helpers.md): read the answers of such a server.
+- [Error helpers](../exceptions/04-error-helpers.md): log the class of an error without its message.

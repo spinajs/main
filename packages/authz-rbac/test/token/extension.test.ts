@@ -1,6 +1,6 @@
 import { CORE_FILTER_OPS, GLOBAL, PermissionRegistryImpl } from '@spinajs/authz';
 import type { AuthzService, DecisionRequest, Principal, ResourceFilter } from '@spinajs/authz';
-import { agentPrincipal, fakeEvaluationContext, fakeModelInitContext, fixtureDsl, sealPrincipal, userPrincipal } from '@spinajs/authz-testing';
+import { agentPrincipal, fakeEvaluationContext, fakeModelInitContext, fixtureDsl, sealPrincipal, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { BehaviourHarness, HarnessSession, HostSetup, World } from '@spinajs/authz-testing';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -357,13 +357,11 @@ describe('authz-rbac token: role rules on token principals', function () {
 
     it('reads authz.token from a Configuration its container resolved, and never starts loading one', async () => {
       let built = 0;
-      class TokenConfiguration {
+      class TokenConfiguration extends testHost.TestConfiguration {
         constructor() {
+          super();
           built++;
-        }
-
-        get<T>(path: string | readonly string[], dflt?: T): T {
-          return ([path].flat().join('.') === 'authz.token.excludedRoles' ? ['route.*'] : dflt) as T;
+          this.set('authz.token.excludedRoles', ['route.*']);
         }
       }
       const domain = DI.RootContainer.child();

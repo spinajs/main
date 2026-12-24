@@ -72,7 +72,7 @@ export class CheckoutMySqlDriver extends MySqlOrmDriver {
 - Inside a transaction a statement is never retried. A lost connection fails the transaction; `isRetryableError()` returns `false` while a transaction is open in scope.
 - `SET TRANSACTION ISOLATION LEVEL` applies to the next transaction on that connection only. The level does not leak to the next user of the pooled connection.
 - `_begin()` calls `acquire()` without timing it: that wait is not in the `orm_pool_acquire_seconds` histogram, and it is not retried. A connection whose `SET time_zone` failed is destroyed and `transaction()` rejects before the callback runs.
-- A table lock (`LockTableQueryBuilder`) inside the callback runs `SELECT COUNT(*) FROM <table> FOR UPDATE`, not `LOCK TABLES`, which would commit the open transaction. See [Schema, views and events](06-schema-views-and-events.md).
+- `driver.Transactions.lockTableShared(table)` inside the callback runs `SELECT COUNT(*) FROM <table> FOR UPDATE`, not `LOCK TABLES`, which would commit the open transaction. See [Schema, views and events](06-schema-views-and-events.md).
 - A transaction holds one pooled connection from begin to release. Open `Pool.Max` transactions at once and every other statement queues.
 - Savepoint names are written through `escapeIdentifier()` from `@spinajs/orm-sql`, because MySQL does not accept them as bound parameters.
 - A transaction's connection runs with `autocommit = 0` from begin to release, and it goes back to the pool at `autocommit = 1`. A connection that cannot be restored is destroyed, never pooled: left at 0, it would silently never commit a write of its next user. This costs two extra round trips per transaction. A `SET autocommit = 1` inside the callback commits what the transaction wrote so far, and every later statement then commits on its own; a rollback does not undo them. Do not change `autocommit` inside the callback.
@@ -191,5 +191,5 @@ export async function auditedRefund(orderId: number) {
 ## Related
 
 - [Transactions](../orm/08-transactions.md): `transaction()`, `Transactions.afterCommit()`, nesting rules, who opens transactions for you.
-- [MySQL driver](01-mysql-driver.md#retries): the retry rules this page suspends inside a transaction.
+- [Connection](01-mysql-driver.md#retries): the retry rules this page suspends inside a transaction.
 - [Schema, views and events](06-schema-views-and-events.md#ddl-is-not-transactional): implicit commits.

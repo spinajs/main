@@ -33,7 +33,7 @@ class fsQuotaTemp extends fsTemp {}
 class OptionsConfiguration extends TestConfiguration {
   public override async resolve(): Promise<void> {
     await super.resolve();
-    this.Config.fs = { defaultProvider: 'disk', providers: [] };
+    this.set('fs', { defaultProvider: 'disk', providers: [] });
   }
 }
 

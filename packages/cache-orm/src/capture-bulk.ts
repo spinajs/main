@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { anyTag, rowTag } from '@spinajs/cache';
-import { Configuration } from '@spinajs/configuration';
-import { DI, Injectable } from '@spinajs/di';
+import { cfg } from '@spinajs/configuration';
+import { Injectable } from '@spinajs/di';
 import { WriteObserver, extractModelDescriptor, findColumn, supportsRowLocks } from '@spinajs/orm';
 import type { CaptureInterest, CaptureKind, CapturedWrite, RowChange, WriteStatement } from '@spinajs/orm';
 import { unique } from '@spinajs/util';
@@ -66,15 +66,13 @@ declare module '@spinajs/orm' {
 
 // A capture above db.WriteCapture.MaxRows fails the write, and the count is known only after the capture's key read.
 function captureLimited(): boolean {
-  const max = DI.get(Configuration)?.get<unknown>('db.WriteCapture.MaxRows', 0);
-  return typeof max === 'number' && max > 0;
+  return cfg<number>('db.WriteCapture.MaxRows') > 0;
 }
 
 // Taking a write the capture refuses unobserved would let it through. The capture matches listed names its own way (any
 // case, the table part of a qualified name) and does not export that rule, so any list keeps this observer out.
 function requiredListSet(): boolean {
-  const listed = DI.get(Configuration)?.get<unknown>('db.WriteCapture.Required');
-  return listed !== undefined && !(Array.isArray(listed) && listed.length === 0);
+  return cfg<string[]>('db.WriteCapture.Required').length > 0;
 }
 
 /** What the capture can read for this entry without failing the write or lifting a refusal, and read reliably. */

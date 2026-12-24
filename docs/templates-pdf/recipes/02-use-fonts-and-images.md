@@ -27,8 +27,7 @@ templates/invoice/
 
 1. Load the stylesheet and images through `__http_template_address__`, the address of the asset server that serves the template's folder for this render. The `|| ''` fallback keeps the template working where that variable is not set, as in the `render-pdf` preview.
 
-```pug
-//- templates/invoice/invoice.pug
+```pug title="templates/invoice/invoice.pug"
 doctype html
 - const assets = __http_template_address__ || ''
 html

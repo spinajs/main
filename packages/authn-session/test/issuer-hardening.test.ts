@@ -196,9 +196,10 @@ describe('DefaultSessionIssuer hardening', () => {
     });
 
     it('without a pendingTtlSeconds the schema filled, a pending session expires at once', async () => {
-      // The test configuration merges its overrides after the schema check, as a runtime set would.
       const c = fake();
-      await withSessionConfig({ authn: { session: { ...SESSION_CONFIG.authn.session, pendingTtlSeconds: undefined } } }, [DefaultSessionIssuer, SessionIssuer]);
+      await withSessionConfig(SESSION_CONFIG, [DefaultSessionIssuer, SessionIssuer]);
+      // Taken out of the checked tree: the schema fills the default at boot and on set().
+      delete DI.get(Configuration)!.get<{ pendingTtlSeconds?: number }>('authn.session').pendingTtlSeconds;
       const issuer = await DI.resolve(DefaultSessionIssuer);
       const store = await DI.resolve(MemorySessionStore);
       await store.truncate();

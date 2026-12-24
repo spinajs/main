@@ -25,8 +25,7 @@ Send from a Microsoft 365 or Google Workspace mailbox without storing its passwo
 
 1. Configure the connection with an `auth` object in `options`. Leave `user` and `password` of the entry empty: `options.auth` replaces the login built from them.
 
-```ts sample
-// config/email.ts in your app
+```ts sample title="config/email.ts"
 const config = {
   email: {
     defaultConnection: 'support',
