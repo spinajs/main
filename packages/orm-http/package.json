@@ -59,7 +59,8 @@
     "@spinajs/util": "3.0.23",
     "@spinajs/validation": "3.0.23",
     "lodash": "^4.17.21",
-    "luxon": "^3.6.1"
+    "luxon": "^3.6.1",
+    "reflect-metadata": "^0.1.13"
   },
   "devDependencies": {
     "@spinajs/orm-sqlite": "3.0.23"
