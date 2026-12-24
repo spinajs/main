@@ -97,7 +97,7 @@ The output is for the `NotesController` of [Describe schemas and responses with 
 
 ## How it works
 
-`manifestToOpenApi(manifest, options)` is a pure function: it reads nothing from disk, needs no DI container and returns the same document for the same input. It drops manifest entries that only a registration mounts, builds the paths and the component schemas, puts `securitySchemes` under `components.securitySchemes`, and checks that every `$ref` resolves before it returns. `info.x-spinajs-manifest-hash` ties the document to the manifest it came from. All options are listed in [Library use](../README.md#library-use).
+`manifestToOpenApi(manifest, options)` is a pure function: it reads nothing from disk, needs no DI container and returns the same document for the same input. It drops manifest entries that only a registration mounts, builds the paths and the component schemas, puts `securitySchemes` under `components.securitySchemes`, and checks that every `$ref` resolves before it returns. `info.x-spinajs-manifest-hash` ties the document to the manifest it came from. All options are listed in [Library use](../01-generate-a-document.md#library-use).
 
 ## Variations
 
@@ -115,6 +115,6 @@ The output is for the `NotesController` of [Describe schemas and responses with 
 
 ## See also
 
-- [`@spinajs/openapi`: library use](../README.md#library-use)
+- [Generate a document: library use](../01-generate-a-document.md#library-use)
 - [Policies and access in Swagger](../../http-swagger/05-policies-and-access.md)
 - [Check the document in CI](04-check-the-document-in-ci.md)

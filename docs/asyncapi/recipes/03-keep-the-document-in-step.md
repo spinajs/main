@@ -106,7 +106,8 @@ Equal values mean the server runs the build the document describes. `null` from 
 
 ## See also
 
-- [`@spinajs/asyncapi`](../README.md): the full mapping and the library call
+- [Generate a document](../01-generate-a-document.md#library-use): the library call and its options
+- [How the manifest maps to the document](../02-how-the-manifest-maps.md): the full mapping
 - [Publish an AsyncAPI document](01-publish-an-asyncapi-document.md)
 - [Gate a CI pipeline on spinajs commands](../../cli/recipes/08-gate-ci.md)
 - [Deploying a manifest-built app](../../manifest/deploying.md)
