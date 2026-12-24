@@ -1,0 +1,90 @@
+import { join } from 'node:path';
+import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FIXTURE_TRACKED } from './fixture-docs.ts';
+import { buildSite, createFixture, removeFixture, type SiteFixture } from './fixture.ts';
+
+const ORIGIN = 'https://docs.test';
+const PHONE = { width: 390, height: 844 };
+
+// Needs `npx playwright install chromium`; CI and local runs opt in with DOCS_TEST_PLAYWRIGHT=1.
+describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu and footer in the browser', () => {
+  let fixture: SiteFixture;
+  let browser: Browser;
+
+  beforeAll(async () => {
+    fixture = await createFixture({ ...FIXTURE_TRACKED, 'docs/getting-started.md': '# Getting started\n\nText.\n', 'docs/examples/README.md': '# Examples\n\nText.\n', 'docs/tooling.md': '# Tooling\n\nText.\n' });
+    const { code, output } = await buildSite(fixture);
+    expect(code, output).toBe(0);
+    browser = await chromium.launch();
+  });
+
+  afterAll(async () => {
+    await browser.close();
+    await removeFixture(fixture);
+  });
+
+  async function open(path: string, options: BrowserContextOptions): Promise<Page> {
+    const page = await browser.newPage(options);
+    await page.route(`${ORIGIN}/**`, (route) => {
+      const { pathname } = new URL(route.request().url());
+      return route.fulfill({ path: join(fixture.outDir, pathname.endsWith('/') ? `${pathname}index.html` : pathname) });
+    });
+    await page.goto(ORIGIN + path);
+    return page;
+  }
+
+  it.each([800, 1152])('keeps tabs, search and buttons apart at %i px', async (width) => {
+    const page = await open('/tooling/', { viewport: { width, height: 800 } });
+    const boxes = await page.locator('.tabs, site-search > button, .buttons > :is(a, button)').evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left, right };
+      }),
+    );
+    expect(boxes).toHaveLength(4);
+    boxes.reduce((left, right) => {
+      expect(right.left).toBeGreaterThanOrEqual(left.right + 12);
+      return right;
+    });
+    expect(boxes.at(-1)?.right).toBeLessThanOrEqual(width);
+    await page.close();
+  });
+
+  it.each(['/alpha/', '/404.html'])('opens the menu on a phone without JavaScript on %s', async (path) => {
+    const page = await open(path, { viewport: PHONE, javaScriptEnabled: false });
+    const menu = page.locator('#starlight__sidebar');
+    await page.keyboard.press('Tab');
+    await page.locator('.menu-button').press('Enter');
+    expect(await menu.getByRole('link', { name: "What's new" }).first().isVisible()).toBe(true);
+    // Hidden behind the menu, the rest of the page is no tab stop.
+    expect(await page.locator('.site-footer').isVisible()).toBe(false);
+    expect(await page.locator('main').isVisible()).toBe(false);
+    await page.keyboard.press('Escape');
+    expect(await menu.isVisible()).toBe(false);
+    await page.close();
+  });
+
+  it('has targets of 44 px in the phone header and menu', async () => {
+    const page = await open('/alpha/', { viewport: PHONE });
+    await page.click('.menu-button');
+    const sizes = await page
+      .locator('.page > .header :is(a, button):visible, .page > .sidebar :is(a, button, summary):visible')
+      .evaluateAll((elements) => elements.map((element) => ({ text: element.textContent.trim(), height: element.getBoundingClientRect().height })));
+    expect(sizes.length).toBeGreaterThan(8);
+    expect(sizes.filter(({ height }) => height < 44)).toEqual([]);
+    await page.close();
+  });
+
+  it('shows the footer over the full width, below the sidebar', async () => {
+    const page = await open('/alpha/', { viewport: { width: 1440, height: 800 } });
+    await page.evaluate(() => {
+      scrollTo(0, document.documentElement.scrollHeight);
+    });
+    const footer = await page.locator('.site-footer').boundingBox();
+    const sidebar = await page.locator('#starlight__sidebar').boundingBox();
+    expect(footer?.width).toBe(1440);
+    expect((sidebar?.y ?? 0) + (sidebar?.height ?? 0)).toBeLessThanOrEqual((footer?.y ?? 0) + 1);
+    await page.close();
+  });
+});

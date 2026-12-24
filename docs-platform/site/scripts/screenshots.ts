@@ -44,7 +44,7 @@ try {
   const problems = (await Promise.all(runs)).flat();
   for (const problem of problems) console.log(problem);
   if (problems.length > 0) process.exitCode = 1;
-  console.log(`${pages.length * runs.length} pictures in ${join(DESIGN_ROOT, 'screenshots')}, ${problems.length} problems, ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  console.log(`${pages.length * runs.length} pictures and the open phone menu in ${join(DESIGN_ROOT, 'screenshots')}, ${problems.length} problems, ${((performance.now() - started) / 1000).toFixed(1)} s`);
 } finally {
   await browser.close();
   await server.stop();
@@ -73,6 +73,13 @@ async function shoot(browser: Browser, origin: string, theme: Theme, viewport: V
     await page.goto(new URL(url, origin).href, { waitUntil: 'networkidle' });
     for (const problem of await layoutProblems(page, theme, viewport, viewport.sidebar && id !== PARTS_PAGE.id)) report(problem);
     await page.screenshot({ path: join(dir, `${id.replaceAll('/', '_')}.png`), fullPage: true });
+  }
+  const first = pages[0];
+  if (!viewport.sidebar && first !== undefined) {
+    current = 'menu';
+    await page.goto(new URL(first.url, origin).href, { waitUntil: 'networkidle' });
+    await page.click('.menu-button');
+    await page.screenshot({ path: join(dir, 'menu.png') });
   }
   await context.close();
   return problems;
