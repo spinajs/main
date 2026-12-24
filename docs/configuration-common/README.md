@@ -55,7 +55,7 @@ It does not load configuration. The working `Configuration` service, the file so
 | --- | --- | --- |
 | `@spinajs/configuration-common` (Node) | `lib/index.js` | everything |
 | `@spinajs/configuration-common` (bundler with the `browser` condition) | `lib/index.browser.js` | everything except the Node-only variables (`env`, `path`, `hostname`, `user`, `platform`, `arch`, `cwd`, `pid`, `uuid`) |
-| `@spinajs/configuration-common/browser` | `lib/index.browser.js` | same as above, on any platform, but without the `ConfigPaths` and `ConfigPath` types: import those from the root |
+| `@spinajs/configuration-common/browser` | `lib/index.browser.js` | same as above, on any platform |
 
 ## Extension points at a glance
 
