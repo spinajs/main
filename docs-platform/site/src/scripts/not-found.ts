@@ -32,11 +32,11 @@ export function pathQuery(path: string): string {
   return [first, ...rest.map((part) => part.replace(/^\d+-/, '').replaceAll('-', ' '))].join(' ');
 }
 
-/** First in the package that the address names, then everywhere, then only the package. */
+/** The words in the package that the address names, else the package. */
 async function findMatches(pagefind: Pagefind, query: string): Promise<Hit[]> {
   await pagefind.options(OPTIONS);
   const [name = '', ...words] = query.split(' ');
-  for (const search of [() => pagefind.search(words.join(' '), { filters: { package: name } }), () => pagefind.search(query), () => pagefind.search(name)]) {
+  for (const search of [() => pagefind.search(words.join(' '), { filters: { package: name } }), () => pagefind.search(name)]) {
     const { results } = await search();
     // Pagefind shortens a word until some text has it, so a hit in the text alone can have nothing to do with the address.
     const named = results.filter(({ matchedMetaFields }) => matchedMetaFields?.some((field) => field === 'title' || field === 'package')).slice(0, MATCHES);
@@ -45,7 +45,7 @@ async function findMatches(pagefind: Pagefind, query: string): Promise<Hit[]> {
   return [];
 }
 
-function cardOf(template: HTMLTemplateElement, { url, excerpt, meta }: Hit, isFirst: boolean): DocumentFragment {
+function cardOf(template: HTMLTemplateElement, { url, excerpt, meta }: Hit): DocumentFragment {
   const card = document.importNode(template.content, true);
   const texts = {
     '.dp-chip': meta.place,
@@ -56,7 +56,6 @@ function cardOf(template: HTMLTemplateElement, { url, excerpt, meta }: Hit, isFi
   };
   for (const [selector, text = ''] of Object.entries(texts)) card.querySelector(selector)?.replaceChildren(text);
   card.querySelector('a')?.setAttribute('href', url);
-  if (!isFirst) card.querySelector('.dp-card__label')?.remove();
   return card;
 }
 
@@ -78,6 +77,6 @@ export async function initNotFound(): Promise<void> {
   const template = matches?.querySelector('template');
   if (!matches || !template) return;
   const hits = await import(/* @vite-ignore */ PAGEFIND).then((pagefind: Pagefind) => findMatches(pagefind, query));
-  template.replaceWith(...hits.map((hit, index) => cardOf(template, hit, index === 0)));
+  template.replaceWith(...hits.map((hit) => cardOf(template, hit)));
   matches.hidden = hits.length === 0;
 }
