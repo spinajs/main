@@ -5,11 +5,6 @@ import type { IColumnDescriptor, LiveForeignKey, LiveIndex, ValueConverter } fro
 import type { SqliteOrmDriver } from './index.js';
 import type { IForeignKeyList, IIndexInfo, IIndexInfoList, ITableInfo } from './types.js';
 
-const quoteSqliteIdentifier = (identifier: string) => `"${identifier.replace(/"/g, '""')}"`;
-
-/** `PRAGMA schema.name("argument")`, unqualified without a schema. */
-const pragmaOf = (name: string, argument: string, schema?: string) => `PRAGMA ${schema ? `${quoteSqliteIdentifier(schema)}.` : ''}${name}(${quoteSqliteIdentifier(argument)})`;
-
 const QUOTED_DEFAULT = /^'((?:[^']|'')*)'$/;
 const NUMERIC_DEFAULT = /^[+-]?\d+(\.\d+)?$/;
 
@@ -33,7 +28,7 @@ export class SqliteCatalogReader<D extends SqliteOrmDriver = SqliteOrmDriver> ex
     // unrecognised column type does: `DefaultValue` keeps the raw `dflt_value`.
     const converters = this.driver.Container.get(ORM_DB_VALUE_CONVERTERS) ?? new Map<string, Class<ValueConverter>>();
 
-    const tblInfo = (await this.isAttached(schema)) ? ((await this.driver.executeOnDb(`${pragmaOf('table_info', name, schema)};`, [], QueryContext.Select)) as ITableInfo[]) : [];
+    const tblInfo = (await this.isAttached(schema)) ? await this.pragma<ITableInfo>('table_info', name, schema) : [];
 
     if (!tblInfo || !Array.isArray(tblInfo) || tblInfo.length === 0) {
       return null as unknown as IColumnDescriptor[];
@@ -103,7 +98,7 @@ export class SqliteCatalogReader<D extends SqliteOrmDriver = SqliteOrmDriver> ex
 
     if (!indexes.some((i) => i.primary)) {
       // An INTEGER PRIMARY KEY is the rowid itself and has no index of its own to list.
-      const info = (await this.driver.executeOnDb(pragmaOf('table_info', name, schema), [], QueryContext.Select)) as ITableInfo[];
+      const info = await this.pragma<ITableInfo>('table_info', name, schema);
       const key = info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
       if (key.length > 0) {
         indexes.push({ name: 'PRIMARY', columns: key, unique: true, primary: true });
@@ -140,18 +135,26 @@ export class SqliteCatalogReader<D extends SqliteOrmDriver = SqliteOrmDriver> ex
 
   /** PRAGMA index_list with each index's columns in key order. */
   private async readIndexes(name: string, schema?: string): Promise<Array<IIndexInfoList & { columns: string[] }>> {
-    const list = (await this.driver.executeOnDb(pragmaOf('index_list', name, schema), [], QueryContext.Select)) as IIndexInfoList[];
+    const list = await this.pragma<IIndexInfoList>('index_list', name, schema);
     const indexes: Array<IIndexInfoList & { columns: string[] }> = [];
 
     for (const index of list) {
-      const info = (await this.driver.executeOnDb(pragmaOf('index_info', index.name, schema), [], QueryContext.Select)) as IIndexInfo[];
+      const info = await this.pragma<IIndexInfo>('index_info', index.name, schema);
       indexes.push({ ...index, columns: [...info].sort((a, b) => a.seqno - b.seqno).map((c) => c.name) });
     }
 
     return indexes;
   }
 
-  private async readForeignKeys(name: string, schema?: string): Promise<IForeignKeyList[]> {
-    return (await this.driver.executeOnDb(pragmaOf('foreign_key_list', name, schema), [], QueryContext.Select)) as IForeignKeyList[];
+  private readForeignKeys(name: string, schema?: string): Promise<IForeignKeyList[]> {
+    return this.pragma<IForeignKeyList>('foreign_key_list', name, schema);
+  }
+
+  /**
+   * A bare `PRAGMA index_list`, `index_info` or `foreign_key_list` answers from the schema its handle parsed last, so a
+   * read handle misses a change the writer made since. The SELECT form makes SQLite check the schema version first.
+   */
+  private async pragma<R>(name: 'table_info' | 'index_list' | 'index_info' | 'foreign_key_list', argument: string, schema?: string): Promise<R[]> {
+    return (await this.driver.executeOnDb(`SELECT * FROM pragma_${name}(?, ?)`, [argument, schema || null], QueryContext.Select)) as R[];
   }
 }

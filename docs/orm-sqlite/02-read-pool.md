@@ -131,7 +131,7 @@ export class WaitingReadersSqliteDriver extends SqliteOrmDriver {
 ## Important behaviour
 
 - Only `QueryContext.Select` goes to a read handle. `Upsert` and `InsertReturning`, which also read rows, stay on the writer.
-- `tableInfo()` runs its `PRAGMA` queries as `Select`, so outside a transaction they use read handles too.
+- `tableInfo()`, `tableIndexes()` and `tableForeignKeys()` read `SELECT * FROM pragma_table_info(?, ?)` and the like as `Select`, so outside a transaction they use read handles too. This form sees a schema change of the writer at once. A `PRAGMA index_list`, `index_info` or `foreign_key_list` of your own on a read handle can still answer from the schema that handle parsed earlier: use the `SELECT` form, or run it in a transaction.
 - Read handles see only committed data. A write made on the writer outside a transaction waits for any open transaction, then autocommits before it resolves, so a later read sees it.
 - Read handles do not share the writer's connection state: `ATTACH DATABASE`, `TEMP` tables and per-connection `PRAGMA`s set through `schema().raw()` apply to the writer only; a connection whose `Database` names such a schema warns at connect.
 - Handles open with `OPEN_READONLY` and no `OPEN_CREATE`. The writer opens first and creates the file.
