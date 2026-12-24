@@ -148,7 +148,7 @@ Every option and default is listed in [Resilience pipeline](../07-resilience-pip
 - **Not passing `ctx.Signal`.** The timeout then only stops waiting: the request keeps a connection and a socket until it ends by itself.
 - **Timeout outside retry.** `addTimeout` before `addRetry` gives all attempts and their delays one shared deadline. Use that order only for a total budget, or pass the caller's `Signal` as above.
 - **The default `MinimumThroughput` is 100** samples in 30 s. A dependency called a few times a minute never trips it; set it to what your traffic reaches.
-- **Hooks run inline.** A slow `OnRetry` or `OnOpened` delays the call that triggered it. Log, do not call other services there. An `OnTimeout` hook runs in the timer and must not throw.
+- **Hooks run inline.** A slow `OnRetry` or `OnOpened` delays the call that triggered it. Log, do not call other services there. A hook that throws fails the call.
 - **Logging the endpoint as configured** prints its password or API key. Use `loggableEndpoint` and `loggableReason`, as above.
 
 ## See also
