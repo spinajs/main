@@ -62,19 +62,19 @@ It does not open a second session, so a test of lock waits or of a concurrent co
 | Driver string | `orm-driver-pglite` |
 | Identifier quoting | `"double quotes"` |
 | `RETURNING` | supported |
-| Generated keys of a batch | one per inserted row, from `RETURNING` |
+| Keys of a batch insert | one per inserted row, from `RETURNING` |
 | Upsert | `ON CONFLICT (cols) DO UPDATE SET c = EXCLUDED.c` |
-| Insert-or-ignore | `ON CONFLICT DO NOTHING` |
+| Insert or ignore | `ON CONFLICT DO NOTHING` |
 | Isolation levels | all four accepted; with [one session](02-differences-from-a-server.md#what-differs) they never show a difference |
 | Retries | none: a failed statement is not sent again |
 | DDL in a transaction | yes, rolled back with it |
-| Datetime storage | `dateTime()` / `timestamp()` create `TIMESTAMPTZ(3)`; values are written as ISO 8601 in UTC |
+| Datetime columns | `dateTime()` / `timestamp()` create `TIMESTAMPTZ(3)`; values are written as ISO 8601 in UTC |
 | `BIGINT` and `DECIMAL` read back | strings |
 | `driver.clock().now()` | `CURRENT_TIMESTAMP` (transaction start) |
-| Set membership | `LIKE` on the comma-joined text of a `SET` column |
-| Bind limit | `MaxBindings` `65535`; a larger insert is split |
+| Set membership, `whereInSet()` | `LIKE` on the comma-joined text of a `SET` column |
+| Bound values per statement, `MaxBindings` | `MaxBindings` `65535`; a larger insert is split |
 | Errors | `UniqueViolation`, `ConstraintViolation` and `DataException` by SQLSTATE, else `OrmException` |
-| Events | not supported: `createEvent()` / `dropEvent()` throw `MethodNotImplemented` |
+| Scheduled events | not supported: `createEvent()` / `dropEvent()` throw `MethodNotImplemented` |
 | Views | `OR REPLACE`, `TEMPORARY`, `security()`, `CHECK OPTION`; no `IF NOT EXISTS`, no `ALGORITHM` |
 
 ## Related packages
