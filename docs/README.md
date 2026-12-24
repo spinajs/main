@@ -11,6 +11,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [Core concepts](core-concepts.md) | The container, configuration, decorators and the manifest, and how errors become HTTP answers |
 | [From build to a running app](build-to-running-app.md) | Compile, build the manifest, turn it on, run; which mode to pick, when to build again, the CI steps |
 | [What is new in 4.0](whats-new-4.0.md) | The manifest build, validation from types, generators, the typed client and the rest of the release |
+| [Tooling](tooling.md) | The tools that create, build, check, lint and test an app, with a CI workflow |
 | [Migrating to SpinaJS](migrating/README.md) | From Express or NestJS: concept map, first route, moving one router at a time |
 | [Integrations](integrations/README.md) | Tools a SaaS team already runs: SpinaJS packages, and recipes for the rest |
 | [Examples](examples/README.md) | One short sample per part, and a REST API with the ORM end to end |
