@@ -1,4 +1,4 @@
-# Replacing or extending `MjmlRenderer`
+# Extending the renderer
 
 `MjmlRenderer` is one element of the `TemplateRenderer` plugin list of `@spinajs/templates`. Replace it to post-process every MJML mail, add a second MJML renderer with its own options, or hook into the MJML compiler through config.
 

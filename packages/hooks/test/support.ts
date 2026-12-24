@@ -90,7 +90,7 @@ export class TestLog {
 
 export function useTestLog(): void {
   before(() => {
-    DI.register(TestLog).as(Log as never);
+    DI.register(TestLog).as(Log);
   });
   beforeEach(() => {
     TestLog.clear();

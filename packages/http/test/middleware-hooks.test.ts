@@ -451,16 +451,16 @@ describe('Route middleware context hooks', function () {
     const ok = await req().get('hooks/header').set('Accept', 'application/json');
     const failed = await req().get('hooks/headerOnError').set('Accept', 'application/json');
 
-    expect(ok.header['x-after']).to.eq('200');
+    expect(ok.get('x-after')).to.eq('200');
     expect(failed.status).to.eq(403);
-    expect(failed.header['x-after']).to.eq('403');
+    expect(failed.get('x-after')).to.eq('403');
   });
 
   it('lets a header set in onAfter, on ctx.res or on ctx.response, win over the response options', async () => {
     const res = await req().get('hooks/overridden').set('Accept', 'application/json');
 
-    expect(res.header['x-version']).to.eq('from-res');
-    expect(res.header['x-kind']).to.eq('from-response');
+    expect(res.get('x-version')).to.eq('from-res');
+    expect(res.get('x-kind')).to.eq('from-response');
   });
 
   it('logs an error raised after the action sent its reply, without a second reply or an unhandled rejection', async () => {
@@ -563,20 +563,20 @@ describe('Route middleware context hooks', function () {
     const res = await req().get('hooks/d8Cache').set('Accept', 'application/json');
 
     expect(res.status).to.eq(403);
-    expect(res.header['cache-control']).to.not.match(/public/);
+    expect(res.get('cache-control')).to.not.match(/public/);
   });
 
   it('keeps a header an @OnError handler sets while it turns a throwing onAfter into the error reply', async () => {
     const res = await req().get('hooks/d8OnErrorHeader').set('Accept', 'application/json');
 
     expect(res.status).to.eq(403);
-    expect(res.header['x-on-error']).to.eq('kept');
+    expect(res.get('x-on-error')).to.eq('kept');
   });
 
   it('lets a header an onAfter sets win over the response options even when the value did not change', async () => {
     const res = await req().get('hooks/sameHeader').set('Accept', 'application/json');
 
-    expect(res.header['x-v']).to.eq('hook');
+    expect(res.get('x-v')).to.eq('hook');
   });
 
   it('runs onAfter of an error reply inside the AsyncLocalStorage context too', async () => {

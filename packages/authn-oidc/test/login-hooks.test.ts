@@ -23,6 +23,8 @@ import { OidcLogin } from '../src/login.js';
 import type { OidcAnswer } from '../src/login.js';
 import { BACKCHANNEL_LOGOUT_EVENT } from '../src/token/logout-token.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 
 const ORIGIN = 'https://app.example.test';
 const STRATEGY = 'oidc:corp';
@@ -148,6 +150,10 @@ const answerOf = (r: unknown): OidcAnswer => (r as { answer: OidcAnswer }).answe
 
 describe('authn-oidc action hooks', function () {
   this.timeout(30000);
+  // DataValidator, which the controller takes, is a singleton: it reads the root container's Configuration.
+  let root: TestApp;
+  before(async () => (root = await createTestApp({ bootstrap: false, config: {} })));
+  after(() => root.dispose());
   const opened: IContainer[] = [];
 
   beforeEach(() => {

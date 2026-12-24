@@ -102,7 +102,9 @@ The package also registers the schema of the `system` section, `SYSTEM_CONFIGURA
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `system.dirs` | `object` | `{}` | lists of directories, by name | Directories scanned for controllers, migrations, CLI commands and so on. The package that scans a list documents its name. |
+| `system.dirs.<name>` | `string \| string[]` | | a directory or a list of non-empty paths | Directories scanned for controllers, CLI commands and so on. The package that scans a list documents its name. |
+| `system.dirs.locales` | `string[]` | `[]` | non-empty paths | See [Translation sources](../intl/03-translation-sources.md). |
+| `system.dirs.migrations` | `string[]` | `[]` | non-empty paths | See [Migrations](../orm/10-migrations.md#discovery-directories). |
 | `system.manifest.mode` | `string` | `'off'` | `off`, `prefer`, `require` | See [Manifest settings](12-manifest-settings.md#configuration). |
 | `system.manifest.path` | `string` | `'app.manifest.json'` | a path, relative to the working directory | See [Manifest settings](12-manifest-settings.md#configuration). |
 | `system.usage.enabled` | `boolean` | `true` | | See [Anonymous usage data](#anonymous-usage-data). |
@@ -113,8 +115,7 @@ Other keys under `system` are allowed, so a package can add its own.
 
 A top-level section may carry a `configure` function. It runs after validation, with `this` bound to the `Configuration`. Use it to set up third-party libraries from config, or to derive values.
 
-```js
-// config/locale.js
+```js title="config/locale.js"
 export default {
   locale: {
     default: 'pl',
@@ -216,7 +217,7 @@ Some arrays collect entries from several packages and the app, so they concatena
 // config/http.js
 export default {
   http: { socket: { transports: ['websocket'] } }, // ['websocket']
-  system: { dirs: { controllers: ['./src/controllers'] } }, // added to the controller dirs of every package
+  system: { dirs: { controllers: ['./lib/controllers'] } }, // added to the controller dirs of every package
 };
 ```
 

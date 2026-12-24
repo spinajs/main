@@ -60,6 +60,9 @@ A paragraph with `inline code`, **strong**, *emphasis*, ~~removed~~ text, a [pag
    - one,
    - two.
 
+- [ ] An open check.
+- [x] A done check.
+
 ## Tables
 
 | Template | Starts with |
@@ -71,6 +74,17 @@ A paragraph with `inline code`, **strong**, *emphasis*, ~~removed~~ text, a [pag
 | --- | --- | --- | --- | --- |
 | MJML renderer | `TemplateRenderer` (list element), singleton, registered by `@Injectable(TemplateRenderer)` on import | `MjmlRenderer` | your subclass | `DI.unregister(MjmlRenderer)` plus your own class |
 | Throttle store | `ThrottleStore`, singleton | `MemoryThrottleStore` | a shared store | `@Injectable(ThrottleStore)` on a subclass |
+
+## Features
+
+### Cards
+
+The feature table of a package README becomes cards.
+
+| Feature | What it does |
+| --- | --- |
+| [Getting started](getting-started.md) | Create an app with `npm create spinajs`, then add a route |
+| [Tables](#tables) | A card with a [link of its own](getting-started.md) in the text |
 
 ## Steps
 
@@ -130,6 +144,15 @@ Text without a language:
 ```
 Next steps:
   cd my-app
+```
+
+Arrows and box drawing keep their columns:
+
+```
+request ──→ policy ──→ controller   łódź
+  ├── ok        → 200               abc
+  └── forbidden → 403               abc
+request --> policy --> controller   lodz
 ```
 
 ## File tree

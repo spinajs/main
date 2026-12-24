@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { Diagnostic, ModelEntry } from '@spinajs/manifest';
 import { buildTargetSchema, diffSchema, generateMigration, introspectSchema, isActionable, Orm, QueryContext, RawQuery, type OrmDriver, type OrmMigration, type SchemaChange } from '@spinajs/orm';
@@ -16,15 +17,16 @@ import { col, id, manifestOf, model, shopModels } from './migrate-diff.fixture.j
 const TMP = fileURLToPath(new URL('.tmp-migrate-diff/', import.meta.url));
 
 class DiffConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
-    this.Config.db = {
-      StrictTableCheck: false,
-      Connections: [
-        { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'pglite' },
-        { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
-      ],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        Connections: [
+          { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'pglite' },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
+        ],
+      },
     };
   }
 }

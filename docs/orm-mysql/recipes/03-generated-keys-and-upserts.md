@@ -137,6 +137,6 @@ The full rules, measured per statement kind, are in [Inserts and generated keys]
 ## See also
 
 - [Inserts and generated keys](../04-inserts-and-generated-keys.md)
-- [MySQL driver: Errors](../01-mysql-driver.md#errors)
+- [Connection: Errors](../01-mysql-driver.md#errors)
 - [Model API: Insert](../../orm/03-model-api.md#insert)
 - [Query builder: Insert, update and delete](../../orm/05-query-builder.md#insert-update-and-delete)

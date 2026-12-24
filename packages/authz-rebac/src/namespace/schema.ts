@@ -11,15 +11,16 @@ export const REBAC_DEFAULT_LIMITS = Object.freeze({ maxDepth: 8, maxCalls: 10_00
 
 const name = { type: 'string', pattern: '^[A-Za-z_][A-Za-z0-9_.-]*$' };
 
+// propertyNames closes each form: with additionalProperties: false the configuration's removeAdditional deletes the key of every other form.
 const rewrite = {
   description: "A rewrite: 'relation', 'tupleset->relation', or { computed } | { tupleToUserset } | { union } | { intersection } | { exclusion }",
   oneOf: [
     { type: 'string', minLength: 1 },
-    { type: 'object', required: ['computed'], additionalProperties: false, properties: { computed: name } },
-    { type: 'object', required: ['tupleToUserset'], additionalProperties: false, properties: { tupleToUserset: { type: 'object', required: ['tupleset', 'computed'], additionalProperties: false, properties: { tupleset: name, computed: name } } } },
-    { type: 'object', required: ['union'], additionalProperties: false, properties: { union: { type: 'array', minItems: 1 } } },
-    { type: 'object', required: ['intersection'], additionalProperties: false, properties: { intersection: { type: 'array', minItems: 1 } } },
-    { type: 'object', required: ['exclusion'], additionalProperties: false, properties: { exclusion: { type: 'object', required: ['base', 'subtract'], additionalProperties: false, properties: { base: {}, subtract: {} } } } },
+    { type: 'object', required: ['computed'], propertyNames: { enum: ['computed'] }, properties: { computed: name } },
+    { type: 'object', required: ['tupleToUserset'], propertyNames: { enum: ['tupleToUserset'] }, properties: { tupleToUserset: { type: 'object', required: ['tupleset', 'computed'], additionalProperties: false, properties: { tupleset: name, computed: name } } } },
+    { type: 'object', required: ['union'], propertyNames: { enum: ['union'] }, properties: { union: { type: 'array', minItems: 1 } } },
+    { type: 'object', required: ['intersection'], propertyNames: { enum: ['intersection'] }, properties: { intersection: { type: 'array', minItems: 1 } } },
+    { type: 'object', required: ['exclusion'], propertyNames: { enum: ['exclusion'] }, properties: { exclusion: { type: 'object', required: ['base', 'subtract'], additionalProperties: false, properties: { base: {}, subtract: {} } } } },
   ],
 };
 

@@ -61,7 +61,7 @@ Read the state from `server.State` and the Node server from `server.Server`.
 | `http.bodyLimits` | `{ path: string; limit: string }[]` | `[]` | `limit` as `16kb`, `1mb` | Per-path body limits, applied by `BodyLimits` (Order 3.4) just before the body parsers; see [Body size limits](04-route-arguments.md#body-size-limits). |
 | `http.Static` | `{ Route?: string; Path: string; Options?: IHttpStaticFileOptions; Enabled?: boolean }[]` | `[{ Route: '/_static', Path: <package>/lib/static }]` | `Route` starts with `/` | Static directories, each served at its own `Route` (default `/static`). Packages and the app add entries: the lists concatenate. `Options` are the `express.static` options listed in [Static files](#static-files). `Enabled: false` leaves the entry unmounted; `true`, `false` or absent only, read once, when `StaticFiles` resolves; see [Static entries switched by configuration](#static-entries-switched-by-configuration). |
 | `http.static.enabled` | `boolean` | `true` | | `false`: `StaticFiles` serves nothing. |
-| `http.static.order` | `number` | `4.5` | any number, `Infinity` | The `Order` of the `StaticFiles` server middleware; see [Static files](#static-files). |
+| `http.static.order` | `number` | `4.5` | any finite number | The `Order` of the `StaticFiles` server middleware; see [Static files](#static-files). |
 | `http.shutdownTimeout` | `number` | `10000` | milliseconds | Grace period for in-flight requests on `stop()`. |
 | `http.etag` | `'express' \| 'weak' \| 'strong' \| false` | `'express'` | | The `ETag` Express puts on replies, files and static files; see [ETag and 304](10-responses.md#etag-and-304). |
 | `http.AcceptHeaders` | `HttpAcceptHeaders` | `1 \| 2` (JSON and HTML) | bit flags `JSON` 1, `HTML` 2, `XML` 4 | Formats the response negotiation offers; see [Responses](10-responses.md#content-negotiation). |
@@ -149,7 +149,7 @@ The access log line, the slow request warning, the perf rollup `route` label and
 
 Each entry's `Options` are the JSON-configurable `express.static` options, checked by the schema: `maxAge` (ms or an ms string such as `'1d'`), `immutable`, `dotfiles` (`'ignore'`, `'allow'`, `'deny'`), `etag`, `lastModified`, `index` (a file name, a list, or `false`), `extensions`, `fallthrough`, `redirect`, `acceptRanges`, `cacheControl`. `StaticFiles` is registered as `ServerMiddleware` like the others: register a subclass over it to change how a directory is served. The schema defaults `http.static.order` to 4.5 and an entry's `Route` to `'/static'`.
 
-Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. `Infinity` places the static handler after every server middleware.
+Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. A number above the `Order` of your last server middleware, for example `1000`, places the static handler after all of them. `Infinity` is refused: the configuration takes only finite numbers.
 
 ### Static entries switched by configuration
 

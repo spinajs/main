@@ -31,7 +31,6 @@ const USERS_HOST_KEYS = [
   'AuthzConfigBootstrapper',
   'RbacConfigBootstrapper',
   'RbacBootstrapper',
-  '__configurationSchema__',
   'RbacUserModel',
   'ConfigurationSource',
   'JsFileSource',

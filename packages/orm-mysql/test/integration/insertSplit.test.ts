@@ -5,6 +5,7 @@
  * with ORM_TEST_REQUIRE_MYSQL=1 it fails instead.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm, QueryContext, UniqueViolation } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -29,15 +30,15 @@ const SERVER = {
 const DATABASE = `tq_02_split_${randomUUID().slice(0, 8)}`;
 
 class SplitConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = {
-      ...(this.Config.db as object),
-      Migration: { Startup: false },
-      StrictTableCheck: false,
-      DefaultConnection: 'split',
-      Connections: [{ Driver: 'orm-driver-mysql', Name: 'split', ...SERVER, Database: DATABASE }],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        Migration: { Startup: false },
+        StrictTableCheck: false,
+        DefaultConnection: 'split',
+        Connections: [{ Driver: 'orm-driver-mysql', Name: 'split', ...SERVER, Database: DATABASE }],
+      },
     };
   }
 }

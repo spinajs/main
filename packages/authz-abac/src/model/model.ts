@@ -10,7 +10,7 @@ import { PolicyStore } from '../contracts.js';
 import { notListFilterable, rowDependence } from './list.js';
 import { PolicyIndex, loadPolicy, scopeFilter, targets, targetsPrincipal } from './policies.js';
 import type { LoadedPolicy } from './policies.js';
-import { ABAC_DEFAULT_STORES, DEFAULT_POLICIES_CHECK_SECONDS, registerAbacConfigurationSchema } from './schema.js';
+import { registerAbacConfigurationSchema } from './schema.js';
 import type { AbacStoreName } from './schema.js';
 import { AbacContributor } from './contributor.js';
 import { ConfigPolicyStore } from './stores/config.js';
@@ -145,8 +145,7 @@ export class AbacModel extends AuthorizationModel {
     this.registry = ctx.permissions;
     if (!this.functions) this.parser = new DefaultConditionCompiler(await registeredFunctions(ctx.container));
     this.stores ??= storesFromConfig(ctx);
-    // A default only for an init without a resolved Configuration (a unit test); otherwise the schema has filled it.
-    this.checkMs = ctx.config<number>('cache.policiesCheckSeconds', DEFAULT_POLICIES_CHECK_SECONDS) * 1000;
+    this.checkMs = ctx.config<number>('cache.policiesCheckSeconds') * 1000;
     // DbPolicyStore is built with `new`, so it cannot inject the Orm that binds its records.
     if (this.stores.some((s) => s instanceof DbPolicyStore)) await ctx.container.resolve(Orm);
     // The registry is complete only after every model's init, so the index waits for the first applies().
@@ -739,8 +738,7 @@ function fieldsOf(permits: readonly Entry[], denies: readonly Entry[]): FieldSet
 /** The stores `authz.<model>.stores` names (design §8.3). */
 export function storesFromConfig(ctx: Pick<ModelInitContext, 'config'>): PolicyStore[] {
   const policies = ctx.config<readonly unknown[] | undefined>('policies');
-  // The default as for policiesCheckSeconds: only an init without a resolved Configuration lacks the key.
-  return ctx.config<readonly AbacStoreName[]>('stores', ABAC_DEFAULT_STORES).map((name) => (name === 'DbPolicyStore' ? new DbPolicyStore() : new ConfigPolicyStore(policies)));
+  return ctx.config<readonly AbacStoreName[]>('stores').map((name) => (name === 'DbPolicyStore' ? new DbPolicyStore() : new ConfigPolicyStore(policies)));
 }
 
 /** db.Aliases.authz replaced `authz.<model>.connection`; a key left set fails, so policies never move database unnoticed. */

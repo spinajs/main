@@ -12,7 +12,7 @@ A translation source loads phrase tables for the `Intl` service. The package shi
 
 ### `JsonTranslationSource.load()`
 
-1. Reads `system.dirs.locales` (`[]` when missing) and drops directories that do not exist.
+1. Reads `system.dirs.locales` and drops directories that do not exist.
 2. Globs `<dir>/**/*.json` in each directory, subdirectories included.
 3. Takes the locale from the file name: `pl.json` and `admin/pl.json` both feed `pl`.
 4. Parses the file. When the parsed object has a key equal to the locale (`{ "pl": { ... } }`), it uses that object; otherwise the whole file.
@@ -49,7 +49,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `system.dirs.locales` | `string[]` | `[]` in code; a package config file can add its own directory | Directory paths; a relative one starts at the working directory | Directories the file sources scan recursively |
+| `system.dirs.locales` | `string[]` | `[]` (from the `system` schema of `@spinajs/configuration`); a package config file can add its own directory | Directory paths; a relative one starts at the working directory | Directories the file sources scan recursively |
 
 `system.dirs.*` arrays concatenate, so your directory is added after the package directories, not substituted for them (see [Arrays](../configuration/01-configuration-service.md#arrays)). The first file that defines a phrase wins, so a phrase in your directory does not replace the same phrase of a package file of the same format; see [Override a phrase of another directory](#override-a-phrase-of-another-directory).
 

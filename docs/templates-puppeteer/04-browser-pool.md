@@ -138,8 +138,7 @@ process.once('SIGTERM', () => void DI.dispose().finally(() => process.exit(0)));
 
 ### Launch a system Chrome inside a container
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 export default {
   templates: {
     pdf: {
@@ -156,5 +155,5 @@ export default {
 ## Related
 
 - [Rendering to files](01-rendering-to-files.md): where the pool is used in the flow.
-- [Custom Puppeteer renderers](03-custom-renderers.md): registering the renderer that owns your pool.
+- [Extending the renderer](03-custom-renderers.md): registering the renderer that owns your pool.
 - [Local asset server](05-local-asset-server.md): the other per-render collaborator.

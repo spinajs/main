@@ -28,7 +28,7 @@ class LateConfiguration extends Configuration {
   }
 
   public async resolve(): Promise<void> {
-    this.data = { telemetry: { collectDefaultMetrics: true, auth: { token: 'secret' } } };
+    this.data = { telemetry: { collectDefaultMetrics: true, auth: { token: 'secret' } }, authz: { http: { services: [] } } };
     await super.resolve();
   }
 }

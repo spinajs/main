@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import type { IContainer } from '@spinajs/di';
 import type { Request } from '@spinajs/http';
-import { bindConfiguration, bootConfiguration, violationPaths } from '@spinajs/authz-testing';
+import { bindConfiguration, bootConfiguration, testHost, violationPaths } from '@spinajs/authz-testing';
 
 import { AUTHZ_HTTP_CONFIGURATION_SCHEMA, LinkPrincipalSource, ServicePrincipalSource } from '../src/index.js';
 
@@ -10,6 +10,21 @@ const request = (headers: Record<string, string>, query: Record<string, string> 
 
 describe('authz.http through @Config and its schema', () => {
   const children: IContainer[] = [];
+  let installedHere = false;
+
+  // ServicePrincipalSource checks a token with the root DataValidator, which reads the root Configuration.
+  before(async () => {
+    try {
+      testHost.config();
+    } catch {
+      installedHere = true;
+      await testHost.installHost();
+    }
+  });
+
+  after(async () => {
+    if (installedHere) await testHost.uninstallHost();
+  });
 
   afterEach(async () => {
     for (const c of children.splice(0)) await c.dispose();

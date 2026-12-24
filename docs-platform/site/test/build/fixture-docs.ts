@@ -18,7 +18,7 @@ export const FIXTURE_TRACKED: Record<string, string> = {
   ].join('\n'),
   'docs/whats-new-4.0.md': '# What is new in 4.x\n\nSee [upgrading](upgrading/4.0.md#breaking-changes).\n',
   'docs/upgrading/4.0.md': '# Upgrading to 4.0\n\n## Breaking changes\n\nText.\n',
-  'docs/alpha/README.md': '# `@spinajs/alpha`\n\nStart with [the first page](01-first.md#configuration-1).\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: hello\n```\n',
+  'docs/alpha/README.md': '# `@spinajs/alpha`\n\nStart with [the first page](01-first.md#configuration-1).\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: hello\n```\n\n## Features\n\n| Feature | What it does |\n| --- | --- |\n| [Configuration](01-first.md) | Reads `alpha.*` |\n| [Conventions](02-conventions.md) | Shows every block |\n',
   'docs/alpha/01-first.md':
     '# Configuration\n\nIntro.\n\n## Configuration\n\nSecond heading with the title text.\n\n## Details\n\nSee [beta](../beta/README.md), [source](../../packages/alpha/src/index.ts#L1) and [details](#details).\n',
   'docs/alpha/02-conventions.md': [
@@ -54,8 +54,46 @@ export const FIXTURE_TRACKED: Record<string, string> = {
     '    a.ts',
     '```',
     '',
+    '```promql',
+    'sum(rate(requests_total[5m]))',
+    '```',
+    '',
   ].join('\n'),
   'docs/beta/README.md': '# `@spinajs/beta`\n\nNot listed in the index.\n',
+  'docs/gamma/README.md': [
+    '# `@spinajs/gamma`',
+    '',
+    'The gamma package.',
+    '',
+    'More about gamma.',
+    '',
+    '## Install',
+    '',
+    '```sh',
+    'npm install @spinajs/gamma',
+    '```',
+    '',
+    'Then set `gamma.key`.',
+    '',
+    '## Quick start',
+    '',
+    'Text.',
+    '',
+    '## Not in this package',
+    '',
+    'It does not do alpha.',
+    '',
+  ].join('\n'),
+  'packages/alpha/package.json': '{ "name": "@spinajs/alpha", "version": "1.2.3", "dependencies": { "@spinajs/gamma": "1.2.3", "@spinajs/user-01": "1.2.3" } }\n',
+  'packages/gamma/package.json': '{ "name": "@spinajs/gamma", "version": "1.2.3", "license": "MIT", "engines": { "node": ">=22" } }\n',
+  // No pages of their own; with alpha they make 14 packages that use gamma.
+  ...Object.fromEntries(
+    Array.from({ length: 13 }, (_, index) => {
+      const name = `user-${String(index + 1).padStart(2, '0')}`;
+      return [`packages/${name}/package.json`, `{ "name": "@spinajs/${name}", "version": "1.2.3", "dependencies": { "@spinajs/gamma": "1.2.3" } }\n`];
+    }),
+  ),
+  '.changeset/config.json': '{}\n',
   'packages/alpha/src/index.ts': 'export const alpha = 1;\n',
 };
 

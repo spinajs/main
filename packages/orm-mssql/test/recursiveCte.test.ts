@@ -1,15 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
-import _ from 'lodash';
 
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import { Connection, HasMany, CatalogReader, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, Recursive, Relation, SchemaQueryBuilder, SelectQueryBuilder, _prepareColumnDesc } from '@spinajs/orm';
 import '@spinajs/log';
 
 import { MsSqlCatalogReader, MsSqlOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const options = { Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' };
 
@@ -181,16 +180,11 @@ class RecordingMsSqlCatalog extends MsSqlCatalogReader<RecordingMsSqlDriver> {
 }
 
 class RecursivePopulateConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql-recursive-recording', Name: 'mssql-recursive-populate', Database: 'test' }] },
-      },
-      mergeArrays,
-    );
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql-recursive-recording', Name: 'mssql-recursive-populate', Database: 'test' }] },
+    };
   }
 }
 

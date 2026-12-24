@@ -126,7 +126,7 @@ Tables, indexes and every error: [Database storage](../02-database-storage.md).
 
 ## Variations
 
-- **One database for everything.** Leave `db.Aliases.authz` unset: the package config maps it to `default`. Keep it on the database of your `@AccessResource` tables when lists use `.accessible()`: the list filter joins them with `authz_assignment` ([The authz connection](../../authz-orm/03-authz-connection-and-records.md)).
+- **One database for everything.** Leave `db.Aliases.authz` unset: the package config of `@spinajs/authz-orm` maps it to `default`. Keep it on the database of your `@AccessResource` tables when lists use `.accessible()`: the list filter joins them with `authz_assignment` ([The authz connection](../../authz-orm/03-authz-connection-and-records.md)).
 - **A rule on every write.** Subclass `DbAssignmentStore`, check in `assign()`, call `super.assign()`, and name the subclass in `authz.rbac.stores.assignments` ([A store with an extra rule](../02-database-storage.md#a-store-with-an-extra-rule-custom-implementation)).
 - **Role definitions from another source.** Implement `RoleStore` (`load()` and `version()`) and name it in `authz.rbac.stores.roles`; the model reloads when `version()` changes ([Custom stores](../11-custom-stores.md#rolestore-roles-from-a-json-file-managed-by-another-team)).
 - **A check that must see the latest grant.** Declare the permission `consistency: 'fresh'`; its checks read the store instead of the cache ([Fresh checks](../05-check-resolution.md#fresh-checks)).

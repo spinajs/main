@@ -143,7 +143,7 @@ It does not authenticate users or check permissions by itself. Sign-in and sessi
 
 ## Without decorator metadata
 
-An app that boots from a manifest can drop `emitDecoratorMetadata`: argument types then come from the manifest. With no manifest to answer, the app logs a named error for each untyped argument at boot. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
+An app that boots from a manifest can drop `emitDecoratorMetadata`: argument types then come from the manifest. With no manifest to answer, the app logs a named error for each untyped argument at boot. See [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md).
 
 ## Compile cache
 

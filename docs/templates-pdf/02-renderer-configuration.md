@@ -25,8 +25,7 @@
 | `templates.pdf.options` | `object` | `{}` | puppeteer `PDFOptions` | Default `PDFOptions` for every render. Options the renderer is resolved with override these keys |
 | `system.dirs.cli` | `string[]` | appends `node_modules/@spinajs/templates-pdf/lib/cli` under `WORKSPACE_ROOT_PATH ?? cwd`, and the same path one directory up | Directory paths | Makes the [`render-pdf` command](05-render-pdf-command.md) discoverable |
 
-```ts
-// config/production.ts
+```ts title="config/production.ts"
 export default {
   templates: {
     pdf: {
@@ -50,7 +49,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Renderer options | Config key `templates.pdf`, injected into `PdfRenderer.Options` with `@Config` | The package config file | Any config source of `@spinajs/configuration` | Set the keys in your config; a subclass can bind `Options` to another key with its own `@Config(...)` |
-| Pooled browser | `BrowserPool` (from `@spinajs/templates-puppeteer`), one per renderer instance, built lazily; not in DI | `puppeteer.launch(args + executablePath)` | none | Change launch options in config; override `armRenderWatchdog()` / `configurePageTimeouts()` for timing; see [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override) |
+| Pooled browser | `BrowserPool` (from `@spinajs/templates-puppeteer`), one per renderer instance, built lazily; not in DI | `puppeteer.launch(args + executablePath)` | none | Change launch options in config; override `armRenderWatchdog()` / `configurePageTimeouts()` for timing; see [Extending the renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override) |
 | Asset server | `LocalAssetServer`, one per renderer instance, built lazily; not in DI | Express static on `127.0.0.1` | none | Configure `static.portRange` |
 
 ### Renderer options: read a different config key

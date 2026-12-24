@@ -18,7 +18,7 @@ export async function buildDesign(): Promise<void> {
   await Promise.all(['repo', 'dist', 'astro-cache', 'mermaid-cache'].map((dir) => rm(join(DESIGN_ROOT, dir), { recursive: true, force: true })));
   const fixture = await createFixture(await readDesignTree(), {}, DESIGN_ROOT);
   const started = performance.now();
-  const { code, output } = await buildSite(fixture, { DOCS_MERMAID: 'svg' });
+  const { code, output } = await buildSite(fixture, { DOCS_MERMAID: 'svg' }, ['--config', 'test/build/design.config.ts']);
   if (code !== 0) throw new Error(output);
   for (const [warning] of stripVTControlCharacters(output).matchAll(WARNING)) console.log(warning);
   console.log(`built in ${((performance.now() - started) / 1000).toFixed(1)} s`);

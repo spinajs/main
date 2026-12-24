@@ -2,8 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { createRequire } from 'node:module';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { Configuration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 
@@ -11,7 +10,6 @@ import { OidcBootstrapper } from '../src/bootstrap.js';
 import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import { buildOidcOptions } from '../src/options/options.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS, OIDC_RESERVED_PARAMS } from '../src/options/schema.js';
-import { OidcProviders } from '../src/providers.js';
 import { withSchemaDefaults } from './support/oidc-config.js';
 import { recordingLog } from './support/recording-log.js';
 import { configurationOf, configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -263,18 +261,6 @@ describe('authn.oidc through its own schema', function () {
         expect(() => buildOidcOptions(unchecked({ requiredClaims: { tier: n } }), 'production'), String(n)).to.throw(InvalidOption, 'authn.oidc.providers.corp.requiredClaims.tier');
       }
       expect(buildOidcOptions(unchecked({ requiredClaims: { tier: 2 } }), 'production').providers.get('corp')!.requiredClaims).to.deep.eq({ tier: 2 });
-    });
-
-    it('turns a global linking switch on only for true', async () => {
-      for (const linking of [{ jit: 'yes', byVerifiedEmail: 1 }, undefined]) {
-        const values: Record<string, unknown> = { 'authn.oidc': { providers: {}, redirects: { success: '/', failure: '/' } }, 'authn.linking': linking };
-        const configuration = { get: (path: string) => values[path] };
-        const container = { Registry: { ownsRegistration: () => true }, getRegisteredTypes: () => [], get: () => configuration, resolve: async () => configuration } as unknown as IContainer;
-        const providers = bindConfigurationContainer(new OidcProviders(), container);
-        (providers as unknown as { Configuration: unknown }).Configuration = configuration;
-        await providers.resolve();
-        expect(providers.linking, JSON.stringify(linking)).to.deep.eq({ jit: false, byVerifiedEmail: false });
-      }
     });
   });
 

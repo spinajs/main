@@ -81,9 +81,12 @@ class FullDiskFs extends fsNative<IFsLocalOptions> {
   public stream!: WriteStream;
 
   protected override async doWriteStream(path: string, source: NodeJS.ReadableStream | undefined, options: IWriteStreamOptions): Promise<WriteStream> {
-    this.stream = await super.doWriteStream(path, source, options);
-    this.stream.once('drain', () => this.stream.destroy(new Error('disk full')));
-    return this.stream;
+    const stream = (this.stream = await super.doWriteStream(path, source, options));
+    const write = stream._write.bind(stream);
+    // Fails the write itself, as ENOSPC does: 'drain' never comes when the disk keeps up with the archiver.
+    stream._write = (chunk, encoding, callback) => (stream.bytesWritten === 0 ? write(chunk, encoding, callback) : callback(new Error('disk full')));
+    stream._writev = undefined;
+    return stream;
   }
 }
 

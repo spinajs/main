@@ -4,17 +4,17 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable prettier/prettier */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { MIGRATION_TABLE_NAME, Migration, Orm, OrmDriver, OrmMigration, OrmMigrator, PendingMigrationsException, QueryContext, resolveMigrationTool } from '@spinajs/orm';
 import * as chai from 'chai';
 import { existsSync, unlinkSync } from 'fs';
-import _ from 'lodash';
 import 'mocha';
 import '@spinajs/log';
 // SqliteOrmDriver is only a type here, and that import is elided: the driver registers on load
 import './../src/index.js';
 import { SqliteOrmDriver } from './../src/index.js';
-import { dir, mergeArrays } from './util.js';
+import { dir } from './util.js';
 
 const expect = chai.expect;
 
@@ -63,41 +63,35 @@ class UpgradeConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [
+          {
+            name: 'Empty',
+            type: 'BlackHoleTarget',
+          },
+        ],
 
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [
-            {
-              name: 'Empty',
-              type: 'BlackHoleTarget',
-            },
-          ],
-
-          rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-        },
-
-        db: {
-          Connections: [
-            {
-              Driver: 'orm-driver-sqlite',
-              Filename: DB_FILE,
-              Name: CONNECTION_NAME,
-
-              // one handle, so nothing is left holding the file when it is deleted below
-              Pool: { Max: 1 },
-
-              // deliberately no `Migration.Table`: this exercises the default MIGRATION_TABLE_NAME
-              // path, which is the name a real legacy deployment would be carrying
-            },
-          ],
-        },
+        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      mergeArrays,
-    );
+
+      db: {
+        Connections: [
+          {
+            Driver: 'orm-driver-sqlite',
+            Filename: DB_FILE,
+            Name: CONNECTION_NAME,
+
+            // one handle, so nothing is left holding the file when it is deleted below
+            Pool: { Max: 1 },
+
+            // deliberately no `Migration.Table`: this exercises the default MIGRATION_TABLE_NAME
+            // path, which is the name a real legacy deployment would be carrying
+          },
+        ],
+      },
+    };
   }
 }
 
