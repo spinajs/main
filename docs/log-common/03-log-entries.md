@@ -47,7 +47,7 @@
 - `${name}`: the field rendered with `renderValue()`. A field that is absent, `null`, `undefined` or `''` renders as nothing.
 - `${?name}...${/name}`: the body is kept only when the field is set (same test).
 - Only the call's `fields` are read. Ambient context and logger variables do not fill a `${name}`.
-- `${name:option}` is left as it is, for the target layout to render.
+- `${name:option}` is left as it is.
 - `escapePercent = true` doubles `%` in rendered values, so printf args formatted afterwards do not consume them. `FrameworkLogger` sets it when the call has args.
 - A template without `${` is returned unchanged.
 

@@ -167,7 +167,7 @@ export class InternalLogger extends Bootstrapper {
     InternalLogger.LogBuffer.forEach((entry) => {
       const loggedAt = DateTime.fromJSDate(InternalLogger.LoggedAt.get(entry) ?? new Date());
       const vars = { ...entry.Variables, datetime: (fmt?: string) => loggedAt.toFormat(fmt ?? DefaultDateTimeFormat) };
-      this.StdConsoleCallbackMap[entry.Level]((this.theme as any)[entry.Level](format(vars, "${datetime} ${level} ${message} ${error:message} (" + entry.Variables.logger + ")")));
+      this.StdConsoleCallbackMap[entry.Level]((this.theme as any)[entry.Level](format(vars, "${datetime} ${level} ${message} ${error:message} (${logger})")));
     });
     InternalLogger.LogBuffer = [];
   }

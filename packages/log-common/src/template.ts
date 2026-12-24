@@ -1,5 +1,5 @@
-// JSON.stringify leaves U+007F-U+009F, Unicode line breaks and direction marks as they are, and a text target's layout
-// expands a `${name}` that a value brings into the message.
+// JSON.stringify leaves U+007F-U+009F, Unicode line breaks and direction marks as they are. `$` is escaped for a target
+// of an application that formats a finished message again.
 const UNSAFE = /[$\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g;
 const PLAIN = /^[\p{L}\p{N}_.,:;/\\+@#~*!?&|()[\]<>'-]+$/u;
 
@@ -50,7 +50,7 @@ export function renderValue(v: unknown): string {
  * Renders the message template of a merging-object call ( `log.info(fields, template, ...args)` ) against that call's
  * fields only: `${name}` takes the field through {@link renderValue}, `${?name}...${/name}` keeps its body only when
  * the field is set. A name the call does not pass renders as absent, so ambient context or logger variables cannot
- * fill it. `${name:option}` is left to the target layout.
+ * fill it. `${name:option}` stays as it is written.
  *
  * `escapePercent` doubles a `%` in values, for a template that printf args are formatted into afterwards.
  */

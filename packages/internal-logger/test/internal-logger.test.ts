@@ -198,4 +198,22 @@ describe("@spinajs/internal-logger", () => {
     const vars = (spy.args[0] as any)[0].Variables;
     expect(vars).to.include({ logger: "parent.sub", message: "hello world", app: "a", host: "h", req: "r" });
   });
+
+  it("should print the buffer without expanding placeholders of a message or a logger name", () => {
+    DI.clearCache();
+    const print = sinon.stub(console, "log");
+    new InternalLogger().bootstrap();
+
+    process.env.SPINAJS_INTERNAL_LOG_TEST = "made-up-secret";
+    try {
+      InternalLogger.info("got ${env:SPINAJS_INTERNAL_LOG_TEST}", "name${env:SPINAJS_INTERNAL_LOG_TEST}");
+      InternalLogger.flush();
+    } finally {
+      delete process.env.SPINAJS_INTERNAL_LOG_TEST;
+      print.restore();
+    }
+
+    const line = print.args.map((a) => String(a[0])).find((l) => l.includes("got "));
+    expect(line).to.include("INFO got ${env:SPINAJS_INTERNAL_LOG_TEST}").and.include("(name${env:SPINAJS_INTERNAL_LOG_TEST})");
+  });
 });
