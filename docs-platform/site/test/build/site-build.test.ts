@@ -244,8 +244,8 @@ describe('site build over a fixture repository', () => {
     const list = /<starlight-toc[\s\S]*?<\/starlight-toc>/.exec(html)?.[0] ?? '';
     expect([...list.matchAll(/href="#([^"]+)"/g)].map((match) => match[1])).toEqual(['doctor--build', 'no-sample']);
     expect(html).toContain('Text below the lead.');
-    // Only alpha and gamma have a page and a package.json; alpha names no Node.js version.
-    expect([...html.matchAll(/<span class="dp-chip">([^<]*)<\/span>/g)].map((match) => match[1])).toEqual(['2 packages']);
+    // Alpha, delta and gamma have a page and a package.json; alpha names no Node.js version.
+    expect([...html.matchAll(/<span class="dp-chip">([^<]*)<\/span>/g)].map((match) => match[1])).toEqual(['3 packages']);
     expect(html).not.toContain('Other releases');
     expect(html).not.toContain('starlight__on-this-page');
   });
