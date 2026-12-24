@@ -188,6 +188,16 @@ describe('resilience', () => {
       }
     });
 
+    for (const [kind, hook] of [
+      ['throws', () => { throw new IOFail('hook failed'); }],
+      ['rejects', () => Promise.reject(new IOFail('hook failed'))],
+    ] as [string, () => Promise<void>][]) {
+      it(`rejects with the error of an OnTimeout that ${kind}`, async () => {
+        const pipeline = new ResiliencePipelineBuilder<string>().addTimeout({ Timeout: 5, OnTimeout: hook }).build();
+        await expect(pipeline.execute(() => new Promise<string>(() => undefined))).to.be.rejectedWith(IOFail, 'hook failed');
+      });
+    }
+
     it('aborts the context signal on timeout', async () => {
       const clock = sinon.useFakeTimers();
       try {
