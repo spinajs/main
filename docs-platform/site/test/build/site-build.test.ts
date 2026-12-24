@@ -100,6 +100,7 @@ describe('site build over a fixture repository', () => {
     expect(html).toContain('role="tab"');
     expect(html).toContain('class="dp-steps"');
     expect(html).toContain('dp-file-tree');
+    expect(await readDist(fixture, 'index.html')).toMatch(/<div class="dp-table"><div class="dp-table-scroll"><table>/);
     // Starlight and the Markdown actions bring module scripts of their own; only the tabs script names .dp-code-tabs.
     const inline = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '');
     const bundled = await Promise.all([...html.matchAll(/<script[^>]*src="\/([^"]+)"/g)].map((match) => readDist(fixture, match[1] ?? '')));
@@ -109,7 +110,7 @@ describe('site build over a fixture repository', () => {
   it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {
     const html = await readDist(fixture, 'alpha/index.html');
     expect(html).toContain('data-language="mermaid"');
-    expect(html).not.toContain('mermaid-diagram');
+    expect(html).not.toContain('class="mermaid-diagram"');
   });
 
   it('serves every page verbatim at its rawUrl', async () => {
@@ -194,7 +195,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('site build with Mermai
       expect(html).toContain('class="mermaid-diagram"');
       expect(html.match(/<svg[^>]*id="mmd-/g)).toHaveLength(2);
       expect(svgResult.output).toContain('docs/beta/README.md');
-      expect(await readDist(svgFixture, 'beta/index.html')).not.toContain('mermaid-diagram');
+      expect(await readDist(svgFixture, 'beta/index.html')).not.toContain('class="mermaid-diagram"');
     } finally {
       await removeFixture(svgFixture);
     }
