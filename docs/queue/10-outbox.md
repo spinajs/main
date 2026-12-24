@@ -22,8 +22,7 @@ The outbox is off by default. Every key under `queue.outbox`, with its default f
 | `queue.outbox.backoff.maxDelay` | duration | `'5m'` | The longest wait of an exponential backoff. |
 | `queue.outbox.retention` | duration | `'7d'` | How long a published row is kept before it is deleted. |
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   db: { DefaultConnection: 'orders' },
   queue: {
@@ -208,3 +207,9 @@ When rows stay `pending` and nothing publishes them:
 An `emit()` that writes a row sends nothing, so it is traced as a PRODUCER span `create <MessageName>` (`messaging.operation.type` and `messaging.operation.name` both `create`), not `publish`. With tracing started, the row's headers, and so `TraceParent`, carry that span's context.
 
 The relay publishes each row under a PRODUCER span `publish <MessageName>` (`messaging.operation.type: send`, `messaging.operation.name: publish`): one span per attempt, covering every connection the row goes to in that attempt. The relay has no caller, so the span is the root of a new trace, with a link to the `create` span read from the row's headers; a row whose headers hold no valid `traceparent` (written with tracing off) gets the span without a link. The relay sends the headers as they are stored, so the consumer's `process` span is a child of the `create` span, not of the relay's span. A publish that fails ends the span with `error.type` and an ERROR status set to the error's class name; the row is retried or marked dead as [above](#failures-dead-rows-and-retention). See [Trace headers](13-message-ids-and-headers.md#trace-headers).
+
+## Related
+
+- [Outbox table and classes](14-outbox-table-and-classes.md): every column, and the classes that write, publish and read the rows.
+- [Event deduplication](12-event-deduplication.md): suppresses the repeats that at-least-once publishing can cause.
+- [Send a message only when your transaction commits](recipes/05-emit-with-your-transaction.md): the recipe for an app.

@@ -1,0 +1,66 @@
+---
+/** The top of the phone menu: what the header shows on wider windows. The sidebar of the page follows it. */
+import { currentTab, repoUrl, siteTabs } from '../navigation/shell.ts';
+import ThemeSelect from './overrides/ThemeSelect.astro';
+import Button from './ui/Button.astro';
+import Icon from './ui/Icon.astro';
+import VersionLabel from './VersionLabel.astro';
+
+const active = currentTab(Astro.locals.starlightRoute.entry);
+---
+
+<div class="menu md:sl-hidden">
+  <ul role="list">
+    {siteTabs.map(({ id, label, url }) => <li><a href={url} aria-current={id === active ? 'true' : undefined}>{label}<Icon name="arrow-right" /></a></li>)}
+  </ul>
+  <div class="tools"><VersionLabel /><ThemeSelect withText /><Button href={repoUrl}>GitHub <Icon name="external" /></Button></div>
+</div>
+
+<style>
+  .menu {
+    margin: -0.5rem calc(-1 * var(--sl-sidebar-pad-x)) 0;
+  }
+
+  ul {
+    padding: 0 0 0.5rem;
+    list-style: none;
+  }
+
+  a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 3rem;
+    padding-inline: var(--sl-sidebar-pad-x);
+    color: var(--docs-text-muted);
+    font: var(--docs-type-tab);
+    text-decoration: none;
+  }
+
+  a :global(svg) {
+    color: var(--docs-text-soft);
+  }
+
+  a[aria-current] {
+    background-color: var(--docs-selected);
+    box-shadow: inset 2px 0 var(--docs-accent-ui);
+    color: var(--docs-text);
+  }
+
+  a:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.75rem var(--sl-sidebar-pad-x);
+    border-block: var(--docs-border);
+  }
+
+  .tools :global(:is(.button, .theme-button, .version)) {
+    gap: 0.5rem;
+    height: 2.75rem;
+  }
+</style>

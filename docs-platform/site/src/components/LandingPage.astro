@@ -1,0 +1,81 @@
+---
+/** Tooling and Examples: the text above the first H2 is the hero, each H2 is a band. Their cards come from `remark-feature-cards.ts`. */
+import { splitLead } from '../content/lead.ts';
+import { splitSections } from '../content/sections.ts';
+import { TAB_LABELS } from '../navigation/tabs.ts';
+import Chip from './ui/Chip.astro';
+import FilterRow from './ui/FilterRow.astro';
+import Hero from './ui/Hero.astro';
+import Section from './ui/Section.astro';
+
+interface Props {
+  html: string;
+}
+
+const { entry, headings } = Astro.locals.starlightRoute;
+const { intro, sections } = splitSections(Astro.props.html);
+const { lead, rest } = splitLead(intro);
+const titles = headings.filter(({ depth }) => depth === 2);
+const bands = sections.map((section, index) => {
+  const parts = new Map<string, number>();
+  for (const [, part = ''] of section.matchAll(/ data-filter="([^"]*)"/g)) parts.set(part, (parts.get(part) ?? 0) + 1);
+  return { title: titles[index], body: section.slice(section.indexOf('</div>') + '</div>'.length), parts: [...parts].map(([value, count]) => ({ value, label: value, count })) };
+});
+---
+
+<Hero title={entry.data.title} art={entry.id === 'tooling' ? 'band' : undefined}>
+  <Fragment slot="lead" set:html={lead.trim().replace(/^<p>|<\/p>$/g, '')} />
+  {rest.trim() && <div class="more" set:html={rest} />}
+  <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
+    {
+      titles.map(({ slug, text }) => (
+        <li>
+          <Chip href={`#${slug}`}>{text}</Chip>
+        </li>
+      ))
+    }
+  </ul>
+</Hero>
+{
+  bands.map(({ title, body, parts }, index) => (
+    <Section id={title?.slug} title={title?.text ?? ''} surface={index % 2 === 0}>
+      {parts.length > 0 && <FilterRow param="part" unit={TAB_LABELS.examples.toLowerCase()} options={parts} count={parts.reduce((sum, { count }) => sum + count, 0)} />}
+      <div class="body" set:html={body} />
+    </Section>
+  ))
+}
+
+<style>
+  .more,
+  .body > :global(:is(p, ul, ol):not(.dp-cards)) {
+    max-width: 46rem;
+  }
+
+  @media (min-width: 72rem) {
+    /* The first text of the hero has the same limit, which keeps it out of the pattern. */
+    .more {
+      max-width: min(46rem, 100% - 17rem);
+    }
+
+    /* A titled file stands right of the text up to the first list; the rest goes below both. */
+    .body:has(> :global(.expressive-code .has-title)) {
+      display: grid;
+      grid-template-columns: minmax(0, 17fr) minmax(0, 30.6fr);
+      grid-template-rows: auto 1fr;
+      column-gap: 4rem;
+    }
+
+    .body:has(> :global(.expressive-code .has-title)) > :global(*) {
+      grid-column: 1;
+    }
+
+    .body > :global(.expressive-code:has(.has-title)) {
+      grid-area: 1 / 2 / span 2;
+      margin-top: 0;
+    }
+
+    .body:has(> :global(.expressive-code .has-title)) > :global(ul ~ *) {
+      grid-column: 1 / -1;
+    }
+  }
+</style>

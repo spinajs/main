@@ -105,8 +105,7 @@ export class VaultProtocol extends ConfigVarProtocol {
 }
 ```
 
-```js
-// config/db.prod.js
+```js title="config/db.prod.js"
 module.exports = {
   vault: { address: 'https://vault.internal:8200' },
   db: { Connections: [{ Name: 'main', Password: 'vault://secret/data/db#password' }] },

@@ -244,5 +244,5 @@ export async function playbackUrl(videoKey: string, durationSeconds: number) {
 ## Related
 
 - [S3 file provider](01-s3-file-provider.md): provider configuration and `exists()`.
-- [Custom S3 provider](05-custom-s3-provider.md): subclass `fsS3` itself.
+- [Extending the S3 provider](05-custom-s3-provider.md): subclass `fsS3` itself.
 - [`@spinajs/di`](../di/README.md): name lookup, `@NewInstance()` and registration order.
