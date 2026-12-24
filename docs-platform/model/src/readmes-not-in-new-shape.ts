@@ -29,11 +29,6 @@ export const READMES_NOT_IN_NEW_SHAPE: readonly string[] = [
   'http-socket-common',
 
 
-  'fs-ftp',
-  'fs-s3',
-  'fs-onedrive',
-  'configuration-aws-secretmanager-protocol',
-  'configuration-fs-protocol',
 
   'queue',
   'durable',
