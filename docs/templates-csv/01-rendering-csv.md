@@ -66,7 +66,7 @@ Malformed JSON text rejects with `Data should be a JSON object or array`, an emp
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| CSV renderer | `TemplateRenderer` and `Csv`, singleton, registered on import | `Csv` | none shipped | See [Extending and replacing the CSV renderer](03-csv-renderer-service.md) |
+| CSV renderer | `TemplateRenderer` and `Csv`, singleton, registered on import | `Csv` | none shipped | See [Extending the renderer](03-csv-renderer-service.md) |
 | Renderer lookup | `Templates`, singleton, injects every `TemplateRenderer` | first renderer whose `Extension` or `Type` matches | none | Register renderers before `Templates` is first resolved |
 
 ## Important behaviour
@@ -214,5 +214,5 @@ void exportAudit().then((csv) => console.log(csv));
 ## Related
 
 - [CSV format options](02-csv-format-options.md): delimiter, line endings, BOM and formatters applied in step 4.
-- [Extending and replacing the CSV renderer](03-csv-renderer-service.md): change what `Csv.render()` does.
+- [Extending the renderer](03-csv-renderer-service.md): change what `Csv.render()` does.
 - [`@spinajs/templates`](../templates/README.md): `Templates` methods, renderer lookup and error redaction.
