@@ -78,6 +78,15 @@ describe('fs URI & static facade', function () {
     expect(await fs.read(dst, 'utf-8')).to.eq('across fs');
   });
 
+  it('uploads to the default provider under the source name without a destination', async () => {
+    const src = new URI('fs://test-2/uri-upload.txt');
+
+    await fs.write(src, 'uploaded', 'utf-8');
+    await fs.upload(fs.resolvePath(src));
+
+    expect(await fs.read(new URI('fs://test/uri-upload.txt'), 'utf-8')).to.eq('uploaded');
+  });
+
   it('appends through static append', async () => {
     const src = new URI('fs://test/uri-append.txt');
 

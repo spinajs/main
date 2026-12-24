@@ -6,7 +6,7 @@ import { DateTime } from 'luxon';
 import { PassThrough } from 'stream';
 import { v4 as uuidv4 } from 'uuid';
 import type { BinaryToTextEncoding } from 'node:crypto';
-import { getFs } from './helpers.js';
+import { getFs, provider } from './helpers.js';
 import { basename } from 'path';
 import { executeFsAction, fsTarget } from './actions.js';
 import type { FsTarget, FsTargetSpec } from './actions.js';
@@ -594,10 +594,10 @@ export abstract class fs extends AsyncService implements IMappableService, IInst
    * Copies local file into fs
    *
    * @param srcPath source path ( full absolute path eg. file from local disk )
-   * @param destPath dest path ( relative to base path of provider )
+   * @param destPath dest path, default the source file name in the default provider ( fs.defaultProvider )
    */
   public static upload(srcPath: string, destPath?: URI): Promise<void> {
-    return destPath!.Fs.upload(srcPath, destPath!.Path);
+    return destPath ? destPath.Fs.upload(srcPath, destPath.Path) : provider().upload(srcPath);
   }
 
   /**
