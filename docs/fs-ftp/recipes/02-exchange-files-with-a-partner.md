@@ -18,7 +18,7 @@ Deliver files into a partner's `incoming` folder so they never pick up a half-wr
 
 1. Deliver under a temporary name, then rename. `upload()` sends a local file and creates missing folders; `write()` sends a string or a buffer. `rename()` on the same server is one `RNFR`/`RNTO` pair, so the final name appears only when the content is complete.
 2. Collect with `list()`, copy each reply to local disk, then rename it into `outgoing/processed` on the server. A file that fails half way stays in `outgoing` and is collected again on the next run.
-3. Run every call on the provider with `await`, one after another. One FTP connection runs one command at a time.
+3. Run the calls in a plain loop with `await`. One FTP connection runs one command at a time, so `Promise.all()` gains nothing.
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';
@@ -89,7 +89,7 @@ Each method's FTP commands are in [File operations](../02-file-operations.md#met
 | You need | `fsNative` (local disk) | `fsS3` | `fsFTP` |
 | --- | --- | --- | --- |
 | `writeStream()` | Yes | Yes | Throws `MethodNotImplemented('fs ftp does not support writing streams')` |
-| Calls in parallel on one provider | Yes | Yes | No: a second call closes the connection, and every call on the provider fails from then on |
+| Calls in parallel on one provider | Yes | Yes | No: they are queued and run one after another |
 | `read()` | Reads the file | Downloads to `fs-temp-s3`, reads, deletes the copy | Downloads to `fs-temp`, reads, deletes the copy |
 | `resolvePath()`, `tmppath()` | Yes | Throw | Throw `MethodNotImplemented` |
 | `signedUrl()` | Throws | With a `signer` | Throws `MethodNotImplemented` |
@@ -119,20 +119,19 @@ Each method's FTP commands are in [File operations](../02-file-operations.md#met
   ```
 
 - **Delete instead of archive.** ``this.Partner.move(`outgoing/${name}`, `partner/replies/${name}`, this.Local)`` downloads the file, stores it locally, then deletes it on the server.
-- **Large downloads without a temp copy.** `readStream()` pipes the file straight to you. The download holds the connection until shortly after the stream ends; a call made before that closes it, and so does destroying the stream early. Use the [queue subclass](../03-extending-the-ftp-provider.md#serialize-concurrent-calls) for such an entry.
-- **Parallel callers.** When several requests or jobs share the provider, serialise its calls in a subclass: [Serialize concurrent calls](../03-extending-the-ftp-provider.md#serialize-concurrent-calls).
+- **Large files.** `readStream()` gives you the file without holding it in memory. It downloads the file into `fs-temp` first and deletes the copy when the stream closes.
+- **Parallel callers.** Requests or jobs that share the provider wait for each other. When a long transfer must not hold up the rest, give it a second entry for the same server under another `name`: each entry has its own connection.
 - **Streaming uploads in a subclass.** [Add streaming uploads](../03-extending-the-ftp-provider.md#add-streaming-uploads) implements `writeStream()` on top of `fsFTP`.
 - **Check a download against the partner's checksum.** `hash()` downloads to `fs-temp` and returns the checksum; see [Verify a download against the checksum the partner publishes](../02-file-operations.md#verify-a-download-against-the-checksum-the-partner-publishes).
 
 ## Pitfalls
 
-- **`Promise.all()` over one provider.** The second call closes the connection: both fail, and so does every call after them until the process restarts. Loop with `await`, as `runExchange()` does.
 - **`exists()` on a folder.** It returns `false` for a folder; use `dirExists()`.
 - **Renaming onto an existing name.** Whether `RNTO` replaces the target depends on the server; some refuse with `550`. Give delivered and processed files unique names, eg. with the order number or a date.
 - **A missing file.** `rm()`, `read()` and `copy()` fail with the raw `basic-ftp` `FTPError` (`550 ...`), not `IOFail`. Check with `exists()` first when the file may be gone.
-- **`upload(..., { exclusive: true })` is not atomic.** `fsFTP` checks `exists()`, then sends `STOR`: another client can create the file in between. FTP has no create-if-absent; unique names are the safer guard.
-- **A dropped connection.** After a timeout or socket error the `basic-ftp` client stays closed and every later call fails until the process restarts; `exists()` then answers `false`. Reconnect in a subclass: [Reconnect after the server drops an idle connection](../03-extending-the-ftp-provider.md#reconnect-after-the-server-drops-an-idle-connection).
-- **`fs-temp` too small.** Every `read()`, `copy()` and cross-provider `move()` writes the whole file there first.
+- **`upload(..., { exclusive: true })` is not atomic.** `fsFTP` looks for the file, then sends `STOR`: another client can create the file in between. FTP has no create-if-absent; unique names are the safer guard.
+- **A dropped connection.** The call that was running rejects and is not repeated; the next one opens the connection again. While the server is down every call rejects with `IOFail`, also `exists()`.
+- **`fs-temp` too small.** Every `read()`, `readStream()`, `copy()` and cross-provider `move()` writes the whole file there first.
 
 ## See also
 

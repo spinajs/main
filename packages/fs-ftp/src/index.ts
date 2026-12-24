@@ -4,7 +4,7 @@ import { Log, Logger } from '@spinajs/log-common';
 import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, FsTarget, FsTargetSpec, IFileInfo } from '@spinajs/fs';
 import { Client, FileInfo, FTPError } from 'basic-ftp';
 import path from 'path';
-import { errorMessage, InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
+import { errorMessage, InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
 import { PassThrough, Readable } from 'stream';
 import { finished } from 'stream/promises';
@@ -65,6 +65,9 @@ export class fsFTP extends fs {
 
   protected FtpClient: Client;
 
+  /** Settles when the last task given to `_atRoot()` is over. */
+  protected LastTask: Promise<unknown> = Promise.resolve();
+
   /**
    * Name of provider. We can have multiple providers of the same type but with different options.
    * Also used in InjectService decorator for mapping
@@ -86,6 +89,45 @@ export class fsFTP extends fs {
   protected async _setWorkingDir(dir: string) {
     const dstDir = path.dirname(dir);
     await this.FtpClient.cd(dstDir === '.' || dstDir.startsWith('/') ? dstDir : `/${dstDir}`);
+  }
+
+  /**
+   * Runs `task` from the root directory once every earlier task is over: basic-ftp closes the connection when two
+   * commands overlap. Opens a closed connection again first. A task must not call a public file method of this provider,
+   * it would wait for itself.
+   */
+  protected _atRoot<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.LastTask.then(async () => {
+      if (this.FtpClient.closed) {
+        await this._connect();
+      }
+      await this._restoreRootDir();
+      return task();
+    });
+    this.LastTask = run.catch(() => undefined);
+    return run;
+  }
+
+  protected async _connect(): Promise<void> {
+    if (!this.resolved) {
+      throw new InvalidOperation(`fs ftp ${this.Name} is disposed`);
+    }
+
+    try {
+      await this.FtpClient.access({
+        host: this.Options.host,
+        port: this.Options.port,
+        user: this.Options.user,
+        password: this.Options.password,
+        secure: this.Options.secure,
+      });
+    } catch (e) {
+      // after a refused login the connection is still open and would pass for a usable one
+      this.FtpClient.close();
+      throw new IOFail(`Cannot connect to ftp server: ${errorMessage(e)}`);
+    }
+
+    this.Logger.info({ host: this.Options.host, port: this.Options.port }, 'Connected to ftp server at ${host}:${port}');
   }
 
   protected async _restoreRootDir() {
@@ -112,34 +154,23 @@ export class fsFTP extends fs {
       }
     };
 
-    try {
-      await this.FtpClient.access({
-        host: this.Options.host,
-        port: this.Options.port,
-        user: this.Options.user,
-        password: this.Options.password,
-        secure: this.Options.secure,
-      });
+    this.FtpClient.trackProgress((info) => {
+      this.Logger.debug(
+        { ...(info.name ? { file: info.name } : { command: info.type }), bytes: info.bytes, bytesOverall: info.bytesOverall },
+        'Progress - ${?file}file: ${file}${/file}${?command}command: ${command}${/command}, transferred: ${bytes} of total ${bytesOverall} bytes',
+      );
+    });
 
-      this.Logger.info({ host: this.Options.host, port: this.Options.port }, 'Connected to ftp server at ${host}:${port}');
-
-      this.FtpClient.trackProgress((info) => {
-        this.Logger.debug(
-          { ...(info.name ? { file: info.name } : { command: info.type }), bytes: info.bytes, bytesOverall: info.bytesOverall },
-          'Progress - ${?file}file: ${file}${/file}${?command}command: ${command}${/command}, transferred: ${bytes} of total ${bytesOverall} bytes',
-        );
-      });
-    } catch (e) {
-      throw new IOFail(`Cannot connect to ftp server: ${errorMessage(e)}`);
-    }
+    await this._connect();
   }
 
   public async dispose(): Promise<void> {
+    this.resolved = false;
     this.FtpClient?.close();
     await super.dispose();
   }
 
-  // basic-ftp refuses such a command only after it marked the connection as busy, and then every later call fails.
+  // basic-ftp refuses such a command only after it marked the connection as busy, and the next call then closes it.
   protected runAction<R>(
     action: string,
     targets: readonly FsTargetSpec[],
@@ -164,18 +195,19 @@ export class fsFTP extends fs {
   protected async doDownload(p: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(path.extname(p));
 
-    await this._restoreRootDir();
-    await this._setWorkingDir(p);
+    await this._atRoot(async () => {
+      await this._setWorkingDir(p);
 
-    const wStream = await this.TempFs.writeStream(tmpName);
-    try {
-      await this.FtpClient.downloadTo(wStream, path.basename(p));
-    } catch (err) {
-      // the stream may still be opening the file: removed before that, it would come back
-      await finished(wStream.destroy()).catch(() => undefined);
-      await this.TempFs.rm(tmpName).catch((error: unknown) => this.Logger.warn({ error, tmpName }, 'Cannot remove the partial download ${tmpName}'));
-      throw err;
-    }
+      const wStream = await this.TempFs.writeStream(tmpName);
+      try {
+        await this.FtpClient.downloadTo(wStream, path.basename(p));
+      } catch (err) {
+        // the stream may still be opening the file: removed before that, it would come back
+        await finished(wStream.destroy()).catch(() => undefined);
+        await this.TempFs.rm(tmpName).catch((error: unknown) => this.Logger.warn({ error, tmpName }, 'Cannot remove the partial download ${tmpName}'));
+        throw err;
+      }
+    });
 
     this.Logger.debug({ path: p, tmpName }, 'Downloaded file ${path} to ${tmpName}');
 
@@ -196,35 +228,29 @@ export class fsFTP extends fs {
   }
 
   /**
-   * Returns a readable stream with the remote file content.
-   *
-   * NOTE: basic-ftp runs one command at a time on a single connection - do not
-   * issue other operations on this provider until the stream is fully consumed.
+   * Streams a temp copy: an unread stream straight from the server would hold the connection.
    */
   protected async doReadStream(p: string, encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
-    const pass = new PassThrough();
+    const tmpName = await this.download(p);
+    const remove = () => this.TempFs.rm(tmpName).catch((error: unknown) => this.Logger.warn({ error, tmpName }, 'Cannot remove the temp file ${tmpName}'));
 
-    if (encoding) {
-      pass.setEncoding(encoding);
+    try {
+      const stream = await this.TempFs.readStream(tmpName, encoding);
+      return stream.once('close', () => void remove());
+    } catch (err) {
+      await remove();
+      throw err;
     }
-
-    await this._restoreRootDir();
-    await this._setWorkingDir(p);
-
-    this.FtpClient.downloadTo(pass, path.basename(p)).catch((err) => {
-      pass.destroy(err instanceof Error ? err : new IOFail(`Cannot read stream from ${p}`, err));
-    });
-
-    return pass;
   }
 
   /**
    * Write to file string or buffer
    */
   protected async doWrite(dstPath: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    await this._restoreRootDir();
-    await this._ensureDir(dstPath);
-    await this.FtpClient.uploadFrom(Readable.from(this._bytes(data), { encoding }), path.basename(dstPath));
+    await this._atRoot(async () => {
+      await this._ensureDir(dstPath);
+      await this.FtpClient.uploadFrom(Readable.from(this._bytes(data), { encoding }), path.basename(dstPath));
+    });
   }
 
   /**
@@ -233,13 +259,14 @@ export class fsFTP extends fs {
    * @param encoding
    */
   protected async doAppend(dstPath: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    await this._restoreRootDir();
-    await this._ensureDir(dstPath);
+    await this._atRoot(async () => {
+      await this._ensureDir(dstPath);
 
-    // use the FTP APPE command ( appendFrom ) so data is appended to the existing
-    // remote file. After _ensureDir the working dir is the file's parent, so the
-    // remote target must be the basename.
-    await this.FtpClient.appendFrom(Readable.from(this._bytes(data), { encoding }), path.basename(dstPath));
+      // use the FTP APPE command ( appendFrom ) so data is appended to the existing
+      // remote file. After _ensureDir the working dir is the file's parent, so the
+      // remote target must be the basename.
+      await this.FtpClient.appendFrom(Readable.from(this._bytes(data), { encoding }), path.basename(dstPath));
+    });
   }
 
   // Readable.from emits a string or a Buffer as one chunk but iterates any other Uint8Array byte by byte.
@@ -248,17 +275,21 @@ export class fsFTP extends fs {
   }
 
   protected async doUpload(srcPath: string, destPath: string, options?: IFsUploadOptions): Promise<void> {
-    // FTP has no create-if-absent: another client can still create the file between this check and the upload
-    if (options?.exclusive && (await this.exists(destPath))) {
-      throw new ResourceDuplicated(`Cannot upload ${srcPath}, ${destPath} already exists`);
-    }
+    await this._atRoot(async () => {
+      // FTP has no create-if-absent: another client can still create the file between this check and the upload
+      if (options?.exclusive) {
+        if ((await this._findEntry(destPath))?.isFile) {
+          throw new ResourceDuplicated(`Cannot upload ${srcPath}, ${destPath} already exists`);
+        }
+        await this._restoreRootDir();
+      }
 
-    await this._restoreRootDir();
-    await this._ensureDir(destPath);
+      await this._ensureDir(destPath);
 
-    // upload under the destination file name, not the source name. _ensureDir has
-    // already switched into destPath's parent directory, so pass the destination basename.
-    await this.FtpClient.uploadFrom(srcPath, path.basename(destPath));
+      // upload under the destination file name, not the source name. _ensureDir has
+      // already switched into destPath's parent directory, so pass the destination basename.
+      await this.FtpClient.uploadFrom(srcPath, path.basename(destPath));
+    });
   }
 
   protected async doWriteStream(_path: string, _readStream: NodeJS.ReadableStream | undefined, _options: IWriteStreamOptions): Promise<PassThrough> {
@@ -270,20 +301,12 @@ export class fsFTP extends fs {
    * @param path - path to check
    */
   protected async doExists(p: string): Promise<boolean> {
-    try {
-      const result = await this.stat(p);
-      return result?.IsFile ?? false;
-    } catch (e) {
-      return false;
-    }
+    const result = await this.stat(p);
+    return result?.IsFile ?? false;
   }
 
   protected async doDirExists(p: string): Promise<boolean> {
-    try {
-      return await this.doIsDir(p);
-    } catch {
-      return false;
-    }
+    return this.doIsDir(p);
   }
 
   /**
@@ -378,8 +401,7 @@ export class fsFTP extends fs {
    * Change name of a file
    */
   protected async doRename(oldPath: string, newPath: string): Promise<void> {
-    await this._restoreRootDir();
-    await this.FtpClient.rename(oldPath, newPath);
+    await this._atRoot(() => this.FtpClient.rename(oldPath, newPath));
   }
 
   /**
@@ -389,15 +411,17 @@ export class fsFTP extends fs {
    * @param path - file or dir to remove
    */
   protected async doRm(p: string): Promise<void> {
-    const stat = await this.stat(p);
-    // rejects for a missing folder: stat() then stays in the root, where the same name can be another file
-    await this._setWorkingDir(p);
+    await this._atRoot(async () => {
+      const entry = await this._findEntry(p);
+      // rejects for a missing folder: _findEntry() then stays in the root, where the same name can be another file
+      await this._setWorkingDir(p);
 
-    if (stat?.IsDirectory) {
-      await this.FtpClient.removeDir(path.basename(p));
-    } else {
-      await this.FtpClient.remove(path.basename(p));
-    }
+      if (entry?.isDirectory) {
+        await this.FtpClient.removeDir(path.basename(p));
+      } else {
+        await this.FtpClient.remove(path.basename(p));
+      }
+    });
   }
 
   /**
@@ -406,8 +430,7 @@ export class fsFTP extends fs {
    *
    */
   protected async doMkdir(dir: string): Promise<void> {
-    await this._restoreRootDir();
-    await this.FtpClient.ensureDir(dir);
+    await this._atRoot(() => this.FtpClient.ensureDir(dir));
   }
 
   protected async doIsDir(dir: string): Promise<boolean> {
@@ -440,8 +463,7 @@ export class fsFTP extends fs {
    * Returns file statistics, not all fields may be accesible
    */
   protected async doStat(file: string): Promise<IStat> {
-    await this._restoreRootDir();
-    const found = await this._findEntry(file);
+    const found = await this._atRoot(() => this._findEntry(file));
     if (found) {
       return {
         IsDirectory: found.isDirectory,
@@ -467,9 +489,10 @@ export class fsFTP extends fs {
    * @param path - path to directory
    */
   protected async doList(dir: string): Promise<string[]> {
-    await this._restoreRootDir();
-    await this.FtpClient.cd(path.dirname(dir));
-    const files = await this.FtpClient.list(path.basename(dir));
+    const files = await this._atRoot(async () => {
+      await this.FtpClient.cd(path.dirname(dir));
+      return this.FtpClient.list(path.basename(dir));
+    });
     return files.map((f) => f.name);
   }
 

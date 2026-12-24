@@ -57,7 +57,7 @@ export default config;
 | `port` | The control port. The default is `21`. |
 | `logVerbose` | `true` logs every FTP command and reply to the `fs` logger at `debug`. Turn it on while you set up the connection. |
 
-3. Import `@spinajs/fs-ftp` in the boot module and resolve `fsService`. The provider connects here, once. Then check that the folders the partner promised are there.
+3. Import `@spinajs/fs-ftp` in the boot module and resolve `fsService`. The provider connects here. Then check that the folders the partner promised are there.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -102,7 +102,7 @@ The whole flow, with a diagram, is in [FTP provider](../01-ftp-provider.md#how-i
 - **A partner with a private certificate authority.** Start Node with `NODE_EXTRA_CA_CERTS=/etc/ssl/partner-ca.pem`. Node adds that CA to the list it checks every TLS connection against, for the whole process.
 - **Password from a secret store.** The entry is plain configuration, so a reference such as `password: 'docker-secret://partner_ftp'` works once a protocol for it is registered. See [Keep secrets out of config files](../../configuration/recipes/03-keep-secrets-out-of-files.md).
 - **Several servers.** Add one entry per server, each with its own `name`. Each gets its own instance and connection. See [Several FTP servers](../01-ftp-provider.md#several-ftp-servers).
-- **Reconnect after an idle drop.** The connection opens once, at boot. A subclass can reconnect when the server closed it: [Reconnect after the server drops an idle connection](../03-extending-the-ftp-provider.md#reconnect-after-the-server-drops-an-idle-connection).
+- **Reconnect after an idle drop.** Nothing to do: when the server closed the connection, the next call opens it again.
 
 ## Pitfalls
 
