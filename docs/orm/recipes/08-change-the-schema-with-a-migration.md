@@ -132,7 +132,7 @@ Details: [Migrations](../10-migrations.md), [Schema builder](../09-schema-builde
 - Generate a migration from the difference between your models and a database: `npx spinajs migrate-diff`. See [Generating migrations](../../orm-cli/09-generating-migrations.md).
 - Preview a deploy: `npx spinajs migrate-up --dry-run` prints what would run and exits `1` when anything would.
 - Roll back the last batch: `npx spinajs migrate-down`. A failed migration blocks its connection until `migrate-resolve` records whether the change reached the database.
-- A desktop app with no deploy step migrates itself at launch with `resolveMigrationTool()` and `migrator.migrate()`. See [Deploying migrations](../10-migrations.md#deploying-migrations).
+- A desktop app with no deploy step migrates itself at launch with `resolveMigrationTool()` and `migrator.migrate()`. See [Deploying migrations](../31-running-migrations.md#deploying-migrations).
 
 ## Pitfalls
 

@@ -1,0 +1,89 @@
+---
+/** Looks like a search field and opens the search dialog of the header. It stays disabled on a page without that dialog. */
+import Icon from './Icon.astro';
+
+interface Props {
+  text: string;
+}
+
+const { text } = Astro.props;
+---
+
+<button type="button" class="search not-content" data-opens-search disabled>
+  <Icon name="search" />
+  <span class="text">{text}</span>
+  <kbd class="dp-chip">Ctrl K</kbd>
+</button>
+
+<script>
+  const opener = document.querySelector<HTMLButtonElement>('site-search button[data-open-modal]');
+  if (opener !== null) {
+    const isApple = opener.getAttribute('aria-keyshortcuts') === 'Meta+K';
+    for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-opens-search]')) {
+      const keys = button.querySelector('kbd');
+      if (isApple && keys !== null) keys.textContent = '⌘ K';
+      button.disabled = false;
+      button.addEventListener('click', () => {
+        opener.value = button.value;
+        opener.click();
+        opener.value = '';
+      });
+    }
+  }
+</script>
+
+<style>
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    max-width: 46rem;
+    height: 3rem;
+    margin: 0;
+    padding: 0 1rem;
+    border: 1px solid var(--docs-control-line);
+    border-radius: var(--docs-radius);
+    background-color: var(--docs-surface);
+    color: var(--docs-text-soft);
+    font: var(--docs-type-small);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  @media (scripting: none) {
+    .search {
+      display: none;
+    }
+  }
+
+  .search:hover {
+    border-color: var(--docs-text);
+    color: var(--docs-text);
+  }
+
+  .text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  kbd {
+    display: none;
+  }
+
+  @media (min-width: 50rem) {
+    .search {
+      gap: 0.875rem;
+      height: 3.5rem;
+      padding: 0 0.75rem 0 1.25rem;
+      font: var(--docs-type-body);
+    }
+
+    kbd {
+      display: block;
+    }
+  }
+</style>

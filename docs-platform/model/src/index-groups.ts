@@ -15,11 +15,16 @@ export type IndexMember =
 
 export interface IndexGroup {
   label: string;
+  /** The paragraph above the first link of the section. */
+  description?: string;
   members: IndexMember[];
 }
 
 /** The docs index, relative to `docs/`. */
 export const INDEX_SOURCE = 'README.md';
+
+/** Sections that list pages. A page inside a package folder would otherwise pull its package out of its area. */
+const PAGE_LISTS: readonly string[] = ['Guides', "What's new"];
 
 export function parseIndexGroups(readme: string): IndexGroup[] {
   const groups: IndexGroup[] = [];
@@ -27,13 +32,30 @@ export function parseIndexGroups(readme: string): IndexGroup[] {
   let current: IndexGroup | undefined;
   for (const node of parseMarkdown(readme).children) {
     if (node.type === 'heading' && node.depth === 2) {
-      current = { label: toString(node).trim(), members: [] };
-      groups.push(current);
+      const label = toString(node).trim();
+      current = PAGE_LISTS.includes(label) ? undefined : { label, members: [] };
+      if (current !== undefined) groups.push(current);
     } else if (current !== undefined) {
       collectMembers(node, current, claimed);
+      if (node.type === 'paragraph' && current.members.length === 0) current.description ??= toString(node).trim();
     }
   }
   return groups.filter((group) => group.members.length > 0);
+}
+
+/** The docs pages linked under one H2 of the index, in reading order. */
+export function sectionPages(readme: string, heading: string): string[] {
+  const pages = new Set<string>();
+  let inSection = false;
+  for (const node of parseMarkdown(readme).children) {
+    if (node.type === 'heading' && node.depth <= 2) inSection = node.depth === 2 && toString(node).trim() === heading;
+    if (!inSection) continue;
+    visit(node, 'link', (link) => {
+      const target = resolveDocLink(INDEX_SOURCE, link.url);
+      if (target.kind === 'doc') pages.add(target.sourcePath);
+    });
+  }
+  return [...pages];
 }
 
 /** Every row of a package table (first header `Package`) names one of PACKAGE_KINDS in its `Kind` column. */
@@ -114,7 +136,7 @@ function columnIndex(table: Table, header: string): number | undefined {
   return index === -1 ? undefined : index;
 }
 
-function cellText(row: TableRow, column: number): string {
+export function cellText(row: TableRow, column: number): string {
   const cell = row.children[column];
   return cell === undefined ? '' : toString(cell).trim();
 }
