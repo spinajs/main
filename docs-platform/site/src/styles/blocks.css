@@ -816,6 +816,7 @@ nav + .dp-page-title h1 {
   --ec-codePadBlk: 0.875rem;
   --ec-codePadInl: 1.125rem;
 
+  margin-block-start: 0.5rem;
   margin-inline: calc(-1 * var(--dp-card-pad));
 }
 
