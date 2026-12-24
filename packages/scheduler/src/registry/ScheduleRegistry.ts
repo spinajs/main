@@ -21,8 +21,14 @@ export class ScheduleRegistry extends AsyncService {
   @Config('scheduler')
   protected Config: SchedulerConfig;
 
-  @Config('queue', { defaultValue: {} })
-  protected QueueConfig: QueueRoutingConfig;
+  @Config('queue.default')
+  protected QueueDefault: QueueRoutingConfig['default'];
+
+  @Config('queue.routing')
+  protected QueueRouting: QueueRoutingConfig['routing'];
+
+  @Config('queue.connections')
+  protected QueueConnections: QueueRoutingConfig['connections'];
 
   // Listing the files imports them, which runs their @Schedule decorators.
   @ListFromFiles(SCAN_GLOB, 'system.dirs.schedules')
@@ -68,7 +74,8 @@ export class ScheduleRegistry extends AsyncService {
         this.Log.warn(`schedule ${d.name}: retry is ignored in emit mode; the queue retries the job`);
       }
       if (d.emit) {
-        for (const c of blackHoleConnections(d.emit.name, this.QueueConfig)) {
+        const queue = { default: this.QueueDefault, routing: this.QueueRouting, connections: this.QueueConnections };
+        for (const c of blackHoleConnections(d.emit.name, queue)) {
           this.Log.warn(
             `schedule ${d.name}: job ${d.emit.name} routes to queue connection '${c}' (BlackHoleQueueClient); its jobs are dropped and the runs fail after emitTimeout`,
           );

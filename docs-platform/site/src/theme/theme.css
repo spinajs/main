@@ -1,14 +1,319 @@
-/* Starlight reads these custom properties; a company theme overrides them here. */
-:root {
-  --sl-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
-  --sl-color-accent-low: #1c2a40;
-  --sl-color-accent: #4a7cc4;
-  --sl-color-accent-high: #c9d9f2;
+/*
+ * Every colour, size and width of the site; the code tokens are in code-theme.ts. Source: Figma file `spinajs`, collections
+ * `docs · theme` and `docs · code`. Values marked "not in Figma" were changed or added to reach WCAG AA contrast.
+ */
+
+/* Starlight sets its variables on ::backdrop too, so an inherited value would lose there. */
+:root,
+::backdrop {
+  --docs-bg: #ffffff;
+  --docs-surface: #f6f6f6;
+  --docs-selected: #ededed;
+  --docs-line: #e2e2e2;
+  --docs-control-line: #8e8e8e; /* not in Figma */
+  --docs-text: #0e0e0e;
+  --docs-text-muted: #525252;
+  --docs-text-soft: #6b6b6b; /* not in Figma: 6f6f6f */
+  --docs-headline-soft: #6f6f6f; /* 24px and larger only */
+  --docs-accent: #1fd17a; /* decoration */
+  --docs-accent-ui: #06703c; /* state: current item, focus ring. Not in Figma */
+  --docs-link: #06703c;
+  --docs-note-bg: #e9f8f0;
+  --docs-caution: #8f5300;
+  --docs-caution-bg: #fff4e0;
+  --docs-danger: #b0222a;
+  --docs-danger-bg: #fdecec;
+  --docs-inverse-bg: #0e0e0e;
+  --docs-inverse-text: #ffffff;
+  --docs-overlay: rgb(0 0 0 / 60%);
+
+  /* Code is dark in both themes, so the dark block does not repeat these. */
+  --docs-code-bg: #171717;
+  --docs-code-bar: #1d1d1d;
+  --docs-code-line: #2a2a2a;
+  --docs-code-text: #e8e8e8;
+  --docs-code-muted: #9a9a9a;
+  --docs-code-soft: #878787; /* not in Figma: 6f6f6f */
+  --docs-code-accent: #1fd17a;
+  --docs-code-string: #f5d49a;
+  --docs-code-mark-bg: #1f1f1f;
+  --docs-code-add-bg: #11241a;
+  --docs-code-del-bg: #2a1414;
+  --docs-code-danger: #e75156;
 }
 
-:root[data-theme='light'] {
-  --sl-color-accent-low: #d7e3f6;
-  --sl-color-accent: #2e5ea8;
-  --sl-color-accent-high: #15305a;
+/* The page opens dark. Only on screen: paper always gets the light values. */
+@media screen {
+  :root[data-theme='dark'],
+  [data-theme='dark'] ::backdrop {
+    --docs-bg: #0e0e0e;
+    --docs-surface: #171717;
+    --docs-selected: #1f1f1f;
+    --docs-line: #2a2a2a;
+    --docs-control-line: #646464; /* not in Figma */
+    --docs-text: #ffffff;
+    --docs-text-muted: #9a9a9a;
+    --docs-text-soft: #878787; /* not in Figma: 6f6f6f */
+    --docs-accent-ui: #1fd17a; /* not in Figma */
+    --docs-link: #1fd17a;
+    --docs-note-bg: #11241a;
+    --docs-caution: #ffa91f;
+    --docs-caution-bg: #2a2112;
+    --docs-danger: #e75156; /* not in Figma: e5484d */
+    --docs-danger-bg: #2a1414;
+    --docs-inverse-bg: #ffffff;
+    --docs-inverse-text: #0e0e0e;
+  }
+}
+
+/* Type: `font: var(--docs-type-…)`, with `letter-spacing: var(--docs-tracking-…)` where one exists. Phone sizes first. */
+:root {
+  --docs-type-display: 500 2.5rem / 2.875rem var(--docs-font);
+  --docs-tracking-display: -0.0625rem;
+  /* hero is the H1 of a landing page, headline the title of a section on it. */
+  --docs-type-hero: 500 2.25rem / 2.625rem var(--docs-font);
+  --docs-tracking-hero: -0.05rem;
+  --docs-type-headline: 500 1.75rem / 2.125rem var(--docs-font);
+  --docs-tracking-headline: -0.03125rem;
+  --docs-type-headline-sm: 500 1.75rem / 2.125rem var(--docs-font);
+  --docs-tracking-headline-sm: -0.03125rem;
+  --docs-type-title-lg: 500 1.25rem / 1.75rem var(--docs-font);
+  --docs-tracking-title-lg: 0;
+  --docs-type-title: 500 1.25rem / 1.75rem var(--docs-font);
+  --docs-type-title-sm: 500 1rem / 1.5rem var(--docs-font);
+  --docs-type-item: 500 1rem / 1.5rem var(--docs-font);
+  --docs-type-lead: 400 1.125rem / 1.625rem var(--docs-font);
+  --docs-type-body: 400 1rem / 1.625rem var(--docs-font);
+  --docs-type-tab: 400 1rem / 1.5rem var(--docs-font);
+  --docs-type-small: 400 0.875rem / 1.375rem var(--docs-font);
+  --docs-type-small-link: 500 0.875rem / 1.375rem var(--docs-font);
+  --docs-type-button: 500 0.75rem / 1rem var(--docs-font);
+  --docs-tracking-button: 0.06rem;
+  --docs-type-legal: 400 0.75rem / 1rem var(--docs-font);
+
+  --docs-type-package-h1: 500 1.75rem / 2.25rem var(--docs-font-mono);
+  --docs-type-code-h1: 500 2rem / 2.5rem var(--docs-font-mono);
+  --docs-tracking-mono-h1: -0.0625rem;
+  --docs-type-member: 500 1.25rem / 1.75rem var(--docs-font-mono);
+  --docs-type-mode: 500 1.125rem / 1.625rem var(--docs-font-mono);
+  --docs-type-package-name: 500 0.875rem / 1.25rem var(--docs-font-mono);
+  --docs-type-code: 400 var(--docs-code-size) / var(--docs-code-leading) var(--docs-font-mono);
+  --docs-type-cell: 400 0.8125rem / 1.25rem var(--docs-font-mono);
+  --docs-type-chip: 400 0.75rem / 1.125rem var(--docs-font-mono);
+  --docs-type-step-no: 500 0.75rem / 1rem var(--docs-font-mono);
+  --docs-type-label: 500 0.6875rem / 1rem var(--docs-font-mono);
+  --docs-tracking-label: 0.05625rem;
+
+  --docs-tracking-h1: -0.0375rem;
+  --docs-tracking-h2: -0.01875rem;
+  --docs-leading-h1: 1.25;
+  --docs-leading-h2: 1.3333;
+  --docs-leading-h3: 1.4;
+
+  --docs-radius: 2px;
+  --docs-border: 1px solid var(--docs-line);
+  --docs-article-gap: 1rem;
+  --docs-code-size: 0.75rem;
+  --docs-code-leading: 1.25rem;
+  --docs-code-pad-y: 0.875rem;
+  --docs-code-pad-x: 1.125rem;
+  --docs-toc-width: 16.5rem;
+  --docs-landing-width: 80rem;
+  --docs-landing-pad-x: 1.25rem;
+}
+
+@media (min-width: 50rem) {
+  :root {
+    --docs-type-display: 500 4.5rem / 4.75rem var(--docs-font);
+    --docs-tracking-display: -0.1375rem;
+    --docs-type-hero: 500 3rem / 3.375rem var(--docs-font);
+    --docs-tracking-hero: -0.075rem;
+    --docs-type-headline: 500 3rem / 3.375rem var(--docs-font);
+    --docs-tracking-headline: -0.075rem;
+    --docs-type-headline-sm: 500 2.125rem / 2.625rem var(--docs-font);
+    --docs-tracking-headline-sm: -0.04375rem;
+    --docs-type-title-lg: 500 1.5rem / 1.875rem var(--docs-font);
+    --docs-tracking-title-lg: -0.01875rem;
+    --docs-type-title: 500 1.375rem / 1.875rem var(--docs-font);
+    --docs-type-title-sm: 500 1.125rem / 1.625rem var(--docs-font);
+    --docs-type-lead: 400 1.125rem / 1.75rem var(--docs-font);
+    --docs-type-tab: 400 0.9375rem / 1.5rem var(--docs-font);
+    --docs-type-package-h1: 500 2.5rem / 3rem var(--docs-font-mono);
+    --docs-type-code-h1: 500 2.75rem / 3.25rem var(--docs-font-mono);
+
+    --docs-tracking-h1: -0.0625rem;
+    --docs-tracking-h2: -0.025rem;
+    --docs-leading-h1: 1.1818;
+    --docs-leading-h2: 1.2857;
+
+    --docs-article-gap: 1.25rem;
+    --docs-code-size: 0.8125rem;
+    --docs-code-leading: 1.375rem;
+    --docs-code-pad-y: 1.25rem;
+    --docs-code-pad-x: 1.5rem;
+    --docs-landing-pad-x: 2.5rem;
+  }
+}
+
+@media (min-width: 72rem) {
+  :root {
+    --docs-landing-pad-x: 5rem;
+  }
+}
+
+/* Starlight's own parts read these. Its light values sit in a cascade layer, so this one block covers both themes. */
+:root,
+::backdrop {
+  --sl-color-white: var(--docs-text);
+  --sl-color-gray-1: var(--docs-text);
+  --sl-color-gray-2: var(--docs-text-muted);
+  --sl-color-gray-3: var(--docs-text-soft);
+  --sl-color-gray-4: var(--docs-control-line);
+  --sl-color-gray-5: var(--docs-line);
+  --sl-color-gray-6: var(--docs-surface);
+  --sl-color-gray-7: var(--docs-surface);
+  --sl-color-black: var(--docs-bg);
+  --sl-color-accent-low: var(--docs-note-bg);
+  --sl-color-accent: var(--docs-accent-ui);
+  --sl-color-accent-high: var(--docs-link);
+  --sl-color-text-accent: var(--docs-link);
+  --sl-color-text-invert: var(--docs-inverse-text);
+  --sl-color-bg-accent: var(--docs-inverse-bg);
+  --sl-color-bg-nav: var(--docs-bg);
+  --sl-color-bg-sidebar: var(--docs-bg);
+  --sl-color-bg-inline-code: transparent;
+  --sl-color-hairline: var(--docs-line);
+  --sl-color-hairline-light: var(--docs-line);
+  --sl-color-hairline-shade: var(--docs-line);
+  --sl-color-backdrop-overlay: var(--docs-overlay);
+
+  /* Callouts: note is blue, tip is purple, caution is orange and danger is red in Starlight. */
+  --sl-color-blue: var(--docs-accent);
+  --sl-color-blue-high: var(--docs-link);
+  --sl-color-blue-low: var(--docs-note-bg);
+  --sl-color-purple: var(--docs-accent);
+  --sl-color-purple-high: var(--docs-link);
+  --sl-color-purple-low: var(--docs-note-bg);
+  --sl-color-orange: var(--docs-caution);
+  --sl-color-orange-high: var(--docs-caution);
+  --sl-color-orange-low: var(--docs-caution-bg);
+  --sl-color-red: var(--docs-danger);
+  --sl-color-red-high: var(--docs-danger);
+  --sl-color-red-low: var(--docs-danger-bg);
+
+  --sl-shadow-sm: none;
+  --sl-shadow-md: none;
+  --sl-shadow-lg: none;
+}
+
+:root {
+  --sl-font: var(--docs-font);
+  --sl-font-mono: var(--docs-font-mono);
+  --sl-line-height: 1.625;
+  --sl-text-h1: 2rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.25rem;
+  --sl-text-h4: 1rem;
+  --sl-text-h5: 1rem;
+  --sl-text-code: 0.8125rem;
+  --sl-text-code-sm: 0.875em;
+  --sl-nav-pad-x: 1.25rem;
+  --sl-menu-button-size: 2.75rem;
+  --sl-sidebar-width: 18rem;
+  --sl-sidebar-pad-x: 1.25rem;
+  --sl-content-width: 48.5rem;
+  --sl-content-pad-x: 1.25rem;
+  --sl-content-gap-y: var(--docs-article-gap);
+  --sl-mobile-toc-height: 0rem; /* ContentsBox.astro scrolls with the article. */
+}
+
+@media (min-width: 50rem) {
+  :root {
+    --sl-text-h1: 2.75rem;
+    --sl-text-h2: 1.75rem;
+    --sl-nav-pad-x: 2rem;
+    --sl-nav-pad-y: 1rem;
+    --sl-sidebar-pad-x: 1rem;
+    --sl-content-pad-x: 2.5rem;
+  }
+}
+
+@media (min-width: 90rem) {
+  :root {
+    --sl-content-pad-x: 3.5rem;
+  }
+}
+
+html {
+  /* Only 400 and 500 are loaded; Starlight asks for 600 and 700, which the browser would fake. */
+  font-synthesis-weight: none;
+}
+
+:is(code, kbd, samp, pre) {
+  font-variant-ligatures: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--docs-accent-ui);
+  outline-offset: 2px;
+}
+
+/* Code is dark in the light theme too, where the ring colour of the page is too dark for it. */
+.expressive-code :is(pre, .copy button):focus-visible {
+  outline-color: var(--docs-code-accent);
+}
+
+/* The plugin draws this line as wide as its frame border, which the design does not have. */
+.expressive-code .frame.has-title .header {
+  box-shadow: inset 0 -1px var(--docs-code-line);
+}
+
+@media print {
+  .expressive-code {
+    print-color-adjust: exact;
+  }
+
+  /* Starlight prints the title bar without its background. */
+  .expressive-code .frame.has-title:not(.is-terminal) .header .title {
+    color: var(--docs-text);
+  }
+}
+
+/* Title and text of an article are two panels in Starlight, with a line between them. */
+[data-has-toc] .content-panel {
+  padding-block: 1.5rem 0;
+}
+
+[data-has-toc] .content-panel + .content-panel {
+  padding-block: var(--docs-article-gap) 3rem;
+  border: 0;
+}
+
+@media (min-width: 50rem) {
+  [data-has-toc] .content-panel {
+    padding-top: 2.5rem;
+  }
+
+  [data-has-toc] .content-panel + .content-panel {
+    padding-bottom: 4.5rem;
+  }
+}
+
+/* Starlight gives both side columns one width; the design has 288px left and 264px right. */
+@media (min-width: 72rem) {
+  .right-sidebar-container {
+    --sl-sidebar-width: var(--docs-toc-width);
+
+    width: var(--docs-toc-width);
+  }
+
+  [data-has-sidebar][data-has-toc] .main-pane {
+    --sl-content-margin-inline: auto;
+
+    width: calc(100% - var(--docs-toc-width));
+  }
+
+  .right-sidebar {
+    border: 0;
+  }
 }

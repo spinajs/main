@@ -1,4 +1,5 @@
 /* eslint-disable prettier/prettier */
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { useTestApp } from '@spinajs/testing';
 import * as chai from 'chai';
@@ -63,10 +64,9 @@ describe('Orm general', () => {
 
 
 class AliasConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  protected onLoad(): IConfigLike {
     // ConnectionConf names no DefaultConnection, so 'default' is one of the missing targets.
-    (this.Config as { db: Record<string, unknown> }).db.Aliases = { reporting: 'sqlite', authz: 'default', broken: 'nope' };
+    return _.merge(super.onLoad(), { db: { Aliases: { reporting: 'sqlite', authz: 'default', broken: 'nope' } } });
   }
 }
 

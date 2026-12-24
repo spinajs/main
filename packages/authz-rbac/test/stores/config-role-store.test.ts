@@ -1,5 +1,5 @@
 import { AuthzConfigError, AUTHZ_CONFIGURATION_SCHEMA, PermissionRegistryImpl } from '@spinajs/authz';
-import { bootConfiguration, violationPaths } from '@spinajs/authz-testing';
+import { bootConfiguration, testHost, violationPaths } from '@spinajs/authz-testing';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import type { ConfigurationSource, IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -609,7 +609,11 @@ describe('authz-rbac stores: schema registration', function () {
 
 describe('authz-rbac stores: store names', function () {
   this.timeout(30000);
-  const cfg = (stores?: object) => ({ get: (p: string[]) => _.get({ authz: { rbac: { stores } } }, p) } as unknown as Configuration);
+  const cfg = (stores: object = {}) => {
+    const configuration = new testHost.TestConfiguration();
+    configuration.set('authz.rbac.stores', stores);
+    return configuration;
+  };
 
   it('defaults to the §8.2 store names when the app sets none', () => {
     expect(rbacStoreNames(cfg(), 'roles')).to.deep.equal(['ConfigRoleStore']);

@@ -48,7 +48,8 @@
     "url": "https://github.com/spinajs/main/issues"
   },
   "dependencies": {
-    "@spinajs/di": "3.0.23"
+    "@spinajs/di": "3.0.23",
+    "lodash": "^4.17.21"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

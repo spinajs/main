@@ -80,6 +80,10 @@ describe('authn http middlewares through @Config and the schemas', () => {
       expect(await bad({ authn: { http: { csrf: { allowedOrigins: ['https://ok.example.org', 'partner.example.org'] } } } })).to.include('authn.http.csrf.allowedOrigins.1');
       expect(await bad({ authn: { http: { csrf: { allowedOrigins: 'https://ok.example.org' } } } })).to.include('authn.http.csrf.allowedOrigins');
       expect(await bad({ authn: { http: { trustProxy: -1 } } })).to.include('authn.http.trustProxy');
+      for (const entry of ['nope', '10.0.0.0/33', '10.0.0', '10.0.0.1,10.0.0.2', 'fc00::/129', 'fe80::1%eth0']) {
+        expect(await bad({ authn: { http: { trustProxy: [entry] } } }), entry).to.include('authn.http.trustProxy.0');
+      }
+      expect(await bad({ authn: { http: { trustProxy: ['loopback', 'linklocal', 'uniquelocal', '10.0.0.1', ' 10.0.0.0/8 ', '::1', 'fc00::/7', '::ffff:10.0.0.0/8'] } } })).to.deep.eq([]);
       expect(await bad({ http: { cookie: { secret: '' } } })).to.include('http.cookie.secret');
     });
 
@@ -136,8 +140,8 @@ describe('authn http middlewares through @Config and the schemas', () => {
       expect((await chain({}))(reqFrom('10.0.0.5', { 'x-forwarded-for': '203.0.113.7' })).ClientIp).to.eq('10.0.0.5');
     });
 
-    it('still refuses a CIDR the schema cannot judge when the middleware is built', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { http: { trustProxy: ['10.0.0.0/33'] } } } });
+    it('still refuses an address the schema cannot judge when the middleware is built', async () => {
+      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { http: { trustProxy: ['fe80:::1'] } } } });
       const err = await bindConfigurationContainer(new AuthnRealIp(), child).resolve().then(
         () => undefined,
         (e: unknown) => e,

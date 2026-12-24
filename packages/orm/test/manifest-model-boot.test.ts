@@ -1,5 +1,6 @@
 import { createTestApp, disposeTestApps, testManifest, withManifest } from '@spinajs/testing';
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { ModelColumn, ModelEntry } from '@spinajs/manifest';
 import { expect } from 'chai';
@@ -28,9 +29,13 @@ class ManifestSourceDriver extends FakeSqliteDriver {
 }
 
 class ManifestSourceConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config = {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
+  protected onLoad(): IConfigLike {
+    return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       db: { Models: { Source: source }, StrictTableCheck: strictTableCheck, Connections: [{ Driver: 'manifest-source-driver', Name: CONNECTION }] },
     };

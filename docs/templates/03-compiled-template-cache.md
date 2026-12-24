@@ -21,7 +21,7 @@ Renderers that compile templates (handlebars, pug and your own `CompiledTemplate
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `templates.cache.mode` | `TemplateCacheMode` | not set | `'cache'`, `'revalidate'`, `'always'` | How compiled templates are reused. Explicit value wins over dev mode |
-| `configuration.isDevelopment` | `boolean` | from `APP_ENV` / `NODE_ENV`; read as `false` when missing | `true`, `false` | With no `templates.cache.mode`, `true` means `always` and `false` means `cache` |
+| `configuration.isDevelopment` | `boolean` | from `APP_ENV` / `NODE_ENV` | `true`, `false` | With no `templates.cache.mode`, `true` means `always` and `false` means `cache` |
 
 | Mode | Compiles | Picks up source edits | Cost per render |
 | --- | --- | --- | --- |

@@ -141,5 +141,5 @@ At runtime `@spinajs/http` compiles each derived schema once, when the controlle
 - [Schema derivation](../05-schema-derivation.md)
 - [DTO constraints with JSDoc tags](../../validation/09-dto-constraints-jsdoc.md)
 - [Validation from the manifest](../../http/04-route-arguments.md#validation-from-the-manifest)
-- [Runtime modes](../../manifest/README.md#runtime-modes)
+- [Runtime modes](../../manifest/04-runtime-modes.md)
 - [Validate request bodies and query strings](../../validation/recipes/02-validate-request-input.md)

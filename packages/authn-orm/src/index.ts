@@ -7,3 +7,4 @@ export * from './links/index.js';
 export * from './nonces/index.js';
 export * from './mfa/index.js';
 export * from './recovery-codes.js';
+export * from './bootstrap.js';

@@ -21,7 +21,7 @@ import { pickNamed, resolveChain } from '../host/di.js';
 import { DefaultAuthzDomains } from '../host/domains.js';
 import { engineLog, thrownError } from '../host/log.js';
 import { AuthzAdminBackend } from './backend.js';
-import { ADMIN_DEFAULTS, mapPermission } from './config.js';
+import { mapPermission } from './config.js';
 import type { AdminConfig, AdminPermissionMap } from './config.js';
 import type { AdminCallContext } from './context.js';
 import { checkListSupport } from './list-guard.js';
@@ -112,16 +112,16 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
   private readonly log = engineLog('authz-admin');
   private envOnce: Promise<Env> | undefined;
 
-  @Config('authz.admin.maxBatch', { defaultValue: ADMIN_DEFAULTS.maxBatch })
+  @Config('authz.admin.maxBatch')
   protected MaxBatch: number;
 
-  @Config('authz.admin.backend', { defaultValue: ADMIN_DEFAULTS.backend })
+  @Config('authz.admin.backend')
   protected Backend: string;
 
   @Config('authz.admin.guard.service')
   protected GuardService: string | undefined;
 
-  @Config('authz.admin.permissions', { defaultValue: {} })
+  @Config('authz.admin.permissions')
   protected Permissions: AdminPermissionMap;
 
   constructor(private readonly container: IContainer) {

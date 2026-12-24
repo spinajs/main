@@ -1,6 +1,6 @@
 # Authz flow findings (AUTHZ001, AUTHZ002, AUTHZ006)
 
-While it builds a package's fragment, `@spinajs/compiler` follows every entry point of the package through the code it calls and looks for queries of access-resource models that run without `.accessible(permission)`. What it finds goes into the fragment's `authz.findings`; how much of the code it could follow goes into `authz.flow` ([Authorization facts](../manifest/README.md#authorization-facts)).
+While it builds a package's fragment, `@spinajs/compiler` follows every entry point of the package through the code it calls and looks for queries of access-resource models that run without `.accessible(permission)`. What it finds goes into the fragment's `authz.findings`; how much of the code it could follow goes into `authz.flow` ([Authorization facts](../manifest/07-recorded-facts.md#authorization-facts)).
 
 ## Why
 

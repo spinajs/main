@@ -2,7 +2,7 @@ import { Templates, TemplateRenderer } from '../src/index.js';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { Perf, PerfSink, IPerfMetric } from '@spinajs/log';
-import { FsBootstrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fs, fsService } from '@spinajs/fs';
 import { join, normalize, resolve } from 'path';
 import { writeFile, mkdir } from 'fs/promises';
 import * as chai from 'chai';
@@ -59,6 +59,11 @@ export class StubRenderer extends TemplateRenderer {
 const TOKEN = 'tok-3f9a/+=secret';
 const LINK = `https://app.example.com/password-reset?token=${encodeURIComponent(TOKEN)}&email=alice%40example.com`;
 
+interface SecretModel {
+  Token: string;
+  ResetUrl: string;
+}
+
 /** Fails the way a template helper that quotes its argument would. */
 @Injectable(TemplateRenderer)
 export class ThrowingRenderer extends TemplateRenderer {
@@ -72,11 +77,11 @@ export class ThrowingRenderer extends TemplateRenderer {
     return '.throw-tpl';
   }
 
-  public async render(_template: string, model: any): Promise<string> {
+  public async render(_template: string, model: SecretModel): Promise<string> {
     throw (ThrowingRenderer.Thrown = new Error(`helper failed on ${model.ResetUrl} (${model.Token})`, { cause: new Error(model.Token) }));
   }
 
-  public async renderToFile(template: string, model: any): Promise<void> {
+  public async renderToFile(template: string, model: SecretModel): Promise<void> {
     await this.render(template, model);
   }
 }
@@ -272,7 +277,7 @@ describe('templates cache modes', () => {
     expect(await t.render('fs://test/stub.test-tpl', {})).to.eq('hello');
 
     // provider stat now throws; the cached entry must still be served
-    const provider: any = await DI.resolve('__file_provider__', ['test']);
+    const provider = await DI.resolve<fs>('__file_provider__', ['test']);
     const original = provider.stat.bind(provider);
     provider.stat = () => Promise.reject(new Error('transient failure'));
 
@@ -337,7 +342,7 @@ describe('templates perf instrumentation', () => {
       (e: Error) => e,
     );
   const holds = (text: string) => text.includes(TOKEN) || text.includes(encodeURIComponent(TOKEN));
-  const dump = (e: any) => JSON.stringify({ ...e, name: e?.name, message: e?.message, stack: e?.stack, cause: e?.cause });
+  const dump = (e: unknown) => JSON.stringify(e instanceof Error ? { ...e, name: e.name, message: e.message, stack: e.stack, cause: e.cause } : e);
 
   it('with redact, a failed render reaches no sink and no caller with a secret value', async () => {
     const t = await setup();
@@ -354,7 +359,7 @@ describe('templates perf instrumentation', () => {
     for (const e of errors) {
       expect(e).to.not.equal(ThrowingRenderer.Thrown);
       expect(e.message).to.contain('helper failed on [redacted]');
-      expect((e as any).cause).to.eq(undefined);
+      expect(e.cause).to.eq(undefined);
       expect(holds(dump(e))).to.eq(false);
     }
     const failed = sink.metrics.filter((m) => m.error !== undefined);
@@ -372,7 +377,7 @@ describe('templates perf instrumentation', () => {
     expect(err).to.not.equal(ThrowingRenderer.Thrown);
     expect(err.name).to.eq('Error');
     expect(err.message).to.eq('helper failed on [redacted] ([redacted])');
-    expect((err as any).cause).to.eq(undefined);
+    expect(err.cause).to.eq(undefined);
 
     const encoded = await failure(t.render('mail.throw-tpl', { Token: 'x%2Fy', ResetUrl: 'abab' }, undefined, { redact: ['x/y', 'ab'] }));
     expect(encoded.message).to.eq('helper failed on [redacted][redacted] ([redacted])');
