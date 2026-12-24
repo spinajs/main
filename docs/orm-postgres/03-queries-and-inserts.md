@@ -42,14 +42,14 @@ The SQL a select, insert or upsert compiles to on a PostgreSQL connection, and h
 | `.returning(['id'])` | `... RETURNING "id"` |
 | `.returning(['*'])` | `... RETURNING *` |
 | `.onDuplicate('id').update(['email'])` | `... ON CONFLICT ("id") DO UPDATE SET "email" = EXCLUDED."email" RETURNING *` |
-| `.onDuplicate('id').whenSame('owner_id').update(['email'])` | `... DO UPDATE SET "email" = CASE WHEN "users"."owner_id" = EXCLUDED."owner_id" THEN EXCLUDED."email" ELSE "users"."email" END RETURNING *`; see [Guarded upserts](../orm/05-query-builder.md#guarded-upserts) |
+| `.onDuplicate('id').whenSame('owner_id').update(['email'])` | `... DO UPDATE SET "email" = CASE WHEN "users"."owner_id" = EXCLUDED."owner_id" THEN EXCLUDED."email" ELSE "users"."email" END RETURNING *`; see [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts) |
 | `.onDuplicate('id').update([])` (or `insert(InsertBehaviour.InsertOrUpdate)` of a model with only key columns) | `... ON CONFLICT ("id") DO NOTHING RETURNING *`: a conflicting row is kept as it is and returns no row |
 
 `ON CONFLICT DO NOTHING` and the plain-insert `RETURNING` are skipped when an upsert clause is present, because the upsert compiler emits its own conflict handling and `RETURNING`.
 
 #### Large inserts
 
-PostgreSQL's Bind message counts parameters in an Int16, so the driver's `MaxBindings` is `65535` and `MaxInsertRows` is unlimited. A multi-row insert whose bindings exceed the limit is sent as several `INSERT` statements, each within it: 40 000 rows of two columns take two statements. When one statement fails, the rows of every statement roll back. `Model.insert(models)` assigns the keys of every model across all statements. The split is `InsertQueryBuilder.splitByDriverLimits()` in `@spinajs/orm`; see [Query builder](../orm/05-query-builder.md#insert-update-and-delete).
+PostgreSQL's Bind message counts parameters in an Int16, so the driver's `MaxBindings` is `65535` and `MaxInsertRows` is unlimited. A multi-row insert whose bindings exceed the limit is sent as several `INSERT` statements, each within it: 40 000 rows of two columns take two statements. When one statement fails, the rows of every statement roll back. `Model.insert(models)` assigns the keys of every model across all statements. The split is `InsertQueryBuilder.splitByDriverLimits()` in `@spinajs/orm`; see [Insert, update and delete](../orm/29-insert-update-and-delete.md).
 
 #### Datetime values
 
