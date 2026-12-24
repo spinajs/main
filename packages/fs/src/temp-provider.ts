@@ -75,5 +75,6 @@ export class fsTemp extends fsWrapper<IFsTempOptions> {
   public async dispose(): Promise<void> {
     // backend fs is a separately registered provider - do not dispose it here
     this.CleanupStrategy?.stop();
+    await this.CleanupStrategy?.idle();
   }
 }

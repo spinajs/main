@@ -2,7 +2,7 @@
 
 Every code `spinajs doctor` and `spinajs build` can report, what it means and how to fix it.
 
-Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity. It exits with `1` when a diagnostic is an `error`, or a `warning` with `--fail-on-warning`; `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs doctor`](../doctor.md) and [`spinajs build`](../../cli/README.md#build).
+Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity. It exits with `1` when a diagnostic is an `error`, or a `warning` with `--fail-on-warning`; `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs doctor`](../doctor.md) and [`spinajs build`](../../cli/08-command-reference.md#build).
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 

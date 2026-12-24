@@ -97,7 +97,7 @@ The output is for the `NotesController` of [Describe schemas and responses with 
 
 ## How it works
 
-`manifestToOpenApi(manifest, options)` is a pure function: it reads nothing from disk, needs no DI container and returns the same document for the same input. It drops manifest entries that only a registration mounts, builds the paths and the component schemas, puts `securitySchemes` under `components.securitySchemes`, and checks that every `$ref` resolves before it returns. `info.x-spinajs-manifest-hash` ties the document to the manifest it came from. All options are listed in [Library use](../README.md#library-use).
+`manifestToOpenApi(manifest, options)` is a pure function: it reads nothing from disk, needs no DI container and returns the same document for the same input. It drops manifest entries that only a registration mounts (except a subclass that replaces a loaded controller), builds the paths and the component schemas, puts `securitySchemes` under `components.securitySchemes`, and checks that every `$ref` resolves before it returns. `info.x-spinajs-manifest-hash` ties the document to the manifest it came from. All options are listed in [Library use](../01-generate-a-document.md#library-use).
 
 ## Variations
 
@@ -111,10 +111,10 @@ The output is for the `NotesController` of [Describe schemas and responses with 
 - **Tools that read only OpenAPI 3.0.** The document is `openapi: 3.1.0`: JSON Schema 2020-12 keywords, `prefixItems` for tuples. A tool limited to 3.0 rejects it or misreads parts.
 - **Vendor extensions are hints.** `x-authz-*` and `x-spina-fields` say what the server enforces; a gateway or generator that does not know them ignores them. Enforcement stays in the app.
 - **The CLI and the script disagree.** Two ways of writing one file give two different files. Pick one, and give the script the `routePrefix` the app runs with: unlike the CLI, the function does not read the configuration.
-- **A route left out.** A route that only a registration mounts is not in the manifest's published view, so it is not documented. See [Generate an OpenAPI 3.1 file from your build](01-generate-the-document.md#pitfalls).
+- **A route left out.** A route that only a registration mounts (except on a subclass that replaces a loaded controller) is not in the manifest's published view, so it is not documented. See [Generate an OpenAPI 3.1 file from your build](01-generate-the-document.md#pitfalls).
 
 ## See also
 
-- [`@spinajs/openapi`: library use](../README.md#library-use)
+- [Generate a document: library use](../01-generate-a-document.md#library-use)
 - [Policies and access in Swagger](../../http-swagger/05-policies-and-access.md)
 - [Check the document in CI](04-check-the-document-in-ci.md)

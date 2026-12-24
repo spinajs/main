@@ -1,4 +1,4 @@
-# Connection and driver
+# Connection
 
 `SqliteOrmDriver` is the connection class behind every `db.Connections` entry with `Driver: 'orm-driver-sqlite'`. It opens the database file, sends each compiled statement to the right `sqlite3` handle, shapes the result per `QueryContext`, and reflects tables for model metadata. Subclass it to change how a connection opens, sends or reports.
 
@@ -50,7 +50,7 @@ Every `QueryContext` goes through the same mapping, `Schema` and `Transaction` i
 
 `mapSqliteError(err, driverOptions, query, bindings)` is exported. Call it from a driver subclass that sends statements its own way, so its errors map like the built-in ones.
 
-`SQLITE_BUSY` is in `RETRYABLE_ERROR_CODES`. Outside a transaction, a statement that fails with it after `sqlite3`'s own 1000 ms busy timeout runs again on the same handle, up to `Resilience.MaxRetries` times, waiting `Resilience.RetryDelay` doubled per attempt and capped at `Resilience.MaxRetryDelay`. The database is not reopened. Inside a transaction it fails on the first attempt.
+`SQLITE_BUSY` is in `RETRYABLE_ERROR_CODES`. Outside a transaction, a statement that fails with it after `sqlite3`'s own 1000 ms busy timeout runs again without reopening the database (a select may go to the next read handle), up to `Resilience.MaxRetries` times, waiting `Resilience.RetryDelay` doubled per attempt and capped at `Resilience.MaxRetryDelay`. Inside a transaction it fails on the first attempt.
 
 ### Table reflection
 
@@ -202,7 +202,7 @@ export class PatientConfiguration extends FrameworkConfiguration {
 - SQLite creates the file, not its directory. A missing directory fails with `SQLITE_CANTOPEN`.
 - `:memory:` and `''` give a database that exists only while the connection is open. Every `Orm` boot starts empty and nothing applies the migrations to it, so the boot check fails with the pending migrations; migrate it in tests with `migrateTestDatabase()` from `@spinajs/orm/testing`, or set `db.MigrationCheck` to `off`.
 - `ping()` reads `PRAGMA schema_version` on the writer, so the health probe fails on a closed handle and on a file that is not a database. A failed probe makes the core call `connect()` again, which closes the old writer first.
-- `SQLITE_BUSY` outside a transaction is retried with `Resilience.MaxRetries` / `RetryDelay` / `MaxRetryDelay`, on the same handle. Each attempt already waits `sqlite3`'s busy timeout (1000 ms), so raise the timeout (see the sample above) to wait longer per attempt.
+- `SQLITE_BUSY` outside a transaction is retried with `Resilience.MaxRetries` / `RetryDelay` / `MaxRetryDelay`. Each attempt already waits `sqlite3`'s busy timeout (1000 ms), so raise the timeout (see the sample above) to wait longer per attempt.
 - `Schema` statements without bindings run with `sqlite3`'s `exec()`, so `schema().raw('A; B')` runs both. With bindings, and for `Transaction` statements, `run()` executes only the first statement of the string.
 - Only unique and primary-key violations become `UniqueViolation` (a `ResourceDuplicated`), on inserts, upserts and updates alike. A `NOT NULL`, `CHECK` or foreign-key failure shares the `SQLITE_CONSTRAINT` code and becomes `ConstraintViolation`.
 - A `Date` binding is written as the connection's `DatetimeValueConverter` writes it, in raw SQL too. `sqlite3` alone would bind it as epoch milliseconds, which never equals a stored datetime.

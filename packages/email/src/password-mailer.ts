@@ -58,7 +58,7 @@ export class EmailPasswordMailer {
   @Config('email.defaultConnection')
   protected DefaultConnection: string;
 
-  @Config('app.name', { defaultValue: '' })
+  @Config('app.name')
   protected AppName: string;
 
   /** With `deps`, neither the configuration nor the container is used. */
@@ -131,6 +131,6 @@ export class EmailPasswordMailer {
   }
 
   private appName(options: PasswordMailConfiguration): string {
-    return options.appName || (this.Deps ? '' : this.AppName) || '';
+    return options.appName || (this.Deps ? '' : this.AppName);
   }
 }

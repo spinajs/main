@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Configuration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Builder, Connection, InsertBehaviour, Model, ModelBase, Orm, Primary, QueryContext, SelectQueryBuilder, SoftDelete, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
@@ -16,18 +17,20 @@ import { ConnectionConf, db } from './common.js';
 import { bootUow, UowOrder, UowOrderItem } from './uowFixture.js';
 
 class AttachedConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.set(this.Config, 'db.Connections[0].Database', 's');
+  protected onLoad(): IConfigLike {
+    const config = super.onLoad();
+    _.set(config, 'db.Connections[0].Database', 's');
+    return config;
   }
 }
 
 // `sqlite-shared` names `s`; its models' writes run on `sqlite`, which has `s` attached.
 class SharedServerConf extends ConnectionConf {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.set(this.Config, 'db.Connections[0].SharedServer', 'memory');
-    _.set(this.Config, 'db.Connections[1]', { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-shared', SharedServer: 'memory', Database: 's' });
+  protected onLoad(): IConfigLike {
+    const config = super.onLoad();
+    _.set(config, 'db.Connections[0].SharedServer', 'memory');
+    _.set(config, 'db.Connections[1]', { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite-shared', SharedServer: 'memory', Database: 's' });
+    return config;
   }
 }
 

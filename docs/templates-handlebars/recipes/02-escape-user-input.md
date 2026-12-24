@@ -57,8 +57,7 @@ Handlebars.registerHelper('safeUrl', (value: unknown) => {
 
 3. Use them in the template. Quote every attribute value.
 
-```handlebars
-{{!-- templates/comment-notification.handlebars --}}
+```handlebars title="templates/comment-notification.handlebars"
 <p>{{__ "New comment from %s" comment.author}}</p>
 <blockquote>{{multiline comment.text}}</blockquote>
 <p><a href="{{safeUrl comment.website}}">{{comment.website}}</a></p>

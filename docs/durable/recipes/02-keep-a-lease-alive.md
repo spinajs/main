@@ -112,7 +112,7 @@ await runExport(job, REPLICA_ID, async (signal, report) => {
 5. `stop(maxWaitMs)` clears the timer and waits for a renewal in flight, but never past the moment the lease would expire nor longer than `maxWaitMs`, so a hung database cannot block shutdown.
 6. `flush()` renews right away, after any renewal in flight, and rejects with that renewal's own error.
 
-`now` and `leaseStartedAt` must be database time, the same time the claim used: here `DbClock.now()` and the `claimedAt` that the claim recorded. See [What it provides](../README.md#what-it-provides).
+`now` and `leaseStartedAt` must be database time, the same time the claim used: here `DbClock.now()` and the `claimedAt` that the claim recorded. See [Database time](../README.md#database-time).
 
 ## Variations
 

@@ -73,8 +73,8 @@ export class TokenRoleRules {
  * @throws (rejects) AuthzConfigError for a service no TokenRolePolicy is registered under
  */
 export async function loadTokenRoleRules(configuration: Pick<Configuration, 'get'>, container: IContainer): Promise<TokenRoleRules> {
-  const excluded = configuration.get<readonly string[]>(['authz', 'token', 'excludedRoles'], []);
-  const service = configuration.get<string>(['authz', 'token', 'rolePolicy', 'service'], DEFAULT_TOKEN_ROLE_POLICY);
+  const excluded = configuration.get<readonly string[]>(['authz', 'token', 'excludedRoles']);
+  const service = configuration.get<string>(['authz', 'token', 'rolePolicy', 'service']);
   return new TokenRoleRules(excluded, await resolvePolicy(container, service));
 }
 

@@ -34,13 +34,13 @@ function originOf(url: string): string {
 @Injectable(AuthnEventListener)
 export class WebhookAuthnEventListener extends AuthnEventListener {
   @Config('authn.webhooks')
-  protected Webhooks: readonly AuthnWebhookTarget[] | undefined;
+  protected Webhooks: readonly AuthnWebhookTarget[];
 
   @Logger('authn-webhook')
   protected Log: Log;
 
   public async on(e: AuthnEvent): Promise<void> {
-    const targets = (this.Webhooks ?? []).filter((t) => t.types === undefined || t.types.includes(e.type));
+    const targets = this.Webhooks.filter((t) => t.types === undefined || t.types.includes(e.type));
     if (targets.length === 0) return;
 
     let body: string;

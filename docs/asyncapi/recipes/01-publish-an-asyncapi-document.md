@@ -22,8 +22,7 @@ npm install --save-dev @spinajs/asyncapi @spinajs/cli @spinajs/compiler
 
 1. Write a socket controller. Give payloads and results named types: a named type becomes a schema of the same name in the document.
 
-```ts sample
-// src/socket/notes.ts
+```ts sample title="src/socket/notes.ts"
 import { Authenticated } from '@spinajs/authn-http/socket';
 import { BaseSocketController, Command, OnEvent, Payload, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
@@ -63,8 +62,7 @@ export class NotesSocket extends BaseSocketController {
 
 2. Write the queue messages. The public fields of a `@Job()` or `@Event()` class are the payload the document shows.
 
-```ts sample
-// src/queue/messages.ts
+```ts sample title="src/queue/messages.ts"
 import { Event, Job, QueueEvent, QueueJob } from '@spinajs/queue';
 
 @Event()
@@ -109,7 +107,7 @@ A queue channel also carries `x-spinajs-kind` (`event` or `job`) and `x-spinajs-
 
 `spinajs build` analyses the compiled app and writes `app.manifest.json`: every socket controller with its commands and events, every queue message, and a JSON Schema for each payload and result type. `generate:asyncapi` reads that file and calls `manifestToAsyncApi(manifest, { title, version, serverUrl })`, a pure function: the same manifest and options always give the same text.
 
-Channels are named after the transport (`socket/<prefix>/<command>`, `socket/<prefix>/events/<event>`, `queue/<className>`). The schemas are copied into `components.schemas` without `$id`, `$schema` and `x-*` keys. The full mapping is in [How the manifest maps to the document](../README.md#how-the-manifest-maps-to-the-document).
+Channels are named after the transport (`socket/<prefix>/<command>`, `socket/<prefix>/events/<event>`, `queue/<className>`). The schemas are copied into `components.schemas` without `$id`, `$schema` and `x-*` keys. The full mapping is in [How the manifest maps to the document](../02-how-the-manifest-maps.md).
 
 ## Variations
 

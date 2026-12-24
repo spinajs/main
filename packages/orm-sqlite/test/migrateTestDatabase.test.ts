@@ -1,14 +1,13 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, extractModelDescriptor, Migration, Model, ModelBase, Orm, OrmDriver, OrmMigration, OrmMigrationGuard, Primary } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { expect } from 'chai';
-import _ from 'lodash';
 import 'mocha';
 import '@spinajs/log';
 
 import { SqliteOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const CONNECTION = 'sqlite-test-helper';
 
@@ -18,20 +17,14 @@ class TestHelperSqliteConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: true,
-          Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: CONNECTION }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: true,
+        Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: CONNECTION }],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 

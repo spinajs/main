@@ -163,10 +163,11 @@ describe('UserAccountStatusSource: accounts in service for the admin guard', fun
     });
 
     it('with a second active admin the revoke passes', async () => {
-      const actor = await assigner();
       const admin = await rootAdmin();
       const second = await insertUser('second-admin');
       await admin.assign(SYSTEM, { subject: { type: 'user', id: second.Uuid }, role: 'admin', scope: GLOBAL });
+      // Only a holder of every permission of the role may revoke it, which the assigner of the other tests is not.
+      const actor = userPrincipal(second.Uuid);
 
       expect(code(await admin.execute(actor, [{ kind: 'assignment.revoke', id: await adminRowOf(TEST_USER_UUID) }]))).to.eq('ok');
     });

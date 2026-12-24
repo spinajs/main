@@ -10,7 +10,7 @@ import { fs, FILE_PROVIDER_INSTANCES, FsBootstrapper, fsService, publishedFs } f
 class LifecycleConfiguration extends TestConfiguration {
   public async resolve(): Promise<void> {
     await super.resolve();
-    this.Config.fs = { defaultProvider: 'test', providers: [{ service: 'fsNative', name: 'test', basePath: dir('./files') }] };
+    this.set('fs', { defaultProvider: 'test', providers: [{ service: 'fsNative', name: 'test', basePath: dir('./files') }] });
   }
 }
 

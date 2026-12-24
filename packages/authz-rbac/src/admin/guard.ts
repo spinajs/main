@@ -34,21 +34,18 @@ export interface AdminGuardConfig {
   readonly keepHolders: readonly KeepHolder[];
 }
 
-// The core schema lets a switch be null, which reads as on. The privilegedPermission rule spans the core schema and this one.
+// The privilegedPermission rule spans the core schema and this one. It also refuses a missing section, which holds no
+// switch and would leave every guard off.
 export function guardSwitches(section: unknown, reader: string): AdminGuardConfig {
   const raw: Record<string, unknown> = isPlainObject(section) ? section : {};
-  const cfg = {
-    protectSystemRole: raw.protectSystemRole !== false,
-    preventEscalation: raw.preventEscalation !== false,
-    preventSelfLockout: raw.preventSelfLockout !== false,
-    preventLastPrivilegedRemoval: raw.preventLastPrivilegedRemoval !== false,
-  };
-  const needsPermission = cfg.preventSelfLockout || cfg.preventLastPrivilegedRemoval;
+  const needsPermission = raw.preventSelfLockout !== false || raw.preventLastPrivilegedRemoval !== false;
   if (needsPermission && !isPermission(raw.privilegedPermission)) {
     throw new AuthzConfigError(`${reader}: authz.admin.guard.privilegedPermission must name a permission while preventSelfLockout or preventLastPrivilegedRemoval is on`);
   }
+  const { protectSystemRole, preventEscalation, preventSelfLockout, preventLastPrivilegedRemoval, privilegedPermission } = raw as unknown as AdminGuardConfig;
+  // The schema gives keepHolders no default (see AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA).
   const keepHolders = (raw.keepHolders ?? []) as readonly KeepHolder[];
-  return { ...cfg, privilegedPermission: isPermission(raw.privilegedPermission) ? raw.privilegedPermission : undefined, keepHolders: Object.freeze(keepHolders.map((e) => Object.freeze({ role: e.role, scopeType: e.scopeType }))) };
+  return { protectSystemRole, preventEscalation, preventSelfLockout, preventLastPrivilegedRemoval, privilegedPermission, keepHolders: Object.freeze(keepHolders.map((e) => Object.freeze({ role: e.role, scopeType: e.scopeType }))) };
 }
 
 // The RBAC kinds and the core's; another model's kinds are not guarded here.

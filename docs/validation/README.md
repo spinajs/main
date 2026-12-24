@@ -1,8 +1,6 @@
 # `@spinajs/validation`
 
-JSON-schema validation for SpinaJS, built on [Ajv 8](https://ajv.js.org/) with `ajv-formats`, `ajv-keywords` and `ajv-merge-patch` available. `DataValidator` validates data against an inline schema, a registered `$id`, a class decorated with `@Schema` or a Standard Schema such as zod's, and reports failures as `ValidationFailed` errors that never carry a request value.
-
-It does **not** validate HTTP or socket input by itself: `@spinajs/http` and `@spinajs/http-socket` call it for their arguments. It does **not** validate configuration files: `@spinajs/configuration` keeps its own Ajv instance.
+JSON Schema validation, built on [Ajv 8](https://ajv.js.org/). `DataValidator` checks data against an inline schema, a registered `$id`, a class decorated with `@Schema` or a Standard Schema such as zod's. Its `ValidationFailed` errors never carry a request value.
 
 ## Install
 
@@ -14,33 +12,26 @@ Importing the package registers everything it ships: `DataValidator`, `FileSyste
 
 ## Features
 
+### Basics
+
 | Feature | What it does |
 | --- | --- |
-| [Validating data](01-validating-data.md) | `validate()` and `tryValidate()` against a schema object, a schema id or a `@Schema` class |
-| [Validator options](02-validator-options.md) | The `validation` config key: the Ajv options, the forced ones and the pre-registered plugins |
-| [The `@Schema` decorator](03-schema-decorator.md) | Attaches a schema to a DTO class and registers it by class name |
-| [Runtime schemas](04-runtime-schemas.md) | `addSchema()`, `removeSchema()`, `hasSchema()`, `getSchema()` and `validateSchema()` for schemas that arrive at runtime |
-| [Schema sources](05-schema-sources.md) | `SchemaSource` and `FileSystemSource`: where the validator loads its schemas from at startup |
-| [Schema providers](06-schema-providers.md) | `SchemaProvider` and `DtoSchemaProvider`: type name to JSON schema, for OpenAPI and other tooling |
-| [Validation errors](07-validation-errors.md) | `ValidationFailed`, its helpers, and `sanitizeError()`, which keeps request values out of every error |
-| [Customizing the validator](08-customizing-the-validator.md) | Replace or subclass `DataValidator`: custom Ajv formats and keywords, extra behaviour around `validate()` |
-| [DTO constraints with JSDoc tags](09-dto-constraints-jsdoc.md) | `@minLength`, `@format`, `@pattern` and the other tags that add limits to the schema derived from a DTO type (manifest `prefer` / `require`) |
-| [Validation from the manifest](10-manifest-validation.md) | `ManifestValidator`: how the schemas derived at build time check requests, and what it refuses to compile |
+| [Validating data](01-validating-data.md) | Check data against a schema object, a schema id or a DTO class; throw or get a result |
+| [The `@Schema` decorator](03-schema-decorator.md) | Attach a schema to a DTO class, as JSON Schema or from a library such as zod |
+| [Validator options](02-validator-options.md) | Report every error, strip unknown properties, fill defaults, convert types |
+| [Validation errors](07-validation-errors.md) | What a failed check returns or throws, how to report it, why it holds no request value |
+| [DTO constraints with JSDoc tags](09-dto-constraints-jsdoc.md) | Limit length, format or pattern with a comment tag; needs a build manifest |
 
-## Recipes
+### Schemas and extension
 
-Step-by-step guides for common tasks, from validating DTOs in services and controllers to runtime schemas, custom formats and zod: [validation recipes](recipes/README.md).
-
-## Extension points at a glance
-
-| Extension point | DI token and lifetime | How you plug in | Page |
-| --- | --- | --- | --- |
-| `DataValidator` | Class `DataValidator`, singleton, `AsyncService` | `DI.register(MyValidator).as(DataValidator)` before the first resolve | [Customizing the validator](08-customizing-the-validator.md) |
-| `SchemaSource` | Abstract class `SchemaSource`, list (`@Autoinject(SchemaSource)`), each element a singleton | `@Injectable(SchemaSource)` on your class; all sources load | [Schema sources](05-schema-sources.md) |
-| `FileSystemSource` | Registered under `SchemaSource`, singleton | Subclass it; `DI.unregister(FileSystemSource)` to drop it | [Schema sources](05-schema-sources.md#filesystemsource-subclass-or-remove) |
-| `SchemaProvider` | Abstract class `SchemaProvider`, list (`Array.ofType(SchemaProvider)`), singleton per implementation | `@Injectable(SchemaProvider)` on your class | [Schema providers](06-schema-providers.md) |
-| Named schema map | Value map `'__schemas__'` (token `SCHEMAS`), keyed by type name | `@Schema` on a class, or `DI.register(schema).asMapValue('__schemas__', name)` | [Schema providers](06-schema-providers.md#a-named-schema-without-a-class) |
-| `ValidationFailed` | Plain exception class, not in DI | Throw it from your own checks; subclass it | [Validation errors](07-validation-errors.md) |
+| Feature | What it does |
+| --- | --- |
+| [Runtime schemas](04-runtime-schemas.md) | Add, remove and check schemas that a plugin, a tenant or an admin defines |
+| [Schema sources](05-schema-sources.md) | Load schemas at startup from files, the manifest, code or a database |
+| [Schema providers](06-schema-providers.md) | Turn a type name into its JSON schema, for OpenAPI and other tools |
+| [Validation from the manifest](10-manifest-validation.md) | Check data in your own transport with the schemas of the build manifest |
+| [Customizing the validator](08-customizing-the-validator.md) | Add formats and keywords, or run your own code around each validation |
+| [Recipes](recipes/README.md) | Step-by-step guides, from checking input to runtime schemas, custom formats and zod |
 
 ## Quick start
 
@@ -77,6 +68,21 @@ export async function signUp(input: SignUpDto) {
   return { ok: true };
 }
 ```
+
+## Not in this package
+
+It does not validate HTTP or socket input by itself: `@spinajs/http` and `@spinajs/http-socket` call it for their arguments. It does not validate configuration files: `@spinajs/configuration` has its own Ajv instance.
+
+## Extension points at a glance
+
+| Extension point | DI token and lifetime | How you plug in | Page |
+| --- | --- | --- | --- |
+| `DataValidator` | Class `DataValidator`, singleton, `AsyncService` | `DI.register(MyValidator).as(DataValidator)` before the first resolve | [Customizing the validator](08-customizing-the-validator.md) |
+| `SchemaSource` | Abstract class `SchemaSource`, list (`@Autoinject(SchemaSource)`), each element a singleton | `@Injectable(SchemaSource)` on your class; all sources load | [Schema sources](05-schema-sources.md) |
+| `FileSystemSource` | Registered under `SchemaSource`, singleton | Subclass it; `DI.unregister(FileSystemSource)` to drop it | [Schema sources](05-schema-sources.md#filesystemsource-subclass-or-remove) |
+| `SchemaProvider` | Abstract class `SchemaProvider`, list (`Array.ofType(SchemaProvider)`), singleton per implementation | `@Injectable(SchemaProvider)` on your class | [Schema providers](06-schema-providers.md) |
+| Named schema map | Value map `'__schemas__'` (token `SCHEMAS`), keyed by type name | `@Schema` on a class, or `DI.register(schema).asMapValue('__schemas__', name)` | [Schema providers](06-schema-providers.md#a-named-schema-without-a-class) |
+| `ValidationFailed` | Plain exception class, not in DI | Throw it from your own checks; subclass it | [Validation errors](07-validation-errors.md) |
 
 ## Related packages
 

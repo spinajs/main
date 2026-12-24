@@ -52,7 +52,7 @@ export function tokenGateSuite(): void {
       },
     );
     const child = empty.child();
-    child.register({ StubTokenService: () => ({}) }.StubTokenService).as(TokenService as never);
+    child.register({ StubTokenService: () => ({}) }.StubTokenService).as(TokenService);
     (gate as unknown as { Container: unknown }).Container = child;
     await gate.execute(req, route, ctrl);
   });

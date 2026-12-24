@@ -98,10 +98,10 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected KeysConfig: KeysConfig;
 
   @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
+  protected ThrottleIpv6Prefix: number | undefined;
 
   @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
+  protected HttpIpv6Prefix: number | undefined;
 
   @Autoinject(AuthnAudit)
   protected Audit: AuthnAudit;
