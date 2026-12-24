@@ -255,7 +255,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
    * @param html - the HTML content to render
    * @param filePath - output file path
    * @param options.assetBasePath - directory served over the local http server so
-   *   relative asset URLs in the HTML resolve (defaults to the output file's dir)
+   *   relative asset URLs in the HTML resolve; without it the page gets no local file
    * @param options.viewport - fixed viewport for deterministic captures
    */
   public async renderHtmlToFile(
@@ -269,7 +269,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
   ): Promise<void> {
     await this.renderContentToFile(
       filePath,
-      { assetBasePath: options?.assetBasePath ?? dirname(filePath), onProgress: options?.onProgress },
+      { assetBasePath: options?.assetBasePath, onProgress: options?.onProgress },
       async (page, httpPort, markLoading) => {
         if (options?.viewport) {
           await page.setViewport(options.viewport);
@@ -309,7 +309,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
       // fire up local http server for serving images etc, because chromium
       // prevents reading local files when not using the file:// protocol
-      server = await this.assetServer.serve(opts.assetBasePath ?? process.cwd());
+      server = await this.assetServer.serve(opts.assetBasePath);
       const httpPort = (server.address() as AddressInfo).port;
 
       // reuse the pooled browser; open a fresh page per render

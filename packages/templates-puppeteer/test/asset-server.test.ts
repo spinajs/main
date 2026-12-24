@@ -42,6 +42,17 @@ describe('LocalAssetServer', () => {
     }
   });
 
+  it('serves no file without a base path', async () => {
+    const server = new LocalAssetServer(log, () => undefined);
+    const s = await server.serve();
+    try {
+      const res = await get((s.address() as AddressInfo).port, '/package.json');
+      expect(res.status).to.eq(404);
+    } finally {
+      await server.close(s);
+    }
+  });
+
   it('binds to loopback only (OS-assigned port when no range)', async () => {
     const server = new LocalAssetServer(log, () => undefined);
     const s = await server.serve(process.cwd());

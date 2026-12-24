@@ -29,7 +29,7 @@ The broker applies the schedule fields:
 | `output.provider` | `string` | required | Name of an `@spinajs/fs` provider configured in `fs.providers` |
 | `output.path` | `string` | required | Destination path, relative to that provider's base. Missing folders are created, an existing file is overwritten |
 | `pdfOptions` | `Record<string, unknown>` | `{}` | Puppeteer `page.pdf()` options: `format`, `landscape`, `margin`, `printBackground`, `scale` |
-| `assetBasePath` | `string` | the OS temp directory | Directory the page may load files from, so relative URLs (`img/logo.png`) resolve. Always set it: the default shows the page the temp files of every program |
+| `assetBasePath` | `string` | none: no local file | Directory the page may load files from, so relative URLs (`img/logo.png`) resolve |
 | `config` | `unknown` | `undefined` | Inline configuration merged into the worker's configuration; see [Render worker](03-render-worker.md#configuration-modes) |
 | `timeoutMs` | `number` | `120000` | Time after which the supervisor kills the worker and fails the job |
 
