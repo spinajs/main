@@ -167,4 +167,4 @@ skip it.
 
 - [Query builder](05-query-builder.md): the methods that take a `RawQuery`.
 - [Transactions](08-transactions.md): run several of these writes together.
-- [Typed queries](18-typed-queries.md): the same checks for the query builder.
+- [Typed queries](18-typed-queries.md): column and value checks for the query builder.

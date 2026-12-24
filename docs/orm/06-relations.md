@@ -192,6 +192,8 @@ A `QueryRelation` and a `VirtualRelation` have no target-side query, so they are
 
 ## Important behaviour
 
+### How `populate()` loads
+
 - **A has-many, many-to-many or recursive populate matches keys by text form.** A key that hydrates as `1` on one side and `'1'` on the other (a `TEXT` foreign-key column against an `INTEGER` key, an `@Int64` key) still pairs a child with its owner: numbers and bigints are compared as their `String()`; `null` and other values are compared as they are. A text key that is not the number's canonical decimal form (`'01'`, `'1.0'`) does not match.
 - **A `where()` in a belongs-to populate callback filters the parent rows.** The relation query is merged into the parent query. Wrap conditions in `whereOnJoin()` to put them in the `LEFT JOIN ... ON` clause instead.
 - **The conditions of a populate callback stay together.** A belongs-to callback's conditions, raw conditions included, reach the parent query's WHERE as one parenthesized AND group, so an `orWhere()` in the callback cannot widen the parent query past its own conditions or past what a `beforeQueryExecution` middleware added (an `.accessible()` plan, a tenant filter): `where('Id', 1)` with a populate of `Name = 'a' OR Name = 'b'` compiles to `Id = 1 AND ( Name = 'a' OR Name = 'b' )`, and a callback that starts with `orWhere()` is ANDed like any other. A nested belongs-to populate's group is ANDed beside its parent relation's group, not inside it, and aggregate conditions stay in HAVING. A has-many, many-to-many or recursive populate groups the callback's conditions before the parent key filter: `( a OR b ) AND fk IN (…)`. A nested belongs-to populate's group is ANDed beside that group too: `( a OR b ) AND ( nested ) AND fk IN (…)`.
@@ -207,6 +209,9 @@ A `QueryRelation` and a `VirtualRelation` have no target-side query, so they are
 - `compile()` runs once per relation object. Calling `toDB()` twice produces the same SQL.
 - `clone()` copies a relation that has not compiled through the optional `IOrmRelation.cloneFor(query, owner)`, so it compiles into the clone alone. A custom relation without `cloneFor` is shared by the clone and compiles into the original query only.
 - `populate()` matches relation names case-insensitively. The static `Model.populate(relation, owner)` uses `Relations.has()` and is case-sensitive.
+
+### The static `Model.populate()`
+
 - The static `Model.populate(relation, owner)` returns a builder for the related rows. It throws `OrmException` for Query and Virtual relations. The builder is a query of the target model, so query middlewares (soft delete, tenancy, authz-orm `.accessible()` and its guard) apply the target model's rules.
 - For a belongs-to or many-to-many relation, the target keys are read when the builder runs, by queries of the owner's model (and the junction model), so query middlewares confine them too: an owner they hide gives no rows, and so does an owner whose foreign key is null. A belongs-to owner passed as a model instance whose foreign key is set is not read again; its key is added when the builder runs, like the others. An instance whose foreign key reads null (not loaded, or null) is read again.
   - The owner and junction reads carry no access mark. authz-orm checks the owner read as a single-object load of the owner's model: in a route whose decision is conditional, guard mode `throw` refuses it with `AuthzConfigError`. A junction model with `@AccessResource` is refused in mode `throw` too. The owner is not filtered by an owner permission: load it with `.accessible()` first and pass the instance when that matters.
@@ -214,11 +219,17 @@ A `QueryRelation` and a `VirtualRelation` have no target-side query, so they are
   - Used as a sub-query (`whereIn(column, Model.populate(...))`), the keys are read when the outer statement runs, as for any sub-query's middlewares. `toDB()` alone compiles without them. Each keyset page of `stream()` reads them again.
   - The builder holds the owner's key only when it runs; `toDB()` and a builder sent with `driver.execute()`/`executeStream()` read every target row: await or stream it.
   - The keys are added by a query middleware of order 96, after the authz-orm guard (95): an application query middleware ordered before it sees the target query without its keys. The caller's conditions become one group before the keys are ANDed, so an `orWhere()` on the builder stays inside the owner's targets.
+
+### Keys and models of a relation
+
 - `Orm` resolves every `TargetModel` by class name when it starts. An unknown name throws `OrmException` (`type <T> not found for relation <name> in model <M> in file <file>`).
 - The junction model of a `@HasManyToMany` must be a registered model. Otherwise eager populate throws `InvalidOperation` (`model <J> not exists in orm module`).
 - `ManyToManyRelationList.populate()` finds the junction's relations by target class. The junction model must declare a `@BelongsTo` to both sides, or it throws `OrmException` (`junction model <J> of relation <name> declares no relation targeting <T>; add a @BelongsTo for it`). `update()` and `sync()` do not need them.
-- `ManyToManyRelationList.sync()` throws `OrmException` when the target has a composite primary key.
 - **The two models of a many-to-many need key columns of the same name.** A query's `populate()` and a `whereExist()` with a callback join the target on the column name of the source model's key (`sourceModelPKey`), not on `targetModelPKey`. With `Id` on one side and `TagId` on the other the statement fails (`no such column`), or matches wrong rows when the target has a column of that name. The list's own `populate()` (`order.Tags.populate()`) and the static `Order.populate('Tags', order)` use the target's key and work.
+- `@Hidden()` on a relation property drops it from `dehydrateWithRelations()` and from the response schema. See [Models](./02-models.md) and [JSON schema](./11-json-schema.md).
+
+### What a loaded relation holds
+
 - A `@JunctionTable()` property is set only on a target loaded through a many-to-many populate. Both the eager `populate()` of a query (`Post.where(...).populate('Tags')`) and the lazy `post.Tags.populate()` set it to the junction row the list keeps, so `tag.Link === post.Tags.junction(tag)` and `post.save()` writes a change made through `tag.Link`. Only a property typed as this relation's junction model is set: a property typed as another junction model stays as it was. Every other read leaves it `undefined`: a plain query, a belongs-to or has-many populate.
   - `populate()` sets the property; later list operations do not. `add(tag, junction)` replaces the row the list keeps but not `tag.Link`, and a tag moved into another list keeps the row it was loaded with.
 - `Populated` separates "loaded and empty" from "never loaded". `save()` skips the relations of a loaded model that were never loaded. See [Unit of work](./07-unit-of-work.md).
@@ -227,6 +238,14 @@ A `QueryRelation` and a `VirtualRelation` have no target-side query, so they are
 - `SingleRelation.populate()` uses `firstOrFail()` when the owner's foreign key column is not nullable, so a missing target throws. An owner whose foreign key is `null` or `undefined` (a model never saved, a NULL column, a select that left the column out) sends no statement. When the column is nullable the relation is populated: `Value` is `null` for a `null` key and stays `undefined` for an `undefined` one, because a `null` `Value` is written as a detach and would clear a stored key the model did not load. When the column is not nullable `populate()` throws `InvalidOperation` (`cannot populate <relation> of <model>: its <column> is not set`).
 - `OneToManyRelationList.populate()` sets each child's back-reference relation (the child relation with the same `ForeignKey`) to the owner. It does not mark the owner dirty.
 - The `populate()` of a has-many, many-to-many or metadata list whose owner has no join value (its relation source column, the key by default, is `null` or `undefined`: a model never saved, or a saved one whose non-key source column is NULL) resolves with an empty, populated list and sends no statement. `0` and `''` are join values. Querying `<foreign key> IS NULL` instead would load every row of the table that belongs to no owner. The batched `populate()` of a query finds no rows for such an owner either; for `SingleRelation.populate()` (belongs-to) see above.
+
+### Filtering by a relation
+
+- `whereNotExists()` on a belongs-to relation keeps the rows without a parent: `<ForeignKey> IS NULL` without a callback, `NOT EXISTS (...)` with one (a row with a NULL key has no parent to match). Without a callback only the key is tested: a key pointing at a missing, soft-deleted or filtered-out parent counts as a parent. With a callback the target's soft-delete, archive and query-middleware conditions stay inside the sub-query, so such a row counts as without a parent.
+- The builder method is `whereExist()`; the static model method is `whereExists()`.
+
+### Changing the members of a list
+
 - `remove()`, `set()`, `union()`, `diff()` and `intersection()` change memory only. Persist with `sync()`, `update()` or `save()`.
 - Set operations without a comparator compare by primary key. A model without primary key columns throws `OrmException` (`set operation compares by primary key, but the model declares no primary key columns ...`). Unsaved models are equal only to themselves.
 - `slice()`, `filter()`, `map()` and `splice()` on a relation return a plain `Array`, not a relation.
@@ -257,11 +276,9 @@ A `QueryRelation` and a `VirtualRelation` have no target-side query, so they are
   - It is not an upsert. A pair that another transaction links between the select of existing links and the insert fails on a unique index of the junction table, and `sync()` rolls back; without such an index both links are written.
   - An unsaved member is still inserted with `InsertBehaviour.InsertOrUpdate` before its link.
 - `ManyQueryRelationList` is read-only. `remove()`, `set()`, `union()`, `diff()`, `intersection()`, `sync()`, `update()` and `populate()` throw `OrmException` synchronously.
-- `ModelBase.attach(model)` adds the model to **every** relation whose target is the model's class. With two relations to the same model, push into the specific relation instead.
-- `whereNotExists()` on a belongs-to relation keeps the rows without a parent: `<ForeignKey> IS NULL` without a callback, `NOT EXISTS (...)` with one (a row with a NULL key has no parent to match). Without a callback only the key is tested: a key pointing at a missing, soft-deleted or filtered-out parent counts as a parent. With a callback the target's soft-delete, archive and query-middleware conditions stay inside the sub-query, so such a row counts as without a parent.
-- The builder method is `whereExist()`; the static model method is `whereExists()`.
+- `ManyToManyRelationList.sync()` throws `OrmException` when the target has a composite primary key.
 - Without an explicit `orphan`, `save()` nullifies a removed child's foreign key. When that column is reflected as `NOT NULL`, it throws `OrmException` instead of deleting. `OrphanPolicy`: `Nullify` (`'nullify'`), `Delete` (`'delete'`), `SoftDelete` (`'soft-delete'`), `Disable` (`'disable'`). See [Unit of work](./07-unit-of-work.md).
-- `@Hidden()` on a relation property drops it from `dehydrateWithRelations()` and from the response schema. See [Models](./02-models.md) and [JSON schema](./11-json-schema.md).
+- `ModelBase.attach(model)` adds the model to **every** relation whose target is the model's class. With two relations to the same model, push into the specific relation instead.
 
 ## Best practices
 
