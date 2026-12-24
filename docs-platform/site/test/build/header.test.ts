@@ -90,6 +90,15 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
     await page.close();
   });
 
+  it("marks the current topic of a What's new page, with its number below the header", async () => {
+    const page = await open('/whats-new-4.0/', { viewport: { width: 1440, height: 500 } });
+    const list = page.locator('starlight-toc');
+    await list.getByRole('link', { name: 'No sample' }).click();
+    await list.locator('[aria-current]', { hasText: 'No sample' }).waitFor();
+    expect((await page.locator('.topic', { hasText: 'No sample' }).locator('.level-h3').boundingBox())?.y).toBeGreaterThanOrEqual(64);
+    await page.close();
+  });
+
   it('shows the footer over the full width, below the sidebar', async () => {
     const page = await open('/alpha/', { viewport: { width: 1440, height: 800 } });
     await page.evaluate(() => {

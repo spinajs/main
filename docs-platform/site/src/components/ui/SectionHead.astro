@@ -100,6 +100,10 @@ const lead = (await Astro.slots.render('lead'))?.trim();
     line-height: 1;
   }
 
+  .lead :global(a:is(a, :hover)) {
+    color: var(--docs-link);
+  }
+
   @media (min-width: 50rem) {
     .head {
       gap: 1.25rem;

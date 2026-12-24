@@ -30,7 +30,7 @@ const others = whatsNew.filter((candidate) => candidate !== page);
 // The numbers are those of the checkout, so an older page does not show them.
 const packages = sourcePath === release?.whatsNew ? (await getCollection('docs')).flatMap(({ data }) => readDocMeta(data)?.facts ?? []).filter((facts) => !facts.private) : [];
 // scripts/check-engines.mjs keeps `engines.node` the same in all packages.
-const node = packages[0]?.node;
+const node = packages[0]?.node?.replace(/^>=(\d+)[.\d]*$/, '$1+');
 ---
 
 <Hero label={`What's new · v${page?.version}${page?.released ? '' : ' (next)'}`} title={entry.data.title} art="release">
@@ -76,7 +76,8 @@ const node = packages[0]?.node;
     return (
       <section class="tour">
         <div class="index">
-          <Fragment set:html={tour.intro} />
+          {/* In a box of its own: Starlight's script takes what stands beside a heading for its text, and the list would mark the first topic. */}
+          <div set:html={tour.intro} />
           <starlight-toc data-min-h="3" data-max-h="3">
             <nav aria-labelledby={title?.slug} data-pagefind-ignore>
               <ol role="list">
@@ -111,11 +112,16 @@ const node = packages[0]?.node;
     padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
   }
 
+  .tour > *,
+  .topic {
+    margin-block: 0;
+  }
+
   .index {
     padding-top: 2rem;
   }
 
-  .index > :global(.level-h2) {
+  .index :global(.level-h2) {
     color: var(--docs-text-soft);
     font: var(--docs-type-label);
     letter-spacing: var(--docs-tracking-label);
@@ -150,6 +156,11 @@ const node = packages[0]?.node;
     color: var(--docs-text);
     font: var(--docs-type-title-lg);
     letter-spacing: var(--docs-tracking-title-lg);
+  }
+
+  /* Below the header stays room for the number. */
+  .topic :global(h3) {
+    scroll-margin-top: 3rem;
   }
 
   .topic > :global(.level-h3)::before,
@@ -265,7 +276,15 @@ const node = packages[0]?.node;
       text-decoration: none;
     }
 
-    a:is(:hover, [aria-current]) {
+    a::before {
+      flex: none;
+    }
+
+    a:not([aria-current])::before {
+      color: var(--docs-text-soft);
+    }
+
+    .index ol a:is(:hover, [aria-current]) {
       color: var(--docs-text);
     }
 
