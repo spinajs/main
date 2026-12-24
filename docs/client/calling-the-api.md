@@ -1,6 +1,6 @@
 # Calling the API
 
-`createAppClient(options)` of the generated `client.ts` returns one object per controller with one method per route. This page covers what a call sends, what it gives back, and what an app adds itself: authentication, retries, timeouts and cancelling.
+`createAppClient(options)` of the generated `client.ts` returns one object per controller with one method per route. This page covers the options of the client, what a call sends, what it gives back, and what an app adds itself: authentication, retries, timeouts and cancelling.
 
 ## Create the client
 

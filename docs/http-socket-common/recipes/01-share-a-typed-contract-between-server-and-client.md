@@ -18,8 +18,7 @@ Declare every command, event and domain error of a socket API once, in a module 
 
 1. Write the contract module. It imports only `@spinajs/http-socket-common`, which has no dependencies and runs in browsers, so the client bundle pulls in no server code. Declare the contract with `type`: an `interface` as a command or event map fails the `ContractShape` constraint. A domain error lives here too, with a recogniser the client can call.
 
-```ts sample
-// contract.ts, imported by the server and the client
+```ts sample title="contract.ts"
 import { SocketException, defineContract, type SocketError } from '@spinajs/http-socket-common';
 
 export interface ChatLine {
@@ -80,8 +79,7 @@ export function asRoomClosed(err: unknown): RoomClosedDetails | null {
 
 2. Type the server's handlers by the contract and bind the controller to it. `CommandPayload`, `CommandResult` and `ClientEventPayload` read the types out of `ChatContract`, so a handler that returns the wrong shape fails to compile. `SocketHub.emit()` accepts any name and payload; a small `push()` built on `EventName` and `EventPayload` checks server pushes against the contract as well. A command with no policy is refused by default, hence `@SocketPolicy`.
 
-```ts
-// chat.socket.ts, in a folder listed in system.dirs.socketControllers
+```ts title="chat.socket.ts"
 import { randomUUID } from 'node:crypto';
 import { Autoinject } from '@spinajs/di';
 import { AuthenticationFailed } from '@spinajs/exceptions';
@@ -166,8 +164,7 @@ export class ChatSocket extends BaseSocketController {
 
 3. Use the same contract on the client. `client.typed(chatContract)` returns the same client seen through `ChatContract`: `command`, `stream`, `emit` and `on` take only names the contract declares, with their payload types, and the results come back typed.
 
-```ts
-// client.ts, browser or Node
+```ts title="client.ts"
 import { SocketClient, SocketException } from '@spinajs/http-socket-client';
 import { asRoomClosed, chatContract } from './contract.js';
 
