@@ -445,6 +445,9 @@ export interface IDriverOptions {
     // path to private key for ssh connection
     PrivateKey: string;
     User: string;
+
+    /** The only host key to accept, as `ssh-keygen -lf` prints it: `SHA256:…`. Unset, every key is accepted with a warning. */
+    HostFingerprint?: string;
   };
 
   Migration?: {

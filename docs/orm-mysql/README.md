@@ -15,7 +15,7 @@ npm install @spinajs/orm @spinajs/orm-mysql
 | Feature | What it does |
 | --- | --- |
 | [MySQL driver](01-mysql-driver.md) | Connection pool, TLS, session time zone (`TimeZone`), statement execution, value types (`BIGINT`, `DECIMAL`, JSON), error mapping to `UniqueViolation` / `ConstraintViolation` / `DataException`, `driver.clock().now()`, retries, health probe, pool metrics; how to override `connect()` and the retry policy. |
-| [SSH tunnel](02-ssh-tunnel.md) | `MySqlSSHOrmDriver`: the pool over a forwarded SSH channel, one forwarded channel per pooled connection; a driver that checks the bastion's host key. |
+| [SSH tunnel](02-ssh-tunnel.md) | `MySqlSSHOrmDriver`: the pool over a forwarded SSH channel, one forwarded channel per pooled connection; the check of the bastion's host key. |
 | [Transactions](03-transactions.md) | One pooled connection per transaction, savepoints, all four isolation levels, no retries inside. |
 | [Inserts and generated keys](04-inserts-and-generated-keys.md) | `LAST_INSERT_ID()`, which keys `INSERT`, `INSERT IGNORE`, `REPLACE` and `ON DUPLICATE KEY UPDATE` report, batch keys and the `auto_increment_increment` step, the response mapper. |
 | [Table reflection](05-table-reflection.md) | `schema().tableInfo()` and `MySqlCatalogReader`, `parseColumnDefault()`, `ResponseSchemaTypes`, the table-exists probe. |

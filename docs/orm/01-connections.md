@@ -70,6 +70,7 @@ sequenceDiagram
 | `db.Connections[].SSH.Port` | `number` | | | SSH tunnel port. |
 | `db.Connections[].SSH.User` | `string` | | | SSH user. |
 | `db.Connections[].SSH.PrivateKey` | `string` | | file path | Path to the SSH private key. |
+| `db.Connections[].SSH.HostFingerprint` | `string` | unset | `SHA256:...` | The only host key of the SSH host to accept. Unset, every key is accepted with a warning. |
 | `db.Connections[].AliasSeparator` | `string` | `$` (`#` for MSSQL) | | Character that wraps auto-generated table aliases, eg. `` `$users$` ``. |
 | `db.Connections[].DefaultConnection` | `boolean` | `false` | | Not read by `Orm`. Use `db.DefaultConnection`. |
 | `db.Connections[].SharedServer` | `string` | unset | any name | Connections with the same value and the same `Driver` are databases on one server under one login. A `save()` rooted on one of them writes the rows of the others in its own transaction, with each table qualified by its `Database`. See [Unit of work](07-unit-of-work.md). |
