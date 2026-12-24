@@ -110,24 +110,11 @@ To be sure, build the manifest in the same job as the code you ship. Then [compa
 
 ## CI
 
-These steps build the app, check the wiring and fail when a committed client is out of date:
+[Tooling](tooling.md#in-ci) has a workflow that builds the app, checks the wiring and runs the tests, with the steps to add for a committed client. For the manifest:
 
-```yaml
-- run: npm ci
-- run: npm run build
-- run: npx spinajs build --fail-on-warning
-  env:
-    APP_ENV: production # where this manifest runs
-- run: npx spinajs doctor --format github
-- run: npx spinajs generate:client --out src/generated/client.ts --check
-- run: npx tsc --noEmit
-```
-
-- A manifest belongs to the `APP_ENV` it was built with. If you ship the one from this job, build it with the `APP_ENV` of the deployment, as above.
+- Do not commit it. Build it in CI.
+- It belongs to the `APP_ENV` it was built with. If you ship the one from the job, build it last, with the `APP_ENV` of the deployment.
 - `spinajs build` exits with 1 on an error, and with `--fail-on-warning` also on a warning of the app.
-- `spinajs doctor` exits with 1 on an error. Add `--fail-on warning` to fail on warnings of the app too.
-- `generate:client --check` writes nothing. It exits with 1 and lists the files that differ. Leave the step out if you do not commit a client.
-- Do not commit the manifest. Build it in CI.
 
 [Manifest diff and CI](manifest/diff-and-ci.md) adds a report of breaking API changes to each pull request.
 
