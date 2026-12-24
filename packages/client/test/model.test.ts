@@ -49,6 +49,19 @@ describe('buildClientModel', () => {
     ]);
   });
 
+  // a locale order puts `accounts` before `Zones`, and where `ä` goes depends on the locale
+  it('orders controllers and sockets by code unit, whatever the locale of the machine', () => {
+    const named = ['äController', 'accountsController', 'ZonesController'];
+    const [socket] = manifest.socketControllers;
+    const mixed = buildClientModel({
+      ...manifest,
+      controllers: named.map((className) => ({ id: `x:${className}`, className, basePath: className, policies: [], middlewares: [], routes: [route('get', 'get')], source })),
+      socketControllers: named.map((prefix) => ({ ...socket, id: `x:${prefix}`, prefix })),
+    });
+    expect(mixed.controllers.map((c) => c.entry.className)).to.deep.equal([...named].reverse());
+    expect(mixed.sockets.map((s) => s.prefix)).to.deep.equal([...named].reverse());
+  });
+
   it('records each route with its key, method, TS types, schema ids and route-table literal', () => {
     expect(routeOf(model, 'users', 'get')).to.deep.equal({
       controllerKey: 'users',
