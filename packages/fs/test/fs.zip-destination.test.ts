@@ -228,4 +228,17 @@ describe('fs zip destination', function () {
     expect(await root.read('out/in/small.txt', 'utf8')).to.equal('small');
     expect((await root.read('out/big.bin')).length).to.equal(4 * 1024 * 1024);
   });
+
+  it('stores the content of a directory under the entry name of its tuple', async () => {
+    await root.mkdir('invoices/2026');
+    await root.write('invoices/index.txt', 'index');
+    await root.write('invoices/2026/1.txt', 'first');
+
+    await source.zip([['invoices', 'export/invoices'], 'small.txt'], root, 'named');
+    await root.unzip('named', 'named-out', root);
+
+    expect(await root.read('named-out/export/invoices/index.txt', 'utf8')).to.equal('index');
+    expect(await root.read('named-out/export/invoices/2026/1.txt', 'utf8')).to.equal('first');
+    expect(await root.list('named-out')).to.have.members(['export', 'small.txt']);
+  });
 });
