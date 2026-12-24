@@ -1,4 +1,4 @@
-import { Templates } from './../index.js';
+import { loadJsonModel, Templates } from './../index.js';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import * as path from 'path';
@@ -25,14 +25,7 @@ export class RenderTemplateCommand extends CliCommand {
 
     try {
       const templates = await DI.resolve(Templates);
-      let model = {};
-
-      if (options.model && fs.existsSync(options.model)) {
-        this.Log.trace({ model: options.model }, 'Found model file at ${model}, trying to load model data ... ');
-
-        const mText = fs.readFileSync(options.model, { encoding: 'utf-8' });
-        model = JSON.parse(mText);
-      }
+      const model = loadJsonModel(options.model);
 
       if (options && options.file) {
         this.Log.trace({ file: options.file }, 'Rendering template to file ${file} ...');
