@@ -6,7 +6,7 @@ The tools around the framework: they create an app, build and check it, generate
 npm install --save-dev @spinajs/cli @spinajs/compiler
 ```
 
-This gives you `spinajs build` and `spinajs doctor`. An app that `npm create spinajs` writes has both packages, and `@spinajs/testing`. For any other tool, first install the packages listed with it.
+This gives you `spinajs build` and `spinajs doctor`. An app that `npm create spinajs` writes has both packages, and `@spinajs/testing`. For any other tool except `create-spinajs`, first install the packages listed with it.
 
 > [!NOTE]
 > Most of these packages are first published with SpinaJS 4.0.0, `create-spinajs` and `@spinajs/compiler` among them. Until that release is on npm, installing them ends with a 404 error. The others install 3.x, whose `spinajs` has no `build` or `doctor`.
