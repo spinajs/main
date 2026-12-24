@@ -122,7 +122,7 @@ export async function calls(path: string): Promise<string[]> {
 
 The model holds the types the client uses. A new type cannot be added to it: `model.ctx` refuses a schema no route or contract reaches.
 
-The package exports more functions than these pages name, such as `createModelClient`, `createMockClient` and `coerceLocal`. Generated files call them with data that the generator writes. Do not call them yourself.
+The package exports more functions than these pages name, such as `createModelClient`, `createMockClient` and `coerceLocal`. They serve the generated files. Do not call them yourself.
 
 ## In CI
 

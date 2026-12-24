@@ -1,6 +1,6 @@
 # `@spinajs/client`
 
-A typed HTTP client for a SpinaJS application, generated from its manifest. Each route becomes a method with the argument and reply types of your controller. The generated code needs only `fetch` and a small runtime, so it runs in browsers, Node and edge runtimes.
+A typed HTTP client for a SpinaJS application, generated from its manifest. Each route becomes a method with the argument and reply types of your controller. It calls `fetch` through a small runtime without dependencies, so it runs in browsers, Node and edge runtimes.
 
 ## Install
 
@@ -17,7 +17,7 @@ npm install --save-dev @spinajs/cli @spinajs/compiler
 | --- | --- |
 | [The generator](generator.md) | Choose which files to write, run it from a script, check committed files in CI |
 | [Calling the API](calling-the-api.md) | Set the options, send arguments and files, handle errors, add your own auth and retries |
-| [Client models](models.md) | Get and send `Date`, `DateTime`, `Decimal` and your own classes; needs `--models` |
+| [Client models](models.md) | Get and send `Date`, `Decimal` or your classes; needs `--models` and registered codecs |
 | [Extending generated types](extending-generated-types.md) | Write methods, wrappers or functions for the DTOs without editing the generated file |
 
 ### Front ends
@@ -25,7 +25,7 @@ npm install --save-dev @spinajs/cli @spinajs/compiler
 | Feature | What it does |
 | --- | --- |
 | [Hooks](hooks.md) | Fetch and change data in React with React Query or SWR; needs `--hooks` |
-| [Server rendering](ssr.md) | Call the API as the visitor, prefetch for hooks, use Next.js cache tags; needs `--server` |
+| [Server rendering](ssr.md) | Call the API as a visitor, prefetch for hooks (`--server`), Next.js cache tags (`--next`) |
 | [Sockets](sockets.md) | Type `@spinajs/http-socket-client` with your server's contracts; optional React hooks |
 
 ### Checks and forms
@@ -33,14 +33,14 @@ npm install --save-dev @spinajs/cli @spinajs/compiler
 | Feature | What it does |
 | --- | --- |
 | [zod schemas](zod.md) | Check a form with the server's rules before you send it; needs `--zod` |
-| [Reply parsing and form errors](reply-parsing-and-forms.md) | Check replies with the zod schemas, show the server's errors on form fields |
+| [Reply parsing and form errors](reply-parsing-and-forms.md) | Check replies with zod (needs `--zod-replies`), show the server's errors on form fields |
 | [Server checks in the browser](formats.md) | Check one value as the server does, without zod: email, decimal, length, number |
 
 ### Testing
 
 | Feature | What it does |
 | --- | --- |
-| [Mocks](mocks.md) | Get mock data, a fake client and MSW handlers from the manifest; needs `--mocks` |
+| [Mocks](mocks.md) | Get mock data and a fake client from the manifest (`--mocks`), MSW handlers (`--msw`) |
 | [Recipes](recipes/README.md) | Step-by-step guides, from the first generated client to tests without a server |
 
 ## Quick start

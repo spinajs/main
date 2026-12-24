@@ -64,6 +64,8 @@ It does not render the captcha: the page loads Google's script and sends the tok
 - `RecaptchaV3Verifier`: reCAPTCHA v3, the invisible score check. A token passes at `score >= minScore` for the check's action.
 - `RecaptchaV2Verifier`: reCAPTCHA v2, the challenge captcha ("I'm not a robot" or invisible v2). It has no score or action.
 
+To use v2 as fallback, name its entry in the check's `fallback` ([recipe](recipes/02-fall-back-to-a-v2-challenge.md)).
+
 Both call the legacy `siteverify` endpoint, which keeps working for keys migrated to Google Cloud projects. The free tier is 10,000 assessments a month; above that, billing must be enabled.
 
 ## Options
