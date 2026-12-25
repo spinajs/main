@@ -25,7 +25,7 @@ Each filter has an option type for a typed config or a subclass: `ILevelFilterOp
 
 | `type` | Options | Effect |
 | --- | --- | --- |
-| `LevelFilter` | `min` (level name, default `trace`), `max` (level name, default `security`) | Keeps entries with `min <= Level <= max`. |
+| `LevelFilter` | `min` (level name, default `trace`), `max` (level name, default `security`) | Keeps entries with `min <= Level <= max`. An unknown level name throws `InvalidOption` when the logger resolves. |
 | `MatchFilter` | `pattern` (regex source, required), `flags`, `field` (default `'message'`), `mode` (`'keep'` default, or `'drop'`) | Tests `String(entry.Variables[field])`. `keep`: keeps matches only. `drop`: drops matches. |
 | `RateLimitFilter` | `limit`, `intervalSeconds` (both required), `key`, `logger`, `where`, `level`, `maxLevel`, `maxKeys`, `reportSuppressed`; see [RateLimitFilter](#ratelimitfilter) | Fixed window: of the entries it is scoped to, keeps the first `limit` per window and bucket and drops the rest. The next kept entry of a bucket says how many were dropped. |
 | `WhenRepeatedFilter` | `timeout` (s, default `10`), `maxKeys` (default `1024`) | Keyed by level, logger and message. Drops repeats inside the window (counted from the first occurrence); the next entry of that key after the window gets ` (xN)` appended, `N` being the suppressed count. |

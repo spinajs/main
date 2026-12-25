@@ -4747,9 +4747,6 @@
   "packages/log/src/targets/wrappers/AutoFlushTarget.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-enum-comparison": {
-      "count": 1
     }
   },
   "packages/log/src/targets/wrappers/FallbackGroupTarget.ts": {
