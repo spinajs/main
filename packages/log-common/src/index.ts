@@ -330,20 +330,13 @@ export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncServ
   constructor(options: T) {
     super();
 
-    if (options) {
-      this.Options = _.merge(
-        _.merge(this.Options, {
-          enabled: true,
-          layout: "${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} (${logger})",
-        }),
-        options
-      );
-    } else {
-      this.Options = {
+    this.Options = _.merge(
+      {
         enabled: true,
         layout: "${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} (${logger})",
-      } as T;
-    }
+      },
+      options
+    );
   }
 
   /**
