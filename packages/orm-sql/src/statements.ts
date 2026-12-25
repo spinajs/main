@@ -723,12 +723,8 @@ function isListScalar(value: unknown): boolean {
  * Plain equality plus three LIKE patterns — value alone, first, last, in the middle —
  * so it needs no dialect function and no string concatenation operator ( `||` on
  * SQLite, `+` on MSSQL, `CONCAT()` on MySQL: there is no spelling all three accept ).
- * Every driver that ships with spinajs replaces this with its native form; this is
- * what an unknown driver gets, and it is correct rather than fast.
- *
- * This used to emit `FIND_IN_SET`, which exists only in MySQL — on SQLite and MSSQL
- * every `whereInSet` ( and therefore every `withRole` ) died with "no such function"
- * at query time.
+ * SQLite, MySQL and MSSQL replace this with their native form; PostgreSQL and an unknown
+ * driver use it, and it is correct rather than fast.
  */
 @NewInstance()
 export class SqlInSetStatement extends InSetStatement {
