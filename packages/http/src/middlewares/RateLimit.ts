@@ -272,7 +272,8 @@ export class RateLimitMiddleware extends RouteMiddleware {
     // A route declared unlimited drops the controller's limit; the global floor is dropped by the declaration itself.
     if (this.options.config !== false && (route?.Middlewares ?? []).some(isDeclaredOff)) return false;
     try {
-      return this.resolveSettings() !== false;
+      // An app-level `false` still mounts a branched limit: a tenant may have its own.
+      return this.resolveSettings() !== false || this.isBranched();
     } catch {
       // mounted, so onRegister refuses the route with the error and the route's name
       return true;
@@ -281,17 +282,15 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
   public onRegister(route: IRoute, path: string): void {
     const settings = this.resolveSettings();
-    if (settings === false) return;
-
+    this.perRequest = this.isBranched();
     this.routeBase = `rate:${String(route.InternalType).toUpperCase()} ${path}`;
-    this.route = `${this.routeBase}:${settings.limit}/${settings.windowSeconds}`;
-    this.perRequest = typeof this.options.config === 'string' && this.Configuration.isBranched(this.options.config);
+    if (settings !== false) this.route = `${this.routeBase}:${settings.limit}/${settings.windowSeconds}`;
   }
 
   public async onBefore(ctx: IMiddlewareContext): Promise<Response | void> {
     const settings = this.effectiveSettings();
     if (settings === false) return;
-    if (settings === undefined || this.route === '') {
+    if (settings === undefined || this.routeBase === '') {
       throw new InvalidOperation(`${this.constructor.name} was not registered on its route: a subclass overriding onRegister must call super.onRegister`);
     }
 
@@ -340,6 +339,10 @@ export class RateLimitMiddleware extends RouteMiddleware {
       ...(closed ? {} : { headers: rateLimitHeadersDoc() }),
       extensions: { 'x-rate-limit': [{ limit: settings.limit, windowSeconds: settings.windowSeconds, ...counted }] },
     };
+  }
+
+  private isBranched(): boolean {
+    return typeof this.options.config === 'string' && this.Configuration.isBranched(this.options.config);
   }
 
   private sendsHeaders(settings: RateLimitDefault): boolean {

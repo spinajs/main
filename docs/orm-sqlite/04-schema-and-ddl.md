@@ -42,7 +42,7 @@ The driver container resolves these converters for model columns, `where()` valu
 | --- | --- | --- | --- |
 | `DatetimeValueConverter` | `SqliteDatetimeValueConverter`, an `IsoDatetimeValueConverter` from `@spinajs/orm-sql` | `2026-10-19T12:00:00.123Z`: UTC, milliseconds, `Z`; Unix seconds into a numeric column, see below; milliseconds under `@DateTime({ unit: 'milliseconds' })` | any ISO or SQL text, `Date`, `DateTime` or a number in the declared unit, as a `DateTime` in UTC |
 | `BooleanValueConverter` | `SqlBooleanValueConverter` (shared) | `1` / `0` | `true` for `1`, `1n`, `true` and `'1'` |
-| `SetValueConverter` | `SqlSetConverter` (shared) | comma-joined text | split on `,` |
+| `SetValueConverter` | `SqlSetConverter` (shared) | comma-joined text | split on `,`; `''` gives `[]` |
 
 `SqliteDatetimeValueConverter` writes Unix seconds when the column is declared with a numeric type: `INT`, `INTEGER`, `TINYINT`, `SMALLINT`, `MEDIUMINT`, `BIGINT`, `UNSIGNED BIG INT`, `INT2`, `INT8`, `REAL`, `DOUBLE`, `DOUBLE PRECISION`, `FLOAT`, `NUMERIC` or `DECIMAL`. SQLite reports the type as declared, so the name is compared in any case, without a `(...)` size and without `unsigned`, `signed` and `zerofill`: `Integer`, `BIGINT(20)` and `INTEGER UNSIGNED` match. `DATETIME`, `TIMESTAMP`, `DATE` and `TEXT` columns receive ISO text. This holds for every decorator that attaches the converter: `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()`.
 
@@ -364,7 +364,7 @@ export class ViewAwareSqliteDriver extends SqliteOrmDriver {
 - `.modify()` rebuilds the whole table: it copies every row and holds the database's write lock until the copy commits. Several modified columns in one `alterTable()` share one rebuild.
 - With foreign keys enforced, `.modify()` of a table that another table references throws `NotSupported`, and `dropTable()` of it deletes its rows first: referencing rows reject the drop with `ConstraintViolation` (`kind: 'foreign_key'`), or are deleted with it under `ON DELETE CASCADE`. To change such a table, switch the pragma off around the change, outside any transaction (see [Examples](#change-a-referenced-table-with-foreign-keys-enforced)).
 - `PRAGMA foreign_keys` cannot change inside a transaction: SQLite ignores it there. A migration runs outside one only under `Migration.Transaction.Mode` `None` (the default) or with `transaction = false` on the migration class; see [Migrations](../orm/10-migrations.md).
-- An `alterTable()` with several alterations compiles to several statements, which `SqlDriver.execute()` sends one after another: dropped columns, the table rename, then the column changes. A statement that fails stops the rest, and the ones before it stay applied. The column changes name the old table, so rename a table in an `alterTable()` of its own.
+- An `alterTable()` with several alterations compiles to several statements, which `SqlDriver.execute()` sends one after another: dropped columns, the column changes, then the table rename. A statement that fails stops the rest, and the ones before it stay applied.
 
 ## Best practices
 

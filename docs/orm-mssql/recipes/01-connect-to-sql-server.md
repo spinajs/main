@@ -95,7 +95,7 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 | Connection key | `mssql` option |
 | --- | --- |
 | `Host`, `Port`, `User`, `Password`, `Database` | `server`, `port`, `user`, `password`, `database` |
-| `Options.TrustServerCertificate` (default `true`) | `options.trustServerCertificate` |
+| `Options.TrustServerCertificate` (default `false`) | `options.trustServerCertificate` |
 | `Options.CryptoCredentialsDetails` (default `{}`) | `options.cryptoCredentialsDetails` |
 | `Options.Encrypt` (unset: the `mssql` default, `true`) | `options.encrypt` |
 | `Options.InstanceName` | `options.instanceName`; the port is then looked up through SQL Server Browser |
@@ -116,11 +116,11 @@ The full key list is in [Connection](../01-configuration.md#configuration); the 
 - **Two databases on one server.** Add a second entry with its own `Name` and `Database`; each entry opens its own pool. See [Connect to two databases](../01-configuration.md#connect-to-two-databases-on-a-custom-port).
 - **An `mssql` option the driver does not pass**, such as Windows (NTLM) authentication or an application name. Subclass `MsSqlOrmDriver`, override `connectionConfig()`, spread `super.connectionConfig()`, and register the subclass under its own driver string. See [Connection setup: custom implementation](../01-configuration.md#connection-setup-custom-implementation).
 - **Retries after a dropped connection.** The driver does not retry statements. Wrap `executeOnDb()` in `this.Lifecycle.withReconnect()` in a subclass, as in [Retry statements after a dropped connection](../02-executing-statements.md#retry-statements-after-a-dropped-connection).
-- **Local development against a container.** Keep the default `TrustServerCertificate: true` there; the container's certificate is self-signed.
+- **Local development against a container.** Set `TrustServerCertificate: true` there; the container's certificate is self-signed.
 
 ## Pitfalls
 
-- **`TrustServerCertificate` defaults to `true`.** The connection is encrypted, but any certificate is accepted. Set it to `false` outside local development.
+- **A self-signed certificate is refused.** `TrustServerCertificate` defaults to `false`, so the boot fails on a certificate Node does not trust. Pass the CA in `CryptoCredentialsDetails`; `true` accepts any certificate and belongs only in local development.
 - **Option keys are PascalCase.** `Options.TrustServerCertificate` is read; `Options.trustServerCertificate` is ignored without an error. Any other `mssql` option under `Options` is ignored too.
 - **No statement retries.** A dropped connection fails the statement that was running on it.
 - **`poolMetrics()` reports an empty pool.** The driver does not override it, so `Size`, `InUse` and `Waiting` are `0` and the `orm_pool_*` metrics of this connection stay flat. A saturated pool shows up as statements that wait up to `Pool.AcquireTimeout` and then fail.

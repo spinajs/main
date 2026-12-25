@@ -834,7 +834,7 @@ export function HasManyToMany(junctionModel: Constructor<ModelBase>, targetModel
 
       Object.defineProperty(descriptor, 'ForeignKey', {
         get: function () {
-          return options?.targetModelPKey ?? getModel()!.PrimaryKey;
+          return options?.targetModelPKey ?? _relationDefaultKey(getModel()!, propertyKey, 'options.targetModelPKey');
         },
       });
 

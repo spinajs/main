@@ -65,9 +65,14 @@ export function markOutboxCreate(span: Span, message: IQueueMessage): void {
 
 const positive = (value: number | undefined): boolean => typeof value === 'number' && value > 0;
 
+/** A message the broker delivers again and again: `ScheduleCron` set, or `SchedulePeriod` or `ScheduleRepeat` above 0. */
+export function isRepeating(message: IQueueMessage): boolean {
+  return Boolean(message.ScheduleCron) || positive(message.SchedulePeriod) || positive(message.ScheduleRepeat);
+}
+
 /** A delayed, repeating or cron message: `ScheduleCron` set, or `ScheduleDelay`, `SchedulePeriod` or `ScheduleRepeat` above 0. */
 export function isScheduledDelivery(message: IQueueMessage): boolean {
-  return Boolean(message.ScheduleCron) || positive(message.ScheduleDelay) || positive(message.SchedulePeriod) || positive(message.ScheduleRepeat);
+  return positive(message.ScheduleDelay) || isRepeating(message);
 }
 
 /** A redelivery signal asks the transport for the message again; the delivery did not fail. */
