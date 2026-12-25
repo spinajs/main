@@ -236,7 +236,7 @@ export function compiledSearch(term: string): string {
   const driver = DI.get(Orm)!.Connections.get('offline')!;
   const query = driver.select().from('products').where('Name', 'like', `%${term}%`).orderBy('Name').take(10);
 
-  // eg. SELECT ... FROM [products] as [#products#] WHERE ... ORDER BY [Name] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+  // SELECT * FROM [products] WHERE [Name] LIKE ? ORDER BY [Name] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
   return (query.toDB() as ICompilerOutput).expression!;
 }
 ```
