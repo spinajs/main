@@ -78,7 +78,7 @@ When `onDuplicate()` is called without columns on a model query, the conflict ta
 driver.select().from('invoice').database('archive'); // NotSupported when it compiles
 ```
 
-`PostgresJoinStatement` replaces the shared `SqlJoinStatement`. A join from a `joinTable` or a model qualifies both tables with `Options.Schema` when it is one name (`LEFT JOIN "app"."addresses" as "addresses"`), and otherwise, also with a list of schemas, writes them bare (`LEFT JOIN "addresses" as "addresses"`). It never uses `Options.Database`, which PostgreSQL would read as a schema.
+`PostgresJoinStatement` replaces the shared `SqlJoinStatement`. A join from a `joinTable` or a model qualifies the joined table with `Options.Schema` when it is one name (`LEFT JOIN "app"."addresses" as "addresses"`), and otherwise, also with a list of schemas, writes it bare (`LEFT JOIN "addresses" as "addresses"`). It never uses `Options.Database`, which PostgreSQL would read as a schema.
 
 ### Response types
 
@@ -171,7 +171,7 @@ export class BigintKeysPostgresDriver extends PostgresOrmDriver {
 - `orReplace()` and `InsertBehaviour.InsertOrReplace` have no PostgreSQL form and do not throw: the statement is a plain `INSERT`, so a conflicting row fails with `UniqueViolation`, and an `onDuplicate()` on the same insert is ignored. Use `onDuplicate().update([...])` without `orReplace()`.
 - `onDuplicate().update([...])` takes column names, `RawQuery` entries, or both. A `RawQuery` entry is copied into `DO UPDATE SET` verbatim; quote identifiers yourself.
 - A `RawQuery` in the column list of an insert is written as it is; quote its identifiers yourself.
-- Joins from a table name or model qualify both tables with `Options.Schema` when it is one name, and are unqualified otherwise. The `FROM` table is always unqualified and resolves through `search_path`, which every pooled client sets to the same schema. A join built from a raw query (`options.query`) is not prefixed.
+- A join from a table name or model qualifies the joined table with `Options.Schema` when it is one name, and leaves it unqualified otherwise. The `FROM` table is always unqualified and resolves through `search_path`, which every pooled client sets to the same schema. A join built from a raw query (`options.query`) is not prefixed.
 - `Wrapper.DateTime()` renders `CAST("col" AS TIMESTAMP)`. `Wrapper.Date()` renders `DATE("col")`, which PostgreSQL accepts as a cast.
 - `Wrapper.Text(col)` renders `CAST("col" AS TEXT)`. PostgreSQL refuses to compare an integer column with a text value; the cast makes `where(Wrapper.Text('Id'), '=', '2')` and `whereIn(Wrapper.Text('Id'), ['1', '3'])` valid. A list of more than 1000 values is still bound as one array.
 - `driver.clock().now()` is `CURRENT_TIMESTAMP`: the start of the current transaction, read from the server clock in UTC. Use `driver.clock().now().Query` inside raw SQL.
