@@ -1,3 +1,5 @@
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+
 export const SESSION_DB_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/session-provider-db.configuration.schema.json',
   $configurationModule: 'authn.session.db',
@@ -9,3 +11,5 @@ export const SESSION_DB_CONFIGURATION_SCHEMA = {
     cleanupBatch: { type: 'integer', minimum: 1, default: 500, description: 'Rows a sweep selects and deletes per statement.' },
   },
 };
+
+registerConfigurationSchemaAtImport(SESSION_DB_CONFIGURATION_SCHEMA);

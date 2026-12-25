@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { extractMigrationDescriptor } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
@@ -19,14 +18,6 @@ export const TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA);
-
-/** Registers the tenancy.migrations schema again at boot: DI.clearCache() drops the registration made at import. */
-@Injectable(Bootstrapper)
-export class TenancyMigrationsConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA);
-  }
-}
 
 export interface TenancyMigrationSettings {
   readonly onPending: 'serve' | 'reject';

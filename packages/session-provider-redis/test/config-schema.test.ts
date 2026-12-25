@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { CONFIGURATION_SCHEMA, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
-import { RedisSessionStoreConfigBootstrapper, SESSION_REDIS_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { SESSION_REDIS_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 /** The configuration of `values` alone, validated by the authn.session.redis schema. */
 async function configured(values: Record<string, unknown>): Promise<Configuration> {
@@ -30,8 +30,7 @@ async function configured(values: Record<string, unknown>): Promise<Configuratio
 describe('authn.session.redis schema', function () {
   this.timeout(30000);
 
-  it('RedisSessionStoreConfigBootstrapper registers it', () => {
-    new RedisSessionStoreConfigBootstrapper().bootstrap();
+  it('is registered at import', () => {
     expect(DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false)).to.include(SESSION_REDIS_CONFIGURATION_SCHEMA);
   });
 

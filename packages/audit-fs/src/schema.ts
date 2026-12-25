@@ -1,6 +1,5 @@
 import { DEFAULT_TRAIL } from '@spinajs/audit';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 const trail = { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' };
 const access = { type: 'array', minItems: 1, items: { enum: ['read', 'stat', 'list', 'write', 'delete', 'share'] }, default: ['read', 'share'] };
@@ -15,11 +14,3 @@ export const AUDIT_FS_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUDIT_FS_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class AuditFsConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUDIT_FS_CONFIGURATION_SCHEMA);
-  }
-}

@@ -4,7 +4,7 @@ import { CONFIGURATION_SCHEMA, Configuration, FrameworkConfiguration, InvalidCon
 import { DI } from '@spinajs/di';
 
 import shipped from '../src/config/session-db.js';
-import { DbSessionStoreConfigBootstrapper, SESSION_DB_CONFIGURATION_SCHEMA } from '../src/index.js';
+import { SESSION_DB_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 /** The configuration of `values` alone, validated by the authn.session.db schema. */
 async function configured(values: Record<string, unknown>): Promise<Configuration> {
@@ -31,8 +31,7 @@ async function configured(values: Record<string, unknown>): Promise<Configuratio
 describe('authn.session.db schema', function () {
   this.timeout(30000);
 
-  it('DbSessionStoreConfigBootstrapper registers it', () => {
-    new DbSessionStoreConfigBootstrapper().bootstrap();
+  it('is registered at import', () => {
     expect(DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false)).to.include(SESSION_DB_CONFIGURATION_SCHEMA);
   });
 

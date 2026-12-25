@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const AUDIT_AUTHN_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/audit.authn.configuration.schema.json',
@@ -13,11 +12,3 @@ export const AUDIT_AUTHN_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUDIT_AUTHN_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class AuditAuthnConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUDIT_AUTHN_CONFIGURATION_SCHEMA);
-  }
-}

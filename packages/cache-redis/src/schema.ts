@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 /** cache.redis: the keys below, and every option of ioredis (host, port, password, db, tls, sentinels, ...). */
 export const CACHE_REDIS_CONFIGURATION_SCHEMA = {
@@ -16,11 +15,3 @@ export const CACHE_REDIS_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(CACHE_REDIS_CONFIGURATION_SCHEMA);
-
-// Registered again at boot: uncaching '__configurationSchema__' drops the registration made at import.
-@Injectable(Bootstrapper)
-export class CacheRedisConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(CACHE_REDIS_CONFIGURATION_SCHEMA);
-  }
-}
