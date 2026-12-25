@@ -4126,16 +4126,10 @@
     }
   },
   "packages/http/src/file-middlewares/validation.ts": {
-    "@typescript-eslint/no-non-null-asserted-optional-chain": {
-      "count": 4
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 27
+      "count": 15
     },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    },
-    "complexity": {
       "count": 1
     }
   },
