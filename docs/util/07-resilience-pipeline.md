@@ -225,7 +225,7 @@ getInvoice('2026-0042').then((r) => console.log(r.status), console.error);
 - Retry rethrows the last error, or returns the last handled result, after the last attempt.
 - Hedging returns the last handled **result** when every attempt was handled and the last one did not throw. In practice `HedgingException` is not reached.
 - An error the hedging `ShouldHandle` does not match rejects the call at once and aborts the other attempts.
-- A circuit breaker's `ShouldHandle` must not throw: the breaker records the call only after the predicate answered.
+- An error thrown by a circuit breaker's `ShouldHandle` rejects the call, and the breaker does not count it. When it was the trial call, the next call is the trial.
 - The circuit breaker records samples only while `Closed`. A call that finishes after the state changed (another call opened the circuit, or `ManualControl` isolated or reset it) does not change the state. `OnHalfOpened` fires on the first call after `BreakDuration`, not on a timer. While the trial call runs, other calls get `BrokenCircuitException`.
 - Hooks are awaited inline: a slow `OnRetry` or `OnOpened` delays the call that triggered it.
 - An error thrown by `FallbackAction` or a hook propagates to the caller, except in two hooks that run outside the call: `OnTimeout`, which runs in the timer, and `OnClosed` when `ManualControl.reset()` triggers it. Catch every error inside those two.
