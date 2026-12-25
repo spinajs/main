@@ -41,7 +41,7 @@ The configuration these functions take is an `AppEnvSource`: any object with `ge
 | Caller | Package | Input |
 | --- | --- | --- |
 | `BaseFileSource.getEnvironment()` | `@spinajs/configuration` | the `process.env.APP_ENV` config value, which `load()` sets from `--env`, `APP_ENV`, `NODE_ENV`, else `'development'`; selects `*.<env>.js` and `*.<env>.json` |
-| default `configuration` section | `@spinajs/configuration` | `APP_ENV ?? NODE_ENV ?? 'development'` |
+| default `configuration` section | `@spinajs/configuration` | the same `process.env.APP_ENV` config value |
 | migration loading | `@spinajs/orm` | `process.env.APP_ENV` from config, and the environment segment of a migration file name |
 | production checks | `@spinajs/email`, `@spinajs/authz` | the `configuration.isProduction` flag, else `APP_ENV ?? NODE_ENV ?? 'development'` compared with `'prod'` |
 | endpoint guards with `auth.skipInDevelopment` (`SlotAccessPolicy`) | `@spinajs/authz-http` | the env the configuration loaded its files for, else `APP_ENV ?? NODE_ENV`, compared with `'dev'` |

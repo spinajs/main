@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/configuration-fs-protocol",
   "version": "3.0.23",
-  "description": "> TODO: description",
+  "description": "SpinaJS configuration protocol for paths of file providers (fs-path://)",
   "author": "Grzegorz Beń <grzegorz.ben@coderush.pl>",
   "homepage": "https://github.com/spinajs/main#readme",
   "license": "MIT",
