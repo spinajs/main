@@ -7456,9 +7456,6 @@
   "packages/telemetry-common/src/metrics.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
     }
   },
   "packages/telemetry-common/test/metrics.test.ts": {
