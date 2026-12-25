@@ -386,7 +386,7 @@ A builder stores what its methods were given in public members. You read them on
 | `CreatePolicyQueryBuilder` | `Name`, `Table`, `Command`, `Roles`, `Kind` (a `PolicyKind`), `Check`; its `Statements` are the `USING` clause |
 | `RowSecurityQueryBuilder` | `Table`, `Enabled`, `Forced`, `OnlyWithoutPolicies` |
 | `CreateDatabaseQueryBuilder` | `Name`, `Exists` (`ifNotExists()`), `Charset`, `Collation` |
-| `EventQueryBuilder` | `Name`, `Every`, `FromNow`, `At`, `Starts`, `Ends`, `Preserve`, `Enabled`, `IfNotExists`, `Comment`, `Actions` |
+| `EventQueryBuilder` | `Table` (the event's name), `Every`, `FromNow`, `At`, `Starts`, `Ends`, `Preserve`, `Enabled`, `IfNotExists`, `Comment`, `Actions` |
 | `CreateSchemaQueryBuilder`, `DropSchemaQueryBuilder` | `Schema`, and `Comment` or `Drop` |
 | `DropTableQueryBuilder`, `DropViewQueryBuilder`, `DropDatabaseQueryBuilder`, `DropEventQueryBuilder`, `DropPolicyQueryBuilder` | `Exists` (`ifExists()`) |
 
@@ -589,15 +589,15 @@ export class SchedulePasswordResetPurge_2026_10_04_09_00_00 extends OrmMigration
 }
 ```
 
-### Archive last year's orders into a copy table
+### Create an empty archive table like `orders`
 
-`cloneTable()` works on MySQL only.
+`cloneTable()` works on MySQL only. `shallowClone()` copies no rows; `deepClone()` does.
 
 ```ts sample
 import { Migration, OrmMigration, OrmDriver } from '@spinajs/orm';
 
 @Migration('default')
-export class ArchiveOrders_2026_10_05_09_00_00 extends OrmMigration {
+export class CreateOrdersArchive_2026_10_05_09_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     if (await connection.schema().tableExists('orders_archive')) {
       return;
