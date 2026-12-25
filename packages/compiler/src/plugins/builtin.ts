@@ -30,11 +30,8 @@ import { extractWorkflows } from '../extractors/workflows.js';
 import { sortBySource } from '../sort.js';
 import type { Runnable } from './run.js';
 
-/** A part of the engine's own extraction, run by the pass like a plugin until its owner ships it. */
-export interface EngineStep extends Runnable<ExtractorContext> {
-  /** The packages that take this step over as their compiler plugin. */
-  readonly owners: readonly string[];
-}
+/** A part of the engine's own extraction, run by the pass like a plugin. */
+type EngineStep = Runnable<ExtractorContext>;
 
 const run = <T extends { source: SourceRef }>(ctx: ExtractorContext, extractor: Extractor<T>): T[] => sortBySource(ctx.sourceFiles.flatMap((file) => extractor(ctx, file)));
 
@@ -60,7 +57,6 @@ const tenantsById = (ctx: ExtractorContext): Map<string, ModelTenant> => new Map
 
 const controllers: EngineStep = {
   name: 'engine:controllers',
-  owners: ['@spinajs/http', '@spinajs/http-socket'],
   writes: ['controllers', 'controllerBases', 'socketControllers', 'socketControllerBases'],
   // Readers (the flow pass) need each event's handler; the fragment does not carry it.
   publish: { socketControllers: withoutRetypingHints },
@@ -79,14 +75,13 @@ const controllers: EngineStep = {
   },
 };
 
-const classProperties: EngineStep = { name: 'engine:class-properties', owners: ['@spinajs/di'], writes: ['classProperties'], analyze: (ctx) => ({ classProperties: run(ctx, extractClassProperties) }) };
-const migrations: EngineStep = { name: 'engine:migrations', owners: ['@spinajs/orm'], writes: ['migrations'], analyze: (ctx) => ({ migrations: run(ctx, extractMigrations) }) };
-const schedules: EngineStep = { name: 'engine:schedules', owners: ['@spinajs/scheduler'], writes: ['schedules'], analyze: (ctx) => ({ schedules: run(ctx, extractSchedules) }) };
-const commands: EngineStep = { name: 'engine:commands', owners: ['@spinajs/cli'], writes: ['commands'], analyze: (ctx) => ({ commands: run(ctx, extractCommands) }) };
-const workflows: EngineStep = { name: 'engine:workflows', owners: ['@spinajs/workflow'], writes: ['workflows'], analyze: (ctx) => ({ workflows: run(ctx, extractWorkflows) }) };
+const classProperties: EngineStep = { name: 'engine:class-properties', writes: ['classProperties'], analyze: (ctx) => ({ classProperties: run(ctx, extractClassProperties) }) };
+const migrations: EngineStep = { name: 'engine:migrations', writes: ['migrations'], analyze: (ctx) => ({ migrations: run(ctx, extractMigrations) }) };
+const schedules: EngineStep = { name: 'engine:schedules', writes: ['schedules'], analyze: (ctx) => ({ schedules: run(ctx, extractSchedules) }) };
+const commands: EngineStep = { name: 'engine:commands', writes: ['commands'], analyze: (ctx) => ({ commands: run(ctx, extractCommands) }) };
+const workflows: EngineStep = { name: 'engine:workflows', writes: ['workflows'], analyze: (ctx) => ({ workflows: run(ctx, extractWorkflows) }) };
 const models: EngineStep = {
   name: 'engine:models',
-  owners: ['@spinajs/orm'],
   writes: ['models', 'cacheModels', 'personalData'],
   analyze(ctx) {
     const models = run(ctx, extractModels);
@@ -97,7 +92,6 @@ const models: EngineStep = {
 
 const tenantModels: EngineStep = {
   name: 'engine:tenant-models',
-  owners: ['@spinajs/tenancy-orm'],
   writes: ['tenancy.models'],
   amend: {
     models: (entry, ctx) => {
@@ -110,7 +104,6 @@ const tenantModels: EngineStep = {
 
 const authz: EngineStep = {
   name: 'engine:authz',
-  owners: ['@spinajs/authz', '@spinajs/authz-orm', '@spinajs/util'],
   writes: ['authz'],
   reads: ['controllers', 'socketControllers', 'schedules', 'commands'],
   amend: {
@@ -133,7 +126,6 @@ const authz: EngineStep = {
 
 const sql: EngineStep = {
   name: 'engine:sql',
-  owners: ['@spinajs/orm'],
   writes: ['sqlQueries', 'sqlDialects'],
   analyze(ctx) {
     const sqlQueries = run(ctx, extractSqlQueries);
@@ -145,33 +137,29 @@ const sql: EngineStep = {
 
 const cacheQueries: EngineStep = {
   name: 'engine:cache-queries',
-  owners: ['@spinajs/cache-orm'],
   reads: ['models', 'cacheModels'],
   analyze: (ctx) => checkCacheQueries(ctx, ctx.sourceFiles, ctx.sections.models ?? [], ctx.sections.cacheModels ?? []),
 };
 
-const queue: EngineStep = { name: 'engine:queue', owners: ['@spinajs/queue'], writes: ['queueMessages'], analyze: (ctx) => ({ queueMessages: run(ctx, extractQueueMessages) }) };
+const queue: EngineStep = { name: 'engine:queue', writes: ['queueMessages'], analyze: (ctx) => ({ queueMessages: run(ctx, extractQueueMessages) }) };
 
 const services: EngineStep = {
   name: 'engine:services',
-  owners: ['@spinajs/di'],
   writes: ['services'],
   analyze: (ctx) => ({ services: sortBySource(mergeById(ctx.sourceFiles.flatMap((file) => extractServices(ctx, file)))) }),
 };
 
-const values: EngineStep = { name: 'engine:values', owners: ['@spinajs/di', '@spinajs/configuration', '@spinajs/http'], writes: ['values'], analyze: (ctx) => ({ values: run(ctx, extractValues) }) };
-const socketContracts: EngineStep = { name: 'engine:socket-contracts', owners: ['@spinajs/http-socket'], writes: ['socketContracts'], analyze: (ctx) => ({ socketContracts: run(ctx, extractSocketContracts) }) };
+const values: EngineStep = { name: 'engine:values', writes: ['values'], analyze: (ctx) => ({ values: run(ctx, extractValues) }) };
+const socketContracts: EngineStep = { name: 'engine:socket-contracts', writes: ['socketContracts'], analyze: (ctx) => ({ socketContracts: run(ctx, extractSocketContracts) }) };
 
 const config: EngineStep = {
   name: 'engine:config',
-  owners: ['@spinajs/configuration'],
   writes: ['configModules', 'configUsages'],
   analyze: (ctx) => ({ configModules: run(ctx, extractConfigModules), configUsages: run(ctx, extractConfigUsages) }),
 };
 
 const tenancy: EngineStep = {
   name: 'engine:tenancy',
-  owners: ['@spinajs/tenancy', '@spinajs/tenancy-http'],
   writes: ['tenancy.entryPoints', 'tenancy.escapes', 'tenancy.ignores', 'tenancy.reaches'],
   reads: ['controllers', 'socketControllers', 'schedules', 'queueMessages', 'authz.entryPoints', 'tenancy.models'],
   analyze(ctx) {
@@ -186,7 +174,6 @@ const tenancy: EngineStep = {
 
 const cacheFlow: EngineStep = {
   name: 'engine:cache-flow',
-  owners: ['@spinajs/cache-http'],
   reads: ['controllers', 'authz.entryPoints'],
   analyze: (ctx) => reportSharedScopedReads(ctx, ctx.sections.controllers ?? [], ctx.sections.authz?.entryPoints ?? []),
 };
