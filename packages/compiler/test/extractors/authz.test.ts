@@ -104,8 +104,8 @@ describe('authz section', () => {
     expect(entry('GET /open/typed/:id')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['report:run', { resource: { type: 'report' } }] }]]);
   });
 
-  it('reads the options of @Access under quoted keys, as the runtime does', () => {
-    expect(entry('GET /open/quoted/:id')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['doc:read', { allowAnonymous: true, resource: { type: 'doc' } }] }]]);
+  it('reads the options of @Access under quoted keys, without an allowAnonymous it does not have', () => {
+    expect(entry('GET /open/quoted/:id')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['doc:read', { resource: { type: 'doc' } }] }]]);
   });
 
   it('declares @Public and a bare @AllowAnonymous as the access of an otherwise unguarded route', () => {
