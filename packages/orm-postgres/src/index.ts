@@ -647,14 +647,6 @@ export class PostgresOrmDriver extends SqlDriver {
     return { ...options, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), ...path } };
   }
 
-  /**
-   * Pulls the pooled client out of a transaction context. The base class only ever hands
-   * us contexts this driver's own `_begin` produced.
-   */
-  private txConnection(ctx: ITransactionContext): pg.PoolClient {
-    return (ctx as IPostgresTransactionContext).connection;
-  }
-
   protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
     const connection = await this.Pool.connect();
 
@@ -706,11 +698,11 @@ export class PostgresOrmDriver extends SqlDriver {
   // savepoint names cannot be bound parameters, so they are inlined through this driver's
   // own identifier escaper rather than passed as `?`
   protected async _savepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    await this.txConnection(ctx).query(`SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    await (ctx as IPostgresTransactionContext).connection.query(`SAVEPOINT ${pgEscapeIdentifier(name)}`);
   }
 
   protected async _releaseSavepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    await this.txConnection(ctx).query(`RELEASE SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    await (ctx as IPostgresTransactionContext).connection.query(`RELEASE SAVEPOINT ${pgEscapeIdentifier(name)}`);
   }
 
   protected async _rollbackToSavepoint(ctx: ITransactionContext, name: string): Promise<void> {
