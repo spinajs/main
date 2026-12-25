@@ -6615,7 +6615,7 @@
   },
   "packages/orm/test/migration-env.test.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/orm/test/migration-runner.test.ts": {

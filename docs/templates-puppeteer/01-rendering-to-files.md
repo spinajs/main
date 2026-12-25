@@ -67,7 +67,7 @@ The asset server serves the template's own directory. A model key with the same 
 
 ## Configuration
 
-`PuppeteerRenderer` has no configuration path of its own. Each subclass reads an `IPuppeteerRendererOptions` object from its own key with `@Config()`: `templates.pdf` for `PdfRenderer`, `templates.image` for `ImageRenderer`. Below, `<key>` stands for that path. The schema `puppeteerRendererSchema('<key>')` checks the section and fills the defaults below; each renderer package registers it for its key (see [Custom Puppeteer renderers](03-custom-renderers.md)), and the boot fails with `InvalidConfiguration` on a value outside the allowed ones.
+`PuppeteerRenderer` has no configuration path of its own. Each subclass reads an `IPuppeteerRendererOptions` object from its own key with `@Config()`: `templates.pdf` for `PdfRenderer`, `templates.image` for `ImageRenderer`. Below, `<key>` stands for that path. The schema `puppeteerRendererSchema('<key>')` checks the section and fills the defaults below; each renderer package registers it for its key (see [Extending the renderer](03-custom-renderers.md)), and the boot fails with `InvalidConfiguration` on a value outside the allowed ones.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
@@ -82,8 +82,7 @@ The asset server serves the template's own directory. A model key with the same 
 
 This package ships no config file: `@spinajs/templates-pdf` and `@spinajs/templates-image` ship the values of their keys.
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 export default {
   templates: {
     pdf: {
@@ -104,7 +103,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `PuppeteerRenderer` | Abstract; each subclass registers itself under `TemplateRenderer` with `@Injectable(TemplateRenderer)`, usually `@PerInstanceCheck()` | none | `PdfRenderer`, `ImageRenderer` | Subclass it; see [Custom Puppeteer renderers](03-custom-renderers.md) |
+| `PuppeteerRenderer` | Abstract; each subclass registers itself under `TemplateRenderer` with `@Injectable(TemplateRenderer)`, usually `@PerInstanceCheck()` | none | `PdfRenderer`, `ImageRenderer` | Subclass it; see [Extending the renderer](03-custom-renderers.md) |
 | `Templates` | `@LazyInject()` property `TemplatingService` | `Templates` from `@spinajs/templates` | none | Compiles the template source; `@spinajs/templates-pug` is imported by this package |
 | `LocalAssetServer` | Not in DI; built by the `assetServer` getter, one per renderer | `LocalAssetServer` | Your subclass | Override the `assetServer` getter; see [Local asset server](05-local-asset-server.md) |
 | `BrowserPool` | Not in DI; built by the `browserPool` getter, one per renderer | `BrowserPool` | Your subclass | Override the `browserPool` getter and `dispose()`; see [Browser pool](04-browser-pool.md) |
@@ -221,7 +220,7 @@ void snapshotReport();
 ## Related
 
 - [Render progress](02-render-progress.md): the phases this flow reports.
-- [Custom Puppeteer renderers](03-custom-renderers.md): write `performRender()` and override the hooks used above.
+- [Extending the renderer](03-custom-renderers.md): write `performRender()` and override the hooks used above.
 - [`@spinajs/templates`](../templates/README.md): `Templates`, `TemplateRenderer` and `IRenderOptions`.
 - [`@spinajs/templates-pug`](../templates-pug/README.md): compiles the `.pug` source in step 8.
 - [`@spinajs/configuration`](../configuration/README.md): how config files merge, including arrays.

@@ -56,8 +56,7 @@ export async function printUserLetter(html: string, output: string): Promise<voi
 
 `blockedAddresses` in the renderer's config (`templates.pdf`, `templates.image` or your own key) lists IP addresses and CIDR subnets a page may not load from. It is empty by default: nothing is checked. This list covers the private, loopback, link-local and unique-local ranges; link-local includes the metadata address of cloud hosts.
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 export default {
   templates: {
     pdf: {

@@ -18,8 +18,7 @@ Let anyone add a feature by dropping a class file into a folder. `@ResolveFromFi
 
 1. Add the folder to a `system.dirs.*` key in a config file of your app. Use absolute paths. Config files concatenate `system.dirs.*` arrays, so a package can add its own folder to the same key.
 
-```ts
-// src/config/export.ts
+```ts title="src/config/export.ts"
 import { join, resolve } from 'path';
 
 export default {
@@ -33,8 +32,7 @@ export default {
 
 2. Put one class per file in that folder. A plugin is a normal class: it can use `@Autoinject`, `@Config` and a lifetime decorator.
 
-```ts
-// src/export-formats/CsvExportFormat.ts
+```ts title="src/export-formats/CsvExportFormat.ts"
 import { ExportFormat } from '../export/ExportFormat.js';
 
 export class CsvExportFormat extends ExportFormat {
