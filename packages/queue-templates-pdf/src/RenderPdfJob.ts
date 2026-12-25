@@ -1,7 +1,6 @@
 import { fork, ChildProcess } from 'child_process';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { NewInstance } from '@spinajs/di';
 import { QueueJob, Job, JobProgressCallback } from '@spinajs/queue';
 import { Log, Logger } from '@spinajs/log';
 import { IRenderRequest, IRenderOutput, WorkerMessage } from './protocol.js';
@@ -20,7 +19,6 @@ const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
  * work (Chromium, template compile, fs upload) runs in the forked worker; this
  * class only supervises it.
  */
-@NewInstance()
 @Job()
 export class RenderPdfJob extends QueueJob {
   @Logger('RenderPdfJob')
@@ -102,7 +100,7 @@ export class RenderPdfJob extends QueueJob {
         switch (m.type) {
           case 'progress':
             // fire-and-forget: never block the worker on progress persistence
-            progress(m.percent, { phase: m.phase, message: m.message }).catch((err) => this.Log?.warn(`Failed to persist progress: ${err.message}`));
+            progress(m.percent, { phase: m.phase, message: m.message }).catch((error) => this.Log?.warn({ error }, 'Cannot save the progress of the render'));
             break;
           case 'done':
             settle(() => resolve(m.result));
