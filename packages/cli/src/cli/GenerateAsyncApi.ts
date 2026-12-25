@@ -1,4 +1,5 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { CliCommand, Command, Option } from '../index.js';
 
 interface GenerateAsyncApiOptions {
@@ -31,7 +32,9 @@ export class GenerateAsyncApi extends CliCommand {
       serverUrl: options.serverUrl,
     });
 
-    await writeFile(options.out, JSON.stringify(doc, null, 2));
-    console.log(`AsyncAPI document written to ${options.out}`);
+    const out = resolve(options.out);
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, JSON.stringify(doc, null, 2));
+    console.log(`AsyncAPI document written to ${out}`);
   }
 }

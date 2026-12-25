@@ -130,7 +130,7 @@ spinajs generate:asyncapi [-m, --manifest <path>] [-o, --out <path>] [--title <t
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-m, --manifest <path>` | `app.manifest.json` | Application manifest |
-| `-o, --out <path>` | `asyncapi.json` | Output file; its folder must exist |
+| `-o, --out <path>` | `asyncapi.json` | Output file; missing folders are created |
 | `--title <title>` | the app name | Document title |
 | `--doc-version <version>` | `1.0.0` | Document version |
 | `--server-url <url>` | none | Server URL such as `ws://localhost:4557` |
