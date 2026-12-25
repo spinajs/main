@@ -2,10 +2,10 @@ import { isAbstractClass } from './abstract.js';
 import { ts } from '@spinajs/compiler-api';
 import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
 import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
-import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { arrayLiteralOf, literalArgs, policyGroupsOf } from './policies.js';
+import { alsoOf, arrayLiteralOf, literalArgs, policyGroupsOf } from './policies.js';
 import { owningPackage } from '../schema/framework-members.js';
 import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
@@ -100,14 +100,6 @@ const HTTP_GUARDS = [
   ['Policy', 'SocketPolicy'],
 ] as const;
 
-/** The `also` policies of `@SocketAccess(permission, { also: [A, B] })`, by class name. */
-function alsoOf(node: ts.HasDecorators, ctx: ExtractorContext): string[] {
-  const options = socketAccessArgs(node, ctx)?.options;
-  if (!options || !ts.isObjectLiteralExpression(options)) return [];
-  const also = propertyInitializer(options, 'also');
-  return also && ts.isArrayLiteralExpression(also) ? also.elements.map((e) => identifierName(e) ?? 'unknown') : [];
-}
-
 /** `@SocketAccess` joins the `@SocketPolicy` groups as one more alternative: its policy and the `also` policies, ANDed. */
 function guardsOf(node: ts.HasDecorators, scope: SocketScope, ctx: ExtractorContext): { access?: string[]; policies: PolicyRef[][] } {
   const access = socketAccessOf(node, ctx);
@@ -116,7 +108,7 @@ function guardsOf(node: ts.HasDecorators, scope: SocketScope, ctx: ExtractorCont
     const written = findDecorator(node, http);
     if (written) ctx.warn('AUTHZ013', `@${http} guards no socket handler: @spinajs/http-socket mounts @${socket}, so this check never runs here`, written.node);
   }
-  if (access) policies.push([{ type: SOCKET_ACCESS_POLICY, options: [scope] }, ...alsoOf(node, ctx).map((type) => ({ type, options: [] as unknown[] }))]);
+  if (access) policies.push([{ type: SOCKET_ACCESS_POLICY, options: [scope] }, ...alsoOf(socketAccessArgs(node, ctx)?.options, ctx).map((type) => ({ type, options: [] as unknown[] }))]);
   return { ...(access ? { access } : {}), policies };
 }
 

@@ -4,7 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, identifierName, initializerOf, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { isPlainJson, objectLiteralOf } from './object-literals.js';
+import { isPlainJson, memberOf, objectLiteralOf } from './object-literals.js';
 import { unwrapExpression } from '../symbols.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
@@ -35,15 +35,18 @@ function fieldsFilterOf(options: ts.Expression, ctx: ExtractorContext): FieldsFi
 const unreadNote = (unread: ts.Expression, permissions: boolean | undefined): string =>
   !ts.isSpreadElement(unread) ? 'the fields option of @Access' : permissions ? 'the arguments of @Access' : 'an argument of @Access';
 
+/** The `also` policies of the options of `@Access` or `@SocketAccess`, by class name. */
+export function alsoOf(options: ts.Expression | undefined, ctx: ExtractorContext): string[] {
+  const read = options && memberOf(options, 'also', { checker: ctx.checker, info: () => undefined });
+  const policies = read?.set ? arrayLiteralOf(read.value, ctx) : undefined;
+  return policies ? policies.elements.map((e) => refOf(e, ctx)) : [];
+}
+
 function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): FieldsFilter & { also: string[] } {
   if (!arg) return { also: [], fieldsFilter: false, unreadFields: undefined };
-  const fields = fieldsFilterOf(arg, ctx);
-  if (!ts.isObjectLiteralExpression(arg)) return { also: [], ...fields };
-  const alsoInit = propertyInitializer(arg, 'also');
-  const also = alsoInit && ts.isArrayLiteralExpression(alsoInit) ? alsoInit.elements.map((e) => refOf(e, ctx)) : [];
-  // read once with notes, as before: fieldsFilterOf reads quietly so that nothing is noted twice
-  literalValue(arg, ctx);
-  return { also, ...fields };
+  // read once with notes: the members are read quietly so that nothing is noted twice
+  if (ts.isObjectLiteralExpression(arg)) literalValue(arg, ctx);
+  return { also: alsoOf(arg, ctx), ...fieldsFilterOf(arg, ctx) };
 }
 
 /**
