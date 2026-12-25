@@ -34,9 +34,9 @@ Operations built on it:
 | --- | --- | --- | --- | --- |
 | `fs.providers[name='fs-temp-s3'].service` | `string` | none | `'fsTemp'` | The name `fs-temp-s3` is fixed in `fsS3`. |
 | `fs.providers[name='fs-temp-s3'].provider` | `string` | none | name of a **local** provider | Backend holding the files. `download()` returns its paths as local paths. |
-| `fs.providers[name='fs-temp-s3'].cleanup` | `boolean` | `undefined` (off) | `true`, `false` | Deletes old temp files on a schedule. |
+| `fs.providers[name='fs-temp-s3'].cleanup` | `boolean` | `false` | `true`, `false` | Deletes old temp files on a schedule. |
 | `fs.providers[name='fs-temp-s3'].cleanupInterval` | `number` (ms) | 10 minutes | positive integer | Cleanup interval. |
-| `fs.providers[name='fs-temp-s3'].maxFileAge` | `number` (s) | 1 hour | positive integer | Age after which a temp file is deleted. |
+| `fs.providers[name='fs-temp-s3'].maxFileAge` | `number` (s) | 1 hour | `>= 0` | Age after which a temp file is deleted. |
 
 ```ts
 fs: {

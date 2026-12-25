@@ -72,7 +72,7 @@ fs: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `fsS3` | `'fs'` and `fsS3`; `PerInstanceCheck`, one instance per provider `name`, created by `fsService` at boot | `fsS3` | other `fs` providers: `fsNative`, `fsTemp`, `@spinajs/fs-ftp`, `@spinajs/fs-onedrive` | Subclass it with `@Injectable('fs')` and `@PerInstanceCheck()` and set `service` to the subclass name. See [Extending the S3 provider](05-custom-s3-provider.md). |
-| `FsMiddleware` (from `@spinajs/fs`) | `Array.ofType(FsMiddleware)`, resolved on every top-level action | none | `AuthzFsMiddleware` (`@spinajs/authz-fs`), auditing middlewares | Applies to `fsS3` like to any provider; `getFs()` returns the `fsS3` instance itself. See [Middlewares](../fs/07-middlewares.md). |
+| `FsMiddleware` (from `@spinajs/fs`) | `Array.ofType(FsMiddleware)`, resolved on every top-level action | `ReadOnlyFsGuard` of `@spinajs/fs`, which acts only on a `ReadOnly` provider | `AuthzFsMiddleware` (`@spinajs/authz-fs`), auditing middlewares | Applies to `fsS3` like to any provider; `getFs()` returns the `fsS3` instance itself. See [Middlewares](../fs/07-middlewares.md). |
 
 ## Operations
 

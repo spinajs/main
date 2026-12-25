@@ -79,7 +79,7 @@ import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { FileHasher, FileInfoService, fs, fsService, getFs, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { DateTime } from 'luxon';
-import { PassThrough, Readable } from 'stream';
+import { finished, PassThrough, Readable } from 'stream';
 import { WriteStream } from 'fs';
 import { readFile, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -185,7 +185,10 @@ export class MemoryFs extends fs {
     if (options.exclusive) target.on('close', () => this.Writing.delete(path));
 
     if (rStream) {
-      rStream.on('error', (err) => target.destroy(err));
+      // pipe() forwards neither an error of the source nor a source that closes before its end
+      finished(rStream, { writable: false }, (err) => {
+        if (err) target.destroy(err);
+      });
       rStream.pipe(target);
     }
 
