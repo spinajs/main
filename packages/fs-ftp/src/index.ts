@@ -2,7 +2,7 @@ import { OptionsSchema } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, FsTarget, FsTargetSpec, IFileInfo } from '@spinajs/fs';
-import { Client, FileInfo } from 'basic-ftp';
+import { Client, FileInfo, FTPError } from 'basic-ftp';
 import path from 'path';
 import { errorMessage, InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
@@ -280,8 +280,7 @@ export class fsFTP extends fs {
 
   protected async doDirExists(p: string): Promise<boolean> {
     try {
-      const result = await this.stat(p);
-      return !!(result && result.IsDirectory);
+      return await this.doIsDir(p);
     } catch {
       return false;
     }
@@ -390,8 +389,9 @@ export class fsFTP extends fs {
    * @param path - file or dir to remove
    */
   protected async doRm(p: string): Promise<void> {
-    // stat() leaves the working dir at p's parent
     const stat = await this.stat(p);
+    // rejects for a missing folder: stat() then stays in the root, where the same name can be another file
+    await this._setWorkingDir(p);
 
     if (stat?.IsDirectory) {
       await this.FtpClient.removeDir(path.basename(p));
@@ -411,8 +411,29 @@ export class fsFTP extends fs {
   }
 
   protected async doIsDir(dir: string): Promise<boolean> {
+    // no listing has an entry for the root
+    if (dir === '') {
+      return true;
+    }
+
     const stat = await this.stat(dir);
     return stat?.IsDirectory ?? false;
+  }
+
+  /** The entry of `file` in the listing of its folder, undefined when there is no such entry or folder. */
+  protected async _findEntry(file: string): Promise<FileInfo | undefined> {
+    try {
+      await this._setWorkingDir(file);
+    } catch (err) {
+      if (err instanceof FTPError && err.code === 550) {
+        return undefined;
+      }
+      throw err;
+    }
+
+    // LIST <dir> returns the directory's content, not its own entry, so list the parent
+    const files = await this.FtpClient.list();
+    return files.find((f) => f.name === path.basename(file));
   }
 
   /**
@@ -420,11 +441,7 @@ export class fsFTP extends fs {
    */
   protected async doStat(file: string): Promise<IStat> {
     await this._restoreRootDir();
-    await this._setWorkingDir(file);
-
-    // LIST <dir> returns the directory's content, not its own entry, so list the parent
-    const files = await this.FtpClient.list();
-    const found = files.find((f) => f.name === path.basename(file));
+    const found = await this._findEntry(file);
     if (found) {
       return {
         IsDirectory: found.isDirectory,
