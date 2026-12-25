@@ -135,7 +135,3 @@ export async function generateConfigTypes(manifest: Manifest, options: ConfigDec
   ].join('\n');
   return { source, warnings };
 }
-
-export async function generateConfigDeclarations(manifest: Manifest, options: ConfigDeclarationsOptions = {}): Promise<string> {
-  return (await generateConfigTypes(manifest, options)).source;
-}

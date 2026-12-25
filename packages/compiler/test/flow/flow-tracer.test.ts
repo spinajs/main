@@ -43,7 +43,10 @@ describe('flow: effects and the tracer across calls', () => {
   function trace(name: string, summaries: ReadonlyMap<FunctionLike, FunctionSummary>): FlowTracer {
     const tracer = new FlowTracer(markers, graph, summaries);
     tracer.seedParameters(fn(name));
-    nodes(fn(name), (_n): _n is ts.Node => true).forEach((n) => tracer.observe(n));
+    nodes(fn(name), (_n): _n is ts.Node => true).forEach((n) => {
+      tracer.observeBinding(n);
+      tracer.observeScoping(n);
+    });
     return tracer;
   }
 

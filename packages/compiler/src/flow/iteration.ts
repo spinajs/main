@@ -1,5 +1,4 @@
 import { ts } from '@spinajs/compiler-api';
-import { unwrapExpression } from '../symbols.js';
 
 export interface Iteration {
   /** The loop variable or the callback's element parameter; undefined when it is destructured. */
@@ -44,12 +43,4 @@ export function iterations(body: ts.Node, checker: ts.TypeChecker, matches: (sou
   };
   visit(body);
   return out;
-}
-
-export function iterationsOver(body: ts.Node, symbol: ts.Symbol, checker: ts.TypeChecker): Array<{ item: ts.Symbol | undefined; loop: ts.Node }> {
-  const isSymbol = (source: ts.Expression): boolean => {
-    const e = unwrapExpression(source);
-    return ts.isIdentifier(e) && checker.getSymbolAtLocation(e) === symbol;
-  };
-  return iterations(body, checker, isSymbol).map(({ item, loop }) => ({ item, loop }));
 }

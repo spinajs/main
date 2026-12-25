@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { existsSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readManifest } from '@spinajs/manifest';
-import { generateConfigDeclarations } from '../../src/generate/config-declarations.js';
+import { generateConfigTypes } from '../../src/generate/config-declarations.js';
 import { installApp, runProbe, WORKSPACE } from './support/install-app.js';
 
 const APP = resolve('test/fixtures/orm-manifest-app');
@@ -73,7 +73,7 @@ describe('db.Models.Source = manifest in require mode', function () {
   });
 
   it('declares db.Models.Source in the typed configuration declarations', async () => {
-    const source = await generateConfigDeclarations(await readManifest(join(root, 'app.manifest.json')), { modules: ['db'] });
+    const { source } = await generateConfigTypes(await readManifest(join(root, 'app.manifest.json')), { modules: ['db'] });
     expect(source).to.include("'db.Models.Source': 'database' | 'manifest';");
   });
 

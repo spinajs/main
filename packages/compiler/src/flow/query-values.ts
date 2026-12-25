@@ -217,7 +217,3 @@ export class QueryTracer {
     if (chain && builder) applyCalls(this.markers, builder, chain.calls);
   }
 }
-
-export function traceQueryValues(body: ts.Node, markers: MarkerReader): Map<ts.Symbol, QueryValue> {
-  return new QueryTracer(markers).run(body).values;
-}
