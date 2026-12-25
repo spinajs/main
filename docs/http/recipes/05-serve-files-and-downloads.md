@@ -127,7 +127,7 @@ The full table of requests and answers: [File responses](../10-responses.md#file
 
 - **Delete after sending.** `deleteAfterDownload: true` removes a generated file once it was sent (after any answer, a 206 or 304 too).
 - **Zip on the fly.** `new ZipResponse({ provider: 'invoices', path: '2026-0042.pdf' })` zips the file and sends `2026-0042.pdf.zip` as an attachment; the archive is deleted afterwards.
-- **Data as a JSON download.** `new JsonFileResponse(data, 'export.json')` writes `data` to the `fs-temp` provider and sends it; configure a provider named `fs-temp`.
+- **Data as a JSON download.** `new JsonFileResponse(data, 'export.json')` sends `data` as a JSON attachment, whole and from memory. Write a large export to a provider and send it with `FileResponse` instead.
 - **A page.** `new TemplateResponse('invoice.pug', model)` renders a template from the `__fs_http_templates__` provider ([Responses](../10-responses.md#response-classes)).
 - **Strong or no ETags for JSON.** `http.etag` (`'weak'`, `'strong'`, `false`) decides the `ETag` of replies sent with `res.send`; file answers keep the weak one ([ETag and 304](../10-responses.md#etag-and-304)).
 - **Cache rules per route.** `@Middleware(CacheControl, 300, { private: true })` sets `Cache-Control` on successful replies and `no-store` on errors.

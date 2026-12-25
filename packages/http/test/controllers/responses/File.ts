@@ -1,4 +1,4 @@
-import { BaseController, BasePath, Get, FileResponse, ZipResponse, JsonFileResponse, BufferResponse } from '../../../src/index.js';
+import { BaseController, BasePath, Get, FileResponse, ZipResponse, JsonFileResponse, BufferResponse, HTTP_STATUS_CODE } from '../../../src/index.js';
 
 @BasePath('files')
 export class File extends BaseController {
@@ -33,5 +33,10 @@ export class File extends BaseController {
       },
       'data.txt',
     );
+  }
+
+  @Get()
+  public jsonExport() {
+    return new JsonFileResponse(Promise.resolve([{ foo: 'bar' }]), 'export ż.json', { StatusCode: HTTP_STATUS_CODE.CREATED, Headers: [{ Name: 'x-rows', Value: '1' }] });
   }
 }
