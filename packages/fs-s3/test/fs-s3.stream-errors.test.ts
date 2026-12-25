@@ -132,6 +132,15 @@ describe('fs s3 stream errors (no server)', function () {
       expect(text).to.equal('zażółć');
     });
 
+    it('keeps a character split between chunks, and a byte order mark as the other providers do', async () => {
+      const bytes = Buffer.from('\ufeffzażółć');
+      const stream = await provider(answers(Readable.from([bytes.subarray(0, 6), bytes.subarray(6)], { objectMode: false }))).readStream('a.txt', 'utf-8');
+
+      let text = '';
+      for await (const chunk of stream) text += chunk.toString();
+      expect(text).to.equal('\ufeffzażółć');
+    });
+
     it('fails the returned stream when the body breaks off', async () => {
       const stream = await provider(answers(droppedBody())).readStream('a.txt', 'utf-8');
       stream.resume();
