@@ -149,6 +149,20 @@ describe("@spinajs/internal-logger", () => {
     expect(vars.logger).to.eq("myLogger");
   });
 
+  it("should keep its own logger, level and message when fields use those names", async () => {
+    DI.resolve(InternalLogger).bootstrap();
+    await DI.resolve(Configuration);
+    const spy = sinon.spy(BlackHoleTarget.prototype, "write");
+
+    const fields = { logger: "other", level: "x", message: "y", sku: "A-1" };
+    InternalLogger.info(fields, "real ${message}", "myLogger");
+    new InternalLoggerProxy("proxied").info(fields, "real ${message}");
+
+    const [own, proxied] = spy.args.map(([entry]: unknown[]) => (entry as { Variables: object }).Variables);
+    expect(own).to.include({ logger: "myLogger", level: "INFO", message: "real y", sku: "A-1" });
+    expect(proxied).to.include({ logger: "proxied", level: "INFO", message: "real y", sku: "A-1" });
+  });
+
   it("should carry error on the Error overload", async () => {
     const spy = sinon.spy(BlackHoleTarget.prototype, "write");
     const bootstrappers = DI.resolve(InternalLogger);
