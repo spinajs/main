@@ -27,7 +27,7 @@ import { noteRawSql, trackRawSql } from '../explain/raw-sql.js';
 import { loadsForCommittedRead, readRouteOf, withReadRoute } from '../read-route.js';
 import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
-import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
+import { cloneStatement, runCloneHooks, runMergeHooks } from './internal.js';
 import { embeddedIn, selectStatements } from './embedded.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import { QueryBuilder } from './base.js';
@@ -53,24 +53,9 @@ export interface SelectQueryBuilder<T> extends ITypedColumnsBuilder<T>, ILimitBu
 
 const DEFAULT_STREAM_BATCH = 500;
 
-const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
-
 function joinedModel(join: IJoinDescription): Constructor<ModelBase> | undefined {
   const target = join.model ?? join.relation?.TargetModel;
   return isConstructor(target) ? target : undefined;
-}
-
-/** A statement clone is built from scratch, so the connector, the whereOnJoin() flag and the ORM's marks are copied by hand. */
-function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStatement {
-  const c = s.clone(into);
-  c.Boolean = s.Boolean;
-  c.OnJoin = s.OnJoin;
-  c.Scope = s.Scope;
-  c.RowFilter = s.RowFilter;
-  if (isRelationGroup(s)) {
-    markRelationGroup(c);
-  }
-  return c;
 }
 
 /** Reads the driver's value of a selectCondition() column as a boolean. */
@@ -428,7 +413,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
     const copy = (s: IQueryStatement) => {
       const merged = this.isMerged(s);
-      const c = cloneInto(s, merged ? undefined : builder);
+      const c = cloneStatement(s, merged ? undefined : builder);
       if (merged) {
         c.MergedInto = builder;
       }
@@ -648,18 +633,18 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     // A join names its source by its builder's alias. An unaliased builder's FROM is gone after the merge, so its joins and
     // conditions become this query's own: bound to this query, they read its alias at compile time, also after setAlias().
     if (builder._joinStatements.length > 0 && !builder.TableAlias) {
-      const joins = builder._joinStatements.map((s) => cloneInto(s, this));
+      const joins = builder._joinStatements.map((s) => cloneStatement(s, this));
       // the columns a join callback selected, already taken over by mergeBuilder(), belong to the join copies now
       const joined = builder._joinedColumnCopies(joins);
       const own = new Set(builder._columns);
       const rebound = (c: IQueryStatement) => {
-        const copy = cloneInto(c, this);
+        const copy = cloneStatement(c, this);
         copy.TableAlias = this.TableAlias;
         return copy;
       };
       this._columns = this._columns.map((c) => joined.get(c) ?? (own.has(c) ? rebound(c) : c));
       this._joinStatements = this._joinStatements.concat(joins);
-      this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
+      this._statements = this._statements.concat(stms.map((s) => cloneStatement(s, this)));
       return;
     }
     // after the filter: the callback reads builder's own marks, which this overwrites
@@ -682,7 +667,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       const statement = this._container.resolve<WhereQueryStatement>(WhereQueryStatement, [group, false]);
       statement.Scope = true;
       this._markMerged([statement]);
-      markRelationGroup(statement);
+      statement.RelationGroup = true;
       this._statements.push(statement);
     }
 
@@ -710,7 +695,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * filters must stay top-level, where the recursive member of a CTE looks for them.
    */
   public groupWhere(): this {
-    const staysBeside = (s: IQueryStatement) => isAggregate(s) || isRelationGroup(s) || s.Scope === true || s.RowFilter === true;
+    const staysBeside = (s: IQueryStatement) => s.IsAggregate === true || s.RelationGroup === true || s.Scope === true || s.RowFilter === true;
     const conditions = this._statements.filter((s) => !staysBeside(s));
     if (conditions.length === 0) {
       return this;

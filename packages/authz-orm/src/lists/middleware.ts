@@ -53,9 +53,8 @@ function denied(domain: string, principal: Principal, permission: Permission, ty
 export function restrict(query: QueryBuilder, apply: (where: Where) => void): readonly IQueryStatement[] {
   const filters = detached(query, apply);
   const statements = (query as unknown as Statements)._statements;
-  const isAggregate = (s: IQueryStatement) => (s as { IsAggregate?: boolean }).IsAggregate === true;
-  const callers = statements.filter((s) => !isAggregate(s));
-  const aggregates = statements.filter(isAggregate);
+  const callers = statements.filter((s) => s.IsAggregate !== true);
+  const aggregates = statements.filter((s) => s.IsAggregate === true);
   statements.length = 0;
   const where = query as unknown as Where;
   if (callers.length > 0) {

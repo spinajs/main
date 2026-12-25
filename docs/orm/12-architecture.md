@@ -79,7 +79,7 @@ The per-clause interfaces `IColumnsCompiler`, `IWhereCompiler`, `IHavingCompiler
 
 ### Statement classes
 
-Every statement extends `QueryStatement` (`IQueryStatement`): `TableAlias`, `Boolean` (the `AND` / `OR` connector before it), `OnJoin`, `RowFilter` (set by a query middleware on a condition every row of the statement meets; the recursive member of a CTE keeps it), `build(): IQueryStatementResult` and `clone(parent?)`. `IQueryStatementResult` is `{ Statements: string[]; Bindings: any[] }`.
+Every statement extends `QueryStatement` (`IQueryStatement`): `TableAlias`, `Boolean` (the `AND` / `OR` connector before it), `OnJoin`, `RowFilter` (set by a query middleware on a condition every row of the statement meets; the recursive member of a CTE keeps it), `IsAggregate` (a condition on an aggregate column of the model: it belongs in `HAVING`), `build(): IQueryStatementResult` and `clone(parent?)`, a copy with every field of the statement. `IQueryStatementResult` is `{ Statements: string[]; Bindings: any[] }`.
 
 | Abstract statement | Created by | Constructor arguments |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ Statement implementations that qualify a column or resolve `outer()` use three e
 | `qualifierOf(builder)` | What a column of `builder` is qualified with: its query's alias, else its table. Read at compile time, so it follows a later `setAlias()`. |
 | `outerBuilder(builder, levels)` | The builder `outer(column, levels)` names, through each query's `CorrelationSource`. Throws `InvalidOperation` when the query is not a sub-query that many levels deep. |
 
-Some statements expose what they hold, for a compiler or a middleware that inspects a query: `WhereStatement` has `Column`, `Operator`, `Value` and `IsAggregate` (the condition belongs in `HAVING`); `ColumnStatement` has `Column`, `Alias`, `TableAlias`, `Descriptor` and `IsWildcard` (the column is `*`); `JoinStatement` has `Joined`, the table, alias and model it reads. `JoinStatement.nestUnder(ownerAlias, separator)` puts a join under the alias of the populated relation it belongs to, and `columnCopiesIn(copy)` maps the columns of a join to those of its clone; the select builder calls both. A `ConcatExpression` holds its `Parts`, each a `ConcatPart`: a string or number to bind, an `OuterColumn` or a `Wrap`. A `LikeLiteral` holds `Text` and `Match` (a `LikeMatch`: `'contains'`, `'startsWith'` or `'endsWith'`).
+Some statements expose what they hold, for a compiler or a middleware that inspects a query: `WhereStatement` has `Column`, `Operator` and `Value`; `ColumnStatement` has `Column`, `Alias`, `TableAlias`, `Descriptor` and `IsWildcard` (the column is `*`); `JoinStatement` has `Joined`, the table, alias and model it reads. `JoinStatement.nestUnder(ownerAlias, separator)` puts a join under the alias of the populated relation it belongs to, and `columnCopiesIn(copy)` maps the columns of a join to those of its clone; the select builder calls both. A `ConcatExpression` holds its `Parts`, each a `ConcatPart`: a string or number to bind, an `OuterColumn` or a `Wrap`. A `LikeLiteral` holds `Text` and `Match` (a `LikeMatch`: `'contains'`, `'startsWith'` or `'endsWith'`).
 
 `mergeInsertResults(results)` folds the driver results of a split multi-row insert into one: rows concatenated in order, `RowsAffected` summed, the last `LastInsertId`.
 
@@ -136,7 +136,7 @@ Some statements expose what they hold, for a compiler or a middleware that inspe
 | Service | Role | Default implementation | How to override |
 | --- | --- | --- | --- |
 | Compiler tokens (`SelectQueryCompiler`, `OrderByQueryCompiler`, ...) | Turn a builder into SQL. | `Sql*Compiler` classes bound by `SqlDriver.resolve()`, plus dialect overrides. See [`@spinajs/orm-sql`](../orm-sql/README.md). | `this.Container.register(MyCompiler).as(Token)` in the driver's `resolve()`, after `super.resolve()`. |
-| Statement classes (`WhereStatement`, `JoinStatement`, ...) | Build one SQL fragment with its bindings. | `Sql*Statement` classes bound by `SqlDriver.resolve()`, plus dialect overrides | Same. Implement `build()` and `clone(parent?)`. |
+| Statement classes (`WhereStatement`, `JoinStatement`, ...) | Build one SQL fragment with its bindings. | `Sql*Statement` classes bound by `SqlDriver.resolve()`, plus dialect overrides | Same. Implement `build()`. |
 | `IdentifierQuoter` | Identifier quoting. | none; `BacktickIdentifierQuoter` (MySQL, SQLite), `BracketIdentifierQuoter` (MSSQL), `DoubleQuoteIdentifierQuoter` (PostgreSQL) | Register in the driver's `resolve()`. Resolve it from `driver.Container` to quote names in raw SQL. |
 | `LiteralQuoter` | Literal values in view, event and policy bodies. | none; `SqlLiteralQuoter` (SQLite), `MySqlLiteralQuoter`, `MsSqlLiteralQuoter`, `PostgresLiteralQuoter` | Register in the driver's `resolve()`. |
 | `SqlExpressions` | SQL the dialects spell differently, for raw SQL: `castText`, `datetimeText`, `contains`, `equalsExactly`, `readableDatetime`, `concat`, `rowLock`. See [SQL helpers](17-sql-helpers.md#dialect-expressions). | Base class registered by `OrmDriver.resolve()`, every method throws `NotSupported`; `SqliteSqlExpressions`, `MySqlSqlExpressions`, `MsSqlSqlExpressions`, `PostgresSqlExpressions` | Subclass, register `.as(SqlExpressions)` in the driver's `resolve()`. |
@@ -217,7 +217,7 @@ The catalog reads `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`
 - The core resolves only the compilers listed against a builder's `toDB()`. Which sub-compilers run, and whether they are resolved or mixed in, is decided by the dialect's compilers.
 - `toDB()` compiles without a database round trip and without running query middlewares. Statements created by `afterQueryCreation` are in the output; changes made in `beforeQueryExecution` are not.
 - The select compiler in `@spinajs/orm-sql` compiles populated relations first, then JOIN, then WHERE; both may change table aliases, so the column list is built after them.
-- A `LazyQueryStatement` or a sub-select statement builds a clone of its builder at compile time. Every statement implementation must implement `clone(parent?)` and rebind to `parent`; the abstract classes in `@spinajs/orm` have no `clone()` of their own.
+- A `LazyQueryStatement` or a sub-select statement builds a clone of its builder at compile time. The abstract statement classes copy every field in `clone(parent?)` and move the builder they read to `parent`; a statement class of your own overrides `clone()` only for a builder reference of its own.
 - An array from `toDB()` (multi-statement DDL) is sent one `executeOnDb` per statement, each awaited before the next.
 - No dialect is a fallback for another: `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper` and `TableExistsCompiler` have no default registration, so a missing one fails on first use instead of emitting another dialect's SQL.
 - `QueryContext.Transaction` is set by drivers for their own `BEGIN` / `COMMIT` statements, and by `SessionSettingsQueryBuilder`. No other builder uses it.

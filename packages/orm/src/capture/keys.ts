@@ -5,6 +5,7 @@ import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 import { idText } from '@spinajs/util';
 
 import { SelectQueryBuilder, createQuery } from '../builders.js';
+import { cloneStatement } from '../builders/internal.js';
 import { columnToDb, hydratedValue } from '../column-values.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import type { DeleteQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder } from '../builders.js';
@@ -150,12 +151,7 @@ export async function writeTargetKeyTexts(query: UpdateQueryBuilder<unknown> | D
     if (query.Database) select.database(query.Database);
     select.withDeleted().withArchived().onPrimary();
     if (lockedReads(query.Driver)) select.forUpdate();
-    const clones = query.Statements.map((s) => {
-      const c = s.clone(select);
-      c.Boolean = s.Boolean;
-      return c;
-    });
-    select.Statements.splice(0, select.Statements.length, ...clones);
+    select.Statements.splice(0, select.Statements.length, ...query.Statements.map((s) => cloneStatement(s, select)));
     select.columns([pk]);
     if (limit !== undefined) select.take(limit);
     const rows = await select.asRaw<Record<string, unknown>[]>();
