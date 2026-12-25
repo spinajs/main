@@ -103,12 +103,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public get Container() {
     if (!this._container) {
-      const driver = DI.resolve(ORM_CONNECTION, [this.ModelDescriptor!.Connection, this.constructor]);
-      if (!driver) {
-        throw new Error(`model ${this.constructor.name} have invalid connection ${this.ModelDescriptor!.Connection}, please check your db config file or model connection name`);
-      }
-
-      this._container = driver.Container;
+      this._container = this.driver().Container;
     }
 
     return this._container;
@@ -360,7 +355,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public driver(): OrmDriver {
-    return DI.resolve(ORM_CONNECTION, [this.ModelDescriptor!.Connection, this.constructor])!;
+    return modelDriver(this.constructor as Constructor<ModelBase>);
   }
 
   /**
@@ -1574,14 +1569,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   },
 
   driver(): OrmDriver {
-    const dsc = this.getModelDescriptor();
-    const driver = DI.resolve(ORM_CONNECTION, [dsc.Connection, this]);
-
-    if (!driver) {
-      throw new Error(`model ${this.name} have invalid connection ${dsc.Connection}, please check your db config file or model connection name`);
-    }
-
-    return driver;
+    return modelDriver(this);
   },
 
   populate(relation: string, owner: ModelBase | number | string): SelectQueryBuilder {

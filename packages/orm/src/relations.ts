@@ -3,7 +3,7 @@ import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { RelationType } from './interfaces.js';
 import type { IRelationDescriptor, IModelDescriptor, ForwardRefFunction, ISelectQueryBuilder, IColumnDescriptor } from './interfaces.js';
 import { JoinStatement } from './statements.js';
-import { DI, NewInstance, Inject, Container } from '@spinajs/di';
+import { NewInstance, Inject, Container } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 
 import { BelongsToPopulateDataMiddleware, BelongsToRelationRecursiveMiddleware, BelongsToRelationResultTransformMiddleware, DiscriminationMapMiddleware, HasManyRelationMiddleware, HasManyToManyRelationMiddleware, QueryRelationMiddleware, VirtualRelationMiddleware } from './middlewares.js';
@@ -14,7 +14,7 @@ import { JoinMethod } from './enums.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { registerRelation } from './relation-registry.js';
 import { whereVisible, whereVisibleOn } from './visibility.js';
-import { ORM_CONNECTION } from './tokens.js';
+import { modelDriver } from './model-driver.js';
 import type { BuilderExecution } from './extensions.js';
 
 
@@ -175,7 +175,7 @@ export abstract class NativeOrmRelation extends OrmRelation {
     super(_container, _query, _description, parentRelation);
     this._targetModel = this._description.TargetModel;
     this._targetModelDescriptor = _paramCheck(() => extractModelDescriptor(this._targetModel), `Model ${this._targetModel?.name} does not have model descriptor set`);
-    this._driver = _paramCheck(() => DI.resolve(ORM_CONNECTION, [this._targetModelDescriptor.Connection, this._description.TargetModel]), `Connection ${this._targetModelDescriptor.Connection} is not set in configuration file`);
+    this._driver = modelDriver(this._description.TargetModel);
     const execution = this.relationQueryExecution();
     this._relationQuery = this._container.resolve('SelectQueryBuilder', [this._driver, this._targetModel, this, true, execution]);
     // A relation merged into the owner's select is a LEFT JOIN: in WHERE the filter would drop an owner whose target is deleted.
@@ -454,10 +454,7 @@ export class ManyToManyRelation extends NativeOrmRelation {
     this._joinModel = this._description.JunctionModel!;
     this._joinModelDescriptor = _paramCheck(() => extractModelDescriptor(this._joinModel), `Model ${this._joinModel.name} does not have model descriptor set`);
 
-    const driver = DI.resolve(ORM_CONNECTION, [this._joinModelDescriptor.Connection, this._joinModel]);
-    if (!driver) {
-      throw new InvalidOperation(`model ${this._joinModelDescriptor.Name} have invalid connection ${this._joinModelDescriptor.Connection}`);
-    }
+    const driver = modelDriver(this._joinModel);
 
     // Set by the Orm for each model it registered; without it the junction's columns were never read.
     if (!this._joinModelDescriptor.Driver) {
