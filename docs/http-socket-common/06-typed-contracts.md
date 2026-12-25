@@ -131,5 +131,5 @@ type NotesContract = { commands: { 'notes.open': [{ docId: string }, { version: 
 - [Server-enforced contracts](../http-socket/02-controllers.md#server-enforced-contracts): modes, failure behaviour and the schema rules.
 - [Contract helper types](07-contract-helper-types.md): derive names and payloads from a contract.
 - [Custom socket exceptions](05-custom-socket-exceptions.md): error recognisers that belong next to the contract.
-- [`@spinajs/http-socket-client`](../../packages/http-socket-client/README.md): `client.typed()` and `TypedSocketClient`.
+- [`@spinajs/http-socket-client`](../http-socket-client/07-typed-contracts.md): `client.typed()` and `TypedSocketClient`.
 - [`packages/http-socket-example`](../../packages/http-socket-example/src/contract.ts): a full contract used by a server and a client.
