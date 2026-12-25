@@ -115,19 +115,7 @@ export function Inject(...args: (Class<any> | TypedArray<any>)[]) {
   return AddDependency((descriptor: IInjectDescriptor<unknown>) => {
     for (const a of args) {
       // avoid injecting duplicates
-      if (
-        !descriptor.inject.find((i) => {
-          if (isTypedArray(i)) {
-            if (isTypedArray(a)) {
-              return i.Type === a.Type;
-            } else {
-              return i.Type === a;
-            }
-          } else {
-            return !i.autoinject && i.inject === a;
-          }
-        })
-      ) {
+      if (!descriptor.inject.some((i) => !i.autoinject && i.inject === a)) {
         descriptor.inject.push({
           autoinject: false,
           autoinjectKey: '',
