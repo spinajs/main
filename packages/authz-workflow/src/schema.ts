@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const AUTHZ_WORKFLOW_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/authz-workflow.configuration.schema.json',
@@ -15,10 +14,3 @@ export const AUTHZ_WORKFLOW_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUTHZ_WORKFLOW_CONFIGURATION_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class AuthzWorkflowConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUTHZ_WORKFLOW_CONFIGURATION_SCHEMA);
-  }
-}

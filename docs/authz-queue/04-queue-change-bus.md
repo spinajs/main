@@ -60,7 +60,7 @@ export default {
 };
 ```
 
-The schema `AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA` (`$configurationModule: 'authz.bus'`) validates `authz.bus.topic`. The package registers it at import, and `AuthzQueueConfigBootstrapper` registers it again at bootstrap.
+The schema `AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA` (`$configurationModule: 'authz.bus'`) validates `authz.bus.topic`. The package registers it at import.
 
 ## Services and extension points
 

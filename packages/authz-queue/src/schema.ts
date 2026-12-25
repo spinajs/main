@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 const name = { type: 'string', minLength: 1 };
 
@@ -29,11 +28,3 @@ export const AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA = {
 
 registerConfigurationSchemaAtImport(AUTHZ_QUEUE_CONFIGURATION_SCHEMA);
 registerConfigurationSchemaAtImport(AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class AuthzQueueConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUTHZ_QUEUE_CONFIGURATION_SCHEMA);
-    registerConfigurationSchema(AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA);
-  }
-}
