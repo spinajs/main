@@ -9,7 +9,7 @@ The package ships `spinajs fs-*` commands that run any provider operation from a
 3. The `spinajs` binary runs every `Bootstrapper`, `FsBootstrapper` included, and boots the configuration.
 4. Each command lists `fsService` in its `@Command` `dependencies`, so `@spinajs/cli` resolves it before it creates the command. An application that already resolved `fsService` gets the same instance back.
 5. The command calls the matching helper or provider method, eg. `fs-cp` calls `_copy(src, dst, fs, dstFs)`.
-6. Results go to the `fs` logger. Errors are logged with `Log.error` and **not** rethrown; the command sets `process.exitCode` to `1`.
+6. Results go to the `fs` logger. The commands do not catch errors: `@spinajs/cli` logs a failure with its cause to the `CLI` logger, prints the message to stderr and ends with exit code `255` ([exit codes](../cli/01-running-the-cli.md#exit-codes)).
 
 ## Commands
 
@@ -74,13 +74,8 @@ export class FsDuCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path?: string): Promise<void> {
-    try {
-      const total = await this.size(getFs(fsName), path ?? '/');
-      this.Log.info({ path: path ?? '/', fsName, total }, '${path} ( fs: ${fsName} ): ${total} bytes');
-    } catch (err) {
-      this.Log.error({ error: err, fsName }, 'Cannot measure ${fsName}');
-      process.exitCode = 1;
-    }
+    const total = await this.size(getFs(fsName), path ?? '/');
+    this.Log.info({ path: path ?? '/', fsName, total }, '${path} ( fs: ${fsName} ): ${total} bytes');
   }
 
   protected async size(provider: fs, dir: string): Promise<number> {
@@ -99,7 +94,7 @@ Compile it into a directory you add to `system.dirs.cli`, then run `spinajs fs-d
 
 ## Important behaviour
 
-- A failing command logs the error, sets `process.exitCode` to `1` and returns normally, so `spinajs` exits with code `1`. A custom command can set `process.exitCode` the same way.
+- A failing command throws, and `spinajs` exits with code `255`. A custom command should throw too, and set `process.exitCode` only for a result of its own, eg. `1` for "found something".
 - `fs-hash` without `--algo` labels the digest with `fs.hasher.defaultAlgorithm` (`sha256` unless set).
 - `fs-write --from-file` writes the bytes unchanged; `--encoding` applies to `--content` only.
 - `fs-cat` prints through the `fs` logger, whose layout may change the text. Use it to look at a text file you trust; use `fs-download` to get the exact content of any other file.
