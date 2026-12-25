@@ -1,11 +1,10 @@
 # Find and handle missing translations
 
-New phrases reach the code before the translators finish, and by default a Polish user then sees the raw English key. Catch the gaps before release with a coverage check over `intl.Locales`, and at runtime fall back to the default language and log each missing phrase once.
+New phrases reach the code before the translators finish, and a Polish user then sees the text of the default language, without a trace in the log. Catch the gaps before release with a coverage check over `intl.Locales`, and at runtime log each missing phrase once.
 
 ## When to use
 
 - You want a CI step or a boot check that lists phrases missing per language.
-- A missing phrase should show the default-language translation, not the key.
 - You want a log of the phrases users actually hit without a translation.
 
 ## What you need
@@ -15,9 +14,10 @@ New phrases reach the code before the translators finish, and by default a Polis
 
 ## Steps
 
-1. **Check coverage.** After `Intl` resolves, compare every table in `intl.Locales` with the reference table. For plural phrases, also check that every plural category of the language is there; the ECMAScript `Intl.PluralRules` lists them.
+1. **Check coverage.** After `Intl` resolves, compare the table of every language in `intl.locales` with the reference table. For plural phrases, also check that every plural category of the language is there; the ECMAScript `Intl.PluralRules` lists them.
 
 ```ts sample
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Intl, defaultLanguage } from '@spinajs/intl';
 
@@ -29,7 +29,8 @@ function missingPhrases(intl: Intl): string[] {
   const expected = Object.keys(tables[reference] ?? {});
   const problems: string[] = [];
 
-  for (const [locale, table] of Object.entries(tables)) {
+  for (const locale of DI.get(Configuration)!.get<string[]>('intl.locales')) {
+    const table = tables[locale] ?? {};
     // `Intl` here is the SpinaJS service; the ECMAScript one is on globalThis.
     const categories = new globalThis.Intl.PluralRules(locale).resolvedOptions().pluralCategories;
 
@@ -63,40 +64,39 @@ async function main() {
 main();
 ```
 
-2. **Fall back at runtime.** Subclass `SpineJsInternationalizationFromJson` and send every phrase the requested locale lacks to the default locale. Override `__()` and `__n()`; the globals, the `__translate*` helpers and template engines all go through them.
+2. **Report at runtime.** Subclass `SpineJsInternationalizationFromJson` and check every phrase against the table of the requested locale. Override `__()` and `__n()`; the globals, the `__translate*` helpers and template engines all go through them.
 3. Log each missing phrase once with the inherited `this.Log`, and keep the list for a status endpoint or a test.
 4. Register the subclass under `Intl` before the first `DI.resolve(Intl)`.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { IPhraseWithOptions, Intl, SpineJsInternationalizationFromJson, defaultLanguage } from '@spinajs/intl';
+import { IPhraseWithOptions, Intl, SpineJsInternationalizationFromJson } from '@spinajs/intl';
 
-class FallbackIntl extends SpineJsInternationalizationFromJson {
+class ReportingIntl extends SpineJsInternationalizationFromJson {
   public readonly Missing = new Map<string, Set<string>>();
 
   public __(text: string | IPhraseWithOptions, ...args: any[]): string {
-    return super.__(this.withFallback(text), ...args);
+    this.check(text);
+    return super.__(text, ...args);
   }
 
   public __n(text: string | IPhraseWithOptions, count: number): string {
-    return super.__n(this.withFallback(text), count);
+    this.check(text);
+    return super.__n(text, count);
   }
 
-  private withFallback(text: string | IPhraseWithOptions): string | IPhraseWithOptions {
+  private check(text: string | IPhraseWithOptions) {
     if (!text) {
-      return text;
+      return;
     }
 
     const phrase = typeof text === 'string' ? text : text.phrase;
     const locale = typeof text === 'string' ? this.CurrentLocale : text.locale;
     const tables = this.Locales as Record<string, Record<string, unknown> | undefined>;
 
-    if (tables[locale]?.[phrase] !== undefined) {
-      return text;
+    if (tables[locale]?.[phrase] === undefined) {
+      this.reportMissing(locale, phrase);
     }
-
-    this.reportMissing(locale, phrase);
-    return { phrase, locale: defaultLanguage() };
   }
 
   private reportMissing(locale: string, phrase: string) {
@@ -109,14 +109,14 @@ class FallbackIntl extends SpineJsInternationalizationFromJson {
   }
 }
 
-DI.register(FallbackIntl).as(Intl);
+DI.register(ReportingIntl).as(Intl);
 
 async function main() {
-  const intl = (await DI.resolve(Intl)) as FallbackIntl;
+  const intl = (await DI.resolve(Intl)) as ReportingIntl;
 
   // pl.json lacks the phrase, en.json has it: the English translation is shown and logged once.
   console.log(intl.__({ phrase: 'Your daily digest', locale: 'pl' }));
-  // No de table at all: the plural phrase comes from en instead of printing the raw object.
+  // No de table at all: the plural phrase comes from en, and the miss is logged.
   console.log(intl.__n({ phrase: '%d new messages', locale: 'de' }, 3));
 
   console.log([...intl.Missing].map(([locale, phrases]) => `${locale}: ${phrases.size}`));
@@ -128,7 +128,7 @@ main();
 ## How it works
 
 - `intl.Locales` holds every table after `Intl.resolve()`, keyed by locale, with flat phrase keys and plural objects as values. The check reads only that, so it works for files, your own sources and the database source of `@spinajs/intl-orm` alike.
-- The default `__()` falls back to `CurrentLocale` only when a locale has no table at all; a table without the phrase returns the key. `FallbackIntl` rewrites the phrase to `{ phrase, locale: defaultLanguage() }` before the default lookup runs, so the default formatting and plural rules still apply.
+- The default `__()` and `__n()` use `CurrentLocale` when a locale has no table, then `intl.defaultLocale` when the table lacks the phrase, then the key. `ReportingIntl` only looks at the requested locale and leaves that lookup as it is.
 - The default `__n()` calls `this.__()` for non-plural phrases, so the override of `__()` covers that path too.
 - A registration under `Intl` made after `@spinajs/intl` is imported wins, because a single resolve takes the last registration.
 

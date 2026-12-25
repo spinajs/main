@@ -62,12 +62,12 @@ describe('Internationalization tests', () => {
     expect((intl.Locales as any)['en']);
     expect((intl.Locales as any)['pl']);
 
-    expect((intl.Locales as any)['en']).to.eql({
+    expect((intl.Locales as any)['en']).to.deep.include({
       hello: 'hello',
       'hello %s': 'hello %s',
     });
 
-    expect((intl.Locales as any)['pl']).to.eql({
+    expect((intl.Locales as any)['pl']).to.deep.include({
       hello: 'witaj',
       world: 'świecie',
       'hello %s': 'witaj %s',
@@ -142,6 +142,30 @@ describe('Internationalization tests', () => {
 
     expect(intl.__n({ phrase: '%d files', locale: 'en-US' }, 1)).to.eq('1 file');
     expect(intl.__n('%d dogs', 2)).to.eq('2 dogs');
+  });
+
+  it('should use the plural forms of the current locale when the requested one has no table', async () => {
+    const intl = await DI.resolve<Intl>(Intl);
+    const n = (count: number) => intl.__n({ phrase: '%d cats', locale: 'fr' }, count);
+
+    // the rule of fr has no `few`, the one of pl does
+    expect(n(1)).to.eq('1 kot');
+    expect(n(3)).to.eq('3 koty');
+    expect(n(10)).to.eq('10 kotów');
+  });
+
+  it('should look a phrase its locale lacks up in the default language', async () => {
+    const intl = await DI.resolve<Intl>(Intl);
+    // not the current locale: the fallback is intl.defaultLocale
+    intl.CurrentLocale = 'de';
+
+    expect(intl.__({ phrase: 'world', locale: 'en' })).to.eq('świecie');
+    expect(intl.__('hello %s', 'bemon')).to.eq('witaj bemon');
+    expect(intl.__n({ phrase: '%d cats', locale: 'en' }, 3)).to.eq('3 koty');
+
+    expect(intl.__({ phrase: 'hello', locale: 'en' })).to.eq('hello');
+    expect(intl.__({ phrase: 'invoice.title', locale: 'en' })).to.eq('invoice.title');
+    expect(intl.__n({ phrase: '%d dogs', locale: 'en' }, 2)).to.eq('2 dogs');
   });
 
   it('should key hashed translations by locale', async () => {

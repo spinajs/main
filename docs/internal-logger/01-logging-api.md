@@ -41,14 +41,14 @@ Every level method (`trace`, `debug`, `info`, `success`, `warn`, `error`, `fatal
 
 | Form | Call | Logger name | Message | Extra variables |
 | --- | --- | --- | --- | --- |
-| Fields | `InternalLogger.info(fields, template, name, ...args)` | `name` | `template` with `${field}` replaced from `fields`, then printf-formatted with `args` | Every key of `fields` |
+| Fields | `InternalLogger.info(fields, template, name, ...args)` | `name` | `template` with `${field}` replaced from `fields`, then printf-formatted with `args` | Every key of `fields` except `logger`, `level` and `message` |
 | Error | `InternalLogger.error(err, message, name, ...args)` | `name` | `message` printf-formatted with `args`; `err.message` when `message` is `undefined` | `error`: the serialized error (`name`, `message`, `stack`, ...) |
 | String | `InternalLogger.info(message, name, ...args)` | `name` | `message` printf-formatted with `args` | none |
 
 - Fields form: a `${name}` missing from `fields` renders as empty. `${?name}...${/name}` keeps its body only when the field is set. `fields` is any non-array object.
 - Fields form with `args`: `%` inside field values is escaped, so a value cannot inject a printf specifier.
 - A nested `error` key in `fields` is serialized like the error form.
-- Do not name a field `logger`, `level` or `message`. Here such a field replaces the entry's own logger name, level or message.
+- Fields named `logger`, `level` or `message` are ignored, as in `@spinajs/log`: the entry keeps its own logger name, level and message. A `${message}` placeholder in the template still renders the field.
 - The level is the method name: `LogLevel.Trace` (0) up to `LogLevel.Fatal` (6), and `LogLevel.Security` (999).
 
 ### Low-level methods

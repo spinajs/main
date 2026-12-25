@@ -28,6 +28,8 @@ export function puppeteerRendererSchema(section: string, properties: Record<stri
       renderDurationWarning: { ...TIMEOUT_MS, default: 5000 },
       navigationTimeout: { ...TIMEOUT_MS, default: 30000 },
       renderTimeout: { ...TIMEOUT_MS, default: 30000 },
+      // refuses names and address ranges at boot; the render refuses an entry that only looks like an address
+      blockedAddresses: { type: 'array', items: { type: 'string', pattern: '^[0-9A-Fa-f]*[.:][0-9A-Fa-f.:]*(/\\d{1,3})?$' }, default: [] },
       debug: {
         type: 'object',
         default: {},

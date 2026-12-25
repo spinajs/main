@@ -25,7 +25,7 @@ Your app shows text to users who speak different languages. Keep the phrases in 
 }
 ```
 
-2. Add the directory to `system.dirs.locales` and pick the default language with `intl.defaultLocale`.
+2. Add the directory to `system.dirs.locales`, pick the default language with `intl.defaultLocale` and list the languages you support in `intl.locales`.
 3. Resolve `Intl` during boot with `await DI.resolve(Intl)`. It is an async service: its `resolve()` loads every phrase file before any code translates.
 4. Inject `Intl` where you translate and pin the language on the phrase with `{ phrase, locale }`. Extra arguments fill the `util.format` placeholders (`%s`, `%d`, `%j`).
 
@@ -39,7 +39,7 @@ class AppConfiguration extends FrameworkConfiguration {
   protected onLoad(): unknown {
     return {
       system: { dirs: { locales: [join(process.cwd(), 'locales')] } },
-      intl: { defaultLocale: 'en' },
+      intl: { defaultLocale: 'en', locales: ['en', 'pl'] },
     };
   }
 }
@@ -83,7 +83,7 @@ main();
 
 - Importing `@spinajs/intl` in Node registers `SpineJsInternationalizationFromJson` under the `Intl` key and two translation sources: `JsonTranslationSource` and `JsTranslationSource`.
 - `await DI.resolve(Intl)` sets `CurrentLocale` from `intl.defaultLocale`, runs every source once and merges the results into `intl.Locales`, keyed by locale (`{ pl: { 'Order %s shipped': '...' } }`).
-- `__({ phrase, locale })` reads `Locales[locale]`. When that locale has no table at all, it uses the `CurrentLocale` table. When the table exists but lacks the phrase, it returns the phrase itself, formatted.
+- `__({ phrase, locale })` reads `Locales[locale]`. When that locale has no table at all, it uses the `CurrentLocale` table. When the table exists but lacks the phrase, it uses the `intl.defaultLocale` table, and returns the phrase itself, formatted, when that lacks it too.
 - A plain string, `__('Order %s shipped', id)`, always uses `CurrentLocale`.
 
 See [Translating text](../01-translating-text.md) for the full lookup rules and [Translation sources](../03-translation-sources.md) for how files are found and merged.
@@ -109,7 +109,7 @@ See [Translating text](../01-translating-text.md) for the full lookup rules and 
 ## Pitfalls
 
 - **Setting `CurrentLocale` per request.** It lives on the singleton and is shared by every concurrent request. Pass the locale on the phrase, or read the request language as in [Translate in the language of the current request](03-translate-per-request.md).
-- **No per-phrase fallback to the default language.** A `pl` table without the phrase returns the English key, not the `intl.defaultLocale` translation. To change that, see [Find and handle missing translations](05-handle-missing-translations.md).
+- **A missing phrase shows the default language.** A `pl` table without the phrase gives the `intl.defaultLocale` translation, and the key only when that is missing too. Nothing is logged; to find the gaps, see [Find and handle missing translations](05-handle-missing-translations.md).
 - **Translating before `Intl` resolves.** The globals and the `__translate*` helpers call `DI.get(Intl)`, which is empty until the first resolve: they throw a `TypeError`.
 - **The name `Intl`.** The import shadows the ECMAScript `Intl` in that module. Import it under an alias when you also format numbers or dates: `import { Intl as Translator } from '@spinajs/intl'`.
 
