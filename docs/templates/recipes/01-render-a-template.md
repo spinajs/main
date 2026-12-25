@@ -92,7 +92,7 @@ The full API and the shipped renderer list are in [Rendering templates](../01-re
 - **List every engine by extension.** `TemplateRenderer` maps by its extension, so `@Autoinject(TemplateRenderer, { mapFunc: (r: TemplateRenderer) => r.ServiceName })` on a `Map<string, TemplateRenderer>` property gives a lookup table. See [Custom renderers](../06-custom-renderers.md#pick-a-renderer-by-name-from-a-map).
 - **Answer an HTTP request with a page.** `@spinajs/http` renders HTML responses through the same service: see `TemplateResponse` in [HTTP responses](../../http/10-responses.md).
 - **Send it as a mail.** `@spinajs/email-smtp-transport` renders the mail's template through `Templates`; see [`@spinajs/email`](../../email/README.md).
-- **Try a template from a terminal.** `spinajs template-render ./views/orders/confirmation.handlebars -m ./fixtures/order.json -l pl` prints the output; add `-f <file>` for file-only engines. See [CLI command and helpers](../09-cli-command-and-helpers.md).
+- **Try a template from a terminal.** List the module that imports your engines in [`system.cli.imports`](../09-cli-command-and-helpers.md#configuration); then `spinajs template-render ./views/orders/confirmation.handlebars -m ./fixtures/order.json -l pl` prints the output; add `-f <file>` for file-only engines. See [CLI command and helpers](../09-cli-command-and-helpers.md).
 
 ## Pitfalls
 
