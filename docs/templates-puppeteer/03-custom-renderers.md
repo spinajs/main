@@ -33,7 +33,7 @@
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Puppeteer renderer | `TemplateRenderer` list, plus its own class; `@PerInstanceCheck()` in the shipped renderers | none here | `PdfRenderer` (`.pdf`, `templates.pdf`), `ImageRenderer` (`.png` or `.<type>`, `templates.image`) | Subclass `PuppeteerRenderer`; register with `@Injectable(TemplateRenderer)` |
-| Shipped renderer for an extension | `TemplateRenderer` list; the first match wins | `PdfRenderer` for `.pdf` | Your subclass | `DI.unregister(PdfRenderer)`, then register your subclass, before `Templates` is first resolved |
+| Shipped renderer for an extension | `TemplateRenderer` list; the first match wins | `PdfRenderer` for `.pdf` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)`, before `Templates` is first resolved |
 | Page setup hooks | protected methods of `PuppeteerRenderer` | see the table below | your overrides | Override in a subclass and call `super` where it makes sense |
 | Per-options instances | `IInstanceCheck.__checkInstance__()` | `JSON.stringify(instanceOptions) === JSON.stringify(creationOptions?.[0])` | your override | Override `instanceOptions` or `__checkInstance__()` |
 
@@ -169,7 +169,7 @@ void renderProductThumbnails();
 
 Wrap `prepare` in `renderContentToFile()` to change the page before any content loads. Here a PDF renderer refuses every request that does not go to the local asset server, so a template cannot leak data to a tracking pixel or stall on a slow CDN.
 
-`PdfRenderer` already sits in the `TemplateRenderer` list and `Templates` takes the first `.pdf` match. Remove it, then register the subclass, before anything resolves `Templates` or `PdfRenderer`.
+Register the subclass under `PdfRenderer`, before anything resolves `Templates` or `PdfRenderer`. It then takes the place of the shipped renderer for both.
 
 ```ts sample
 import { Page } from 'puppeteer';
@@ -225,7 +225,7 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 ## Important behaviour
 
 - `Templates` takes the **first** registered renderer for an extension. A second `@Injectable(TemplateRenderer)` class with `.pdf` is never picked while `PdfRenderer` is registered.
-- `DI.unregister(PdfRenderer)` removes it from every key, including its own class key. Register your subclass `.as(PdfRenderer)` so code that resolves `PdfRenderer` directly, like the `render-pdf` CLI and `@spinajs/queue-templates-pdf`, gets it too.
+- A subclass registered `.as(PdfRenderer)` takes its place in the `Templates` list and for code that resolves `PdfRenderer` directly, like the `render-pdf` CLI and `@spinajs/queue-templates-pdf`.
 - The renderer in the `Templates` list is resolved without constructor options. `PdfRenderer` there prints with Puppeteer's default `PDFOptions`; `ImageRenderer` takes a PNG with default `ScreenshotOptions`.
 - The inherited `__checkInstance__()` compares `instanceOptions` with the first element of the options array the container passes (`[options]`). DI caches every instance: equal options return the same renderer, another option set builds one more, with its own Chromium, and `DI.dispose()` closes them all.
 - Give constructor options a default: `Templates` resolves the renderer without options. Such an instance matches only the options that equal the default, not a resolve without options, so pass the options whenever you resolve the class yourself.

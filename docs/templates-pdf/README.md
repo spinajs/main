@@ -55,8 +55,7 @@ It does not render to a string: `PdfRenderer.render()` throws `NotSupported`. It
 
 | Extension point | DI token and lifetime | Default | Page |
 | --- | --- | --- | --- |
-| The `.pdf` engine of `Templates` | `TemplateRenderer`, resolved as a list by `Templates`; `@PerInstanceCheck` | `PdfRenderer` | [Extending the renderer](06-customizing-the-pdf-renderer.md#replace-the-pdf-engine-of-templates) |
-| The renderer resolved by class | `PdfRenderer` (registered as self), resolved with `[PDFOptions]` by the CLI and by `@spinajs/queue-templates-pdf` | `PdfRenderer` | [Extending the renderer](06-customizing-the-pdf-renderer.md#replace-pdfrenderer-for-code-that-resolves-it-by-class) |
+| The PDF renderer | `TemplateRenderer`, resolved as a list by `Templates`, and `PdfRenderer`, resolved with `[PDFOptions]` by the CLI and by `@spinajs/queue-templates-pdf`; `@PerInstanceCheck` | `PdfRenderer` | [Extending the renderer](06-customizing-the-pdf-renderer.md#replace-the-renderer) |
 | Render hooks | Protected methods of `PuppeteerRenderer`: `performRender()`, `configurePageTimeouts()`, `addPageEventListeners()`, `injectBaseHref()`, `armRenderWatchdog()`, `warnIfSlow()` | Implemented in `PuppeteerRenderer` / `PdfRenderer` | [Extending the renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override) |
 | Renderer identity | `instanceOptions` getter and `__checkInstance__()` (`IInstanceCheck`) | `JSON.stringify(pdfOptions)` | [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md) |
 | Sibling renderers | Abstract `PuppeteerRenderer` from `@spinajs/templates-puppeteer`, registered under `TemplateRenderer` | `PdfRenderer`, `ImageRenderer` (`@spinajs/templates-image`) | [Writing a Puppeteer renderer](07-writing-a-puppeteer-renderer.md) |
@@ -72,4 +71,4 @@ It does not render to a string: `PdfRenderer.render()` throws `NotSupported`. It
 - [`@spinajs/templates-image`](../templates-image/README.md): the screenshot sibling of `PdfRenderer`, built on the same base.
 - [`@spinajs/queue-templates-pdf`](../queue-templates-pdf/README.md): renders PDFs in a worker process as a queue job.
 - [`@spinajs/cli`](../cli/README.md): runs the `render-pdf` command.
-- [`@spinajs/di`](../di/README.md): `@Injectable`, `@PerInstanceCheck` and `DI.unregister()` used to replace the renderer.
+- [`@spinajs/di`](../di/README.md): `@Injectable`, `@PerInstanceCheck` and `DI.register().as()` used to replace the renderer.
