@@ -15,7 +15,7 @@ export const HTTP_SWAGGER_CONFIGURATION_SCHEMA = {
     title: { type: 'string', default: 'API Documentation' },
     version: { type: 'string', default: '1.0.0' },
     description: { type: 'string', default: '' },
-    basePath: { type: 'string', default: '', description: 'Prefix of every documented path; empty: http.controllers.route.prefix' },
+    basePath: { type: 'string', default: '', description: 'Prefix a proxy adds, written before http.controllers.route.prefix in every documented path' },
     servers: { type: 'array', default: [], items: { type: 'object', required: ['url'], properties: { url: { type: 'string', minLength: 1 }, description: { type: 'string' } } } },
     securitySchemes: { type: 'object' },
     security: { type: 'array', items: { type: 'object' } },

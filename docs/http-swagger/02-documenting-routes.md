@@ -44,7 +44,8 @@ The `@Deprecated()` decorator of `@spinajs/http` ([built-in route middlewares](.
 | `@BasePath('/')` + `@Get('health')` | `/health` |
 | `@BasePath('invoices')` + `@Get()` on `archive()` | `/invoices/archive` (method name) |
 | no `@BasePath` on `InvoicesController` | `/invoicescontroller/...` (lowercased class name, as the runtime mounts it) |
-| `http.swagger.basePath: 'api'` | `/api` before every path |
+| `http.controllers.route.prefix: 'api'` | `/api` before every path |
+| `http.swagger.basePath: 'gw'` | `/gw` before that: `/gw/api/invoices` |
 
 Express parameters `:name` become `{name}`.
 
@@ -119,7 +120,7 @@ The value is the tag's text up to the next tag, trimmed, and it is used as the c
 - a malformed parameter (`text/csv; charset`);
 - a value that is not a media type (`@produces csv`), or the tag without a value.
 
-The error names the controller and method, the HTTP method and the route's path as the document shows it (with `http.swagger.basePath` or the route prefix), and the value. For example: ``ReportController.daily (GET /reports/daily): @produces `csv` is not a media type such as text/csv or application/json``.
+The error names the controller and method, the HTTP method and the route's path as the document shows it (with `http.swagger.basePath` and the route prefix), and the value. For example: ``ReportController.daily (GET /reports/daily): @produces `csv` is not a media type such as text/csv or application/json``.
 
 Neither the TypeScript build nor the boot checks the value: the document is built on the first request for it (see [the Swagger service](06-swagger-service.md#how-it-works)). That request answers `500` and logs `Cannot build the OpenAPI spec` at `error` with this message under the controller's name; the other routes keep serving, and the next request for the document builds it again. `http:swagger:cache` fills the documentation cache without building the document, so it does not report the value. A document built from the manifest (`system.manifest.mode` `prefer` or `require` with a valid manifest) comes from `@spinajs/openapi`, which does not read `@produces`: there the tag changes nothing.
 

@@ -4,7 +4,7 @@ import { AsyncService, Autoinject, Container, DI, LazyInject, Singleton, type IC
 import { UnexpectedServerError } from '@spinajs/exceptions';
 import { Config, effectiveManifestOf, type EffectiveManifest, type ManifestSettings } from '@spinajs/configuration';
 import { Controllers, PROBLEM_DETAILS_SCHEMA } from '@spinajs/http';
-import { loadRuntimeManifest } from '@spinajs/manifest';
+import { configuredMountPath, loadRuntimeManifest } from '@spinajs/manifest';
 import { manifestToOpenApi, type OpenApiOptions } from '@spinajs/openapi';
 import { Logger, Log } from '@spinajs/log';
 import { SwaggerDocCache } from './swagger-cache.js';
@@ -48,8 +48,8 @@ export class SwaggerService extends AsyncService {
   /**
    * The global route prefix the runtime prepends to every controller route
    * (see BaseController route registration). Documented paths must include it
-   * or Swagger "Try it out" hits the wrong URL. Only used as a fallback when
-   * an explicit swagger.basePath isn't configured.
+   * or Swagger "Try it out" hits the wrong URL. It follows swagger.basePath,
+   * the prefix a proxy adds and removes.
    */
   @Config('http.controllers.route.prefix')
   protected RoutePrefix!: string;
@@ -129,12 +129,9 @@ export class SwaggerService extends AsyncService {
   public async buildSpec(): Promise<IOpenApiDocument> {
     const baseConfig = this.SwaggerConfig;
 
-    // Fall back to the runtime route prefix so documented paths match the
-    // actual mounted URLs when no explicit swagger.basePath is set.
-    const config = {
-      ...baseConfig,
-      basePath: baseConfig.basePath || this.RoutePrefix,
-    };
+    // An empty basePath gives `//` here; both builders drop the extra outer slashes.
+    const proxyPath = `/${configuredMountPath(baseConfig.basePath ?? '')}`;
+    const config = { ...baseConfig, basePath: `${proxyPath}/${this.RoutePrefix}` };
 
     const { settings, manifest } = this.effectiveManifest();
     const { mode } = settings;
@@ -146,7 +143,7 @@ export class SwaggerService extends AsyncService {
         servers: config.servers,
         securitySchemes: config.securitySchemes as OpenApiOptions['securitySchemes'],
         security: config.security,
-        basePath: baseConfig.basePath,
+        basePath: proxyPath,
         routePrefix: this.RoutePrefix,
         errorSchema: PROBLEM_DETAILS_SCHEMA,
       });

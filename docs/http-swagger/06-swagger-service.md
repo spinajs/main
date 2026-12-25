@@ -14,8 +14,8 @@
 `SwaggerService.buildSpec()`:
 
 1. Takes `http.swagger`, with the defaults of its schema filled in.
-2. Sets `basePath` to `http.swagger.basePath`, else `http.controllers.route.prefix`, else `''`.
-3. With the effective `system.manifest.mode` (decided by the configuration source, see [One switch](../manifest/04-runtime-modes.md#one-switch)) set to `prefer` or `require` and a valid manifest, returns `manifestToOpenApi()` from `@spinajs/openapi` (OpenAPI 3.1) and stops here; `http.controllers.route.prefix` becomes `routePrefix`, `http.swagger.basePath` stays a literal prefix, and `http.swagger.security` replaces the default requirement (the first security scheme). A missing or stale manifest falls back to the next step in `prefer` mode and throws in `require` mode.
+2. Puts `http.swagger.basePath`, without its outer `/`, before `http.controllers.route.prefix`.
+3. With the effective `system.manifest.mode` (decided by the configuration source, see [One switch](../manifest/04-runtime-modes.md#one-switch)) set to `prefer` or `require` and a valid manifest, returns `manifestToOpenApi()` from `@spinajs/openapi` (OpenAPI 3.1) and stops here; `http.swagger.security` replaces the default requirement (the first security scheme). A missing or stale manifest falls back to the next step in `prefer` mode and throws in `require` mode.
 4. Resolves a new `OpenApiBuilder` with that config: `DI.resolve(OpenApiBuilder, [config])`.
 5. Reads `Controllers.Controllers` from `@spinajs/http`.
 6. For each controller, calls `SwaggerDocCache.getCache(controller)` and `OpenApiBuilder.addController()`. An error is recorded with the controller name, and the loop goes on.
@@ -48,7 +48,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `http.swagger` | `ISwaggerConfig` | the package config | see [Spec and UI endpoints](01-spec-and-ui-endpoints.md#configuration) | Passed to `OpenApiBuilder` |
-| `http.controllers.route.prefix` | `string` | `''` | path segment | Fallback for `basePath` |
+| `http.controllers.route.prefix` | `string` | `''` | path segment | In every documented path, after `http.swagger.basePath` |
 
 ## Services and extension points
 

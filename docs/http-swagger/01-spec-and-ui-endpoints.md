@@ -54,7 +54,7 @@ The `HTTP_SWAGGER_CONFIGURATION_SCHEMA` schema (registered on import and by `Swa
 | `http.swagger.title` | `string` | `'API Documentation'` | any | `info.title` |
 | `http.swagger.version` | `string` | `'1.0.0'` | any | `info.version` |
 | `http.swagger.description` | `string` | `''` | Markdown | `info.description`. The builder appends a Policies section to it; see [Policies and access](05-policies-and-access.md) |
-| `http.swagger.basePath` | `string` | `''` | path without leading or trailing `/`, eg. `'api'` | Prefix for every documented path. Empty falls back to `http.controllers.route.prefix`. Leading and trailing `/` are stripped |
+| `http.swagger.basePath` | `string` | `''` | path, eg. `'gw'`; outer `/` are ignored | Prefix a proxy adds in front of the app, written before `http.controllers.route.prefix` in every documented path: `/gw/api/orders` with the route prefix `api` |
 | `http.swagger.servers` | `{ url: string; description?: string }[]` | `[]` | any | `servers` of the document. The app's array replaces the default |
 | `http.swagger.securitySchemes` | `Record<string, ISecurityScheme>` | unset | `type`: `'apiKey'`, `'http'`, `'oauth2'`, `'openIdConnect'` | `components.securitySchemes` |
 | `http.swagger.security` | `Record<string, string[]>[]` | unset | scheme names from `securitySchemes` | Document-wide security requirement. Override per route with `@security`; see [Documenting routes](02-documenting-routes.md#security) |
@@ -202,18 +202,18 @@ export class PartnerDocsController extends BaseController {
 
 ## Best practices
 
-- Leave `basePath` empty when the documented paths should match `http.controllers.route.prefix`; set it only when a proxy mounts the API under another prefix.
+- Leave `basePath` empty unless a proxy mounts the API under a prefix of its own and removes it. `http.controllers.route.prefix` is always in the documented paths: do not repeat it in `basePath`.
 - Declare security once in `http.swagger.security` and mark public routes with `@security []`, instead of tagging every protected route.
-- Keep `http.swagger.ui.specUrl` at its default; it already follows the route prefix.
+- Keep `http.swagger.ui.specUrl` at its default; it already follows the route prefix. It does not follow `basePath`: behind a proxy prefix set `specUrl`, `cssUrl`, `bundleUrl` and `presetUrl` to the public paths (`/gw/api/docs/swagger.json`, `/gw/docs/ui/...`), and let the proxy also serve `/docs/static/swagger-ui-init.js`, whose path is fixed.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a leading slash doubles it, every path becomes //api/...
-http: { swagger: { basePath: '/api' } }
+// Don't: the route prefix is added anyway, every path becomes /api/api/...
+http: { controllers: { route: { prefix: 'api' } }, swagger: { basePath: 'api' } }
 
 // Do
-http: { swagger: { basePath: 'api' } }
+http: { controllers: { route: { prefix: 'api' } } }
 ```
 
 ```ts
