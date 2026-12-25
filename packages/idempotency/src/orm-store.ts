@@ -193,7 +193,7 @@ export class OrmIdempotencyStore extends IdempotencyStore {
 
 /**
  * false when the Orm of `container` resolved without IdempotencyKeyModel: this package was imported after the Orm read
- * its models and ran its migrations, so `__idempotency` has neither. undefined while the Orm is not resolved.
+ * its models and migrations, so `__idempotency` has neither. undefined while the Orm is not resolved.
  */
 export function ormModelRegistered(container: IContainer): boolean | undefined {
   const orm = container.get(Orm) as Orm | undefined;

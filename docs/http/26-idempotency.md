@@ -23,8 +23,8 @@ import '@spinajs/idempotency';
 ```
 
 The keys live in the store `idempotency.store` names (`OrmIdempotencyStore` by default, see
-[`@spinajs/idempotency`](../idempotency/README.md)). The ORM reads its models and runs migrations when it resolves, so
-the import must come first. `@spinajs/http` loads the package itself only when the first `@Idempotent` route
+[`@spinajs/idempotency`](../idempotency/README.md)). The ORM reads its models and checks that no migration is pending when it
+resolves, so the import must come first. `@spinajs/http` loads the package itself only when the first `@Idempotent` route
 registers, which is too late for the `__idempotency` table. With the ORM store, a route registered after the Orm
 resolved without the model fails the boot with `RouteRegistrationException`. With
 `idempotency.store: 'MemoryIdempotencyStore'` the import is optional.
