@@ -2420,6 +2420,24 @@ describe('schema building', () => {
     expect(result.every((r) => !/^ALTER TABLE `\w+`\s*$/.test(r.expression ?? ''))).to.be.true;
   });
 
+  it('Should rename table after the column changes, which name the old table', () => {
+    const result = schqb()
+      .alterTable('test', (table) => {
+        table.rename('test_new');
+        table.dropColumn('Id');
+        table.int('Counter');
+        table.string('Id2').rename('Id3');
+      })
+      .toDB();
+
+    expect(result.map((x) => x.expression!.trim())).to.deep.equal([
+      'ALTER TABLE `test` DROP COLUMN `Id`',
+      'ALTER TABLE `test` ADD `Counter` INT',
+      'ALTER TABLE `test` RENAME COLUMN `Id2` TO `Id3`',
+      'ALTER TABLE `test` RENAME TO `test_new`',
+    ]);
+  });
+
   it('Should rename column', () => {
     const result = schqb()
       .alterTable('test', (table) => {

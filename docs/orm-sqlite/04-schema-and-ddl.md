@@ -364,7 +364,7 @@ export class ViewAwareSqliteDriver extends SqliteOrmDriver {
 - `.modify()` rebuilds the whole table: it copies every row and holds the database's write lock until the copy commits. Several modified columns in one `alterTable()` share one rebuild.
 - With foreign keys enforced, `.modify()` of a table that another table references throws `NotSupported`, and `dropTable()` of it deletes its rows first: referencing rows reject the drop with `ConstraintViolation` (`kind: 'foreign_key'`), or are deleted with it under `ON DELETE CASCADE`. To change such a table, switch the pragma off around the change, outside any transaction (see [Examples](#change-a-referenced-table-with-foreign-keys-enforced)).
 - `PRAGMA foreign_keys` cannot change inside a transaction: SQLite ignores it there. A migration runs outside one only under `Migration.Transaction.Mode` `None` (the default) or with `transaction = false` on the migration class; see [Migrations](../orm/10-migrations.md).
-- An `alterTable()` with several alterations compiles to several statements, which `SqlDriver.execute()` sends one after another: dropped columns, the table rename, then the column changes. A statement that fails stops the rest, and the ones before it stay applied. The column changes name the old table, so rename a table in an `alterTable()` of its own.
+- An `alterTable()` with several alterations compiles to several statements, which `SqlDriver.execute()` sends one after another: dropped columns, the column changes, then the table rename. A statement that fails stops the rest, and the ones before it stay applied.
 
 ## Best practices
 

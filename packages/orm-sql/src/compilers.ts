@@ -1197,10 +1197,6 @@ export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
       );
     }
 
-    if (this.builder.NewTableName) {
-      _outputs.push(this._renameTable());
-    }
-
     if (this.builder.Columns.length !== 0) {
       _outputs = _outputs.concat(
         this.builder.Columns.map((c) => {
@@ -1224,6 +1220,11 @@ export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
             };
           }),
       );
+    }
+
+    // last, so every statement above still finds the table under its current name
+    if (this.builder.NewTableName) {
+      _outputs.push(this._renameTable());
     }
 
     return _outputs;
