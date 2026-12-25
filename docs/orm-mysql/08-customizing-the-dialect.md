@@ -156,7 +156,7 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 - Registering in the root container (`DI.register(MyCompiler).as(CreateViewCompiler)`) has no effect on MySQL: the driver's child container registers the token itself and answers first.
 - Register a driver subclass before `Orm` resolves. A module imported later changes no existing connection.
 - The `@spinajs/electron` renderer process registers its `RendererOrmDriverBridge` as `'orm-driver-mysql'`: there, `MySqlOrmDriver` is replaced the same way.
-- A statement subclass must implement `clone()`; a cloned query otherwise turns it back into the parent class.
+- A statement subclass must override `clone()`, or a cloned query turns it back into the parent class. Subclasses of `SqlJoinStatement`, `SqlInStatement`, `SqlStartsWithStatement` and `SqlWhereStatement` need no override when they keep the parent's constructor arguments: their `clone()` constructs `this.constructor`.
 
 ## Best practices
 
