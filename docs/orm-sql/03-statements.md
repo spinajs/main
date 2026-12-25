@@ -112,7 +112,7 @@ The operator is uppercased. Column existence is checked earlier, in the core `Wh
 | `SqliteInSetStatement` | `instr(',' \|\| IFNULL(col,'') \|\| ',', ?) > 0` | `@spinajs/orm-sqlite` |
 | `MsSqlInSetStatement` | `CHARINDEX(?, ',' + ISNULL(col,'') + ',') > 0` | `@spinajs/orm-mssql` |
 
-The portable form escapes `~`, `%` and `_` with `escapeLikeValue()` and `LIKE_ESCAPE_CHARACTER` (`~`).
+The portable form escapes `~`, `%` and `_` with `escapeLikeValue()` and `LIKE_ESCAPE_CHARACTER` (`~`). The other three classes extend `SqlInSetStatement` and override only `membership()`, the test of one value.
 
 ## Services and extension points
 
@@ -124,6 +124,7 @@ The portable form escapes `~`, `%` and `_` with `escapeLikeValue()` and `LIKE_ES
 | `DateWrapper`, `DateTimeWrapper` | Column expression for `Wrapper.Date()` / `Wrapper.DateTime()` | `SqlDateWrapper` (`DATE(...)`), `SqlDateTimeWrapper` (`DATETIME(...)`) | Subclass, implement `wrap()`, register |
 | `TextWrapper` | Column expression for `Wrapper.Text()` | `SqlTextWrapper` (`CAST(... AS TEXT)`) | Subclass, override `textType()` (as `MySqlTextWrapper` returns `CHAR`), register `.as(TextWrapper)` |
 | `SqlInStatement` hooks | Bind a long value list as one parameter | `listThreshold` `1000`, `listExpression()` returns `null` (expanded `IN (?, ...)`), `listBinding()` returns JSON text | Subclass, override `listExpression(column)` to return the one-parameter predicate and `listBinding(values)` for its value; lower `listThreshold` when the engine's limit is lower. `valueConverter()` is the per-value conversion `build()` applies. |
+| `SqlInSetStatement.membership(column, value)` | The test that a set holds one value | equality and three `LIKE` patterns | Return `{ sql, bindings }` for the quoted column and one value; `build()` keeps the value checks, the alias, `OR` / `NOT` and the empty list. |
 | `SqlStartsWithStatement.pattern()` | The escaped prefix | `escapeLikeValue(prefix)` (`~`, `%`, `_`) | Override to escape more wildcards, as MSSQL escapes `[` |
 | `SqlWhereStatement.escapeLike(text)` | The escaped text of a `LikeLiteral` | `escapeLikeValue(text)` (`~`, `%`, `_`) | Override to escape more wildcards, as `MsSqlWhereStatement` escapes `[` |
 

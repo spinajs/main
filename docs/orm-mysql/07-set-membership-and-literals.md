@@ -8,7 +8,7 @@ Three small dialect classes decide how MySQL SQL text is written: `BacktickIdent
 
 1. `query.whereInSet('Roles', ['admin', 'editor'])` resolves `InSetStatement` from the connection container with `[column, values, not, tableAlias, model]`. MySQL registered `MySqlInSetStatement`.
 2. `InSetStatement.values()` turns every value into a string. `null` / `undefined` throws `InvalidArgument('set membership value cannot be null or undefined ...')`; a value containing `,` throws `InvalidArgument('... contains the set delimiter "," ...')`.
-3. `build()` writes one `(FIND_IN_SET(?, <column>) > 0)` per value, the column quoted by the injected `IdentifierQuoter`, and binds the value.
+3. `membership()` writes `(FIND_IN_SET(?, <column>) > 0)` for each value, the column quoted by the injected `IdentifierQuoter`, and binds the value.
 4. `combine()` joins them: `OR` for `whereInSet`, `NOT ... AND NOT ...` for `whereNotInSet`. An empty list writes `(1 = 0)`, and `(1 = 1)` for the negation.
 
 ```sql
@@ -53,8 +53,8 @@ No keys. Two flags of the server's `sql_mode` matter:
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Set membership | `InSetStatement`; `@NewInstance()`, constructor `(column, values, not, tableAlias, model?)`; resolved per `whereInSet()` | `MySqlInSetStatement` | `SqlInSetStatement` (portable `LIKE`, from `@spinajs/orm-sql`) | Extend `InSetStatement` or `SqlInSetStatement`, implement `build()` and `clone()`, register `.as(InSetStatement)`. |
-| Prefix test | `StartsWithStatement`; `@NewInstance()`, constructor `(column, prefix, tableAlias)`; resolved per `whereStartsWith()` | `SqlStartsWithStatement` (from `@spinajs/orm-sql`): `` `col` LIKE ? ESCAPE '~' ``, case as the column's collation compares | none | Extend `SqlStartsWithStatement` and override `pattern()`, or extend `StartsWithStatement` and implement `build()` and `clone()`; register `.as(StartsWithStatement)`. |
+| Set membership | `InSetStatement`; `@NewInstance()`, constructor `(column, values, not, tableAlias, model?)`; resolved per `whereInSet()` | `MySqlInSetStatement` | `SqlInSetStatement` (portable `LIKE`, from `@spinajs/orm-sql`) | Extend `SqlInSetStatement`, override `membership(column, value)`, register `.as(InSetStatement)`. |
+| Prefix test | `StartsWithStatement`; `@NewInstance()`, constructor `(column, prefix, tableAlias)`; resolved per `whereStartsWith()` | `SqlStartsWithStatement` (from `@spinajs/orm-sql`): `` `col` LIKE ? ESCAPE '~' ``, case as the column's collation compares | none | Extend `SqlStartsWithStatement` and override `pattern()`, or extend `StartsWithStatement` and implement `build()`; register `.as(StartsWithStatement)`. |
 | Literal quoter | `LiteralQuoter`; `@NewInstance() @Inject(Container)` | `MySqlLiteralQuoter` | | Extend `MySqlLiteralQuoter`, override `quoteBoolean()` or `quoteDate()`; register `.as(LiteralQuoter)`. Do not register `SqlLiteralQuoter` here: it does not escape backslashes. |
 | Identifier quoter | `IdentifierQuoter` | `BacktickIdentifierQuoter` | `DoubleQuoteIdentifierQuoter`, `BracketIdentifierQuoter` | Register another quoter `.as(IdentifierQuoter)`; every compiler picks it up. |
 
@@ -96,35 +96,18 @@ export class TypedDateLiteralsMySqlDriver extends MySqlOrmDriver {
 
 ### Set membership: custom implementation
 
-Match set members case-insensitively, for a `Tags` column filled from user input in mixed case. `clone()` must copy the model, the injected quoter and the `Boolean` connector, or a cloned query loses them.
+Match set members case-insensitively, for a `Tags` column filled from user input in mixed case. `membership()` is the test of one value; the checks of the values, `OR` and `NOT` stay shared.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult } from '@spinajs/orm';
-import { _columnWrap } from '@spinajs/orm-sql';
+import { InSetStatement } from '@spinajs/orm';
+import { SqlInSetStatement } from '@spinajs/orm-sql';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
-import { Autoinject } from '@spinajs/di';
 
 @NewInstance()
-export class CaseInsensitiveInSetStatement extends InSetStatement {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
-    const values = this.values().map((v) => v.toLowerCase());
-
-    return {
-      Bindings: values,
-      Statements: [this.combine(values.map(() => `(FIND_IN_SET(?, LOWER(${column})) > 0)`))],
-    };
-  }
-
-  public clone(): IQueryStatement {
-    const copy = new CaseInsensitiveInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
-    copy.Quoter = this.Quoter;
-    copy.Boolean = this.Boolean;
-    return copy;
+export class CaseInsensitiveInSetStatement extends SqlInSetStatement {
+  protected membership(column: string, value: string) {
+    return { sql: `(FIND_IN_SET(?, LOWER(${column})) > 0)`, bindings: [value.toLowerCase()] };
   }
 }
 
@@ -142,7 +125,6 @@ export class CaseInsensitiveSetsMySqlDriver extends MySqlOrmDriver {
 
 - `FIND_IN_SET` cannot use an index: a `whereInSet()` filter scans every row it reaches.
 - A set value cannot contain `,`; the statement throws instead of matching neighbouring members.
-- `MySqlInSetStatement.clone()` copies the column, values, negation, alias, model, quoter and `Boolean` connector. `OnJoin` does not survive `clone()`, as for every statement.
 - `MySqlLiteralQuoter` only writes values into SQL that the server stores (views, events). It is not a substitute for bindings.
 
 ## Best practices
@@ -189,6 +171,6 @@ export async function activeEditors() {
 ## Related
 
 - [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md): the quoter contracts and helpers.
-- [Statements](../orm-sql/03-statements.md): `InSetStatement`, `combine()` and the `clone()` contract.
+- [Statements](../orm-sql/03-statements.md): `InSetStatement`, `membership()` and `combine()`.
 - [Converters and hydration](../orm/04-converters-and-hydration.md): `@Set()` and how set columns are written.
 - [Schema, views and events](06-schema-views-and-events.md): where literals are inlined.

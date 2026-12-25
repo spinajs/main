@@ -1,6 +1,5 @@
-import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult } from '@spinajs/orm';
-import { _columnWrap, SqlLiteralQuoter, SqlTextWrapper } from '@spinajs/orm-sql';
+import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { SqlInSetStatement, SqlLiteralQuoter, SqlTextWrapper } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
 
 /**
@@ -12,33 +11,9 @@ import * as mysql from 'mysql2';
  * dialect that has it.
  */
 @NewInstance()
-export class MySqlInSetStatement extends InSetStatement {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
-    const bindings: string[] = [];
-
-    const expressions = this.values().map((value) => {
-      bindings.push(value);
-      return `(FIND_IN_SET(?, ${column}) > 0)`;
-    });
-
-    return {
-      Bindings: bindings,
-      Statements: [this.combine(expressions)],
-    };
-  }
-
-  public clone(): IQueryStatement {
-    const clone = new MySqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
-    // a hand-constructed clone never goes through the container, so the injected
-    // quoter has to be carried over explicitly
-    clone.Quoter = this.Quoter;
-    clone.Boolean = this.Boolean;
-
-    return clone;
+export class MySqlInSetStatement extends SqlInSetStatement {
+  protected membership(column: string, value: string): { sql: string; bindings: string[] } {
+    return { sql: `(FIND_IN_SET(?, ${column}) > 0)`, bindings: [value] };
   }
 }
 
