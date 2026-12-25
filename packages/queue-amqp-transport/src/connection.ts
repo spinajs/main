@@ -1,5 +1,5 @@
 import { InvalidArgument, UnexpectedServerError, isCrash } from '@spinajs/exceptions';
-import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
+import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, decideDelivery, parseQueueMessage, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import _ from 'lodash';
 import { OptionsSchema } from '@spinajs/configuration';
@@ -628,11 +628,11 @@ export class AmqpQueueClient extends QueueClient {
 
         let qMessage: IQueueMessage;
         try {
-          qMessage = this.fromDelivery(JSON.parse(msg.content.toString()) as IQueueMessage, msg);
+          qMessage = parseQueueMessage(msg.content.toString(), msg.properties.headers, msg.properties.messageId as string | undefined);
         } catch (err) {
           this.Log.error({ error: err, channel: c }, 'Cannot parse incoming message on channel ${channel}, dead-lettering it');
           const stand = unparseableMessage();
-          this.executeDecision(msg, stand, descriptor, decideDelivery(stand, 0, new UnparseableMessageError(err), resolveDeliveryPolicy(this, stand)), ch);
+          this.executeDecision(msg, stand, descriptor, decideDelivery(stand, 0, err, resolveDeliveryPolicy(this, stand)), ch);
           return;
         }
 
@@ -652,16 +652,6 @@ export class AmqpQueueClient extends QueueClient {
 
     descriptor.consumerTag = consumerTag;
     this.Log.success({ channel: c, durable: !!descriptor.durable }, 'Channel ${channel}, durable: ${durable} subscribed and ready to receive messages !');
-  }
-
-  /** The body wins for MessageId; the broker's standard headers win over the body's, since retries and dead letters rewrite them. */
-  protected fromDelivery(message: IQueueMessage, msg: ConsumeMessage): IQueueMessage {
-    const headers = msg.properties.headers;
-    const messageId = message.MessageId ?? (msg.properties.messageId as string | undefined) ?? (headers?.[QueueHeaders.MessageId] as string | undefined);
-    const standard = readQueueHeaders(headers);
-    if (messageId !== undefined) message.MessageId = messageId;
-    if (message.Headers || Object.keys(standard).length > 0) message.Headers = { ...message.Headers, ...standard };
-    return message;
   }
 
   /** A crash stands for a dead consumer: nothing is settled, and the broker redelivers when the channel closes. */

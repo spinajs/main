@@ -2,6 +2,7 @@ import { Autoinject, Injectable, PerInstanceCheck } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 import { Clock } from '@spinajs/durable';
 import { isCrash } from '@spinajs/exceptions';
+import { DateTime } from 'luxon';
 import { decideDelivery, resolveDeliveryPolicy, retryCountOf } from '../delivery.js';
 import type { DeliveryDecision } from '../delivery.js';
 import { QueueClient, QueueMessageType } from '../interfaces.js';
@@ -70,11 +71,12 @@ function wire<T>(value: T): T {
 }
 export { wire as wireCopy };
 
-/** What a subscriber receives: the wire copy with the MessageId header and the transport headers of this copy. */
+/** What a subscriber receives: the wire copy with its CreatedAt as a DateTime, the MessageId header and the transport headers of this copy. */
 function delivered(message: IQueueMessage, headers: Record<string, string> = {}): IQueueMessage {
   const copy = wire(message);
   const all = { ...copy.Headers, ...headers, ...(copy.MessageId ? { [QueueHeaders.MessageId]: copy.MessageId } : {}) };
   if (Object.keys(all).length > 0) copy.Headers = all;
+  if (copy.CreatedAt) copy.CreatedAt = DateTime.fromISO(String(copy.CreatedAt));
   return copy;
 }
 

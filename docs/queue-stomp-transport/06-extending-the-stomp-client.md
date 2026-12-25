@@ -81,7 +81,7 @@ Protected hooks, in the order they run:
 | `ReceiptTimeout` (getter) | per attempt | `receiptTimeout`, else `options.receiptTimeout` | compute it per connection |
 | `handleFailedMessage(message, qMessage, desc, err)` | handler rejected | leave a crash unsettled, otherwise `decideDelivery()` | change the error the decision sees; see [Consuming](03-consuming-retries-and-dead-letters.md#failure-policy-custom-implementation) |
 | `executeDecision(message, qMessage, desc, decision)` | after every decision | ack, republish to the retry target, or `deadLetter()` | observe or count decisions; call `super` |
-| `handleUnparseableMessage(message, desc, err)` | body is not JSON | dead-letter to `defaultQueueDeadLetterChannel` | quarantine elsewhere |
+| `handleUnparseableMessage(message, desc, err)` | body is not a JSON object | dead-letter to `defaultQueueDeadLetterChannel` | quarantine elsewhere |
 | `deadLetter(message, dlq, headers)` | retries exhausted, a non-retryable error, or a poison body | publish with the decision headers and `x-original-destination`, ack | alert, store, add headers; call `super` |
 | `onConnected()` | on each connect, before `flushReadyWaiters()` | replays every subscription, then `flushPendingEmits()` | run your own step on reconnect; call `super` |
 | `flushPendingEmits()` | on each connect | publish every buffered emit | add ordering or a buffer limit |

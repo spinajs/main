@@ -275,6 +275,16 @@ describe('sqs transport: retryMode', () => {
     expect(c.deleted).to.deep.equal(['rh-1']);
   });
 
+  it('standard queue: dead-letters a JSON body that is not an object, before the handler sees it', async () => {
+    const c = await transport(STANDARD, DLQ);
+    const seen: unknown[] = [];
+    const bodies = ['null', '5', '"text"', '[]'];
+    for (const body of bodies) await c.deliver(STANDARD, body, { handler: async (m) => void seen.push(m) });
+
+    expect(seen).to.deep.equal([]);
+    expect(c.sent.map((s) => [s.QueueUrl, s.MessageBody])).to.deep.equal(bodies.map((body) => [DLQ, body]));
+  });
+
   it('FIFO: dead-letters an unparseable body into the group it was received in, deduplicated by the SQS message id', async () => {
     const c = await transport(FIFO, FIFO_DLQ);
     await c.deliver(FIFO, '{nope', { system: { ApproximateReceiveCount: '1', MessageGroupId: 'g-1' } });

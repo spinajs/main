@@ -33,7 +33,7 @@ Every message `QueueService.emit()` sends carries a `MessageId`, and any message
 
 The tenant header is as trustworthy as the broker: whoever can publish to it, or call `QueueClient.emit()` directly and so skip the hooks, can name any tenant.
 
-`RetryCount`, `ForcedCount`, `Error` and `OriginalDestination` belong to the transport: on publish, every shipped transport drops them from `Headers`, so a received message emitted again does not carry a stale retry count. `readQueueHeaders(raw)` picks the standard headers out of a broker's raw headers as strings, and `withoutTransportHeaders(headers)` drops the transport's own; a custom transport calls them on receipt and on publish.
+`RetryCount`, `ForcedCount`, `Error` and `OriginalDestination` belong to the transport: on publish, every shipped transport drops them from `Headers`, so a received message emitted again does not carry a stale retry count. `readQueueHeaders(raw)` picks the standard headers out of a broker's raw headers as strings, and `withoutTransportHeaders(headers)` drops the transport's own, which a custom transport calls on publish. On receipt it calls `parseQueueMessage()`, which reads the headers with the first one ([Transports](04-transports.md#the-transport-contract)).
 
 ```ts sample
 import { QueueEvent, Event } from '@spinajs/queue';
@@ -117,7 +117,7 @@ describeQueueTransportConformance('MyTransport', async () => ({
 }));
 ```
 
-The suite reads its channels from the client's `defaultQueueChannel`, `defaultTopicChannel` and `defaultQueueDeadLetterChannel`. Besides an ack on success and a `MessageId` and `Headers` round trip, it covers retries, dead letters, delays and dropped events; [Testing a transport](11-delivery-contract.md#testing-a-transport) lists the cases and the routing a harness passes.
+The suite reads its channels from the client's `defaultQueueChannel`, `defaultTopicChannel` and `defaultQueueDeadLetterChannel`. Besides an ack on success and a round trip of `MessageId`, `Headers` and `CreatedAt`, it covers retries, dead letters, delays and dropped events; [Testing a transport](11-delivery-contract.md#testing-a-transport) lists the cases and the routing a harness passes.
 
 ## Related
 
