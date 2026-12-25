@@ -4,8 +4,8 @@ import { createClient, serverClientOptions, type ClientDefinition, type ClientOp
 
 const definition: ClientDefinition = {
   users: {
-    get: { method: 'get', path: '/users/{id}', params: ['id'] },
-    create: { method: 'post', path: '/users', params: [], body: 'json' },
+    get: { method: 'get', path: '/users/{id}', args: [{ in: 'path', shape: 'whole' }] },
+    create: { method: 'post', path: '/users', args: [{ in: 'body', shape: 'whole' }] },
   },
   health: { get: { method: 'get', path: '/health' } },
 };

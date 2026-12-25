@@ -25,22 +25,19 @@ describe('path values that would change the request path', () => {
     users: {
       avatar: { method: 'post', path: '/users/{id}/avatar', args: [{ in: 'path', name: 'id', shape: 'value' }, { in: 'multipart', name: 'file', shape: 'value' }] },
       byKeys: { method: 'get', path: '/users/{org}/{id}', args: [{ in: 'path', shape: 'whole' }] },
-      legacy: { method: 'get', path: '/users/{id}', params: ['id'] },
     },
   };
 
   interface Users {
     avatar(id: string, file: Blob): Promise<unknown>;
     byKeys(keys: { org: string; id: string }): Promise<unknown>;
-    legacy(params: { id: string }): Promise<unknown>;
   }
 
   for (const value of ['..', '.', '']) {
-    it(`refuses '${value}' for value, whole and legacy path arguments before any request is made`, async () => {
+    it(`refuses '${value}' for value and whole path arguments before any request is made`, async () => {
       const { client, seen } = recording<{ users: Users }>(definition);
       await expect(client.users.avatar(value, new Blob(['x']))).to.be.rejectedWith(TypeError, `Path parameter 'id' of POST /users/{id}/avatar is '${value}', which would change the request path`);
       await expect(client.users.byKeys({ org: 'acme', id: value })).to.be.rejectedWith(TypeError, `Path parameter 'id'`);
-      await expect(client.users.legacy({ id: value })).to.be.rejectedWith(TypeError, `Path parameter 'id'`);
       expect(seen).to.deep.equal([]);
     });
   }
