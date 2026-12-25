@@ -90,7 +90,7 @@ describe('Browser configuration tests', () => {
   it('Should answer the default for a lazy value that is not ready', async () => {
     let value: string | null = null;
     const lazy = () => new ConfigVar(() => value);
-    DI.register(track(StaticConfigurationSource({ root: lazy(), nested: { lazy: lazy(), empty: null } }))).as(ConfigurationSource);
+    DI.register(track(StaticConfigurationSource({ root: lazy(), nested: { lazy: lazy(), empty: null }, 'mail.from': null }))).as(ConfigurationSource);
 
     const config = await cfg();
     expect(config.get('root', 'fallback')).to.eq('fallback');
@@ -99,6 +99,7 @@ describe('Browser configuration tests', () => {
     expect(config.get('nested.lazy')).to.eq(null);
     expect(config.get('nested.empty', 'fallback')).to.eq(null);
     expect(config.get('missing.path', null)).to.eq(null);
+    expect(config.get('mail.from', 'fallback')).to.eq(null);
 
     value = 'ready';
     expect(config.get('root', 'fallback')).to.eq('ready');

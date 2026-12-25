@@ -56,6 +56,8 @@ export class BrowserFrameworkConfiguration extends Configuration {
   private isLazy(path: string[] | string): boolean {
     const segments = _.toPath(path);
     const parent: unknown = segments.length === 1 ? this.Config : _.get(this.Config, segments.slice(0, -1));
+    // `_.get()` also finds a key that holds a dot, which has no parent object of its own.
+    if (typeof parent !== 'object' || parent === null) return false;
     // The proxy of load() traps reads only, so the descriptor still holds the ConfigVar.
     return Object.getOwnPropertyDescriptor(parent, segments[segments.length - 1])?.value instanceof ConfigVar;
   }
