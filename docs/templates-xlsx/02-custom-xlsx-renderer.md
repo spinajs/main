@@ -22,8 +22,8 @@
 | Member | From | Use |
 | --- | --- | --- |
 | `Type`, `Extension` | `XlsxRenderer` | `'xlsx'` and `'.xlsx'`; override both to add a second engine instead of replacing this one |
-| `renderToFile(template, model, filePath, language?, options?)` | `XlsxRenderer` | Validates the path, renders, writes; call `super.renderToFile()` after preparing the inputs |
-| `render(template, model, language?, options?)` | `XlsxRenderer` | Rejects with `NotSupported`; override it to return content |
+| `renderToFile(template, model, filePath, language?)` | `XlsxRenderer` | Validates the path, renders, writes; call `super.renderToFile()` after preparing the inputs |
+| `render(template, model, language?)` | `XlsxRenderer` | Rejects with `NotSupported`; override it to return content |
 | `resolveLocalPath(template)` | `TemplateRenderer` | Returns a bare path as is; downloads an `fs://` URI through `@spinajs/fs` and returns the local copy |
 | `isUri(template)`, `withCache(template, compile)` | `TemplateRenderer` | URI test and the `templates.cache.mode` cache, unused by `XlsxRenderer` |
 | `Log` | `TemplateRenderer` | The `renderer` logger |
@@ -36,14 +36,14 @@
 
 ### Report progress
 
-Subclass `XlsxRenderer` when you keep its rendering and add steps around it. This one reports a final progress snapshot to `options.onProgress`.
+Subclass `XlsxRenderer` when you keep its rendering and add steps around it. This one reports a final progress snapshot to `options.onProgress`; `Templates` passes `options` as the fifth argument, which `XlsxRenderer` ignores.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { IRenderOptions, RenderPhase, Templates } from '@spinajs/templates';
 import { XlsxRenderer } from '@spinajs/templates-xlsx';
 
-export class FsXlsxRenderer extends XlsxRenderer {
+export class ProgressXlsxRenderer extends XlsxRenderer {
   public async renderToFile(template: string, model: unknown, filePath: string, language?: string, options?: IRenderOptions): Promise<void> {
     const startedAt = Date.now();
     await super.renderToFile(template, model, filePath, language);
@@ -68,7 +68,7 @@ export class FsXlsxRenderer extends XlsxRenderer {
   }
 }
 
-DI.register(FsXlsxRenderer).as(XlsxRenderer);
+DI.register(ProgressXlsxRenderer).as(XlsxRenderer);
 
 export async function exportTenantPayroll(tenant: string, month: string, rows: { employee: string; gross: number }[]): Promise<string> {
   const templates = await DI.resolve(Templates);

@@ -118,7 +118,7 @@ export default {
 };
 ```
 
-Without the schema the base class finds no timeouts: the watchdog closes every page at once. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, which drops the registration made at import.
+Without the schema every render fails with a `TypeError`, because the section above has no `debug`. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, which drops the registration made at import.
 
 ### Replace the default `.png` renderer
 
