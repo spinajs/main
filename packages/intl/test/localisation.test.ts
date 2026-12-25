@@ -155,6 +155,20 @@ describe('Internationalization tests', () => {
     expect(n(10)).to.eq('10 kotów');
   });
 
+  it('should look a phrase its locale lacks up in the default language', async () => {
+    const intl = await DI.resolve<Intl>(Intl);
+    // not the current locale: the fallback is intl.defaultLocale
+    intl.CurrentLocale = 'de';
+
+    expect(intl.__({ phrase: 'world', locale: 'en' })).to.eq('świecie');
+    expect(intl.__('hello %s', 'bemon')).to.eq('witaj bemon');
+    expect(intl.__n({ phrase: '%d cats', locale: 'en' }, 3)).to.eq('3 koty');
+
+    expect(intl.__({ phrase: 'hello', locale: 'en' })).to.eq('hello');
+    expect(intl.__({ phrase: 'invoice.title', locale: 'en' })).to.eq('invoice.title');
+    expect(intl.__n({ phrase: '%d dogs', locale: 'en' }, 2)).to.eq('2 dogs');
+  });
+
   it('should key hashed translations by locale', async () => {
     const intl = await DI.resolve<Intl>(Intl);
     expect(intl.__h('hello')).to.deep.include({ pl: 'witaj' });

@@ -6,7 +6,7 @@
 
 1. The transport downloads the template file and calls `Templates.render(file, model, email.lang)`.
 2. The Handlebars, MJML and Pug engines use `email.lang` as the render language. Without it they use [`guessLanguage()`](../intl/04-request-language.md): the language of the current request, else `intl.defaultLocale`.
-3. `__` and `__n` in the template look the phrase up in the table of that language. A missing phrase prints as written; see [Translating text](../intl/01-translating-text.md#important-behaviour).
+3. `__` and `__n` in the template look the phrase up in the table of that language. A missing phrase prints in the language of `intl.defaultLocale`, or as written when that lacks it too; see [Translating text](../intl/01-translating-text.md#important-behaviour).
 
 ```handlebars title="welcome.handlebars"
 <p>{{__ "Hello %s" name}}</p>

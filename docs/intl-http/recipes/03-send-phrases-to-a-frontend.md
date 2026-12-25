@@ -94,7 +94,7 @@ For translating on the server inside those API calls, see [Translate in the lang
 
 - **Plural phrases are objects.** A `__n()` entry such as `"%d new messages": { "one": "...", "few": "...", "other": "..." }` comes through as an object. The app needs its own plural rules (the browser's `Intl.PluralRules`) to pick the form. See [Show counts with the right plural form](../../intl/recipes/02-plural-forms.md).
 - **The table is loaded once.** `Intl.Locales` is filled when `Intl` resolves. Editing `locales/pl.json` changes the reply only after a restart.
-- **A missing phrase falls back to the key.** The table holds only what the files define; `t()` above returns the phrase itself, like `__()` on the server. To find gaps before release, see [Find and handle missing translations](../../intl/recipes/05-handle-missing-translations.md).
+- **A missing phrase falls back to the key.** The table holds only what the files define; `t()` above returns the phrase itself, while `__()` on the server tries `intl.defaultLocale` first. To find gaps before release, see [Find and handle missing translations](../../intl/recipes/05-handle-missing-translations.md).
 - **The allow-list is fixed at decoration time.** `@Lang(['en', 'pl'])` does not follow `intl.locales`. Update both when you add a language, and keep `intl.defaultLocale` in the list or a request without a language answers `400`.
 - **`Cache-Control: public` with a cookie.** `Vary: Cookie` makes a shared cache key on the whole cookie header. Request the table with `?lang=` from the app, and read [`Vary` and shared caches](../01-request-language.md#vary-and-shared-caches) before caching it on a CDN.
 

@@ -133,24 +133,22 @@ export class SpineJsInternationalizationFromJson extends Intl {
    * @param args  - argument passed to formatted text
    */
   public __(text: string | IPhraseWithOptions, ...args: any[]): string {
-    let locTable;
-    let toLocalize;
-
     if (!text) return '';
 
-    if (_.isString(text)) {
-      locTable = (this.Locales as any)[this.CurrentLocale];
-      toLocalize = text;
-    } else {
-      locTable = (this.Locales as any)[text.locale] ?? (this.Locales as any)[this.CurrentLocale];
-      toLocalize = text.phrase;
-    }
+    const { phrase, translation } = this.lookup(text);
+    return util.format(translation ?? phrase, ...args);
+  }
 
-    if (!locTable) {
-      return util.format(toLocalize, ...args);
-    }
+  /**
+   * The translation of a phrase, with the locale it comes from, whose plural rule applies to it.
+   */
+  private lookup(text: string | IPhraseWithOptions) {
+    const tables = this.Locales as Record<string, Record<string, any> | undefined>;
+    const phrase = _.isString(text) ? text : text.phrase;
+    const chosen = !_.isString(text) && tables[text.locale] ? text.locale : this.CurrentLocale;
+    const locale = tables[chosen]?.[phrase] === undefined ? this.Configuration.get<string>('intl.defaultLocale') : chosen;
 
-    return util.format(locTable[toLocalize] ?? toLocalize, ...args);
+    return { phrase, locale, translation: tables[locale]?.[phrase] };
   }
 
   /**
@@ -162,29 +160,17 @@ export class SpineJsInternationalizationFromJson extends Intl {
    * @example use like `__n("%s cats", 1) returns '1 cat'`
    */
   public __n(text: string | IPhraseWithOptions, count: number): string {
-    let toLocalize;
-    let locale: string;
-
     if (!text) return '';
 
-    if (_.isString(text)) {
-      locale = this.CurrentLocale;
-      toLocalize = text;
-    } else {
-      // the plural rule has to match the table the phrase is taken from
-      locale = (this.Locales as any)[text.locale] ? text.locale : this.CurrentLocale;
-      toLocalize = text.phrase;
-    }
+    const { phrase, locale, translation } = this.lookup(text);
 
-    const phrase = (this.Locales as any)[locale]?.[toLocalize];
-
-    if (/%/.test(toLocalize) && phrase) {
+    if (/%/.test(phrase) && translation) {
       const pluralVerb = _pluralRule(locale)?.(count) ?? 'other';
 
-      if (pluralVerb !== 'other' && phrase[pluralVerb]) {
-        return _format(phrase[pluralVerb]);
-      } else if (phrase.other) {
-        return _format(_getInterval(phrase.other, count));
+      if (pluralVerb !== 'other' && translation[pluralVerb]) {
+        return _format(translation[pluralVerb]);
+      } else if (translation.other) {
+        return _format(_getInterval(translation.other, count));
       }
 
       return this.__(text, count);
