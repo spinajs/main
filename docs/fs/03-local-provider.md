@@ -6,7 +6,7 @@
 
 1. `fsService` [checks the provider entry](01-providers-and-configuration.md#provider-options) and creates `fsNative` with it as `Options`. Missing options throw `IOFail`.
 2. `fsNative.resolve()` turns a relative `basePath` into an absolute one (`path.resolve()` against `cwd`).
-3. It creates the base directory with its parents when it is missing, and logs a warning.
+3. It creates the base directory with its parents when it is missing, and logs a warning. Without `basePath` it creates nothing.
 4. Each public action normalises its paths against `BasePath` first (see [Path normalisation](07-middlewares.md#path-normalisation)). `..` above the root, a NUL byte and a drive or UNC path outside `BasePath` throw `InvalidArgument`.
 5. The `doX` hook resolves the normalised path with `resolvePath()`:
    - no `basePath`: the path is returned unchanged, so it is relative to the process `cwd`;
