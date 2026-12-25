@@ -33,6 +33,13 @@ describe('fsS3 signedUrl – unit tests', function () {
     expect(sign.firstCall.args[1]).to.equal(until);
   });
 
+  it('passes disposition to the signer', async () => {
+    const sign = sinon.stub().resolves('https://signed');
+    await provider({ sign }).signedUrl('a.txt', { disposition: 'attachment' });
+
+    expect(sign.firstCall.args).to.deep.equal(['a.txt', undefined, 'attachment']);
+  });
+
   it('signs with the signer default when until is absent', async () => {
     const sign = sinon.stub().resolves('https://signed');
     const p = provider({ sign });

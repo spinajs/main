@@ -35,7 +35,7 @@ export default {
         name: 'invoices',
         bucket: '<invoices-bucket>',
         createBucketIfNotExists: false,
-        signer: { service: 'InvoiceDownloadSigner' },
+        signer: { service: 'S3UrlSigner' },
       },
       {
         service: 'fsS3',
@@ -54,34 +54,7 @@ export default {
 };
 ```
 
-3. Write the invoice signer. `signedUrl()` accepts a `disposition`, but the shipped signers do not apply it, so a subclass of `S3BucketSigner` asks S3 for the `Content-Disposition` and `Content-Type` headers in the presigned request itself. Keep `@NewInstance()`: each provider gets its own signer with its own bucket and client.
-
-```ts sample
-import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Injectable, NewInstance } from '@spinajs/di';
-import { S3BucketSigner } from '@spinajs/fs-s3';
-import { DateTime } from 'luxon';
-import { basename } from 'path';
-
-@Injectable()
-@NewInstance()
-export class InvoiceDownloadSigner extends S3BucketSigner {
-  public async sign(path: string, until?: DateTime): Promise<string> {
-    const command = new GetObjectCommand({
-      Bucket: this.options.bucket,
-      Key: path,
-      ResponseContentDisposition: `attachment; filename="invoice-${basename(path)}"`,
-      ResponseContentType: 'application/pdf',
-    });
-
-    return getSignedUrl(this.options.s3Client, command, { expiresIn: this.getExpiresInSeconds(until) });
-  }
-}
-```
-
-4. Import the signer's module before `fsService` resolves, so its name is registered when the provider looks it up.
-5. Ask for links. The code is the same for both signers; only the lifetime fits the use.
+3. Ask for links. `disposition` is the `Content-Disposition` header S3 answers with, here to save the file under a readable name. `CloudFrontUrlSigner` ignores it.
 
 ```ts sample
 import '@spinajs/fs-s3';
@@ -99,7 +72,10 @@ export class DownloadLinks {
 
   public async invoice(invoiceNo: string) {
     const expiresAt = DateTime.now().plus({ minutes: 10 });
-    const url = await this.Invoices.signedUrl(`2026/${invoiceNo}.pdf`, { until: expiresAt });
+    const url = await this.Invoices.signedUrl(`2026/${invoiceNo}.pdf`, {
+      until: expiresAt,
+      disposition: `attachment; filename="invoice-${invoiceNo}.pdf"`,
+    });
     return { url, expiresAt: expiresAt.toISO() };
   }
 
@@ -113,14 +89,14 @@ export class DownloadLinks {
 
 1. At boot, `fsS3.resolve()` calls `DI.resolve(signer.service, [{ ...signer, bucket, s3Client }])`. An unknown name rejects the boot.
 2. `signedUrl(key, { until })` runs the file middlewares with a `share` target, then `fsS3` sends one `HeadObject`: a missing object throws `IOFail`.
-3. The signer's `sign(key, until)` builds the URL. `S3BucketSigner` presigns locally with the provider's client and credentials; `CloudFrontSigner` signs a policy with the private key. Neither calls AWS.
-4. S3 or CloudFront checks the signature and the expiry when the browser opens the link. The response headers asked for in the presigned request (`ResponseContentDisposition`, `ResponseContentType`) are part of what is signed.
+3. The signer's `sign(key, until, disposition)` builds the URL. `S3BucketSigner` presigns locally with the provider's client and credentials; `CloudFrontSigner` signs a policy with the private key. Neither calls AWS.
+4. S3 or CloudFront checks the signature and the expiry when the browser opens the link. The `disposition` is part of what is signed.
 
 See [Signed URLs](../04-signed-urls.md) for the signer contract and more custom signers.
 
 ## Variations
 
-- **Default presigned links.** `signer: { service: 'S3UrlSigner' }` needs no code: the browser gets the object with the `Content-Type` it was stored with.
+- **Another `Content-Type`.** The browser gets the object with the one it was stored with. Subclass `S3BucketSigner` and set `ResponseContentType` in its `GetObjectCommand` to answer with another; keep `@NewInstance()` on it, and import it before `fsService` resolves.
 - **One rule for every `S3UrlSigner` provider.** `DI.register(MySigner).as('S3UrlSigner')` before `fsService` resolves replaces the default signer everywhere: [Signed URLs](../04-signed-urls.md#signer-replace-the-default-for-every-provider).
 - **Plain CDN URLs for public assets.** A standalone class with `sign(path, until?)` can return unsigned URLs: [Signed URLs](../04-signed-urls.md#signer-public-cdn-without-signing).
 - **Who may create links.** `@spinajs/authz-fs` checks the `share` access and caps `until`: [Checks on file actions](../../authz-fs/02-checks-on-file-actions.md).
