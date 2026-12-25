@@ -201,7 +201,7 @@ public login() { ... }
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `config` | `string` or `false` | none | `false` alone (`@RateLimit({ config: false })`, no other option): the route is declared unlimited in code. Nothing is mounted, the global floor is dropped, and a `@RateLimit` of the controller is off on that route. A string: the configuration key read once, when the route is mounted. Its value is `{ limit?, windowSeconds?, by?, headers? }`, merged over `default`, or `false`: the middleware is not mounted on the route at all, so the route has no `RateLimitMiddleware` limit, not even a global `http.routes.middlewares` floor. An unset key uses `default`. `{ limit: 0 }` is not "unlimited": it closes the route. |
+| `config` | `string` or `false` | none | `false` alone (`@RateLimit({ config: false })`, no other option): the route is declared unlimited in code. Nothing is mounted, the global floor is dropped, and a `@RateLimit` of the controller is off on that route. A string: the configuration key, read once, when the route is mounted, unless its root key is [branched](#scope-parts-and-by-tenant). Its value is `{ limit?, windowSeconds?, by?, headers? }`, merged over `default`, or `false`: the middleware is not mounted on the route at all, so the route has no `RateLimitMiddleware` limit, not even a global `http.routes.middlewares` floor. An unset key uses `default`. `{ limit: 0 }` is not "unlimited": it closes the route. |
 | `default` | `IRateLimitSettings` | required with `config` | `{ limit, windowSeconds, by?, headers? }` used when the key is not set (or when there is no `config`). |
 | `limit`, `windowSeconds`, `by` | as in the positional form | | Inline settings, without `config`. Combined with `config` they are refused. |
 | `answer` | `(retryAfterSeconds: number) => Response` | the 429 above | The throttled answer. It sets its own headers, such as `Retry-After`. A closed route (`limit: 0`) passes `windowSeconds`. |
@@ -267,7 +267,7 @@ export default {
 };
 ```
 
-- The numbers are read once, when the route is mounted; a change needs a restart.
+- The numbers are read once, when the route is mounted, and a change needs a restart, unless the root key is [branched](#scope-parts-and-by-tenant): then they are read on every request.
 - The store key is the same as in the positional form, `rate:<METHOD> <path>:<limit>/<window>:<subject>`: changed numbers start fresh windows.
 - `RateLimitMiddleware`'s `limit`, `windowSeconds` and `by` hold the effective settings once the route is mounted.
 - In `http.routes.middlewares` the options form is `options: [{ limit: 600, windowSeconds: 60 }]`, with `headers: true` to send the `X-RateLimit-*` headers; `answer` and `key` need code, so they only come from a decorator or a subclass.
@@ -324,7 +324,7 @@ A package with several configured routes keeps their shipped limits in one table
 | --- | --- |
 | `RateLimitDefaults<N>` | A read-only table of `RateLimitDefault` per route name `N`. |
 | `rateLimitsSchema(defaults, routes, description?, opts?)` | The JSON schema of the package's `rateLimit` object: one `rateLimitSchema(defaults[name], routes[name], opts)` entry per name, `{}` by default, an unknown name refused. `routes` names what each entry limits, for its description. |
-| `configuredRateLimit(root, defaults, opts?)` | A factory `(name, { answer?, key? }) => @RateLimit` reading `<root>.<name>` over `defaults[name]`. A route takes no `headers` of its own: `opts.headers: false` keeps them off every route of the factory, `true` sends them unless the config says otherwise. |
+| `configuredRateLimit(root, defaults, opts?)` | A factory `(name, { answer?, key?, shared? }) => @RateLimit` reading `<root>.<name>` over `defaults[name]`. A route takes no `headers` of its own: `opts.headers: false` keeps them off every route of the factory, `true` sends them unless the config says otherwise. |
 
 ```ts sample
 import { configuredRateLimit, rateLimitsSchema } from '@spinajs/http';
