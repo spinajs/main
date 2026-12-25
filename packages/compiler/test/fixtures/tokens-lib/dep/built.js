@@ -1,0 +1,11 @@
+import { token } from '@spinajs/di';
+import { PREFIX } from './prefixes.js';
+const P = 'mail';
+export const TPL = token(`${P}.tpl`);
+export const CAT = token(PREFIX + '.cat');
+export const MISSING_KEY = token('mail.missing');
+let Q = 'mail';
+Q = 'other';
+export const LET_PREFIXED = token(`${Q}.let`);
+export let LET_DEP = token('mail.let');
+export * from './prefixes.js';
