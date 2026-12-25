@@ -65,7 +65,7 @@ It does not register partials and does not load helpers or partials from files. 
 
 | Extension point | Mechanism | Page |
 | --- | --- | --- |
-| The Handlebars engine itself | `HandlebarsRenderer`, a singleton registered under `TemplateRenderer`; subclass it, `DI.unregister` the default, register yours | [Extending the renderer](04-customizing-the-renderer.md#services-and-extension-points) |
+| The Handlebars engine itself | `HandlebarsRenderer`, a singleton registered under `TemplateRenderer`; subclass it and register yours `.as(HandlebarsRenderer)` | [Extending the renderer](04-customizing-the-renderer.md#services-and-extension-points) |
 | Template context | Override `buildContext(model, language)` | [Extending the renderer](04-customizing-the-renderer.md#buildcontext-add-globals-to-every-template) |
 | Compilation and runtime options | Override `compile(template)`; wrap the delegate to pass `RuntimeOptions` | [Extending the renderer](04-customizing-the-renderer.md#compile-pre-process-sources-or-pass-runtime-options) |
 | File extension and engine type | Override `Extension` and `Type` | [Extending the renderer](04-customizing-the-renderer.md#type-and-extension-serve-hbs-files) |

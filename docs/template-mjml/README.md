@@ -56,7 +56,7 @@ It does not send mail: [`@spinajs/email-smtp-transport`](../email-smtp-transport
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| MJML renderer | `TemplateRenderer` (list element), singleton, registered by `@Injectable(TemplateRenderer)` on import | `MjmlRenderer` (`Type` `mjml`, `Extension` `.mjml`) | your subclass | `DI.unregister(MjmlRenderer)` plus your `@Injectable(TemplateRenderer)` subclass, or a variant with its own `Type` and `Extension`; see [02](02-mjml-renderer-extension.md) |
+| MJML renderer | `TemplateRenderer` (list element), singleton, registered by `@Injectable(TemplateRenderer)` on import | `MjmlRenderer` (`Type` `mjml`, `Extension` `.mjml`) | your subclass | `DI.register(MyMjmlRenderer).as(MjmlRenderer)`, or a variant with its own `Type` and `Extension`; see [02](02-mjml-renderer-extension.md) |
 | Handlebars pre-pass | the `TemplateRenderer` whose `Type` is `'handlebars'`, looked up on every render | `HandlebarsRenderer` from `@spinajs/templates-handlebars` | any renderer with `Type` `'handlebars'` | register or replace it in `@spinajs/templates-handlebars`; see [02](02-mjml-renderer-extension.md#the-handlebars-pre-pass) |
 | MJML compiler hooks | config key `templates.mjml`, read on every render | MJML defaults | `preprocessors`, `skeleton`, `fonts`, `mjmlConfigPath` | set the key; see [01](01-rendering-mjml-templates.md#configuration) |
 

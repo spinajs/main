@@ -7,8 +7,8 @@
 1. Importing `@spinajs/templates-pug` runs `@Injectable(TemplateRenderer)` on `PugRenderer`: the class is registered under the `TemplateRenderer` key and under its own name. No lifetime decorator, so it is a singleton.
 2. `Templates` declares `@Autoinject(TemplateRenderer) Renderers: TemplateRenderer[]`. The first resolve of `Templates` builds `Array.ofType(TemplateRenderer)`: one instance of every registered engine, in registration order. The list is cached.
 3. `Templates.render()` takes the **first** engine whose `Extension` equals the file extension; `Templates.compile()` takes the first whose `Type` matches.
-4. A subclass decorated `@Injectable(TemplateRenderer)` is appended to the list. `PugRenderer` stays in it and stays first for `.pug`, so `DI.unregister(PugRenderer)` must remove it.
-5. Both steps must run before the first `DI.resolve(Templates)`. Registering later does not change the `Renderers` list `Templates` already holds.
+4. `DI.register(MyPugRenderer).as(PugRenderer)` puts your subclass in the place of `PugRenderer` in the list. A subclass decorated `@Injectable(TemplateRenderer)` is appended instead, and `PugRenderer` stays first for `.pug`.
+5. The registration must run before the first `DI.resolve(Templates)`. Registering later does not change the `Renderers` list `Templates` already holds.
 6. At render time your overrides run in the base flow: `withCache()` calls `compile()` on a miss, then `buildContext()` builds the locals for each render. See [Rendering pug templates](01-rendering-pug-templates.md#how-it-works).
 
 ## Overridable members
@@ -37,7 +37,7 @@ A subclass reads the same keys as `PugRenderer`: `templates.pug` and `templates.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `.pug` engine | `TemplateRenderer` and `PugRenderer`, singleton; registered by `@Injectable(TemplateRenderer)` at import; resolved as `Array.ofType(TemplateRenderer)` by `Templates` | `PugRenderer` | None shipped | Replace: `@Injectable(TemplateRenderer)` on a subclass plus `DI.unregister(PugRenderer)`, both before the first `DI.resolve(Templates)`. Extend: override the members above |
+| `.pug` engine | `TemplateRenderer` and `PugRenderer`, singleton; registered by `@Injectable(TemplateRenderer)` at import; resolved as `Array.ofType(TemplateRenderer)` by `Templates` | `PugRenderer` | None shipped | Replace: `DI.register(MyPugRenderer).as(PugRenderer)` before the first `DI.resolve(Templates)`. Extend: override the members above |
 | Render context | `PugRenderer.buildContext()` hook | model plus translation helpers | | Override in the subclass |
 | Compile step | `PugRenderer.compile()` hook | `pug.compileFile()` with `templates.pug` | | Override in the subclass; the result is cached per template |
 
@@ -46,8 +46,8 @@ A subclass reads the same keys as `PugRenderer`: `templates.pug` and `templates.
 Every mail and page needs the brand name, the support address and a date formatter. Override `buildContext()`, keep the translation helpers from `super`, and swap the class in at startup.
 
 ```ts sample
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { PugRenderer } from '@spinajs/templates-pug';
 
 const BRAND = {
@@ -56,7 +56,6 @@ const BRAND = {
   logoUrl: 'https://cdn.acme.com/logo.png',
 };
 
-@Injectable(TemplateRenderer)
 class BrandedPugRenderer extends PugRenderer {
   protected buildContext(model: unknown, language: string): Record<string, unknown> {
     const context = super.buildContext(model, language);
@@ -70,8 +69,8 @@ class BrandedPugRenderer extends PugRenderer {
   }
 }
 
-// PugRenderer is first in the list for `.pug`; take it out so the subclass handles those files.
-DI.unregister(PugRenderer);
+// Takes the place of PugRenderer for `.pug` files.
+DI.register(BrandedPugRenderer).as(PugRenderer);
 
 async function renderOrderConfirmation(orderNo: string, placedAt: Date, language: string): Promise<string> {
   const templates = await DI.resolve(Templates);
@@ -91,13 +90,12 @@ Override `compile()` to wrap the delegate pug returns. The wrapper is cached wit
 
 ```ts sample
 import * as pug from 'pug';
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { PugRenderer } from '@spinajs/templates-pug';
 
 const HTML_COMMENT = /<!--[\s\S]*?-->/g;
 
-@Injectable(TemplateRenderer)
 class MailPugRenderer extends PugRenderer {
   protected async compile(template: string): Promise<pug.compileTemplate> {
     const compiled = await super.compile(template);
@@ -107,7 +105,7 @@ class MailPugRenderer extends PugRenderer {
   }
 }
 
-DI.unregister(PugRenderer);
+DI.register(MailPugRenderer).as(PugRenderer);
 
 async function renderNewsletter(issue: number): Promise<string> {
   const templates = await DI.resolve(Templates);
@@ -122,11 +120,9 @@ Absolute includes resolve against `basedir`. Override `compile()` to pick the fo
 ```ts sample
 import { dirname, join } from 'path';
 import * as pug from 'pug';
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
 import { PugRenderer } from '@spinajs/templates-pug';
 
-@Injectable(TemplateRenderer)
 class TenantPugRenderer extends PugRenderer {
   protected async compile(template: string): Promise<pug.compileTemplate> {
     const path = await this.resolveLocalPath(template);
@@ -138,18 +134,15 @@ class TenantPugRenderer extends PugRenderer {
   }
 }
 
-DI.unregister(PugRenderer);
+DI.register(TenantPugRenderer).as(PugRenderer);
 ```
 
 ## Important behaviour
 
-- **Without `DI.unregister(PugRenderer)` your subclass is never used for `.pug`.** It sits after `PugRenderer` in the list and `Templates` takes the first match.
 - **Give the subclass its own name.** Registering another class named `PugRenderer` throws `BindException`.
-- **`DI.register(MyPugRenderer).as(PugRenderer)` is the short form of the swap.** The subclass takes the place of `PugRenderer` in the list, without `@Injectable()` and `DI.unregister()`.
-- **Order matters.** Register and unregister before anything resolves `Templates` (eg. `HttpServer` of `@spinajs/http` injects it with `@Inject(Templates)`). A later change leaves the cached list as it was.
+- **Order matters.** Register before anything resolves `Templates` (eg. `HttpServer` of `@spinajs/http` injects it with `@Inject(Templates)`). A later change leaves the cached list as it was.
 - **`compile()` runs once per template in `cache` mode.** Per-render data (language, model) belongs in `buildContext()`, never in `compile()`.
 - **`buildContext()` must return a new object.** The base merges into `{}`; mutating `model` leaks helpers into the caller's object.
-- **`DI.unregister(PugRenderer)` removes both registrations** (`TemplateRenderer` and `PugRenderer`), so `DI.resolve(PugRenderer)` afterwards builds a fresh instance outside the list.
 - **The subclass inherits `@Config('templates.pug')`** and the `renderer` logger; redeclare `Options` with another `@Config` path for separate options.
 
 ## Best practices
@@ -166,10 +159,9 @@ DI.unregister(PugRenderer);
 @Injectable(TemplateRenderer)
 class BrandedPugRenderer extends PugRenderer {}
 
-// Do: remove the default from the list as well
-@Injectable(TemplateRenderer)
+// Do: put it in the place of PugRenderer
 class BrandedPugRenderer extends PugRenderer {}
-DI.unregister(PugRenderer);
+DI.register(BrandedPugRenderer).as(PugRenderer);
 ```
 
 ```ts
@@ -191,11 +183,10 @@ protected buildContext(model: unknown, language: string) {
 ### Count renders per template
 
 ```ts sample
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { PugRenderer } from '@spinajs/templates-pug';
 
-@Injectable(TemplateRenderer)
 class CountingPugRenderer extends PugRenderer {
   public readonly Renders = new Map<string, number>();
 
@@ -206,7 +197,7 @@ class CountingPugRenderer extends PugRenderer {
   }
 }
 
-DI.unregister(PugRenderer);
+DI.register(CountingPugRenderer).as(PugRenderer);
 
 async function mostRenderedTemplate(): Promise<string | undefined> {
   const templates = await DI.resolve(Templates);
@@ -223,4 +214,4 @@ async function mostRenderedTemplate(): Promise<string | undefined> {
 - [Rendering pug templates](01-rendering-pug-templates.md): the render flow the overrides plug into.
 - [Additional pug engines](04-additional-pug-engines.md): register a subclass beside `PugRenderer` instead of replacing it.
 - [`@spinajs/templates`](../templates/README.md): `TemplateRenderer`, `CompiledTemplateRenderer` and writing an engine for another language.
-- [`@spinajs/di`](../di/06-multiple-implementations.md): `Array.ofType`, `DI.unregister` and plugin lists.
+- [`@spinajs/di`](../di/06-multiple-implementations.md): `Array.ofType` and plugin lists.
