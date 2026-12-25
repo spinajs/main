@@ -44,6 +44,21 @@ describe('process utilities', () => {
       await expect(withTimeout(never, 10, custom)).to.be.rejectedWith('mine');
     });
 
+    it('withTimeout builds the error only when the span elapses first', async () => {
+      let built = 0;
+      const late = () => {
+        built++;
+        return new Error('mine');
+      };
+
+      await withTimeout(Promise.resolve('ok'), 10, late);
+      await sleep(20);
+      expect(built).to.eq(0);
+
+      await expect(withTimeout(new Promise<number>(() => undefined), 10, late)).to.be.rejectedWith('mine');
+      expect(built).to.eq(1);
+    });
+
     it('withTimeout propagates the underlying rejection', async () => {
       await expect(withTimeout(Promise.reject(new Error('inner')), 50)).to.be.rejectedWith('inner');
     });

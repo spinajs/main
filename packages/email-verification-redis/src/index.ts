@@ -4,7 +4,7 @@ import { Injectable } from '@spinajs/di';
 import { EmailVerificationStore } from '@spinajs/email-verification';
 import type { CachedVerdict, ListEntry, ListKind } from '@spinajs/email-verification';
 import { Log, Logger } from '@spinajs/log';
-import { chunk } from '@spinajs/util';
+import { chunk, settleWithin } from '@spinajs/util';
 import { Redis } from 'ioredis';
 import type { ChainableCommander, RedisOptions } from 'ioredis';
 
@@ -84,18 +84,8 @@ export class RedisEmailVerificationStore extends EmailVerificationStore {
       client.disconnect();
       return;
     }
-    let timer: NodeJS.Timeout | undefined;
-    const settled = await Promise.race([
-      client.quit().then(
-        () => true,
-        () => false,
-      ),
-      new Promise<false>((resolve) => {
-        timer = setTimeout(() => resolve(false), DISPOSE_TIMEOUT_MS);
-      }),
-    ]);
-    clearTimeout(timer);
-    if (!settled) client.disconnect();
+    const quit = await settleWithin(client.quit(), DISPOSE_TIMEOUT_MS);
+    if (quit.status !== 'fulfilled') client.disconnect();
   }
 
   public getVerdict(verifier: string, domain: string): Promise<CachedVerdict | null> {

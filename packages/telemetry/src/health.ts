@@ -1,6 +1,7 @@
 import { AsyncService, Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
+import { withTimeout } from '@spinajs/util';
 
 /** Outcome of a single health check. */
 export type HealthStatus = 'up' | 'degraded' | 'down';
@@ -127,15 +128,9 @@ export class HealthCheckRunner {
     const timeoutMs = this.TimeoutMs;
     const timedOut = new Error(`health check timed out after ${timeoutMs}ms`);
 
-    let timer: NodeJS.Timeout | undefined;
-
     try {
-      const result = await Promise.race([
-        check.check(),
-        new Promise<IHealthResult>((_, reject) => {
-          timer = setTimeout(() => reject(timedOut), timeoutMs);
-        }),
-      ]);
+      // async: a check written in JavaScript may return a plain result, or throw at once.
+      const result = await withTimeout((async () => check.check())(), timeoutMs, timedOut);
 
       return { name: check.Name, status: result.status, message: result.message, data: result.data, durationMs: Date.now() - startedAt };
     } catch (err) {
@@ -144,8 +139,6 @@ export class HealthCheckRunner {
       // A thrown message is driver or library text ( paths, hosts, SQL ) and the report is served to anonymous probes.
       this.Log.warn(err instanceof Error ? err : new Error(String(err)), 'health check %s threw', check.Name);
       return { name: check.Name, status: 'down', message: THREW_MESSAGE, durationMs: Date.now() - startedAt };
-    } finally {
-      if (timer) clearTimeout(timer);
     }
   }
 }

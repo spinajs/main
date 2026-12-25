@@ -10,6 +10,7 @@ import { CacheScope, CacheService, cache, cacheSettings } from '@spinajs/cache';
 import type { Cache, CacheLookup, CacheOptions } from '@spinajs/cache';
 import { BaseController, CacheControl, DataTransformer, IdempotencyScopePart, ParameterType, RouteMiddleware, RouteType, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome, IRouteParameter } from '@spinajs/http';
+import { withTimeout } from '@spinajs/util';
 import { ResponseCacheKeyPart, principalIn, responseCacheKey, responseCacheNamespace } from './key.js';
 import { resolveResponseCacheOptions } from './options.js';
 import type { ResolvedResponseCacheOptions } from './options.js';
@@ -292,17 +293,11 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
    * must not hold the request.
    */
   protected async inStore<T>(storage: IActionLocalStoregeContext, what: string, op: () => Promise<T>): Promise<T | undefined> {
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`the cache did not answer within ${this.Timeout} ms`)), this.Timeout);
-    });
     try {
-      return await Promise.race([this.Storage.run(storage, op), late]);
+      return await withTimeout(this.Storage.run(storage, op), this.Timeout, () => new Error(`the cache did not answer within ${this.Timeout} ms`));
     } catch (error) {
       this.failed(what, 'failed and is read as a miss; further failures of it in the next minute are not logged', error);
       return undefined;
-    } finally {
-      clearTimeout(timer);
     }
   }
 

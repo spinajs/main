@@ -43,17 +43,17 @@ export function nextTick(): Promise<void> {
  *
  * @param promise - operation to bound
  * @param ts - maximum time to wait
- * @param error - error to reject with on timeout ( defaults to a generic timeout Error )
+ * @param error - error to reject with on timeout, or a function that builds it only then ( defaults to a generic timeout Error )
  * @example
  * const data = await withTimeout(fetchData(), TimeSpan.fromSeconds(5));
  */
-export function withTimeout<T>(promise: Promise<T>, ts: TimeSpanLike, error?: Error): Promise<T> {
+export function withTimeout<T>(promise: Promise<T>, ts: TimeSpanLike, error?: Error | (() => Error)): Promise<T> {
   const span = TimeSpan.parse(ts) ?? TimeSpan.ZERO;
   const ms = Math.max(0, span.totalMilliseconds);
 
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(error ?? new Error(`Operation timed out after ${ms}ms`));
+      reject(typeof error === 'function' ? error() : (error ?? new Error(`Operation timed out after ${ms}ms`)));
     }, ms);
 
     promise.then(
