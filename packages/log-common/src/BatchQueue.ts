@@ -186,15 +186,19 @@ export class BatchQueue<T> {
 
   /**
    * Flush any buffered items and await completion. If a flush is already in
-   * flight, wait for it first, then flush any remainder that accumulated. Since
+   * flight, wait for it first, then flush any remainder that accumulated, also
+   * when the running flush failed; its rejection still reaches the caller. Since
    * a single `flush()` drains the ENTIRE buffer, one follow-up flush suffices.
    */
   public async forceFlush(): Promise<void> {
-    if (this.inFlight) {
-      await this.inFlight;
+    try {
+      // no await while idle: a synchronous onFlush then runs before a process.exit() that follows this call
+      if (this.inFlight) {
+        await this.inFlight;
+      }
+    } finally {
+      await this.flush();
     }
-
-    await this.flush();
   }
 
   /**
