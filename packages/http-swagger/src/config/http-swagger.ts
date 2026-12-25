@@ -67,21 +67,11 @@ const httpSwagger = {
       },
     ],
     swagger: {
-      enabled: true,
-      title: 'API Documentation',
-      version: '1.0.0',
-      description: '',
-      basePath: '',
-      servers: [] as { url: string; description?: string }[],
       ui: {
-        cssUrl: '/docs/ui/swagger-ui.css',
-        bundleUrl: '/docs/ui/swagger-ui-bundle.js',
-        presetUrl: '/docs/ui/swagger-ui-standalone-preset.js',
         specUrl: new ConfigVar(() => {
           const prefix = DI.get<Configuration>(Configuration)?.get<string>('http.controllers.route.prefix', '');
           return prefix ? `/${prefix}/docs/swagger.json` : '/docs/swagger.json';
         }),
-        pageTitle: 'API Documentation',
       },
     },
   },

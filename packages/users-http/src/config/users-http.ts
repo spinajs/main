@@ -15,17 +15,6 @@ const usersHttp = {
       'users:delete': {},
     },
   },
-  users: {
-    http: {
-      // see docs/users-http/12-rate-limits.md
-      rateLimit: {
-        create: { limit: 30, windowSeconds: 600, by: 'principal' },
-        security: { limit: 60, windowSeconds: 600, by: 'principal' },
-        list: { limit: 120, windowSeconds: 60, by: 'principal' },
-        metadata: { limit: 60, windowSeconds: 60, by: 'principal' },
-      },
-    },
-  },
 };
 
 export default usersHttp;

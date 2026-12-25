@@ -28,21 +28,6 @@ const scheduler = {
       },
     ],
   },
-  scheduler: {
-    enabled: true,
-    tick: 1000,
-    leaseTtl: 60000,
-    shutdownGrace: 30000,
-    progressFlush: 1000,
-    runLogLimit: 1000,
-    maxStepResultBytes: 65536,
-    emitTimeout: '24h',
-    retention: { enabled: true, schedule: '30 3 * * *', runs: '30d', logs: '7d', errors: '90d' },
-    events: { pollInterval: 1000 },
-    cli: {},
-    tenancy: { reconcileInterval: 60000, concurrency: 10 },
-    schedules: [] as unknown[],
-  },
 };
 
 export default scheduler;

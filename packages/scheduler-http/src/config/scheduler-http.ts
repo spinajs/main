@@ -6,20 +6,6 @@ const schedulerHttp = {
       controllers: [packageLibDir('scheduler-http', 'controllers')],
     },
   },
-  scheduler: {
-    http: {
-      sse: {
-        /**
-         * ms between `: ping` comments on open event streams, keeps proxies from closing idle streams
-         */
-        heartbeat: 15000,
-      },
-      /**
-       * ms a run-now request with `wait: true` waits for the run to end; then it answers 202 with the unfinished run
-       */
-      runWaitTimeout: 30000,
-    },
-  },
   authz: {
     permissions: {
       'scheduler:read': { types: ['scheduler', 'tenant'], description: 'List schedules, runs and error groups, and follow their live events' },

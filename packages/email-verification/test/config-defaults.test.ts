@@ -1,8 +1,26 @@
 import { expect } from 'chai';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { DEFAULT_LIST_SOURCE } from '../src/schema.js';
 import '../src/register-schema.js';
+
+const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// The configuration has no files, so the value can only come from the schema.
+const VALUE_AFTER_IMPORT = `
+import { DI } from '@spinajs/di';
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { pathToFileURL } from 'node:url';
+await import(pathToFileURL(process.argv[1]).href);
+class NoFiles extends FrameworkConfiguration {
+  loadSources() { this.Sources = []; }
+}
+DI.register(NoFiles).as(Configuration);
+console.log(JSON.stringify((await DI.resolve(Configuration)).get('emailVerification.store') ?? null));
+`;
 
 const DEFAULTS = {
   emailVerification: {
@@ -56,4 +74,13 @@ describe('emailVerification configuration defaults', () => {
       lists,
     });
   });
+
+  for (const command of ['AllowDomains', 'BlockDomains', 'ListDomains', 'UnlistDomains']) {
+    it(`of the store is there when only the ${command} command file is loaded`, function () {
+      this.timeout(30000);
+      const file = join(PKG_ROOT, 'lib', 'cli', `${command}.js`);
+      const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', VALUE_AFTER_IMPORT, file], { cwd: PKG_ROOT, encoding: 'utf8' });
+      expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null')).to.equal('MemoryEmailVerificationStore');
+    });
+  }
 });
