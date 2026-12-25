@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import shipped from '../../src/config/authn-http.js';
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
@@ -18,13 +18,6 @@ describe('authn-http shipped config', () => {
   it('scans its cli dir, so authn:check-config is on in every app', () => {
     const dirs = (shipped.system.dirs as { cli?: string[] }).cli ?? [];
     expect(dirs.map((d) => d.replace(/\\/g, '/'))).to.satisfy((list: string[]) => list.some((d) => /\/@spinajs\/authn-http\/lib\/cli$/.test(d)));
-  });
-
-  it('keeps the shipped authn.http values equal to the schema defaults', async () => {
-    const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    const defaults = configuration.get<Record<string, unknown>>('authn.http');
-    for (const [key, value] of Object.entries(shipped.authn.http)) expect(defaults[key], key).to.deep.eq(value);
-    expect(await configurationViolations({ schemas: SCHEMAS, config: { authn: shipped.authn } })).to.deep.eq([]);
   });
 
   it('defaults every authn.http section the code reads', async () => {

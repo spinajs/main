@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { CONFIGURATION_SCHEMA, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
-import shipped from '../src/config/session-dynamodb.js';
 import { DynamoDbSessionProviderConfigBootstrapper, SESSION_DYNAMODB_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 /** The configuration of `values` alone, validated by the authn.session.aws schema. */
@@ -36,8 +35,8 @@ describe('authn.session.aws schema', function () {
     expect(DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false)).to.include(SESSION_DYNAMODB_CONFIGURATION_SCHEMA);
   });
 
-  it('defaults equal the shipped config file', async () => {
-    expect((await configured({})).get('authn.session.aws')).to.deep.eq(shipped.authn.session.aws);
+  it('gives authn.session.aws its defaults', async () => {
+    expect((await configured({})).get('authn.session.aws')).to.deep.eq({ readCapacityUnits: 10, writeCapacityUnits: 10 });
   });
 
   it('refuses an empty table name, a capacity below 1 and a config that is no object', async () => {

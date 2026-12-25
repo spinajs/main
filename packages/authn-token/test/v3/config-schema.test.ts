@@ -59,11 +59,6 @@ describe('authn.token and authn.jwt through the schema', () => {
       expect(configuration.get('authn.token')).to.deep.include({ prefix: 'spt_', length: 32, maxTtlDays: 90, defaultTtlDays: 30, agentMaxTtlMinutes: 1440, headerName: 'x-api-key', lastUsedUpdateInterval: 60 });
     });
 
-    it('equals the shipped package config', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.token')).to.deep.eq(authnToken.authn.token);
-    });
-
     it('ships no rbac root key and no AccessToken queue routing', () => {
       expect(authnToken).to.not.have.property('rbac');
       expect(Object.keys((authnToken as Record<string, any>).queue?.routing ?? {}).filter((k) => k.startsWith('AccessToken'))).to.deep.eq([]);

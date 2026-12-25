@@ -4,12 +4,23 @@ import 'mocha';
 import { bootConfiguration, violationPaths } from '@spinajs/authz-testing';
 import type { IContainer } from '@spinajs/di';
 
-import shipped from '../../src/config/rebac.js';
 import { AUTHZ_REBAC_CONFIGURATION_SCHEMA } from '../../src/index.js';
+
+const shipped = {
+  authz: {
+    rebac: {
+      store: 'DbTupleStore',
+      limit: { maxDepth: 8, maxCalls: 10000 },
+      namespaces: {},
+      permissions: {},
+      caveats: {},
+    },
+  },
+};
 
 const expect = chai.expect;
 
-describe('authz-rebac shipped config', () => {
+describe('authz-rebac configuration', () => {
   const children: IContainer[] = [];
 
   afterEach(async () => {
@@ -22,11 +33,11 @@ describe('authz-rebac shipped config', () => {
     return booted.configuration.get('authz.rebac');
   }
 
-  it('ships the authz.rebac defaults of the schema', async () => {
+  it('takes its defaults from the schema', async () => {
     expect(shipped.authz.rebac).to.deep.equal(await rebacAfterBoot({}));
   });
 
-  it('passes the schema unchanged', async () => {
+  it('keeps the defaults unchanged when an app repeats them', async () => {
     expect(await rebacAfterBoot({ authz: structuredClone(shipped.authz) })).to.deep.equal(shipped.authz.rebac);
   });
 

@@ -715,7 +715,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 13
+      "count": 12
     }
   },
   "packages/authn/test/contracts/audit.test.ts": {

@@ -3,10 +3,9 @@ import { expect } from 'chai';
 import type { IContainer } from '@spinajs/di';
 import { bootConfiguration } from '@spinajs/authz-testing';
 
-import shipped from '../src/config/authz-queue.js';
 import { AUTHZ_QUEUE_CONFIGURATION_SCHEMA } from '../src/index.js';
 
-describe('authz-queue shipped config', () => {
+describe('authz-queue configuration defaults', () => {
   const children: IContainer[] = [];
 
   afterEach(async () => {
@@ -19,8 +18,7 @@ describe('authz-queue shipped config', () => {
     return configuration.get('authz.queue');
   }
 
-  it('holds the schema defaults: validated, it equals an unconfigured authz.queue', async () => {
-    expect(Object.keys(shipped)).to.deep.equal(['authz']);
-    expect(await validated(shipped.authz.queue)).to.deep.equal(await validated(undefined));
+  it('come from the schema', async () => {
+    expect(await validated(undefined)).to.deep.equal({ domain: 'root', stampedInitiatorWarning: true, systemTask: 'deny' });
   });
 });

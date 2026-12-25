@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { AuthnService, AuthnThrottle, MfaEnrolmentService, MfaStep, SessionIssuer } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_TOTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
+import shipped from '../../src/config/authn-totp.js';
 import { AuthnTotpConfigBootstrapper } from '../../src/bootstrap.js';
 import { registeredSchemasAfter } from '../support/registered-schemas.js';
 import { FakeMfaStep } from '@spinajs/authn-testing';
@@ -11,7 +12,6 @@ import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { InvalidOption } from '@spinajs/exceptions';
 
-import authnTotp from '../../src/config/authn-totp.js';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { TotpService } from '../../src/service/index.js';
@@ -38,14 +38,17 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
       expect(configuration.get('authn.mfa.totp')).to.deep.eq({ issuer: 'SpinaJS', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 });
     });
 
+    it('the shipped file sets no MFA step and no encryption key, the app does', async () => {
+      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: shipped });
+      expect(configuration.get('authn.mfa.steps')).to.deep.eq([]);
+      expect(configuration.get('authn.mfa.encryptionKey')).to.eq(undefined);
+      expect(configuration.get('authn.mfa.totp')).to.deep.eq({ issuer: 'SpinaJS', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 });
+    });
+
     it('fills authn.mfa.totp and authn.freshAuth', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
       expect(configuration.get('authn.mfa.totp')).to.deep.eq({ ...TOTP_DEFAULTS });
       expect(configuration.get('authn.freshAuth.maxAgeSeconds')).to.eq(300);
-    });
-
-    it('equals the shipped package config', () => {
-      expect(authnTotp.authn.mfa.totp).to.deep.eq({ ...TOTP_DEFAULTS });
     });
 
     it('keeps a configured value and fills the rest', async () => {

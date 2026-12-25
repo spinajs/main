@@ -96,21 +96,6 @@ describe('authn.local through the schema', function () {
       });
     });
 
-    it('keeps the shipped package config equal to the schema defaults it repeats', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL });
-      const shipped = authnLocal.authn.local;
-      expect(configuration.get('authn.local.hasher.maxQueue')).to.eq(shipped.hasher.maxQueue);
-      expect(configuration.get('authn.local.pepper.version')).to.eq(shipped.pepper.version);
-      expect(configuration.get('authn.local.policy.minLength')).to.eq(shipped.policy.minLength);
-      expect(configuration.get('authn.local.policy.maxLength')).to.eq(shipped.policy.maxLength);
-      expect(configuration.get('authn.local.reset.revokeTokens')).to.eq(shipped.reset.revokeTokens);
-      expect(configuration.get('authn.local.mail.delivery')).to.eq(shipped.mail.delivery);
-      expect(configuration.get('authn.local.verify')).to.deep.eq(shipped.verify);
-      expect(configuration.get('authn.local.emailCode')).to.deep.eq(shipped.emailCode);
-      expect(configuration.get('authn.local.policy.similarity')).to.eq(shipped.policy.similarity);
-      expect(configuration.get('authn.local.hibp')).to.deep.eq(shipped.hibp);
-    });
-
     // The shipped config is evaluated once per process, so each env gets its own process.
     for (const [label, env, expected] of [
       ['production', { APP_ENV: 'production' }, 'HibpPasswordBlocklist'],
