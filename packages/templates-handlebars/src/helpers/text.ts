@@ -210,15 +210,7 @@ export function stripHtml(str: string): string {
  * Usage: {{escapeHtml "<div>"}} → "&lt;div&gt;"
  */
 export function escapeHtml(str: string): Handlebars.SafeString {
-  const text = String(str || '');
-  const map: { [key: string]: string } = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  };
-  return new Handlebars.SafeString(text.replace(/[&<>"']/g, char => map[char]));
+  return new Handlebars.SafeString(Handlebars.escapeExpression(String(str || '')));
 }
 
 /**
