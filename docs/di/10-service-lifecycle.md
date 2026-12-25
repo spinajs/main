@@ -58,7 +58,7 @@ await DI.resolve(Configuration);
 await runPendingBootstrappers();
 ```
 
-The `spinajs` bin runs steps 1 and 2, the second pass after it also imported the [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) modules. It runs no pass after it scans `system.dirs.cli` for commands, so a bootstrapper registered by a module that only a command file imports never runs in the CLI.
+The `spinajs` bin runs all three: the second pass after it also imported the [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) modules, the third after it imported the command files of `system.dirs.cli`.
 
 Bootstrappers typically register process handlers, listeners or DI overrides. A configuration schema needs none: its module [registers it at import](../configuration/06-schema-validation.md#schemas-register-for-a-module).
 

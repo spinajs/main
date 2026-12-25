@@ -43,6 +43,10 @@ async function cli() {
 
     log.success('Welcome to spinajs cli...');
 
+    // Command files register bootstrappers as well. The listing is cached for the class, so Cli does not load them again.
+    await Cli.prototype.Commands;
+    await runPendingBootstrappers(ran);
+
     await DI.resolve(Cli);
 
     // force process exit
