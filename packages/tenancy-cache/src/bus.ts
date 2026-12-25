@@ -36,7 +36,8 @@ function changeOf(tag: string): TenantChange | undefined {
  * Carries tenant changes over the tag bus of `@spinajs/cache`, so the registry cache of every process sharing that bus
  * forgets a changed tenant. Listeners of this process hear a change at once; the copy that comes back from the tag bus
  * is recognised by its stamp and skipped. While the cache cannot be reached it reaches this process only, and retries;
- * once it connects after a failed attempt it tells this process's listeners that every tenant changed.
+ * once it connects after a failed attempt, and whenever the tag bus may have lost deliveries, it tells this process's
+ * listeners that every tenant changed.
  */
 @Singleton()
 @Injectable(TenantChangeBus)
@@ -50,6 +51,7 @@ export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
   private readonly sent = new Set<string>();
   private connection?: Promise<TagTransport>;
   private unsubscribe?: () => void;
+  private stopGaps?: () => void;
   private disposed = false;
   private deaf = false;
   private timer?: NodeJS.Timeout;
@@ -69,11 +71,13 @@ export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
     // Bounded: a cache that never answers must not hold the container's dispose; a late answer no longer subscribes.
     if (connected) await this.bounded(connected).catch(() => undefined);
     try {
+      this.stopGaps?.();
       this.unsubscribe?.();
     } catch (error) {
       // On DI.dispose the tag bus may be disposed first.
       this.warn(error, 'tenancy-cache: leaving the cache tag bus failed');
     }
+    this.stopGaps = undefined;
     this.unsubscribe = undefined;
     await super.dispose();
   }
@@ -104,7 +108,10 @@ export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
   protected connect(): Promise<TagTransport> {
     if (this.connection === undefined) {
       const connecting = this.transport().then((transport) => {
-        if (!this.disposed) this.unsubscribe ??= transport.bus.subscribe((bumps) => this.receive(bumps));
+        if (this.disposed) return transport;
+        this.unsubscribe ??= transport.bus.subscribe((bumps) => this.receive(bumps));
+        // In the same step as subscribe: a pub/sub bus may report a gap right after it.
+        this.stopGaps ??= transport.bus.onGap(() => this.deliver({}));
         return transport;
       });
       this.connection = connecting;
