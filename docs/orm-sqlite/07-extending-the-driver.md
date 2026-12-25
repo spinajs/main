@@ -170,7 +170,7 @@ export async function boot() {
 - Registrations go to the subclass's child container, so they affect only connections that use the subclass.
 - `SqlJoinStatement.build()` refuses to join models whose drivers have different class names (`Cannot join models with different drivers`). Models on a subclass connection cannot be joined with models on a stock `orm-driver-sqlite` connection.
 - The replacement keeps the constructor signature of the class it replaces; builders pass fixed constructor arguments (see each page's services table).
-- A statement subclass must override `clone()`, or a cloned query turns it back into the parent class.
+- A statement subclass needs no `clone()`: a cloned query keeps the class and every field of its statements.
 - `@Injectable(...)` also registers the class under itself, so `DI.resolve(MySubclass)` works in tests.
 
 ## Best practices

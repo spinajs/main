@@ -1,7 +1,7 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IdentifierQuoter, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
-import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder, WrapStatement } from '@spinajs/orm';
+import type { IQueryStatementResult, WrapStatement } from '@spinajs/orm';
 import { _columnWrap, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
 import { DateTime } from 'luxon';
 import pg from 'pg';
@@ -165,12 +165,6 @@ export class PostgresSessionSettingStatement extends SessionSettingStatement {
     };
   }
 
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    const copy = new PostgresSessionSettingStatement(this.Setting, this.Match, (parent ?? this._builder) as WhereBuilder<any>);
-    copy.Quoter = this.Quoter;
-    return copy;
-  }
-
   private column(column: string | Wrap): string {
     const qualifier = qualifierOf(this._builder);
     return column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(column.Wrapper, [column.Column, qualifier]).wrap() : _columnWrap(this.Quoter, column, qualifier);
@@ -182,10 +176,6 @@ export class PostgresRoleMembershipStatement extends RoleMembershipStatement {
   public build(): IQueryStatementResult {
     return { Bindings: [this.Role], Statements: [`pg_has_role(?, 'MEMBER')`] };
   }
-
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    return new PostgresRoleMembershipStatement(this.Role, (parent ?? this._builder) as WhereBuilder<any>);
-  }
 }
 
 @NewInstance()
@@ -196,11 +186,5 @@ export class PostgresPolicyExistsStatement extends PolicyExistsStatement {
   public build(): IQueryStatementResult {
     const read = policiesExist(this.Quoter.quote(this.Table), this.Filter);
     return { Bindings: read.bindings, Statements: [read.sql] };
-  }
-
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    const copy = new PostgresPolicyExistsStatement(this.Table, this.Filter, (parent ?? this._builder) as WhereBuilder<any>);
-    copy.Quoter = this.Quoter;
-    return copy;
   }
 }
