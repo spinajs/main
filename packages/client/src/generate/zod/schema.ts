@@ -8,8 +8,6 @@ import { call, nodesIn, reopen, UNKNOWN, use, valueCode, type Before, type Check
 import { isJson, isPartial, refsIn, type Json, type NamedSchema, type SchemaGraph } from './refs.js';
 
 /** Where the builder is: the node's location, the declaration it belongs to, and whether a getter already defers it. */
-export type LoopState = 'lax' | 'strict' | 'none';
-
 export interface Scope {
   at: Location;
   /** The key of the declaration being built; undefined for a schema printed inline. */
@@ -29,11 +27,6 @@ export interface Scope {
   short?: boolean;
   /** The data has no parent to assign into: the validation root and its combinator members. Absent: whether the pointer is empty. */
   rooted?: boolean;
-  /**
-   * Whether the node is validated once per item or key by its parent, and how Ajv's `contains` answers an empty array there:
-   * `lax` passes it, as the schema is the loop's variable; a `not` gives its schema a variable of its own, `strict`. See `loopChild`.
-   */
-  loop?: LoopState;
 }
 
 /**
@@ -283,8 +276,6 @@ export class ZodBuilder {
   private mergeDepth = 0;
   /** Counts the replays that were cut (ZOD005): a node that asked for one and saw it change accepts anything. */
   private cuts = 0;
-  /** Set by a parent just before it builds the schema it validates once per item or key: the next node built is looped. */
-  private loopChild: LoopState | undefined;
   /** How many replays are being built inside one another. */
   private replaysOpen = 0;
   /** The allOf member a part was made from, to give it what the members before it left in Ajv's variable. */
@@ -317,14 +308,6 @@ export class ZodBuilder {
     return { ...call('intersection', { node: inner }, { node: b }), outerChecks: [check] };
   }
 
-  /** Ajv gives a contains in the member of a union or in a branch the memory of that member, not the loop's: not modelled. */
-  private cutLoopChild(schema: Json, scope: Scope, loop: LoopState | undefined): ZodNode | undefined {
-    if (loop !== 'lax' || !this.containsInUnion(schema, scope.at.schema)) return undefined;
-    this.diagnostics.report('ZOD005', scope.at, 'a contains in a union or a conditional of a schema validated once per item or key answers an empty array with the verdict of the one before in that member; this node accepts any value');
-    this.cuts++;
-    return this.permissive(schema);
-  }
-
   private boolean(schema: unknown, at: Location): ZodNode {
     if (schema === true) return UNKNOWN;
     if (schema === false) return call('never');
@@ -332,14 +315,19 @@ export class ZodBuilder {
     return UNKNOWN;
   }
 
-  public node(schema: unknown, given: Scope): ZodNode {
-    // A node is looped when its parent says so, or was and is a part of the same schema (a combinator member, a test).
-    const loop = this.loopChild;
-    const outer: Scope = { ...given, loop: loop ?? given.loop };
-    this.loopChild = undefined;
+  /**
+   * A schema its parent checks once per item or key, when a `contains` runs on the variable of that loop: Ajv then answers
+   * an empty array with the verdict of the item before, so the schema accepts any value.
+   */
+  private containsInLoop(schema: unknown, at: Location): ZodNode | undefined {
+    if (!this.reachesContains(schema, at.schema)) return undefined;
+    this.diagnostics.report('ZOD003', at, "'contains' in a schema checked once per item or key is not mapped: the server answers an empty array there as it answered the item before; this schema accepts any value");
+    this.cuts++;
+    return this.permissive(schema);
+  }
+
+  public node(schema: unknown, outer: Scope): ZodNode {
     if (!isJson(schema)) return this.boolean(schema, outer.at);
-    const unmodelled = this.cutLoopChild(schema, outer, loop);
-    if (unmodelled) return unmodelled;
     const rooted = outer.rooted ?? outer.at.pointer === '';
     const scope: Scope = { ...outer, rooted, top: false };
     this.reportUnmapped(schema, scope);
@@ -361,22 +349,11 @@ export class ZodBuilder {
     };
   }
 
-  private looping<T>(loop: LoopState | undefined, build: () => T): T {
-    this.loopChild = loop;
-    try {
-      return build();
-    } finally {
-      this.loopChild = undefined;
-    }
-  }
-
   private host(scope: Scope): KeywordHost {
     return {
       at: scope.at,
       variant: scope.variant ?? 'request',
       short: scope.short === true,
-      loop: scope.loop ?? 'none',
-      reachesContains: (schema) => this.reachesContains(schema, scope.at.schema),
       leftUnchecked: (at) => this.diagnostics.report('ZOD005', at, 'what this keyword reads accepts more than the server does (ZOD005); the keyword is left unchecked'),
       cutIn: (build) => {
         const mark = this.cuts;
@@ -384,7 +361,11 @@ export class ZodBuilder {
         return { value, cut: this.cuts !== mark };
       },
       format: (name) => this.format(name),
-      subject: (schema, at, options) => this.looping(options?.loop, () => this.subject(schema, { ...scope, at, typePath: undefined, rooted: options?.rooted ?? scope.rooted, short: options?.short ?? scope.short, plain: true })),
+      subject: (schema, at, options) => {
+        const inner: Scope = { ...scope, at, typePath: undefined, rooted: options?.rooted ?? scope.rooted, short: options?.short ?? scope.short, plain: true };
+        const unmapped = options?.loop ? this.containsInLoop(schema, at) : undefined;
+        return unmapped ? this.usable(unmapped, inner) : this.subject(schema, inner);
+      },
       afterIf: (schema) => this.afterIf(schema, scope),
       afterObject: (schema) => this.afterObject(schema, scope),
       afterItems: (schema) => this.afterItems(schema, scope, false),
@@ -611,13 +592,6 @@ export class ZodBuilder {
     return this.variantName(entry, scope.variant ?? 'request');
   }
 
-  /** Ajv inlines a reference to a schema without references, which shares the loop's variable: a compiled one does not. */
-  private inlineLooped(entry: { schema: unknown; owner: string; pointer: string }, scope: Scope): ZodNode | undefined {
-    if (scope.loop !== 'lax' && scope.loop !== 'strict') return undefined;
-    if (refsIn(entry.schema).length > 0 || !this.reachesContains(entry.schema, entry.owner)) return undefined;
-    return this.node(entry.schema, { ...scope, at: { schema: entry.owner, pointer: entry.pointer } });
-  }
-
   /** A reference to a declaration that a pass before found cut: what reads it here is cut too. */
   private readCut(ref: string, key: string, entry: NamedSchema, scope: Scope): void {
     const read: Variant = scope.variant === 'coerced' && this.variantName(entry, 'coerced') !== entry.name ? 'coerced' : scope.variant === 'reply' ? 'reply' : 'request';
@@ -635,8 +609,6 @@ export class ZodBuilder {
     }
     const acceptsUndefined = acceptsAnything(entry.schema);
     this.readCut(ref, key, entry, scope);
-    const inlined = this.inlineLooped(entry, scope);
-    if (inlined) return inlined;
     const name = this.nameOf(entry, scope);
     if (this.graph.cyclic(scope.current, key) && !scope.deferred) {
       if (scope.state) scope.state.annotated = true;
@@ -656,22 +628,11 @@ export class ZodBuilder {
     if ('contains' in schema) return true;
     const members = ['allOf', 'anyOf', 'oneOf'].flatMap((k) => (Array.isArray(schema[k]) ? (schema[k] as unknown[]) : []));
     const tests = ['not', 'if', 'then', 'else'].map((k) => schema[k]);
-    if ([...members, ...tests].some((m) => this.reachesContains(m, owner, depth + 1))) return true;
+    const merged = this.mergedSchemas(schema, { schema: owner, pointer: '' }).map((m) => m.schema);
+    if ([...members, ...tests, ...merged].some((m) => this.reachesContains(m, owner, depth + 1))) return true;
     if (typeof schema.$ref !== 'string') return false;
     const entry = this.graph.get(this.graph.resolve(schema.$ref, owner) ?? '');
     return entry !== undefined && refsIn(entry.schema).length === 0 && this.reachesContains(entry.schema, entry.owner, depth + 1);
-  }
-
-  /** Whether a `contains` is reached through a union member or a conditional, not through `allOf`, a `not` or an inlined reference. */
-  private containsInUnion(schema: unknown, owner: string, depth = 0): boolean {
-    if (!isJson(schema) || depth > 8) return false;
-    const unions = ['anyOf', 'oneOf'].flatMap((k) => (Array.isArray(schema[k]) ? (schema[k] as unknown[]) : []));
-    if ([...unions, schema.if, schema.then, schema.else].some((m) => this.reachesContains(m, owner))) return true;
-    const through = [...(Array.isArray(schema.allOf) ? (schema.allOf as unknown[]) : []), schema.not];
-    if (through.some((m) => this.containsInUnion(m, owner, depth + 1))) return true;
-    if (typeof schema.$ref !== 'string') return false;
-    const entry = this.graph.get(this.graph.resolve(schema.$ref, owner) ?? '');
-    return entry !== undefined && refsIn(entry.schema).length === 0 && this.containsInUnion(entry.schema, entry.owner, depth + 1);
   }
 
   private constant(value: unknown): ZodNode {
@@ -1279,9 +1240,9 @@ export class ZodBuilder {
     const restSchema = Array.isArray(schema.items) ? schema.additionalItems : schema.items;
     const max = this.limit(schema, 'maxItems', scope);
     const shape = arrayShape(prefix.length, restSchema !== false, this.limit(schema, 'minItems', scope) ?? 0, max);
-    const items = prefix.map((m, i) => this.looping('none', () => this.slot(m, shape.uses[i], { ...scope, at: child(scope.at, 'items', i) })));
+    const items = prefix.map((m, i) => this.slot(m, shape.uses[i], { ...scope, at: child(scope.at, 'items', i) }));
     const restAt = child(scope.at, Array.isArray(schema.items) ? 'additionalItems' : 'items');
-    const rest = restSchema === false || shape.restUses === 0 ? undefined : this.looping('lax', () => this.slot(restSchema, shape.restUses, { ...scope, at: restAt }));
+    const rest = restSchema === false || shape.restUses === 0 ? undefined : (this.containsInLoop(restSchema, restAt) ?? this.slot(restSchema, shape.restUses, { ...scope, at: restAt }));
     const node = this.lengths(items, rest, shape, max);
     return this.arrayKeywords(node, schema, scope);
   }
@@ -1400,7 +1361,8 @@ export class ZodBuilder {
     const checks = this.requiredChecks(required, properties);
     if (isJson(schema.patternProperties)) return { kind: 'object', mode: 'loose', properties, catchall: this.patternCatchall(schema), checks };
     const additional = schema.additionalProperties;
-    const catchall = isJson(additional) ? this.looping('lax', () => this.node(additional, { ...scope, rooted: false, typePath: undefined, at: child(scope.at, 'additionalProperties') })) : undefined;
+    const at = child(scope.at, 'additionalProperties');
+    const catchall = isJson(additional) ? (this.containsInLoop(additional, at) ?? this.node(additional, { ...scope, rooted: false, typePath: undefined, at })) : undefined;
     const node: ZodNode = { kind: 'object', mode: additional === false ? this.closed(checks, scope) : 'loose', properties, ...(catchall && catchall !== UNKNOWN ? { catchall } : {}) };
     if (!catchall || catchall === UNKNOWN) return { ...node, checks };
     const proto: Check = { kind: 'refine', fn: `${this.format('ownProtoAccepted')}((v) => ${use(0)}.safeParse(v).success)`, uses: [this.usable(catchall, scope)], message: 'must match the schema of additional properties' };
@@ -1426,7 +1388,7 @@ export class ZodBuilder {
     const member = scope.typePath === undefined ? undefined : `${scope.typePath}[${literal(name)}]`;
     const objectLike = sources.length === 1 && isJson(sources[0].schema) && !has(sources[0].schema, ['allOf', 'anyOf', 'oneOf', '$ref', 'enum', 'const']);
     const inner: Scope = { ...scope, rooted: false, deferred: scope.deferred || getter, typePath: member && objectLike ? `NonNullable<${member}>` : undefined };
-    const built = sources.map((s) => this.looping('none', () => this.node(s.schema, { ...inner, at: s.at }))).reduce((a, b) => this.intersect(a, b));
+    const built = sources.map((s) => this.node(s.schema, { ...inner, at: s.at })).reduce((a, b) => this.intersect(a, b));
     const node = this.dataConstTyped(built, sources, member, inner);
     if (!getter) return { key: name, node, optional: !required };
     // The interface's own member type cannot disagree with client.ts; a hoisted definition has no interface.
