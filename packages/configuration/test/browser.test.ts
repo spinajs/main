@@ -3,7 +3,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { Configuration, ConfigurationSource, StaticConfigurationSource } from '@spinajs/configuration-common';
+import { Configuration, ConfigurationSource, ConfigVar, StaticConfigurationSource } from '@spinajs/configuration-common';
 
 import { BrowserFrameworkConfiguration } from '../src/configuration.browser.js';
 
@@ -85,6 +85,25 @@ describe('Browser configuration tests', () => {
     expect(config.get('v')).to.eq('high');
     expect(config.get('low')).to.eq(true);
     expect(config.get('high')).to.eq(true);
+  });
+
+  it('Should answer the default for a lazy value that is not ready', async () => {
+    let value: string | null = null;
+    const lazy = () => new ConfigVar(() => value);
+    DI.register(track(StaticConfigurationSource({ root: lazy(), nested: { lazy: lazy(), empty: null }, 'mail.from': null }))).as(ConfigurationSource);
+
+    const config = await cfg();
+    expect(config.get('root', 'fallback')).to.eq('fallback');
+    expect(config.get('nested.lazy', 'fallback')).to.eq('fallback');
+    expect(config.get(['nested', 'lazy'], 'fallback')).to.eq('fallback');
+    expect(config.get('nested.lazy')).to.eq(null);
+    expect(config.get('nested.empty', 'fallback')).to.eq(null);
+    expect(config.get('missing.path', null)).to.eq(null);
+    expect(config.get('mail.from', 'fallback')).to.eq(null);
+
+    value = 'ready';
+    expect(config.get('root', 'fallback')).to.eq('ready');
+    expect(config.get('nested.lazy', 'fallback')).to.eq('ready');
   });
 
   it('Should support a lazy factory static source', async () => {

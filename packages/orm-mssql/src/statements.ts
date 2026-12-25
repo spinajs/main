@@ -1,7 +1,7 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
-import { _columnWrap, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
+import { _columnWrap, SqlDateTimeWrapper, SqlDateWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
  * Membership test against a delimited `@Set()` column, MSSQL dialect.
@@ -162,6 +162,22 @@ export class MsSqlWhereStatement extends SqlWhereStatement {
 export class MsSqlTextWrapper extends SqlTextWrapper {
   protected textType(): string {
     return 'NVARCHAR(4000)';
+  }
+}
+
+/** The instant type of the dialect: a DATETIME2 column has no offset and is read as UTC, as the driver reads it. */
+@NewInstance()
+export class MsSqlDateTimeWrapper extends SqlDateTimeWrapper {
+  public wrap(): string {
+    return `CAST(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)} AS DATETIMEOFFSET)`;
+  }
+}
+
+/** The UTC date, as on the other dialects: a cast to DATE alone takes the day in the offset the value was stored with. */
+@NewInstance()
+export class MsSqlDateWrapper extends SqlDateWrapper {
+  public wrap(): string {
+    return `CAST(SWITCHOFFSET(CAST(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)} AS DATETIMEOFFSET), '+00:00') AS DATE)`;
   }
 }
 
