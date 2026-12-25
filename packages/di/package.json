@@ -31,8 +31,7 @@
     "version": "npm run format && git add -A src"
   },
   "files": [
-    "lib/**/*",
-    "typings/**/*"
+    "lib/**/*"
   ],
   "repository": {
     "type": "git",
@@ -41,8 +40,7 @@
   "keywords": [
     "di",
     "container",
-    "spinajs",
-    "di"
+    "spinajs"
   ],
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/core)",
   "license": "MIT",
