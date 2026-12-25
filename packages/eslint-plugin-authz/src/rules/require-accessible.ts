@@ -3,6 +3,7 @@ import type { TSESTree } from '@typescript-eslint/utils';
 import type ts from 'typescript';
 
 import { isAccessResourceClass, primaryKeyOf } from '../access-resource.js';
+import { createRule, nameOf } from './decorators.js';
 
 /** Static members of an ORM model that start a select query builder. */
 export const QUERY_ROOTS: ReadonlySet<string> = new Set(['where', 'query', 'select', 'all', 'whereExists', 'whereNotExists', 'populate']);
@@ -30,20 +31,13 @@ export type RequireAccessibleMessageIds = 'unscopedQuery' | 'unscopedShortcut';
 
 type Chain = { call: TSESTree.CallExpression; name: string }[];
 
-const createRule = ESLintUtils.RuleCreator<{ recommended: boolean; requiresTypeChecking: boolean }>((name) => `https://github.com/spinajs/main/blob/master/packages/eslint-plugin-authz/README.md#${name}`);
-
-const memberName = (node: TSESTree.MemberExpression): string | undefined => (!node.computed && node.property.type === AST_NODE_TYPES.Identifier ? node.property.name : undefined);
-
-const isSystem = (arg: TSESTree.Node | undefined): boolean =>
-  (arg?.type === AST_NODE_TYPES.Identifier && arg.name === 'SYSTEM') || (arg?.type === AST_NODE_TYPES.MemberExpression && memberName(arg) === 'SYSTEM');
+const isSystem = (arg: TSESTree.Node | undefined): boolean => nameOf(arg) === 'SYSTEM';
 
 /** The callback of `runAs(SYSTEM, reason, fn)` or `x.runAs(SYSTEM, reason, fn)`. */
 function isRunAsCallback(fn: TSESTree.Node): boolean {
   const call = fn.parent;
   if (call?.type !== AST_NODE_TYPES.CallExpression || !call.arguments.some((a) => a === fn)) return false;
-  const callee = call.callee;
-  const runAs = (callee.type === AST_NODE_TYPES.Identifier && callee.name === 'runAs') || (callee.type === AST_NODE_TYPES.MemberExpression && memberName(callee) === 'runAs');
-  return runAs && isSystem(call.arguments[0]);
+  return nameOf(call.callee) === 'runAs' && isSystem(call.arguments[0]);
 }
 
 function insideRunAs(node: TSESTree.Node): boolean {
@@ -61,7 +55,7 @@ function chainOf(root: TSESTree.CallExpression): Chain {
     const member: TSESTree.Node | undefined = node.parent;
     if (member?.type !== AST_NODE_TYPES.MemberExpression || member.object !== node) break;
     const call: TSESTree.Node | undefined = member.parent;
-    const name = memberName(member);
+    const name = nameOf(member);
     if (call?.type !== AST_NODE_TYPES.CallExpression || call.callee !== member || name === undefined) break;
     out.push({ call, name });
     node = call;
@@ -117,7 +111,7 @@ export const requireAccessible = createRule<[RequireAccessibleOptions], RequireA
       CallExpression(node): void {
         const callee = node.callee;
         if (callee.type !== AST_NODE_TYPES.MemberExpression) return;
-        const root = memberName(callee);
+        const root = nameOf(callee);
         if (root === undefined || PRIMARY_KEY_READS.has(root)) return;
         if (!QUERY_ROOTS.has(root) && !KEY_LIST_READS.has(root) && !READ_SHORTCUTS.has(root)) return;
         if (callee.object.type !== AST_NODE_TYPES.Identifier && callee.object.type !== AST_NODE_TYPES.MemberExpression) return;

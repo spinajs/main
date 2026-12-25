@@ -1,6 +1,6 @@
-import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES } from '@typescript-eslint/utils';
 
-import { className, hasAny, memberKeyName } from './decorators.js';
+import { className, createRule, hasAny, memberKeyName } from './decorators.js';
 
 /** Route verb decorators of `@spinajs/http`. */
 export const ROUTE_DECORATORS: ReadonlySet<string> = new Set(['Get', 'Post', 'Put', 'Patch', 'Del', 'Head']);
@@ -16,8 +16,6 @@ export interface RequireAccessOptions {
 }
 
 export type RequireAccessMessageIds = 'unguardedRoute';
-
-const createRule = ESLintUtils.RuleCreator<{ recommended: boolean; requiresTypeChecking: boolean }>((name) => `https://github.com/spinajs/main/blob/master/packages/eslint-plugin-authz/README.md#${name}`);
 
 export const requireAccess = createRule<[RequireAccessOptions], RequireAccessMessageIds>({
   name: 'require-access',
