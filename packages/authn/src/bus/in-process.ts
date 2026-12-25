@@ -1,5 +1,6 @@
 import { Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
+import { ListenerSet } from '@spinajs/util';
 
 import { CredentialChangeBus } from '../contracts/credential-bus.js';
 import type { CredentialChange } from '../contracts/credential-bus.js';
@@ -10,26 +11,15 @@ export class InProcessCredentialChangeBus extends CredentialChangeBus {
   @Logger('authn')
   protected Log: Log;
 
-  private readonly listeners = new Set<(change: CredentialChange) => void>();
+  private readonly listeners = new ListenerSet<CredentialChange>((err, change) => this.report(err, change));
 
   public publish(change: CredentialChange): Promise<void> {
-    for (const listener of [...this.listeners]) {
-      try {
-        listener(change);
-      } catch (err) {
-        this.report(err, change);
-      }
-    }
+    this.listeners.emit(change);
     return Promise.resolve();
   }
 
   public subscribe(listener: (change: CredentialChange) => void): () => void {
-    // Wrapped, so the same function subscribed twice holds two subscriptions.
-    const entry = (change: CredentialChange) => listener(change);
-    this.listeners.add(entry);
-    return () => {
-      this.listeners.delete(entry);
-    };
+    return this.listeners.add(listener);
   }
 
   /** A failing listener must not stop the others, nor the revoke that published. */

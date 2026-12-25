@@ -5,6 +5,7 @@ import type { AuthzChange } from '@spinajs/authz';
 import { CACHE_METRICS, CacheService, stampBumps } from '@spinajs/cache';
 import type { TagBus, TagBump } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
+import { ListenerSet } from '@spinajs/util';
 import { EVERY_DOMAIN, changeBusTags, readAuthzChangeTag } from './tags.js';
 
 /** The part of the cache the bus uses: its tag bus, and the apply of bumps to this process's stores. CacheService is one. */
@@ -30,7 +31,7 @@ export class TagBusChangeBus extends ChangeBus {
 
   protected retryMs = 5000;
 
-  private readonly subscribers = new Set<(c: AuthzChange) => void>();
+  private readonly subscribers = new ListenerSet<AuthzChange>((err) => this.log.error({ error: thrownError(err) }, 'authz change subscriber failed'));
   private readonly sent = new Set<string>();
   private readonly log = engineLog('authz-cache-bus');
   private connection?: Promise<TagTransport>;
@@ -42,7 +43,7 @@ export class TagBusChangeBus extends ChangeBus {
   private timer?: NodeJS.Timeout;
 
   async publish(change: AuthzChange): Promise<void> {
-    this.deliver(change);
+    this.subscribers.emit(change);
     // A disposed bus must not connect again: nothing would end that subscription. A local change re-syncs this process
     // only: the other processes did not miss what this one did.
     if (this.disposed || change.local === true) return;
@@ -64,14 +65,11 @@ export class TagBusChangeBus extends ChangeBus {
   }
 
   subscribe(fn: (c: AuthzChange) => void): () => void {
-    const entry = (c: AuthzChange) => fn(c);
-    this.subscribers.add(entry);
+    const remove = this.subscribers.add(fn);
     // Until the tag bus listens, changes published elsewhere pass this process by.
     if (this.unsubscribe === undefined) this.missed = true;
     this.listen();
-    return () => {
-      this.subscribers.delete(entry);
-    };
+    return remove;
   }
 
   async dispose(): Promise<void> {
@@ -153,7 +151,7 @@ export class TagBusChangeBus extends ChangeBus {
 
   private deliverEverything(): void {
     const resync: AuthzChange = { tags: Object.freeze(['*']), at: new Date(), local: true };
-    this.deliver(Object.freeze(resync));
+    this.subscribers.emit(Object.freeze(resync));
   }
 
   /** Container.dispose() disposes Services only; this bus is a plain singleton and would keep its tag bus subscription. */
@@ -176,23 +174,8 @@ export class TagBusChangeBus extends ChangeBus {
     }
     for (const [domain, tags] of byDomain) {
       const valid: readonly string[] = isValidField(changeTagsField, tags) ? tags : ['*'];
-      this.deliver(Object.freeze({ ...(domain === EVERY_DOMAIN ? {} : { domain }), tags: Object.freeze([...valid]), at: new Date() }));
+      this.subscribers.emit(Object.freeze({ ...(domain === EVERY_DOMAIN ? {} : { domain }), tags: Object.freeze([...valid]), at: new Date() }));
     }
-  }
-
-  private deliver(change: AuthzChange): void {
-    for (const fn of [...this.subscribers]) {
-      try {
-        const result: unknown = fn(change);
-        if (result instanceof Promise) result.catch((err: unknown) => this.fail(err));
-      } catch (err) {
-        this.fail(err);
-      }
-    }
-  }
-
-  private fail(err: unknown): void {
-    this.log.error({ error: thrownError(err) }, 'authz change subscriber failed');
   }
 
   private remember(stamp: string): void {
