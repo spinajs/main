@@ -148,7 +148,7 @@ The probes run unchecked inside the action frame, on `target.fs`, and their erro
 | `rename(src, dst)` | source `read` and `delete`; destination `write` |
 | `zip(paths, dstFs?, dstFile?)` | each source `read`; destination file `write` on `dstFs ?? zipDestination()`. Absent `dstFile` is `tmpname('.zip')` of the destination. |
 | `unzip(src, dst?, dstFs?)` | source `read`; destination dir `write` on `dstFs ?? unzipDestination()`. Absent `dst` is `tmpname()`. |
-| `signedUrl`, `getSignedUrl` | file, `share`. `getSignedUrl` runs as `ctx.action` `'signedUrl'`. |
+| `signedUrl` | file, `share` |
 
 Not checked: `resolvePath`, `tmppath`, `tmpname`, `resolve`, `dispose`. Provider extras that touch files declare their own targets: see [Writing a provider](#writing-a-provider).
 

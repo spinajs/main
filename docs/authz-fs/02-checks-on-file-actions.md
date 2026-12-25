@@ -51,7 +51,7 @@ A path is the ref `{ type: 'file' | 'dir', id: '<fs>:<path>' }`; the filesystem 
 
 ## Signed URLs
 
-`signedUrl` and `getSignedUrl` check `fs:share`. The URL lives until the earliest of:
+`signedUrl` checks `fs:share`. The URL lives until the earliest of:
 
 - the asked `until`, else now plus `defaultTtlSeconds` (900);
 - now plus `maxTtlSeconds`;

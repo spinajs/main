@@ -10,7 +10,7 @@ chai.use(chaiAsPromised);
 const PUBLIC_FILE_METHODS = [
   'download', 'upload', 'hash', 'metadata', 'read', 'readStream', 'write', 'writeStream', 'append',
   'exists', 'stat', 'dirExists', 'isDir', 'list', 'mkdir', 'rm', 'copy', 'move', 'rename',
-  'zip', 'unzip', 'signedUrl', 'getSignedUrl',
+  'zip', 'unzip', 'signedUrl',
 ];
 
 const HOOKS = [
@@ -37,6 +37,5 @@ describe('fsOneDrive', () => {
     expect(() => od.tmppath()).to.throw(MethodNotImplemented);
     expect(() => od.resolvePath('a.txt')).to.throw(MethodNotImplemented);
     await expect(od.signedUrl('a.txt')).to.be.rejectedWith(MethodNotImplemented);
-    await expect(od.getSignedUrl('a.txt')).to.be.rejectedWith(MethodNotImplemented);
   });
 });
