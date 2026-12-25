@@ -205,12 +205,6 @@ export abstract class QueueEvent extends QueueMessage {
 }
 
 /**
- * Jobs are executed only once even if multiple listeners waiting for it. usually used for single method call
- * or time consuming tasks, that need to checked for result and tracked
- *
- * Job results are preserved
- */
-/**
  * Optional richer progress metadata a job may report alongside the numeric
  * percentage - persisted to the job model and exposed by queue-http-progress.
  */
@@ -242,6 +236,12 @@ export interface IJobFailureContext {
   jobId: string;
 }
 
+/**
+ * One listener gets a job, even if several wait for it. Delivery is at least once, so `execute()` can run again.
+ * Usually used for single method call or time consuming tasks, that need to checked for result and tracked
+ *
+ * Job results are preserved
+ */
 export abstract class QueueJob extends QueueMessage implements IQueueJob {
   public JobId: string;
 
