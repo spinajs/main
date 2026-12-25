@@ -17,6 +17,7 @@ const pdf = {
       renderDurationWarning: 5000,
       navigationTimeout: 30000,
       renderTimeout: 30000,
+      blockedAddresses: [],
       debug: {
         close: true,
       },
