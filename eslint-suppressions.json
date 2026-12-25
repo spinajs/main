@@ -2908,9 +2908,6 @@
   "packages/configuration-aws-secretmanager-protocol/src/utils.ts": {
     "prefer-const": {
       "count": 1
-    },
-    "preserve-caught-error": {
-      "count": 1
     }
   },
   "packages/configuration-aws-secretmanager-protocol/test/configuration-source.test.ts": {
