@@ -67,6 +67,8 @@ describe('email fp', function () {
     await DI.resolve(Configuration);
   });
 
+  after(() => DI.unregister(FakeEmailService));
+
   it('_emailSend resolves the email service and sends immediately', async () => {
     await _emailSend(email);
 

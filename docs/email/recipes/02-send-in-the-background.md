@@ -1,6 +1,6 @@
 # Send email in the background
 
-Put the mail on a queue with `sendDeferred()` and return at once; a separate `email-server` worker sends it with queue-level retries, and an `EmailSendFailed` event tells you when a mail is finally lost. An SMTP outage then delays mail instead of failing requests.
+Put the mail on a queue with `sendDeferred()` and return at once; a separate worker process sends it with queue-level retries, and an `EmailSendFailed` event tells you when a mail is finally lost. An SMTP outage then delays mail instead of failing requests.
 
 ## When to use
 
@@ -66,10 +66,23 @@ export async function queueOrderConfirmation(customer: string, orderNo: string):
 }
 ```
 
-3. Run the worker as its own process, next to the app. `email-server` calls `processDeferredEmails()`, which consumes `EmailSend` jobs and sends each one through the normal `send()` pipeline.
+3. Run the worker as its own process, next to the app. `processDeferredEmails()` consumes `EmailSend` jobs and sends each one through the normal `send()` pipeline. The open broker connection keeps the process running.
 
-```sh
-spinajs email-server
+```ts sample title="src/mail-worker.ts"
+import '@spinajs/email-smtp-transport';
+import { DI } from '@spinajs/di';
+import { EmailService } from '@spinajs/email';
+import { fsService } from '@spinajs/fs';
+
+async function main(): Promise<void> {
+  // the senders look up `email.templateFs` when EmailService resolves
+  await DI.resolve(fsService);
+
+  const emails = await DI.resolve(EmailService);
+  await emails.processDeferredEmails();
+}
+
+void main();
 ```
 
 4. Alert when a mail is lost. `EmailSendFailed` is emitted once per mail, after its last attempt.
@@ -95,7 +108,7 @@ sequenceDiagram
   participant App
   participant Service as EmailService
   participant Queue as QueueService
-  participant Worker as email-server
+  participant Worker as mail worker
   App->>Service: sendDeferred(email)
   Service->>Queue: emit(EmailSend)
   Service-->>App: EmailSend
@@ -114,7 +127,7 @@ sequenceDiagram
 - A failed run is retried by the queue. Only the final failure emits `EmailSendFailed`, with the job id, the attempt count and the error message.
 - `EmailSend` is `@Job({ runAs: 'initiator' })`: with [`@spinajs/authz-queue`](../../authz-queue/01-job-authorization.md) the worker reads attachments as the principal that queued the mail.
 
-Details: [Deferred sending](../04-deferred-sending.md) and [CLI commands](../09-cli-commands.md).
+Details: [Deferred sending](../04-deferred-sending.md).
 
 ## Variations
 
@@ -138,9 +151,8 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 ```
 
 - **A monthly report**: queue a new mail from a [scheduled task](../04-deferred-sending.md#send-a-monthly-usage-report). `schedule: { cron }` works only on a transport that repeats messages.
+- **Run the worker from the shell** instead of your own file: `spinajs email-server`. List the mail transport, the queue transport and the ORM driver in `system.cli.imports`, see [CLI commands](../09-cli-commands.md#email-server).
 - **Fewer retries for mail that is worthless late**, eg. a sign-in code: set `retryCount` per mail, or send it with `send()`.
-- **Queue from the shell**: `spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report" -e usage-report.mjml -m ./report-model.json --deferred`.
-- **Run the worker in code** instead of the CLI: `await (await DI.resolve(EmailService)).processDeferredEmails()`.
 
 ## Pitfalls
 
@@ -153,6 +165,5 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 ## See also
 
 - [Deferred sending](../04-deferred-sending.md)
-- [CLI commands](../09-cli-commands.md)
 - [`@spinajs/queue`: connections and routing](../../queue/02-connections-and-routing.md)
 - [Send a templated email with attachments](01-send-a-templated-email.md)
