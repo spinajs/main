@@ -65,7 +65,7 @@ The renderer reads `templates.pdf`; see [Renderer configuration](02-renderer-con
 - Template mode loads the HTML into `about:blank` without a `<base>`: relative URLs do not resolve. Reference assets with `#{__http_template_address__}/logo.png`.
 - HTML mode adds a `<base href>` unless the HTML already declares `<base ...>`. Without `assetBasePath` the page gets no local file.
 - The asset server serves the whole asset directory to the page, on loopback only. Keep templates and their assets in a directory that holds nothing else.
-- The page runs scripts and may load from any address, and its Content-Security-Policy is bypassed (`page.setBypassCSP(true)`). For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
+- The page runs scripts and may load from any address that [`blockedAddresses`](../templates-puppeteer/06-untrusted-content.md#block-chosen-addresses) does not list, and its Content-Security-Policy is bypassed (`page.setBypassCSP(true)`). For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - `render()` throws `NotSupported`, so `Templates.render('x.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` reject.
 - `PdfRenderer` does not create the output directory; the `render-pdf` command does.
 - When the model carries a secret, pass its values in `redact`: a failed template compile then reports none of them, in the log lines and progress messages too. A later error, eg. from your own `performRender()`, is logged without the list; only the error a `Templates` call rejects with is redacted then.

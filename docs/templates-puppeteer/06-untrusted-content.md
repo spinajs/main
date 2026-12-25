@@ -1,6 +1,6 @@
 # Untrusted content
 
-A renderer opens your HTML in a real browser on your server, with your server's network access. That is fine for templates you wrote. When users write the HTML, or part of it, render it with a class that switches scripts off and lets the page load only its own assets.
+A renderer opens your HTML in a real browser on your server, with your server's network access. That is fine for templates you wrote. When users write the HTML, or part of it, render it with a class that switches scripts off and lets the page load only its own assets. When the page also needs public addresses, keep scripts off and [block chosen addresses](#block-chosen-addresses) instead of all others.
 
 ## What a page can do
 
@@ -51,6 +51,47 @@ export async function printUserLetter(html: string, output: string): Promise<voi
 ```
 
 `UntrustedPdfRenderer` is not registered under `TemplateRenderer`, so `Templates` keeps `PdfRenderer` for your own templates. To use it for every `.pdf`, register it as in [Extend a shipped renderer](03-custom-renderers.md#extend-a-shipped-renderer-block-remote-requests). The same `renderContentToFile()` works in a subclass of `ImageRenderer`.
+
+## Block chosen addresses
+
+`blockedAddresses` in the renderer's config (`templates.pdf`, `templates.image` or your own key) lists IP addresses and CIDR subnets a page may not load from. It is empty by default: nothing is checked. This list covers the private, loopback, link-local and unique-local ranges; link-local includes the metadata address of cloud hosts.
+
+```ts title="config/templates.ts"
+export default {
+  templates: {
+    pdf: {
+      blockedAddresses: [
+        '0.0.0.0/8', // this host
+        '10.0.0.0/8', // private
+        '100.64.0.0/10', // shared address space of providers
+        '127.0.0.0/8', // loopback
+        '169.254.0.0/16', // link-local
+        '172.16.0.0/12', // private
+        '192.168.0.0/16', // private
+        '::/128', // this host
+        '::1/128', // loopback
+        'fc00::/7', // unique-local
+        'fe80::/10', // link-local
+      ],
+    },
+  },
+};
+```
+
+- Every `http(s)` request of the page, its iframes and their workers is checked, each redirect again. A host name is resolved first and refused when **any** of its addresses is listed, or when it does not resolve.
+- An IPv4 entry also matches the IPv4-mapped IPv6 form. Host names, wildcards and `a-b` ranges are not entries: they fail the boot with `InvalidConfiguration`. An entry that only looks like an address, or a subnet with host bits set (`10.0.0.1/8`), fails each render with `InvalidOption`.
+- The asset server of the render always answers, also with `127.0.0.0/8` in the list. `data:`, `blob:` and `about:` URLs load; other schemes are refused.
+- A refused request does not fail the render. The log names it with `net::ERR_BLOCKED_BY_CLIENT`.
+- With a list set, a request that a Web Worker sends as soon as it starts can stay unanswered, also to an address that is not listed. Do not let a render wait for it.
+- A subclass that intercepts requests itself passes a priority, `request.continue({}, 0)`. A `request.continue()` without one is final and lets a listed address through.
+
+The list lowers the risk; it is not a boundary:
+
+- **Scripts can get around it.** WebSocket and WebRTC connections, popups, shared workers, workers started by a worker and pages that a script preloads are not reliably checked, and a preloaded page can end up in the output. For HTML that users write, switch scripts off too: `page.setJavaScriptEnabled(false)`, as in the renderer above.
+- **Hints still send a request.** `<link rel="prefetch">` and `<link rel="prerender">` reach a listed address without scripts; the answer does not get into the output. `<link rel="preconnect">` opens a connection.
+- **Chromium resolves the name again.** A DNS answer that changes between the check and the load gets through.
+
+The real boundary is the network: run the renderer on a host or in a container that cannot reach internal servers, for example a [render worker](../queue-templates-pdf/03-render-worker.md) with its own egress rules.
 
 ## Important behaviour
 

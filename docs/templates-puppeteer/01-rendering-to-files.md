@@ -77,6 +77,7 @@ The asset server serves the template's own directory. A model key with the same 
 | `<key>.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
 | `<key>.renderTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables both | `page.setDefaultTimeout()` and the watchdog that closes the page |
 | `<key>.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | Logs a warning when a render takes longer |
+| `<key>.blockedAddresses` | `string[]` | `[]` | IP addresses and CIDR subnets, v4 and v6; no host names | Addresses a page may not load from; see [Block chosen addresses](06-untrusted-content.md#block-chosen-addresses). `[]` checks nothing |
 | `<key>.debug.close` | `boolean` | `true` | `false` keeps it open | `false` keeps the page and its asset server open and disarms all timeouts |
 
 This package ships no config file: `@spinajs/templates-pdf` and `@spinajs/templates-image` ship the values of their keys.

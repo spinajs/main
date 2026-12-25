@@ -12,6 +12,7 @@ import '@spinajs/templates-pug';
 import { AddressInfo } from 'net';
 import { RenderProgressReporter } from './progress.js';
 import { LocalAssetServer } from './asset-server.js';
+import { blockAddresses } from './address-block.js';
 import { BrowserPool } from './browser-pool.js';
 import { loggableEndpoint, noop } from '@spinajs/util';
 
@@ -38,6 +39,8 @@ export interface IPuppeteerRendererOptions {
   navigationTimeout: number;
   /** Page timeout and render watchdog (ms); `0` disables both. */
   renderTimeout: number;
+  /** IP addresses and CIDR subnets (v4, v6) a page may not load from; empty or unset: no request is checked. */
+  blockedAddresses?: string[];
 
   debug: {
     /**
@@ -329,6 +332,9 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
       try {
         progress.phase(RenderPhase.Preparing);
         await page.setBypassCSP(true);
+        if (this.Options.blockedAddresses?.length) {
+          await blockAddresses(page, this.Options.blockedAddresses, `http://127.0.0.1:${httpPort}`);
+        }
         // prepare compiles/builds the HTML then calls markLoading() right before
         // setContent, so template-compile time is separated from resource loading.
         await prepare(page, httpPort, () => progress.phase(RenderPhase.Loading));
