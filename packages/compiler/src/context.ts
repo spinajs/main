@@ -1,14 +1,14 @@
-import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, readFragment, ts, type PackageList, type PluginContext, type PluginOutput, type SchemaHooks } from '@spinajs/compiler-api';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, ts, type PackageList, type PluginContext, type PluginOutput, type SchemaHooks } from '@spinajs/compiler-api';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Diagnostic, ManifestFragment, SourceRef, TypeRef } from '@spinajs/manifest';
 import type { DecoratorInfo } from './decorators.js';
 import { isAbstractClass } from './extractors/abstract.js';
-import { closurePackageJson } from './fragments.js';
+import { fragmentOf } from './dependency-bases.js';
+import { installedPackageJson } from './fragments.js';
 import type { LoadedProgram } from './program.js';
 import { runtimeRefOf, type RuntimeTypeFields } from './runtime-ref.js';
 import { deriveSchema, type DeriveOptions, type JsonSchema } from './schema/derive.js';
-import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember } from './schema/framework-members.js';
+import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember, owningPackage } from './schema/framework-members.js';
 import { sanitizeName } from './schema/naming.js';
 import { unwrapTransparent, wrapperName } from './schema/wrappers.js';
 import { compareStrings } from '@spinajs/util';
@@ -79,10 +79,9 @@ export interface ContextOptions {
 }
 
 function closureFragment(root: string, name: string): ManifestFragment | undefined {
-  const packageJson = closurePackageJson(root, name);
-  if (packageJson === undefined || !existsSync(packageJson)) return undefined;
-  const manifest = (JSON.parse(readFileSync(packageJson, 'utf8')) as { spinajs?: { manifest?: string } }).spinajs?.manifest;
-  return manifest ? readFragment(join(dirname(packageJson), manifest)) : undefined;
+  const packageJson = installedPackageJson(root, name);
+  const owner = packageJson === undefined ? undefined : owningPackage(packageJson);
+  return owner && fragmentOf(owner).fragment;
 }
 
 const isSchema = (value: unknown): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value);

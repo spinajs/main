@@ -49,13 +49,9 @@ function dependencyNames(pkg: PackageJson, isApp: boolean): string[] {
   return [...new Set([pkg.dependencies, pkg.optionalDependencies, pkg.peerDependencies, isApp ? pkg.devDependencies : undefined].flatMap((deps) => Object.keys(deps ?? {})))].sort();
 }
 
-function installedPackageJson(fromDir: string, name: string): string | undefined {
+/** `package.json` of `name`, as the package at `fromDir` resolves it. */
+export function installedPackageJson(fromDir: string, name: string): string | undefined {
   return hoistedPackageJson(fromDir, name) ?? resolvedPackageJson(name, createRequire(join(fromDir, 'package.json')));
-}
-
-/** `package.json` of a member of the closure, as the package at `root` resolves it. */
-export function closurePackageJson(root: string, name: string): string | undefined {
-  return installedPackageJson(root, name);
 }
 
 /**
@@ -102,12 +98,11 @@ function locateFragment(root: string, name: string, require: NodeRequire): Fragm
 }
 
 /** Fragments of the app's whole installed dependency closure, so every package config file the walk loads is listed. */
-export function locateFragments(appRoot: string): Promise<FragmentLocation[]> {
+export function locateFragments(appRoot: string): FragmentLocation[] {
   const root = resolve(appRoot);
   const pkg = readPackageJson(join(root, 'package.json'));
   const require = createRequire(join(root, 'package.json'));
-  const out = dependencyClosure(root, pkg.name)
+  return dependencyClosure(root, pkg.name)
     .map((name) => locateFragment(root, name, require))
     .filter((l): l is FragmentLocation => l !== undefined);
-  return Promise.resolve(out);
 }

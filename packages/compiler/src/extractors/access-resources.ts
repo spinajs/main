@@ -3,13 +3,13 @@ import type { AuthzSection, ModelEntry } from '@spinajs/manifest';
 import { walk, type ExtractorContext } from '../context.js';
 import { findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
 import { modelMembers, type ModelMember } from '../model-members.js';
-import { declaringPackage, owningPackage } from '../schema/framework-members.js';
+import { declaringPackage } from '../schema/framework-members.js';
 import { arrayOrEmpty, compareStrings, isPlainObject } from '@spinajs/util';
 import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
 import { constantValueOf, isPlainJson, memberOf, objectLiteralOf, readsConstantsOnly, type MemberRead } from './object-literals.js';
-import { baseChain, resolveAlias } from '../symbols.js';
-import { fragmentOf } from '../dependency-bases.js';
+import { nearestInChain, resolveAlias } from '../symbols.js';
+import { declaringFragment } from '../dependency-bases.js';
 
 type Resource = AuthzSection['resources'][number];
 type ResourceRelation = Resource['relations'][number];
@@ -139,27 +139,14 @@ function registrationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext)
   return out;
 }
 
-/** A base class from a dependency is only a `.d.ts` here, without decorators: its type is in the dependency's fragment. */
-function dependencyType(symbol: ts.Symbol): string | undefined {
-  const file = symbol.declarations?.[0]?.getSourceFile();
-  const owner = file?.isDeclarationFile ? owningPackage(file.fileName) : undefined;
-  const type = owner && fragmentOf(owner).fragment?.models.find((m) => m.className === symbol.name)?.accessResource;
-  return typeof type === 'string' ? type : undefined;
-}
-
 /** The nearest registered class of the chain, as authz-orm's `entryOf` looks it up. */
-function registrationOf(symbol: ts.Symbol, registrations: Map<ts.Symbol, Registration>, checker: ts.TypeChecker): { type: string; registration?: Registration } | undefined {
-  const declared = checker.getDeclaredTypeOfSymbol(symbol);
-  for (const current of [declared, ...baseChain(checker, declared)]) {
-    const s = current.getSymbol();
-    if (!s) return undefined;
-    const registration = registrations.get(s);
+const registrationOf = (symbol: ts.Symbol, registrations: Map<ts.Symbol, Registration>, ctx: ExtractorContext): { type: string; registration?: Registration } | undefined =>
+  nearestInChain(symbol, ctx.checker, (owner) => {
+    const registration = registrations.get(owner);
     if (registration) return { type: registration.type, registration };
-    const inherited = dependencyType(s);
-    if (inherited) return { type: inherited };
-  }
-  return undefined;
-}
+    const inherited = declaringFragment(owner, ctx)?.models.find((m) => m.className === owner.name)?.accessResource;
+    return inherited ? { type: inherited } : undefined;
+  });
 
 type RelationFacts = Pick<ResourceRelation, 'typeColumn' | 'nullable' | 'unread'>;
 type Unread = NonNullable<ResourceRelation['unread']>[number];
@@ -267,7 +254,7 @@ export function accessResources(ctx: ExtractorContext, files: readonly ts.Source
   const withTypes = models.map((model) => {
     const declaration = modelDeclarationOf(model);
     const symbol = declaration?.name && ctx.checker.getSymbolAtLocation(declaration.name);
-    const found = symbol && registrationOf(symbol, registrations, ctx.checker);
+    const found = symbol && registrationOf(symbol, registrations, ctx);
     if (!symbol || !found) return model;
     covered.add(symbol);
     const node = found.registration?.node;
