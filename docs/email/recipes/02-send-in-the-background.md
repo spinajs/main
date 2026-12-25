@@ -1,6 +1,6 @@
 # Send email in the background
 
-Put the mail on a queue with `sendDeferred()` and return at once; a separate `email-server` worker sends it with queue-level retries, and an `EmailSendFailed` event tells you when a mail is finally lost. An SMTP outage then delays mail instead of failing requests.
+Put the mail on a queue with `sendDeferred()` and return at once; a separate worker process sends it with queue-level retries, and an `EmailSendFailed` event tells you when a mail is finally lost. An SMTP outage then delays mail instead of failing requests.
 
 ## When to use
 
@@ -13,6 +13,7 @@ Put the mail on a queue with `sendDeferred()` and return at once; a separate `em
 - Packages: `@spinajs/email`, `@spinajs/queue`, a queue transport such as [`@spinajs/queue-stomp-transport`](../../queue-stomp-transport/README.md), and a mail transport such as `@spinajs/email-smtp-transport` in the worker.
 - A working `send()` setup, see [Send a templated email with attachments](01-send-a-templated-email.md).
 - A broker both the app and the worker reach.
+- A database for the worker: an ORM driver such as `@spinajs/orm-mysql`, a connection named `queue` (or an alias of that name) and the migrations of `@spinajs/queue` applied with `npx spinajs migrate-up`. The queue keeps a row per job there, see [Job tracking](../../queue/03-job-tracking.md#configuration).
 
 ## Steps
 
@@ -66,10 +67,34 @@ export async function queueOrderConfirmation(customer: string, orderNo: string):
 }
 ```
 
-3. Run the worker as its own process, next to the app. `email-server` calls `processDeferredEmails()`, which consumes `EmailSend` jobs and sends each one through the normal `send()` pipeline.
+3. Run the worker as its own process, next to the app. `processDeferredEmails()` consumes `EmailSend` jobs and sends each one through the normal `send()` pipeline. The open broker connection keeps the process running.
 
-```sh
-spinajs email-server
+```ts sample title="src/mail-worker.ts"
+import '@spinajs/email-smtp-transport';
+import '@spinajs/orm-mysql';
+import '@spinajs/queue-stomp-transport';
+import { Configuration } from '@spinajs/configuration';
+import { Bootstrapper, DI } from '@spinajs/di';
+import { EmailService } from '@spinajs/email';
+import { fsService } from '@spinajs/fs';
+import { Orm } from '@spinajs/orm';
+
+async function main(): Promise<void> {
+  for (const bootstrapper of DI.resolve(Array.ofType(Bootstrapper))) {
+    await bootstrapper.bootstrap();
+  }
+  await DI.resolve(Configuration);
+
+  // every delivered job is tracked in `queue_jobs`
+  await DI.resolve(Orm);
+  // the senders look up `email.templateFs` when EmailService resolves
+  await DI.resolve(fsService);
+
+  const emails = await DI.resolve(EmailService);
+  await emails.processDeferredEmails();
+}
+
+void main();
 ```
 
 4. Alert when a mail is lost. `EmailSendFailed` is emitted once per mail, after its last attempt.
@@ -95,7 +120,7 @@ sequenceDiagram
   participant App
   participant Service as EmailService
   participant Queue as QueueService
-  participant Worker as email-server
+  participant Worker as mail worker
   App->>Service: sendDeferred(email)
   Service->>Queue: emit(EmailSend)
   Service-->>App: EmailSend
@@ -114,7 +139,7 @@ sequenceDiagram
 - A failed run is retried by the queue. Only the final failure emits `EmailSendFailed`, with the job id, the attempt count and the error message.
 - `EmailSend` is `@Job({ runAs: 'initiator' })`: with [`@spinajs/authz-queue`](../../authz-queue/01-job-authorization.md) the worker reads attachments as the principal that queued the mail.
 
-Details: [Deferred sending](../04-deferred-sending.md) and [CLI commands](../09-cli-commands.md).
+Details: [Deferred sending](../04-deferred-sending.md).
 
 ## Variations
 
@@ -139,8 +164,6 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 
 - **A monthly report**: queue a new mail from a [scheduled task](../04-deferred-sending.md#send-a-monthly-usage-report). `schedule: { cron }` sends only the first one.
 - **Fewer retries for mail that is worthless late**, eg. a sign-in code: set `retryCount` per mail, or send it with `send()`.
-- **Queue from the shell**: `spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report" -e usage-report.mjml -m ./report-model.json --deferred`.
-- **Run the worker in code** instead of the CLI: `await (await DI.resolve(EmailService)).processDeferredEmails()`.
 
 ## Pitfalls
 
@@ -148,11 +171,11 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 - **A mail with `redact` values is refused** with `InvalidOperation`, because the whole mail sits on the queue. Send such mail with `send()`, see [Send a mail that carries a token or code](03-send-a-mail-with-secrets.md).
 - **Two retry layers multiply.** The SMTP transport retries one send in-process (`resilience.retries`); the queue retries the whole job after that. Keep the product of both reasonable.
 - **A mail queued without a principal runs unattended.** On a guarded filesystem its attachments are refused on delivery, and the refusal is retried like any failure.
+- **A worker without the ORM sends nothing.** Each job fails on its `queue_jobs` row before the mail is sent, and ends in the dead letter queue. Import the driver and `await DI.resolve(Orm)` before `processDeferredEmails()`.
 - **The worker needs the mail transport and the template filesystem.** It sends the mail, so import `@spinajs/email-smtp-transport` and configure `email.connections` and `fs` there too.
 
 ## See also
 
 - [Deferred sending](../04-deferred-sending.md)
-- [CLI commands](../09-cli-commands.md)
 - [`@spinajs/queue`: connections and routing](../../queue/02-connections-and-routing.md)
 - [Send a templated email with attachments](01-send-a-templated-email.md)

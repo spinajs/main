@@ -14,7 +14,7 @@ Queueing, in `DefaultEmailService.sendDeferred(email)`:
 
 Delivery, in the worker:
 
-1. `processDeferredEmails()` calls `QueueService.consume(EmailSend)`. The `email-server` CLI command does this, see [CLI commands](09-cli-commands.md).
+1. `processDeferredEmails()` calls `QueueService.consume(EmailSend)`. Call it in a worker process of your own, see [Send email in the background](recipes/02-send-in-the-background.md).
 2. For each message the queue runs `EmailSend.execute()`, which calls `emailSend(this)`: the normal [send pipeline](01-sending-email.md#how-it-works) on the resolved `EmailService`. It returns `{ result: true }`.
 3. `EmailSend` is `@Job({ runAs: 'initiator' })`: with `@spinajs/authz-queue`, the job runs as the principal that queued it, so attachments are read with that principal's rights.
 4. A failed run is retried by the queue up to `RetryCount` times.
@@ -25,7 +25,7 @@ sequenceDiagram
   participant App
   participant Service as EmailService
   participant Queue as QueueService
-  participant Worker as email-server
+  participant Worker as mail worker
   participant Sender as EmailSender
   App->>Service: sendDeferred(email)
   Service->>Queue: emit(EmailSend)
@@ -167,7 +167,7 @@ export async function countDeliveries(counts: Map<string, number>): Promise<void
 
 - Set `emailId` and `tag` on deferred mails; `EmailSendFailed` has no model or text to identify them by.
 - Lower `retryCount` for mails that are worthless late, e.g. sign-in codes (or send those with `send()`).
-- Run `email-server` as its own process; `processDeferredEmails()` keeps consuming.
+- Run the mail worker as its own process, next to the app.
 
 ## Patterns and antipatterns
 
@@ -221,6 +221,6 @@ export class MonthlyUsageReport extends ScheduledTask {
 
 - [Sending email](01-sending-email.md): what the worker runs for each job.
 - [Secret redaction](07-secret-redaction.md): why secrets are never queued.
-- [CLI commands](09-cli-commands.md): `email-server`.
+- [CLI commands](09-cli-commands.md): `email-server` and its limits.
 - [`@spinajs/queue`](../queue/README.md): routing, retries, schedules and `QueueClient` transports.
 - [`@spinajs/authz`](../authz/README.md): `runAs: 'initiator'` and unattended jobs.

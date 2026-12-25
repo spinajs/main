@@ -98,7 +98,6 @@ Details: [Recipient redirect](../06-recipient-redirect.md) and [Transports](../0
 
 ## Variations
 
-- **Smoke-test a new stack from the shell**: `spinajs email-send -c main -f staging@acme.com -t anna@client.com -s "Smoke test" -ct "Hello"` sends through the redirect, so it lands in the QA inbox. See [CLI commands](../09-cli-commands.md).
 - **Redirect one connection, leave another alone.** `redirectTo` is per connection; an internal `ops` connection can keep its real recipients.
 - **Preview a redirect** without sending, eg. in a unit test:
 

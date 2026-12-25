@@ -24,7 +24,7 @@ npm install @spinajs/email-smtp-transport
 | [Deferred sending](04-deferred-sending.md) | Let a worker send the mail later, with retries or on a schedule; needs a broker |
 | [Attachments](05-attachments.md) | Attach files from a local disk, S3 or another `@spinajs/fs` file system |
 | [Password mails](08-password-mailer.md) | Send reset, invite and sign-in code mails; needs `@spinajs/users` or your own registration |
-| [CLI commands](09-cli-commands.md) | Send one mail from the shell, or run the worker for deferred mails |
+| [CLI commands](09-cli-commands.md) | The `email-send` and `email-server` commands and their limits |
 | [Mail language](10-mail-language.md) | Render one template in the language of each mail; you translate the subject |
 
 ### Safety

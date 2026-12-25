@@ -2,6 +2,9 @@
 
 The package ships two `@spinajs/cli` commands: `email-send` sends one mail from the shell, and `email-server` runs the worker that delivers [deferred mails](04-deferred-sending.md). The shipped config adds this package's `cli` folder to `system.dirs.cli`, so both are discovered without extra setup.
 
+> [!WARNING]
+> With the `spinajs` bin alone neither command sends mail: both use `EmailService` before it has resolved and end with a `TypeError`. Run the worker in your own process: [Send email in the background](recipes/02-send-in-the-background.md).
+
 ## How it works
 
 ### `email-server`
@@ -56,12 +59,7 @@ spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report"
 
 - **`email-send` logs the error and rethrows it**, so a failed send is not reported as success.
 - **`email-send` always sets `schedule`** (with `undefined` fields when no schedule option is given).
-- **`email-server` keeps running** while the queue subscription is open.
-
-## Best practices
-
-- Use `email-send` against a `BlackHoleEmailSender` or `redirectTo` connection to smoke-test configuration on a new stack.
-- Run one `email-server` per queue consumer group, as its own process next to the HTTP app.
+- **`email-server` returns after it has subscribed.** It does not wait for jobs.
 
 ## Related
 
