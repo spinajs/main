@@ -23,7 +23,7 @@ describe("logger configuration schema", () => {
     for (const c of children.splice(0)) await c.dispose();
   });
 
-  async function violationsOf(targets: unknown[]): Promise<string[]> {
+  async function violationsOf(targets: unknown[], other: object = {}): Promise<string[]> {
     const child = DI.child();
     children.push(child);
     child.register(CONFIGURATION_SCHEMA).asValue("__configurationSchema__");
@@ -36,7 +36,7 @@ describe("logger configuration schema", () => {
           }
 
           protected onLoad(): unknown {
-            return { logger: { targets, rules } };
+            return { logger: { targets, rules, ...other } };
           }
         },
       )
@@ -52,6 +52,10 @@ describe("logger configuration schema", () => {
 
   it("takes options without a path on a target that is not a file target", async () => {
     expect(await violationsOf([{ name: "t", type: "LokiTarget", options: { host: "http://localhost:3100", interval: 5 } }])).to.deep.equal([]);
+  });
+
+  it("still takes the `variables` key that nothing reads", async () => {
+    expect(await violationsOf([{ name: "t", type: "BlackHoleTarget" }], { variables: { app: "shop" } })).to.deep.equal([]);
   });
 
   it("still checks the option values it describes", async () => {

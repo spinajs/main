@@ -33,7 +33,6 @@ The `logger` configuration declares **targets** (where entries go) and **rules**
 | `logger.rules[].target` | `string \| string[]` | required | target names | Targets this rule routes to. |
 | `logger.rules[].final` | `boolean` | `false` | | Stop evaluating later rules for a logger this rule matched. |
 | `logger.filters` | `ILogFilterOptions[]` | `[]` | `{ type, ...options }` | Logger-level filters for every logger. |
-| `logger.variables` | `object` | `{}` | | Declared on `ILogOptions`; `FrameworkLogger` does not read it. Use `addVariable()` or `LogContext`. |
 | `logger.exitOnUncaught` | `boolean` | `true` | | Exit with code 1 after an uncaught error is logged and flushed, see [Bootstrap, flushing and shutdown](14-bootstrap-flushing-and-shutdown.md#configuration). |
 | `logger.file` | `object` | see [File target](05-file-target.md#configuration) | | Defaults merged under every `FileTarget` / `JsonFileTarget` `options`. |
 | `logger.perf` | `object` | see [Performance measurement](15-performance-measurement.md#configuration) | | Options of the default `LogMetricSink`. |

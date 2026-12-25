@@ -148,7 +148,6 @@ export interface ITargetsOption {
 export interface ILogOptions {
   targets: ITargetsOption[];
   rules: ILogRule[];
-  variables?: Record<string, unknown>;
 
   /**
    * Composable per-logger filter pipeline. Each entry is `{ type, ...opts }`
@@ -504,8 +503,6 @@ export abstract class Log extends SyncService {
   public Timers: Map<string, Date> = new Map<string, Date>();
   protected Targets: ILogTargetDesc[];
   public Name: string;
-
-  protected static AttachedToExitEvents = false;
 
   protected Options: ILogOptions;
 
