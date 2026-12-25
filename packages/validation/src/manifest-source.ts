@@ -1,12 +1,11 @@
 import { Ajv, type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
-import { Autoinject, Container, Injectable, type IContainer } from '@spinajs/di';
-import { addKeywordPluginsOnUse, effectiveManifestOf } from '@spinajs/configuration';
+import { addKeywordPluginsOnUse } from '@spinajs/configuration';
 import type { Manifest } from '@spinajs/manifest';
 import { isPlainObject, unescapeJsonPointer } from '@spinajs/util';
 import { ValidationFailed, type IValidationError } from './exceptions/index.js';
 import { addSpinajsFormats } from './formats.js';
-import { SchemaSource, type ISchema, type ISchemaObject } from './types.js';
+import type { ISchemaObject } from './types.js';
 import { addSafeKeywords, dropNonFiniteDuplicates, isTooDeep, nonFiniteErrors, TOO_DEEP_ERROR } from './keywords.js';
 
 type Json = Record<string, unknown>;
@@ -14,7 +13,7 @@ type Json = Record<string, unknown>;
 /** Manifest ids are relative ('spinajs/pkg/Name'); Ajv would resolve a relative $ref against the $id of the schema holding it. */
 const BASE = 'https://manifest.spinajs.invalid/';
 
-/** The key a manifest schema is registered under, in `DataValidator` and in the manifest validators. */
+/** The absolute `$id` that {@link prepareManifestSchemas} gives a manifest schema. */
 export const manifestSchemaKey = (id: string): string => `${BASE}${id}`;
 const manifestId = (key: string): string => (key.startsWith(BASE) ? key.slice(BASE.length) : key);
 
@@ -325,19 +324,4 @@ export function manifestValidatorOf(manifest: Manifest): ManifestValidator {
     VALIDATORS.set(manifest, validator);
   }
   return validator;
-}
-
-/**
- * Registers the schemas of the effective manifest in `DataValidator`, under {@link manifestSchemaKey}. Nothing without
- * a manifest or in `off` mode.
- */
-@Injectable(SchemaSource)
-export class ManifestSchemaSource extends SchemaSource {
-  @Autoinject(Container)
-  protected Container: IContainer;
-
-  public Load(): Promise<ISchema[]> {
-    const manifest = effectiveManifestOf(this.Container)?.manifest;
-    return Promise.resolve(manifest ? prepareManifestSchemas(manifest).map((schema) => ({ schema, file: 'manifest' })) : []);
-  }
 }

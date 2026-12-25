@@ -8,7 +8,7 @@ JSON Schema validation, built on [Ajv 8](https://ajv.js.org/). `DataValidator` c
 npm install @spinajs/validation
 ```
 
-Importing the package registers everything it ships: `DataValidator`, `FileSystemSource` and `ManifestSchemaSource` as `SchemaSource`s, `DtoSchemaProvider` as a `SchemaProvider`, and the configuration schema of the `validation` key. There is no bootstrapper to run.
+Importing the package registers everything it ships: `DataValidator`, `FileSystemSource` as a `SchemaSource`, `DtoSchemaProvider` as a `SchemaProvider`, and the configuration schema of the `validation` key. There is no bootstrapper to run.
 
 ## Features
 
@@ -27,7 +27,7 @@ Importing the package registers everything it ships: `DataValidator`, `FileSyste
 | Feature | What it does |
 | --- | --- |
 | [Runtime schemas](04-runtime-schemas.md) | Add, remove and check schemas that a plugin, a tenant or an admin defines |
-| [Schema sources](05-schema-sources.md) | Load schemas at startup from files, the manifest, code or a database |
+| [Schema sources](05-schema-sources.md) | Load schemas at startup from files, code or a database |
 | [Schema providers](06-schema-providers.md) | Turn a type name into its JSON schema, for OpenAPI and other tools |
 | [Validation from the manifest](10-manifest-validation.md) | Check data in your own transport with the schemas of the build manifest |
 | [Customizing the validator](08-customizing-the-validator.md) | Add formats and keywords, or run your own code around each validation |
