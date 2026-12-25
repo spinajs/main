@@ -18,21 +18,10 @@ const SOCKET_METRIC_DEFS: MetricDef[] = [
   { name: SOCKET_METRIC_KEY_STREAMS, help: 'Socket stream replies ended, by command and outcome ( ok or the error code )', type: 'counter', labelNames: ['command', 'code'] },
 ];
 
-// defineMetrics rebuilds ( and so resets ) its metrics on every call: build once per Metrics service.
-const DEFINED = new WeakMap<Metrics, MetricMap>();
-
 /** Null when telemetry cannot be resolved: publishing a metric must never fail a command. */
 export function socketMetrics(): MetricMap | null {
   try {
-    const service = DI.get(Metrics) ?? DI.resolve(Metrics);
-    let map = DEFINED.get(service);
-
-    if (!map) {
-      map = service.defineMetrics(SOCKET_METRIC_PREFIX, SOCKET_METRIC_DEFS);
-      DEFINED.set(service, map);
-    }
-
-    return map;
+    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics(SOCKET_METRIC_PREFIX, SOCKET_METRIC_DEFS);
   } catch {
     return null;
   }

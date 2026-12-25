@@ -29,7 +29,7 @@ For metrics of an app that already depends on `@spinajs/telemetry`, [Publish you
 }
 ```
 
-2. Declare the metric set once, as exported constants, and build it once per `Metrics` instance. The accessor returns `null` instead of throwing, so callers record with optional chaining.
+2. Declare the metric set once, as exported constants, and ask for it through one accessor. `defineMetrics()` builds the metrics on the first call and returns the same ones after that. The accessor returns `null` instead of throwing, so callers record with optional chaining.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -60,19 +60,9 @@ const PAYMENTS_METRIC_DEFS: MetricDef[] = [
   },
 ];
 
-const DEFINED = new WeakMap<Metrics, MetricMap>();
-
 export function paymentsMetrics(): MetricMap | null {
   try {
-    const service = DI.get(Metrics) ?? DI.resolve(Metrics);
-    let map = DEFINED.get(service);
-
-    if (!map) {
-      map = service.defineMetrics(PAYMENTS_METRIC_PREFIX, PAYMENTS_METRIC_DEFS);
-      DEFINED.set(service, map);
-    }
-
-    return map;
+    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics(PAYMENTS_METRIC_PREFIX, PAYMENTS_METRIC_DEFS);
   } catch {
     return null;
   }
@@ -126,7 +116,7 @@ export class PaymentsClient {
 }
 ```
 
-4. Test the metrics in the library's own suite. `DI.clearCache()` drops the `Metrics` singleton, so the next resolve builds an empty registry, and the `WeakMap` builds a fresh set on it. Read the value from the registry by its full name instead of parsing the text output.
+4. Test the metrics in the library's own suite. `DI.clearCache()` drops the `Metrics` singleton, so the next resolve builds an empty registry, and the accessor builds a fresh set on it. Read the value from the registry by its full name instead of parsing the text output.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -166,8 +156,8 @@ histogram_quantile(0.95, sum by (le, operation) (rate(payments_request_seconds_b
 ## How it works
 
 - Importing `@spinajs/telemetry-common` registers `Metrics` as a singleton in the root DI container. `@spinajs/telemetry` re-exports the same class, so the library, `@spinajs/orm`, `@spinajs/http-socket` and the `/metrics` endpoint all write to and read from one private prom-client registry.
-- `defineMetrics(prefix, defs)` names each metric `${prefix}_${def.name}` and returns them keyed by the unprefixed name. A name that already exists is removed and rebuilt at zero, which is why the set is built once per instance.
-- The `WeakMap` keyed by the `Metrics` instance follows the singleton: after `DI.clearCache()` the old entry is unreachable, and the next call defines the set on the new registry.
+- `defineMetrics(prefix, defs)` names each metric `${prefix}_${def.name}` and returns them keyed by the unprefixed name. A second call with the same definitions returns the existing metrics with their values.
+- The accessor resolves `Metrics` on each call, so after `DI.clearCache()` the next call defines the set on the new registry.
 - `@spinajs/orm` (`ormMetrics()`) and `@spinajs/http-socket` (`socketMetrics()`) use this exact pattern.
 
 See [Metric definitions](../02-metric-definitions.md#publish-metrics-from-a-library) and [Metrics service](../01-metrics-service.md).
@@ -190,7 +180,7 @@ export function paymentsCounter(map: MetricMap, key: string): Counter<string> {
 
 - **A `new Registry()` or prom-client's global `register` is invisible.** `render()` reads only the private registry of `Metrics`. Always build through `defineMetrics()` or `getRegistry()`.
 - **The default histogram buckets are 1 to 10.** A seconds histogram of fast calls without `buckets` puts every sample in the first bucket. Pass buckets that fit the unit in the name.
-- **Prefixes are global.** `http`, `perf`, `orm`, `socket` and `scheduler` are taken; a second set with the same full name replaces the first one silently. Use the library's own name.
+- **Prefixes are global.** `http`, `perf`, `orm`, `socket` and `scheduler` are taken; a second metric with the same full name and another definition throws, and the accessor above then returns `null`. Use the library's own name.
 - **The re-exported prom-client classes are types only.** `instanceof Counter` or `new Gauge()` with an import from `@spinajs/telemetry-common` does not compile; add `prom-client` for runtime use.
 - **`const metrics = DI.resolve(Metrics)` at module level goes stale** after `DI.clearCache()`. Resolve inside the accessor, as above.
 - **Label values must stay bounded.** `operation` and `outcome` are fixed lists; a customer id as a label creates one series per customer.

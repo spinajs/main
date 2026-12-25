@@ -7,8 +7,8 @@
 `defineMetrics(prefix, defs)` runs, for each `def` in order:
 
 1. **Name.** The full name is `` `${prefix}_${def.name}` ``. An empty prefix gives `_<name>`.
-2. **Replace.** When the registry already holds a metric with that name, `registry.removeSingleMetric(name)` removes it.
-3. **Build.** A new prom-client metric is created with `{ name, help, labelNames: def.labelNames ?? [], registers: [registry] }`:
+2. **Reuse.** When the registry already holds a metric with that name and it was defined with the same type, labels, buckets and percentiles, that metric goes into the result with its values. A name taken by any other metric throws.
+3. **Build.** Otherwise a new prom-client metric is created with `{ name, help, labelNames: def.labelNames ?? [], registers: [registry] }`:
    - `counter` → `Counter`, `gauge` → `Gauge`;
    - `histogram` → `Histogram` with `buckets: def.buckets ?? linearBuckets(1, 1, 10)`;
    - `summary` → `Summary`, with `percentiles` only when `def.percentiles` is set.
@@ -17,10 +17,11 @@
 
 Errors stop the loop and throw:
 
+- a taken name throws `Error("metric '<full name>' is already registered with another definition ( type, labels, buckets or percentiles )")`;
 - an unknown `type` throws `Error("unknown metric type '<type>' for metric '<full name>'")`;
 - prom-client throws `Invalid metric name` for a name outside `[a-zA-Z_:][a-zA-Z0-9_:]*` (eg. a prefix `my-app`), an invalid label name, or `le is a reserved label keyword` for a histogram label `le`.
 
-The call is all-or-nothing: metrics built before the failing definition are removed again, and any metric it replaced is put back.
+The call is all-or-nothing: metrics built before the failing definition are removed again.
 
 ## Types
 
@@ -50,16 +51,16 @@ The prom-client classes are re-exported with `export type`. Use them in type pos
 
 ## Important behaviour
 
-- **A second call rebuilds and resets.** Calling `defineMetrics()` again with a name that exists removes the old metric and registers a new one at zero. Code still holding the old object keeps writing to a metric no longer in the registry: those writes never render. Define each set once per `Metrics` instance.
-- **Prefixes are global.** Two packages that define the same full name replace each other's metric. The shipped prefixes are `http`, `perf`, `orm`, `socket` and `scheduler`.
+- **A second call returns the same metrics.** Calling `defineMetrics()` again with the same definitions gives back the existing metrics and keeps their values. To set the values to zero, call `getRegistry().resetMetrics()`. `help` is not compared: the first text stays.
+- **Prefixes are global.** The second of two packages that define the same full name in a different way gets an error; with equal definitions they share the metric. The shipped prefixes are `http`, `perf`, `orm`, `socket` and `scheduler`.
 - **The map is not typed per key.** Every entry is `AnyMetric`; cast to the concrete type before calling `inc()`, `set()` or `observe()`.
 - **The default histogram buckets suit seconds from 1 to 10.** A millisecond or sub-second histogram without `buckets` puts every sample in the first bucket. `@spinajs/orm` and `@spinajs/http-socket` pass their own seconds buckets for this reason.
-- **Labels are fixed at definition.** You cannot add a label name to a defined metric; define it again with the new `labelNames`.
+- **Labels are fixed at definition.** You cannot add a label name to a defined metric: defining it again with other `labelNames` throws.
 
 ## Best practices
 
 - Export the prefix and the unprefixed keys as constants, as `@spinajs/orm` does with `ORM_METRIC_PREFIX` and `ORM_METRIC_KEY_*`. Tests and dashboards then share one spelling.
-- Cache the map per `Metrics` instance in a `WeakMap<Metrics, MetricMap>`. `DI.clearCache()` then gives you a fresh set on the fresh registry, with no stale module-level flag.
+- Call `defineMetrics()` where you record, with the definitions in a constant, and do not keep the map in a module-level variable. After `DI.clearCache()` the next call then builds the set on the fresh registry.
 - Wrap resolution in `try`/`catch` in library code and return `null`: recording a metric must not fail a query or a request.
 - Keep label values low-cardinality: route templates, command names, outcome codes. Never user ids or raw paths; `@spinajs/http-socket` maps unknown command names to `'<unknown>'` for this reason.
 - Follow Prometheus naming: `_total` for counters, a unit suffix (`_seconds`, `_bytes`) for histograms.
@@ -67,22 +68,16 @@ The prom-client classes are re-exported with `export type`. Use them in type pos
 ## Patterns and antipatterns
 
 ```ts
-// Don't: defines the set on every call; each call resets every value to zero
+// Don't: the map belongs to the first Metrics instance; after DI.clearCache() its values never render
+const map = DI.resolve(Metrics).defineMetrics('export', defs);
 function recordExport(rows: number): void {
-  const map = DI.resolve(Metrics).defineMetrics('export', defs);
   (map['rows_total'] as Counter<string>).inc(rows);
 }
 
-// Do: define once per Metrics instance, then reuse
-const DEFINED = new WeakMap<Metrics, MetricMap>();
-function exportMetrics(): MetricMap {
-  const service = DI.get(Metrics) ?? DI.resolve(Metrics);
-  let map = DEFINED.get(service);
-  if (!map) {
-    map = service.defineMetrics('export', defs);
-    DEFINED.set(service, map);
-  }
-  return map;
+// Do: ask for the set when you record
+function recordExport(rows: number): void {
+  const map = (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('export', defs);
+  (map['rows_total'] as Counter<string>).inc(rows);
 }
 ```
 
@@ -98,7 +93,7 @@ function exportMetrics(): MetricMap {
 
 ### Publish metrics from a library
 
-The pattern `@spinajs/orm` and `@spinajs/http-socket` use: prefix and keys as constants, the set built once per `Metrics` instance, and `null` when metrics are unavailable.
+The pattern `@spinajs/orm` and `@spinajs/http-socket` use: prefix, keys and definitions as constants, and `null` when metrics are unavailable.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -119,19 +114,9 @@ const MAILER_METRIC_DEFS: MetricDef[] = [
   },
 ];
 
-const DEFINED = new WeakMap<Metrics, MetricMap>();
-
 export function mailerMetrics(): MetricMap | null {
   try {
-    const service = DI.get(Metrics) ?? DI.resolve(Metrics);
-    let map = DEFINED.get(service);
-
-    if (!map) {
-      map = service.defineMetrics(MAILER_METRIC_PREFIX, MAILER_METRIC_DEFS);
-      DEFINED.set(service, map);
-    }
-
-    return map;
+    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics(MAILER_METRIC_PREFIX, MAILER_METRIC_DEFS);
   } catch {
     return null;
   }

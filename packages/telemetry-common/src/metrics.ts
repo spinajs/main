@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Injectable, Singleton } from '@spinajs/di';
 import * as client from 'prom-client';
 import { Counter, Gauge, Histogram, Registry, Summary } from 'prom-client';
@@ -38,6 +39,11 @@ export type AnyMetric = Counter<string> | Gauge<string> | Histogram<string> | Su
  */
 export type MetricMap<T extends AnyMetric = AnyMetric> = Record<string, T>;
 
+function sameDefinition(a: MetricDef, b: MetricDef): boolean {
+  const shape = ({ type, labelNames = [], buckets, percentiles }: MetricDef) => [type, labelNames, buckets, percentiles];
+  return a === b || isDeepStrictEqual(shape(a), shape(b));
+}
+
 /**
  * Thin `@Singleton()` wrapper over a private prom-client {@link Registry}.
  *
@@ -49,6 +55,9 @@ export type MetricMap<T extends AnyMetric = AnyMetric> = Record<string, T>;
 @Singleton()
 @Injectable()
 export class Metrics {
+  /** What each metric was built from. Static, because a subclass may give several instances one registry. */
+  private static readonly definitions = new WeakMap<AnyMetric, MetricDef>();
+
   protected registry: Registry;
   protected defaultsCollected = false;
 
@@ -64,37 +73,36 @@ export class Metrics {
   }
 
   /**
-   * Build ( or rebuild ) a set of metrics from declarative definitions and
-   * register them against this service's registry.
+   * The metrics that `defs` describe, registered against this service's registry.
    *
-   * Each metric name is prefixed with `${prefix}_`. If a metric with the same
-   * name is already registered ( e.g. on a re-init during tests ) it is removed
-   * and recreated rather than throwing, mirroring swagger-stats'
-   * `clearPrometheusMetrics` behaviour. If any definition fails, the registry
-   * is restored to its state before the call.
+   * Each metric name is prefixed with `${prefix}_`. A metric that exists with the
+   * same type, labels, buckets and percentiles is returned with its values, so
+   * a package calls this whenever it needs its metrics. A name that is taken by
+   * another definition throws. If any definition fails, the registry is
+   * restored to its state before the call.
    *
    * @param prefix - metric-name prefix ( e.g. `http` -> `http_requests_total` )
-   * @param defs - the metrics to construct
+   * @param defs - the metrics to return, built on the first call
    * @returns a map keyed by the ( unprefixed ) definition name
    */
   public defineMetrics(prefix: string, defs: MetricDef[]): MetricMap {
     const map: MetricMap = {};
-    const removed: AnyMetric[] = [];
-    const names: string[] = [];
+    const built: string[] = [];
 
     try {
       for (const def of defs) {
         const name = `${prefix}_${def.name}`;
 
-        // Guard against duplicate registration ( re-init in tests ).
         const existing = this.registry.getSingleMetric(name) as AnyMetric | undefined;
         if (existing) {
-          if (!Object.values(map).includes(existing)) {
-            removed.push(existing);
+          const known = Metrics.definitions.get(existing);
+          if (!known || !sameDefinition(known, def)) {
+            throw new Error(`metric '${name}' is already registered with another definition ( type, labels, buckets or percentiles )`);
           }
-          this.registry.removeSingleMetric(name);
+          map[def.name] = existing;
+          continue;
         }
-        names.push(name);
+        built.push(name);
 
         const common = {
           name,
@@ -127,16 +135,14 @@ export class Metrics {
             throw new Error(`unknown metric type '${String(def.type)}' for metric '${name}'`);
         }
 
+        Metrics.definitions.set(metric, def);
         map[def.name] = metric;
       }
     } catch (err) {
-      // All-or-nothing: drop what this call built and put back what it displaced. By name, because prom-client
-      // registers a histogram or summary before it refuses the label `le` or `quantile`.
-      for (const name of names) {
+      // All-or-nothing: drop what this call built. By name, because prom-client registers a histogram or summary
+      // before it refuses the label `le` or `quantile`.
+      for (const name of built) {
         this.registry.removeSingleMetric(name);
-      }
-      for (const old of removed) {
-        this.registry.registerMetric(old);
       }
       throw err;
     }
