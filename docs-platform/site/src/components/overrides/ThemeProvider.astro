@@ -1,0 +1,5 @@
+{/* Replaces Starlight 0.43's version: dark for everyone, also for an empty or "auto" value stored by its three-way select. */}
+{/* Inline and in the head, so the theme is set before the first paint. */}
+<script is:inline>
+  if (localStorage.getItem('starlight-theme') === 'light') document.documentElement.dataset.theme = 'light';
+</script>

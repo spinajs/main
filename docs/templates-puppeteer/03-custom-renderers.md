@@ -1,4 +1,4 @@
-# Custom Puppeteer renderers
+# Extending the renderer
 
 `PuppeteerRenderer` is an abstract `TemplateRenderer`. Subclass it to produce a new output from a Chromium page (an HTML snapshot, a WebP thumbnail, a tagged PDF), or subclass a shipped renderer to change how it loads pages. The base class owns the asset server, the browser pool, timeouts, logging and progress; your class writes the file.
 

@@ -1,19 +1,19 @@
 ---
-import Default from '@astrojs/starlight/components/Footer.astro';
+// Replaces Starlight 0.43's version: its edit link is one of the page actions.
+import Pagination from '@astrojs/starlight/components/Pagination.astro';
+import PageActions from '../PageActions.astro';
+
+// Both parts belong to an article; the bands of a landing page end at the footer of the site.
+if (Astro.locals.starlightRoute.entry.data.template === 'splash') return;
 ---
 
-<Default />
-<nav class="machine-readable" aria-label="Machine-readable documentation">
-  <a href="/llms.txt">llms.txt</a>
-  <a href="/llms-full.txt">llms-full.txt</a>
-</nav>
+<footer>
+  <div class="lg:sl-hidden print:hidden"><PageActions /></div>
+  <Pagination />
+</footer>
 
 <style>
-  .machine-readable {
-    display: flex;
-    gap: 1rem;
-    margin-top: 1rem;
-    font-size: var(--sl-text-xs);
-    color: var(--sl-color-gray-3);
+  footer {
+    margin-top: 1.5rem;
   }
 </style>

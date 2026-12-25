@@ -71,7 +71,7 @@ aws: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AwsSecretsManagerVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsSecretsManagerVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsSecretsManagerVarProtocol)`; see [Replacing and extending](05-replacing-and-extending-the-aws-protocols.md) |
+| `AwsSecretsManagerVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsSecretsManagerVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsSecretsManagerVarProtocol)`; see [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) |
 | `SecretsManagerClient` | not in DI; `protected Client` field | built on the first `getVar()` from `aws.secretsManager` | any client you assign | Assign `this.Client` in a subclass constructor |
 | `TtlCache` | not in DI; `protected cache` field | `new TtlCache()` | any `TtlCache` | Override the field in a subclass; see [Caching](04-caching.md) |
 

@@ -48,12 +48,16 @@
   "files": [
     "lib/**/*"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spinajs/main.git"
+  },
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/core)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/spinajs/reflection/issues"
+    "url": "https://github.com/spinajs/main/issues"
   },
-  "homepage": "https://github.com/spinajs/reflection#readme",
+  "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
     "@spinajs/configuration-common": "3.0.23",

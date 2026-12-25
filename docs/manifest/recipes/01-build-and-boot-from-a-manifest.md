@@ -71,14 +71,14 @@ Manifest app.manifest.json loaded ( prefer, 47f752161232 )
 - At boot, `ManifestConfigurationSource` of `@spinajs/configuration` decides the mode once and calls `loadRuntimeManifest`. A file whose hash matches its content is used as it is; an edited or stale one is checked and refused.
 - The controller, migration, schedule, socket controller, command and config file sources then read their lists from the manifest instead of scanning.
 
-See [Runtime](../README.md#runtime), [Runtime modes](../README.md#runtime-modes) and [The app's own classes](../README.md#the-apps-own-classes).
+See [Runtime](../04-runtime-modes.md#runtime), [Runtime modes](../04-runtime-modes.md) and [The app's own classes](../05-the-apps-own-classes.md).
 
 ## Variations
 
 - **Another file name.** `spinajs build --out build/app.manifest.json`, then point the runtime at it with `SPINAJS_MANIFEST=build/app.manifest.json` or `system.manifest.path`.
 - **Faster builds without schemas.** `spinajs build --no-schemas` skips schema derivation. Socket contracts then have no payload schemas, so a `require` boot of an app with contracts fails: use it only for quick local checks.
 - **Check the wiring.** `npx spinajs doctor` reads the manifest and reports an injected token nothing registers, duplicate routes and unguarded routes ([spinajs doctor](../../compiler/doctor.md)).
-- **No decorator metadata.** With a manifest in `prefer` or `require`, the app can compile with `"emitDecoratorMetadata": false`; the manifest records the types instead ([Building without decorator metadata](../README.md#building-without-decorator-metadata)).
+- **No decorator metadata.** With a manifest in `prefer` or `require`, the app can compile with `"emitDecoratorMetadata": false`; the manifest records the types instead ([Building without decorator metadata](../06-building-without-decorator-metadata.md)).
 
 ## Pitfalls
 
@@ -90,6 +90,6 @@ See [Runtime](../README.md#runtime), [Runtime modes](../README.md#runtime-modes)
 ## See also
 
 - [Run prefer in development and require in production](02-pick-a-mode-per-environment.md)
-- [What is new in 4.x](../../whats-new-4.0.md#from-build-to-a-running-app)
+- [From build to a running app](../../build-to-running-app.md)
 - [`@spinajs/compiler`](../../compiler/README.md)
 - [Command reference: build](../../cli/08-command-reference.md#build)

@@ -1,0 +1,239 @@
+---
+/** The page of a package below its lead: the README, with the facts from package.json after Install and at the end. */
+import AnchorHeading from '@astrojs/starlight/components/AnchorHeading.astro';
+import type { PackageFacts } from '@docs-platform/model/package-facts';
+import { getCollection } from 'astro:content';
+import { refSections, splitAtFacts } from '../content/package-page.ts';
+import { npmUrl, release } from '../navigation/shell.ts';
+import ContentsBox from './ContentsBox.astro';
+import Chip from './ui/Chip.astro';
+import Icon from './ui/Icon.astro';
+
+interface Props {
+  html: string;
+  facts: PackageFacts | undefined;
+}
+
+const { html, facts } = Astro.props;
+const { before, after } = splitAtFacts(html);
+const npm = facts && npmUrl(facts);
+const cells: [label: string, value: string | undefined][] = facts
+  ? [
+      // The page describes the next version, package.json still has the last one.
+      ['Version', release?.state === 'next' ? release.label : facts.version],
+      ['License', facts.license],
+      ['Node.js', facts.node],
+      ['Dependencies', `${facts.dependsOn.length} @spinajs`],
+      ['Used by', facts.usedBy.length === 1 ? '1 package' : `${facts.usedBy.length} packages`],
+    ]
+  : [];
+const pageIds = new Set((await getCollection('docs')).map(({ id }) => id));
+const sections = (facts ? refSections(facts) : []).map(({ id, label, refs, visible }) => {
+  const chips = refs.map(({ folder, name }) => ({ label: name.replace('@spinajs/', ''), href: pageIds.has(folder) ? `/${folder}/` : undefined }));
+  return { id, label, chips: chips.slice(0, visible), more: chips.slice(visible) };
+});
+---
+
+<Fragment set:html={before} />
+{
+  facts && (
+    <dl class="facts not-content" data-pagefind-ignore>
+      {cells.map(
+        ([label, value]) =>
+          value && (
+            <div>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ),
+      )}
+    </dl>
+  )
+}
+<ContentsBox />
+{
+  facts && (
+    <ul class="links not-content" role="list" data-pagefind-ignore>
+      {npm && (
+        <li>
+          <a href={npm}>npm <Icon name="external" /></a>
+        </li>
+      )}
+      <li>
+        <a href={facts.sourceUrl}>Source<span class="sr-only"> on GitHub</span> <Icon name="external" /></a>
+      </li>
+      <li>
+        <a href={facts.issuesUrl}>Issues<span class="sr-only"> on GitHub</span> <Icon name="external" /></a>
+      </li>
+    </ul>
+  )
+}
+<Fragment set:html={after} />
+{
+  sections.map(({ id, label, chips, more }) => (
+    <>
+      <AnchorHeading level="2" id={id} data-pagefind-ignore>{label}</AnchorHeading>
+      <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
+        {chips.map((chip) => (
+          <li>
+            <Chip href={chip.href}>{chip.label}</Chip>
+          </li>
+        ))}
+        {more.length > 0 && (
+          <li class="more">
+            <details>
+              <summary>
+                {more.length} more <Icon name="caret-down" />
+              </summary>
+              <ul class="dp-chips" role="list">
+                {more.map((chip) => (
+                  <li>
+                    <Chip href={chip.href}>{chip.label}</Chip>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </li>
+        )}
+      </ul>
+    </>
+  ))
+}
+
+<style>
+  .facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    overflow: hidden;
+    border: var(--docs-border);
+    border-radius: var(--docs-radius);
+  }
+
+  /* The lines on the outer edge fall outside the box, which cuts them off. */
+  .facts > div {
+    margin: -1px 0 0 -1px;
+    padding: 0.875rem;
+    border-block-start: var(--docs-border);
+    border-inline-start: var(--docs-border);
+  }
+
+  dt {
+    color: var(--docs-text-soft);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  dd {
+    margin: 0.375rem 0 0;
+    color: var(--docs-text);
+    font: var(--docs-type-cell);
+    font-variant-ligatures: none;
+  }
+
+  @media not (min-width: 50rem) {
+    .facts > div:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (min-width: 50rem) {
+    .facts {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .facts {
+      grid-template-columns: none;
+      grid-auto-columns: minmax(max-content, 1fr);
+      grid-auto-flow: column;
+    }
+  }
+
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .links > li {
+    margin: 0;
+  }
+
+  .links > li::before {
+    content: none;
+  }
+
+  .links a {
+    color: var(--docs-link);
+    font: var(--docs-type-small-link);
+    text-decoration: none;
+  }
+
+  .links a:hover {
+    text-decoration: underline;
+  }
+
+  .links :global(svg) {
+    color: var(--docs-text-soft);
+  }
+
+  .more:has([open]) {
+    flex-basis: 100%;
+  }
+
+  summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 1.5rem;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary:hover {
+    color: var(--docs-text);
+  }
+
+  details[open] > summary {
+    margin-bottom: 0.5rem;
+  }
+
+  details[open] > summary > :global(svg) {
+    transform: scaleY(-1);
+  }
+</style>
+
+<style is:global>
+  /* The bar of the npm box says it already. The heading stays for screen readers, the contents list and links. */
+  .sl-heading-wrapper:has(> #install):has(+ .expressive-code .has-title) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    /* With the margin of a heading, a jump to #install ends with the box under the header. */
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+
+    > .sl-anchor-link {
+      display: none;
+    }
+
+    + .expressive-code {
+      --ec-codePadBlk: 0.875rem;
+      --ec-codePadInl: 1.125rem;
+
+      .ec-line .code::before {
+        content: '$ ' / '';
+        color: var(--docs-code-soft);
+      }
+    }
+  }
+</style>

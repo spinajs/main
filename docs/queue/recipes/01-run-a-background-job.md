@@ -14,8 +14,7 @@ Move slow work (a report, a PDF, an import) out of the request: the web process 
 - A `queue` ORM connection, or an alias that points `queue` at your database, with the queue migrations applied (`npx spinajs migrate-up`). See [Job tracking](../03-job-tracking.md#configuration).
 - A connection in `queue.connections`. Without one, the shipped default sends every message to `BlackHoleQueueClient`, which drops it.
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   db: { Aliases: { queue: 'main' } },
   queue: {
@@ -124,7 +123,7 @@ sequenceDiagram
   Web->>Db: JobModel.query().byJobId(jobId)
 ```
 
-- `emit()` never touches the database. It sets `JobId` (a UUID) and hands the message to the transport.
+- `emit()` writes no job row. It sets `JobId` (a UUID) and hands the message to the transport.
 - The worker builds a fresh `MonthlyReportJob` with `DI.resolve()`, copies the message onto it, and owns the row: `created`, `executing`, then `success`, `retrying` or `dead`.
 - Progress writes are throttled: a call with a `phase` or `message` is always saved, a bare percentage only after it rose by `queue.progress.minDelta` (5) or after `queue.progress.minInterval` (1000 ms).
 - A redelivery of a job that already finished is skipped (`queue.deduplicate`, on by default).

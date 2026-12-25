@@ -1,0 +1,241 @@
+---
+/** The docs home. It reads the Markdown of `docs/README.md`: as HTML that has a row for every package, which `/packages/` shows. */
+import { Code } from '@astrojs/starlight/components';
+import { parseMarkdown } from '@docs-platform/model/content-rules';
+import { INDEX_SOURCE, parseIndexGroups } from '@docs-platform/model/index-groups';
+import { parseIndexPage, START_SECTION, textParts } from '@docs-platform/model/index-page';
+import { codeTitle } from '@docs-platform/model/markdown-conventions';
+import { getEntry } from 'astro:content';
+import { slug } from 'github-slugger';
+import { packageAreas } from '../content/package-index.ts';
+import { release } from '../navigation/shell.ts';
+import TextParts from './TextParts.astro';
+import Card from './ui/Card.astro';
+import CardGrid from './ui/CardGrid.astro';
+import Chip from './ui/Chip.astro';
+import Hero from './ui/Hero.astro';
+import SearchButton from './ui/SearchButton.astro';
+import Section from './ui/Section.astro';
+
+const NAMES_PER_AREA = 5;
+const MCP_CONFIG = '.mcp.json';
+
+const readme = (await getEntry('raw', INDEX_SOURCE))?.body ?? '';
+const { lead, groups, pages } = parseIndexPage(readme);
+const startPages = pages.filter(({ section }) => section === START_SECTION);
+const morePages = pages.filter(({ section }) => section !== START_SECTION);
+const moreSections = [...new Set(morePages.map(({ section }) => section))];
+
+const areas = packageAreas(parseIndexGroups(readme));
+const packageCount = areas.reduce((sum, { packages }) => sum + packages.length, 0);
+
+const agentsPage = await getEntry('docs', 'ai-agents');
+const agentsNodes = parseMarkdown((await getEntry('raw', 'ai-agents.md'))?.body ?? '').children;
+const agentsLead = agentsNodes.find((node) => node.type === 'paragraph');
+const mcpConfig = agentsNodes.find((node) => node.type === 'code' && codeTitle(node.meta) === MCP_CONFIG);
+---
+
+<Hero label={release ? `Docs for ${release.label}` : 'Documentation'} title={Astro.locals.starlightRoute.entry.data.title} art="home">
+  <TextParts slot="lead" parts={lead} />
+  <SearchButton text="Search the docs" />
+  <ul class="dp-chips not-content" role="list" aria-label="Start pages">
+    {
+      startPages.map(({ title, href }) => (
+        <li>
+          <Chip href={href}>{title}</Chip>
+        </li>
+      ))
+    }
+  </ul>
+</Hero>
+
+{
+  groups.length > 0 && (
+    <Section id={slug(START_SECTION)} title={START_SECTION} surface>
+      <CardGrid large>
+        {groups.map(({ title, text, links }, index) => (
+          <Card id={slug(title)} label={String(index + 1).padStart(2, '0')} title={title} links={links}>
+            <TextParts parts={text} />
+          </Card>
+        ))}
+      </CardGrid>
+    </Section>
+  )
+}
+
+{
+  areas.length > 0 && (
+    <Section label="Packages" title="Browse by area">
+      <Fragment slot="lead">
+        {packageCount} packages in {areas.length} areas
+      </Fragment>
+      <ul class="areas not-content" role="list">
+        {areas.map(({ id, label, packages }) => (
+          <li id={id}>
+            <h3>
+              <a href={`/packages/#${id}`}>{label}</a>
+            </h3>
+            <span class="count">
+              {packages.length}
+              <span class="sr-only"> packages</span>
+            </span>
+            <p>
+              {packages.slice(0, NAMES_PER_AREA).map(({ name }, index, shown) => (
+                <Fragment>
+                  <span>
+                    {name}
+                    {index < shown.length - 1 && ' ·'}
+                  </span>{' '}
+                </Fragment>
+              ))}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+{
+  morePages.length > 0 && (
+    <Section title={new Intl.ListFormat('en').format(moreSections)} surface>
+      <CardGrid large>
+        {morePages.map(({ section, title, href, text }, index) => (
+          <Card id={morePages[index - 1]?.section === section ? undefined : slug(section)} label={section} title={title} href={href}>
+            <TextParts parts={text} />
+          </Card>
+        ))}
+      </CardGrid>
+    </Section>
+  )
+}
+
+{
+  agentsPage && agentsLead?.type === 'paragraph' && mcpConfig?.type === 'code' && (
+    <Section label="For AI agents" title={agentsPage.data.title}>
+      <TextParts slot="lead" parts={textParts(agentsLead)} />
+      <ul class="dp-chips not-content" role="list">
+        <li>
+          <Chip href="/llms.txt">llms.txt</Chip>
+        </li>
+        <li>
+          <Chip href="/llms-full.txt">llms-full.txt</Chip>
+        </li>
+        <li>
+          <Chip href="/ai-agents/#mcp-server">MCP server</Chip>
+        </li>
+      </ul>
+      <Code slot="code" code={mcpConfig.value} lang="json" title={MCP_CONFIG} />
+    </Section>
+  )
+}
+
+<style>
+  .areas {
+    padding: 0;
+    border: var(--docs-border);
+    border-radius: var(--docs-radius);
+    list-style: none;
+  }
+
+  .areas > li {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+    margin: 0;
+    padding: 0.875rem 1rem;
+  }
+
+  .areas > li::before {
+    content: none;
+  }
+
+  h3 {
+    color: var(--docs-text);
+    font: var(--docs-type-item);
+  }
+
+  h3 a,
+  h3 a:hover {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* The whole cell is the link. */
+  h3 a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  h3 a:focus-visible {
+    outline: 0;
+  }
+
+  h3 a:focus-visible::after {
+    outline: 2px solid var(--docs-accent-ui);
+    outline-offset: -2px;
+  }
+
+  .areas > li:hover h3 {
+    text-decoration: underline;
+  }
+
+  .count,
+  .areas p {
+    font: var(--docs-type-chip);
+  }
+
+  .count {
+    color: var(--docs-text-soft);
+  }
+
+  .areas p {
+    grid-column: 1 / -1;
+    color: var(--docs-text-muted);
+  }
+
+  .areas p > span {
+    white-space: nowrap;
+  }
+
+  @media not (min-width: 50rem) {
+    .areas > li + li {
+      border-top: var(--docs-border);
+    }
+  }
+
+  @media (min-width: 50rem) {
+    .areas {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 3rem;
+      overflow-x: clip;
+      border-width: 1px 0 0;
+    }
+
+    .areas > li {
+      padding: 1.5rem 0;
+      border-bottom: var(--docs-border);
+    }
+
+    /* Carries the line across the gap; the list cuts it off at its edge. */
+    .areas > li::after {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      inset-inline-start: 100%;
+      width: 3rem;
+      border-bottom: var(--docs-border);
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .areas {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+</style>

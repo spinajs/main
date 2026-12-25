@@ -100,7 +100,7 @@ A `sql` template of `@spinajs/orm` is a plain string to TypeScript: a misspelled
 3. It analyzes the query with the SQL analyzer of `@spinajs/compiler`, the one `spinajs doctor` uses, in the dialect of the query's connection: the `dialect` option, else `package.json#spinajs.orm.dialects`, else the only dialect the manifest lists, else a generic grammar that types driver-dependent columns `unknown`.
 4. It reports the errors SQL002 to SQL006 on the template. With no error and no type argument it reports the row and fixes it by inserting `sql<Row>`. A statement that returns no row (an `UPDATE` without `RETURNING`) needs no type argument.
 
-The rule reads the manifest again only when the file changes, so an editor picks up a new `spinajs build` without a restart. What each error means and how to fix it: [Fix the SQL errors typed-sql reports](02-fix-what-typed-sql-reports.md). Full rule reference: [`@spinajs/eslint-plugin-orm`](../README.md#typed-sql).
+The rule reads the manifest again only when the file changes, so an editor picks up a new `spinajs build` without a restart. What each error means and how to fix it: [Fix the SQL errors typed-sql reports](02-fix-what-typed-sql-reports.md). Full rule reference: [The `typed-sql` rule](../01-typed-sql.md).
 
 ## Variations
 

@@ -1,0 +1,62 @@
+---
+/** One item of a CardGrid. Slots: the text (inline content only), and `code` for a code block that fills the width of the card. */
+import Chip from './Chip.astro';
+
+interface Props {
+  title: string;
+  id?: string;
+  /** Makes the whole card one link. */
+  href?: string;
+  label?: string;
+  chip?: string;
+  command?: string;
+  /** Several links instead of `href`. */
+  links?: readonly { title: string; href: string }[];
+  /** Small text at the bottom, for example the package. */
+  note?: string;
+  /** Words at the bottom that say what the link of the card does. */
+  action?: string;
+  /** Value that a FilterRow on the page compares. */
+  filter?: string;
+}
+
+const { title, id, href, label, chip, command, links, note, action, filter } = Astro.props;
+---
+
+<li id={id} class="dp-card" data-filter={filter}>
+  {
+    (label ?? chip) && (
+      <div class="dp-card__head">
+        {chip && <Chip>{chip}</Chip>}
+        {label && <span class="dp-card__label">{label}</span>}
+      </div>
+    )
+  }
+  <h3 class="dp-card__title">{href ? <a href={href}>{title}</a> : title}</h3>
+  <p class="dp-card__text"><slot /></p>
+  {Astro.slots.has('code') && <div class="dp-card__code"><slot name="code" /></div>}
+  {command && <p class="dp-card__command"><code>{command}</code></p>}
+  {
+    links && (
+      <ul class="dp-card__links" role="list">
+        {links.map((link) => (
+          <li>
+            <a href={link.href}>{link.title}</a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  {
+    (note ?? action) && (
+      <div class="dp-card__foot">
+        {note && <span class="dp-card__note">{note}</span>}
+        {action && (
+          <span class="dp-card__action" aria-hidden="true">
+            {action}
+          </span>
+        )}
+      </div>
+    )
+  }
+</li>

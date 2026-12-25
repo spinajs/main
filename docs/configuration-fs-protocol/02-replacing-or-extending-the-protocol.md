@@ -1,4 +1,4 @@
-# Replacing or extending the protocol
+# Extending the protocol
 
 `ConfigurationFsPathProtocol` is an ordinary DI service under the `ConfigVarProtocol` token. Subclass it to change how `fs-path://` values parse or fail, unregister it to replace it, or register a sibling protocol (`fs-dir://`, ...) that reuses its resolver.
 

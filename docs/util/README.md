@@ -1,8 +1,6 @@
 # `@spinajs/util`
 
-Utility functions and small building blocks shared across SpinaJS: argument validation, runtime assertions, async combinators, an immutable `TimeSpan`, process helpers, a Polly-style resilience pipeline, per-key backoff and throttling, caches, crypto, and helpers for arrays, maps, JSON, strings and functions.
-
-It has **no** dependency on `@spinajs/di` and registers nothing in a container: every class is built with `new` and every option is a constructor argument. You put a shared instance into DI yourself when you want one (see [Sharing a pipeline through DI](08-custom-resilience-strategies.md#share-one-pipeline-through-di)). It does **not** read configuration files either.
+Small building blocks for Node.js code: argument checks, assertions, a `TimeSpan`, retries and circuit breakers, throttling, caches, crypto, and helpers for arrays, JSON, strings and functions. You build its classes with `new`, without a container.
 
 ## Install
 
@@ -10,43 +8,47 @@ It has **no** dependency on `@spinajs/di` and registers nothing in a container: 
 npm install @spinajs/util
 ```
 
-`luxon` is installed with the package; add it to your own dependencies when your code imports it.
-
-The package needs Node.js: the root loads `node:net`, `node:path` and `node:url`, so it does not run in a browser. Everything except the crypto and compile cache helpers is exported from the root. Import by name:
-
-```ts
-import { TimeSpan, ResiliencePipelineBuilder, _check_arg, sleep } from '@spinajs/util';
-```
-
-The crypto helpers live in the subpath `@spinajs/util/crypto`; the root never loads `node:crypto`. The compile cache helpers live in `@spinajs/util/compile-cache`, so a launcher loads them without the rest of the package.
-
 ## Features
+
+### Validation
 
 | Feature | What it does |
 | --- | --- |
-| [Argument validation](01-argument-validation.md) | `_check_arg` and the `_is_*`, range, choice, pattern and conversion checks that validate and normalize a value |
-| [Custom argument checks](02-custom-argument-checks.md) | The check signature, writing your own validating, transforming and type-guarding checks |
-| [Assertions](03-assertions.md) | `assert`, `assertNonNil`, `assertString` and other `asserts` guards that narrow a type |
-| [Async combinators](04-async-combinators.md) | `_chain`, `_pipe`, `_zip`, `_map`, `_concurrent`, `_batch`, branching and error combinators |
-| [TimeSpan](05-timespan.md) | Immutable duration: construction, parsing, `TimeSpanLike`, arithmetic, comparison, Date and Luxon interop |
-| [Process helpers](06-process-helpers.md) | `sleep`, `nextTick`, `withTimeout`, graceful shutdown handlers, typed environment variables, `packageLibDir`, `filePathOfUrl` |
-| [Resilience pipeline](07-resilience-pipeline.md) | `ResiliencePipelineBuilder`, strategy order, `ResilienceContext`, cancellation, `PredicateBuilder`, retry, timeout, fallback, circuit breaker, hedging, concurrency limiter |
-| [Custom resilience strategies](08-custom-resilience-strategies.md) | `ResilienceStrategy`, `addStrategy`, the low-level primitives, the strategy hooks, sharing a pipeline through DI |
-| [Keyed backoff](09-keyed-backoff.md) | `KeyedBackoff`: per-key exponential backoff in memory, eviction, the `delay` and `onFull` hooks, subclassing |
-| [Throttle](10-throttle.md) | `Throttle` and `MemoryThrottleStore`: flow rules, gates, counted keys, `onSuccess`, `keyId`, IPv6 prefix keys with `throttleIp` |
-| [Custom throttle stores](11-custom-throttle-stores.md) | The `ThrottleStore` contract, writing a shared store, the `MemoryThrottleStore` limiter factory |
-| [Collections, objects and JSON](12-collections-objects-and-json.md) | `toArray`, `chunk`, `unique`, `sortedUnique`, `groupBy`, `tryGetHash`, `asPlainObject`, `deepFreeze`, `frozenCopy`, `copyPlainData`, `deepEqual`, `deepMerge`, `getOwnPath`, Map/Set/Date-aware JSON, `stableStringify` |
-| [Strings, functions and type guards](13-strings-functions-and-type-guards.md) | `trimChar`, `truncate`, `asciiLower`, `escapeHtml`, `compareCodePoints`, `quote`, `parseIsoInstant`, `toEpochMs`, `thenMaybe`, `allMaybe`, `Lazy`, `once`, `memoize`, `isPromise`, `isThenable`, `isStringArray`, `isDefined`, readers for untyped data (`asString`, `toFiniteNumber`) |
-| [Async helpers, caches and graphs](14-async-helpers-caches-and-graphs.md) | `onceAsync`, `memoizeAsync`, `singleFlight`, `KeyedMutex`, `TaskTracker`, `settleWithin`, `Deadline`, `RefreshingCache`, `LruTtlCache`, `BoundedMap`, `Clock`, `ListenerSet`, `findCycle`, `reachable` |
-| [Compile cache](15-compile-cache.md) | `@spinajs/util/compile-cache`: `enableCompileCache`, `flushCompileCache` and `compileCacheDir`, Node's compile cache in a per-user dir that only this user can write |
-| [Endpoints in logs](16-endpoints-in-logs.md) | `loggableEndpoint`, `loggableReason`, `loggableHost`, `redactSecrets`, `isHostName`, `hasBrokenUserinfo`: servers in log lines and errors without their credentials, and hosts refused before a DNS lookup |
-| [HTTP and network helpers](17-http-and-network-helpers.md) | `retryAfterMs`, `isRetryableHttpStatus`, `readCappedText`, `parseCidr`, `cidrMatcher`, `throttleIp` |
-| [Crypto helpers](14-crypto.md) | `@spinajs/util/crypto`: `sha256`, `hmacSha256`, `taggedHash`, constant-time comparison, strict base64url/base64/base32, `randomToken`, `processSecret`, `parseKeyMaterial`, `signWebhook` |
-| [System tasks](18-system-tasks.md) | `@SystemTask(reason)` and `systemTaskOf`: say why a schedule, CLI command or queue job runs as `SYSTEM` |
+| [Argument validation](01-argument-validation.md) | Check and convert one value with a list of checks: options, environment, request input |
+| [Custom argument checks](02-custom-argument-checks.md) | Write your own check that validates, converts or narrows a value |
+| [Assertions](03-assertions.md) | Throw when a value is missing or of the wrong type; the compiler then knows its type |
 
-## Recipes
+### Async and resilience
 
-Step-by-step guides for common tasks, from validating settings and calling flaky services to login throttling and graceful shutdown: [util recipes](recipes/README.md).
+| Feature | What it does |
+| --- | --- |
+| [Async combinators](04-async-combinators.md) | Compose async steps: in order, in parallel, in batches, with branches and error handlers |
+| [Async helpers, caches and graphs](14-async-helpers-caches-and-graphs.md) | Load once, share calls in flight, lock per key, cache with a time limit, find cycles |
+| [Process helpers](06-process-helpers.md) | Wait with a timeout, shut down gracefully, read typed environment variables |
+| [Resilience pipeline](07-resilience-pipeline.md) | Retry, timeout, fallback, circuit breaker, hedging and a concurrency limit for any call |
+| [Custom resilience strategies](08-custom-resilience-strategies.md) | Add your own strategy, hook into the built-in ones, share one pipeline through DI |
+| [Keyed backoff](09-keyed-backoff.md) | Make repeated attempts per account, IP or token wait longer, in the memory of one process |
+| [Throttle](10-throttle.md) | Slow down logins and similar flows by account and IP together, and forgive on success |
+| [Custom throttle stores](11-custom-throttle-stores.md) | Write a store that shares throttle rows between app instances, for example in Redis or SQL |
+
+### Data
+
+| Feature | What it does |
+| --- | --- |
+| [TimeSpan](05-timespan.md) | An immutable duration: parse, add, compare, convert to and from `Date` and Luxon |
+| [Collections, objects and JSON](12-collections-objects-and-json.md) | Group, chunk, merge, compare and freeze data; JSON that keeps `Map`, `Set` and `Date` |
+| [Strings, functions and type guards](13-strings-functions-and-type-guards.md) | Trim, escape and quote text, run a function once, read typed fields from untyped data |
+
+### Platform
+
+| Feature | What it does |
+| --- | --- |
+| [Crypto helpers](14-crypto.md) | Hashes, random tokens, constant-time comparison, strict encodings, signed webhooks |
+| [HTTP and network helpers](17-http-and-network-helpers.md) | Read `Retry-After`, decide what to retry, cap a response body, match CIDR ranges |
+| [Endpoints in logs](16-endpoints-in-logs.md) | Log a server address without its credentials; refuse a host with a URL, port or password |
+| [Compile cache](15-compile-cache.md) | Start faster: reuse compiled modules through Node's cache in a per-user folder |
+| [System tasks](18-system-tasks.md) | State why a schedule, CLI command or queue job runs as `SYSTEM`, without a user |
+| [Recipes](recipes/README.md) | Step-by-step guides, from settings checked at startup to login throttling and shutdown |
 
 ## Quick start
 
@@ -71,6 +73,22 @@ async function checkHealth(): Promise<string> {
 
 checkHealth().then(console.log, console.error);
 ```
+
+## Not in this package
+
+It does not depend on `@spinajs/di`, registers nothing in a container and reads no configuration files. To share an instance, register it in DI yourself; see [Share one pipeline through DI](08-custom-resilience-strategies.md#share-one-pipeline-through-di).
+
+## Entry points and requirements
+
+`luxon` is installed with the package; add it to your own dependencies when your code imports it.
+
+The package needs Node.js: the root loads `node:net`, `node:path` and `node:url`, so it does not run in a browser. Everything except the crypto and compile cache helpers is exported from the root. Import by name:
+
+```ts
+import { TimeSpan, ResiliencePipelineBuilder, _check_arg, sleep } from '@spinajs/util';
+```
+
+The crypto helpers live in the subpath `@spinajs/util/crypto`; the root never loads `node:crypto`. The compile cache helpers live in `@spinajs/util/compile-cache`, so a launcher loads them without the rest of the package.
 
 ## Related packages
 

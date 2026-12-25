@@ -275,6 +275,19 @@ describe('orm-threading', function () {
     const diff = DateTime.now().diff(start);
     expect(diff.milliseconds).to.be.gt(2500);
   });
+
+  it('Should stop checking once a check of wait() failed', async () => {
+    DI.get(Configuration)!.set('threading.mutex.checkInterval', 10);
+    const mutex = await DI.resolve(Mutex);
+    const get = sinon.stub(mutex, 'get').rejects(new Error('no database'));
+
+    await expect(mutex.wait('test')).to.be.rejectedWith('no database');
+    const checks = get.callCount;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(get.callCount).to.eq(checks);
+  });
+
   describe('schema and clock', () => {
     it('Should create the LockedUntil column', async () => {
       const orm = await DI.resolve(Orm);

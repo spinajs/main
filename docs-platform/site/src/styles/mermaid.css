@@ -1,18 +1,39 @@
 .mermaid-diagram {
-  margin-block: 1.5rem;
-  overflow-x: auto;
+  padding: 1rem;
+  border: var(--docs-border);
+  border-radius: var(--docs-radius);
+  background-color: var(--docs-surface);
 }
 
-.mermaid-diagram svg {
-  max-width: 100%;
-  height: auto;
+@media (min-width: 50rem) {
+  .mermaid-diagram {
+    padding: 2rem;
+  }
 }
 
-.mermaid-dark,
-:root[data-theme='dark'] .mermaid-light {
+/* Real size: a diagram that is too wide scrolls. */
+.sl-markdown-content .mermaid-diagram svg {
+  max-width: none;
+  margin-inline: auto;
+}
+
+.sl-markdown-content .mermaid-dark {
   display: none;
+  margin-top: 0;
 }
 
-:root[data-theme='dark'] .mermaid-dark {
-  display: block;
+@media screen {
+  :root[data-theme='dark'] .mermaid-light {
+    display: none;
+  }
+
+  :root[data-theme='dark'] .sl-markdown-content .mermaid-dark {
+    display: block;
+  }
+}
+
+@media print {
+  .sl-markdown-content .mermaid-diagram svg {
+    max-width: 100%;
+  }
 }

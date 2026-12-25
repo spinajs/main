@@ -60,13 +60,13 @@ The column text comes from one protected method, `write(dt)`, which receives a v
 ### `SqlSetConverter`
 
 - `toDB(array)` joins with `,`; anything else passes through.
-- `fromDB(string)` splits on `,`; a non-string returns `value ?? [value]`.
+- `fromDB(string)` splits on `,`: the empty text an empty array is stored as gives `[]`. `null` and `undefined` give `null`, an array passes through.
 
 ### `SqlDefaultValueBuilder`
 
 | Method | Stored | Rendered by `SqlColumnQueryCompiler` |
 | --- | --- | --- |
-| `date()` | `Query = RawQuery('(CURRENT_DATE())')` | `DEFAULT (CURRENT_DATE())`, the date in the session zone of the MySQL connection (`TimeZone`, see [MySQL driver](../orm-mysql/01-mysql-driver.md)) |
+| `date()` | `Query = RawQuery('(CURRENT_DATE())')` | `DEFAULT (CURRENT_DATE())`, the date in the session zone of the MySQL connection (`TimeZone`, see [MySQL connection](../orm-mysql/01-mysql-driver.md)) |
 | `dateTime()` | `Query = RawQuery('CURRENT_TIMESTAMP(3)')` | `DEFAULT CURRENT_TIMESTAMP(3)` (MySQL needs the precision of the `DATETIME(3)` column) |
 | `value('x')`, `value(5)` | `Value` | `DEFAULT 'x'` (escaped, trimmed), `DEFAULT 5` |
 | `raw(query)` | `Query` | `DEFAULT <query>` |
@@ -78,7 +78,7 @@ Each method returns the column builder, so the chain continues.
 - `SqlDriver` registers the converters for every SQL connection; a dialect that stores a value differently registers its own after `super.resolve()`, as every shipped driver does for datetimes.
 - `where()`, `whereIn()` and `where(column, 'between', [from, to])` pass the column's declared converter options to `toDB()`, so a binding for a `@DateTime({ unit: 'milliseconds' })` column is written in milliseconds, and a number bound there is read as milliseconds.
 - `SqlBooleanValueConverter` and the datetime converters decide by argument count, not by value: a caller that passes a fifth argument gets a boolean, or an ISO 8601 datetime unless it asks for another `dateTimeFormat`.
-- Datetimes are written as instants on every dialect. On MySQL the text is the wall clock of the session zone (`TimeZone`, see [MySQL driver](../orm-mysql/01-mysql-driver.md)), the zone SQL-side `NOW()` also reads, so the two agree; the other drivers run their sessions in UTC (see each driver's connection page).
+- Datetimes are written as instants on every dialect. On MySQL the text is the wall clock of the session zone (`TimeZone`, see [MySQL connection](../orm-mysql/01-mysql-driver.md)), the zone SQL-side `NOW()` also reads, so the two agree; the other drivers run their sessions in UTC (see each driver's connection page).
 - `SqlLiteralQuoter.quoteDate()` uses the connection's `DatetimeValueConverter`, so a replaced converter also changes dates inlined into view and event bodies.
 - Raw bindings use it too: `SqlDriver.toDriverParams()` converts a `Date` or `DateTime` passed to `RawQuery.create()` or straight to `executeOnDb()`, so raw SQL compares with model-written values.
 - `SqlDriver` does not register `DefaultValueBuilder`; every driver registers its own (MSSQL: `MsSqlDefaultValueBuilder`, `SYSDATETIMEOFFSET()`).

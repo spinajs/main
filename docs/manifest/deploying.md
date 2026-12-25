@@ -2,7 +2,7 @@
 
 An app built with `spinajs build` boots from `app.manifest.json` instead of scanning directories. This page is the recipe for shipping it: what the image build does and in which order, which environment variables the runtime reads, how to bundle the app into one file, which probes an orchestrator calls, how the app shuts down, and what to do when a deploy fails.
 
-It assumes you know what the manifest is and what `off`, `prefer` and `require` mean; see [What is new in 4.x](../whats-new-4.0.md#from-build-to-a-running-app) and [Runtime modes](README.md#runtime-modes). It does **not** cover process management or the database. Before the first deploy, go through the [production checklist](production-checklist.md).
+It assumes you know what the manifest is and what `off`, `prefer` and `require` mean; see [From build to a running app](../build-to-running-app.md) and [Runtime modes](04-runtime-modes.md). It does **not** cover process management or the database. Before the first deploy, go through the [production checklist](production-checklist.md).
 
 ## Build the image
 
@@ -16,11 +16,11 @@ The manifest describes the compiled app, and it records the configuration the bu
      --app web --apppath ./apps --config-path ./deploy/config --fail-on-warning
    ```
 
-   The `--app`, `--apppath` and `--config-path` values are the ones the app starts with, and `APP_ENV` (or `--env`) is the environment it runs in. A config file of another environment that adds a `system.dirs` entry counts only when the build ran under that environment ([The app's own classes](README.md#the-apps-own-classes)).
+   The `--app`, `--apppath` and `--config-path` values are the ones the app starts with, and `APP_ENV` (or `--env`) is the environment it runs in. A config file of another environment that adds a `system.dirs` entry counts only when the build ran under that environment ([The app's own classes](05-the-apps-own-classes.md#build-with-the-config-of-the-deployment)).
 3. **Optionally run `spinajs doctor`** on the manifest: `spinajs doctor --format github` in CI, plain `spinajs doctor` in a Dockerfile.
 4. **Optionally pre-build the controller cache** if the image also runs with `system.manifest.mode` `off`: `spinajs http:controllers:cache`. With a manifest in effect the cache is not read for parameter names ([Controller cache and CLI](../http/21-controller-cache-and-cli.md)).
-5. **Ship** `lib/`, `app.manifest.json`, `package.json` and a production `node_modules`. In `require` mode the runtime loads neither `typescript` nor the compiler, and `glob` only for a translation or schema dir that exists, a package fragment without `configFiles` or a config dir with glob syntax in its path ([Runtime](README.md#runtime)). Keep `glob` installed: the packages still depend on it.
-6. **Start the app with the manifest on:** `SPINAJS_MANIFEST_MODE=require`, or `system.manifest.mode` in a config file of the app.
+5. **Ship** `lib/`, `app.manifest.json`, `package.json` and a production `node_modules`. In `require` mode the runtime loads neither `typescript` nor the compiler, and `glob` only for a translation or schema dir that exists, a package fragment without `configFiles` or a config dir with glob syntax in its path ([Modes](04-runtime-modes.md#modes)). Keep `glob` installed: the packages still depend on it.
+6. **Start the app with the manifest on:** set `SPINAJS_MANIFEST_MODE=require` where the app starts. `system.manifest.mode` in a config file works too; `spinajs build` ignores the mode.
 
 A Dockerfile that follows these steps (an illustration of the order, not a tested image):
 
@@ -61,7 +61,7 @@ The runtime verifies the manifest's hash and refuses a listed file that leaves t
 | `NODE_COMPILE_CACHE`, `NODE_DISABLE_COMPILE_CACHE` | Node, through the launchers of the `spinajs` bin and the bundle | The dir of Node's compile cache, or `1` to turn it off. An image keeps the saving only when it has a filled cache dir: set `NODE_COMPILE_CACHE` and start the app once while building the image ([Compile cache](../http/README.md#compile-cache)) |
 | `APP_ENV` | `@spinajs/configuration` | The environment: which `*.<env>` config files and migrations apply. `spinajs build` records the value it ran under as `buildEnv`; a different running value logs one warning |
 
-`SPINAJS_MANIFEST_MODE` and `SPINAJS_MANIFEST` are read once per configuration load, before any package config file loads; the order of precedence is environment, then the app's own config files, then the defaults ([One switch](README.md#one-switch)).
+`SPINAJS_MANIFEST_MODE` and `SPINAJS_MANIFEST` are read once per configuration load, before any package config file loads; the order of precedence is environment, then the app's own config files, then the defaults ([One switch](04-runtime-modes.md#one-switch)).
 
 `SPINAJS_MANIFEST_ROOT` matters for a manifest that was built in one folder and runs in another: a container image where the build stage ran in `/build` and the runtime stage runs in `/app`, a release folder that is swapped by a symlink, or a bundle. Setting it to the deployed app directory is always safe.
 
@@ -81,13 +81,13 @@ To check a deployed app against its pull request:
 
 1. Take the hash from the `hash` row of the CI build that made the image. That build is the authoritative source. The pull request's manifest diff is a preview: on `pull_request`, `actions/checkout` builds the merge of the head into the base as it was then (`refs/pull/<n>/merge`), so its head hash matches the image only if the base did not move before the merge.
 2. Read the running one: `curl -s https://<host>/telemetry/health | jq -r .manifest.hash`.
-3. Compare. The diff's 12 characters are the start of the full hash. A hash that differs from the image build's means the app runs a manifest from another build; one that differs only from the pull request's diff may come from a base that moved. `null` means it booted without a manifest: `off`, or `prefer` with a missing or stale file, which `prefer` falls back from. Run production in `require`, where neither can happen.
+3. Compare. The diff's 12 characters are the start of the full hash. A hash that differs from the image build's means the app runs a manifest from another build; one that differs only from the pull request's diff may come from a base that moved. `null` means it booted without a manifest: `off`, or `prefer` with a missing or edited file, which `prefer` falls back from. Run production in `require`, where neither can happen.
 
 The hash leaves out `app.root`, `generatedAt` and `compilerVersion`, so building in another folder or at another time gives the same hash. It covers `buildEnv` and the dirs the build read, so the build that the pull request diffs and the build of the image must run under the same `APP_ENV` and with the same `--app`, `--apppath` and `--config-path`, from the folder the app runs from, or the hashes differ for that reason alone. Use the same compiler version too: the compiler decides the content, although its version is outside the hash. The hash names the manifest, not the compiled code: a `lib/` from another build that still exports every listed class boots with it.
 
 ## One-file bundle
 
-An app can run without `node_modules` at all. The reference is `packages/http-socket-example`: `npm run bundle` writes `dist/bundle`, and `node main.mjs` there boots in `require` mode. The script is `packages/http-socket-example/scripts/bundle.mjs`; [Bundle](../http-socket-example/11-bundle.md) lists the output files and [Bundle](README.md#bundle) explains each part.
+An app can run without `node_modules` at all. The reference is `packages/http-socket-example`: `npm run bundle` writes `dist/bundle`, and `node main.mjs` there boots in `require` mode. The script is `packages/http-socket-example/scripts/bundle.mjs`; [Bundle](../http-socket-example/11-bundle.md) lists the output files and [Bundle](04-runtime-modes.md#bundle) explains each part.
 
 The recipe, in the order the script does it:
 
@@ -169,7 +169,7 @@ A complete entry file: [Report readiness and stop on SIGTERM](../http/01-http-se
 ## Related
 
 - [Production checklist](production-checklist.md): ten checks before the first deploy.
-- [Manifest runtime and modes](README.md): the runtime exports, the one switch and package roots.
+- [Runtime modes](04-runtime-modes.md): the runtime exports, the one switch and package roots.
 - [Manifest format](01-manifest-format.md): what happens on a version or hash mismatch.
 - [Command reference](../cli/08-command-reference.md#build): every `build` option.
 - [spinajs doctor](../compiler/doctor.md): the checks to run before shipping.

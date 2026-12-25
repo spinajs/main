@@ -47,7 +47,7 @@ Read the state from `server.State` and the Node server from `server.Server`.
 
 ## Configuration
 
-`IHttpServerConfiguration` is the type of the `http` key, `IHttpStaticFileConfiguration` of one `http.Static` entry.
+`IHttpServerConfiguration` is the type of the `http` key, `IHttpStaticFileConfiguration` of one `http.Static` entry and `HttpEtag` of `http.etag`.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
@@ -103,7 +103,7 @@ The parsers are [server middlewares](15-server-middlewares.md) mounted through `
 | `UrlencodedBodyParser` | 3.5 | `urlencoded` | `extended: true` | form posts |
 | `TextBodyParser` | 3.5 | `text` | types `application/xml`, `text/xml`, `application/*+xml`, `limit: '5mb'` | feeds [`@FromXml()`](04-route-arguments.md) |
 
-Each key takes `enabled` (default `true`; `false` mounts nothing) and the options of `express.json()`, `express.urlencoded()`, `express.text()` or `cookie-parser`; your keys merge over the defaults. A parser limit answers 413 with `EntityTooLargeException`, as `http.bodyLimits` does. A server middleware below Order 3.5 sees no `req.body`; one below 0.5 sees no `req.cookies`.
+Each key takes `enabled` (default `true`; `false` mounts nothing) and the options of `express.json()`, `express.urlencoded()`, `express.text()` or `cookie-parser`; your keys merge over the defaults. Their types are `JsonBodyParserOptions`, `UrlencodedBodyParserOptions`, `TextBodyParserOptions` and `CookieParserOptions`. A parser limit answers 413 with `EntityTooLargeException`, as `http.bodyLimits` does. A server middleware below Order 3.5 sees no `req.body`; one below 0.5 sees no `req.cookies`.
 
 An `http.middlewares` list that holds `express.json()`, `express.urlencoded()`, `express.text()`, `cookieParser(...)` or `configuredCookieParser` keeps parsing with them: the matching built-in recognises that handler (express's and cookie-parser's own handlers, also inside a nested array, and the tagged `configuredCookieParser`; not a parser wrapped in a function of yours, nor a function of yours that only shares the name), is not mounted, and logs one warning. The other built-ins stay on: a list holding only `express.json()` also gets the form, XML-text and cookie parsers; switch off the ones you do not want with `enabled: false`. Such a list parses before every server middleware, so its failures get no request id or CORS headers. Move the options to `http.bodyParsers` and drop the handlers.
 

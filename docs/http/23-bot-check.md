@@ -140,3 +140,9 @@ Members:
 - `BotCheckFailed(check, reason, next?)`: `reason` (`BotCheckFailureReason`) is `'missing'`, `'failed'` or `'unavailable'`.
 - `BOT_TOKEN_MAX_LENGTH` (2048) and `BOT_UNAVAILABLE_RETRY_AFTER_SECONDS` (30).
 - `IBotConfiguration` types `http.bot`, `IBotCheckConfiguration` one entry of `checks`, and `BotUnavailableMode` its `onUnavailable`. `BOT_CONFIGURATION_SCHEMA` is the JSON schema of `http.bot`.
+
+## Related
+
+- [`@spinajs/http-bot`](../http-bot/README.md): the reCAPTCHA v3 and v2 verifiers.
+- [Throttling](18-throttling.md): limits how often a client may call the same route.
+- [Route middlewares](14-route-middlewares.md): where `@BotCheck` runs in the route.

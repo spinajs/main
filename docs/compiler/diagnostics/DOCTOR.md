@@ -36,5 +36,5 @@ error   DOCTOR     Cannot read manifest <app>/app.manifest.json: <reason>; run s
 ## Related
 
 - [`spinajs doctor`](../doctor.md): the command and its options.
-- [The build command](../../cli/README.md#build): `--out` and the rest.
+- [The build command](../../cli/08-command-reference.md#build): `--out` and the rest.
 - [All diagnostic codes](README.md).

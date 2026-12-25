@@ -39,8 +39,7 @@ The caller's mail is never changed, and a `file` the caller set is always droppe
 | `email.attachments.check` | `boolean` | `true` | `true`, `false` | `true`: the service reads attachments as the caller. `false`: the transport reads them, as whoever runs it. |
 | `fs.defaultProvider` | `string` | not set | registered fs provider | Filesystem of attachments without `provider`. |
 
-```ts
-// config/email.ts in your app
+```ts title="config/email.ts"
 export default {
   email: { attachments: { check: true } },
   fs: { defaultProvider: 'fs-local' },

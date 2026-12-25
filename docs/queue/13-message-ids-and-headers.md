@@ -118,3 +118,9 @@ describeQueueTransportConformance('MyTransport', async () => ({
 ```
 
 The suite reads its channels from the client's `defaultQueueChannel`, `defaultTopicChannel` and `defaultQueueDeadLetterChannel`. Besides an ack on success and a `MessageId` and `Headers` round trip, it covers retries, dead letters, delays and dropped events; [Testing a transport](11-delivery-contract.md#testing-a-transport) lists the cases and the routing a harness passes.
+
+## Related
+
+- [Delivery contract](11-delivery-contract.md): the decision that writes the retry and dead-letter headers.
+- [Message hooks](06-message-hooks.md): stamp a header on every message the app emits.
+- [Test jobs and events without a broker](recipes/08-test-without-a-broker.md): the memory transport in a test.

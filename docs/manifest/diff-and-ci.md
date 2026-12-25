@@ -19,7 +19,7 @@ spinajs manifest:diff base.manifest.json head.manifest.json --fail-on breaking -
 | `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration (see [Exit codes](#exit-codes)). Without it the exit code is `0` whatever the diff holds |
 | `-o, --out <path>` | stdout | Write the report to a file. The bin also logs to stdout, so a script that reads the report should always use `--out` |
 
-Both manifests are cut down to what the runtime loads before they are compared (the same cut `generate:openapi` and `generate:client` make): an entry with `mountedBy` is left out. A route that only a registration serves, and that you move out of the scanned directories, therefore shows as a removed route. See [The app's own classes](README.md#the-apps-own-classes).
+Both manifests are cut down to what the runtime loads before they are compared (the same cut `generate:openapi` and `generate:client` make): an entry with `mountedBy` is left out. A route that only a registration serves, and that you move out of the scanned directories, therefore shows as a removed route. See [The app's own classes](05-the-apps-own-classes.md).
 
 ## Output
 
@@ -112,7 +112,7 @@ A parameter is identified by where it travels (query key, header, whole body), s
 
 ### Pagination
 
-A route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>` carries `pagination` (see [`RouteEntry.pagination`](README.md#route-pagination)). A generated client pages through the route by it, so the routes section compares it too:
+A route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>` carries `pagination` (see [`RouteEntry.pagination`](07-recorded-facts.md#route-pagination)). A generated client pages through the route by it, so the routes section compares it too:
 
 | Change | Breaking | Detail |
 | --- | --- | --- |
@@ -193,7 +193,7 @@ Socket changes are reported, not classified. Review them by hand.
 
 ### Tenancy
 
-The `tenancy` section compares the manifest `tenancy` sections (see [Tenancy facts](README.md#tenancy-facts)). It also compares `tenancyDefaults`, the `tenancy.orm` values the build recorded. Its rows are for a reviewer; two of them can be breaking. A manifest without the section is compared as one whose entry points all have no scope, so turning tenancy on for every route shows each route as `tenancy changed from none to required`, and turning it off shows the reverse.
+The `tenancy` section compares the manifest `tenancy` sections (see [Tenancy facts](07-recorded-facts.md#tenancy-facts)). It also compares `tenancyDefaults`, the `tenancy.orm` values the build recorded. Its rows are for a reviewer; two of them can be breaking. A manifest without the section is compared as one whose entry points all have no scope, so turning tenancy on for every route shows each route as `tenancy changed from none to required`, and turning it off shows the reverse.
 
 | Row | Id | Breaking | Detail |
 | --- | --- | --- | --- |
@@ -243,7 +243,7 @@ A row whose rating dropped (`always` to `never`) reads `narrowing (breaking for 
 
 ### Cache
 
-The `cache` section compares the `cacheModels` of the two manifests (see [Cache facts](README.md#cache-facts)) and the cache declarations of each route: the `CacheControl`, `NoStore` and `@ResponseCache` references of its controller and of the route itself, printed with their literal arguments (`?` when the build could not read them). Its rows are for a reviewer and are never breaking: a cache declaration changes where a client's answer comes from, not what it may send or receive.
+The `cache` section compares the `cacheModels` of the two manifests (see [Cache facts](07-recorded-facts.md#cache-facts)) and the cache declarations of each route: the `CacheControl`, `NoStore` and `@ResponseCache` references of its controller and of the route itself, printed with their literal arguments (`?` when the build could not read them). Its rows are for a reviewer and are never breaking: a cache declaration changes where a client's answer comes from, not what it may send or receive.
 
 | Row | Id | Breaking | Detail |
 | --- | --- | --- | --- |
@@ -257,7 +257,7 @@ A route that becomes `public` or `shared` deserves the reviewer's look: `spinajs
 
 ### Personal data
 
-The `personalData` section compares the personal-data declarations of `@spinajs/privacy` (see [Personal data](README.md#personal-data)). An entry is keyed `subject <model>` (a data subject), `model <model>` (`@PersonalData.Model`) or `column <model>.<column>`. No row is breaking: a declaration changes what export, erasure and retention reach, not what a client may send. A row that removes or loosens a declaration is a widening: it reads `(widening)` after its detail, the report gains the line `Personal data: a declaration was removed or loosened (see personalData)`, and `--fail-on widening` fails.
+The `personalData` section compares the personal-data declarations of `@spinajs/privacy` (see [Personal data](07-recorded-facts.md#personal-data)). An entry is keyed `subject <model>` (a data subject), `model <model>` (`@PersonalData.Model`) or `column <model>.<column>`. No row is breaking: a declaration changes what export, erasure and retention reach, not what a client may send. A row that removes or loosens a declaration is a widening: it reads `(widening)` after its detail, the report gains the line `Personal data: a declaration was removed or loosened (see personalData)`, and `--fail-on widening` fails.
 
 | Row | Id | Widening | Detail |
 | --- | --- | --- | --- |
@@ -269,6 +269,14 @@ The `personalData` section compares the personal-data declarations of `@spinajs/
 A changed row is a widening when `erase` goes from `delete` to `blank` (an absent `erase` is `blank`), when `retention` is removed or becomes longer, when `retentionFrom` changes (the diff cannot tell whether the new column starts the period later), or when `category` becomes `credential` (an Art. 15 export leaves such a column out). Retentions are compared in the grammar `@spinajs/privacy` reads: a number with `ms`, `s`, `m`, `h`, `d` or `w` (decimals allowed), or whole years `<n>y` of 365 days, so `90d` to `2160h` is no widening. Any other form, such as `P2Y`, cannot be compared and counts as a widening. An option the build could not read as a literal is absent from the manifest (`CMP001`), so it compares as not declared: an unreadable head retention counts as removed.
 
 A removed model also removes its declarations: each shows as a widening removal next to the model's own row in `models`.
+
+## Inherited routes and compiler upgrades
+
+`manifest:diff` (`diffManifest`) matches routes by `METHOD fullPath`. A route a controller inherits is an ordinary route of that controller, so a change in its base, such as a new required field in the body type the subclass binds, shows on the subclass's path, and a class `@Access` a subclass adds shows on each inherited route. A controller a subclass replaces with an unconditional `DI.register(Sub).as(Base)` is left out, as the runtime mounts only the subclass. The subclass is kept even when it lives outside `system.dirs`, because the runtime serves it in the slot of the base the manifest loads. This is a static guess that assumes the module holding the registration runs; if nothing imports that module, the base serves instead.
+
+A registration inside a `Bootstrapper`'s `bootstrap()`, any other function, a loop, a `try` or behind an `if` counts as conditional, since only a boot decides it: both controllers are kept, so on a path both serve `generate:openapi` fails with `duplicate operation` and `spinajs doctor` reports HTTP001. Register an override at module top level.
+
+The first diff after upgrading to a compiler that records inherited routes shows them as added, and the routes of a subclass without its own `@BasePath`, recorded before under its class name, as removed and added under the inherited path. When base and head record different `compilerVersion` values, or only one records it, the report carries a warning: under the result line in Markdown, in `warnings` in JSON. Rebuild the base manifest with the new compiler to compare like with like.
 
 ## Exit codes
 
@@ -385,4 +393,4 @@ Notes on the drift check:
 - [Command reference](../cli/08-command-reference.md): every option of `build`, `doctor`, `manifest:diff` and the generators.
 - [spinajs doctor](../compiler/doctor.md): the rules and formats behind the `doctor` step.
 - [Deploying a manifest-built app](deploying.md): the image build and the environment variables.
-- [What is new in 4.x](../whats-new-4.0.md#ci): the short form of the CI recipe.
+- [Tooling](../tooling.md#in-ci): a whole workflow file, with the tests.

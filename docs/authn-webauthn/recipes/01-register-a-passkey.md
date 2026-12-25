@@ -42,7 +42,7 @@ export default {
 };
 ```
 
-3. Apply the migration in the deploy step with [`npx spinajs migrate-up`](../../orm/10-migrations.md#deploying-migrations). It creates `authn_webauthn_credential` and `authn_webauthn_challenge`.
+3. Apply the migration in the deploy step with [`npx spinajs migrate-up`](../../orm/31-running-migrations.md#deploying-migrations). It creates `authn_webauthn_credential` and `authn_webauthn_challenge`.
 
 4. In the browser, ask for creation options, let the authenticator create the passkey, and send the result back with a name the user picks. Both calls need the session cookie and a fresh login; when the login is older than `authn.freshAuth.maxAgeSeconds` the server answers 403 `fresh_auth_required`, and the client sends the password as `reauthPassword`.
 

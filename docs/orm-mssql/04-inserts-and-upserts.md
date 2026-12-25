@@ -114,7 +114,7 @@ WHEN MATCHED THEN UPDATE SET [sku] = CASE WHEN target.[owner_id] = source.[owner
 WHEN NOT MATCHED THEN INSERT ([Id],[sku],[owner_id]) VALUES (?,?,?)
 ```
 
-   A row of another owner is "updated" to its own values, so it still comes back through `OUTPUT` and the model learns its key. `WHEN MATCHED AND <guard>` would skip the row and report no key. See [Guarded upserts](../orm/05-query-builder.md#guarded-upserts).
+   A row of another owner is "updated" to its own values, so it still comes back through `OUTPUT` and the model learns its key. `WHEN MATCHED AND <guard>` would skip the row and report no key. See [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts).
 
 4. The upsert of a model compiles to [the keys batch](#the-keys-batch) with the `OUTPUT` clause after the `MERGE`, and `executeOnDb()` returns the same object as for an insert: `RowsAffected` is the `MERGE`'s own count (`1` for a row inserted or updated), `InsertedKeys` the key of that row. An upsert without a model keeps `; SELECT SCOPE_IDENTITY() as ID;` and `executeOnDb()` returns the `[{ ID }]` rows; `MsSqlServerResponseMapper.read()` reports their count as `RowsAffected` and the last row's `ID` as `LastInsertId`, `0` when it is `NULL`.
 5. An upsert takes one row. `MsSqlOnDuplicateQueryCompiler.compile()` throws `NotSupported('mssql upsert takes one row per statement, …')` before the `MERGE` is sent, also when `MaxBindings` / `MaxInsertRows` would split the insert into statements of one row: the `MERGE` matches and inserts a single source row. Upsert one row per call, inside one `transaction()` when the rows belong together:

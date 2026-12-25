@@ -1,4 +1,4 @@
-# Custom S3 provider
+# Extending the S3 provider
 
 Subclass `fsS3` when one provider needs something the configuration cannot express: its own AWS credentials, extra headers on upload, another temp filesystem, or a hook around boot. `fsService` creates the subclass from config like the built-in provider.
 

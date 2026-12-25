@@ -1,8 +1,6 @@
 # `@spinajs/configuration-aws-secretmanager-protocol`
 
-Resolves configuration values from AWS Secrets Manager (`aws-secrets://`) and AWS Systems Manager Parameter Store (`aws-parameters://`) while `@spinajs/configuration` loads the config.
-
-Any config string that starts with one of these protocols is replaced with the value fetched from AWS. The package does **not** watch AWS for changes: a value is fetched on config load, and only a later `Configuration.load()` fetches it again.
+Reads configuration values from AWS Secrets Manager and AWS Systems Manager Parameter Store. Write an `aws-secrets://` or `aws-parameters://` string in your config, and the value from AWS replaces it while [`@spinajs/configuration`](../configuration/README.md) loads.
 
 ## Install
 
@@ -16,16 +14,13 @@ Import the package once, before `Configuration` is resolved. The import register
 
 | Feature | What it does |
 | --- | --- |
-| [Secrets Manager protocol](01-secrets-manager-protocol.md) | `aws-secrets://` resolves a secret, a version of it, or one key of a JSON secret. |
-| [Parameter Store protocol](02-parameter-store-protocol.md) | `aws-parameters://` resolves a parameter, a `StringList`, or a whole hierarchy into a nested object. |
-| [Fallbacks and failures](03-fallbacks-and-failures.md) | `?default=` and `?optional=true` for values AWS cannot deliver; what happens without them. |
-| [Caching](04-caching.md) | `TtlCache`: per-protocol TTL cache with in-flight de-duplication, `cacheTtl` and `clearCache()`. |
-| [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) | Subclass a shipped protocol, bring your own SDK client, swap the default out of DI. |
-| [Writing a custom protocol](06-writing-a-custom-protocol.md) | Implement `ConfigVarProtocol` for another secret store, reusing this package's helpers. |
-
-## Recipes
-
-Step-by-step guides for common tasks, from loading secrets to local fallbacks and rotation: [configuration-aws-secretmanager-protocol recipes](recipes/README.md).
+| [Secrets Manager protocol](01-secrets-manager-protocol.md) | Read a secret, a given version of it or one key of a JSON secret with `aws-secrets://` |
+| [Parameter Store protocol](02-parameter-store-protocol.md) | Read one parameter, a `StringList` or a whole path as an object with `aws-parameters://` |
+| [Fallbacks and failures](03-fallbacks-and-failures.md) | Give a default or mark a value optional for when AWS fails; see what happens without |
+| [Caching](04-caching.md) | Set how long a fetched value is reused, or clear the cache before a config reload |
+| [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) | Write a subclass with your own SDK client, another AWS account or typed values |
+| [Writing a custom protocol](06-writing-a-custom-protocol.md) | Write a protocol for another secret store with the helpers of this package |
+| [Recipes](recipes/README.md) | Load secrets, run locally without AWS, fail fast in production, pick up a rotation |
 
 ## Quick start
 
@@ -60,6 +55,10 @@ export async function bootstrap(): Promise<string> {
 ```
 
 Credentials and region follow the standard AWS SDK chain (`AWS_*` environment variables, shared config files, instance or task roles). Keys under `aws.secretsManager` and `aws.parameterStore` go to the SDK clients.
+
+## Not in this package
+
+It does not watch AWS for changes. A value is fetched when the config loads, and a changed value arrives only with a later `Configuration.load()`, after the [cached one](04-caching.md) expired or was cleared.
 
 ## Exports
 

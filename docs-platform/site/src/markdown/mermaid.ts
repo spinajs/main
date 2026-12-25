@@ -5,17 +5,14 @@ import { parseMarkdown } from '@docs-platform/model/content-rules';
 import { z } from 'astro/zod';
 import { visit } from 'unist-util-visit';
 import type { SiteSettings } from '../env.ts';
-
-export const MERMAID_THEMES = { light: 'default', dark: 'dark' } as const;
-
-export type MermaidTheme = keyof typeof MERMAID_THEMES;
+import { DIAGRAM_CONFIG, type DiagramTheme } from '../theme/diagram-theme.ts';
 
 export interface RenderedSvg {
   id: string;
   svg: string;
 }
 
-export type RenderBatch = (diagrams: readonly string[], theme: MermaidTheme) => Promise<(RenderedSvg | Error)[]>;
+export type RenderBatch = (diagrams: readonly string[], theme: DiagramTheme) => Promise<(RenderedSvg | Error)[]>;
 
 export interface MermaidCache {
   dir: string;
@@ -31,7 +28,7 @@ const svgsSchema = z.object({ light: z.string(), dark: z.string() });
 const versionSchema = z.object({ version: z.string() });
 
 export function diagramKey(code: string, cache: MermaidCache): string {
-  return createHash('sha256').update(cache.rendererVersion).update('\0').update(code).digest('hex').slice(0, 32);
+  return createHash('sha256').update(cache.rendererVersion).update(JSON.stringify(DIAGRAM_CONFIG)).update('\0').update(code).digest('hex').slice(0, 32);
 }
 
 export async function readDiagram(code: string, cache: MermaidCache): Promise<DiagramSvgs | undefined> {
