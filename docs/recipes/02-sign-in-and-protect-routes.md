@@ -47,7 +47,7 @@ async function main() {
 void main();
 ```
 
-2. Configure the login method, the stores, the cookie and the roles. Keep the cookie secret out of the file:
+2. Configure the login method, the stores, the cookie and the roles. Keep the secrets out of the file. `AUTHN_HASH_KEY` has 32 characters or more and keys the rows of `DbAuthnThrottle`; the app does not boot without it.
 
 ```ts
 // src/config/auth.ts
@@ -58,6 +58,9 @@ export default {
     strategies: [{ name: 'local', service: 'LocalPasswordStrategy' }],
     // one backoff for every instance of the app
     throttle: { service: 'DbAuthnThrottle' },
+    audit: { hashKey: { secret: process.env.AUTHN_HASH_KEY } },
+    // password mails; the default queue connection drops them, which the boot refuses in production
+    local: { mail: { delivery: 'inline' } },
     session: {
       service: 'DbSessionStore',
       cookie: { sameSite: 'lax' },
@@ -66,7 +69,8 @@ export default {
   authz: {
     models: ['RbacModel'],
     admin: { backend: 'DbAuthzAdminBackend' },
-    permissions: { 'order:read': {}, 'order:refund': { consistency: 'fresh' } },
+    // the first one is for step 3, which grants a role
+    permissions: { 'authz:assignments.manage': {}, 'order:read': {}, 'order:refund': { consistency: 'fresh' } },
     rbac: {
       roles: {
         customer: { grants: ['order:read'] },
@@ -77,10 +81,11 @@ export default {
 };
 ```
 
-3. Create the first user with a password and a role:
+3. Create the first user with a password and a role, and activate the account:
 
 ```sh
 npx spinajs rbac:user-create -e ada@acme.com -l ada -p 'Correct-Horse-42' -r support
+npx spinajs rbac:user-activate ada@acme.com true
 ```
 
 4. Protect your routes. `@Policy(Authenticated)` only asks for a signed-in caller. `@Access` asks for a permission, on the row the route works on when you name it.
