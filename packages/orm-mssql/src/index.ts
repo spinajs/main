@@ -260,26 +260,39 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   public async connect(): Promise<OrmDriver> {
+    // A pool of its own: `mssql.connect()` hands every caller the one package-global pool.
+    const pool = new mssql.ConnectionPool(this.connectionConfig());
+
     try {
-      // A pool of its own: `mssql.connect()` hands every caller the one package-global pool.
-      this._connectionPool = new mssql.ConnectionPool(this.connectionConfig());
-
-      await this._connectionPool.connect();
-
-      await this.executeOnDb(`USE ${msSqlEscapeIdentifier(this.Options.Database!)}`, [], QueryContext.Schema);
-
-      return this;
+      await pool.connect();
+      await pool.request().query(`USE ${msSqlEscapeIdentifier(this.Options.Database!)}`);
     } catch (err) {
-      // Clean up connection pool if connection fails
-      if (this._connectionPool) {
-        try {
-          await this._connectionPool.close();
-          this._connectionPool = null as any;
-        } catch (closeErr) {
-          this.Log.warn({ error: closeErr, connection: this.Options.Name }, 'Error cleaning up failed MSSQL connection pool for ${connection}');
-        }
-      }
+      await this.closePool(pool);
       throw err;
+    }
+
+    const previous = this._connectionPool;
+    this._connectionPool = pool;
+    if (previous) this.retirePool(previous);
+
+    return this;
+  }
+
+  /** Closes a replaced pool once nothing runs on it: `mssql` refuses the next statement of an open transaction as soon as its pool starts to close. */
+  private retirePool(pool: mssql.ConnectionPool): void {
+    if (!pool.connected || pool.borrowed + pool.pending === 0) {
+      void this.closePool(pool);
+      return;
+    }
+
+    setTimeout(() => this.retirePool(pool), 1000).unref();
+  }
+
+  private async closePool(pool: mssql.ConnectionPool): Promise<void> {
+    try {
+      await pool.close();
+    } catch (err) {
+      this.Log?.warn({ error: err, connection: this.Options.Name }, 'closing an MSSQL connection pool of ${connection} failed');
     }
   }
 
