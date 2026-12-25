@@ -19,5 +19,5 @@ Without `--no-config` the whole suite runs.
   `addTarget()` has, does not break custom loggers of apps.
 - **`@Logger` is read by name** in `packages/compiler/src/extractors/injections.ts`. Rename or add such a decorator in
   both places.
-- **Text targets expand `${...}` in a finished message again.** `renderValue()` therefore escapes `$` in field values;
-  keep that escape.
+- **A target expands its layout once.** `renderValue()` leaves `$` in field values as it is, so a target must never pass
+  a finished message or line to `format()` as the layout.

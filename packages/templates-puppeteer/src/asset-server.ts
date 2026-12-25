@@ -27,11 +27,11 @@ export class LocalAssetServer {
   constructor(private readonly log: Log, private readonly portRange: () => number[] | undefined) {}
 
   /**
-   * Start a server for `basePath`. With an OS-assigned port a single attempt
+   * Start a server for `basePath`; without one it answers 404 to every request. With an OS-assigned port a single attempt
    * suffices; with a configured range a random pick can collide, so retry on
    * EADDRINUSE with a different port.
    */
-  public async serve(basePath: string): Promise<http.Server> {
+  public async serve(basePath?: string): Promise<http.Server> {
     const range = this.portRange();
     const hasRange = !!range && range.length > 0;
     const maxAttempts = hasRange ? MAX_PORT_ATTEMPTS : 1;
@@ -92,21 +92,25 @@ export class LocalAssetServer {
    * Single attempt to start the static server on the given port (0 = OS-assigned).
    * Bound to loopback so the served directory is not network-exposed.
    */
-  private listenOnce(basePath: string, port: number): Promise<http.Server> {
+  private listenOnce(basePath: string | undefined, port: number): Promise<http.Server> {
     const log = this.log;
     const app = Express();
     app.use(cors());
-    app.use(Express.static(basePath));
+    if (basePath !== undefined) {
+      app.use(Express.static(basePath));
+    }
 
     return new Promise((resolve, reject) => {
       const server = app
         .listen(port, '127.0.0.1')
         .on('listening', function (this: http.Server) {
+          clearTimeout(timeout);
           log.trace({ port: (this.address() as AddressInfo).port }, 'Puppeteer asset server started on port ${port}');
           log.trace({ basePath }, 'Puppeteer static file dir at ${basePath}');
           resolve(this);
         })
         .on('error', (err: any) => {
+          clearTimeout(timeout);
           // Clean up the failed server, then reject so the caller can retry.
           if (server) {
             server.close(() => reject(err));
@@ -116,7 +120,7 @@ export class LocalAssetServer {
         });
 
       // Set a timeout for server startup
-      setTimeout(() => {
+      const timeout = setTimeout(() => {
         if (!server.listening) {
           server.close();
           reject(new Error('Server startup timeout'));

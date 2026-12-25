@@ -7,19 +7,19 @@ import { Injectable, NewInstance } from '@spinajs/di';
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryCompiler, TextWrapper, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, CatalogReader } from '@spinajs/orm';
+import { QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryCompiler, DateTimeWrapper, TextWrapper, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, CatalogReader } from '@spinajs/orm';
 import { MySqlTransactions } from './transactions.js';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
-import { ConnectionOptions, OkPacket, PoolConnection, PoolOptions } from 'mysql2';
+import { ConnectionOptions, OkPacket, PoolConnection, PoolOptions, RowDataPacket } from 'mysql2';
 import type { Connection as PromiseConnection } from 'mysql2/promise';
 import { MySqlMigrationLock } from './migration-lock.js';
 import { MySqlTableKeyOperations } from './table-key-operations.js';
 import { MySqlCatalogReader } from './catalog-reader.js';
 import { MySqlColumnQueryCompiler, MySqlCreateViewCompiler, MySqlInsertQueryCompiler, MySqlSelectQueryCompiler, MySqlTableExistsCompiler, MySqlSchemaExistsCompiler, MySqlTablesInCompiler } from './compilers.js';
-import { MySqlInSetStatement, MySqlLiteralQuoter, MySqlTextWrapper } from './statements.js';
+import { MySqlDateTimeWrapper, MySqlInSetStatement, MySqlLiteralQuoter, MySqlTextWrapper } from './statements.js';
 import { MySqlDatetimeValueConverter } from './converters.js';
 import { IMySqlSessionZone, mySqlSessionZone } from './time-zone.js';
 import { mapMySqlError } from './errors.js';
@@ -29,6 +29,7 @@ import { mysqlInsertedKeys, reportedAutoIncrementStep, TRACK_AUTO_INCREMENT_STEP
 
 export * from './errors.js';
 import { Client as SSHClient } from 'ssh2';
+import { createHash } from 'crypto';
 import fs from 'fs';
 import { Duplex, PassThrough } from 'stream';
 
@@ -338,6 +339,7 @@ export class MySqlOrmDriver extends SqlDriver {
     // inherited it and produced SQL their database has no function for.
     this.Container.register(MySqlInSetStatement).as(InSetStatement);
     this.Container.register(MySqlTextWrapper).as(TextWrapper);
+    this.Container.register(MySqlDateTimeWrapper).as(DateTimeWrapper);
 
     /**
      * The MySQL dialect, registered where it belongs.
@@ -591,8 +593,17 @@ export class MySqlOrmDriver extends SqlDriver {
           return;
         }
 
-        connection!.release();
-        resolve(pool);
+        // mysql2 escapes bound values with backslashes in every mode; under this one the server reads them as text
+        connection!.query<RowDataPacket[]>('SELECT @@sql_mode AS mode', (modeErr, rows) => {
+          connection!.release();
+          const refused = modeErr ?? (String(rows[0]?.mode).includes('NO_BACKSLASH_ESCAPES') ? new OrmException(`connection ${this.Options.Name}: the sql_mode of the server contains NO_BACKSLASH_ESCAPES, under which mysql2 cannot escape bound values; remove it from sql_mode`) : null);
+          if (refused) {
+            pool.end(() => reject(refused));
+            return;
+          }
+
+          resolve(pool);
+        });
       }, pool);
     });
   }
@@ -876,21 +887,37 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
   }
 
   private openSshClient(): Promise<SSHClient> {
+    const ssh = this.Options.SSH!;
+    const connection = this.Options.Name;
+
+    if (!ssh.HostFingerprint) {
+      this.Log?.warn({ connection, host: ssh.Host }, 'the ssh host key of ${host} is not checked for ${connection}: set SSH.HostFingerprint');
+    }
+
     return new Promise((resolve, reject) => {
       const client = new SSHClient();
 
-      client.on('ready', () => resolve(client));
-
-      // stays attached after `ready`: an 'error' with no listener would crash the process
-      client.on('error', (err) => {
-        reject(err);
+      client.on('ready', () => {
+        client.on('error', (err) => this.Log?.warn({ error: err, connection }, 'ssh tunnel error for ${connection}'));
+        resolve(client);
       });
 
+      // stays attached after `ready`: an 'error' with no listener would crash the process
+      client.on('error', reject);
+
       client.connect({
-        host: this.Options.SSH!.Host,
-        port: this.Options.SSH!.Port,
-        username: this.Options.SSH!.User,
-        privateKey: fs.readFileSync(this.Options.SSH!.PrivateKey),
+        host: ssh.Host,
+        port: ssh.Port,
+        username: ssh.User,
+        privateKey: fs.readFileSync(ssh.PrivateKey),
+        hostVerifier: (key: Buffer) => {
+          const fingerprint = `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+          const accepted = !ssh.HostFingerprint || ssh.HostFingerprint === fingerprint;
+          if (!accepted) {
+            reject(new OrmException(`connection ${connection}: the host key of ${ssh.Host} is ${fingerprint}, SSH.HostFingerprint expects ${ssh.HostFingerprint}`));
+          }
+          return accepted;
+        },
       });
     });
   }
@@ -899,26 +926,34 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
    * mysql2 takes a connection's stream synchronously, while an SSH channel opens asynchronously,
    * so the connection gets a proxy that the channel is piped into once the forward is open.
    */
-  private forwardedStream(client: SSHClient): Duplex {
+  protected forwardedStream(client: SSHClient): Duplex {
     const toServer = new PassThrough();
     const fromServer = new PassThrough();
     const proxy = Duplex.from({ writable: toServer, readable: fromServer });
 
-    client.forwardOut('127.0.0.1', 0, this.Options.Host!, this.Options.Port ?? 3306, (err, channel) => {
-      if (err) {
-        proxy.destroy(err);
-        return;
-      }
+    // the proxy stays half open when the channel ends, and mysql2 settles its statements only on 'close'
+    proxy.once('end', () => proxy.destroy());
 
-      if (proxy.destroyed) {
-        channel.close();
-        return;
-      }
+    try {
+      client.forwardOut('127.0.0.1', 0, this.Options.Host!, this.Options.Port ?? 3306, (err, channel) => {
+        if (err) {
+          proxy.destroy(err);
+          return;
+        }
 
-      channel.on('error', (channelErr: Error) => proxy.destroy(channelErr));
-      proxy.once('close', () => channel.close());
-      toServer.pipe(channel).pipe(fromServer);
-    });
+        if (proxy.destroyed) {
+          channel.close();
+          return;
+        }
+
+        channel.on('error', (channelErr: Error) => proxy.destroy(channelErr));
+        proxy.once('close', () => channel.close());
+        toServer.pipe(channel).pipe(fromServer);
+      });
+    } catch (err) {
+      // ssh2 throws when the tunnel is closed; mysql2 marks a stream error fatal, so the statement is retried over a new tunnel
+      proxy.destroy(err as Error);
+    }
 
     return proxy;
   }
