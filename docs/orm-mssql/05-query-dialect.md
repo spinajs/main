@@ -17,7 +17,7 @@ A select such as `Order.where('Status', 'paid').orderBy('PaidAt').take(20).skip(
 Result for the example, with `Database: 'shop'` and `Options.Schema: 'dbo'` on the connection:
 
 ```sql
-SELECT ... FROM [shop].[dbo].[orders] as [#orders#] WHERE ... = @p0 ORDER BY [PaidAt] ASC OFFSET @p1 ROWS FETCH NEXT @p2 ROWS ONLY
+SELECT * FROM [shop].[dbo].[orders] WHERE [Status] = @p0 ORDER BY [PaidAt] ASC OFFSET @p1 ROWS FETCH NEXT @p2 ROWS ONLY
 ```
 
 ### Other statements
