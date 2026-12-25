@@ -1,4 +1,5 @@
 ---
+"@spinajs/authn-token": patch
 "@spinajs/orm-sql": patch
 ---
 

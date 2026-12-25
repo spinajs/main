@@ -799,7 +799,6 @@ export class DbTokenService extends TokenService {
   }
 
   protected recordOf(t: AccessToken, owner: IdentityRef): TokenRecord {
-    // The Set converter reads an empty column back as [''].
     const roles = (t.Roles ?? []).filter(isNonEmptyString);
     const createdAt = toDate(t.CreatedAt);
     if (createdAt === null) {
