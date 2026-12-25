@@ -18,7 +18,7 @@ import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk, wherePk } from './primary-keys.js';
 import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
-import { missingKeyColumns } from './relation-keys.js';
+import { linkKeyOf, missingKeyColumns } from './relation-keys.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { IQueryStatement } from './statements.js';
 
@@ -610,14 +610,12 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
       throw new OrmException(`many-to-many relation ${this.Relation.Name} targets ${this.TargetModelDescriptor!.Name}, which has a composite primary key; a junction table carries one foreign key column per side and cannot address it`);
     }
 
-    const query = this.ownStatement(this.junctionQuery(DeleteQueryBuilder<unknown>)).where(this.Relation.JunctionModelSourceModelFKey_Name!, this.OwnerJoinValue);
+    // A member without its join value is refused here: left out of the keep-list, its link would be deleted.
+    const kept = [...data].map((x) => linkKeyOf(this.Relation, this.Owner, x));
 
-    // if we have data in relation, we need to exclude them from delete query.
-    // Explicit null/undefined checks — a primary key of 0 or '' is a real key, and dropping
-    // it from the keep-list would delete that member's junction row.
-    const toDelete = [...data].map((x) => x.PrimaryKeyValue).filter((v) => v !== null && v !== undefined);
-    if (toDelete.length !== 0) {
-      query.whereNotIn(this.Relation.JunctionModelTargetModelFKey_Name!, toDelete);
+    const query = this.ownStatement(this.junctionQuery(DeleteQueryBuilder<unknown>)).where(this.Relation.JunctionModelSourceModelFKey_Name!, this.OwnerJoinValue);
+    if (kept.length !== 0) {
+      query.whereNotIn(this.Relation.JunctionModelTargetModelFKey_Name!, kept);
     }
 
     applySyncCallback(query, callback);
@@ -685,14 +683,14 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     // Soft-deleted and archived junction rows count as links too, so they are not inserted a second time.
     const existingQuery = this.ownStatement(this.junctionQuery(SelectQueryBuilder<unknown>)).withDeleted().withArchived().onPrimary().where(this.Relation.JunctionModelSourceModelFKey_Name!, this.OwnerJoinValue);
     const existingRows = (await existingQuery.asRaw<Record<string, unknown>[]>()) ?? [];
-    const linked = new Set(existingRows.map((r) => hydratedValue(this.junctionModelDescriptor!, this.Relation.JunctionModelTargetModelFKey_Name!, r)).filter((v) => v !== null && v !== undefined));
+    const linked = new Set<unknown>(existingRows.map((r) => hydratedValue(this.junctionModelDescriptor!, this.Relation.JunctionModelTargetModelFKey_Name!, r)).filter((v) => v !== null && v !== undefined));
 
     for (const f of this) {
       if (f.PrimaryKeyValue === null || f.PrimaryKeyValue === undefined) {
         await f.insert(InsertBehaviour.InsertOrUpdate);
       }
 
-      if (!linked.has(f.PrimaryKeyValue)) {
+      if (!linked.has(linkKeyOf(this.Relation, this.Owner, f))) {
         await this.insertLink(f);
       }
     }
@@ -705,7 +703,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
   protected async insertLink(member: T): Promise<void> {
     const descriptor = this.junctionModelDescriptor!;
     const columns = { sourceColumn: this.Relation.JunctionModelSourceModelFKey_Name!, targetColumn: this.Relation.JunctionModelTargetModelFKey_Name! };
-    const link = { ownerKey: this.OwnerJoinValue as unknown, targetKey: member.PrimaryKeyValue as unknown, junction: this.junctions.get(member) };
+    const link = { ownerKey: this.OwnerJoinValue as unknown, targetKey: linkKeyOf(this.Relation, this.Owner, member), junction: this.junctions.get(member) };
 
     const undoVersion = link.junction ? this.prepareJunction(link.junction, member) : () => undefined;
     const row = link.junction ? junctionRow(descriptor, columns, link) : this.constructedLinkRow(columns, link);
