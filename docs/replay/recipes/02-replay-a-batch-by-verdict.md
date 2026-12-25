@@ -113,7 +113,7 @@ All keys, defaults and bounds are in [Configuration](../03-replay-service.md#con
   npx spinajs replay discount 7d0f6c1e-1b52-4c55-9a8e-3a1f0b1c2d3e --format json --fail-on unreplayable
   ```
 
-- **A command for your own domain.** The CLI process loads command files, not your application's modules, so `spinajs replay` sees only the domains its process imports. Give your domain its own command that imports the module declaring its `RecordingSource` and `Replayer`; `ReplayCliCommand` of `@spinajs/replay-orm/cli` supplies the boot, the busy wait, the report and the exit code. Put the file in a folder listed in `system.dirs.cli` ([Write your first command](../../cli/recipes/01-first-command.md)):
+- **A command for your own domain.** `spinajs replay` sees only the domains its process imports: list the module that declares your `RecordingSource` and `Replayer` in [`system.cli.imports`](../../cli/01-running-the-cli.md#configuration). For a command name or options of your own, write a command that imports that module; `ReplayCliCommand` of `@spinajs/replay-orm/cli` supplies the boot, the busy wait, the report and the exit code. Put the file in a folder listed in `system.dirs.cli` ([Write your first command](../../cli/recipes/01-first-command.md)):
 
   ```ts
   import { Argument, Command, Option } from '@spinajs/cli';

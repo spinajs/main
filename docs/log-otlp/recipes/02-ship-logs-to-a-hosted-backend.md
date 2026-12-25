@@ -160,7 +160,7 @@ Details: [Delivery, retry and buffering](../03-delivery-retry-and-buffering.md) 
 
 - **The key in the URL.** axios turns userinfo in `endpoint` into an `Authorization: Basic` header that replaces the one in `headers`. Keep secrets in `headers`.
 - **A wrong key looks like a working setup.** `401` is not retried: every batch goes to the spill file, and only the `LogOtlpTarget` error line, `HasError` and the growing file show it. Route `LogOtlpTarget` to a target you watch.
-- **A shutdown flush during an outage.** Records whose export fails with a transient error stay in memory and are lost when the process exits. The spill file receives only overflow and permanent failures.
+- **An exit without `DI.dispose()` during an outage.** Records whose export fails with a transient error stay in memory and are lost when the process exits. `DI.dispose()` exports them once more and writes what fails again to the spill file.
 - **`RetryingTarget` around the OTLP target.** `write()` never rejects, so the wrapper never retries. The target retries on its own.
 - **A rule to a child's name.** Route rules to the group (`Otlp`), not to `OtlpBackend` or `OtlpSpill`: the group owns its children and their flush and dispose.
 - **The spill file is not resent.** Ship it with your log agent, eg. the Collector's file log receiver, or replay it yourself.

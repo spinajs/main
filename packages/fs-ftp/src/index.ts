@@ -1,10 +1,10 @@
 import { OptionsSchema } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, IFileInfo } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, FsTarget, FsTargetSpec, IFileInfo } from '@spinajs/fs';
 import { Client, FileInfo } from 'basic-ftp';
 import path from 'path';
-import { errorMessage, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
+import { errorMessage, InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
 import { PassThrough, Readable } from 'stream';
 import { finished } from 'stream/promises';
@@ -137,6 +137,21 @@ export class fsFTP extends fs {
   public async dispose(): Promise<void> {
     this.FtpClient?.close();
     await super.dispose();
+  }
+
+  // basic-ftp refuses such a command only after it marked the connection as busy, and then every later call fails.
+  protected runAction<R>(
+    action: string,
+    targets: readonly FsTargetSpec[],
+    args: unknown[],
+    impl: (targets: readonly FsTarget[], args: unknown[]) => Promise<R>,
+    opts?: { stream?: boolean },
+  ): Promise<R> {
+    const refused = targets.find((t) => (t.fs ?? this) === this && /[\r\n]/.test(t.path));
+    if (refused) {
+      return Promise.reject(new InvalidArgument(`fs path ${JSON.stringify(refused.path)} contains a line break, which FTP cannot send`, 'path'));
+    }
+    return super.runAction(action, targets, args, impl, opts);
   }
 
   /**
