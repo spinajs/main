@@ -76,6 +76,18 @@ describe('Browser configuration tests', () => {
     expect(config.get('seam.value')).to.eq(99);
   });
 
+  it('Should keep no branches, neither of a source nor of a merged one', async () => {
+    DI.register(track(StaticConfigurationSource({ a: 1, $branches: { 'region:eu': { a: 2 } } }))).as(ConfigurationSource);
+
+    const config = (await cfg()) as BrowserFrameworkConfiguration;
+    expect(config.get('$branches')).to.eq(undefined);
+
+    await config.mergeSource(StaticConfigurationSource({ b: 1, $branches: { 'region:us': { b: 2 } } }));
+    expect(config.get('b')).to.eq(1);
+    expect(config.get('$branches')).to.eq(undefined);
+    expect(Object.keys(config.RootConfig)).to.not.include('$branches');
+  });
+
   it('Should respect source ordering ( higher Order overrides lower )', async () => {
     // lower Order loads first, higher Order merges after and wins scalar keys
     DI.register(track(StaticConfigurationSource({ v: 'low', low: true }, 0))).as(ConfigurationSource);
