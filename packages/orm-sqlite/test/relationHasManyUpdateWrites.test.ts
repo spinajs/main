@@ -82,7 +82,7 @@ describe('OneToManyRelationList.update(): what it writes per member', function (
     const out = await attempt(() => o.Items.update());
     expect(out).to.deep.eq({
       rejected: false,
-      writes: [['INSERT INTO `uow_order_item` (`Id`,`Sku`,`Qty`,`order_id`) VALUES (?,?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `Sku` = excluded.`Sku`,`Qty` = excluded.`Qty`,`order_id` = excluded.`order_id` RETURNING *;', [3, 'X', 7, 1]]],
+      writes: [['INSERT INTO `uow_order_item` (`Id`,`Sku`,`Qty`,`order_id`) VALUES (?,?,?,?) ON CONFLICT (`Id`) DO UPDATE SET `Sku` = EXCLUDED.`Sku`,`Qty` = EXCLUDED.`Qty`,`order_id` = EXCLUDED.`order_id` RETURNING *', [3, 'X', 7, 1]]],
     });
     expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:X:7:1']);
   });

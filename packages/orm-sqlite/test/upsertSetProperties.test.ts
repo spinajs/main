@@ -116,7 +116,7 @@ describe('sqlite upsert: the conflict clause updates only the columns the caller
     it('an instance upsert writes only the properties given to the constructor', async () => {
       const sent = await sqlOf(() => new UspItem({ Id: 1, Name: 'y' }).insert(InsertBehaviour.InsertOrUpdate));
 
-      expect(sent).to.deep.eq(["INSERT INTO `usp_item` (`Id`,`Name`,`Note`,`Rank`,`owner_id`) VALUES (?,?,?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `Name` = excluded.`Name` RETURNING *;"]);
+      expect(sent).to.deep.eq(["INSERT INTO `usp_item` (`Id`,`Name`,`Note`,`Rank`,`owner_id`) VALUES (?,?,?,?,?) ON CONFLICT (`Id`) DO UPDATE SET `Name` = EXCLUDED.`Name` RETURNING *"]);
       expect(await rows('usp_item')).to.deep.eq([{ Id: 1, Name: 'y', Note: 'n', Rank: 3, owner_id: 3 }]);
     });
 
@@ -129,7 +129,7 @@ describe('sqlite upsert: the conflict clause updates only the columns the caller
     it('an instance that sets nothing but its key leaves the row as it is', async () => {
       const sent = await sqlOf(() => new UspItem({ Id: 1 }).insert(InsertBehaviour.InsertOrUpdate));
 
-      expect(sent).to.deep.eq(['INSERT INTO `usp_item` (`Id`,`Name`,`Note`,`Rank`,`owner_id`) VALUES (?,NULL,?,?,?) ON CONFLICT(`Id`) DO NOTHING RETURNING *;']);
+      expect(sent).to.deep.eq(['INSERT INTO `usp_item` (`Id`,`Name`,`Note`,`Rank`,`owner_id`) VALUES (?,NULL,?,?,?) ON CONFLICT (`Id`) DO NOTHING RETURNING *']);
       expect(await rows('usp_item')).to.deep.eq([{ Id: 1, Name: 'x', Note: 'n', Rank: 3, owner_id: 3 }]);
     });
 

@@ -46,18 +46,18 @@ describe('sqlite upsert guarded by whenSame()', function () {
 
   it('updates each column through CASE on the stored guard, and never assigns the guard column', () => {
     expect(upsert({ Id: 1, sku: 's', owner: 'a' }, ['sku', 'owner'], 'owner').toDB()).to.deep.eq({
-      expression: 'INSERT INTO `ug_line` (`Id`,`sku`,`owner`) VALUES (?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `sku` = CASE WHEN `ug_line`.`owner` = excluded.`owner` THEN excluded.`sku` ELSE `ug_line`.`sku` END RETURNING *;',
+      expression: 'INSERT INTO `ug_line` (`Id`,`sku`,`owner`) VALUES (?,?,?) ON CONFLICT (`Id`) DO UPDATE SET `sku` = CASE WHEN `ug_line`.`owner` = EXCLUDED.`owner` THEN EXCLUDED.`sku` ELSE `ug_line`.`sku` END RETURNING *',
       bindings: [1, 's', 'a'],
     });
   });
 
   it('names the table by its alias', () => {
-    expect(upsert({ Id: 1, sku: 's', owner: 'a' }, ['sku'], 'owner', 'l').toDB().expression).to.contain('`sku` = CASE WHEN `l`.`owner` = excluded.`owner` THEN excluded.`sku` ELSE `l`.`sku` END');
+    expect(upsert({ Id: 1, sku: 's', owner: 'a' }, ['sku'], 'owner', 'l').toDB().expression).to.contain('`sku` = CASE WHEN `l`.`owner` = EXCLUDED.`owner` THEN EXCLUDED.`sku` ELSE `l`.`sku` END');
   });
 
   it('without whenSame() compiles as before', () => {
     expect(upsert({ Id: 1, sku: 's', owner: 'a' }, ['sku', 'owner']).toDB().expression).to.eq(
-      'INSERT INTO `ug_line` (`Id`,`sku`,`owner`) VALUES (?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `sku` = excluded.`sku`,`owner` = excluded.`owner` RETURNING *;',
+      'INSERT INTO `ug_line` (`Id`,`sku`,`owner`) VALUES (?,?,?) ON CONFLICT (`Id`) DO UPDATE SET `sku` = EXCLUDED.`sku`,`owner` = EXCLUDED.`owner` RETURNING *',
     );
   });
 

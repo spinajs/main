@@ -1,8 +1,8 @@
 /* eslint-disable security/detect-object-injection */
 /* eslint-disable prettier/prettier */
 
-import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
-import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter, TableCloneQueryCompiler, CloneTableQueryBuilder, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
+import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter, TableCloneQueryCompiler, CloneTableQueryBuilder, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
 import { InvalidArgument, NotSupported, MethodNotImplemented } from '@spinajs/exceptions';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
@@ -50,38 +50,6 @@ export class SqliteOrderByCompiler extends OrderByQueryCompiler {
     return {
       bindings,
       expression: stmt,
-    };
-  }
-}
-@NewInstance()
-export class SqliteOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
-
-  constructor(builder: OnDuplicateQueryBuilder) {
-    super(builder);
-  }
-
-  public compile() {
-    if (this._builder.getColumn().length === 0) {
-      throw new OrmException(`no unique or primary key columns defined in table ${this._builder.getParent().Table}`);
-    }
-
-    const { guard, columns: updates } = this.guardedColumns();
-    const q = (c: string) => this.Quoter.quote(c);
-    const parent = this._builder.getParent();
-    const table = q(parent.TableAlias ?? parent.Table);
-
-    // `excluded.col` is the row being inserted, so each conflicting row of a multi row upsert
-    // gets its own values
-    const assign = (c: string): string => (guard === undefined ? `${q(c)} = excluded.${q(c)}` : `${q(c)} = CASE WHEN ${table}.${q(guard)} = excluded.${q(guard)} THEN excluded.${q(c)} ELSE ${table}.${q(c)} END`);
-    const columns = updates.map((c: string | RawQuery): string => (_.isString(c) ? assign(c) : c.Query));
-    const bindings = _.flatMap(updates, (c: string | RawQuery): unknown[] => (_.isString(c) ? [] : c.Bindings ?? []));
-    const action = columns.length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns.join(',')}`;
-
-    const returning = this._builder.getReturning()[0] === '*' ? ['*'] : this._builder.getReturning().map((c: string) => `\`${c}\``);
-
-    return {
-      bindings,
-      expression: `ON CONFLICT(${this._builder.getColumn().map((c) => this.Quoter.quote(c)).join(',')}) ${action} RETURNING ${returning.join(',')};`,
     };
   }
 }

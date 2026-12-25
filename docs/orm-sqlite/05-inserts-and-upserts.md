@@ -14,7 +14,7 @@ SQLite has `RETURNING` (`insertReturning: true`), so the driver reads generated 
      - no row supplies the column: it is left out, and the table default applies;
      - some rows supply it: the others render `NULL` when the column is known (model inserts) to be nullable without a default; otherwise compiling throws `InvalidArgument('insert into <t>: a row has no value for column <c> ...')`.
    - a model whose only column is its `auto` key, inserted without a key, has no column left: ``INSERT INTO `t`  DEFAULT VALUES  RETURNING `Id` `` (see `isKeyOnlyRow()` in [orm-sql query compilers](../orm-sql/02-query-compilers.md#insert-rules)).
-   - `upsort()`: when `onDuplicate()` was called and `orReplace()` was not, resolves `OnDuplicateQueryCompiler`: `SqliteOnDuplicateQueryCompiler`, which emits ``ON CONFLICT(`target`) DO UPDATE SET `col` = excluded.`col`, ... RETURNING <cols|*>;``. `excluded.col` is the row being inserted, so each conflicting row of a multi-row upsert gets its own values. Without `update()` it emits `DO NOTHING`. A `RawQuery` in `update()` is copied as is, with its bindings. With `whenSame('owner_id')` each column is ``CASE WHEN `t`.`owner_id` = excluded.`owner_id` THEN excluded.`col` ELSE `t`.`col` END``, `owner_id` is not assigned, and a conflicting row of another owner keeps its values and is still returned (see [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts)).
+   - `upsort()`: when `onDuplicate()` was called and `orReplace()` was not, resolves `OnDuplicateQueryCompiler`: `SqlOnConflictQueryCompiler` from `@spinajs/orm-sql`, which emits ``ON CONFLICT (`target`) DO UPDATE SET `col` = EXCLUDED.`col`, ... RETURNING <cols|*>``. `EXCLUDED.col` is the row being inserted, so each conflicting row of a multi-row upsert gets its own values. Without `update()` it emits `DO NOTHING`. A `RawQuery` in `update()` is copied as is, with its bindings. With `whenSame('owner_id')` each column is ``CASE WHEN `t`.`owner_id` = EXCLUDED.`owner_id` THEN EXCLUDED.`col` ELSE `t`.`col` END``, `owner_id` is not assigned, and a conflicting row of another owner keeps its values and is still returned (see [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts)).
    - `returning()`: ``RETURNING `a`,`b` `` (or `*`), skipped when an upsert clause is present, because `ON CONFLICT` already carries one.
 3. **Split.** `driver.MaxBindings` is `32766`, SQLite's `SQLITE_MAX_VARIABLE_NUMBER` in the build `sqlite3` 5.x bundles. A multi-row insert that would bind more values is sent as several statements, each under the limit. They are atomic: when a later statement fails, the rows of the earlier ones are rolled back too.
 4. **Execute.** `executeOnDb()` uses `run()` for `Insert` and `all()` for `InsertReturning` and `Upsert` (see [Result shapes](01-connection.md#result-shapes)).
@@ -82,7 +82,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Insert compiler | `InsertQueryCompiler`, new instance, constructor `(container, builder)` | `SqliteInsertQueryCompiler` (exported) | `SqlInsertQueryCompiler` from `@spinajs/orm-sql` (no `RETURNING`, MySQL `IGNORE`) | Subclass; override `compile()`, `into()`, `returning()`, `upsort()`, `values()`, `omittedValue()`, `columns()`, `autoIncrementPlaceholder()`. |
-| Upsert compiler | `OnDuplicateQueryCompiler`, new instance, constructor `(builder: OnDuplicateQueryBuilder)` | `SqliteOnDuplicateQueryCompiler` (exported) | `SqlOnDuplicateQueryCompiler` (MySQL `ON DUPLICATE KEY UPDATE`) | Subclass; override `compile()`. |
+| Upsert compiler | `OnDuplicateQueryCompiler`, new instance, constructor `(builder: OnDuplicateQueryBuilder)` | `SqlOnConflictQueryCompiler` from `@spinajs/orm-sql` | `SqlOnDuplicateQueryCompiler` (MySQL `ON DUPLICATE KEY UPDATE`) | Subclass; override `compile()`. |
 | Insert response | `ServerResponseMapper`, new instance | `SqliteServerResponseMapper` (exported) | none; the base class throws `MethodNotImplemented` | Subclass `SqliteServerResponseMapper`; override `read(data, pkNames?)`, or `insertedKeys(response, insert)` for the keys of inserted rows. |
 | Model to row | `ModelToSqlConverter`, new instance | `SqliteModelToSqlConverter` (exported) | `StandardModelToSqlConverter` from `@spinajs/orm` | Subclass `SqliteModelToSqlConverter`; override `toSql(model)`. |
 | Plain object to row | `ObjectToSqlConverter`, new instance, registered by `OrmDriver.resolve()` | `StandardObjectToSqlConverter` | | Used by `Model.insert()` with plain objects; it already leaves out `undefined`. |
@@ -94,10 +94,11 @@ Keep the newer of two timestamps on conflict instead of overwriting it, by addin
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { OnDuplicateQueryCompiler } from '@spinajs/orm';
-import { SqliteOnDuplicateQueryCompiler, SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { SqlOnConflictQueryCompiler } from '@spinajs/orm-sql';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 @NewInstance()
-export class NewerWinsUpsertCompiler extends SqliteOnDuplicateQueryCompiler {
+export class NewerWinsUpsertCompiler extends SqlOnConflictQueryCompiler {
   public compile() {
     const output = super.compile();
 
@@ -106,7 +107,7 @@ export class NewerWinsUpsertCompiler extends SqliteOnDuplicateQueryCompiler {
       return output;
     }
 
-    return { ...output, expression: output.expression.replace(' RETURNING ', ' WHERE excluded.`UpdatedAt` > `UpdatedAt` RETURNING ') };
+    return { ...output, expression: output.expression.replace(' RETURNING ', ' WHERE EXCLUDED.`UpdatedAt` > `UpdatedAt` RETURNING ') };
   }
 }
 
@@ -296,7 +297,7 @@ import { OrmDriver } from '@spinajs/orm';
 export async function upsertPrice(sku: string, price: number) {
   const driver = DI.resolve<OrmDriver>('OrmConnection', ['main'])!;
 
-  // INSERT INTO `prices` (`Sku`,`Price`) VALUES (?,?) ON CONFLICT(`Sku`) DO UPDATE SET `Price` = excluded.`Price` RETURNING *;
+  // INSERT INTO `prices` (`Sku`,`Price`) VALUES (?,?) ON CONFLICT (`Sku`) DO UPDATE SET `Price` = EXCLUDED.`Price` RETURNING *
   return await driver.insert().into('prices').values({ Sku: sku, Price: price }).onDuplicate('Sku').update(['Price']);
 }
 ```
