@@ -154,6 +154,29 @@ describe('fsOneDrive read operations', function () {
     expect(existsSync(inspected)).to.be.false;
   });
 
+  it('metadata returns its result also when the local copy cannot be deleted', async () => {
+    graph().addFile('photo.jpg', 'jpeg-bytes');
+    sinon.stub(DI.resolve(FileInfoService), 'getInfo').resolves({ FileSize: 10 });
+    sinon.stub(getFs('fs-temp'), 'rm').rejects(new IOFail('locked'));
+
+    expect(await (await od()).metadata('photo.jpg')).to.deep.equal({ FileSize: 10 });
+  });
+
+  it('zip stores each source under its path or the given name', async () => {
+    graph().addFile('a.txt', 'first');
+    graph().addFile('b.txt', 'second');
+    const zip = await (await od()).zip(['a.txt', ['b.txt', 'renamed.txt']]);
+    const temp = getFs('fs-temp');
+    const dir = await temp.unzip(zip.asFilePath());
+    try {
+      expect(readFileSync(join(dir, 'a.txt'), 'utf-8')).to.equal('first');
+      expect(readFileSync(join(dir, 'renamed.txt'), 'utf-8')).to.equal('second');
+    } finally {
+      await zip.unlink();
+      await temp.rm(dir);
+    }
+  });
+
   it('zip downloads the sources and archives them in fs-temp', async () => {
     graph().addFile('a.txt', 'x');
     const zip = await (await od()).zip(['a.txt']);
