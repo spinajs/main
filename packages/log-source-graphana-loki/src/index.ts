@@ -85,12 +85,14 @@ interface Stream {
   values: unknown[];
 }
 
+const LOKI_TARGET_LOGGER = "LogLokiTarget";
+
 // we mark per instance check becouse we can have multiple file targes
 // for different files/paths/logs but we dont want to create every time writer for same.
 @PerInstanceCheck()
 @Injectable("GraphanaLogTarget")
 export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implements IInstanceCheck {
-  @Logger("LogLokiTarget")
+  @Logger(LOKI_TARGET_LOGGER)
   protected Log: Log;
 
   /**
@@ -208,6 +210,12 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
 
   public write(data: ILogEntry): void {
     if (!this.Options.enabled) {
+      return;
+    }
+
+    // the target's own diagnostics would feed back into it: every push logs a
+    // trace line, which is pushed on the next tick, forever
+    if (data.Variables?.logger === LOKI_TARGET_LOGGER) {
       return;
     }
 
