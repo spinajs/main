@@ -1,6 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ClassInfo } from '@spinajs/di';
 import { DefaultControllerCache } from '../src/cache.js';
@@ -33,6 +36,20 @@ function makeCache(): DefaultControllerCache {
 }
 
 const controller = (name: string): ClassInfo<BaseController> => Object.assign(new ClassInfo<BaseController>(), { name, file });
+
+it('DefaultControllerCache reads the declaration file of a controller below a folder named like app.js', async function () {
+  this.timeout(60000);
+  const root = mkdtempSync(join(tmpdir(), 'http-cache-'));
+  try {
+    mkdirSync(join(root, 'app.js'));
+    writeFileSync(join(root, 'app.js', 'Orders.d.ts'), 'export declare class Orders { list(page: number): void; }');
+    const orders = Object.assign(new ClassInfo<BaseController>(), { name: 'Orders', file: join(root, 'app.js', 'Orders.js') });
+
+    expect(await makeCache().getCache(orders)).to.deep.equal({ list: ['page'] });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 async function inOrder<T>(order: string[], read: (name: string) => Promise<T>): Promise<Record<string, T>> {
   const result: Record<string, T> = {};
