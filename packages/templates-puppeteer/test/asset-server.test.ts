@@ -87,6 +87,21 @@ describe('LocalAssetServer', () => {
     }
   });
 
+  it('leaves no timer behind once the server listens', async () => {
+    const timers = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+    // mocha arms its own timeout when the test function returns its promise
+    await new Promise((resolve) => setImmediate(resolve));
+    const before = timers();
+
+    const server = new LocalAssetServer(log, () => undefined);
+    const s = await server.serve(process.cwd());
+    try {
+      expect(timers()).to.eq(before);
+    } finally {
+      await server.close(s);
+    }
+  });
+
   it('close() resolves and stops serving', async () => {
     const server = new LocalAssetServer(log, () => undefined);
     const s = await server.serve(process.cwd());

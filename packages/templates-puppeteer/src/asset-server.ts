@@ -104,11 +104,13 @@ export class LocalAssetServer {
       const server = app
         .listen(port, '127.0.0.1')
         .on('listening', function (this: http.Server) {
+          clearTimeout(timeout);
           log.trace({ port: (this.address() as AddressInfo).port }, 'Puppeteer asset server started on port ${port}');
           log.trace({ basePath }, 'Puppeteer static file dir at ${basePath}');
           resolve(this);
         })
         .on('error', (err: any) => {
+          clearTimeout(timeout);
           // Clean up the failed server, then reject so the caller can retry.
           if (server) {
             server.close(() => reject(err));
@@ -118,7 +120,7 @@ export class LocalAssetServer {
         });
 
       // Set a timeout for server startup
-      setTimeout(() => {
+      const timeout = setTimeout(() => {
         if (!server.listening) {
           server.close();
           reject(new Error('Server startup timeout'));
