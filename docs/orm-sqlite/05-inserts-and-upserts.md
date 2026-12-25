@@ -159,34 +159,35 @@ export class UniformRowsSqliteDriver extends SqliteOrmDriver {
 
 ### Insert response: custom implementation
 
-Count rows written per connection, eg. for an import report.
+Fail an insert that wrote no row, eg. because a `RAISE(IGNORE)` trigger skipped it, instead of leaving the model without a key.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { DbServerResponse, ServerResponseMapper } from '@spinajs/orm';
+import { InsertQueryBuilder, OrmException, ServerResponseMapper } from '@spinajs/orm';
 import { SqliteOrmDriver, SqliteServerResponseMapper } from '@spinajs/orm-sqlite';
 
-export class CountingResponseMapper extends SqliteServerResponseMapper {
-  public static RowsInserted = 0;
+export class StrictResponseMapper extends SqliteServerResponseMapper {
+  public insertedKeys(response: unknown, insert: InsertQueryBuilder) {
+    // orIgnore() may skip its row, an upsert may leave the stored row as it is
+    if (!insert.Ignore && !insert.Update && this.read(response).RowsAffected === 0) {
+      throw new OrmException('insert wrote no row');
+    }
 
-  public read(data: any, pkNames?: string[]): DbServerResponse {
-    const response = super.read(data, pkNames);
-    CountingResponseMapper.RowsInserted += response.RowsAffected;
-    return response;
+    return super.insertedKeys(response, insert);
   }
 }
 
-@Injectable('orm-driver-sqlite-counting')
+@Injectable('orm-driver-sqlite-strict')
 @NewInstance()
-export class CountingSqliteDriver extends SqliteOrmDriver {
+export class StrictSqliteDriver extends SqliteOrmDriver {
   public resolve() {
     super.resolve();
-    this.Container.register(CountingResponseMapper).as(ServerResponseMapper);
+    this.Container.register(StrictResponseMapper).as(ServerResponseMapper);
   }
 }
 ```
 
-The mapper runs for model inserts, unit-of-work saves and the write capture; a raw `driver.insert()` resolves with the driver's result without calling it.
+`insertedKeys()` runs for a model insert or unit-of-work save that waits for a key, and again for the write capture; `read()` runs up to several times per insert. Do not count rows in either. A raw `driver.insert()` resolves with the driver's result without calling the mapper.
 
 ### Model to row: custom implementation
 
