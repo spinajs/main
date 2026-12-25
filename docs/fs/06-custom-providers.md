@@ -27,6 +27,7 @@ The public methods of `fs` ([File operations](02-file-operations.md#instance-api
 | `doList(path)` returns entry names, `doStat(name)` works on them | [Cleanup strategies](05-temp-cleanup-strategies.md) when your provider is a temp backend |
 | `doStat()` fills `CreationTime` or `ModifiedTime` | Age-based cleanup; entries without either are never deleted |
 | `doUpload(localPath, dest, options?)` accepts a local path and honours `options.exclusive` | `copy()` and `move()` into your provider reach it through `dstFs.upload` |
+| `doMove()` and `doRename()` onto the same path keep the file or throw `IOFail` | callers of `move()` and `rename()`; a copy followed by a delete would lose the file |
 | `doWriteStream(path, readStream, options)` honours `options.exclusive`, or throws `MethodNotImplemented` for it | `zip()` into your provider; callers that must never overwrite, such as `@spinajs/upload` |
 | `resolvePath(path)` returns a local path | the default `doHash()` and `doMetadata()`; override both when you have no local paths. `unzip()` **into** your provider writes its files at the path this returns, past your hooks; throw `MethodNotImplemented` when there is none |
 | `tmppath(ext)` returns a writable local path | `fsTemp.tmppath()` when you are its backend; remote providers download into it |
@@ -144,7 +145,7 @@ export class MemoryFs extends fs {
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
-    return DI.resolve<FileInfoService>(FileInfoService).getInfo(await this.doDownload(path));
+    return DI.resolve<FileInfoService>(FileInfoService).getInfoFromStream(Readable.from([this.entry(path).data]));
   }
 
   public resolvePath(path: string): string {
@@ -211,6 +212,9 @@ export class MemoryFs extends fs {
   }
 
   protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
+    if (path === dest && (!dstFs || dstFs === this)) {
+      throw new IOFail(`Cannot copy or move ${path} onto itself in ${this.Name}`);
+    }
     const data = this.entry(path).data;
     if (dstFs) {
       await dstFs.write(dest, data);
