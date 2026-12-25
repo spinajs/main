@@ -25,7 +25,7 @@ export interface IRenderRequest {
   output: IRenderOutput;
   /** Puppeteer PDF options (format, landscape, scale, ...). */
   pdfOptions?: Record<string, unknown>;
-  /** Directory served over the local http server so relative asset URLs resolve (raw HTML mode). */
+  /** Directory served over the local http server so relative asset URLs resolve. */
   assetBasePath?: string;
   /**
    * Optional inline configuration for the worker. When present it is used to

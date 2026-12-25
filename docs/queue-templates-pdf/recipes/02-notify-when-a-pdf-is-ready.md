@@ -46,7 +46,8 @@ export class NotifyingRenderPdfJob extends RenderPdfJob {
   public async execute(progress: JobProgressCallback): Promise<unknown> {
     const output = (await super.execute(progress)) as IRenderOutput;
 
-    await PdfRendered.emit({ JobId: this.JobId, Provider: output.provider, Path: output.path });
+    // a job that is delivered again repeats this event under the same id
+    await PdfRendered.emit({ MessageId: `pdf-rendered:${this.JobId}`, JobId: this.JobId, Provider: output.provider, Path: output.path });
     return output;
   }
 
@@ -137,7 +138,7 @@ sequenceDiagram
 - **Send a download link.** In the handler, call `getFs(event.Provider).signedUrl(event.Path, { until })` on a provider that signs URLs, eg. `fsS3` with a signer. `fsNative` throws `MethodNotImplemented`. See [Share a file with a time-limited link](../../fs/recipes/07-signed-links.md).
 - **Notify only for some documents.** Give the subclass its own name instead of replacing `RenderPdfJob`: keep `@Job()`, call `queue.consume(NotifyingRenderPdfJob)` and emit with `NotifyingRenderPdfJob.emit(payload)`. Plain `scheduleRenderPdf()` renders stay silent. See [Run a second job type beside the default](../05-extending-render-pdf-job.md#run-a-second-job-type-beside-the-default).
 - **Update your own record instead of emitting.** Inject a service with `@Autoinject()` and mark the invoice as issued after `super.execute()`; see [Mark an invoice ready when its PDF is uploaded](../05-extending-render-pdf-job.md#mark-an-invoice-ready-when-its-pdf-is-uploaded).
-- **Handle each event once.** Brokers deliver at least once. Turn on `queue.deduplicateEvents` so a named subscription runs its handler once per message; see [Handle each event once](../../queue/recipes/06-handle-each-event-once.md).
+- **Handle each event once.** Brokers deliver at least once. Turn on `queue.deduplicateEvents` so a named subscription runs its handler once per `MessageId`. It needs the `MessageId` the sample sets: without one, each `emit()` creates a new id, and a job that runs again after its emit notifies the user twice. See [Handle each event once](../../queue/recipes/06-handle-each-event-once.md).
 
 ## Pitfalls
 
