@@ -6,7 +6,7 @@
 import { resolveCliMigrator } from '@spinajs/orm-cli';
 
 const migrator = await resolveCliMigrator(); // resolveMigrationTool() from @spinajs/orm
-const entries = await migrator.Runner.status();
+const entries = await migrator.Runner.status({ readOnly: true });
 ```
 
 ## How it works
