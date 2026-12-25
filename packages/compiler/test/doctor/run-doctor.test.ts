@@ -37,6 +37,19 @@ describe('runDoctor', () => {
     const out = runDoctor(fixture(), ctx, rules);
     expect(out).to.deep.equal([{ code: 'BOOM', severity: 'error', message: 'Rule BOOM failed: rule crashed' }]);
   });
+
+  it('reports a rule that throws null or a string, and keeps the findings of the others', () => {
+    const throwing = (code: string, thrown: unknown): DoctorRule => ({
+      code,
+      describe: code,
+      run: () => {
+        throw thrown;
+      },
+    });
+    const finds: DoctorRule = { code: 'FINDS', describe: 'finds', run: () => [diagnostic('FINDS', 'info', 'found')] };
+    const out = runDoctor(fixture(), ctx, [throwing('NULL', null), throwing('TEXT', 'no table'), finds]);
+    expect(out.map((d) => d.message)).to.deep.equal(['Rule NULL failed: null', 'Rule TEXT failed: no table', 'found']);
+  });
 });
 
 describe('configAt', () => {

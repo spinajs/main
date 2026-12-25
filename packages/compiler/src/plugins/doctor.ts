@@ -1,7 +1,9 @@
 import type { Diagnostic } from '@spinajs/manifest';
 import type { DoctorRule } from '@spinajs/compiler-api';
+import { errorMessage } from '@spinajs/exceptions';
 import { DEFAULT_RULES } from '../doctor/rules/index.js';
 import { loadCompilerPlugins } from './load.js';
+import { errorDiagnostic } from './order.js';
 
 export interface DoctorRules {
   rules: DoctorRule[];
@@ -19,7 +21,6 @@ export async function doctorRulesFor(appRoot: string): Promise<DoctorRules> {
     };
   } catch (err) {
     // A manifest built elsewhere can point at a folder without package.json; the built-in rules still apply to it.
-    const reason = err instanceof Error ? err.message : String(err);
-    return { rules: [...DEFAULT_RULES], diagnostics: [{ code: 'PLG006', severity: 'error', message: `compiler plugins of ${appRoot} could not be listed: ${reason}; only the built-in rules ran` }] };
+    return { rules: [...DEFAULT_RULES], diagnostics: [errorDiagnostic('PLG006', `compiler plugins of ${appRoot} could not be listed: ${errorMessage(err)}; only the built-in rules ran`)] };
   }
 }

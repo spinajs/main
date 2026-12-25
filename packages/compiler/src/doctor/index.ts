@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, dirname } from 'node:path';
 import { appRootOf, packageRootOf, type Manifest, type Diagnostic } from '@spinajs/manifest';
+import { errorMessage } from '@spinajs/exceptions';
 import { compareStrings } from '@spinajs/util';
 import { readSqlDialects } from '../sql/dialects.js';
 import { readOwnPackages } from './own-packages.js';
@@ -29,7 +30,7 @@ export function runDoctor(manifest: Manifest, ctx: DoctorContext, rules: DoctorR
       out.push(...rule.run(manifest, ctx));
     } catch (err) {
       // One broken rule must not hide the findings of the others.
-      out.push(diagnostic(rule.code, 'error', `Rule ${rule.code} failed: ${(err as Error).message}`));
+      out.push(diagnostic(rule.code, 'error', `Rule ${rule.code} failed: ${errorMessage(err)}`));
     }
   }
   return out.sort(compare);

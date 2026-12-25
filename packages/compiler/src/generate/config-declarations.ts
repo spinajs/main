@@ -1,5 +1,6 @@
 import { compile } from 'json-schema-to-typescript';
 import type { Manifest } from '@spinajs/manifest';
+import { errorMessage } from '@spinajs/exceptions';
 import { compareStrings } from '@spinajs/util';
 
 export interface ConfigDeclarationsOptions {
@@ -108,7 +109,7 @@ export async function generateConfigTypes(manifest: Manifest, options: ConfigDec
     try {
       type = await typeOf(schema, root, manifest);
     } catch (e) {
-      warnings.push(`config path '${path}' typed as unknown: ${(e as Error).message.split('\n')[0]}`);
+      warnings.push(`config path '${path}' typed as unknown: ${errorMessage(e).split('\n')[0]}`);
     }
     entries.push(`    '${path}': ${type};`);
   };
