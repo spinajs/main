@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI, IContainer, isPromise, PerChildInstance, ResolvesAsync } from '@spinajs/di';
+import { DI, IContainer, PerChildInstance, ResolvesAsync } from '@spinajs/di';
 import { Configuration, ConfigurationSource } from '@spinajs/configuration-common';
+import { isPromise } from '@spinajs/util';
 
 import { AutoinjectNamedService } from '../src/decorators.js';
 import { configurationOf, NoSource } from './fixtures.js';

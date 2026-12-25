@@ -1,5 +1,6 @@
-import { Injectable, isPromise } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import { CodedHttpException } from '@spinajs/exceptions';
+import { isPromise } from '@spinajs/util';
 import { HandleException } from '../decorators.js';
 import { isErrorStatus } from '../guards.js';
 import { HTTP_STATUS_CODE, IResponseOptions, Response, ResponseFunction } from '../interfaces.js';

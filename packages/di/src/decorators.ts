@@ -1,3 +1,4 @@
+import { isPromise } from '@spinajs/util';
 import { ResolveType } from './enums.js';
 import { IAutoinjectOptions, IContainer, IInjectDescriptor, IToInject, RegisterOptions } from './interfaces.js';
 import { ResolveException } from './exceptions.js';
@@ -5,7 +6,7 @@ import { Class } from './types.js';
 import type { TypedArray } from './array.js';
 import * as DI from './root.js';
 import { notePendingProperty, PROPERTY_TYPE_RESOLVER } from './property-type.js';
-import { getTypeName, isChainArray, isConstructor, isPromise, isTypedArray } from './helpers.js';
+import { getTypeName, isChainArray, isConstructor, isTypedArray } from './helpers.js';
 import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
 
 export { DI_DESCRIPTION_SYMBOL };
