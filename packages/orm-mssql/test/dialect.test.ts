@@ -195,13 +195,11 @@ describe('mssql statements', function () {
   });
 
   it('opens a pool of its own per connection, on the configured port and database', async () => {
-    const queries: string[] = [];
     const proto = mssql.ConnectionPool.prototype as any;
-    const { connect, request } = proto;
+    const { connect } = proto;
     proto.connect = function () {
       return Promise.resolve(this);
     };
-    proto.request = () => ({ input() {}, query: (q: string) => (queries.push(q), Promise.resolve({ recordset: [], rowsAffected: [0] })) });
 
     try {
       const a = await DI.resolve(MsSqlOrmDriver, [{ Name: 'a', Driver: 'orm-driver-mssql', Host: 'h', Port: 14330, Database: 'my db' } as any]);
@@ -211,10 +209,9 @@ describe('mssql statements', function () {
 
       expect((a as any)._connectionPool).to.not.eq((b as any)._connectionPool);
       expect((a as any)._connectionPool.config.port).to.eq(14330);
-      expect(queries).to.include('USE [my db]');
+      expect((a as any)._connectionPool.config.database).to.eq('my db');
     } finally {
       proto.connect = connect;
-      proto.request = request;
     }
   });
 

@@ -260,12 +260,15 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   public async connect(): Promise<OrmDriver> {
+    if (!this.Options.Database) {
+      throw new Error(`connection ${String(this.Options.Name)} has no Database option, which the mssql driver needs`);
+    }
+
     // A pool of its own: `mssql.connect()` hands every caller the one package-global pool.
     const pool = new mssql.ConnectionPool(this.connectionConfig());
 
     try {
       await pool.connect();
-      await pool.request().query(`USE ${msSqlEscapeIdentifier(this.Options.Database!)}`);
     } catch (err) {
       await this.closePool(pool);
       throw err;

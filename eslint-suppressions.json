@@ -5190,7 +5190,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 8
+      "count": 7
     }
   },
   "packages/orm-mssql/test/exists.test.ts": {
