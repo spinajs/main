@@ -48,7 +48,7 @@ sequenceDiagram
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@HandleException(exception)` | class (a `Response` subclass) | one exception class or an array | For each class: `DI.register(target).asMapValue('__http_error_map__', exception.name)`. |
-| `@OnError(on, handler, options?)` | controller class or action method | `on`: an error class or an array; `handler(err, ctx)` (`OnErrorHandler`); `{ stages?: ErrorStage[] }` (`OnErrorOptions`) | Adds a route error handler; see [Route error handlers](#route-error-handlers). Stackable. |
+| `@OnError(on, handler, options?)` | controller class or action method | `on`: an error class (`ErrorClass`) or an array; `handler(err, ctx)` (`OnErrorHandler`); `{ stages?: ErrorStage[] }` (`OnErrorOptions`) | Adds a route error handler; see [Route error handlers](#route-error-handlers). Stackable. |
 
 ## Configuration
 
@@ -264,6 +264,8 @@ What the handler returns decides what happens next:
 | an `Error` | It replaces the error. Later handlers match their `on` against the new error; the global handler answers what is left. |
 | a `Response` | The error is swallowed and this response is the answer. It goes through the reply pipeline: route middlewares' `onAfter` see it, with `ctx.error` set to the error it answers. |
 | nothing | The handler did something else (log, audit, metrics) and the error continues unchanged. |
+
+`OnErrorResult` is the type of these three; a handler returns it or a promise of it.
 
 `ErrorContext` carries `req`, `res`, `route`, `controller`, `stage` and `container` (the controller's DI container).
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseIndexGroups, validateIndex } from '../src/index-groups.ts';
+import { packageKinds, parseIndexGroups, sectionPages, validateIndex } from '../src/index-groups.ts';
 
 const readme = [
   '# Docs',
@@ -65,6 +65,43 @@ describe('parseIndexGroups', () => {
       { kind: 'package', name: 'orm-sql', description: 'Base for orm-mysql', packageKind: 'Core' },
       { kind: 'package', name: 'orm-mysql', description: undefined, packageKind: undefined },
     ]);
+  });
+});
+
+it('takes the paragraph above the first link as the description of a section', () => {
+  const [mail, core] = parseIndexGroups(['## Mail', '', 'Sends `mail`.', '', 'More.', '', '| Package |', '| --- |', '| [e](email/README.md) |', '', '## Core', '', '[di](di/README.md)', '', 'After it.', ''].join('\n'));
+  expect(mail?.description).toBe('Sends mail.');
+  expect(core?.description).toBeUndefined();
+});
+
+describe('page lists of the index', () => {
+  const index = [
+    '## Guides',
+    '',
+    '- [Deploying](manifest/deploying.md), [again](manifest/deploying.md#steps)',
+    '- [Doctor](compiler/doctor.md) and [a site](https://x.dev/a.md)',
+    '',
+    "## What's new",
+    '',
+    '- [4.0](whats-new-4.0.md)',
+    '',
+    '## Tooling',
+    '',
+    '| Package | What it covers | Kind |',
+    '| --- | --- | --- |',
+    '| [`manifest`](manifest/README.md) | Manifest | Tooling |',
+    '',
+  ].join('\n');
+
+  it('keeps the area and the kind of a package that Guides links', () => {
+    expect(parseIndexGroups(index)).toEqual([{ label: 'Tooling', members: [{ kind: 'package', name: 'manifest', description: 'Manifest', packageKind: 'Tooling' }] }]);
+    expect(packageKinds(index)).toEqual(new Map([['manifest', 'Tooling']]));
+  });
+
+  it('returns the pages of one section, each once', () => {
+    expect(sectionPages(index, 'Guides')).toEqual(['manifest/deploying.md', 'compiler/doctor.md']);
+    expect(sectionPages(index, "What's new")).toEqual(['whats-new-4.0.md']);
+    expect(sectionPages(index, 'Missing')).toEqual([]);
   });
 });
 

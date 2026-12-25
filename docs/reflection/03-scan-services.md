@@ -62,8 +62,8 @@ void main();
 
 With `@spinajs/log` loaded, the scan logs through the logger named `reflection`. Route it with a rule (see [Configuration and rules](../log/02-configuration-and-rules.md)); `trace` shows every file the scan imports, `warn` shows missing directories outside `node_modules`, and `debug` also shows a package's missing install directory under `node_modules` (see [step 5](01-loading-classes-from-directories.md#how-it-works)).
 
-```ts
-// src/config/logger.ts in your application; `Console` is a target defined in logger.targets
+```ts title="src/config/logger.ts"
+// `Console` is a target defined in logger.targets
 export default {
   logger: {
     rules: [{ name: 'reflection', level: 'trace', target: 'Console', final: true }],

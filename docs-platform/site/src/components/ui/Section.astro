@@ -1,0 +1,77 @@
+---
+/** A band of a landing page. With a `code` slot the text stands left of the code. The `lead` slot takes inline content only. */
+import SectionHead from './SectionHead.astro';
+
+interface Props {
+  /** The heading gets it, so that search finds the section. */
+  id?: string;
+  label?: string;
+  title: string;
+  soft?: string;
+  /** Grey band. Bands of a page alternate; the cards inside take the other colour. */
+  surface?: boolean;
+}
+
+const { id, label, title, soft, surface = false } = Astro.props;
+const hasCode = Astro.slots.has('code');
+---
+
+<section class:list={{ surface, 'with-code': hasCode }}>
+  <div class="text">
+    <SectionHead id={id} size={hasCode ? 'headline-sm' : 'headline'} label={label} title={title} soft={soft}>
+      <slot name="lead" slot="lead" />
+    </SectionHead>
+    <slot />
+  </div>
+  {hasCode && <div class="code"><slot name="code" /></div>}
+</section>
+
+<style>
+  section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    padding-block: 2.5rem;
+    padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
+  }
+
+  .surface {
+    --dp-card-bg: var(--docs-bg);
+
+    background-color: var(--docs-surface);
+  }
+
+  .text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  section > *,
+  .text > :global(*),
+  .code > :global(*) {
+    margin-block: 0;
+  }
+
+  @media (min-width: 50rem) {
+    section {
+      padding-block: 6rem;
+    }
+
+    .text {
+      gap: 2.5rem;
+    }
+
+    .with-code .text {
+      gap: 1.25rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .with-code {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: center;
+      gap: 4rem;
+    }
+  }
+</style>

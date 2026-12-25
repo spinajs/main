@@ -130,7 +130,7 @@ See [Concurrency limiter](../../util/07-resilience-pipeline.md#concurrency-limit
 ## See also
 
 - [Browser pool](../04-browser-pool.md)
-- [Custom Puppeteer renderers](../03-custom-renderers.md)
+- [Extending the renderer](../03-custom-renderers.md)
 - [Rendering PDFs](../../templates-pdf/01-rendering-pdfs.md)
 - [Process many items without overloading a dependency](../../util/recipes/03-bounded-concurrency.md)
 - [Run the PDF renderer in a Docker container](01-run-in-a-container.md)

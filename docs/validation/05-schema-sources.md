@@ -42,10 +42,9 @@ A bad file never stops the others.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `system.dirs.schemas` | `string[]` | not set: `FileSystemSource` loads nothing | Directory paths | Directories searched recursively for schema files. Missing directories are skipped. |
+| `system.dirs.schemas` | `string[]` | not set: `FileSystemSource` loads nothing | Non-empty directory paths | Directories searched recursively for schema files. Missing directories are skipped. Text instead of a list fails the boot. |
 
-```ts
-// config/app.ts
+```ts title="config/app.ts"
 import { join } from 'path';
 
 export default {

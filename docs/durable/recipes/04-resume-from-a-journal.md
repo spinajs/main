@@ -139,7 +139,7 @@ export async function exportInvoices(jobId: string, attempt: number, month: stri
 3. With `fromKey`, the map finds the latest attempt that reached that key and leaves out that record and every key recorded after it in that attempt, in every attempt. Earlier steps keep their results.
 4. Recording a replayed step as `skipped`, with its value, carries the value into the new attempt. A later `fromKey` cut then still sees which steps came before it.
 
-See [What it provides](../README.md#what-it-provides) and how the workflow engine keys its calls in [Steps and replay](../../workflow/01-steps-and-replay.md).
+See [Replay](../README.md#replay) and how the workflow engine keys its calls in [Steps and replay](../../workflow/01-steps-and-replay.md).
 
 ## Variations
 

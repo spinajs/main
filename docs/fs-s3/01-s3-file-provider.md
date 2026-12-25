@@ -71,7 +71,7 @@ fs: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `fsS3` | `'fs'` and `fsS3`; `PerInstanceCheck`, one instance per provider `name`, created by `fsService` at boot | `fsS3` | other `fs` providers: `fsNative`, `fsTemp`, `@spinajs/fs-ftp`, `@spinajs/fs-onedrive` | Subclass it with `@Injectable('fs')` and `@PerInstanceCheck()` and set `service` to the subclass name. See [Custom S3 provider](05-custom-s3-provider.md). |
+| `fsS3` | `'fs'` and `fsS3`; `PerInstanceCheck`, one instance per provider `name`, created by `fsService` at boot | `fsS3` | other `fs` providers: `fsNative`, `fsTemp`, `@spinajs/fs-ftp`, `@spinajs/fs-onedrive` | Subclass it with `@Injectable('fs')` and `@PerInstanceCheck()` and set `service` to the subclass name. See [Extending the S3 provider](05-custom-s3-provider.md). |
 | `FsMiddleware` (from `@spinajs/fs`) | `Array.ofType(FsMiddleware)`, resolved on every top-level action | none | `AuthzFsMiddleware` (`@spinajs/authz-fs`), auditing middlewares | Applies to `fsS3` like to any provider; `getFs()` returns the `fsS3` instance itself. See [Middlewares](../fs/07-middlewares.md). |
 
 ## Operations
@@ -104,7 +104,7 @@ fs: {
 
 ## Important behaviour
 
-- **One AWS client config for all buckets.** Every `fsS3` provider reads `fs.s3.config`. Buckets in other accounts or regions need a subclass; see [Custom S3 provider](05-custom-s3-provider.md).
+- **One AWS client config for all buckets.** Every `fsS3` provider reads `fs.s3.config`. Buckets in other accounts or regions need a subclass; see [Extending the S3 provider](05-custom-s3-provider.md).
 - **A missing bucket is created by default.** Set `createBucketIfNotExists: false` in production, where the bucket and its policies come from infrastructure code.
 - **`write` sets no `Content-Type`.** The object is stored as `application/octet-stream`, which browsers then receive from signed URLs. `writeStream()` sets it from `options.contentType`, and `upload()` from the detected `MimeType` when file info found one.
 - **`isDir` is always `false` and `dirExists` always `true`.** A middleware's `ctx.isDir(target)` is `false` for every key, so `AuthzFsMiddleware` asks `hasEntries` as well: on `rm` a path with keys under it loses the `fs_acl` rows at it and under it, like a directory ([File ACL](../authz-fs/03-file-acl.md)).
@@ -116,7 +116,7 @@ fs: {
 - **`stat()` has no creation or access time.** `CreationTime` and `AccessTime` are `undefined`.
 - **`stat().Version` is the ETag.** For multipart uploads it is not the content MD5; compare it only for equality.
 - **Exclusive writes are conditional writes.** `upload(src, dest, { exclusive: true })` and `writeStream(path, { exclusive: true })` send `IfNoneMatch: '*'` after every middleware's check. The 412 that S3 returns for an existing key, or the 409 for a concurrent conditional write that won, becomes `ResourceDuplicated`, and a refused multipart upload is aborted. The guarantee is only as strong as the backend: AWS S3 enforces it, a store without conditional writes overwrites, and LocalStack 3.8.1 lets two concurrent exclusive multipart writes of one key both succeed.
-- **AWS requests are logged through the `fs` logger.** Every request writes an `info` entry with the AWS command in its fields, and every failed one an `error` entry, also the `HeadObject` behind an `exists()` that answers `false`. In production route the `fs` logger with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all to a target whose layout prints only the message, not to one that stores entry fields.
+- **AWS requests are logged through the `fs` logger.** Every request writes an `info` entry with the AWS command and its input in its fields, and every failed one an `error` entry, also the `HeadObject` behind an `exists()` that answers `false`. The content of a file is left out; its key and user metadata are not. To keep them out of the production log, route the `fs` logger with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
 - **Errors are AWS SDK errors.** A missing key on `read`, `stat` or `getMetadata` rejects with the SDK's `NotFound` or `NoSuchKey` error, not with an `@spinajs/exceptions` type. `write`, `upload`, `list` and `copy` pass SDK errors through too. A download that breaks off after S3 answered rejects with `IOFail`, the original error in `inner`.
 
 ## Best practices
@@ -221,5 +221,5 @@ export async function describeAttachment(key: string) {
 - [Temporary files](02-temporary-files.md): the local filesystem behind `read`, `download`, `append`, `zip` and `unzip`.
 - [Object metadata](03-object-metadata.md): what `upload` and `write` store next to the object.
 - [Signed URLs](04-signed-urls.md): links to objects without exposing the bucket.
-- [Custom S3 provider](05-custom-s3-provider.md): subclassing `fsS3`.
+- [Extending the S3 provider](05-custom-s3-provider.md): subclassing `fsS3`.
 - [`@spinajs/fs`](../fs/README.md): `fsService`, `@FileSystem()`, `getFs()` and the `fs` contract.

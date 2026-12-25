@@ -111,5 +111,5 @@ export function useFallbackTranslations(): void {
 
 - [Query translation](02-query-translation.md): `translate(lang)`, which resolves this relation.
 - [Relations](../orm/06-relations.md): `NativeOrmRelation` and the relation lifecycle.
-- [Query builder](../orm/05-query-builder.md): `IQueryMiddleware` hooks.
+- [Query middlewares](../orm/30-query-middlewares.md): `IQueryMiddleware` hooks.
 - [Lifetimes](../di/04-lifetimes.md): `@NewInstance()`.

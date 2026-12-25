@@ -18,8 +18,7 @@ Let anyone add a feature by dropping a class file into a folder. `@ResolveFromFi
 
 1. Add the folder to a `system.dirs.*` key in a config file of your app. Use absolute paths. Config files concatenate `system.dirs.*` arrays, so a package can add its own folder to the same key.
 
-```ts
-// src/config/export.ts
+```ts title="src/config/export.ts"
 import { join, resolve } from 'path';
 
 export default {
@@ -33,8 +32,7 @@ export default {
 
 2. Put one class per file in that folder. A plugin is a normal class: it can use `@Autoinject`, `@Config` and a lifetime decorator.
 
-```ts
-// src/export-formats/CsvExportFormat.ts
+```ts title="src/export-formats/CsvExportFormat.ts"
 import { ExportFormat } from '../export/ExportFormat.js';
 
 export class CsvExportFormat extends ExportFormat {
@@ -91,7 +89,7 @@ void main();
 
 ## How it works
 
-- The decorator replaces the property with a getter. The first read starts the scan and caches its `Promise`; every later read returns the same `Promise`.
+- The decorator replaces the property with a getter. The first read starts the scan and caches its `Promise`; every later read returns the same `Promise`, unless the scan failed.
 - The scan reads the key from `DI.get(Configuration)`, drops duplicate and missing directories (a missing one is logged at `warn`, inside `node_modules` at `debug`), and globs each one with the filter. `SCAN_GLOB` is `'/**/!(*.d).{ts,js}'`: every `.ts` and `.js` file at any depth, without `.d.ts`.
 - Each file is imported through `DI.__spinajs_require__`, and every exported class becomes a `ClassInfo` with `file`, `name`, `type` and `instance`. Constants and arrow functions are skipped.
 - `@ResolveFromFiles` fills `instance` with `DI.resolve(type)` from the root container, and awaits it when the class extends `AsyncService`. A class that fails to resolve is logged at `error` and left out.

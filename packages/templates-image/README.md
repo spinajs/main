@@ -8,7 +8,7 @@ Template renderer for generating images using Puppeteer.
 - [Image renderer](../../docs/templates-image/01-image-renderer.md)
 - [Configuration](../../docs/templates-image/02-configuration.md)
 - [`render-image` command](../../docs/templates-image/03-render-image-command.md)
-- [Custom image renderers](../../docs/templates-image/04-custom-image-renderers.md)
+- [Extending the renderer](../../docs/templates-image/04-custom-image-renderers.md)
 
 ## Installation
 
@@ -39,7 +39,7 @@ Configure via `templates.image` in your SpineJS configuration:
   templates: {
     image: {
       static: {
-        portRange: [3000, 4000]
+        portRange: []
       },
       args: {
         headless: true

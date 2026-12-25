@@ -17,8 +17,7 @@ reCAPTCHA v3 sometimes scores a real person low: a VPN, a new browser, a privacy
 
 1. Add a `RecaptchaV2Verifier` entry and name it as the check's `fallback`:
 
-```js
-// config/http.js
+```js title="config/http.js"
 export default {
   http: {
     bot: {

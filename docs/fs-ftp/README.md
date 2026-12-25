@@ -1,8 +1,6 @@
 # `@spinajs/fs-ftp`
 
-An FTP and FTPS file provider for `@spinajs/fs`. It ships one class, `fsFTP`, which implements the abstract `fs` API on top of the [`basic-ftp`](https://www.npmjs.com/package/basic-ftp) client, so code written against `fs` reads and writes an FTP server without changes.
-
-It does **not** support SFTP (SSH), streaming writes (`writeStream()`), signed URLs, temporary paths (`tmppath()`) or local path resolving (`resolvePath()`); each throws `MethodNotImplemented`. It runs one call at a time over one connection and does **not** reconnect: the connection opens once, when the provider resolves, and a second call started before the first ends closes it.
+An FTP and FTPS file provider for [`@spinajs/fs`](../fs/README.md), built on the [`basic-ftp`](https://www.npmjs.com/package/basic-ftp) client. Add an `fsFTP` entry to `fs.providers`, and code written against the `fs` API reads and writes files on an FTP server.
 
 ## Install
 
@@ -14,14 +12,11 @@ npm install @spinajs/fs-ftp
 
 | Feature | What it does |
 | --- | --- |
-| [FTP provider](01-ftp-provider.md) | Configure `fsFTP` in `fs.providers`, how it connects at boot, and how code gets it by name |
-| [File operations](02-file-operations.md) | What each `fs` method does on FTP: working directory, temp downloads, cross-provider copy and move, zip, unsupported methods |
-| [Extending the FTP provider](03-extending-the-ftp-provider.md) | Subclass `fsFTP`, register it under the `fs` token, select it by `service`, override the `doX` and path hooks: reconnect, stream uploads, queue concurrent calls |
-| [Middlewares on the FTP provider](04-middlewares-on-the-ftp-provider.md) | How an `FsMiddleware` applies to `fsFTP`: read-only guards, auditing, access control, ordering against `AuthzFsMiddleware` |
-
-## Recipes
-
-Step-by-step guides for connecting over TLS and exchanging files with a partner: [fs-ftp recipes](recipes/README.md).
+| [FTP provider](01-ftp-provider.md) | Configure a server, login and TLS, and get it by name; needs a local `fs-temp` provider |
+| [File operations](02-file-operations.md) | See what each `fs` method does on FTP, what it returns and which ones throw |
+| [Extending the FTP provider](03-extending-the-ftp-provider.md) | Write a subclass that reconnects, streams uploads or queues concurrent calls |
+| [Middlewares on the FTP provider](04-middlewares-on-the-ftp-provider.md) | Write a read-only guard or an audit that runs around file calls, without a subclass |
+| [Recipes](recipes/README.md) | Connect over TLS with a check at boot, and exchange files with a partner |
 
 ## Quick start
 
@@ -58,9 +53,13 @@ export async function publishGreeting() {
 }
 ```
 
+## Not in this package
+
+It does not support SFTP (SSH). `writeStream()`, `signedUrl()`, `tmppath()` and `resolvePath()` throw `MethodNotImplemented`, and `zip()` and `unzip()` cannot write onto an FTP provider. It runs one call at a time over one connection and does not reconnect: the connection opens once, when the provider resolves, and a second call started before the first ends closes it.
+
 ## Related packages
 
 - [`@spinajs/fs`](../fs/README.md): the abstract `fs` API, `fsService`, `FsMiddleware`, `getFs()`, `@FileSystem()` and the local providers `fsFTP` relies on.
-- `@spinajs/fs-s3`, `@spinajs/fs-onedrive`: other remote providers registered under the same `fs` token.
-- `@spinajs/di`: the container `fsFTP` is registered in.
-- `@spinajs/log`: the `fs` logger `fsFTP` writes connection, command and progress messages to.
+- [`@spinajs/fs-s3`](../fs-s3/README.md), [`@spinajs/fs-onedrive`](../fs-onedrive/README.md): other remote providers registered under the same `fs` token.
+- [`@spinajs/di`](../di/README.md): the container `fsFTP` is registered in.
+- [`@spinajs/log`](../log/README.md): the `fs` logger `fsFTP` writes connection, command and progress messages to.

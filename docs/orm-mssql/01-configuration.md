@@ -1,4 +1,4 @@
-# Connection and configuration
+# Connection
 
 `MsSqlOrmDriver` is the connection class for SQL Server. A `db.Connections` entry with `Driver: 'orm-driver-mssql'` gets one driver instance, which opens a connection pool from the `mssql` package and answers every query on that connection.
 
@@ -43,7 +43,7 @@ Keys of one `db.Connections[]` entry. Keys this driver does not read are listed 
 | `db.Connections[].Database` | `string` | none, required | | Database of the pool, and the target of the `USE` statement after connect. Without it `connect()` sends `USE [undefined]` and fails. |
 | `db.Connections[].AliasSeparator` | `string` | `'#'` | any | Wraps generated table aliases: `[#users#]`. `$` is the framework default; this driver replaces it. |
 | `db.Connections[].Options.Schema` | `string` | none | schema name | Adds the schema to every table name: `[dbo].[users]`. Without it, a table name qualified with a database (every model query) uses `dbo`: `[shop].[dbo].[users]`. Migrations, and the read-only status the boot guard reads, refuse to run while the migration table sits only in another schema (a history written before the option was set): move it and its `_lock` table first (`ALTER SCHEMA [app] TRANSFER [dbo].[spinajs_migration]`) or remove the option. |
-| `db.Connections[].Options.TrustServerCertificate` | `boolean` | `true` | `true`, `false` | Passed as `options.trustServerCertificate`. `true` accepts any server certificate. |
+| `db.Connections[].Options.TrustServerCertificate` | `boolean` | `false` | `true`, `false` | Passed as `options.trustServerCertificate`. `true` accepts any server certificate, a self-signed one included. |
 | `db.Connections[].Options.CryptoCredentialsDetails` | `object` | `{}` | Node TLS secure-context options | Passed as `options.cryptoCredentialsDetails`, for example a CA bundle. |
 | `db.Connections[].Options.Encrypt` | `boolean` | `true` (the `mssql` default) | `true`, `false` | Passed as `options.encrypt`. |
 | `db.Connections[].Options.InstanceName` | `string` | none | named instance | Passed as `options.instanceName`; `mssql` then looks the port up through SQL Server Browser. |
@@ -86,8 +86,6 @@ export class AppConfiguration extends FrameworkConfiguration {
             },
             Options: {
               Schema: 'dbo',
-              // Validate the server certificate in production.
-              TrustServerCertificate: false,
             },
           },
         ],
@@ -138,7 +136,7 @@ Then set `Driver: 'orm-driver-mssql-ntlm'` and `Options: { Domain: 'CORP' }` on 
 
 ## Migration lock
 
-The driver registers `MsSqlMigrationLock` as the migration run lock ([Locking](../orm/10-migrations.md#locking)).
+The driver registers `MsSqlMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)).
 
 1. It runs `sp_getapplock` with `@LockMode = 'Exclusive'`, `@LockOwner = 'Session'` and `@LockTimeout = 0`, polled. `msSqlLockResource(key)` gives the resource: the key itself up to 255 characters, `spinajs_migration:<sha256>` above. It runs on a pool of exactly one connection from `openDedicatedPool()`, so the session that owns the lock is the one every check runs on. The connection's application name is `spinajs-migration-lock:<Name>` (`program_name` in `sys.dm_exec_sessions`). SQL Server ends no idle session; to keep a proxy or gateway in front of it from doing so, the lock session is queried every `min(StaleAfter / 3, 30 s)` while held.
 2. After the app lock it also takes the lock-table row, so a process that takes only the row is kept out.
@@ -158,7 +156,7 @@ WHERE l.resource_type = 'APPLICATION';
 - **One pool per connection.** `connect()` opens a new `ConnectionPool`, and `disconnect()` closes only that connection's pool. Calling `connect()` again without `disconnect()` leaves the previous pool open, and the health check calls it after a failed `ping()`; the [retry example](02-executing-statements.md#retry-statements-after-a-dropped-connection) shows a `connect()` that closes the previous pool.
 - **No pool metrics.** The driver does not override `poolMetrics()`, so the pool gauges stay at zero.
 - **`Options.InstanceName` wins over `Port`.** With an instance name, `mssql` drops the port and asks SQL Server Browser for it.
-- **`TrustServerCertificate` defaults to `true`.** The connection is encrypted (the `mssql` default) but the server certificate is not validated unless you set it to `false`.
+- **The server certificate is validated.** `TrustServerCertificate` defaults to `false`, as in `mssql`: `connect()` fails on a self-signed certificate, on one of a CA Node does not know and on one for another host name. Pass a private CA in `Options.CryptoCredentialsDetails`; set `TrustServerCertificate: true` only for a local server.
 - **`useUTC` is always `true`.** `connectionConfig()` sets it, so `mssql` binds a `Date` as UTC and reads `DATETIME` / `DATETIME2` columns as UTC. No connection option turns it off; override `connectionConfig()` in a subclass to change it.
 - **The option keys are PascalCase.** `Options.TrustServerCertificate` is read; `Options.trustServerCertificate` is not.
 - **`USE [<Database>]` is bracket-quoted**, with an embedded `]` doubled.
@@ -167,7 +165,7 @@ WHERE l.resource_type = 'APPLICATION';
 
 ## Best practices
 
-- Set `Options.TrustServerCertificate: false` and, for a private CA, `Options.CryptoCredentialsDetails: { ca: ... }` outside local development.
+- Outside local development, leave `Options.TrustServerCertificate` unset and, for a private CA, set `Options.CryptoCredentialsDetails: { ca: ... }`.
 - Set `Options.Schema` (usually `'dbo'`) so table names do not depend on the login's default schema.
 
 ## Patterns and antipatterns

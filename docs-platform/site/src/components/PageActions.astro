@@ -1,0 +1,98 @@
+---
+/** Rendered twice: under the contents list, and under the article where a window has no room for that list. */
+import { readDocMeta } from '../content/doc-meta.ts';
+import { npmUrl } from '../navigation/shell.ts';
+import Icon from './ui/Icon.astro';
+
+const { entry, editUrl } = Astro.locals.starlightRoute;
+const meta = readDocMeta(entry.data);
+const npm = meta?.facts && npmUrl(meta.facts);
+---
+
+{
+  meta && (
+    <ul role="list" aria-label="Page actions" data-pagefind-ignore>
+      {editUrl && (
+        <li>
+          <Icon name="arrow-right" />
+          <a href={editUrl}>Edit this page on GitHub</a>
+        </li>
+      )}
+      <li class="copy">
+        <Icon name="arrow-right" />
+        <button type="button" class="markdown-copy" data-raw-url={meta.rawUrl}>Copy page as Markdown</button>
+      </li>
+      {/* Not under the article: PackagePage.astro has the npm link, and the footer of the site has llms.txt. */}
+      <li class="sl-hidden lg:sl-block">
+        <Icon name="arrow-right" />
+        {npm ? <a href={npm}>View on npm</a> : <a href="/llms.txt">Open llms.txt</a>}
+      </li>
+    </ul>
+  )
+}
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button.markdown-copy')) {
+    button.addEventListener('click', async () => {
+      const url = button.dataset.rawUrl;
+      if (url === undefined) return;
+      const label = button.textContent;
+      try {
+        const response = await fetch(url);
+        await navigator.clipboard.writeText(await response.text());
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Copy failed';
+      }
+      setTimeout(() => {
+        button.textContent = label;
+      }, 2000);
+    });
+  }
+</script>
+
+<style>
+  ul {
+    padding: 0;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+    list-style: none;
+  }
+
+  li {
+    position: relative;
+  }
+
+  li > :global(svg) {
+    position: absolute;
+    top: 0.5rem;
+    color: var(--docs-text-soft);
+    pointer-events: none;
+  }
+
+  @media (scripting: none) {
+    .copy {
+      display: none;
+    }
+  }
+
+  /* The icon lies on the padding, so a click on it counts. */
+  a,
+  button {
+    display: block;
+    width: 100%;
+    padding: 0.3125rem 0 0.3125rem 1.5rem;
+    border: 0;
+    border-radius: var(--docs-radius);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  :is(a, button):hover {
+    color: var(--docs-text);
+  }
+</style>

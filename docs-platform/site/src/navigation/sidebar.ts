@@ -1,92 +1,138 @@
-import { GENERAL_PACKAGE, type DocFileInfo } from '@docs-platform/model/content-rules';
-import type { IndexGroup } from '@docs-platform/model/index-groups';
+import type { StarlightRouteData } from '@astrojs/starlight/route-data';
+import type { DocFileInfo } from '@docs-platform/model/content-rules';
+import { INDEX_SOURCE, parseIndexGroups, sectionPages, type IndexGroup } from '@docs-platform/model/index-groups';
+import { parseFeatureGroups } from '@docs-platform/model/package-readme';
+import { tabOf, type TabId } from './tabs.ts';
 
-export type SidebarItem = { label: string; link: string } | { label: string; collapsed?: boolean; items: SidebarItem[] };
+type StarlightSidebar = StarlightRouteData['sidebar'];
 
-export const OTHER_GROUP = 'Other';
-export const OVERVIEW_LABEL = 'Overview';
-
-const NUMBER_PREFIX = /^(\d+)-/;
-
-export function buildSidebar(pages: readonly DocFileInfo[], groups: readonly IndexGroup[], packageFolders: ReadonlySet<string>): SidebarItem[] {
-  const byPackage = groupBy(pages, (page) => page.package);
-  const bySource = new Map(pages.map((page) => [page.sourcePath, page]));
-  const placed = new Set<string>();
-  const items: SidebarItem[] = [];
-  const home = pages.find((page) => page.id === 'index');
-  if (home !== undefined) {
-    placed.add(`page:${home.sourcePath}`);
-    items.push({ label: home.title, link: home.url });
-  }
-  for (const group of groups) {
-    const groupItems: SidebarItem[] = [];
-    for (const member of group.members) {
-      const key = member.kind === 'page' ? `page:${member.sourcePath}` : `package:${member.name}`;
-      const page = member.kind === 'page' ? bySource.get(member.sourcePath) : undefined;
-      const packagePages = member.kind === 'package' ? byPackage.get(member.name) : undefined;
-      if (placed.has(key) || (page === undefined && packagePages === undefined)) continue;
-      placed.add(key);
-      if (page !== undefined) groupItems.push({ label: page.title, link: page.url });
-      if (member.kind === 'package' && packagePages !== undefined) groupItems.push(folderGroup(member.name, packagePages, packageFolders));
-    }
-    if (groupItems.length > 0) items.push({ label: group.label, items: groupItems });
-  }
-  const other: SidebarItem[] = [];
-  for (const page of byPackage.get(GENERAL_PACKAGE) ?? []) {
-    if (!placed.has(`page:${page.sourcePath}`)) other.push({ label: page.title, link: page.url });
-  }
-  for (const [name, packagePages] of [...byPackage].sort(([a], [b]) => a.localeCompare(b))) {
-    if (name !== GENERAL_PACKAGE && !placed.has(`package:${name}`)) other.push(folderGroup(name, packagePages, packageFolders));
-  }
-  if (other.length > 0) items.push({ label: OTHER_GROUP, items: other });
-  return items;
+export interface SidebarGroup {
+  /** Undefined for the pages above the first label. */
+  label: string | undefined;
+  pages: DocFileInfo[];
 }
 
-export function byFileOrder(a: DocFileInfo, b: DocFileInfo): number {
-  const nameA = fileName(a);
-  const nameB = fileName(b);
-  const numberA = NUMBER_PREFIX.exec(nameA)?.[1];
-  const numberB = NUMBER_PREFIX.exec(nameB)?.[1];
-  if (numberA !== undefined && numberB !== undefined && Number(numberA) !== Number(numberB)) return Number(numberA) - Number(numberB);
-  if ((numberA === undefined) !== (numberB === undefined)) return numberA === undefined ? 1 : -1;
-  return nameA.localeCompare(nameB);
+export interface Sidebar {
+  groups: SidebarGroup[];
+  /** The pages that previous and next lead through: those that open this sidebar. */
+  order: DocFileInfo[];
+  /** Only in the sidebar of a package. The area is its section in `docs/README.md`. */
+  package?: { name: string; area: string | undefined };
 }
 
-function folderGroup(name: string, pages: readonly DocFileInfo[], packageFolders: ReadonlySet<string>): SidebarItem {
-  const overview = packageFolders.has(name) ? undefined : pages.find((page) => page.id === name);
-  return { label: overview?.title ?? name, collapsed: true, items: folderItems(name, pages) };
-}
+const GUIDES = 'Guides';
+const RECIPES = 'Recipes';
+const NOT_IN_TABLE = 'More';
+/** A longer group, such as the diagnostic codes, is open only on its own pages. */
+const MAX_OPEN = 30;
 
-function folderItems(folder: string, pages: readonly DocFileInfo[]): SidebarItem[] {
-  const index = pages.find((page) => page.id === folder);
-  const direct: DocFileInfo[] = [];
-  const subfolders = new Map<string, DocFileInfo[]>();
-  for (const page of pages) {
-    if (page === index) continue;
-    const rest = page.sourcePath.slice(folder.length + 1);
-    const slash = rest.indexOf('/');
-    if (slash === -1) {
-      direct.push(page);
-      continue;
-    }
-    const child = `${folder}/${rest.slice(0, slash)}`;
-    subfolders.set(child, [...(subfolders.get(child) ?? []), page]);
+/** One sidebar per tab and one per package. `markdown` holds the source of each page by its path. */
+export function buildSidebars(pages: readonly DocFileInfo[], markdown: ReadonlyMap<string, string>): Map<string, Sidebar> {
+  const index = markdown.get(INDEX_SOURCE) ?? '';
+  const areas = parseIndexGroups(index);
+  const guides = sectionPages(index, GUIDES);
+  const guideSet = new Set(guides);
+  const tab = (page: DocFileInfo): TabId => tabOf(page, guideSet);
+  const inTab = Map.groupBy(
+    pages.filter((page) => page.sourcePath !== INDEX_SOURCE),
+    tab,
+  );
+  const sidebars = new Map<string, Sidebar>();
+  for (const [id, own] of inTab) {
+    if (id === 'packages') continue;
+    const groups = tabGroups(own, guides, areas);
+    sidebars.set(sidebarKey(id, ''), { groups, order: groups.flatMap((group) => group.pages) });
   }
-  return [
-    ...(index === undefined ? [] : [{ label: OVERVIEW_LABEL, link: index.url }]),
-    ...direct.sort(byFileOrder).map((page) => ({ label: page.title, link: page.url })),
-    ...[...subfolders]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([child, childPages]) => ({ label: child.slice(folder.length + 1), collapsed: true, items: folderItems(child, childPages) })),
-  ];
+  const folders = Map.groupBy(pages, (page) => page.package);
+  for (const folder of new Set(inTab.get('packages')?.map((page) => page.package))) {
+    sidebars.set(sidebarKey('packages', folder), packageSidebar(folder, folders.get(folder) ?? [], tab, markdown.get(`${folder}/README.md`) ?? '', areas));
+  }
+  return sidebars;
 }
 
-function fileName(page: DocFileInfo): string {
-  return page.sourcePath.slice(page.sourcePath.lastIndexOf('/') + 1);
+export function sidebarKey(tab: TabId, folder: string): string {
+  return tab === 'packages' ? `packages/${folder}` : tab;
 }
 
-function groupBy<T>(values: readonly T[], keyOf: (value: T) => string): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const value of values) groups.set(keyOf(value), [...(groups.get(keyOf(value)) ?? []), value]);
-  return groups;
+/** The feature table of the README sets the groups and the order. */
+function packageSidebar(folder: string, pages: readonly DocFileInfo[], tab: (page: DocFileInfo) => TabId, readme: string, areas: readonly IndexGroup[]): Sidebar {
+  const sourcePath = `${folder}/README.md`;
+  const isRecipe = (page: DocFileInfo): boolean => page.sourcePath.startsWith(`${folder}/recipes/`);
+  const sorted = [...pages].sort(byFileOrder);
+  const bySource = new Map(sorted.filter((page) => !isRecipe(page)).map((page) => [page.sourcePath, page]));
+  const overview = bySource.get(sourcePath);
+  const features = parseFeatureGroups({ sourcePath, markdown: readme });
+
+  const placed = new Set<DocFileInfo>();
+  const groups = new Map<string | undefined, DocFileInfo[]>();
+  const place = (label: string | undefined, candidates: readonly DocFileInfo[]): void => {
+    const added = [...new Set(candidates)].filter((page) => !placed.has(page));
+    for (const page of added) placed.add(page);
+    if (added.length > 0) groups.set(label, [...(groups.get(label) ?? []), ...added]);
+  };
+  place(undefined, overview === undefined ? [] : [overview]);
+  for (const { label, rows } of features) {
+    place(
+      label,
+      rows.flatMap(({ target }) => (target?.kind === 'doc' ? (bySource.get(target.sourcePath) ?? []) : [])),
+    );
+  }
+  place(RECIPES, sorted.filter(isRecipe));
+  place(
+    features.length === 0 ? undefined : NOT_IN_TABLE,
+    // The compiler has more than 100 pages in that tab.
+    sorted.filter((page) => tab(page) !== 'tooling'),
+  );
+  const area = areas.find(({ members }) => members.some((member) => member.kind === 'package' && member.name === folder))?.label;
+  return {
+    groups: [...groups].map(([label, own]) => ({ label, pages: own })),
+    order: [...groups.values()].flat().filter((page) => tab(page) === 'packages'),
+    package: { name: overview?.title ?? folder, area },
+  };
+}
+
+/** Each folder with a README in this tab is a group. The order is that of `docs/README.md`, inside a folder that of the file names. */
+function tabGroups(pages: readonly DocFileInfo[], guides: readonly string[], areas: readonly IndexGroup[]): SidebarGroup[] {
+  const members = areas.flatMap((area) => area.members);
+  const order = [...members.flatMap((member) => (member.kind === 'page' ? [member.sourcePath] : [])), ...guides, ...members.flatMap((member) => (member.kind === 'package' ? [member.name] : []))];
+  const rank = (page: DocFileInfo): number => {
+    const place = order.findIndex((entry) => entry === page.sourcePath || entry === page.package);
+    return place === -1 ? order.length : place;
+  };
+  const folderTitles = new Map(pages.filter(isOverview).map((page) => [folderOf(page), page.title]));
+  const sorted = [...pages].sort((a, b) => rank(a) - rank(b) || byFileOrder(a, b));
+  return [...Map.groupBy(sorted, (page) => (guides.includes(page.sourcePath) ? GUIDES : folderTitles.get(folderOf(page))))].map(([label, own]) => ({ label, pages: own }));
+}
+
+export function toStarlight({ groups, order }: Sidebar, current: string): Pick<StarlightRouteData, 'sidebar' | 'pagination'> {
+  const sidebar = groups.flatMap(({ label, pages }): StarlightSidebar => {
+    const links = pages.map((page) => link(page, isOverview(page) ? 'Overview' : page.title, current));
+    return label === undefined ? links : [{ type: 'group', label, entries: links, collapsed: links.length > MAX_OPEN, badge: undefined }];
+  });
+  const place = order.findIndex((page) => page.sourcePath === current);
+  const neighbour = (page: DocFileInfo | undefined): StarlightRouteData['pagination']['prev'] => page && link(page, page.title, current);
+  return { sidebar, pagination: place === -1 ? { prev: undefined, next: undefined } : { prev: neighbour(order[place - 1]), next: neighbour(order[place + 1]) } };
+}
+
+function link(page: DocFileInfo, label: string, current: string): Extract<StarlightSidebar[number], { type: 'link' }> {
+  return { type: 'link', label, href: page.url, isCurrent: page.sourcePath === current, badge: undefined, attrs: {} };
+}
+
+/** The README first, then by number, then pages without a number. */
+function byFileOrder(a: DocFileInfo, b: DocFileInfo): number {
+  return fileNumber(a) - fileNumber(b) || a.sourcePath.localeCompare(b.sourcePath);
+}
+
+function fileNumber(page: DocFileInfo): number {
+  if (isOverview(page)) return -1;
+  const digits = /^\d+(?=-)/.exec(page.sourcePath.slice(page.sourcePath.lastIndexOf('/') + 1))?.[0];
+  return digits === undefined ? Number.MAX_SAFE_INTEGER : Number(digits);
+}
+
+function isOverview(page: DocFileInfo): boolean {
+  return page.sourcePath.endsWith('/README.md');
+}
+
+function folderOf(page: DocFileInfo): string {
+  return page.sourcePath.slice(0, Math.max(page.sourcePath.lastIndexOf('/'), 0));
 }

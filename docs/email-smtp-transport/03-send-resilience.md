@@ -40,8 +40,7 @@ sequenceDiagram
 | `email.connections[].resilience.timeout` | `number` | `30000` | ms, integer, `1` or more | Budget for one attempt. |
 | `email.retry.count` | `number` | `3` | `0` or more | Queue-level retries of a deferred mail, in `@spinajs/email`. |
 
-```ts
-// config/email.ts
+```ts title="config/email.ts"
 export default {
   email: {
     retry: { count: 3 },

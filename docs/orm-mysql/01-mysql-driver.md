@@ -1,4 +1,4 @@
-# MySQL driver
+# Connection
 
 `MySqlOrmDriver` connects `@spinajs/orm` to MySQL or MariaDB through a `mysql2` connection pool. Select it with `Driver: 'orm-driver-mysql'` on a connection; subclass it to change how it connects, retries or reflects tables.
 
@@ -6,7 +6,7 @@
 
 1. **Registration.** Importing `@spinajs/orm-mysql` runs `@Injectable('orm-driver-mysql') @NewInstance()` on `MySqlOrmDriver`: the class is registered in the root container under the string `orm-driver-mysql` and under itself.
 2. **Resolve.** `Orm.createConnections()` reads `db.Connections`, checks `Container.hasRegistered(c.Driver)`, and resolves `orm-driver-mysql` with the connection entry. `OrmDriver`'s constructor merges the entry into `Options`.
-3. **Dialect.** The container calls `MySqlOrmDriver.resolve()`: `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and the child container `this.Container`, `SqlDriver.resolve()` registers the shared SQL classes, and `MySqlOrmDriver.resolve()` registers the MySQL dialect. See [Customizing the dialect](08-customizing-the-dialect.md#what-mysqlormdriverresolve-registers).
+3. **Dialect.** The container calls `MySqlOrmDriver.resolve()`: `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and the child container `this.Container`, `SqlDriver.resolve()` registers the shared SQL classes, and `MySqlOrmDriver.resolve()` registers the MySQL dialect. See [Extending the driver](08-customizing-the-dialect.md#what-mysqlormdriverresolve-registers).
 4. **Connect.** `Orm` calls `connect()`. `openPool()` builds a `mysql2` pool from `poolConfig()` (`Options`, then `Host`, `User`, `Password`, `Port`, `Database`, `Encoding`, the resolved `Pool.*` values and the `timezone` of the connection's `TimeZone`), pins the session zone of every new connection with `pinSessionZone()` when `TimeZone` is not `SYSTEM` (eg. `SET time_zone = '+00:00'`), and proves the link by taking one connection with `acquire()` and releasing it. `connect()` then makes the pool `this.Pool` and sets `State` to `Connected`. A pool it replaces (a reconnect) is ended once every connection it lent out is back. A failed test connection, including a failed `SET time_zone`, ends the new pool, keeps the previous one and rejects; on the first connect `Orm` then calls `disconnect()` and throws `OrmException('Failed to connect to database for connection <Name> ...')`.
 5. **Health probe.** `Orm` calls `Lifecycle.startHealthCheck()`. Every `Resilience.HealthCheckInterval` ms, `ping()` runs `SELECT 1` once, outside the retry loop. A failed probe sets `Degraded` and calls `connect()` again.
 6. **Execute.** An awaited builder calls `SqlDriver.execute()`, which compiles and calls `MySqlOrmDriver.executeOnDb(stmt, params, context)`:
@@ -249,6 +249,19 @@ export class FailoverAwareMySqlDriver extends MySqlOrmDriver {
 
 Registered under `'orm-driver-mysql'`, it replaces the stock driver for every connection that names that string. Import the module before `Orm` resolves.
 
+## Migration lock
+
+The driver registers `MySqlMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)). `mySqlLockName(key)` (exported) returns the `GET_LOCK` name it takes for a lock key.
+
+1. It takes `GET_LOCK('spinajs_mig_<sha1 of the lock key>', 0)`, polled, on a connection of its own from `openDedicatedConnection()`, outside the pool, with the connection attribute `program_name` set to `spinajs-migration-lock:<Name>` and `wait_timeout` raised to 2147483 s (about 24 days, the largest value every platform accepts), so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`. GET_LOCK names are server-wide and limited to 64 characters, so the key, which names the database, is hashed. `MySqlSSHOrmDriver` opens that connection through its own SSH channel (`dedicatedConnectionOptions()`).
+2. After `GET_LOCK` it also takes the lock-table row, so a process that takes only the row is kept out.
+3. Before each migration it checks `IS_USED_LOCK(name) = CONNECTION_ID()` on that connection. If the connection was killed, the run stops with `MigrationLockLostException`.
+4. `release()` runs `RELEASE_LOCK(name)` and ends the connection.
+5. mysql2's `FOUND_ROWS` flag does not matter to the lock. The lock-table row's refresh reads 0 affected rows as "another run took the row", but it always writes a new `AcquiredAt`, so it reports 1 with or without the flag.
+6. `GET_LOCK` is local to one server. On a multi-primary cluster (Galera / Percona XtraDB Cluster, Group Replication in multi-primary mode) it does not keep out a run on another node: set `Migration.Lock.Mode: 'table'` there.
+
+To see a holder: `SELECT IS_USED_LOCK('spinajs_mig_…')` returns the connection id, which `SHOW PROCESSLIST` lists. `SELECT PROCESSLIST_ID, ATTR_VALUE FROM performance_schema.session_connect_attrs WHERE ATTR_NAME = 'program_name' AND ATTR_VALUE LIKE 'spinajs-migration-lock:%'` lists every lock connection.
+
 ## Important behaviour
 
 - Importing the package registers both drivers. `DI.register(MySqlOrmDriver).as('orm-driver-mysql')` repeats what the decorator did; it is harmless.
@@ -261,7 +274,7 @@ Registered under `'orm-driver-mysql'`, it replaces the stock driver for every co
 - `ping()` bypasses `Lifecycle.withReconnect()`, so a dead server does not turn every probe into a reconnect loop.
 - `OrmException` from a failed statement carries the bindings (`params`). Log it with care when bindings hold personal data.
 - Size `Pool.Max` against the server's `max_connections`: each process and each connection entry opens its own pool.
-- The server's `sql_mode` must not contain `NO_BACKSLASH_ESCAPES`: `mysql2` escapes every bound value with backslashes. See [Literal quoting](07-set-membership-and-literals.md#configuration).
+- The server's `sql_mode` must not contain `NO_BACKSLASH_ESCAPES`: `mysql2` escapes every bound value with backslashes. `connect()` reads the mode and rejects with an `OrmException` when it is set. The mode is read when a pool opens, not on each connection the pool adds later: do not turn it on while an application runs. See [Literal quoting](07-set-membership-and-literals.md#configuration).
 - `openDedicatedConnection(programName?)` (public) opens a `mysql2/promise` connection outside the pool with the same settings, session zone and collation; `programName` becomes its `program_name` connection attribute. The caller ends it. Use it for a lock or a session that must outlive one statement.
 - `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, not `OrmException`: a `catch` that tests `instanceof OrmException` does not see duplicates. See [Errors](#errors).
 - The constraint names come from the server's message text. A server running with a non-English `lc_messages` reports the right class but leaves `constraint`, `table` and `columns` empty.
@@ -384,7 +397,7 @@ export async function unpaidOrderCount(): Promise<number> {
 
 - [SSH tunnel](02-ssh-tunnel.md): the `MySqlSSHOrmDriver` variant.
 - [Transactions](03-transactions.md): how statements find the transaction's connection.
-- [Customizing the dialect](08-customizing-the-dialect.md): every class the driver registers and how to swap one.
+- [Extending the driver](08-customizing-the-dialect.md): every class the driver registers and how to swap one.
 - [`SqlDriver`](../orm-sql/01-sql-driver.md): the base class, `execute()` and the driver contract.
 - [Connections](../orm/01-connections.md): `db.Connections`, `Orm.Connections`, `@Connection`.
 - [Observability and resilience](../orm/13-observability-and-resilience.md): health probe, retry loop, pool metrics.

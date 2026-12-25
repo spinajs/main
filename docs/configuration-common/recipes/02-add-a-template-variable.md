@@ -68,8 +68,7 @@ console.log(format(null, 'logs/${release:version}/${hostname}.log'));
 
 5. Use the variable in configuration, for example in a log target's `layout`:
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 module.exports = {
   logger: {
     targets: [{ name: 'Console', type: 'ConsoleTarget', layout: '${datetime} [${release:version}] ${level} ${message} (${logger})' }],

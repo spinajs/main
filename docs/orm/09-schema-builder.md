@@ -94,7 +94,7 @@ Several columns marked `primaryKey()` form a composite key: the SQL compiler emi
 
 How each type maps to SQL is dialect business: see [`@spinajs/orm-sql` compilers](../orm-sql/02-query-compilers.md#ddl) and the [SQLite type mapping](../orm-sqlite/04-schema-and-ddl.md#type-mapping).
 
-`dateTime()` and `timestamp()` create the dialect's instant type and hold UTC: `TIMESTAMPTZ(3)` on PostgreSQL, `DATETIME(3)` and `TIMESTAMP(3)` on MySQL (in the session zone, `TimeZone`, see [MySQL driver](../orm-mysql/01-mysql-driver.md); `TIMESTAMP` ends in 2038), `DATETIMEOFFSET(3)` on MSSQL, and ISO-8601 UTC text in a `TEXT` column on SQLite. `default().dateTime()` is the database clock: `CURRENT_TIMESTAMP`, `CURRENT_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`.
+`dateTime()` and `timestamp()` create the dialect's instant type and hold UTC: `TIMESTAMPTZ(3)` on PostgreSQL, `DATETIME(3)` and `TIMESTAMP(3)` on MySQL (in the session zone, `TimeZone`, see [MySQL connection](../orm-mysql/01-mysql-driver.md); `TIMESTAMP` ends in 2038), `DATETIMEOFFSET(3)` on MSSQL, and ISO-8601 UTC text in a `TEXT` column on SQLite. `default().dateTime()` is the database clock: `CURRENT_TIMESTAMP`, `CURRENT_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`.
 
 ### `ColumnQueryBuilder`
 
@@ -154,7 +154,7 @@ Every modifier returns the column builder, except `default()`.
 | `AlterTableQueryBuilder` method | Effect |
 | --- | --- |
 | `dropColumn(column)` | Drops the column; the name is quoted like every other identifier. Returns `void`. |
-| `rename(newTableName)` | Renames the table (`RENAME TO`; `sp_rename` on MSSQL). Returns `void`. |
+| `rename(newTableName)` | Renames the table (`RENAME TO`; `sp_rename` on MSSQL), after every other change of the same `alterTable()`. Returns `void`. |
 | `dropUnique(columns)` | Drops every unique key over exactly `columns`, whatever the database named it; see [Drop a unique key the database named](#drop-a-unique-key-the-database-named). Returns `void`. |
 
 `default()` returns the column typed as `ColumnQueryBuilder`, which has no `addColumn()` or `modify()`. Set the mode first, or keep a reference to the column:
@@ -303,89 +303,7 @@ const result = await schema.dropSchema('t_acme', {
 
 ## Row level security policies
 
-`createPolicy(name, table, cb)` hands the callback a `CreatePolicyQueryBuilder`. It is a where-builder: its conditions are the policy's `USING` clause, built with the same calls as a select's `where()`.
-
-| Method | Effect |
-| --- | --- |
-| `for(command: PolicyCommand)` | `FOR <command>`; one of `'ALL'` (the default), `'SELECT'`, `'INSERT'`, `'UPDATE'`, `'DELETE'`. Any other value throws `InvalidArgument`. |
-| `to(...roles)` | `TO <role>, ...`. Takes role names only and quotes them as identifiers. Without `to()` the policy applies to `PUBLIC`; `CURRENT_USER` and `SESSION_USER` cannot be written. |
-| `restrictive()` / `permissive()` | `AS RESTRICTIVE` / `AS PERMISSIVE`; the last call wins. Without either no `AS` clause is written and the policy is permissive. A restrictive policy is ANDed with the others of its command, so no permissive policy can widen it. Restrictive policies alone grant no rows: a command needs at least one permissive policy that grants them, which the restrictive ones then narrow. |
-| `where...()` | The `USING` clause. A sub-select correlates with the policy's table through `outer()`. |
-| `withCheck(check)` | `WITH CHECK (true)` / `WITH CHECK (false)` for a boolean, or, for a function, `WITH CHECK (<conditions>)` built inside it like the `USING` clause (`this` is a where-builder of the policy's table). The last call wins. |
-
-```ts
-await connection.schema().createPolicy('documents_read', 'documents', (policy) => {
-  policy
-    .for('SELECT')
-    .to('app_user')
-    .whereExist(
-      connection
-        .select()
-        .from('document_grants', 'authz_g')
-        .whereColumn('document_id', '=', outer('id'))
-        .whereIn('role', ['editor', 'viewer']),
-    );
-});
-// CREATE POLICY "documents_read" ON "documents" FOR SELECT TO "app_user"
-//   USING (EXISTS ( SELECT * FROM "document_grants" as "authz_g" WHERE "authz_g"."document_id" = "documents"."id" AND "authz_g"."role" IN ('editor','viewer') ))
-
-await connection.schema().createPolicy('documents_insert', 'documents', (policy) => {
-  policy.for('INSERT').withCheck(true);
-});
-// CREATE POLICY "documents_insert" ON "documents" FOR INSERT WITH CHECK (true)
-
-// Next to permissive policies such as the two above, this one narrows them: a row outside the tenant is neither shown nor written.
-await connection.schema().createPolicy('documents_tenant', 'documents', (policy) => {
-  policy
-    .restrictive()
-    .for('ALL')
-    .where('tenant_id', 't1')
-    .withCheck(function () {
-      this.where('tenant_id', 't1');
-    });
-});
-// CREATE POLICY "documents_tenant" ON "documents" AS RESTRICTIVE FOR ALL USING ("tenant_id" = 't1') WITH CHECK ("tenant_id" = 't1')
-
-await connection.schema().dropPolicy('documents_read', 'documents').ifExists();
-// DROP POLICY IF EXISTS "documents_read" ON "documents"
-```
-
-- Values are written as literals, not bound: PostgreSQL stores the policy as text. The dialect's `LiteralQuoter` writes them, as for a view body.
-- A list of more than 1000 strings or numbers, which PostgreSQL binds as one array, is written as one untyped array literal: `"role" = ANY('{"editor","viewer",...}')`. PostgreSQL takes its element type from the column, so it works against `uuid` and enum columns as the bound array does.
-- A policy whose `USING` would be empty throws `InvalidArgument` unless its command is `INSERT`, because PostgreSQL skips a policy without an expression: a restrictive policy without `USING` restricts nothing, a permissive one grants nothing. That covers a policy without any where call and where calls that add no condition (`where(undefined)`, `whereAll(() => {})`, an empty group). An `INSERT` policy has no `USING` and is written with `WITH CHECK` only.
-- A restrictive `INSERT` policy without `withCheck()` throws `InvalidArgument`: it has no `USING` to fall back to, so it would not narrow the rows the permissive policies let in. Restrictive `UPDATE` and `ALL` policies may leave out `WITH CHECK`, because PostgreSQL then checks written rows against their `USING`.
-- `withCheck()` on a `SELECT` or `DELETE` policy, and any where call on an `INSERT` policy, throw `InvalidArgument` when the policy compiles (`toDB()`), so a migration fails when it is generated, not when PostgreSQL runs it. Put the conditions of an `INSERT` policy in `withCheck()`.
-- `WITH CHECK` conditions that compile to nothing (an empty function, `where(undefined)`, an empty group) throw `InvalidArgument`; write `withCheck(true)` for a check that accepts every row. Their values are literals and their sub-selects correlate through `outer()`, as in `USING`.
-- A `Kind` set to anything other than `'PERMISSIVE'` or `'RESTRICTIVE'`, or a `Command` set directly to a value outside the `for()` list, throws `InvalidArgument` when the policy compiles.
-- PostgreSQL and PGlite only: every other driver throws `NotSupported` for both builders. Switch row level security itself with `rowSecurity(table)` (below).
-
-### Switching row level security
-
-`rowSecurity(table)` returns a `RowSecurityQueryBuilder`. A policy has no effect until row level security is enabled on its table, and the table owner bypasses it unless the table is forced.
-
-| Method | Effect |
-| --- | --- |
-| `enable()` / `disable()` | `ENABLE` / `DISABLE ROW LEVEL SECURITY`; the last of the two calls wins. |
-| `force()` / `noForce()` | `FORCE` / `NO FORCE ROW LEVEL SECURITY`: whether the table owner is subject to the policies too; the last of the two calls wins. |
-| `whenNoPolicyLeft()` | Runs the statement only while no policy is left on the table, so policies another feature still keeps there stay enforced. Only with `disable()` / `noForce()`. |
-
-```ts
-await connection.schema().rowSecurity('documents').enable().force();
-// ALTER TABLE "documents" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY
-
-await connection.schema().rowSecurity('documents').noForce().disable();
-// ALTER TABLE "documents" NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY
-
-await connection.schema().rowSecurity('documents').noForce().disable().whenNoPolicyLeft();
-// DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = '"documents"'::regclass)
-//   THEN ALTER TABLE "documents" NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY; END IF; END $$
-```
-
-- The switches go in one statement, always in the order `ENABLE`, `FORCE` / `NO FORCE`, `DISABLE`, whatever the order of the calls.
-- A builder without any switch throws `InvalidArgument`, and so does `whenNoPolicyLeft()` next to `enable()` or `force()`.
-- `whenNoPolicyLeft()` writes a `DO` block that reads the policy catalog and switches off in the same statement. It does not lock the table first: a policy another session creates between the read and the `ALTER TABLE` is not seen. When the table name holds `$$`, the block is quoted with the first `$do<n>$` tag the statement does not contain.
-- Like the policy builders, it names the table without a schema: `.database()` with anything but the connection's database throws `NotSupported`.
-- PostgreSQL and PGlite only; other drivers throw `NotSupported`.
+`createPolicy()`, `dropPolicy()` and `rowSecurity()` have a page of their own: [Row level security](32-row-level-security.md).
 
 ## Databases
 
@@ -478,7 +396,7 @@ A builder stores what its methods were given in public members. You read them on
 - A builder executes at most once. Awaiting it again returns the memoized result and sends nothing.
 - `toDB()` compiles without executing. Use it to preview the SQL a builder produces.
 - `alterTable` and a deep `cloneTable` compile to several statements. `SqlDriver.execute()` sends them one after another, in compile order. Outside a transaction a pooled driver may run each on a different connection.
-- Schema statements pass through query middlewares like every other builder: `QueryMiddleware.beforeQueryExecution()` runs before the driver call. See [Query builder](05-query-builder.md).
+- Schema statements pass through query middlewares like every other builder: `QueryMiddleware.beforeQueryExecution()` runs before the driver call. See [Query middlewares](30-query-middlewares.md).
 - A select builder given as a view body, as an event action or as the filter of a deep table clone is compiled into the schema statement and never runs on its own. `QueryExtension.onMerge` runs for it, and for every select embedded in it (`whereIn()`, `whereExist()`, groups, joins), each time the statement compiles, `toDB()` included, and may refuse the statement: `@spinajs/authz-orm` refuses one that carries `.accessible()` or `.within()`. An event action that is an update or a delete goes through `onMerge` itself, and so does every select in its conditions. No query middleware filters these selects.
 - Names that reach the SQL unquoted are validated, not escaped: view options and event units against fixed lists in `@spinajs/orm`, and database charset and collation names against `[A-Za-z0-9_]` in `@spinajs/orm-sql`.
 - DDL is not transactional on MySQL: a migration transaction does not undo a `CREATE TABLE`. See [MySQL: DDL is not transactional](../orm-mysql/06-schema-views-and-events.md#ddl-is-not-transactional) and [Migrations](10-migrations.md#transaction-modes).
@@ -519,23 +437,6 @@ await connection.schema().alterTable('invoices', (table) => {
 // Do: addColumn() is the default mode, or set the mode before default()
 await connection.schema().alterTable('invoices', (table) => {
   table.int('DueDays').addColumn().default().value(14);
-});
-```
-
-```ts
-// Don't: rename a table and change its columns in one alterTable. Except on MSSQL, the rename is sent first
-// and the column statement still names the old table.
-await connection.schema().alterTable('customers', (table) => {
-  table.rename('clients');
-  table.string('Email', 320).addColumn();
-});
-
-// Do: rename the table in an alterTable of its own
-await connection.schema().alterTable('customers', (table) => {
-  table.string('Email', 320).addColumn();
-});
-await connection.schema().alterTable('customers', (table) => {
-  table.rename('clients');
 });
 ```
 
@@ -752,10 +653,11 @@ export class MyCatalogReader extends CatalogReader<MyOrmDriver> {
 
 ## Related
 
-- [Migrations](10-migrations.md): where schema statements run, and how they are tracked, locked and wrapped in transactions.
+- [Migrations](10-migrations.md): where schema statements run, and how they are wrapped in transactions.
+- [Running migrations](31-running-migrations.md): how a run is tracked and locked.
 - [Connections](01-connections.md): `OrmDriver`, which owns `schema()`, `index()` and `truncate()`.
 - [Query builder](05-query-builder.md): `SelectQueryBuilder` and `RawQuery`, used for view bodies, clone filters and event actions; also `ColumnMethods` aggregates.
 - [Architecture](12-architecture.md): how a builder becomes SQL, and the compiler extension points.
 - [`@spinajs/orm-sql`](../orm-sql/README.md): the generic SQL compilers behind every statement on this page.
 - [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md), [`@spinajs/orm-pglite`](../orm-pglite/README.md): dialect limits.
-- [Session settings](34-session-settings.md): values a policy can compare with.
+- [Row level security](32-row-level-security.md): policies, and switching them on.

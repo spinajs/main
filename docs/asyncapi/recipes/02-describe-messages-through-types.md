@@ -92,7 +92,7 @@ The document for this controller has:
 - the permissions of the handler's own `@SocketAccess`, or else the class's, give `x-authz-permission`;
 - `fields` of the command's own `@SocketAccess`, or else the class's, marks the reply as redactable. The marker holds the rule's first permission.
 
-The full table is in [How the manifest maps to the document](../README.md#how-the-manifest-maps-to-the-document).
+The full table is in [How the manifest maps to the document](../02-how-the-manifest-maps.md).
 
 ## Variations
 

@@ -42,7 +42,7 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | The command | `RenderPdfCommand`, discovered from `system.dirs.cli`, resolved by `@spinajs/cli`; not exported from the package entry | `RenderPdfCommand` | Your own `CliCommand` | Write a command in your app's CLI directory; see [`@spinajs/cli` commands](../cli/02-commands.md) |
-| The renderer it uses | `PdfRenderer`, resolved with `[pdfOptions]` | `PdfRenderer` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)` in a module your CLI loads; see [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#replace-pdfrenderer-for-code-that-resolves-it-by-class) |
+| The renderer it uses | `PdfRenderer`, resolved with `[pdfOptions]` | `PdfRenderer` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)` in a module your CLI loads; see [Extending the renderer](06-customizing-the-pdf-renderer.md#replace-pdfrenderer-for-code-that-resolves-it-by-class) |
 | The HTML source | `resolveInputHtml()` with `Templates` | Engine by file extension | Any `TemplateRenderer` package you install | Install the engine package; template mode uses it by extension |
 
 ### The command: a CI command with project defaults

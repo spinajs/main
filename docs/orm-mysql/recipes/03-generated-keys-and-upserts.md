@@ -103,7 +103,7 @@ export async function rememberDevice(userId: number, fingerprint: string): Promi
 - **One row** gets `insertId` when the packet proves the statement wrote it: an `INSERT`, a successful `INSERT IGNORE`, a `REPLACE`, or an upsert. For a model with a single `AUTO_INCREMENT` key the upsert clause starts with `` `Id` = LAST_INSERT_ID(`Id`) ``, so even an upsert that changed nothing reports the row's key.
 - **Several rows** of one plain `INSERT ... VALUES` get one block of ids from InnoDB. Row `k` gets `insertId + k * auto_increment_increment`; the driver learns each pooled connection's step from the server's session tracker, so Galera and multi-primary steps above 1 are handled.
 - `MySqlInsertQueryCompiler` writes `orIgnore()` as `INSERT IGNORE`, `orReplace()` as `REPLACE INTO`, and `onDuplicate()` as `ON DUPLICATE KEY UPDATE`.
-- With `whenSame('owner_id')` each column becomes `` `col` = IF(`owner_id` = VALUES(`owner_id`), VALUES(`col`), `col`) ``, after the `LAST_INSERT_ID()` assignment of the key. `owner_id` itself is never assigned: MySQL assigns left to right, so a later `IF` would read the new owner. A conflicting row of another owner keeps its values and still reports its key. See [Guarded upserts](../../orm/05-query-builder.md#guarded-upserts).
+- With `whenSame('owner_id')` each column becomes `` `col` = IF(`owner_id` = VALUES(`owner_id`), VALUES(`col`), `col`) ``, after the `LAST_INSERT_ID()` assignment of the key. `owner_id` itself is never assigned: MySQL assigns left to right, so a later `IF` would read the new owner. A conflicting row of another owner keeps its values and still reports its key. See [Guarded upserts](../../orm/29-insert-update-and-delete.md#guarded-upserts).
 - Errors are mapped from the `mysql2` `errno`:
 
 | MySQL error | Thrown |
@@ -137,6 +137,6 @@ The full rules, measured per statement kind, are in [Inserts and generated keys]
 ## See also
 
 - [Inserts and generated keys](../04-inserts-and-generated-keys.md)
-- [MySQL driver: Errors](../01-mysql-driver.md#errors)
+- [Connection: Errors](../01-mysql-driver.md#errors)
 - [Model API: Insert](../../orm/03-model-api.md#insert)
-- [Query builder: Insert, update and delete](../../orm/05-query-builder.md#insert-update-and-delete)
+- [Insert, update and delete](../../orm/29-insert-update-and-delete.md)

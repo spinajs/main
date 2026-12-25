@@ -110,8 +110,7 @@ The `email` section is validated by the schema `spinajs/email.configuration.sche
 | `configuration.isProduction` | `boolean` | from the configuration package | | Turns off `redirectTo`. |
 | `fs.defaultProvider` | `string` | not set | fs provider name | Filesystem of attachments without `provider`. |
 
-```ts
-// config/email.ts in your app
+```ts title="config/email.ts"
 export default {
   email: {
     defaultConnection: 'main',

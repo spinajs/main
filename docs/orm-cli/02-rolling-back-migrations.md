@@ -18,7 +18,7 @@ spinajs migrate-down --fake                                     # drop the track
    - `--name`: a `warn` that the migration service may report other rows as having no registered class, and that those rows are fine (see [Important behaviour](#important-behaviour));
    - `--all`: a `warn`, `Rolling back EVERY applied migration on every configured connection ( --all )`, or `... on connection <name> ( --all )` when `--connection` is given;
    - otherwise: `Rolling back the LAST APPLIED BATCH only - pass --all to reverse every applied migration`.
-3. It calls `migrator.Runner.down(options.name, { all, fake, connection })`. The runner rolls back each connection in turn, newest first; see [Migrations: rollback](../orm/10-migrations.md#rollback-migrationrunnerdown).
+3. It calls `migrator.Runner.down(options.name, { all, fake, connection })`. The runner rolls back each connection in turn, newest first; see [Migrations: rollback](../orm/31-running-migrations.md#rollback-migrationrunnerdown).
 4. On success it logs `Rolled back <n> migration(s): <names>`, or `Recorded as rolled back ( --fake, nothing was executed ) ...`.
 5. With nothing rolled back, it logs which migration or connection had nothing applied. Exit code `0`.
 
@@ -120,6 +120,6 @@ export async function resetTestDatabase(): Promise<void> {
 
 ## Related
 
-- [Migrations: rollback](../orm/10-migrations.md#rollback-migrationrunnerdown): what the runner does per connection.
+- [Migrations: rollback](../orm/31-running-migrations.md#rollback-migrationrunnerdown): what the runner does per connection.
 - [Applying migrations](01-applying-migrations.md): the forward operation.
 - [Customizing commands](08-customizing-commands.md): every overridable hook of every command.

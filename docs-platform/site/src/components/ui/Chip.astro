@@ -1,0 +1,13 @@
+---
+/** Styles in styles/blocks.css. Several chips stand in a `<ul class="dp-chips">`. */
+interface Props {
+  href?: string;
+  /** Green, for the kind Core and for "Package". */
+  accent?: boolean;
+}
+
+const { href, accent = false } = Astro.props;
+const Tag = href === undefined ? 'span' : 'a';
+---
+
+<Tag href={href} class:list={['dp-chip', { 'dp-chip--accent': accent }]}><slot /></Tag>

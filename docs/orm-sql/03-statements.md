@@ -67,7 +67,7 @@ Constructor arguments of each token are listed in [Architecture](../orm/12-archi
 
 1. A column that names a relation of the model becomes the relation's `ForeignKey`.
 2. A `RawQuery` value (`driver.clock().now()`, for one) is written in place of the `?` after the wrapped or quoted column, and its bindings become the statement's; no converter runs.
-3. The `between` and `not between` operators, in any case, go to the protected `buildRange(column)`: it emits `<column> [NOT] BETWEEN ? AND ?` over the wrapped or quoted column and binds the two members of the value. Each member is converted as in steps 6 and 7, also for a `Wrap` column, where only the by-class converter applies. The core `where()` has already refused a value that is not a pair; see [Query builder](../orm/05-query-builder.md).
+3. The `between` and `not between` operators, in any case, go to the protected `buildRange(column)`: it emits `<column> [NOT] BETWEEN ? AND ?` over the wrapped or quoted column and binds the two members of the value. Each member is converted as in steps 6 and 7, also for a `Wrap` column, where only the by-class converter applies. The core `where()` has already refused a value that is not a pair; see [Filtering](../orm/28-filtering.md#conditions).
 4. A `Wrap` column is resolved as `container.resolve(wrap.Wrapper, [column, builder.TableAlias])` and its `wrap()` is the column expression. The value is bound unconverted.
 5. Otherwise the column is quoted and alias-prefixed with `_columnWrap()`. An aggregate column (`IsAggregate`) is not prefixed; it goes to `HAVING`.
 6. A `ModelBase` value becomes its primary key value. A composite key throws `InvalidArgument('cannot use model X as a where value: it has a composite primary key (A, B). Compare the key columns explicitly.')`.
@@ -134,12 +134,12 @@ import { DateWrapper } from '@spinajs/orm';
 import { SqlDateWrapper } from '@spinajs/orm-sql';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 
-/** T-SQL has no DATE() function; cast instead. */
+/** The date in Poland instead of the UTC date. */
 @NewInstance()
-export class MsSqlDateWrapper extends SqlDateWrapper {
+export class PolishDateWrapper extends SqlDateWrapper {
   public wrap(): string {
     const column = this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)}` : this.Quoter.quote(this._value as string);
-    return `CAST(${column} AS DATE)`;
+    return `CAST(CAST(${column} AS DATETIMEOFFSET) AT TIME ZONE 'Central European Standard Time' AS DATE)`;
   }
 }
 
@@ -148,7 +148,7 @@ export class MsSqlDateWrapper extends SqlDateWrapper {
 export class DatesMsSqlDriver extends MsSqlOrmDriver {
   public resolve() {
     super.resolve();
-    this.Container.register(MsSqlDateWrapper).as(DateWrapper);
+    this.Container.register(PolishDateWrapper).as(DateWrapper);
   }
 }
 ```
@@ -167,7 +167,7 @@ export class DatesMsSqlDriver extends MsSqlOrmDriver {
 - `SqlInStatement` converts every value the way `SqlWhereStatement` does: through the model column's declared converter, else through the `__orm_db_value_converters__` entry named after the value's class; both are handed the model's column, so a `Date` or `DateTime` becomes Unix seconds for a numeric column and the dialect's datetime text otherwise. A wrapped column gets no column. A list longer than `listThreshold` (1000) whose converted values are all strings and finite numbers is bound as ONE parameter when the dialect overrides `listExpression()` (and `listBinding()` for its shape): `= ANY(?)` / `<> ALL(?)` with an array on PostgreSQL, `IN (SELECT value FROM json_each(?))` with JSON text on SQLite, `IN (SELECT [value] FROM OPENJSON(?))` on MSSQL, where `listThreshold` is 200. MySQL and any list with another value type keep the expanded `IN (?, ...)`.
 - `SqlColumnMethodStatement` alias-prefixes its column when the query has an alias, because a joined table may have a column of the same name.
 - `SqlInStatement` resolves a `Wrap` column (`Wrapper.Text()`) the way `SqlWhereStatement` does and converts its values by their class only: the column's declared converter does not apply to the wrapped expression.
-- `SqlDateWrapper` and `SqlDateTimeWrapper` emit `DATE()` and `DATETIME()`. The PostgreSQL driver replaces `SqlDateTimeWrapper` with `PostgresDateTimeWrapper` (`CAST(col AS TIMESTAMP)`); other drivers keep both. SQLite has both functions and MySQL and PostgreSQL have `DATE()`. T-SQL has neither: register wrappers of your own there, as in the [sample above](#services-and-extension-points), before you use `Wrapper.Date()` or `Wrapper.DateTime()`.
+- `SqlDateWrapper` and `SqlDateTimeWrapper` emit `DATE()` and `DATETIME()`. SQLite has both functions and keeps them. MySQL and PostgreSQL have `DATE()` only: their drivers register `MySqlDateTimeWrapper` (`CAST(col AS DATETIME(6))`) and `PostgresDateTimeWrapper` (`CAST(col AS TIMESTAMP)`). SQL Server has neither: its driver casts to `DATETIMEOFFSET`, and `Wrapper.Date()` gives the UTC date there.
 - Values in DML statements are always bound with `?`, never interpolated.
 
 ## Best practices

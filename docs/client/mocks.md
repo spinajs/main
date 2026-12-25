@@ -164,3 +164,9 @@ MSW has no optional groups and no named wildcards, so an optional group becomes 
 ### Requirements
 
 `msw` is an optional peer dependency, `^3.0.0`; install it where the handlers run. MSW 3 needs Node 22.12 or later, a little above SpinaJS's own floor, and uses the global `fetch`, so no polyfill is needed. The server option that MSW 2 called `onUnhandledRequest` is `onUnhandledFrame` in MSW 3.
+
+## Related
+
+- [Test code that calls the API without a server](recipes/05-test-without-a-server.md): the fake client and MSW in unit and component tests.
+- [Hooks](hooks.md#setup): the provider that takes the fake client.
+- [The generator](generator.md#options-and-files): `mocks`, `msw` and the other options.

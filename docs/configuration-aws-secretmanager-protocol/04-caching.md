@@ -133,5 +133,5 @@ export async function partnerToken(): Promise<string> {
 ## Related
 
 - [Fallbacks and failures](03-fallbacks-and-failures.md): failures bypass the cache.
-- [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): other overrides of a protocol subclass.
+- [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): other overrides of a protocol subclass.
 - [Writing a custom protocol](06-writing-a-custom-protocol.md): `TtlCache` in a new protocol.
