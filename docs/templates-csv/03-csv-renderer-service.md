@@ -172,7 +172,7 @@ Write your own `TemplateRenderer` when json2csv does not fit, eg. to stream a la
 
 ```ts sample
 import { createWriteStream } from 'fs';
-import { once } from 'events';
+import { pipeline } from 'stream/promises';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { TemplateRenderer, Templates, ensureParentDir } from '@spinajs/templates';
@@ -189,15 +189,20 @@ function cell(value: unknown): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-function* lines(model: IJsonToCsvOptions): Generator<string> {
+// Not a generator itself: a bad model must throw before the target file is opened.
+function rows(model: IJsonToCsvOptions): Iterable<string> {
   const fields = model?.fields;
   if (!Array.isArray(fields) || !fields.every((f): f is string => typeof f === 'string') || !Array.isArray(model.data)) {
     throw new InvalidArgument('csv render model requires { fields: string[], data: object[] }');
   }
 
-  yield fields.map(cell).join(',');
-  for (const row of model.data as Record<string, unknown>[]) {
-    yield fields.map((f) => cell(row[f])).join(',');
+  return lines(fields, model.data);
+}
+
+function* lines(fields: string[], data: Record<string, unknown>[]): Generator<string> {
+  yield `${fields.map(cell).join(',')}\r\n`;
+  for (const row of data) {
+    yield `${fields.map((f) => cell(row[f])).join(',')}\r\n`;
   }
 }
 
@@ -211,21 +216,14 @@ export class StreamingCsv extends TemplateRenderer {
   }
 
   public async render(_template: string, model: IJsonToCsvOptions): Promise<string> {
-    return [...lines(model)].join('\r\n');
+    return [...rows(model)].join('');
   }
 
   public async renderToFile(_template: string, model: IJsonToCsvOptions, filePath: string): Promise<void> {
+    const source = rows(model);
+
     ensureParentDir(filePath);
-    const out = createWriteStream(filePath, 'utf8');
-
-    for (const line of lines(model)) {
-      if (!out.write(`${line}\r\n`)) {
-        await once(out, 'drain');
-      }
-    }
-
-    out.end();
-    await once(out, 'finish');
+    await pipeline(source, createWriteStream(filePath, 'utf8'));
   }
 }
 
@@ -239,6 +237,8 @@ async function nightlyLedger(entries: { date: string; account: string; amount: n
 
 void nightlyLedger([{ date: '2026-10-16', account: '700-01', amount: -120 }]);
 ```
+
+A row that cannot be written, or a full disk, rejects and leaves a partial file in place of the old one; write to a temporary name and `rename()` it when the old export must survive.
 
 ## Important behaviour
 
