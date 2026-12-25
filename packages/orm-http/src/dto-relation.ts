@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { getInheritedDescriptor } from '@spinajs/di';
 import { ModelBase, OrmNotFoundException } from '@spinajs/orm';
 import { ArgHydrator, IRouteParameter } from '@spinajs/http';
-import { SCHEMA_SYMBOL } from '@spinajs/validation';
+import { schemaOfClass } from '@spinajs/validation';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 /**
@@ -54,8 +54,7 @@ const schemaChecked = new WeakSet<object>();
 /** Enforces the rule: a DTO using @Relation must declare a @Schema. */
 function assertDtoHasSchema(ctor: any): void {
   if (schemaChecked.has(ctor)) return;
-  const schema = Reflect.getMetadata(SCHEMA_SYMBOL, ctor.prototype) ?? Reflect.getMetadata(SCHEMA_SYMBOL, ctor);
-  if (!schema) {
+  if (!schemaOfClass(ctor)) {
     throw new InvalidOperation(`DTO ${ctor.name} uses @Relation but has no @Schema. All DTOs with @Relation must declare a @Schema.`);
   }
   schemaChecked.add(ctor);
