@@ -11,8 +11,6 @@ interface ProbeImport {
 
 interface ProbeResult {
   root: ProbeImport[];
-  subpath: ProbeImport[];
-  compiler: string;
 }
 
 const LIB = `${resolve(process.cwd(), 'lib')}${sep}`;
@@ -37,11 +35,6 @@ describe('reflection does not load typescript or glob on import', function () {
 
   it('imports @spinajs/reflection without typescript or glob', () => {
     expect(probe.root.filter(fromReflection)).to.deep.equal([]);
-  });
-
-  it('loads typescript only through the ./typescript subpath', () => {
-    expect(probe.compiler).to.equal('function');
-    expect(probe.subpath.filter(fromReflection).map((i) => i.specifier)).to.deep.equal(['typescript']);
   });
 });
 

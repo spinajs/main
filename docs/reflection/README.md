@@ -1,6 +1,6 @@
 # `@spinajs/reflection`
 
-Loads classes from directories named in configuration, and resolves them through `@spinajs/di` when you ask for it. It also has the `use` and `delegate` mixin decorators, and a reader for the method declarations of a TypeScript source file.
+Loads classes from directories named in configuration, and resolves them through `@spinajs/di` when you ask for it. It also has the `use` and `delegate` mixin decorators.
 
 ## Install
 
@@ -19,7 +19,6 @@ The scan decorators read `Configuration` from the container, so a `@spinajs/conf
 | [Scan services](03-scan-services.md) | Replace the configuration, the logger or the module loader that scans use |
 | [Pluggable discovery sources](04-pluggable-discovery-sources.md) | Write a service that finds classes in folders and in other sources, as `@spinajs/http` does |
 | [Mixins](05-mixins.md) | Copy the methods of other classes or objects into a class |
-| [TypeScript source inspection](06-typescript-source-inspection.md) | Read the method declarations of a class in a `.ts` file; needs `typescript` |
 | [Listing from a manifest](07-listing-from-a-manifest.md) | Take the classes from the build manifest instead of a scan, also in your own package |
 | [Recipes](recipes/README.md) | Step-by-step guides, from loading a plugin folder to mixins and testing a scan |
 
@@ -56,9 +55,9 @@ void main();
 
 It does not register anything in DI by itself, and it does not watch directories: a scan runs once, on the first read of the decorated property. It is not `reflect-metadata`; decorator metadata lives in [`@spinajs/di`](../di/README.md).
 
-## Entry points and optional peers
+## Entry points and the optional peer
 
-`typescript` and `glob` are optional peer dependencies, and importing the package loads neither: `glob` is imported on the first directory scan, `typescript` only by `@spinajs/reflection/typescript`. An app that scans directories installs `glob` (`^8`); without it the first scan throws `ReflectionException` naming the peer. An app that [lists everything from a manifest](07-listing-from-a-manifest.md) needs neither. `@spinajs/configuration` depends on `glob` itself, so a usual install has it.
+`glob` is an optional peer dependency. Importing the package does not load it: it is imported on the first directory scan. An app that scans directories installs `glob` (`^8`); without it the first scan throws `ReflectionException` naming the peer. An app that [lists everything from a manifest](07-listing-from-a-manifest.md) does not need it. `@spinajs/configuration` depends on `glob` itself, so a usual install has it.
 
 `ReflectionException` (extends `Exception` from `@spinajs/exceptions`) is what a scanned property rejects with when `Configuration` is not resolved yet, or when `glob` is not installed.
 
