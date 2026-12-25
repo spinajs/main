@@ -135,9 +135,7 @@ function useDatabase(sandbox: sinon.SinonSandbox, kind: 'memory' | 'rollback' | 
   });
   afterEach(async () => {
     sandbox.restore();
-    if (kind !== 'memory') {
-      await db().dispose();
-    }
+    await db().dispose();
     DI.clearCache();
     removePoolFiles();
   });
