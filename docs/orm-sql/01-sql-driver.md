@@ -46,7 +46,7 @@ The SQL is the log message; bindings go to the structured `bindings` field only,
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | `OrmDriver` | always | Transaction primitives. |
 | `resolve()` | `OrmDriver`, `SqlDriver` | always | Call `super.resolve()`, then register the dialect. |
 | `SupportedIsolationLevels` | `OrmDriver` | when transactions take an isolation level | Empty by default: every explicit level is rejected. |
-| `poolMetrics()`, `isRetryableError()` | `OrmDriver` | optional | Pool gauges; which errors `Lifecycle.withReconnect()` retries. |
+| `poolMetrics()`, `isTransportError()` | `OrmDriver` | optional | Pool gauges; which errors mean a lost connection, so that `Lifecycle.withReconnect()` retries outside a transaction. |
 | `lockTableShared(table)` | a `Transactions` subclass, registered `.as(Transactions)` in `resolve()` | optional | Keeps other writers off a table until the transaction ends. Call `this.assertInTransaction('lockTableShared')` first. The base `Transactions` throws `NotSupported`. |
 | `MaxBindings`, `MaxInsertRows` | `OrmDriver` | when the server has limits | Parameters per statement and rows per `VALUES` list; `InsertQueryBuilder`, `insertChunked()` and `deleteChunked()` stay under them. Default `Infinity`. |
 | `SqlExpressions` registration | `OrmDriver` registers the base | always | Register your subclass `.as(SqlExpressions)` in `resolve()`; the base throws `NotSupported` from every method. See [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions). |
@@ -172,7 +172,7 @@ A driver that leaves one of these out makes that feature fail on first use rathe
 - Pass bindings to the database client as parameters; never interpolate them into `stmt`.
 - Run `params` through `this.toDriverParams(params)` before sending, as every shipped driver does, so a `Date` bound in raw SQL compares equal to the stored column.
 - Read the transaction context from `this.Transactions.Current` in `executeOnDb()`, so statements inside `driver.transaction()` use the transaction's connection.
-- Wrap statements in `this.Lifecycle.withReconnect(...)` and return `false` from `isRetryableError()` inside a transaction and for a write that was sent and got no answer, as `MySqlOrmDriver` and `PostgresOrmDriver` do: `isRead(stmt, context)` tells a read from a write, and such a write rejects with `WriteOutcomeUnknown` from `@spinajs/orm`.
+- Wrap statements in `this.Lifecycle.withReconnect(...)` and reject a write that was sent and got no answer with `WriteOutcomeUnknown` from `@spinajs/orm`, as `MySqlOrmDriver` and `PostgresOrmDriver` do: `isRead(stmt, context)` tells a read from a write. `isRetryableError()` refuses to retry that error and any statement inside a transaction.
 - Call `ping()` without `Lifecycle.withReconnect()`: the health check must see the failure, not a retry.
 
 ## Patterns and antipatterns
@@ -191,17 +191,14 @@ public async executeOnDb(stmt: string, params: unknown[], context: QueryContext)
 ```
 
 ```ts
-// Don't: retrying inside a transaction replays one statement outside it
+// Don't: this skips the refusal inside a transaction, so one of its statements is replayed outside it
 public isRetryableError(err: unknown): boolean {
-  return super.isRetryableError(err);
+  return super.isRetryableError(err) || errorCode(err) === 'ECONNABORTED';
 }
 
-// Do
-public isRetryableError(err: unknown): boolean {
-  if (this.Transactions.Current) {
-    return false;
-  }
-  return super.isRetryableError(err);
+// Do: isRetryableError() asks this only when a replay is safe
+protected isTransportError(err: unknown): boolean {
+  return super.isTransportError(err) || errorCode(err) === 'ECONNABORTED';
 }
 ```
 

@@ -82,6 +82,22 @@ export function errorCode(err: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/**
+ * Whether `test` accepts `err` or an error that it wraps, along `inner` / `cause`, five errors at most. Drivers and
+ * services wrap the error that holds the code, so a look at the caught error alone misses it.
+ */
+export function someCause(err: unknown, test: (err: Record<string, unknown>) => boolean): boolean {
+  return safely(() => {
+    let current = err;
+    for (let depth = 0; typeof current === 'object' && current !== null && depth < 5; depth++) {
+      const link = current as Record<string, unknown>;
+      if (test(link)) return true;
+      current = link.inner ?? link.cause;
+    }
+    return false;
+  }, false);
+}
+
 /** The crash contract of the durable fault model: an error with `crash: true` stands for a dead process, which writes and settles nothing. */
 export function isCrash(err: unknown): err is { readonly crash: true } {
   if ((typeof err !== 'object' && typeof err !== 'function') || err === null) return false;

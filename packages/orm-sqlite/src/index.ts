@@ -233,15 +233,6 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
-  public isRetryableError(err: unknown): boolean {
-    // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    return super.isRetryableError(err);
-  }
-
   protected _executeOnDbOnce(handle: sqlite3.Database, stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
     const queryParams = this.toDriverParams(params);
     const fail = (reject: (reason: unknown) => void, err: unknown) =>

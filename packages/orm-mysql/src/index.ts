@@ -2,6 +2,7 @@
 import { MySqlSqlExpressions } from './expressions.js';
 import { MySqlClockQueryCompiler, MySqlSessionClockQueryCompiler } from './clock.js';
 import { Injectable, NewInstance } from '@spinajs/di';
+import { someCause } from '@spinajs/exceptions';
 // No LogLevel import: master moved per-query timing out of every driver and into a single
 // `Perf.measure('orm.query', ...)` around SqlDriver.execute, so duplicating it here would
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
@@ -141,33 +142,9 @@ export class MySqlOrmDriver extends SqlDriver {
     return normalizeMysqlPlan(await this.runExplain('EXPLAIN FORMAT=JSON', sql, bindings, rawSql));
   }
 
-  /**
-   * True when the error means the transport died rather than the statement being wrong.
-   */
-  public isRetryableError(err: unknown): boolean {
-    // Inside a transaction the connection carried uncommitted state. Reconnecting and replaying
-    // one statement would silently apply it OUTSIDE the transaction, so the error must surface.
-    if (this.Transactions.Current || err instanceof WriteOutcomeUnknown) {
-      return false;
-    }
-
-    if (super.isRetryableError(err)) {
-      return true;
-    }
-
-    // mysql2 marks connection-level failures fatal; a fatal error means the connection is gone
-    // regardless of which code came with it.
-    let current: any = err;
-    let depth = 0;
-    while (current && depth < 5) {
-      if (current.fatal === true) {
-        return true;
-      }
-      current = current.inner ?? current.cause;
-      depth++;
-    }
-
-    return false;
+  /** mysql2 marks connection-level failures fatal; a fatal error means the connection is gone, whatever code came with it. */
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => e.fatal === true);
   }
 
   protected _executeOnDbOnce(stmt: string, params: any[], context: QueryContext): Promise<any> {

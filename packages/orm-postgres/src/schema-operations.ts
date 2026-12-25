@@ -1,4 +1,4 @@
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, someCause } from '@spinajs/exceptions';
 import { SchemaOperations } from '@spinajs/orm';
 import type { ISchemaDrop, OrmDriver, SchemaDropResult } from '@spinajs/orm';
 import { isPlainObject } from '@spinajs/util';
@@ -75,12 +75,7 @@ class RelationsHeld extends Error {}
 
 /** SQLSTATE 55P03 (`lock_timeout` ran out) on the error or its cause, as the drivers wrap it (`inner`, `cause`). */
 function lockNotGranted(err: unknown): boolean {
-  let current: unknown = err;
-  for (let depth = 0; isPlainObject(current) && depth < 5; depth++) {
-    if (current.code === '55P03') return true;
-    current = current.inner ?? current.cause;
-  }
-  return false;
+  return someCause(err, (e) => e.code === '55P03');
 }
 
 
