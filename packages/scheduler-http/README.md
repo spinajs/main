@@ -159,6 +159,8 @@ curl -N -H 'Accept: text/event-stream, application/json;q=0.5' -H 'Last-Event-ID
 - Schedule stream: all runs of a schedule; `id` is the global event position, which becomes visible in commit
   order on every replica. Without `Last-Event-ID` only new events are sent; with it, every event of the schedule
   after that id is replayed first, on whichever replica the reconnect lands, with nothing lost. The stream stays open.
+  Inside a tenant it answers 400. The stream of a `tenancy: 'each'` schedule carries the runs of every tenant and needs
+  `@AllTenants(reason)`; with no tenant it answers 400 too.
 - Progress: stored `progress` events are capped per run. After the cap, a running run still sends its latest value
   per step as `progress` events with `"synthetic": true`; they repeat the last `id`, so a reconnect resumes at the
   last real event and still shows the current percentage.

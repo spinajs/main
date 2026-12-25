@@ -232,7 +232,7 @@ export class DataValidator extends AsyncService {
 
   /**
    * Tries to validate given data. When schema cannot be resolved ( unknown schema id,
-   * object without `@Schema` decorator ) or data is null / undefined, validation FAILS
+   * object without `@Schema` decorator ) or data is null / undefined / a class, validation FAILS
    * with a synthetic `empty_schema` / `invalid_argument` error.
    *
    * @param data - data to validate. Function will try to extract schema attached to object via `@Schema` decorator
@@ -255,8 +255,14 @@ export class DataValidator extends AsyncService {
     return this.isStrict(schema) || (hasSchemaArg && typeof schemaOrData === 'string' && this.isStrict(schemaOrData));
   }
 
+  // A class or a callable schema passed alone is a schema whose data was forgotten, not data.
+  private dataOf(hasSchemaArg: boolean, schemaOrData: object | string, data?: object): object | string | undefined {
+    if (hasSchemaArg) return data;
+    return typeof schemaOrData === 'function' ? undefined : schemaOrData;
+  }
+
   private tryValidateInternal(hasSchemaArg: boolean, schemaOrData: object | string, data?: object, withoutCoercion = false): [boolean, IValidationError[] | null] {
-    const target = hasSchemaArg ? data : schemaOrData;
+    const target = this.dataOf(hasSchemaArg, schemaOrData, data);
 
     if (target === null || target === undefined) {
       return [false, [syntheticError('invalid_argument', 'data is null or undefined')]];
@@ -438,7 +444,7 @@ export class DataValidator extends AsyncService {
   public validateAsync(schema: object | string, data: object): Promise<void>;
   public async validateAsync(schemaOrData: object | string, data?: object): Promise<void> {
     const hasSchemaArg = arguments.length > 1;
-    const target = hasSchemaArg ? data : schemaOrData;
+    const target = this.dataOf(hasSchemaArg, schemaOrData, data);
     const schema = target === null || target === undefined ? null : this.resolveSchema(hasSchemaArg, schemaOrData);
     if (schema && isStandardSchema(schema)) {
       this.throwIfInvalid(hasSchemaArg, schemaOrData, await this.validateStandardAsync(schema, target));

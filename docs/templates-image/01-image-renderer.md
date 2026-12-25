@@ -55,7 +55,7 @@ sequenceDiagram
 
 `renderHtmlToFile(html, filePath, options?)` skips the Pug step. It runs the same steps 4 and 6 to 8, with these differences:
 
-- The asset server serves `options.assetBasePath`, or the output file's directory when it is not set.
+- The asset server serves `options.assetBasePath`, or no file when it is not set.
 - `options.viewport` (`{ width, height, deviceScaleFactor? }`) is applied with `page.setViewport()` before the content loads.
 - A `<base href="http://127.0.0.1:<port>/">` is inserted into `<head>` so relative URLs (`logo.svg`, `css/card.css`) load from the asset server. HTML that already has a `<base>` tag is left as it is.
 
@@ -109,7 +109,7 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - Pass `viewport` to `renderHtmlToFile()` for captures you compare across runs; the default viewport is Puppeteer's.
 - Keep the screenshot options constant; each distinct set owns a Chromium process until `DI.dispose()`.
 - Wait for web fonts before the screenshot when a template uses `@font-face`: override `performRender()` ([Extending the renderer](04-custom-image-renderers.md)).
-- When the model carries a secret, compile first with `Templates.render(source, model, language, { redact })` and pass the HTML to `renderHtmlToFile()`. On `renderToFile()` the `redact` list does not reach the renderer's log lines and progress messages. See [Print a document that carries a secret](../templates-pdf/01-rendering-pdfs.md#print-a-document-that-carries-a-secret).
+- When the model carries a secret, pass its values in `redact`: a failed template compile then reports none of them, in the log lines and progress messages too. A later error, eg. from your own `performRender()`, is logged without the list. See [Secret redaction](../templates/05-secret-redaction.md#important-behaviour).
 
 ## Patterns and antipatterns
 
