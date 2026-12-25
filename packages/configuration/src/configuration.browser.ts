@@ -11,6 +11,7 @@ import {
   IConfigurable,
   ConfigVar,
   CONFIGURATION_SOURCES,
+  BRANCHES_KEY,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, Injectable } from '@spinajs/di';
 
@@ -84,7 +85,7 @@ export class BrowserFrameworkConfiguration extends Configuration {
     this.Sources.push(source);
 
     if (sCfg) {
-      mergeConfig(this.Config, sCfg, 'replace');
+      mergeConfig(this.Config, _.omit(sCfg, BRANCHES_KEY), 'replace');
     }
   }
 
@@ -108,6 +109,7 @@ export class BrowserFrameworkConfiguration extends Configuration {
     }
 
     mergeConfig(this.Config, this.onLoad(), 'replace');
+    Reflect.deleteProperty(this.Config, BRANCHES_KEY);
 
     /**
      * Each object in config replace with proxy to handle lazy ConfigVars.
