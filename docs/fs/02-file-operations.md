@@ -101,7 +101,7 @@ Static methods take `URI` objects and call the instance method on `uri.Fs` with 
 | --- | --- |
 | `fs.copy(src, dest)`, `fs.move(src, dest)` | `dest.Fs` is always passed as `dstFs`, so the URIs may name different providers. Inside one provider `fs.move()` therefore uploads and deletes; `fs.rename()` renames in place. |
 | `fs.rename(src, dest)` | `dest` is a `URI` or a plain path. Only its path counts: the file stays on `src.Fs`. |
-| `fs.upload(srcPath, destPath)` | `srcPath` is a local path, `destPath` a `URI`. Always pass `destPath`: without it the call throws a `TypeError`. There is no `exclusive` option; use the instance method for that. |
+| `fs.upload(srcPath, destPath)` | `srcPath` is a local path, `destPath` a `URI`. Without `destPath` the file goes to `fs.defaultProvider` under its base name. There is no `exclusive` option; use the instance method for that. |
 | `fs.zip(path, dstFile)` | `path` is one `URI` or an array; the first one's provider does the zipping. |
 | `fs.unzip(srcPath, destPath)` | Extracts into `destPath.Fs`. |
 | `fs.tmppath(fsName, ext?)` | Takes a provider name, not a `URI`. |
