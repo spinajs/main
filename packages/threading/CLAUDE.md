@@ -8,8 +8,7 @@ From `packages/threading`, one file or one test:
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 Without `--no-config` the whole suite runs.
 
-- `test/mutex.test.ts` is empty. The contract of `Mutex` is tested in
-  `packages/orm-threading/test/integration/contract.ts`, against a real engine.
+- The contract of `Mutex` is tested in `packages/orm-threading/test/integration/contract.ts`, against a real engine.
 
 ## Invariants
 
