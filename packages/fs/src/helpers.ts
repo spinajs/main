@@ -215,6 +215,23 @@ export async function download(path: string, fileSystem?: string | fs): Promise<
 }
 
 /**
+ * For a provider of remote files: downloads `paths`, runs `work` on the local copies and deletes them from `temp`, the
+ * filesystem `from` downloads into, also when a step fails. A copy that cannot be deleted does not replace the result or
+ * the error of `work`.
+ *
+ * Only for a provider whose `download()` makes a copy: a local provider returns the file itself, which would be deleted.
+ */
+export async function withLocalCopies<T>(from: fs, temp: fs, paths: string[], work: (locals: string[]) => Promise<T>): Promise<T> {
+  const locals: string[] = [];
+  try {
+    for (const path of paths) locals.push(await from.download(path));
+    return await work(locals);
+  } finally {
+    for (const local of locals) await temp.rm(local).catch(() => undefined);
+  }
+}
+
+/**
  * Uploads a local file into a filesystem provider.
  */
 export async function upload(srcPath: string, dstPath?: string, fileSystem?: string | fs): Promise<void> {
