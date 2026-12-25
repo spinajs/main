@@ -401,6 +401,15 @@ export class Orm extends AsyncService {
     // Before any connection opens, so a colliding extension fails the boot with nothing to close.
     installQueryExtensions(await resolveQueryExtensions(this.Container));
 
+    try {
+      await this.boot();
+    } catch (err) {
+      await this.abandonBoot();
+      throw err;
+    }
+  }
+
+  private async boot(): Promise<void> {
     await this.createConnections();
 
     // Every registered MigrationSource, merged, env-filtered and deduped. Deliberately BEFORE the
@@ -426,13 +435,8 @@ export class Orm extends AsyncService {
     this.MigrationGuard = await this.Container.resolve(OrmMigrationGuard);
 
     if (this.MigrationGuard.Enabled) {
-      try {
-        // before the table read, so an unmigrated database is named by its migrations, not its missing tables
-        await this.MigrationGuard.check(this);
-      } catch (err) {
-        await this.abandonBoot();
-        throw err;
-      }
+      // before the table read, so an unmigrated database is named by its migrations, not its missing tables
+      await this.MigrationGuard.check(this);
     }
 
     const missing = await this.readTableInfo();
@@ -441,7 +445,6 @@ export class Orm extends AsyncService {
 
     // a migration tool boots before the tables it is about to create exist
     if ((missing.length > 0 || driftMissing.length > 0) && this.StrictTableCheck && this.MigrationGuard.Enabled) {
-      await this.abandonBoot();
       throw new OrmException(strictMessage(missing, driftMissing));
     }
 
