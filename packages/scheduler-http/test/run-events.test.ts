@@ -6,7 +6,7 @@ import { ISseEvent, SseStream } from '@spinajs/http';
 import { formatSseEvent } from '@spinajs/scheduler';
 
 import { IEventSink, streamRunEvents, streamScheduleEvents } from '../src/sse/run-events.js';
-import { FakeSchedulerService, OTHER_RUN_ID, progressEvent, RUN_ID, SCHEDULE_NAME, statusEvent, stepStartEvent } from './fakes/fake-scheduler.js';
+import { FakeSchedulerService, makeSchedule, OTHER_RUN_ID, progressEvent, RUN_ID, SCHEDULE_NAME, statusEvent, stepStartEvent } from './fakes/fake-scheduler.js';
 
 class RecordingSink implements IEventSink {
   public sent: ISseEvent[] = [];
@@ -202,6 +202,7 @@ describe('streamScheduleEvents', () => {
 
   beforeEach(() => {
     fake = new FakeSchedulerService();
+    fake.schedules = [makeSchedule()];
     sink = new RecordingSink();
   });
 

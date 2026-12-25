@@ -15,7 +15,7 @@ Importing the package registers `orm-driver-mysql` and, for a server behind a ba
 | Feature | What it does |
 | --- | --- |
 | [Connection](01-mysql-driver.md) | Set the pool, TLS and time zone; look up value types, errors, retries and migration lock |
-| [SSH tunnel](02-ssh-tunnel.md) | Reach a database behind a bastion; write a driver that checks the host key |
+| [SSH tunnel](02-ssh-tunnel.md) | Reach a database behind a bastion; write a driver that accepts an encrypted private key |
 | [Transactions](03-transactions.md) | Group statements in one transaction, pick an isolation level, nest with savepoints |
 | [Inserts and generated keys](04-inserts-and-generated-keys.md) | Read the keys of inserted rows; see which inserts, upserts and batches report none |
 | [Table reflection](05-table-reflection.md) | Read the columns, types, defaults and keys of a table from the live database |
@@ -65,7 +65,7 @@ export async function bootstrap(): Promise<Orm> {
 
 ## Not in this package
 
-It has no `RETURNING`: generated keys come from `LAST_INSERT_ID()`, and some inserts [report none](04-inserts-and-generated-keys.md#which-keys-an-insert-reports). It has no row level security policies. The SSH driver does not check the host key of the bastion; [SSH tunnel](02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation) shows a subclass that does.
+It has no `RETURNING`: generated keys come from `LAST_INSERT_ID()`, and some inserts [report none](04-inserts-and-generated-keys.md#which-keys-an-insert-reports). It has no row level security policies. The SSH driver accepts no passphrase for the private key; [SSH tunnel](02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation) shows a subclass that does.
 
 ## At a glance
 
