@@ -29,4 +29,13 @@ describe('extractCommands', () => {
       },
     ]);
   });
+
+  it('notes an option or argument it cannot read once', () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');
+    const [command] = extractCommands(unitCtx, unit.sourceFiles.find((f) => f.fileName.endsWith('command-options.ts'))!);
+    expect(command.options).to.deep.equal([{ flags: '' }]);
+    expect(command.arguments).to.deep.equal([{ name: '' }, { name: 'folder', description: 'Where to look' }]);
+    expect(unitCtx.diagnostics.map((d) => [d.code, d.source?.line])).to.deep.equal([['CMP001', 6], ['CMP001', 7]]);
+  });
 });
