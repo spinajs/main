@@ -64,8 +64,9 @@ export async function requireLocalstack(ctx: Mocha.Context, label: string): Prom
 // fsS3 logs through @Logger; these tests have no log module.
 export const quiet = new Proxy({}, { get: (_t, key) => (key === 'then' ? undefined : () => undefined) });
 
-/** An fsS3 whose options went through its schema, as fsService passes them. */
-export const newProvider = (options: Partial<IS3Config>): fsS3 => new fsS3(checkOptions(fsS3, options as IS3Config));
+/** An fsS3 whose options went through its schema, as fsService passes them. These tests have no Configuration to read the hash algorithm from. */
+export const newProvider = (options: Partial<IS3Config>, defaultAlgorithm = 'sha256'): fsS3 =>
+  Object.defineProperty(new fsS3(checkOptions(fsS3, options as IS3Config)), 'DefaultAlgorithm', { value: defaultAlgorithm });
 
 /** An fsS3 on a fresh bucket, without DI: Logger and AwsConfig are set by hand. */
 export async function bucketProvider(backend: S3Backend, prefix: string): Promise<{ s3: fsS3; client: S3Client; bucket: string }> {

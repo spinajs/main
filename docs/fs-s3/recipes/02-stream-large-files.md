@@ -54,14 +54,14 @@ export async function uploadRecording(localFile: string, cameraId: string, start
 }
 ```
 
-5. Check the object later with `hash(key)`. With a `hash` entry stored, it costs one `HeadObject`, not a download.
+5. Check the object later with `hash(key, 'sha256')`. With a `hash` entry stored, it costs one `HeadObject`, not a download.
 
 ```ts sample
 import '@spinajs/fs-s3';
 import { getFs } from '@spinajs/fs';
 
 export async function recordingIsIntact(key: string, expectedSha256: string): Promise<boolean> {
-  return (await getFs('recordings').hash(key)) === expectedSha256;
+  return (await getFs('recordings').hash(key, 'sha256')) === expectedSha256;
 }
 ```
 

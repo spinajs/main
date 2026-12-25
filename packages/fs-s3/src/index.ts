@@ -7,6 +7,7 @@ import {
   S3ClientConfig,
   S3ServiceException,
   HeadObjectCommand,
+  HeadObjectCommandOutput,
   CopyObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
@@ -106,6 +107,9 @@ export class fsS3 extends fs {
 
   @Config('fs.s3.config')
   protected AwsConfig: S3ClientConfig;
+
+  @Config('fs.hasher.defaultAlgorithm')
+  protected DefaultAlgorithm: string;
 
   /**
    * File system for temporary files
@@ -365,12 +369,7 @@ export class fsS3 extends fs {
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
-    const command = new HeadObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
-    const result = await this.S3.send(command);
-    const info: Record<string, unknown> = { ...result.Metadata };
+    const info: Record<string, unknown> = { ...(await this.head(path)).Metadata };
 
     // s3 returns metadata keys lowercased and values as strings - restore the IFileInfo fields upload() stores
     for (const [key, parse] of FILE_INFO_FIELDS) {
@@ -388,17 +387,16 @@ export class fsS3 extends fs {
    * Returns the hex digest of the object. The `hash` metadata that write() and upload() store answers a sha256
    * request with one HeadObject and is trusted as stored; anything else streams the object through DigestStream.
    *
-   * @param algo any algorithm node's crypto supports, default sha256
+   * @param algo any algorithm node's crypto supports, default `fs.hasher.defaultAlgorithm`
    */
   protected async doHash(path: string, algo?: string): Promise<string> {
-    const algorithm = (algo ?? STORED_HASH_ALGORITHM).toLowerCase();
+    const algorithm = (algo ?? this.DefaultAlgorithm).toLowerCase();
     if (!crypto.getHashes().some((h) => h.toLowerCase() === algorithm)) {
-      throw new InvalidArgument(`Hash algorithm ${algo} is not supported`);
+      throw new InvalidArgument(`Hash algorithm ${algorithm} is not supported`);
     }
 
     if (algorithm === STORED_HASH_ALGORITHM) {
-      const head = await this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: path }));
-      const stored = head.Metadata?.['hash'];
+      const stored = (await this.head(path)).Metadata?.['hash'];
       if (stored) {
         return stored;
       }
@@ -481,10 +479,7 @@ export class fsS3 extends fs {
    * @returns
    */
   public async getMetadata(path: string): Promise<Record<string, string> | undefined> {
-    return this.runAction('getMetadata', [{ path, kind: 'file', access: ['stat'] }], [], async ([target]) => {
-      const result = await this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: target.path }));
-      return result.Metadata;
-    });
+    return this.runAction('getMetadata', [{ path, kind: 'file', access: ['stat'] }], [], async ([target]) => (await this.head(target.path)).Metadata);
   }
 
   /**
@@ -688,7 +683,7 @@ export class fsS3 extends fs {
     try {
       return (await this.doStat(key)).Version;
     } catch (err) {
-      if (err instanceof Error && err.name === 'NotFound') {
+      if (err instanceof IOFail) {
         return undefined;
       }
       throw err;
@@ -709,7 +704,7 @@ export class fsS3 extends fs {
       source = await this.doStat(path);
     } catch (err) {
       // A missing source is not the destination; the download then rejects with the error a copy of it always had
-      if (err instanceof Error && err.name === 'NotFound') {
+      if (err instanceof IOFail) {
         return false;
       }
       throw err;
@@ -782,15 +777,20 @@ export class fsS3 extends fs {
   }
 
   /**
+   * The answer to HeadObject. S3 sends no message with a missing key, so its error is replaced.
+   * @throws {IOFail} only for a missing key; any other S3 error is passed on
+   */
+  private async head(path: string): Promise<HeadObjectCommandOutput> {
+    return this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: path })).catch((err: Error) => {
+      throw err.name === 'NotFound' ? new IOFail(`File ${path} does not exist in bucket ${this.Options.bucket}`, err) : err;
+    });
+  }
+
+  /**
    * Returns file statistics, not all fields may be accesible
    */
   protected async doStat(path: string): Promise<IStat> {
-    const command = new HeadObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
-
-    const result = await this.S3.send(command);
+    const result = await this.head(path);
 
     return {
       // no directories in s3
