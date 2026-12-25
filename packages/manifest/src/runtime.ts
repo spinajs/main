@@ -146,15 +146,14 @@ function mappedPackageRoot(name: string, appRoot: string): string | undefined {
 
   const root = resolve(appRoot, dir);
   const rel = relative(resolve(appRoot), root);
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+  if (rel === '' || leavesRoot(rel)) {
     throw new ManifestMissing(`package ${name}: mapped directory '${dir}' leaves the root ${appRoot}`);
   }
   if (!existsSync(root)) {
     return undefined;
   }
   const real = realpathSync(root);
-  const realRel = relative(realpathSync(appRoot), real);
-  if (realRel === '..' || realRel.startsWith(`..${sep}`) || isAbsolute(realRel)) {
+  if (leavesRoot(relative(realpathSync(appRoot), real))) {
     throw new ManifestMissing(`package ${name}: mapped directory '${dir}' leaves the root ${appRoot}`);
   }
   return real;
