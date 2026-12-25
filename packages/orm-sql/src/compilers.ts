@@ -1546,8 +1546,6 @@ export class SqlAlterColumnQueryCompiler extends AlterColumnQueryCompiler {
    * parent AlterTableQueryCompiler filters such columns out.
    */
   protected _add(definition: string): string | null {
-    // escapeIdentifier, not raw backticks: an identifier containing a backtick would
-    // otherwise terminate the quote and splice arbitrary SQL into the DDL ( A3 ).
     return `ADD ${definition} ${this.builder.AfterColumn ? `AFTER ${this.Quoter.quote(this.builder.AfterColumn)}` : ''}`;
   }
 
