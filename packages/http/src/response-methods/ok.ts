@@ -1,4 +1,4 @@
-import { HTTP_STATUS_CODE, IResponseOptions, Response } from '../interfaces.js';
+import { HTTP_STATUS_CODE, Response } from '../interfaces.js';
 
 /**
  * Internall response function.
@@ -8,8 +8,4 @@ import { HTTP_STATUS_CODE, IResponseOptions, Response } from '../interfaces.js';
 export class Ok<T = any> extends Response<T> {
   protected _errorCode = HTTP_STATUS_CODE.OK;
   protected _template = 'ok.pug';
-
-  constructor(data?: T | Promise<T> | null, protected options?: IResponseOptions) {
-    super(data, options);
-  }
 }

@@ -1,5 +1,5 @@
 import * as express from 'express';
-import { HTTP_STATUS_CODE, IResponseOptions, Response, ResponseFunction } from '../interfaces.js';
+import { HTTP_STATUS_CODE, Response, ResponseFunction } from '../interfaces.js';
 import { jsonResponse } from '../responses.js';
 
 /**
@@ -9,10 +9,6 @@ import { jsonResponse } from '../responses.js';
 export class Json<T = any> extends Response<T> {
   protected _errorCode = HTTP_STATUS_CODE.OK;
   protected _template = '';
-
-  constructor(data?: T | Promise<T> | null, protected options?: IResponseOptions) {
-    super(data, options);
-  }
 
   public async execute(_req: express.Request, _res: express.Response): Promise<ResponseFunction | void> {
     const data = await this.prepareResponse();
