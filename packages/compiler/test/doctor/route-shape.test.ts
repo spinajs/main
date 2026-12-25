@@ -1,7 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { ParamEntry } from '@spinajs/manifest';
-import { ambiguousBody, doubleSlashPath, shadowedRoute } from '../../src/doctor/rules/index.js';
+import { ambiguousBody } from '../../src/doctor/rules/ambiguous-body.js';
+import { doubleSlashPath } from '../../src/doctor/rules/double-slash-path.js';
+import { shadowedRoute } from '../../src/doctor/rules/shadowed-route.js';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
 import { createProgramFromTsconfig } from '../../src/program.js';

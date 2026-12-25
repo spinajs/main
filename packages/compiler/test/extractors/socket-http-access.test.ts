@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ControllerEntry, ManifestFragment, SocketControllerEntry } from '@spinajs/manifest';
 import { analyzePackage } from '../../src/analyze-package.js';
-import { routeWithoutPolicy, socketWithoutPolicy } from '../../src/doctor/rules/index.js';
+import { routeWithoutPolicy } from '../../src/doctor/rules/route-without-policy.js';
+import { socketWithoutPolicy } from '../../src/doctor/rules/socket-without-policy.js';
 import { fixture } from '../doctor/fixture.js';
 
 const write = (root: string, file: string, content: string): void => {
