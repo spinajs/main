@@ -1,10 +1,10 @@
 import { existsSync } from 'fs';
 import Express from 'express';
 import type * as express from 'express';
-import _ from 'lodash';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
+import { uniqueBy } from '@spinajs/util';
 
 import { ServerMiddleware } from '../interfaces.js';
 import type { HttpEtag, IHttpStaticFileConfiguration, IHttpStaticFileOptions } from '../interfaces.js';
@@ -46,7 +46,7 @@ export class StaticFiles extends ServerMiddleware {
     this.Order = this.ConfiguredOrder;
 
     // Disabled entries are dropped before the dedupe, so one cannot hide an enabled entry with the same Route and Path.
-    const entries = _.uniqBy(this.Entries.filter(isMounted), (s) => `${s.Route}\0${s.Path}`);
+    const entries = uniqueBy(this.Entries.filter(isMounted), (s) => `${s.Route}\0${s.Path}`);
     this.Served = entries.filter((s) => {
       if (existsSync(s.Path)) return true;
       this.Log.warn({ path: s.Path }, 'static file path ${path} not exists');
