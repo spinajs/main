@@ -160,7 +160,7 @@ For whole custom components (`<mj-acme-card>`), point `templates.mjml.mjmlConfig
 
 ## Best practices
 
-- Call `super.render()` in overrides; it keeps the Handlebars pass, MJML validation logging and timing.
+- Call `super.render()` in overrides; it keeps the Handlebars pass and MJML validation logging.
 - Name variants after their purpose (`'mjml-print'`, `'.pmjml'`) and give each its own config key, so mail and print options never mix.
 - Keep `DI.unregister(MjmlRenderer)` next to the replacement class, in the module that imports `@spinajs/templates-mjml`.
 

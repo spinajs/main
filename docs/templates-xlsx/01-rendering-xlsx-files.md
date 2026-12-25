@@ -10,7 +10,6 @@ Fill an Excel workbook template with a model and write the result to a new `.xls
 4. `XlsxRenderer.renderToFile()` resolves the template to a local path (`fs://` URIs are downloaded) and checks it with `fs.existsSync()`. A missing file throws `IOFail`.
 5. It creates a new `xlsx-renderer` `Renderer` and calls `renderFromFile(template, model)`, which loads the workbook with `exceljs` and evaluates every template cell against `model`.
 6. It creates the parent folder of `filePath` if needed and writes the rendered workbook with `workbook.xlsx.writeFile()`, replacing an existing file.
-7. It logs the render time at `trace` level on the `renderer` logger and resolves with `void`.
 
 ```mermaid
 sequenceDiagram

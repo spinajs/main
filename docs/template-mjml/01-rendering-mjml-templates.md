@@ -12,7 +12,7 @@
    - the delegate gets the model merged with `lang` (the resolved language). No `'handlebars'` renderer throws `InvalidOperation: No renderer for handlebars`.
 4. `MjmlRenderer` passes the Handlebars output and the `templates.mjml` options to `mjml2html()`.
 5. Every MJML validation error is logged as a `warn` on the `renderer` logger (`MJML error: ...`). The flow does not stop on them unless `validationLevel` is `'strict'`, which makes `mjml2html()` throw `ValidationError`.
-6. `render()` returns `result.html`. `renderToFile()` creates the parent folder of `filePath` with `ensureParentDir()` and writes the HTML with `fs.writeFileSync()`.
+6. `render()` returns `result.html`. `renderToFile()` creates the parent folder of `filePath` and writes the HTML.
 
 ```mermaid
 sequenceDiagram
