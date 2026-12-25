@@ -227,5 +227,8 @@ The wrapper wires commander into the rest of SpinaJS:
 | `generate:client` | Writes a typed HTTP client from a manifest (needs `@spinajs/client`) |
 | `generate:config-types` | Writes the typed `ConfigPaths` declarations (needs `@spinajs/compiler`) |
 | `configuration:dump [-p, --path <path>]` | Dumps the resolved configuration (optionally a sub-path) |
+| `authz:verify` | Checks the app's authorization assertions against its policy IR (needs `@spinajs/authz-verify`) |
+| `authz:export` | Writes the policy IR as an OpenFGA model (needs `@spinajs/authz-ir`) |
+| `authz:import <model>` | Turns an OpenFGA model into an `authz.rebac` config fragment (needs `@spinajs/authz-ir`) |
 
 Options of every command are in the [command reference](../../docs/cli/08-command-reference.md). `@spinajs/orm-cli` adds the `migrate-*` commands and `@spinajs/http` adds `http:controllers:cache`.

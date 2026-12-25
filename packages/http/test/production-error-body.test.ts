@@ -8,7 +8,7 @@ import { Forbidden, UnexpectedServerError } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, Controllers, Get, HttpServer } from '../src/index.js';
+import { BaseController, BasePath, Controllers, Get, HttpServer, SseResponse } from '../src/index.js';
 
 const MEMORY = 'ProductionErrorBodyMemory';
 const SECRET = 'secret detail';
@@ -29,6 +29,18 @@ class ProductionErrorController extends BaseController {
   @Get()
   public forbidden() {
     throw new Forbidden('Only the owner can do that');
+  }
+
+  @Get()
+  public stream() {
+    return new SseResponse(() => {
+      throw Object.assign(new Error(SECRET), { query: QUERY });
+    });
+  }
+
+  @Get()
+  public refusedStream() {
+    return new SseResponse(() => Promise.reject(new Forbidden('Only the owner can do that')));
   }
 }
 
@@ -119,6 +131,20 @@ describe('http: a production 500 body', function () {
     expect(res.status).to.eq(403);
     expect(res.body).to.have.property('detail', 'Only the owner can do that');
   });
+
+  it('sends the fixed message for an error in an event stream too, logging the detail', async () => {
+    const res = await req().get('production-error/stream');
+
+    expect(res.status).to.eq(200);
+    expect(res.text).to.eq('event: stream-error\ndata: {"message":"Internal server error"}\n\n');
+    expectLoggedOnceWithStack(SECRET);
+  });
+
+  it('keeps the message of an exception mapped to another status in an event stream', async () => {
+    const res = await req().get('production-error/refusedStream');
+
+    expect(res.text).to.eq('event: stream-error\ndata: {"message":"Only the owner can do that"}\n\n');
+  });
 });
 
 describe('http: a 500 body outside production', function () {
@@ -132,5 +158,11 @@ describe('http: a 500 body outside production', function () {
 
     expect(res.status).to.eq(500);
     expect(res.body).to.include({ status: 500, detail: SECRET });
+  });
+
+  it('still carries the message in an event stream', async () => {
+    const res = await req().get('production-error/stream');
+
+    expect(res.text).to.eq(`event: stream-error\ndata: {"message":"${SECRET}"}\n\n`);
   });
 });
