@@ -102,7 +102,6 @@ import { ConnectionState, OrmDriver } from '@spinajs/orm';
 import { MySqlSSHOrmDriver } from '@spinajs/orm-mysql';
 import { PoolOptions } from 'mysql2';
 import { Client as SSHClient } from 'ssh2';
-import { Duplex, PassThrough } from 'stream';
 
 /** SSH_KEY_PASSPHRASE holds the passphrase of the private key. */
 @Injectable('orm-driver-mysql-ssh')
@@ -125,7 +124,7 @@ export class EncryptedKeySshMySqlDriver extends MySqlSSHOrmDriver {
       });
     });
 
-    const pool = await this.openPool({ ...this.poolConfig(), stream: () => this.channel(client) } as PoolOptions).catch((err) => {
+    const pool = await this.openPool({ ...this.poolConfig(), stream: () => this.forwardedStream(client) } as PoolOptions).catch((err) => {
       client.end();
       throw err;
     });
@@ -137,24 +136,6 @@ export class EncryptedKeySshMySqlDriver extends MySqlSSHOrmDriver {
 
     return this;
   }
-
-  private channel(client: SSHClient): Duplex {
-    // mysql2 wants the stream synchronously; the channel is piped into it once the forward is open
-    const toServer = new PassThrough();
-    const fromServer = new PassThrough();
-    const proxy = Duplex.from({ writable: toServer, readable: fromServer });
-
-    client.forwardOut('127.0.0.1', 0, this.Options.Host!, this.Options.Port ?? 3306, (err, channel) => {
-      if (err) {
-        proxy.destroy(err);
-        return;
-      }
-      proxy.once('close', () => channel.close());
-      toServer.pipe(channel).pipe(fromServer);
-    });
-
-    return proxy;
-  }
 }
 ```
 
@@ -162,6 +143,7 @@ export class EncryptedKeySshMySqlDriver extends MySqlSSHOrmDriver {
 
 - Every pooled connection has its own SSH channel, so `Pool.Max` works as on a direct connection.
 - A reconnect (`Lifecycle.withReconnect()` or the health probe) opens a new SSH client and pool; the previous client is ended once the previous pool has ended.
+- When the SSH connection closes, the statements that ran over it fail as on a lost direct connection, and the next statement opens a new tunnel; the [retry rules](01-mysql-driver.md#retries) are the same. A bastion that vanishes without closing the connection is noticed only by the operating system's TCP timeout.
 - `resolve()` checks the key file at boot. A missing key fails `Orm` startup, not the first query.
 - Only key authentication is wired: no password, passphrase or SSH agent.
 - A changed host key, eg. after the bastion was rebuilt, fails `connect()` until `SSH.HostFingerprint` is changed; the error names the fingerprint the bastion showed.

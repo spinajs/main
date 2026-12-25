@@ -925,26 +925,34 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
    * mysql2 takes a connection's stream synchronously, while an SSH channel opens asynchronously,
    * so the connection gets a proxy that the channel is piped into once the forward is open.
    */
-  private forwardedStream(client: SSHClient): Duplex {
+  protected forwardedStream(client: SSHClient): Duplex {
     const toServer = new PassThrough();
     const fromServer = new PassThrough();
     const proxy = Duplex.from({ writable: toServer, readable: fromServer });
 
-    client.forwardOut('127.0.0.1', 0, this.Options.Host!, this.Options.Port ?? 3306, (err, channel) => {
-      if (err) {
-        proxy.destroy(err);
-        return;
-      }
+    // the proxy stays half open when the channel ends, and mysql2 settles its statements only on 'close'
+    proxy.once('end', () => proxy.destroy());
 
-      if (proxy.destroyed) {
-        channel.close();
-        return;
-      }
+    try {
+      client.forwardOut('127.0.0.1', 0, this.Options.Host!, this.Options.Port ?? 3306, (err, channel) => {
+        if (err) {
+          proxy.destroy(err);
+          return;
+        }
 
-      channel.on('error', (channelErr: Error) => proxy.destroy(channelErr));
-      proxy.once('close', () => channel.close());
-      toServer.pipe(channel).pipe(fromServer);
-    });
+        if (proxy.destroyed) {
+          channel.close();
+          return;
+        }
+
+        channel.on('error', (channelErr: Error) => proxy.destroy(channelErr));
+        proxy.once('close', () => channel.close());
+        toServer.pipe(channel).pipe(fromServer);
+      });
+    } catch (err) {
+      // ssh2 throws when the tunnel is closed; mysql2 marks a stream error fatal, so the statement is retried over a new tunnel
+      proxy.destroy(err as Error);
+    }
 
     return proxy;
   }
