@@ -685,9 +685,7 @@ export class MySqlOrmDriver extends SqlDriver {
   }
 
   protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
-    const connection = await new Promise<PoolConnection>((resolve, reject) => {
-      this.acquire((err, acquired) => (err ? reject(err) : resolve(acquired!)));
-    });
+    const connection = await this.acquireConnection();
 
     try {
       if (options?.isolation) {
