@@ -1,6 +1,7 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, LogTarget } from "@spinajs/log-common";
-import { DI, Injectable, Singleton } from "@spinajs/di";
+import { Injectable, Singleton } from "@spinajs/di";
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan } from "@spinajs/util";
+import { resolveTarget } from "../resolveTarget.js";
 
 /**
  * Options for {@link RetryingTarget}.
@@ -46,7 +47,7 @@ export class RetryingTarget extends LogTarget<IRetryingTargetOptions> {
   protected RetryPipeline: ResiliencePipeline<void>;
 
   public resolve(): void {
-    this.Inner = DI.resolve<LogTarget<ICommonTargetOptions>>(this.Options.options.target.type, [this.Options.options.target]);
+    this.Inner = resolveTarget(this.Options.options.target);
 
     const maxAttempts = this.Options.options.maxAttempts ?? 3;
     const delayMs = this.Options.options.delayMs ?? 100;
@@ -80,6 +81,6 @@ export class RetryingTarget extends LogTarget<IRetryingTargetOptions> {
   }
 
   public async dispose(): Promise<void> {
-    await (this.Inner as any).dispose?.();
+    await this.Inner.dispose();
   }
 }

@@ -8,6 +8,7 @@ import GlobToRegExp from "glob-to-regexp";
 import { InvalidOperation, InvalidOption } from "@spinajs/exceptions";
 import { InternalLoggerProxy } from "@spinajs/internal-logger";
 import { captureCallsite } from "./callsite.js";
+import { resolveTarget } from "./targets/resolveTarget.js";
 import _ from "lodash";
 
 // Module-level cache of compiled glob->RegExp so a rule pattern is compiled ONCE
@@ -319,13 +320,8 @@ export class FrameworkLogger extends Log {
    * state ).
    */
   protected buildTargetDesc(def: ITargetsOption, ranges: { min: LogLevel; max: LogLevel }[], rule: ILogRule): ILogTargetDesc {
-    const instance = DI.resolve<LogTarget<ICommonTargetOptions>>(def.type, [def]);
-    if (!instance) {
-      throw new InvalidOption(`Log target ${def.name} has unregistered type '${def.type}'`);
-    }
-
     return {
-      instance,
+      instance: resolveTarget(def),
       options: def,
       rule,
       ranges,

@@ -3,6 +3,7 @@ import { expect } from "chai";
 import * as sinon from "sinon";
 import { DI } from "@spinajs/di";
 import { Configuration, FrameworkConfiguration } from "@spinajs/configuration";
+import { InvalidOption } from "@spinajs/exceptions";
 import { join, normalize, resolve } from "path";
 import { Log } from "../src/index.js";
 import { MemoryTarget } from "../src/targets/MemoryTarget.js";
@@ -165,4 +166,25 @@ describe("AutoFlushTarget threshold", () => {
     expect(writeSpy.callCount).to.eq(1);
     expect(flushSpy.callCount).to.eq(1);
   });
+});
+
+describe("a wrapper around an unregistered target type", () => {
+  const child = { name: "Mem", type: "MemroyTarget" };
+
+  before(() => {
+    DI.clearCache();
+  });
+
+  for (const type of ["SplitGroupTarget", "FallbackGroupTarget"]) {
+    it(`${type} refuses to start`, () => {
+      const options = { targets: [{ name: "Hole", type: "BlackHoleTarget" }, child] };
+      expect(() => DI.resolve(type, [{ name: "Wrapper", type, options }])).to.throw(InvalidOption, "Log target Mem has unregistered type 'MemroyTarget'");
+    });
+  }
+
+  for (const type of ["AutoFlushTarget", "RetryingTarget"]) {
+    it(`${type} refuses to start`, () => {
+      expect(() => DI.resolve(type, [{ name: "Wrapper", type, options: { target: child } }])).to.throw(InvalidOption, "Log target Mem has unregistered type 'MemroyTarget'");
+    });
+  }
 });
