@@ -80,6 +80,15 @@ class CountsRefused extends ReferenceBackoffThrottle {
   }
 }
 
+/** M05f: a key without a delay is stored as allowed from the caller's now. */
+class NextIsNow extends ReferenceBackoffThrottle {
+  async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) {
+    const r = await super.attempt(keys, flow, ctx);
+    for (const row of this.rows.values()) row.nextMs ||= ctx.now.getTime();
+    return r;
+  }
+}
+
 /** M06a */
 class OffByOne extends ReferenceBackoffThrottle {
   protected delayMs(p: BackoffParams, n: number): number {
@@ -206,6 +215,12 @@ describe('mutation checks (design §10.4)', function () {
       'A05 a refused attempt is neither counted nor delays later slots',
       throttle,
       withThrottle((p) => new CountsRefused(p)),
+    ));
+  it('M05f a free attempt delays callers behind it', () =>
+    bites(
+      'A05 a free attempt passes whose clock is slightly behind the last one',
+      throttle,
+      withThrottle((p) => new NextIsNow(p)),
     ));
   it('M06a exponent n − free + 1', () =>
     bites(

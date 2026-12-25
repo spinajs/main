@@ -9,7 +9,7 @@ import { createHmac } from 'node:crypto';
 
 import { DbAuthnThrottle, ThrottleParams, readInstant } from '../src/index.js';
 import { DbThrottleStore } from '../src/throttle/db-throttle-store.js';
-import type { ClaimState, Claimed, DbThrottleStoreOptions, StoreTimes } from '../src/throttle/db-throttle-store.js';
+import type { ClaimState, ClaimWrite, Claimed, DbThrottleStoreOptions, StoreTimes } from '../src/throttle/db-throttle-store.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 
 const IP = '192.0.2.10';
@@ -86,6 +86,23 @@ class AlwaysMissThrottle extends DbAuthnThrottle {
       protected override async insertOrTakeStale(): Promise<boolean> {
         owner.writes++;
         return false;
+      }
+    })(options);
+  }
+}
+
+/** Counts the writes that try to count an attempt on a row. */
+class WriteCountingThrottle extends DbAuthnThrottle {
+  public writes = 0;
+
+  protected override createStore(options: DbThrottleStoreOptions): DbThrottleStore {
+    const counted = (): void => {
+      this.writes++;
+    };
+    return new (class extends DbThrottleStore {
+      protected override async writeLive(w: ClaimWrite, n: number, t: StoreTimes): Promise<boolean> {
+        counted();
+        return super.writeLive(w, n, t);
       }
     })(options);
   }
@@ -342,6 +359,124 @@ for (const kind of DB_KINDS) {
       expect(r?.attempts).to.eq(1);
       // attempt 1 after free 1 waits 4 s from the last attempt (T0 + 8 s)
       expect(readInstant(r!.next_text)?.getTime()).to.eq(T0.getTime() + 12000);
+    });
+
+    describe('callers whose clocks differ', () => {
+      const account: ThrottleKey = { kind: 'account', value: 'skew@example.test' };
+      const at = (ms: number): AuthnContext => ctxAt(new Date(T0.getTime() + ms));
+      const withAccount = (free: number, baseDelayMs = 1000): DbAuthnThrottle => new DbAuthnThrottle({ ...DEFAULT_THROTTLE, login: { account: { free, baseDelayMs, maxDelayMs: 60000 } } });
+      const lastOf = async (k: string): Promise<number | undefined> => readInstant((await row(db, k))!.last_text)?.getTime();
+
+      for (const behindMs of [2, 5000]) {
+        it(`lets a free attempt pass whose now is ${behindMs} ms before the last one`, async () => {
+          const throttle = withAccount(5);
+          const k = throttle.rowKey('login', account);
+          expect(await throttle.attempt([account], 'login', at(0))).to.deep.eq({ allowed: true });
+
+          expect(await throttle.peek([account], 'login', at(-behindMs))).to.deep.eq({ allowed: true, clean: false });
+          expect(await throttle.attempt([account], 'login', at(-behindMs))).to.deep.eq({ allowed: true });
+
+          expect((await row(db, k))?.attempts).to.eq(2);
+          expect(await lastOf(k), 'last_attempt_at does not go back').to.eq(T0.getTime());
+        });
+      }
+
+      it('passes and counts 20 parallel free attempts with mixed clocks', async () => {
+        const throttle = withAccount(21);
+        const offsets = Array.from({ length: 20 }, (_, i) => [0, -2, 7, -5000, 1500][i % 5]);
+
+        const results = await Promise.all(offsets.map((ms) => throttle.attempt([account], 'login', at(ms))));
+
+        expect(results).to.deep.eq(offsets.map(() => ({ allowed: true })));
+        const k = throttle.rowKey('login', account);
+        expect((await row(db, k))?.attempts).to.eq(20);
+        expect(await lastOf(k)).to.eq(T0.getTime() + 1500);
+      });
+
+      it('lets exactly the budget pass of 20 parallel attempts with mixed clocks', async () => {
+        const throttle = withAccount(5, 10_000);
+        const offsets = Array.from({ length: 20 }, (_, i) => [0, -2, 7, -5000, 1500][i % 5]);
+
+        const results = await Promise.all(offsets.map((ms) => throttle.attempt([account], 'login', at(ms))));
+
+        expect(results.filter((r) => r.allowed)).to.have.length(5);
+        expect((await row(db, throttle.rowKey('login', account)))?.attempts).to.eq(5);
+      });
+
+      it('delays everybody once the budget is spent, longer for a caller behind', async () => {
+        const throttle = withAccount(2, 2000);
+        await throttle.attempt([account], 'login', at(0));
+        expect(await throttle.attempt([account], 'login', at(0))).to.deep.eq({ allowed: true });
+
+        expect(await throttle.attempt([account], 'login', at(0))).to.deep.eq({ allowed: false, retryAfterSeconds: 2 });
+        expect(await throttle.attempt([account], 'login', at(-5000))).to.deep.eq({ allowed: false, retryAfterSeconds: 7 });
+        expect(await throttle.attempt([account], 'login', at(1999))).to.deep.eq({ allowed: false, retryAfterSeconds: 1 });
+        expect((await row(db, throttle.rowKey('login', account)))?.attempts).to.eq(2);
+        expect(await throttle.attempt([account], 'login', at(2000))).to.deep.eq({ allowed: true });
+      });
+
+      it('runs the delay from the last attempt when a caller behind spends the budget', async () => {
+        const throttle = withAccount(2, 2000);
+        await throttle.attempt([account], 'login', at(0));
+        expect(await throttle.attempt([account], 'login', at(-5000))).to.deep.eq({ allowed: true });
+
+        expect(await throttle.attempt([account], 'login', at(0))).to.deep.eq({ allowed: false, retryAfterSeconds: 2 });
+        expect(await throttle.attempt([account], 'login', at(1999))).to.deep.eq({ allowed: false, retryAfterSeconds: 1 });
+        expect(await throttle.attempt([account], 'login', at(2000))).to.deep.eq({ allowed: true });
+      });
+
+      it('counts an account-ip row at once for a caller behind', async () => {
+        const throttle = new WriteCountingThrottle(DEFAULT_THROTTLE);
+        const book: ThrottleKey = { kind: 'account-ip', value: `skew@example.test|${IP}` };
+        await throttle.attempt([book], 'login', at(0));
+        throttle.writes = 0;
+
+        await throttle.attempt([book], 'login', at(-5000));
+
+        expect(throttle.writes).to.eq(1);
+        const k = throttle.rowKey('login', book);
+        expect((await row(db, k))?.attempts).to.eq(2);
+        expect(await lastOf(k)).to.eq(T0.getTime());
+      });
+
+      it('a success that lowers a key into its budget delays nobody, also a caller behind', async () => {
+        const params: ThrottleParams = { ...DEFAULT_THROTTLE, login: { account: DEFAULT_THROTTLE.login.account, ip: { free: 2, baseDelayMs: 4000, maxDelayMs: 60000 } } };
+        const throttle = new DbAuthnThrottle(params);
+        await throttle.attempt(pwKeys('carol@example.test', IP), 'login', at(0));
+        await throttle.attempt(pwKeys('dave@example.test', IP), 'login', at(0));
+
+        await throttle.succeed(pwKeys('dave@example.test', IP), 'login');
+
+        expect((await row(db, throttle.rowKey('login', { kind: 'ip', value: IP })))?.attempts).to.eq(1);
+        expect(await throttle.attempt(pwKeys('erin@example.test', IP), 'login', at(-5000))).to.deep.eq({ allowed: true });
+      });
+
+      it('undoes the claim of a caller behind', async () => {
+        const throttle = new InterleavingThrottle(DEFAULT_THROTTLE);
+        const keys: ThrottleKey[] = [account, { kind: 'ip', value: IP }];
+        await throttle.attempt(keys, 'login', at(0));
+        const [first, second] = keys.map((key) => throttle.rowKey('login', key)).sort();
+        const before = await row(db, first);
+
+        throttle.between = () => rawQuery(db.driver, 'UPDATE authn_throttle SET next_allowed_at = ? WHERE k = ?', [new Date(T0.getTime() + 5000), second], QueryContext.Update);
+        expect(await throttle.attempt(keys, 'login', at(-5000))).to.deep.eq({ allowed: false, retryAfterSeconds: 10 });
+
+        expect(await row(db, first)).to.deep.eq(before);
+      });
+
+      it('an attempt of a caller behind does not let the row go stale or be purged early', async () => {
+        const params: ThrottleParams = { ...DEFAULT_THROTTLE, resetAfterSeconds: 60, login: { account: { free: 5, baseDelayMs: 1000, maxDelayMs: 60000 } } };
+        const throttle = new DbAuthnThrottle(params);
+        const k = throttle.rowKey('login', account);
+        await throttle.attempt([account], 'login', at(0));
+        await throttle.attempt([account], 'login', at(-5000));
+
+        expect(await throttle.purge(new Date(T0.getTime() + 59_999))).to.eq(0);
+        await throttle.attempt([account], 'login', at(59_999));
+        expect((await row(db, k))?.attempts).to.eq(3);
+
+        expect(await throttle.purge(new Date(T0.getTime() + 119_999))).to.eq(1);
+      });
     });
 
     it('purge throws InvalidArgument on an invalid date', async () => {
