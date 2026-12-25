@@ -22,6 +22,7 @@ import { modelWriteHints } from './write-hints.js';
 import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
+import { findRelation } from './relation-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { columnRestore, guardRelationKeys } from './write-guards.js';
@@ -1545,27 +1546,19 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     const dsc = _descriptor(this);
 
     if (!dsc) {
-      throw new OrmException(`Model ${this.constructor.name} has no descriptor`);
+      throw new OrmException(`Model ${this.name} has no descriptor`);
     }
 
     return dsc;
   },
 
   getRelationDescriptor(relation: string): IRelationDescriptor {
-    const descriptor = this.getModelDescriptor();
-    let rDescriptor = null;
-    for (const [key, value] of descriptor.Relations) {
-      if (key.toLowerCase() === relation.toLowerCase().trim()) {
-        rDescriptor = value;
-        break;
-      }
+    const descriptor = findRelation(this.getModelDescriptor(), relation);
+    if (!descriptor) {
+      throw new OrmException(`Model ${this.name} has no relation ${relation}`);
     }
 
-    if (!rDescriptor) {
-      throw new OrmException(`Model ${this.constructor.name} has no relation ${relation}`);
-    }
-
-    return rDescriptor;
+    return descriptor;
   },
 
   truncate(): TruncateTableQueryBuilder {
