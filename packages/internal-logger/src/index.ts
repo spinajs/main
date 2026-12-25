@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { Bootstrapper, DI, Injectable, NewInstance } from "@spinajs/di";
 import { Configuration, format } from "@spinajs/configuration-common";
-import { ILogEntry, LogLevel, createLogMessageObject, renderTemplate, Log, ILogTargetDesc, LogVariables, LOG } from "@spinajs/log-common";
+import { ILogEntry, LogLevel, createLogEntry, createLogMessageObject, Log, ILogTargetDesc, LogVariables, LOG } from "@spinajs/log-common";
 import _ from "lodash";
 import { DateTime } from "luxon";
 
@@ -55,28 +55,6 @@ function writeLogEntry(entry: ILogEntry, logName: string): boolean {
   }
 
   return !!logger;
-}
-
-/**
- * Builds an entry from the `Log` call forms: ( err, message, ...args ),
- * ( fields, template, ...args ) and ( format, ...args ).
- */
-function createEntry(err: unknown, message: unknown, level: LogLevel, name: string, vars: Record<string, unknown>, args: unknown[]): ILogEntry {
-  if (err instanceof Error) {
-    return createLogMessageObject(err, message as string, level, name, vars, ...args);
-  }
-
-  if (err !== null && typeof err === "object" && !Array.isArray(err)) {
-    // merging-object form: `err` is a bag of structured fields, `message` is the
-    // `${field}` template ( see renderTemplate ). Fields are spread into the log variables ( so a nested
-    // `error` key still runs the serializer ).
-    const fields = err as Record<string, unknown>;
-    const fmt = typeof message === "string" ? renderTemplate(message, fields, args.length !== 0) : "";
-    // core fields stay owned by the entry; a `logger` field would also send it to another logger
-    return createLogMessageObject(null as any, fmt, level, name, { ...vars, ..._.omit(fields, ["logger", "level", "message"]) }, ...args);
-  }
-
-  return createLogMessageObject(err as string, null as any, level, name, vars, ...(message !== undefined ? [message, ...args] : args));
 }
 
 const DefaultDateTimeFormat = "dd/MM/yyyy HH:mm:ss.SSS ZZ";
@@ -186,10 +164,10 @@ export class InternalLogger extends Bootstrapper {
 
   private static _write(err: Error | string | object, message: string, name: string, level: LogLevel, ...args: any[]) {
     if (err instanceof Error || (err !== null && typeof err === "object" && !Array.isArray(err))) {
-      InternalLogger.writeLogEntry(createEntry(err, message, level, name, {}, args));
+      InternalLogger.writeLogEntry(createLogEntry(err, message, level, name, {}, args));
     } else {
       // string form is ( message, name, ...args ): the second argument is the logger name
-      InternalLogger.writeLogEntry(createEntry(err, undefined, level, message, {}, name !== undefined ? [name, ...args] : args));
+      InternalLogger.writeLogEntry(createLogEntry(err, name, level, message, {}, args));
     }
   }
 
@@ -303,7 +281,7 @@ export class InternalLoggerProxy extends Log {
   }
 
   private writeLevel(level: LogLevel, err: unknown, message: unknown, args: unknown[]) {
-    InternalLogger.writeLogEntry(createEntry(err, message, level, this.Name, this.Variables, args));
+    InternalLogger.writeLogEntry(createLogEntry(err, message, level, this.Name, this.Variables, args));
   }
 
   trace(message: string, ...args: any[]): void;
