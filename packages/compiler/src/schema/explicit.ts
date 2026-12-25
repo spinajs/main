@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { declaredDecorator, ts } from '@spinajs/compiler-api';
+import { declaredDecorator, owningPackage, ts } from '@spinajs/compiler-api';
 import { findDecorator, literalValue } from '../decorators.js';
 import type { DeriveContext, JsonSchema } from './derive.js';
 
@@ -81,10 +81,10 @@ function standardVendor(checker: ts.TypeChecker, argument: ts.Expression): Stand
   const marker = type.getProperty('~standard');
   if (!marker) return undefined;
   const file = marker.declarations?.[0]?.getSourceFile().fileName;
-  const declaring = file ? declaringPackage(file) : undefined;
-  const local = !declaring || declaring.dir === declaringPackage(argument.getSourceFile().fileName)?.dir;
+  const declaring = file ? owningPackage(file) : undefined;
+  const local = !declaring || declaring.root === owningPackage(argument.getSourceFile().fileName)?.root;
   if (local) return { name: literalVendor(checker, marker, argument) ?? 'local', version: undefined, zodV4Subpath: false, local: true };
-  const subpath = path.relative(declaring.dir, file!).split(path.sep)[0];
+  const subpath = path.relative(declaring.root, file!).split(path.sep)[0];
   return { name: declaring.name, version: declaring.version, zodV4Subpath: subpath === 'v4' || subpath === 'v4-mini', local: false };
 }
 
@@ -92,16 +92,6 @@ function literalVendor(checker: ts.TypeChecker, marker: ts.Symbol, argument: ts.
   const vendor = checker.getTypeOfSymbolAtLocation(marker, argument).getProperty('vendor');
   const type = vendor && checker.getTypeOfSymbolAtLocation(vendor, argument);
   return type?.isStringLiteral() ? type.value : undefined;
-}
-
-/** The nearest named package.json above `file`; read as data, nothing in the package is loaded. */
-function declaringPackage(file: string): { name: string; version?: string; dir: string } | undefined {
-  for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
-    const text = ts.sys.readFile(path.join(dir, 'package.json'));
-    const parsed = text ? (ts.parseConfigFileTextToJson('package.json', text).config as { name?: unknown; version?: unknown } | undefined) : undefined;
-    if (typeof parsed?.name === 'string') return { name: parsed.name, dir, version: typeof parsed.version === 'string' ? parsed.version : undefined };
-    if (path.dirname(dir) === dir) return undefined;
-  }
 }
 
 function standardSchema(checker: ts.TypeChecker, declaration: ts.ClassDeclaration, vendor: StandardVendor): ExplicitSchema {
