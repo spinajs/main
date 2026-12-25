@@ -23,15 +23,7 @@ export interface IFtpConfig {
   name: string;
 }
 
-/**
- * Abstract layer for file operations.
- * Basic implementation is just wrapper for native node fs functions
- *
- * It allows to wrap other libs eg. aws s3, ftp
- * and inject it into code without changing logic that use them.
- *
- * TODO: map errors to some kind of common errors shared with other implementations
- */
+/** Files on one FTP server, reached over one connection. */
 @Injectable('fs')
 @PerInstanceCheck()
 @OptionsSchema({
@@ -185,13 +177,7 @@ export class fsFTP extends fs {
     return super.runAction(action, targets, args, impl, opts);
   }
 
-  /**
-   *
-   * Tries to download file to local filesystem, then returns local filesystem path.
-   * Native implementation simply returns local path and does nothing.
-   *
-   * @param path - file to download
-   */
+  /** Downloads into `fs-temp` and returns the path of that copy; the caller deletes it. */
   protected async doDownload(p: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(path.extname(p));
 
