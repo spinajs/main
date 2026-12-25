@@ -14,7 +14,7 @@ The broker applies the schedule fields:
 
 | Transport | `delay` | `cron`, `period`, `repeat` |
 | --- | --- | --- |
-| STOMP to ActiveMQ with `schedulerSupport` on | Yes | Yes, but only the first run renders; see [Render on a schedule](#render-a-monthly-statement-for-every-customer-at-0600-on-the-1st) |
+| STOMP to ActiveMQ with `schedulerSupport` on | Yes | Yes; every run renders and overwrites the same `output.path`. For a file per run, see [Render on a schedule](#render-a-monthly-statement-for-every-customer-at-0600-on-the-1st) |
 | SQS | Yes | Ignored |
 | AMQP | Ignored: delivered at once, with a warning in the log | Ignored, same warning |
 
@@ -82,7 +82,7 @@ export default {
 - The whole payload travels through the broker and is stored with the message, and a failed template's error text is stored in `LastError`. Keep `model` and `config` to what the render needs and keep secrets out of them.
 - A failed render is retried `RetryCount` times. `scheduleRenderPdf()` sends none, so `queue.routing.RenderPdfJob.maxRetries` decides; without it the job row goes to `dead` on the first failure.
 - Brokers deliver at least once. With `queue.deduplicate` left at `true`, a repeated message whose row is already `success` or `dead` is acknowledged without rendering. A repeat of a job that did not finish, eg. because the consumer stopped, renders again and overwrites `output.path`.
-- Every run of a `cron` or `period` schedule is the same message with the same `JobId`, so the repeats after the first are such finished jobs and render nothing.
+- Every run of a `cron` or `period` schedule is the same message with the same `JobId`. Each one renders, overwrites `output.path` and updates the same job row; `queue.deduplicate` does not skip it.
 
 ## Best practices
 
