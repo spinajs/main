@@ -5,7 +5,7 @@ How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set mem
 ## How it works
 
 1. A select builder compiles with the shared `SqlSelectQueryCompiler`. For each clause it resolves a token from the driver container.
-2. **`ORDER BY`**: `OrderByQueryCompiler` is `SqliteOrderByCompiler`. It reads `getSorts()` and renders every sort entry, in call order, as `` [`alias`.]`column` ASC|DESC ``, joined with `, `. Names are quoted with the `IdentifierQuoter`.
+2. **`ORDER BY`**: `OrderByQueryCompiler` is the shared `SqlOrderByQueryCompiler`. It reads `getSorts()` and renders every sort entry, in call order, as `` [`alias`.]`column` ASC|DESC ``, joined with `, `. Names are quoted with the `IdentifierQuoter`.
 3. **Joins**: `JoinStatement` is `SqlLiteJoinStatement`, which builds like `SqlJoinStatement` with one difference, in `nestUnder()`: a join inside a nested `populate()` gets the alias `` `$Order_UowClient$` `` instead of `` `$Order.UowClient$` ``, because SQLite does not resolve a dotted alias of a parenthesised join. Sorts of that relation use the same alias; raw SQL that names it must too. `RIGHT JOIN` works: the bundled SQLite is 3.44 and has it since 3.39.
 4. **Set membership**: `whereInSet(col, values)` / `whereNotInSet(...)` resolve `InSetStatement`: `SqliteInSetStatement`. Each value becomes `(instr(',' || IFNULL(col, '') || ',', ?) > 0)` with the binding `,value,`; several values are joined with `OR`; `whereNotInSet` negates each and joins with `AND`. An empty value list gives `(1 = 0)`, or `(1 = 1)` when negated. A value containing `,` throws `InvalidArgument`.
 5. **Prefix**: `whereStartsWith(col, prefix)` resolves `StartsWithStatement`: `SqliteStartsWithStatement`, `` `col` GLOB ? `` bound with each `*`, `?` and `[` of the prefix wrapped in brackets and `*` appended. `GLOB` is used because SQLite's `LIKE` ignores ASCII case whatever the column's collation; `GLOB` never does.
@@ -61,7 +61,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Sort clause | `OrderByQueryCompiler`, constructor `(builder: OrderByBuilder)` | `SqliteOrderByCompiler` (exported) | `SqlOrderByQueryCompiler` from `@spinajs/orm-sql` (direction copied as given) | Subclass `SqliteOrderByCompiler`; override `compile()`. |
+| Sort clause | `OrderByQueryCompiler`, constructor `(builder: OrderByBuilder)` | `SqlOrderByQueryCompiler` from `@spinajs/orm-sql` | | Subclass it; override `compile()`. |
 | Join | `JoinStatement`, constructor `(options: IJoinStatementOptions)` | `SqlLiteJoinStatement` (exported) | `SqlJoinStatement` | Subclass `SqlLiteJoinStatement`; override `clone()` in a subclass. |
 | Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement`, or extend `InSetStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
 | Value list | `InStatement`, constructor `(column, values, not, builder)` | `SqliteInStatement` (exported) | `SqlInStatement` (always `IN (?,...)`) | Subclass `SqliteInStatement` or `SqlInStatement`; override `listExpression(column)`, `listBinding(values)` or the `listThreshold` field. |
@@ -81,10 +81,11 @@ Sort `NULL`s last in both directions, as PostgreSQL does for `ASC`. SQLite has `
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { ICompilerOutput, OrderByQueryCompiler } from '@spinajs/orm';
-import { SqliteOrderByCompiler, SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { SqlOrderByQueryCompiler } from '@spinajs/orm-sql';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 @NewInstance()
-export class NullsLastOrderByCompiler extends SqliteOrderByCompiler {
+export class NullsLastOrderByCompiler extends SqlOrderByQueryCompiler {
   public compile(): ICompilerOutput {
     const output = super.compile();
     return { ...output, expression: (output.expression ?? '').replace(/ (ASC|DESC)(?=,|$)/g, ' $1 NULLS LAST') };

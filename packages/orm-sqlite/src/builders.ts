@@ -1,13 +1,10 @@
 import { NewInstance } from '@spinajs/di';
-import { DefaultValueBuilder, RawQuery } from '@spinajs/orm';
+import { RawQuery } from '@spinajs/orm';
+import { SqlDefaultValueBuilder } from '@spinajs/orm-sql';
 import { SQLITE_NOW_SQL } from './clock.js';
 
 @NewInstance()
-export class SqlLiteDefaultValueBuilder<T> extends DefaultValueBuilder<T> {
-  constructor(protected Owner: T) {
-    super();
-  }
-
+export class SqlLiteDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
   public date(): T {
     this.Query = RawQuery.create("(strftime('%Y-%m-%d', 'now'))");
     return this.Owner;
@@ -15,16 +12,6 @@ export class SqlLiteDefaultValueBuilder<T> extends DefaultValueBuilder<T> {
 
   public dateTime(): T {
     this.Query = RawQuery.create(SQLITE_NOW_SQL);
-    return this.Owner;
-  }
-
-  public value(val: string | number): T {
-    this.Value = val;
-    return this.Owner;
-  }
-
-  public raw(query: RawQuery): T {
-    this.Query = query;
     return this.Owner;
   }
 }

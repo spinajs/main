@@ -75,7 +75,7 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 | `DeleteQueryCompiler` | `DeleteQueryBuilder.toDB()` | `SqlDeleteQueryCompiler` | SqlDriver; MSSQL overrides | one |
 | `OnDuplicateQueryCompiler` | the insert compiler, for `onDuplicate()` | `SqlOnDuplicateQueryCompiler`, `SqlOnConflictQueryCompiler` | driver | one |
 | `LimitQueryCompiler` | the select and delete compilers | `SqlLimitQueryCompiler` | driver | one |
-| `OrderByQueryCompiler` | the select compiler | `SqlOrderByQueryCompiler` | SqlDriver; SQLite, MSSQL override | one |
+| `OrderByQueryCompiler` | the select compiler | `SqlOrderByQueryCompiler` | SqlDriver | one |
 | `TableAliasCompiler` | every compiler that names a table | `SqlTableAliasCompiler` | SqlDriver; MSSQL, PostgreSQL override | string |
 | `TableQueryCompiler` | `TableQueryBuilder.toDB()` (`createTable`) | `SqlTableQueryCompiler` | SqlDriver; SQLite, MSSQL override | array |
 | `ColumnQueryCompiler` | the table and alter-column compilers | `SqlColumnQueryCompiler` | driver | one |
@@ -89,7 +89,7 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 | `DropViewCompiler` | `DropViewQueryBuilder.toDB()` | `SqlDropViewQueryCompiler` | SqlDriver | one |
 | `CreateViewCompiler` | `CreateViewQueryBuilder.toDB()` | `SqlCreateViewQueryCompiler` (base only) | driver, always a subclass; see [View compiler hooks](06-view-compiler-hooks.md) | one |
 | `CreateDatabaseCompiler` | `CreateDatabaseQueryBuilder.toDB()` | `SqlCreateDatabaseQueryCompiler` | SqlDriver; SQLite, MSSQL, PostgreSQL override | one |
-| `DropDatabaseCompiler` | `DropDatabaseQueryBuilder.toDB()` | `SqlDropDatabaseQueryCompiler` | SqlDriver; SQLite, MSSQL override | one |
+| `DropDatabaseCompiler` | `DropDatabaseQueryBuilder.toDB()` | `SqlDropDatabaseQueryCompiler` | SqlDriver; SQLite overrides | one |
 | `EventQueryCompiler` | `EventQueryBuilder.toDB()` | `SqlEventQueryCompiler`, `UnsupportedEventQueryCompiler` | driver | one |
 | `DropEventQueryCompiler` | `DropEventQueryBuilder.toDB()` | `SqlDropEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | driver | one |
 | `RawSchemaQueryCompiler` | `RawSchemaQueryBuilder.toDB()` (`schema().raw()`) | `SqlRawSchemaQueryCompiler` | SqlDriver | one |

@@ -48,7 +48,7 @@ What each driver package exports for subclassing:
 
 | Package | Driver class | Driver string | Also exported |
 | --- | --- | --- | --- |
-| `@spinajs/orm-sqlite` | `SqliteOrmDriver` | `orm-driver-sqlite` | `SqliteServerResponseMapper`, `mapSqliteError`, every compiler (`SqliteInsertQueryCompiler`, `SqliteColumnCompiler`, `SqliteOrderByCompiler`, `SqliteCreateViewCompiler`, ...) and statement (`SqlLiteJoinStatement`, `SqliteInStatement`, ...), `SqliteClockQueryCompiler`, `SqlLiteDefaultValueBuilder`, `SqliteModelToSqlConverter` |
+| `@spinajs/orm-sqlite` | `SqliteOrmDriver` | `orm-driver-sqlite` | `SqliteServerResponseMapper`, `mapSqliteError`, every compiler (`SqliteInsertQueryCompiler`, `SqliteColumnCompiler`, `SqliteCreateViewCompiler`, ...) and statement (`SqlLiteJoinStatement`, `SqliteInStatement`, ...), `SqliteClockQueryCompiler`, `SqlLiteDefaultValueBuilder`, `SqliteModelToSqlConverter` |
 | `@spinajs/orm-mysql` | `MySqlOrmDriver`, `MySqlSSHOrmDriver` | `orm-driver-mysql`, `orm-driver-mysql-ssh` | `MysqlServerResponseMapper`, `mapMySqlError`, `parseColumnDefault`, `IMySqlTransactionContext`, every compiler and statement (`MySqlInsertQueryCompiler`, `MySqlInSetStatement`, ...), `MySqlClockQueryCompiler`, `MySqlSessionClockQueryCompiler` |
 | `@spinajs/orm-mssql` | `MsSqlOrmDriver` | `orm-driver-mssql` | `MsSqlServerResponseMapper`, `MsSqlStartsWithStatement`, `MsSqlWhereStatement`, `MsSqlClockQueryCompiler`, `MsSqlSqlExpressions`, `mapMsSqlError`, `toNamedParameters`, `IMsSqlTransactionContext`. The other compilers and statements are not exported. |
 | `@spinajs/orm-postgres` | `PostgresOrmDriver` | `orm-driver-postgres` | every compiler and statement, `PostgresServerResponseMapper`, `mapPostgresError`, `parseUtcTimestamp`, `pgEscapeIdentifier`, `toPositionalParameters`, `toDriverStatement` |
@@ -116,10 +116,11 @@ SQLite compares text byte by byte, so `orderBy('Name')` puts `Zoe` before `adam`
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { ICompilerOutput, OrderByQueryCompiler } from '@spinajs/orm';
-import { SqliteOrderByCompiler, SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { SqlOrderByQueryCompiler } from '@spinajs/orm-sql';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 @NewInstance()
-export class NoCaseOrderByCompiler extends SqliteOrderByCompiler {
+export class NoCaseOrderByCompiler extends SqlOrderByQueryCompiler {
   public compile(): ICompilerOutput {
     const sorts = this._builder.getSorts().map((s) => {
       const alias = s.tableAlias ? `${this.Quoter.quote(s.tableAlias)}.` : '';
