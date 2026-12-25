@@ -21,6 +21,10 @@ export function _columnWrap(quoter: IdentifierQuoter, column: string, tableAlias
   return quoter.quote(column);
 }
 
+/** As {@link _columnWrap}, for a column that may be wrapped, e.g. in `DATE(...)`: the engine's wrap statement then writes it. */
+export function columnOrWrapSql(container: IContainer, quoter: IdentifierQuoter, column: string | Wrap, tableAlias: string | undefined, isAggregate?: boolean): string {
+  return column instanceof Wrap ? container.resolve<WrapStatement>(column.Wrapper, [column.Column, tableAlias]).wrap() : _columnWrap(quoter, column, tableAlias, isAggregate);
+}
 
 /**
  * Copies the injected quoter onto a hand-constructed clone.
@@ -327,7 +331,7 @@ export class SqlWhereStatement extends WhereStatement {
     }
 
     if (this._value instanceof RawQuery) {
-      const target = column instanceof Wrap ? this._container.resolve<WrapStatement>(column.Wrapper, [column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
+      const target = columnOrWrapSql(this._container, this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
       return {
         Bindings: [...this._value.Bindings],
         Statements: [`${target} ${this._operator.toUpperCase()} ${this._value.Query}`],
@@ -339,23 +343,18 @@ export class SqlWhereStatement extends WhereStatement {
       return this.buildRange(column);
     }
 
-    if (column instanceof Wrap) {
-      const wrapper = this._container.resolve<WrapStatement>(column.Wrapper, [column.Column, this._builder.TableAlias]);
-      column = wrapper.wrap();
-    } else {
-      column = _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
-
+    if (!(column instanceof Wrap)) {
       val = val instanceof ModelBase ? primaryKeyOf(val) : columnValueConverter(this._container, this._model, this._column)(value);
     }
 
     return {
       Bindings: isNullableQuery ? [] : [val],
-      Statements: [`${column} ${this._operator.toUpperCase()}${binding}`],
+      Statements: [`${columnOrWrapSql(this._container, this.Quoter, column, this._builder.TableAlias, this.IsAggregate)} ${this._operator.toUpperCase()}${binding}`],
     };
   }
 
   protected buildRange(column: string | Wrap): IQueryStatementResult {
-    const target = column instanceof Wrap ? this._container.resolve<WrapStatement>(column.Wrapper, [column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
+    const target = columnOrWrapSql(this._container, this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
 
     return {
       Bindings: rangeBindings(this._value as unknown[], this._container, this._model, this._column),
@@ -457,12 +456,7 @@ export class SqlColumnCompareStatement extends ColumnCompareStatement {
   }
 
   private side(column: string | Wrap, builder: IWhereBuilder<any>): string {
-    const qualifier = qualifierOf(builder);
-    if (column instanceof Wrap) {
-      return this._builder.Container.resolve<WrapStatement>(column.Wrapper, [column.Column, qualifier]).wrap();
-    }
-
-    return _columnWrap(this.Quoter, column, qualifier);
+    return columnOrWrapSql(this._builder.Container, this.Quoter, column, qualifierOf(builder));
   }
 }
 
@@ -669,7 +663,7 @@ export class SqlInStatement extends InStatement {
   }
 
   public build(): IQueryStatementResult {
-    const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias, this.IsAggregate);
+    const column = columnOrWrapSql(this._builder.Container, this.Quoter, this._column, this._builder.TableAlias, this.IsAggregate);
 
     // `IN ()` is a syntax error, so degenerate to a constant predicate with the same meaning:
     // nothing can be in an empty set, and everything is outside of it.
@@ -883,9 +877,8 @@ export class SqlColumnMethodStatement extends ColumnMethodStatement {
     if (this.IsWildcard) {
       _exprr = `${this._method}(${this._column})`;
     } else {
-      const column = this.Quoter.quote(this._column as string);
       // a joined table may have the same column (a count through belongs-to joins)
-      _exprr = `${this._method}(${this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${column}` : column})`;
+      _exprr = `${this._method}(${_columnWrap(this.Quoter, this._column as string, this._tableAlias)})`;
     }
 
     if (this._alias) {
@@ -905,11 +898,7 @@ export abstract class SqlDateWrapper extends DateWrapper {
   public Quoter: IdentifierQuoter;
 
   public wrap(): string {
-    if (this._tableAlias) {
-      return `DATE(${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)})`;
-    }
-
-    return `DATE(${this.Quoter.quote(this._value as string)})`;
+    return `DATE(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)})`;
   }
 }
 
@@ -918,11 +907,7 @@ export abstract class SqlDateTimeWrapper extends DateTimeWrapper {
   public Quoter: IdentifierQuoter;
 
   public wrap(): string {
-    if (this._tableAlias) {
-      return `DATETIME(${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)})`;
-    }
-
-    return `DATETIME(${this.Quoter.quote(this._value as string)})`;
+    return `DATETIME(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)})`;
   }
 }
 
