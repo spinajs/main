@@ -6030,11 +6030,6 @@
       "count": 1
     }
   },
-  "packages/orm/src/builders/base.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/orm/src/builders/delete.ts": {
     "@typescript-eslint/ban-ts-comment": {
       "count": 1
