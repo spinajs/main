@@ -127,6 +127,8 @@ describe('inherited and redeclared socket commands, against the run time', funct
     ['I5Socket', 'g', 'filter', ['doc:read', 'doc:update']],
     ['I5Socket', 'p', 'none', ['doc:read', 'doc:update']],
     ['I5Socket', 'own', 'filter', ['doc:read']],
+    ['I6Socket', 'a', 'none', ['doc:list']],
+    ['I6Socket', 'g', 'filter', ['doc:list', 'doc:update']],
   ];
 
   it('records the fields and the permissions the run time applies, command by command', () => {
@@ -136,6 +138,12 @@ describe('inherited and redeclared socket commands, against the run time', funct
       return [className, handler, effective(controller, handler), [...(controller.access ?? []), ...(command.access ?? [])]];
     });
     expect(build).to.deep.equal(RUN_TIME);
+  });
+
+  it('records the policies, also under an import alias, and the middlewares of an abstract class that declares no handler', () => {
+    const controller = (className: string) => fragment.socketControllers.find((c) => c.className === className)!;
+    expect([controller('PolicySocket').policies, controller('GroupSocket').policies]).to.deep.equal([[[{ type: 'OwnerPolicy', options: [] }]], [[{ type: 'OwnerPolicy', options: [] }]]]);
+    expect(controller('MiddlewareSocket').middlewares).to.deep.equal([{ type: 'AuditMiddleware', options: [] }]);
   });
 });
 
