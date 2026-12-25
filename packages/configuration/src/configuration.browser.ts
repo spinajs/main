@@ -15,7 +15,15 @@ import {
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, Injectable } from '@spinajs/di';
 
-import { mergeConfig, mergeInto, mapObject } from './util-common.js';
+import { mergeConfig, mergeInto, wrapLazyTree } from './util-common.js';
+
+const readLazily = (obj: Record<string, unknown>) =>
+  new Proxy(obj, {
+    get: (o, prop: string) => {
+      const value = o[prop];
+      return value instanceof ConfigVar ? value.get() : value;
+    },
+  });
 
 /**
  * Browser variant of FrameworkConfiguration.
@@ -68,8 +76,7 @@ export class BrowserFrameworkConfiguration extends Configuration {
     // Unlike the Node version we do NOT require a source to be present — a
     // browser app may configure entirely through the `__configuration__` seam.
     if (this.Container.hasRegistered(ConfigurationSource)) {
-      this.Sources = this.Container.resolve(Array.ofType(ConfigurationSource));
-      this.Sources.sort((a, b) => (a.Order < b.Order ? -1 : a.Order > b.Order ? 1 : 0));
+      this.Sources = _.sortBy(this.Container.resolve(Array.ofType(ConfigurationSource)), 'Order');
     } else {
       this.Sources = [];
     }
@@ -111,30 +118,7 @@ export class BrowserFrameworkConfiguration extends Configuration {
     mergeConfig(this.Config, this.onLoad(), 'replace');
     Reflect.deleteProperty(this.Config, BRANCHES_KEY);
 
-    /**
-     * Each object in config replace with proxy to handle lazy ConfigVars.
-     */
-    const proxyFunc = (obj: any) => {
-      const haveProtoVals = Object.values(obj).some((v) => v instanceof ConfigVar);
-
-      if (!haveProtoVals) {
-        return obj;
-      }
-
-      return new Proxy(obj, {
-        get: (o, prop) => {
-          if (o[prop] instanceof ConfigVar) {
-            return o[prop].get();
-          }
-          return o[prop];
-        },
-      });
-    };
-
-    this.Config = proxyFunc({
-      system: { ...(this.Config.system as {}) },
-      ...mapObject(_.omit(this.Config, ['system']), proxyFunc),
-    });
+    this.Config = wrapLazyTree(this.Config, readLazily);
   }
 
   protected onLoad(): unknown {

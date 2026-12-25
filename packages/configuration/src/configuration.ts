@@ -37,7 +37,7 @@ import { reportUsage, type UsageOptions } from '@spinajs/usage';
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
 import { findNonFinite } from './non-finite.js';
 import { parseArgv, sameSchema, schemaNameOf } from './util.js';
-import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './util-common.js';
+import { mergeConfig, mergeInto, pickObjects, pickString, wrapLazyTree } from './util-common.js';
 import config from './config/configuration.js';
 import { buildEnvironmentFlags } from './environment-flags.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
@@ -822,34 +822,7 @@ export class FrameworkConfiguration extends Configuration {
     await this.loadProtocolVars();
     const branches = takeBranchesOf(this.Config);
 
-    /**
-     * Each object in config replace with proxy to
-     * handle protocols etc.
-     */
-    const proxyFunc = (obj: any) => {
-      const haveProtoVals = Object.values(obj).some((v) => {
-        if (v instanceof ConfigVar) {
-          return true;
-        }
-        return false;
-      });
-
-      if (!haveProtoVals) {
-        return obj;
-      }
-
-      return withLazyVars(obj);
-    };
-
-    // omit system config prop couse dir dynamic loading.
-    // NOTE: the root object must be wrapped by proxyFunc AFTER merging - spreading
-    // a proxied object would enumerate through the proxy get trap and eagerly
-    // dereference ( and inline ) every root-level ConfigVar, breaking their laziness.
-    // mapObject returns a plain object, so spreading it copies raw ConfigVar refs.
-    this.Config = proxyFunc({
-      system: { ...(this.Config.system as {}) },
-      ...mapObject(_.omit(this.Config, ['system']), proxyFunc),
-    });
+    this.Config = wrapLazyTree(this.Config, withLazyVars);
     return branches;
   }
 
@@ -1009,9 +982,7 @@ export class FrameworkConfiguration extends Configuration {
     ]);
 
     // A copy: the resolved list is the container's shared collection, and mergeSource() pushes into Sources.
-    this.Sources = [...sources].sort((a, b) => {
-      return a.Order < b.Order ? -1 : a.Order > b.Order ? 1 : 0;
-    });
+    this.Sources = _.sortBy(sources, 'Order');
   }
 
   protected validate() {
