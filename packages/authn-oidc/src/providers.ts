@@ -7,7 +7,7 @@ import { AuthenticationStrategy, IdentityLinkStore, IdentityStore, NonceStore } 
 import { Log, Logger } from '@spinajs/log';
 import { appEnvOf } from '@spinajs/authn-session';
 import { publicOriginOf } from '@spinajs/authn-http';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 
 import { buildOidcOptions } from './options/options.js';
 import type { ConfiguredOidc, OidcOptions } from './options/options.js';
@@ -64,14 +64,25 @@ export class OidcProviders extends AsyncService {
       log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)) },
     });
     if (this.options.providers.size > 0) {
+      const nonces = this.requiredNonces();
       const identities = this.Identities ?? null;
       const relaxed = isDevOrTestEnv(this.env);
       for (const [name, options] of this.options.providers) {
-        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, this.Nonces, relaxed), links: this.Links, identities, linking: this.linking }));
+        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, nonces, relaxed), links: this.Links, identities, linking: this.linking }));
       }
     }
     this.warnRequestOrigins();
     await super.resolve();
+  }
+
+  /** Every callback claims its state there, so without a store no flow of any provider can complete. */
+  protected requiredNonces(): NonceStore {
+    // An unregistered NonceStore resolves to the abstract class; an optional inject would miss a store bound as a value.
+    if (typeof this.Nonces?.claim !== 'function') {
+      const [name] = this.options.providers.keys();
+      throw new InvalidOption(`authn-oidc: authn.oidc.providers.${name} needs a NonceStore: import @spinajs/authn-orm (DbNonceStore) or register your own NonceStore`);
+    }
+    return this.Nonces;
   }
 
   /**
