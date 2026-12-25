@@ -8187,10 +8187,7 @@
   },
   "packages/util/src/args.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 16
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 2
+      "count": 14
     }
   },
   "packages/util/src/async.ts": {

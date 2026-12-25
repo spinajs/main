@@ -148,5 +148,4 @@ console.log(table, cost); // orders 12.25
 ## Related
 
 - [Collections, objects and JSON](12-collections-objects-and-json.md): array, `Map` and plain-data object helpers, `sortedUnique`, `stableStringify`.
-- [Assertions](03-assertions.md): guards that throw instead of returning `false`.
 - [`@spinajs/di`](../di/README.md): uses `isPromise` when resolving services.

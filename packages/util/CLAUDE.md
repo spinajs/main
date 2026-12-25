@@ -14,7 +14,7 @@ Suite: `npm test`.
 
 ## Invariants
 
-- **Imports:** `@spinajs/exceptions`, `luxon`, `glob-to-regexp` and Node built-ins only. `@spinajs/di` imports this
+- **Imports:** `@spinajs/exceptions`, `luxon` and Node built-ins only. `@spinajs/di` imports this
   package, so nothing here can use DI, configuration or a log: take the value, clock or callback as an argument.
 - **Three entry points.** Nothing outside `src/crypto/` imports `node:crypto` or `./crypto`; `test/crypto.test.ts` fails
   otherwise. `src/compile-cache.ts` imports nothing from the package, because the CLI launcher loads it before
