@@ -94,7 +94,8 @@ export function modelMembers(checker: ts.TypeChecker, model: ts.Type): ModelMemb
       type,
       kind: classify(checker, type, decorators),
       decorators,
-      hidden: (property.declarations ?? []).some((d) => ts.canHaveDecorators(d) && declaredDecorator(d, ORM, ['Hidden'], { checker }) !== undefined),
+      // An own `Hidden` may wrap the framework's: publishing its column would be silent, so the name alone counts too.
+      hidden: decorators.some((d) => d.name === 'Hidden') || (property.declarations ?? []).some((d) => ts.canHaveDecorators(d) && declaredDecorator(d, ORM, ['Hidden'], { checker }) !== undefined),
       optional: !!(property.flags & ts.SymbolFlags.Optional),
     });
   }

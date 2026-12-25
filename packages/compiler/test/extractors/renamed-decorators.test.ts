@@ -40,8 +40,11 @@ describe('guards, @Hidden and @Schema by the package that declares them', () => 
   });
 
   describe("an application's own decorator of the same name", () => {
-    it('hides no column and publishes no explicit schema', () => {
-      expect(properties('Label')).to.deep.equal({ Id: { type: 'number' }, Text: { type: 'string' } });
+    it('still leaves the column of an own @Hidden out: it may wrap the framework decorator', () => {
+      expect(properties('Label')).to.deep.equal({ Id: { type: 'number' } });
+    });
+
+    it('publishes no explicit schema', () => {
       expect(properties('LabelFilter')).to.deep.equal({ Text: { type: 'string' } });
     });
 
