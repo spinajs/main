@@ -6,7 +6,7 @@ import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
 import { ResolveType } from './enums.js';
 import { getTypeName, isAsyncService, isChainArray, isContextual, isFactory, isTypedArray, isPromise } from './helpers.js';
 import { isToken, Token } from './token.js';
-import { ChildOptions, ContainerCacheStats, ContainerDescription, ContainerSnapshot, IBind, IContainer, IDisposeOptions, IInjectDescriptor, IResolvedInjection, SyncService, IToInject, AsyncService, ResolvableObject, Service, ResolveChainResult } from './interfaces.js';
+import { ChildOptions, ContainerCacheStats, ContainerDescription, ContainerSnapshot, IBind, IContainer, IDisposeOptions, IInjectDescriptor, IResolvedInjection, IServiceFuncResult, SyncService, IToInject, AsyncService, ResolvableObject, Service, ResolveChainResult } from './interfaces.js';
 import { Class, Factory, ResolveArrayResult, ResolveResult } from './types.js';
 import { EventEmitter } from './events.js';
 import { Binder } from './binder.js';
@@ -16,6 +16,7 @@ import _ from 'lodash';
 import { ResolveException, RestoreIncomplete, ServiceNotFound } from './exceptions.js';
 import { noteBoundSingle, PROPERTY_TYPE_RESOLVER } from './property-type.js';
 import { describeContainer } from './describe.js';
+import { toMap } from './to-map.js';
 
 const MAX_RESTORE_GENERATIONS = 5;
 // restore() gives up on resolutions that keep starting ( a poller, a reconnect loop ) after these. Counts, not a time
@@ -1068,89 +1069,20 @@ export class Container extends EventEmitter implements IContainer {
 
   protected resolveDependencies(toInject: IToInject<unknown>[]) {
     const dependencies = resolveEach(toInject, (t) => {
+      const injected = (instance: unknown): IResolvedInjection => ({ autoinject: t.autoinject, autoinjectKey: t.autoinjectKey, instance });
       if (t.resolveFunc) {
-        const injected = (instance: unknown) => ({ autoinject: t.autoinject, autoinjectKey: t.autoinjectKey, instance });
         const value = t.resolveFunc(t.data, this);
         return isPromise(value) ? value.then(injected) : injected(value);
       }
 
-      let tInject = null;
-
-      // if we have service func, retrieve target
-      // we can have multiple implementation of same interface
-      // and service can request to inject specific one
-      // ( not just last one registered )
-      // if serviceFunc returns array,
-      // all services will be resolved and mapped
-      if (t.serviceFunc) {
-        const services = t.serviceFunc(t.data, this);
-
-        if (!services) {
-
-          return {
-            autoinject: t.autoinject,
-            autoinjectKey: t.autoinjectKey,
-            instance: undefined
-          };
-        }
-
-
-        const types = this.getRegisteredTypes(t.inject);
-        const findType = (name: string) => {
-          const found = types.find((t) => t.name === name);
-          if (!found) {
-            throw new ServiceNotFound(`Service ${name} is not registered in DI container`);
-          }
-
-          return found;
-        };
-
-        if (!types || types.length === 0) {
-          throw new ServiceNotFound(`Service ${(t.inject as any).name} is not registered in DI container`);
-        }
-
-        if (_.isArray(services)) {
-          tInject = services.map((x) => {
-            return {
-              type: findType(x.service),
-              options: x.options,
-            };
-          });
-        } else {
-          tInject = {
-            type: findType(services.service),
-            options: services.options,
-          };
-        }
+      const services = t.serviceFunc?.(t.data, this);
+      if (t.serviceFunc && !services) {
+        return injected(undefined);
       }
 
-      let promiseOrVal = null;
-      if (_.isArray(tInject)) {
-        const pVals = resolveEach(tInject, (x) => this.resolve(x.type as any, [t.options ?? x.options]));
-        if (pVals.some((x) => isPromise(x))) {
-          promiseOrVal = Promise.all(pVals);
-        } else {
-          promiseOrVal = pVals;
-        }
-      } else {
-        promiseOrVal = this.resolve((tInject?.type as any) ?? t.inject, [t.options ?? tInject?.options]);
-      }
-
-      if (promiseOrVal instanceof Promise) {
-        return promiseOrVal.then((val: any) => {
-          return {
-            autoinject: t.autoinject,
-            autoinjectKey: t.autoinjectKey,
-            instance: valOrMap(val, t),
-          };
-        });
-      }
-
-      return {
-        autoinject: t.autoinject,
-        autoinjectKey: t.autoinjectKey,
-        instance: valOrMap(promiseOrVal, t),
-      };
+      const mapped = (value: unknown) => injected(t.mapFunc ? toMap(value, t.mapFunc) : value);
+      const value: unknown = services ? this.resolveServices(t, services) : this.resolve(t.inject as Class<unknown>, [t.options]);
+      return value instanceof Promise ? value.then(mapped) : mapped(value);
     });
 
     if (dependencies.some((p) => p instanceof Promise)) {
@@ -1158,21 +1090,28 @@ export class Container extends EventEmitter implements IContainer {
     }
 
     return dependencies;
+  }
 
-    function valOrMap(val: any, t: IToInject<unknown>) {
-      let instance = val;
-      if (_.isArray(val) && t.mapFunc) {
-        instance = new Map<string, unknown>();
-        for (const i of val) {
-          const key = t.mapFunc(i);
-          if (key !== undefined) {
-            (instance as Map<string, unknown>).set(key, i);
-          }
-        }
-      }
-
-      return instance;
+  /** The implementations a `serviceFunc` picked by name, instead of the last registered one. */
+  private resolveServices(t: IToInject<unknown>, services: IServiceFuncResult | IServiceFuncResult[]) {
+    const types = this.getRegisteredTypes(t.inject);
+    if (!types || types.length === 0) {
+      throw new ServiceNotFound(`Service ${getTypeName(t.inject)} is not registered in DI container`);
     }
+
+    const picked = [services].flat().map(({ service, options }) => {
+      const type = types.find((x) => x.name === service);
+      if (!type) {
+        throw new ServiceNotFound(`Service ${service} is not registered in DI container`);
+      }
+      return { type, options: [t.options ?? options] };
+    });
+
+    const resolved = resolveEach(picked, ({ type, options }): unknown => this.resolve(type, options));
+    if (!Array.isArray(services)) {
+      return resolved[0];
+    }
+    return resolved.some((x) => isPromise(x)) ? Promise.all(resolved) : resolved;
   }
 
   public extractDescriptor(type: Class<unknown>, options?: { record?: boolean }) {
