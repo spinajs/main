@@ -37,9 +37,9 @@ npm i @spinajs/orm-cli
 
 The package ships a config fragment that appends its own command directory to
 `system.dirs.cli`, which is where `@spinajs/cli` looks for commands. Installing it is therefore
-enough — `spinajs migrate-status` works with no import and no wiring on your side. If your
-application builds its own command list instead, `import '@spinajs/orm-cli'` is all that is
-needed: `@Command` registers each class in DI the moment the module is evaluated.
+enough — `spinajs migrate-status` works with no import and no wiring on your side. An
+`import '@spinajs/orm-cli'` alone adds no command to the bin: `Cli` reads the directories, not the
+DI registration `@Command` makes. See [Command discovery](../../docs/orm-cli/07-command-discovery.md).
 
 The commands are also plain DI classes, so a script can drive them without commander:
 
