@@ -12,10 +12,10 @@ describe('the package of a file and its fragment', () => {
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, content);
   };
-  write('pkg/package.json', JSON.stringify({ name: 'named', spinajs: { manifest: 'lib/manifest.fragment.json' } }));
+  write('pkg/package.json', JSON.stringify({ name: 'named', version: '1.2.3', spinajs: { manifest: 'lib/manifest.fragment.json' } }));
   write('pkg/src/nested/package.json', JSON.stringify({ type: 'module' }));
   write('pkg/src/broken/package.json', '{');
-  const owner = { name: 'named', root: join(root, 'pkg'), fragment: 'lib/manifest.fragment.json' };
+  const owner = { name: 'named', version: '1.2.3', root: join(root, 'pkg'), fragment: 'lib/manifest.fragment.json' };
 
   after(() => rmSync(root, { recursive: true, force: true }));
 
