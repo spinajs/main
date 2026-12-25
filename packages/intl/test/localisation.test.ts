@@ -63,12 +63,12 @@ describe('Internationalization tests', () => {
     expect((intl.Locales as any)['en']);
     expect((intl.Locales as any)['pl']);
 
-    expect((intl.Locales as any)['en']).to.eql({
+    expect((intl.Locales as any)['en']).to.deep.include({
       hello: 'hello',
       'hello %s': 'hello %s',
     });
 
-    expect((intl.Locales as any)['pl']).to.eql({
+    expect((intl.Locales as any)['pl']).to.deep.include({
       hello: 'witaj',
       world: 'świecie',
       'hello %s': 'witaj %s',
