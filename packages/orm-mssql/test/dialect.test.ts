@@ -358,7 +358,7 @@ describe('mssql statements', function () {
   });
 
   it('writes a limited delete as DELETE TOP (n)', () => {
-    expect(sql(driver.del().from('users').take(5)).expression).to.contain('DELETE TOP (5) FROM');
+    expect(sql(driver.del().from('users').where(true).take(5)).expression).to.contain('DELETE TOP (5) FROM');
   });
 
   it('sorts by every column and pages without an explicit sort', () => {

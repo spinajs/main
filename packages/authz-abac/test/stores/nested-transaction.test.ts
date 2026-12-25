@@ -60,7 +60,7 @@ for (const kind of DB_KINDS) {
     const OPEN = { id: 'open', effect: 'permit' as const, permissions: ['file:read'] };
 
     const setup = async (store: DbPolicyStore, policies: readonly (typeof OPEN)[] = []) => {
-      await db.driver.del().from(AUTHZ_POLICY_TABLE);
+      await db.driver.del().from(AUTHZ_POLICY_TABLE).where(true);
       for (const p of policies) await db.driver.transaction(() => store.put(p, alice, { driver: db.driver }, NOW));
       const reg = registry();
       const model = new AbacModel({ stores: [store], retryMs: 600_000 });
@@ -156,7 +156,7 @@ for (const kind of DB_KINDS) {
 
     it('a store that does not say whether it is in a transaction still reloads in the background after an invalidate inside one (tq-01i)', async () => {
       const inner = new DbPolicyStore();
-      await db.driver.del().from(AUTHZ_POLICY_TABLE);
+      await db.driver.del().from(AUTHZ_POLICY_TABLE).where(true);
       const reg = registry();
       const model = new AbacModel({ stores: [new OpaqueStore(inner)], retryMs: 600_000 });
       await model.init(fakeModelInitContext({ permissions: reg, container: db.container }));
@@ -174,7 +174,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('with a second store that is never in a transaction, an invalidate inside one still starts no reload there (tq-01i)', async () => {
-      await db.driver.del().from(AUTHZ_POLICY_TABLE);
+      await db.driver.del().from(AUTHZ_POLICY_TABLE).where(true);
       const store = new DbPolicyStore();
       const reg = registry();
       const model = new AbacModel({ stores: [store, new MemoryPolicyStore([])], retryMs: 600_000 });
@@ -302,7 +302,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('through Authorizer.check, both checks of one request are allowed without waiting for the model deadline', async () => {
-      await db.driver.del().from(AUTHZ_POLICY_TABLE);
+      await db.driver.del().from(AUTHZ_POLICY_TABLE).where(true);
       const store = new DbPolicyStore();
       await db.driver.transaction(() => store.put({ id: 'open', effect: 'permit', permissions: ['file:read'] }, alice, { driver: db.driver }, NOW));
       const reg = registry();

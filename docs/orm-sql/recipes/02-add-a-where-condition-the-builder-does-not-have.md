@@ -123,7 +123,7 @@ Details: [Statements](../03-statements.md), [Scopes and builder extensions](../.
 ## Variations
 
 - **An OR form.** Set the connector on the statement before you push it: `statement.Boolean = WhereBoolean.OR`, and add `orWhereEndsWith()` to the extension's `methods`.
-- **A dialect of its own.** Register a subclass for the same token in a driver subclass, after `super.resolve()`, as in [Refuse a DELETE without WHERE](02-refuse-a-delete-without-where.md). On MSSQL, `LIKE` also reads `[` as a wildcard: the shipped `MsSqlStartsWithStatement` escapes it, and an MSSQL `EndsWithStatement` should too.
+- **A dialect of its own.** Register a subclass for the same token in a driver subclass, after `super.resolve()`, as in [Extending an existing dialect](../08-extending-an-existing-dialect.md). On MSSQL, `LIKE` also reads `[` as a wildcard: the shipped `MsSqlStartsWithStatement` escapes it, and an MSSQL `EndsWithStatement` should too.
 - **A builder subclass instead.** When the method needs state kept on the builder, register a `SelectQueryBuilder` subclass. See [Injecting your own builders](../09-injecting-your-own-builders.md).
 
 ## Pitfalls

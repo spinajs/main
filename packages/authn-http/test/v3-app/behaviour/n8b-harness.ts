@@ -149,7 +149,7 @@ export const passwordPart: LanePart = {
     const l = loaded(local, 'authn-local');
     for (const type of [PasswordService, l.LocalPasswordService, l.PasswordHasher, l.Argon2PasswordHasher, l.LocalPasswordPolicy]) DI.uncache(type as unknown as Class<unknown>);
     const db = tokenDb();
-    for (const table of ['authn_secret', 'users']) await db.del().from(table);
+    for (const table of ['authn_secret', 'users']) await db.del().from(table).where(true);
     passwordState = { identities: c.fakes.identities, mailer: new LaneMailer(), secrets: new (loaded(secretModule, 'authn-orm').DbSecretStore)() };
   },
   async addPorts(c) {
@@ -341,7 +341,7 @@ export const totpPart: LanePart = {
     const t = loaded(totp, 'authn-totp');
     for (const type of [t.TotpService, t.TotpMfaStep, t.DbMfaEnrolments, t.DbMfaStore]) DI.uncache(type as unknown as Class<unknown>);
     const db = tokenDb();
-    for (const table of ['authn_mfa', 'authn_recovery_code']) await db.del().from(table);
+    for (const table of ['authn_mfa', 'authn_recovery_code']) await db.del().from(table).where(true);
     laneEvents.length = 0;
     const undo = [setConfig('authn.mfa.steps', MFA_STEPS), setConfig('authn.mfa.encryptionKey', MFA_ENCRYPTION_KEY)];
     totpState = { db: new t.DbMfaStore(), failing: false, provisioning: new Map(), recoveryCodes: new Map(), undo };
@@ -489,7 +489,7 @@ export const keysPart: LanePart = {
       DI.uncache(base);
     }
     const db = tokenDb();
-    for (const table of ['authn_key', 'authn_nonce']) await db.del().from(table);
+    for (const table of ['authn_key', 'authn_nonce']) await db.del().from(table).where(true);
     keysUndo = undefined;
     laneKeysConfig({ 'assertion.audience': KEYS_AUDIENCE });
   },

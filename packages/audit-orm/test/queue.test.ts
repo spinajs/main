@@ -442,7 +442,7 @@ describe('audit queue sink', function () {
       await expect(archiveAuditBatch(signed([wire(event(2))], OTHER))).to.be.rejectedWith('audit_signature: ');
 
       queueConfig({ verify: { required: true, keys: { app: [KEY] } } });
-      await driver().del().from(ARCHIVE);
+      await driver().del().from(ARCHIVE).where(true);
       await refused(new AuditBatchRecorded({ Trail: 'remote', Source: 'app', Events: [wire(event(1))] }), undefined, 'it is not signed and audit.queue.verify.required is set');
     });
 

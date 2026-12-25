@@ -135,7 +135,7 @@ describe('token cli commands', function () {
   });
 
   beforeEach(async () => {
-    await v3Connection().del().from(TABLE);
+    await v3Connection().del().from(TABLE).where(true);
     sink = DI.resolve(Array.ofType(AuthnEventListener)).find((s) => s instanceof CliTestSink) as CliTestSink;
     sink.clear();
     savedExitCode = process.exitCode;
@@ -317,7 +317,7 @@ describe('token cli commands', function () {
         [undefined, 'shipped default of 30 days'],
         [7, 'configured 7 days'],
       ] as const) {
-        await v3Connection().del().from(TABLE);
+        await v3Connection().del().from(TABLE).where(true);
         if (days !== undefined) {
           config().set('authn.token.defaultTtlDays', days);
         }
@@ -380,7 +380,7 @@ describe('token cli commands', function () {
       const record = (await (await service()).list(a.ref)).find((r) => r.id === token.Uuid)!;
       expect(record.roles).to.equal(undefined);
 
-      await v3Connection().del().from(TABLE);
+      await v3Connection().del().from(TABLE).where(true);
       await refusedWith(a.ref.id, { name: 'empty roles', roles: ' , ' }, 'invalid_scope');
     });
 

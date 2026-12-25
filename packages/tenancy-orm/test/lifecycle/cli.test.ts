@@ -44,7 +44,7 @@ describe('the tenant:* commands', function () {
 
   beforeEach(async () => {
     await clearTenants();
-    await (await tenancyDriver()).del().from(TENANCY_BRIDGES_TABLE);
+    await (await tenancyDriver()).del().from(TENANCY_BRIDGES_TABLE).where(true);
     MemoryTenantExportStore.clear();
     RecordedEvents.clear();
     lines.length = 0;

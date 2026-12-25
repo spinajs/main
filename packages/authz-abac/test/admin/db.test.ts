@@ -47,7 +47,7 @@ for (const kind of DB_KINDS) {
     });
 
     beforeEach(async () => {
-      await db.driver.del().from(AUTHZ_POLICY_TABLE);
+      await db.driver.del().from(AUTHZ_POLICY_TABLE).where(true);
     });
 
     // bob manages everything but project:p2.
