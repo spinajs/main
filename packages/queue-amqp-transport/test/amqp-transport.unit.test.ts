@@ -303,6 +303,21 @@ describe('amqp queue transport - unit', function () {
       expect(c.con.deletedQueues).to.deep.eq(['sub-1']);
     });
 
+    it('refuses a durable topic subscription without an id, and still reconnects after a dropped connection', async () => {
+      const c = await connected({ reconnectDelay: 10 });
+      await expect(c.subscribe('/topic/default', sinon.stub().resolves(), undefined, true)).to.be.rejectedWith(InvalidArgument, /subscriptionId cannot be empty/);
+
+      c.fake.fire('close');
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(c.IsConnected).to.be.true;
+    });
+
+    it('accepts a durable subscription without an id on a queue channel', async () => {
+      const c = await connected();
+      await c.subscribe('/queue/work', sinon.stub().resolves(), undefined, true);
+      expect(c.con.consumers.has('/queue/work')).to.be.true;
+    });
+
     it('acks a delivery on the channel it came from after a reconnect', async () => {
       let finish!: () => void;
       const c = await connected({ reconnectDelay: 10 });

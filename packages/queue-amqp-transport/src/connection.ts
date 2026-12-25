@@ -499,6 +499,11 @@ export class AmqpQueueClient extends QueueClient {
 
     const owner = _.isString(channelOrMessage) ? undefined : channelOrMessage;
 
+    // refused before it is stored: every reconnect replays the stored subscriptions and would fail on this one
+    if (durable && !subscriptionId && channels.some((c) => this.isTopic(c))) {
+      throw new InvalidArgument('subscriptionId cannot be empty if using durable subscriptions');
+    }
+
     // every channel is checked before any is registered, so a refused class leaves no handler behind
     for (const c of channels) {
       const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.find((h) => h.owner === owner);
