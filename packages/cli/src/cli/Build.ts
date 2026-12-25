@@ -6,8 +6,8 @@ import { publishedManifest, validateManifest } from '@spinajs/manifest';
 import type { Manifest } from '@spinajs/manifest';
 import { errorMessage } from '@spinajs/exceptions';
 import { CliCommand, Command, Option } from '../index.js';
+import { AUTHZ_IR, importIr, type AuthzIrModule } from '../authz-ir.js';
 import { optionalPeer } from '../optional-peer.js';
-import type { AuthzIrModule } from './AuthzExport.js';
 
 interface BuildOptions {
   tsconfig: string;
@@ -32,8 +32,6 @@ function physical(path: string): string {
 const dirOf = (dir: string): string => (resolve(dir).split(sep).includes('node_modules') ? resolve(dir) : physical(resolve(dir)));
 
 const entriesOf = (m: Manifest): number => m.controllers.length + m.socketControllers.length + m.schedules.length + m.commands.length + m.migrations.length;
-
-const AUTHZ_IR = '@spinajs/authz-ir';
 
 type Compiler = typeof import('@spinajs/compiler');
 type AppDirs = import('@spinajs/compiler').AppDirs;
@@ -63,7 +61,7 @@ export class Build extends CliCommand {
 
   // Optional peer, loaded only when the app has the file.
   protected importIr(): Promise<AuthzIrModule> {
-    return import(AUTHZ_IR) as Promise<AuthzIrModule>;
+    return importIr();
   }
 
   public async execute(options: BuildOptions): Promise<void> {

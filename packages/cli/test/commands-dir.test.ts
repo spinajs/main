@@ -6,6 +6,13 @@ import '@spinajs/log';
 import { Cli } from '../src/index.js';
 import { CliCommand } from '../src/interfaces.js';
 
+/** `Commands` keeps only the `@Command` classes; the scan's own list shows everything the directory exports. */
+class ListingCli extends Cli {
+  public get Everything() {
+    return this.Listed;
+  }
+}
+
 const isCommandClass = (type: unknown) => typeof type === 'function' && type.prototype instanceof CliCommand;
 
 // A listing is cached per manifest, not per directory: an own manifest in 'off' mode keeps an earlier suite's listing out.
@@ -30,9 +37,9 @@ describe('Built-in commands directory', function () {
         c.register(() => ['node', 'script.js', '--version']).as('__cli_argv_provider__', { replace: true });
       },
     });
-    const commands = await (await app.resolve(Cli)).Commands;
+    const listed = await (await app.resolve(ListingCli)).Everything;
 
-    expect(commands).to.not.be.empty;
-    expect(commands.filter((c) => !isCommandClass(c.type)).map((c) => c.name)).to.deep.equal([]);
+    expect(listed).to.not.be.empty;
+    expect(listed.filter((c) => !isCommandClass(c.type)).map((c) => c.name)).to.deep.equal([]);
   });
 });

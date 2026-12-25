@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { defaultMigrationDirs, type Configuration } from '@spinajs/configuration';
 import { hashManifest, type Manifest } from '@spinajs/manifest';
 import { Build } from '../src/cli/Build.js';
-import { loadIr } from '../src/cli/AuthzExport.js';
-import type { AuthzIrModule } from '../src/cli/AuthzExport.js';
+import { loadIr } from '../src/authz-ir.js';
+import type { AuthzIrModule } from '../src/authz-ir.js';
 import { stripFrameworkOptions } from '../src/argv.js';
 
 const fixtures = fileURLToPath(new URL('../../compiler/test/fixtures/', import.meta.url));
