@@ -65,7 +65,7 @@ export abstract class Intl extends AsyncService {
   public abstract __(text: string | IPhraseWithOptions, ...args: any[]): string;
 
   /**
-   * Plurals translation of a single phrase. Singular and plural forms will get added to locales if unknown.
+   * Plurals translation of a single phrase.
    * Returns translated parsed and substituted string based on last count parameter.
    *
    * @param text  - text to localize
@@ -273,14 +273,14 @@ export class SpineJsInternationalizationFromJson extends Intl {
  * default language, if still no translation exists, original text is returned
  *
  * @param text  - text to localize.
- * @param locale  - selected locale, if not specified - default locale is selected
+ * @param args  - argument passed to formatted text
  */
 globalAny.__ = (text: string | IPhraseWithOptions, ...args: any[]) => {
   return DI.get<Intl>(Intl)!.__(text, ...args);
 };
 
 /**
- * Plurals translation of a single phrase. Singular and plural forms will get added to locales if unknown.
+ * Plurals translation of a single phrase.
  * Returns translated parsed and substituted string based on last count parameter.
  *
  * @param text  - text to localize
