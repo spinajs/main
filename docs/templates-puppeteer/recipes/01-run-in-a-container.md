@@ -39,8 +39,7 @@ CMD ["node", "lib/index.js"]
 
 2. Point `templates.pdf` at that Chromium and pass the container flags. Your app's arrays replace the package defaults, so `static.portRange: []` switches the asset server to an OS-assigned port, which never collides with another render or with your app.
 
-```ts sample
-// src/config/templates.ts
+```ts sample title="src/config/templates.ts"
 const config = {
   templates: {
     pdf: {

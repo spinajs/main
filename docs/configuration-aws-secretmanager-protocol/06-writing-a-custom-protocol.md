@@ -196,7 +196,7 @@ export class EnvJsonVarProtocol extends ConfigVarProtocol {
 
 ## Related
 
-- [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): change a shipped protocol instead of writing one.
+- [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): change a shipped protocol instead of writing one.
 - [Fallbacks and failures](03-fallbacks-and-failures.md): the semantics `resolveFallback()` gives your protocol.
 - [`@spinajs/configuration-common`](../configuration-common/README.md): the `ConfigVarProtocol` contract.
 - [`@spinajs/configuration`](../configuration/README.md): `loadProtocolVars()`, the caller of every protocol.

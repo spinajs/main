@@ -33,7 +33,7 @@ The helpers read `@spinajs/intl` settings; this package adds none.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Translation service behind the helpers | `Intl`, singleton, looked up with `DI.get(Intl)` on each call | `SpineJsInternationalizationFromJson` from `@spinajs/intl` | See [`@spinajs/intl`](../intl/README.md) | Register your own `Intl`; the helpers use it without changes here |
-| Helper set | `PugRenderer.buildContext()` | the four helpers above | | Override `buildContext()` to add or rename helpers; see [Customizing `PugRenderer`](03-customizing-pug-renderer.md) |
+| Helper set | `PugRenderer.buildContext()` | the four helpers above | | Override `buildContext()` to add or rename helpers; see [Extending the renderer](03-customizing-pug-renderer.md) |
 
 ## Important behaviour
 
@@ -79,14 +79,12 @@ async function renderCartSummary(itemCount: number, customerName: string): Promi
 }
 ```
 
-```pug
-//- cart-summary.pug
+```pug title="cart-summary.pug"
 h2= __('Hello %s', customerName)
 p= __n('%d items', itemCount)
 ```
 
-```json
-// pl.json
+```json title="pl.json"
 {
   "Hello %s": "Witaj %s",
   "%d items": { "one": "%d produkt", "few": "%d produkty", "many": "%d produktów", "other": "%d produktu" }
@@ -120,8 +118,8 @@ async function renderShipmentMail(notice: ShipmentNotice): Promise<string> {
 
 ### List a label in every language
 
-```pug
-//- language-switcher.pug: one option per loaded locale, in locale load order
+```pug title="language-switcher.pug"
+//- One option per loaded locale, in locale load order
 select(name='lang')
   each label in __l('language.name')
     option= label
