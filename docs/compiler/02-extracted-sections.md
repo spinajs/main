@@ -4,7 +4,7 @@
 
 Three rules hold for every section:
 
-- **The declaring package decides for classes and functions.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class of the same name does not. The same holds for the access guards (`@Access`, `@AllowAnonymous`, `@Policy`, `@SocketAccess`, `@SocketPolicy`) and `@Schema`: a decorator of your own with that name, also one that wraps the framework's or `const Access = FrameworkAccess`, is not read. `@Hidden` counts either way: a column is left out when the decorator is the one of `@spinajs/orm` or is only named `Hidden`.
+- **The declaring package decides for classes and functions.** `BaseController` counts when it is the one of `@spinajs/http`, also under an import alias. Your own class of the same name does not. The same holds for the access guards (`@Access`, `@Policy`, `@SocketAccess`, `@SocketPolicy`): a guard of your own with that name, also one that wraps the framework's or `const Access = FrameworkAccess`, is not read. `@AllowAnonymous`, `@Hidden` and `@Schema` count either way, by package or by the written name, so a wrapper of your own named like them works too.
 - **Do not rename other decorators on import.** Routes, arguments, columns and most other decorators are matched by the name written in the source: `import { Get as Read }` hides the route.
 - **Only what can be read is recorded.** The compiler evaluates literals, enum members, `const` values, `as`, `satisfies`, `!` and `Object.freeze`. A `let`, a call or a computed value is left out, and [CMP001](diagnostics/CMP001.md) says so.
 

@@ -3,7 +3,7 @@ import { Decimal } from './vendor/decimal.js/decimal.js';
 import type { Big } from './vendor/@types/big.js/index.js';
 import { Decimal as LocalDecimal } from './local-decimal.js';
 import { Readable, Stream } from 'node:stream';
-import { Schema } from './vendor/@spinajs/validation/index.js';
+import { Schema } from './decorators-shim.js';
 import * as zod4 from './vendor/zod4/index.js';
 import * as zod3 from './vendor/zod3/index.js';
 import * as valibot from './vendor/valibot/index.js';

@@ -1,6 +1,7 @@
 import { BaseController, BasePath, Get } from '@spinajs/http';
 import { BaseSocketController, Command, SocketController } from '@spinajs/http-socket';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
+import { Schema as FrameworkSchema } from '@spinajs/validation';
 
 /** The application's own decorators, named like the framework's. */
 const own = (..._args: unknown[]): any => () => undefined;
@@ -10,7 +11,7 @@ function Policy(...args: unknown[]) { return own(...args); }
 function SocketAccess(...args: unknown[]) { return own(...args); }
 function SocketPolicy(...args: unknown[]) { return own(...args); }
 function Hidden() { return own(); }
-function Schema(...args: unknown[]) { return own(...args); }
+function Schema(schema: object) { return FrameworkSchema(schema); }
 
 @Model('labels')
 export class Label extends ModelBase<Label> {

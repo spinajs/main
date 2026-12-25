@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { declaredDecorator, ts } from '@spinajs/compiler-api';
-import { literalValue } from '../decorators.js';
+import { findDecorator, literalValue } from '../decorators.js';
 import type { DeriveContext, JsonSchema } from './derive.js';
 
 export interface ResolvedLiteral {
@@ -50,7 +50,10 @@ export interface ExplicitSchema {
 
 export function explicitSchema(ctx: DeriveContext, type: ts.Type): ExplicitSchema | undefined {
   const declaration = type.getSymbol()?.declarations?.find(ts.isClassDeclaration);
-  const argument = declaration && declaredDecorator(declaration, '@spinajs/validation', ['Schema'], ctx)?.decorator.args[0];
+  if (!declaration) return undefined;
+  // An own `Schema` may wrap the framework's: the derived schema would silently show what the explicit one leaves out, so the name alone counts too.
+  const decorator = declaredDecorator(declaration, '@spinajs/validation', ['Schema'], ctx)?.decorator ?? findDecorator(declaration, 'Schema');
+  const argument = decorator?.args[0];
   if (!argument) return undefined;
   const vendor = standardVendor(ctx.checker, argument);
   if (vendor) return standardSchema(ctx.checker, declaration, vendor);

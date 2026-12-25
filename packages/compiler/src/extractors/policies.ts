@@ -1,7 +1,7 @@
 import { ts } from '@spinajs/compiler-api';
 import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, initializerOf, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, findDecorator, identifierName, initializerOf, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { declaredDecorator, decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { isPlainJson, memberOf, objectLiteralOf } from './object-literals.js';
@@ -66,11 +66,15 @@ function accessArgsOf(d: DecoratorInfo, ctx: ExtractorContext): Omit<AccessInfo,
   return unread ? { access, also: [], fieldsFilter: true, unreadFields: unread } : { access, ...accessOptions(args[1], ctx) };
 }
 
+/** By package or by written name, unlike the guards: a lost `@AllowAnonymous` would show an open route as closed. */
+export const allowsAnonymous = (node: ts.HasDecorators, ctx: ExtractorContext): boolean =>
+  !!findDecorator(node, 'AllowAnonymous') || !!declaredDecorator(node, AUTHZ_HTTP, ['AllowAnonymous'], ctx);
+
 export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessInfo {
   const access = declaredDecorator(node, AUTHZ_HTTP, ['Access'], ctx)?.decorator;
   return {
     ...(access ? accessArgsOf(access, ctx) : { also: [], fieldsFilter: false, unreadFields: undefined }),
-    ...(declaredDecorator(node, AUTHZ_HTTP, ['AllowAnonymous'], ctx) ? { allowAnonymous: true } : {}),
+    ...(allowsAnonymous(node, ctx) ? { allowAnonymous: true } : {}),
   };
 }
 

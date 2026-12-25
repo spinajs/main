@@ -44,16 +44,24 @@ describe('guards, @Hidden and @Schema by the package that declares them', () => 
       expect(properties('Label')).to.deep.equal({ Id: { type: 'number' } });
     });
 
-    it('publishes no explicit schema', () => {
-      expect(properties('LabelFilter')).to.deep.equal({ Text: { type: 'string' } });
+    it('still publishes the explicit schema passed to an own wrapper of @Schema', () => {
+      expect(properties('LabelFilter')).to.deep.equal({ Text: { type: 'string', maxLength: 5 } });
     });
 
     it('guards no route, socket command or base controller', () => {
       expect(route('label')).to.deep.include({ policies: [], middlewares: [] }).and.not.have.property('access');
-      expect(route('filter')).to.not.have.property('allowAnonymous');
       expect(access('own.label')).to.deep.equal([]);
       expect(fragment.controllerBases?.some((c) => c.className === 'OwnBase') ?? false).to.equal(false);
       expect(fragment.diagnostics.filter((d) => d.code === 'AUTHZ013')).to.deep.equal([]);
+    });
+
+    it('still records an own @AllowAnonymous: a route may not be shown more closed than it is', () => {
+      const open = [[{ type: 'AccessPolicy', options: ['label:read', { allowAnonymous: true }] }]];
+      expect(route('filter')).to.have.property('allowAnonymous', true);
+      expect(access('GET /own-alias/aliased')).to.deep.equal(open);
+      expect(access('GET /own-wrapper/wrapped')).to.deep.equal(open);
+      expect(fragment.controllerBases?.find((c) => c.className === 'OwnAnonymousBase')).to.have.property('allowAnonymous', true);
+      expect(access('GET /own-wrapper/inherited')).to.deep.equal(open);
     });
   });
 });

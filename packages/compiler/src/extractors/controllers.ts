@@ -6,7 +6,7 @@ import { classesIn, type Extractor, type ExtractorContext, type NamedClass } fro
 import { globalRef } from '../runtime-ref.js';
 import { decoratorsOf, findDecorator, isArrayOfType, literalValue, type DecoratorInfo } from '../decorators.js';
 import { declaredDecorator } from './decorator-origin.js';
-import { accessOf, AUTHZ_HTTP, HTTP, MIDDLEWARE_DECORATORS, middlewaresOf, policyGroupsOf } from './policies.js';
+import { accessOf, allowsAnonymous, AUTHZ_HTTP, HTTP, MIDDLEWARE_DECORATORS, middlewaresOf, policyGroupsOf } from './policies.js';
 import { routeDocOf } from './jsdoc.js';
 import { isDeprecated, publicOf } from './public.js';
 import { conditionOf } from './conditions.js';
@@ -227,7 +227,7 @@ export const extractControllers: Extractor<ControllerEntry> = (ctx, file) => con
 
 const CLASS_DECORATORS = ['BasePath', 'Public', ...MIDDLEWARE_DECORATORS];
 const hasClassGuard = (node: ts.ClassDeclaration, ctx: ExtractorContext): boolean =>
-  decoratorsOf(node).some((d) => CLASS_DECORATORS.includes(d.name)) || !!declaredDecorator(node, AUTHZ_HTTP, ['Access', 'AllowAnonymous'], ctx) || !!declaredDecorator(node, HTTP, ['Policy'], ctx);
+  decoratorsOf(node).some((d) => CLASS_DECORATORS.includes(d.name)) || allowsAnonymous(node, ctx) || !!declaredDecorator(node, AUTHZ_HTTP, ['Access'], ctx) || !!declaredDecorator(node, HTTP, ['Policy'], ctx);
 
 /** Abstract controllers are never mounted, but a subclass serves their routes and inherits their path and guards. */
 export const extractControllerBases: Extractor<ControllerEntry> = (ctx, file) =>
