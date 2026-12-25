@@ -939,20 +939,20 @@ export class Container extends EventEmitter implements IContainer {
     // that only shares the class name; an isolating one never serves an ancestor's instance.
     const lookupParents = !ownsKey && !this.isolateSingletons;
 
-    const resolve = (d: IInjectDescriptor<unknown>, t: Class<T>, i: IResolvedInjection[]) => {
-      if (d.resolver === ResolveType.NewInstance) {
-        return this.getNewInstance(t, i, options);
+    const make = (injections: IResolvedInjection[]) => {
+      if (descriptor.resolver === ResolveType.NewInstance) {
+        return this.getNewInstance(tType, injections, options);
       }
 
       if (register) {
         // A registry write, not a registration: a listed class keeps its own condition, a class reached through an
         // override joins the list under the condition of the registration it overrides.
-        const listed = this.Registry.getTypes(sName, false)?.includes(t) ?? false;
-        this.Registry.register(sName, t, { when: this.Registry.conditionOf(sName, listed ? t : targetType) });
+        const listed = this.Registry.getTypes(sName, false)?.includes(tType) ?? false;
+        this.Registry.register(sName, tType, { when: this.Registry.conditionOf(sName, listed ? tType : targetType) });
       }
 
       // For singletons, don't check cache here - let getOrCreate handle it atomically
-      const created = this.getNewInstance(t, i, options);
+      const created = this.getNewInstance(tType, injections, options);
       if (!bare) {
         return created;
       }
@@ -964,23 +964,17 @@ export class Container extends EventEmitter implements IContainer {
       return isPromise(created) ? created.then(markBare) : markBare(created);
     };
 
+    const build = () => {
+      const deps = this.resolveDependencies(descriptor.inject);
+      return deps instanceof Promise ? deps.then(make) : make(deps as IResolvedInjection[]);
+    };
+
     // For singletons, use atomic cache operations to prevent concurrent creation
     if (isSingletonInChild || isSingleton) {
       return this.Cache.getOrCreate(
         sourceType,
         tType,
-        () => {
-          const deps = this.resolveDependencies(descriptor.inject);
-
-          if (deps instanceof Promise) {
-            return deps.then((resolvedDependencies) => {
-              return resolve(descriptor, tType, resolvedDependencies) as T;
-
-            });
-          } else {
-            return resolve(descriptor, tType, deps as IResolvedInjection[]) as T;
-          }
-        },
+        build,
         true, // isSingleton
         descriptor,
         options,
@@ -1003,17 +997,8 @@ export class Container extends EventEmitter implements IContainer {
       return instance;
     };
 
-    const deps = this.resolveDependencies(descriptor.inject);
-
-    if (deps instanceof Promise) {
-      return deps.then((resolvedDependencies) => {
-        const resInstance = resolve(descriptor, tType, resolvedDependencies);
-        return (isPromise(resInstance) ? resInstance.then(emitResolved) : emitResolved(resInstance)) as T;
-      });
-    } else {
-      const resInstance = resolve(descriptor, tType, deps as IResolvedInjection[]);
-      return (isPromise(resInstance) ? resInstance.then(emitResolved) : emitResolved(resInstance)) as T;
-    }
+    const instance = build();
+    return (isPromise(instance) ? instance.then(emitResolved) : emitResolved(instance)) as T;
   }
 
   protected getNewInstance(typeToCreate: Class<unknown> | Factory<unknown>, injections: IResolvedInjection[] = [], options?: unknown[]): Promise<unknown> | unknown {
