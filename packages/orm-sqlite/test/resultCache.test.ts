@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { Connection, ConnectionSessionSettings, executedStatements, Model, ModelBase, populatedFrom, Primary, Query, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
+import { Connection, ConnectionSessionSettings, Model, ModelBase, populatedFrom, Primary, Query, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
 import type { ICompilerOutput, IQueryJoin, QueryBuilder, ResultCacheMiss, SessionSettings } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db, migrations } from './common.js';
@@ -369,8 +369,8 @@ describe('QueryResultCache: the port in the select path', function () {
       await raw;
       await plain;
 
-      expect(executedStatements(raw).map((s) => s.rawSql)).to.deep.equal([true]);
-      expect(executedStatements(plain).map((s) => s.rawSql)).to.deep.equal([false]);
+      expect(raw.Executed?.map((s) => s.rawSql)).to.deep.equal([true]);
+      expect(plain.Executed?.map((s) => s.rawSql)).to.deep.equal([false]);
     } finally {
       setStatementRecording(false);
     }

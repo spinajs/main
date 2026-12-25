@@ -5,7 +5,7 @@ import type { Clock } from '@spinajs/util';
 import { QueryContext, QueryMiddleware } from '../interfaces.js';
 import type { QueryBuilder } from '../builders.js';
 import type { OrmDriver } from '../driver.js';
-import { executedStatements, setStatementRecording } from './execution.js';
+import { setStatementRecording } from './execution.js';
 import type { ExecutedStatement } from './execution.js';
 import { fingerprint, sanitizeSql } from './fingerprint.js';
 import { explainOptions } from './options.js';
@@ -75,7 +75,7 @@ export class SlowQueryMiddleware extends QueryMiddleware {
       return;
     }
 
-    const statements = executedStatements(query);
+    const statements = query.Executed ?? [];
     const durationMs = statements.reduce((sum, s) => sum + s.durationMs, 0);
     if (statements.length === 0 || durationMs < options.SlowQueryMs) {
       return;

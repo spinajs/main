@@ -8,7 +8,7 @@ import type { Log } from '@spinajs/log-common';
 import { ManualClock } from '@spinajs/util';
 import type { Builder } from '../src/builders.js';
 import { Orm } from '../src/orm.js';
-import { LogSlowQuerySink, MAX_PENDING_SLOW_QUERY_CAPTURES, recordStatement, setStatementRecording, SLOW_QUERY_SINK_TIMEOUT_MS, SlowQueryMiddleware, SlowQuerySink, statementRecording } from '../src/explain/index.js';
+import { LogSlowQuerySink, MAX_PENDING_SLOW_QUERY_CAPTURES, setStatementRecording, SLOW_QUERY_SINK_TIMEOUT_MS, SlowQueryMiddleware, SlowQuerySink, statementRecording } from '../src/explain/index.js';
 import type { ExecutedStatement, ExplainOptions, QueryPlan, SlowQueryRecord } from '../src/explain/index.js';
 import { FakeSqliteDriver, ormApp, slowQueryMiddleware as middleware } from './misc.js';
 import '../src/bootstrap.js';
@@ -37,7 +37,9 @@ class ExplainingDriver extends FakeSqliteDriver {
   public execute(builder: Builder<unknown>): Promise<unknown[]> {
     const ranOn = ExplainingDriver.ranOn ?? this;
     ExplainingDriver.ranOn = undefined;
-    recordStatement(builder, { ...ExplainingDriver.next, driver: ranOn, traceId: TRACE_ID, spanId: SPAN_ID });
+    if (statementRecording()) {
+      (builder.Executed ??= []).push({ ...ExplainingDriver.next, driver: ranOn, traceId: TRACE_ID, spanId: SPAN_ID });
+    }
     return Promise.resolve([]);
   }
 
@@ -192,7 +194,7 @@ describe('SlowQueryMiddleware', () => {
     enable();
     const insert = driver().insert().into('users');
 
-    recordStatement(insert, { sql: 'INSERT INTO users (Name) VALUES (?)', bindings: ['ann'], rawSql: false, durationMs: 300, driver: driver() });
+    insert.Executed = [{ sql: 'INSERT INTO users (Name) VALUES (?)', bindings: ['ann'], rawSql: false, durationMs: 300, driver: driver() }];
     middleware().afterQueryExecution(insert);
     await middleware().idle();
 
@@ -206,8 +208,7 @@ describe('SlowQueryMiddleware', () => {
     enable();
     const insert = driver().insert().into('users');
 
-    recordStatement(insert, { sql: 'INSERT INTO users (Name) VALUES (?)', bindings: ['ann'], rawSql: false, durationMs: 150, driver: driver() });
-    recordStatement(insert, { sql: 'INSERT INTO users (Name) VALUES (?)', bindings: ['bob'], rawSql: false, durationMs: 150, driver: driver() });
+    insert.Executed = ['ann', 'bob'].map((name) => ({ sql: 'INSERT INTO users (Name) VALUES (?)', bindings: [name], rawSql: false, durationMs: 150, driver: driver() }));
     middleware().afterQueryExecution(insert);
     await middleware().idle();
 
