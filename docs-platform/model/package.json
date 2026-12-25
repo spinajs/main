@@ -5,11 +5,18 @@
   "exports": {
     "./content-rules": "./src/content-rules.ts",
     "./files": "./src/files.ts",
+    "./package-readme": "./src/package-readme.ts",
+    "./page-template": "./src/page-template.ts",
     "./build-index": "./src/build-index.ts",
     "./index-types": "./src/index-types.ts",
     "./site-origin": "./src/site-origin.ts",
     "./markdown-conventions": "./src/markdown-conventions.ts",
-    "./index-groups": "./src/index-groups.ts"
+    "./index-groups": "./src/index-groups.ts",
+    "./index-page": "./src/index-page.ts",
+    "./package-facts": "./src/package-facts.ts",
+    "./release-line": "./src/release-line.ts",
+    "./framework-version": "./src/framework-version.ts",
+    "./whats-new-page": "./src/whats-new-page.ts"
   },
   "bin": {
     "docs-build-index": "./bin/build-index.mjs"

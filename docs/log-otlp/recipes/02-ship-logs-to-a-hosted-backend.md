@@ -18,8 +18,7 @@ Ship production logs straight to a hosted observability backend that accepts OTL
 
 1. Wrap the OTLP target in a `FallbackGroupTarget` whose last child is a `JsonFileTarget`. Read the endpoint and the key from the environment, so neither lands in the repository.
 
-```js
-// config/logger.prod.js
+```js title="config/logger.prod.js"
 export default {
   logger: {
     targets: [

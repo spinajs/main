@@ -35,7 +35,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/spinajs/validation.git"
+    "url": "git+https://github.com/spinajs/main.git"
   },
   "keywords": [
     "spinajs",
@@ -45,9 +45,9 @@
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/core)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/spinajs/validation/issues"
+    "url": "https://github.com/spinajs/main/issues"
   },
-  "homepage": "https://github.com/spinajs/validation#readme",
+  "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
     "@types/ajv-merge-patch": "^4.1.2",
     "zod": "4.6.5"
