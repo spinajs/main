@@ -101,14 +101,14 @@ export async function main(): Promise<void> {
 
 ## Run the CLI from your own entry point
 
-The `spinajs` bin registers its argv provider, runs bootstrappers, resolves `Configuration`, imports the [`system.cli.imports`](01-running-the-cli.md#configuration) modules, runs the bootstrappers registered meanwhile ([Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers)) and then resolves `Cli`, in that order. Your own bin does the same and decides the exit codes and the output of errors. It needs no argv provider: without one, `Cli` filters `process.argv` as the stock bin does. The import of `system.cli.imports` is part of the stock bin only; import your modules directly instead.
+The `spinajs` bin registers its argv provider, runs bootstrappers, resolves `Configuration`, imports the [`system.cli.imports`](01-running-the-cli.md#configuration) modules, runs the bootstrappers registered meanwhile ([Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers)), registers all configuration schemas again and then resolves `Cli`, in that order. The second registration stops the run on a value that a module loaded after `Configuration` refuses; without it [the value is only logged](../configuration/06-schema-validation.md#schemas-stop-on-a-value-a-late-module-refuses). Your own bin does the same and decides the exit codes and the output of errors. It needs no argv provider: without one, `Cli` filters `process.argv` as the stock bin does. The import of `system.cli.imports` is part of the stock bin only; import your modules directly instead.
 
 Write one when the tool needs its own name or exit codes. To replace `Cli` or a shipped command, a `system.cli.imports` module is enough.
 
 ```ts sample
 #!/usr/bin/env node
 import { Bootstrapper, DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, CONFIGURATION_SCHEMA, registerConfigurationSchema, type IConfigurationSchema } from '@spinajs/configuration';
 import { Cli, CommanderError } from '@spinajs/cli';
 import '@spinajs/log';
 
@@ -132,6 +132,8 @@ async function acme(): Promise<void> {
     await runPendingBootstrappers();
     await DI.resolve(Configuration);
     await runPendingBootstrappers();
+    // Throws on a value refused by a module that a config file imports.
+    for (const schema of DI.get(Array.ofType<IConfigurationSchema>(CONFIGURATION_SCHEMA.key)) ?? []) registerConfigurationSchema(schema);
     await DI.resolve(Cli);
     process.exit(process.exitCode ?? 0);
   } catch (err) {
@@ -155,7 +157,7 @@ void acme();
 
 ## Best practices
 
-- Copy the bin's sequence (bootstrappers, configuration, bootstrappers again, `Cli`) in your own entry point, and add registrations before `DI.resolve(Cli)`.
+- Copy the bin's sequence (bootstrappers, configuration, bootstrappers again, schemas again, `Cli`) in your own entry point, and add registrations before `DI.resolve(Cli)`.
 - Override `translate()` and call `super.translate()` first, so `@spinajs/intl` still applies when it is configured.
 
 ## Related

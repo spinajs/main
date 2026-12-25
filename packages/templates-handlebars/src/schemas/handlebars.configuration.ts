@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 // Handlebars CompileOptions, passed to Handlebars.compile() as is: keys not listed here are not checked.
 export const HANDLEBARS_TEMPLATES_CONFIGURATION_SCHEMA = {
@@ -22,11 +21,3 @@ export const HANDLEBARS_TEMPLATES_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(HANDLEBARS_TEMPLATES_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class HandlebarsTemplatesConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(HANDLEBARS_TEMPLATES_CONFIGURATION_SCHEMA);
-  }
-}

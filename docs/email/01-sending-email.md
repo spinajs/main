@@ -89,7 +89,7 @@ All logs go to the `email` logger. Recipient addresses appear only at trace leve
 
 ## Configuration
 
-The `email` section is validated by the schema `spinajs/email.configuration.schema.json`. The schema registers itself when the package is imported, and again from the `EmailBootstrapper` bootstrapper.
+The `email` section is validated by the schema `spinajs/email.configuration.schema.json`. The schema registers itself when the package is imported.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
@@ -140,7 +140,6 @@ export default {
 | --- | --- | --- | --- | --- |
 | Email service | `EmailService`, singleton, resolved by type | `DefaultEmailService` | your subclass | [Replacing or extending `EmailService`](03-email-service.md) |
 | Transport | `EmailSender`, new instance per connection | none | `BlackHoleEmailSender`, `EmailSenderSmtp` | [Transports](02-transports.md) |
-| Config schema | `Bootstrapper` `EmailBootstrapper` | registers the schema | none | not meant to be replaced |
 
 ## Important behaviour
 

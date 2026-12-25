@@ -84,7 +84,7 @@ const config = {
 };
 ```
 
-`INTL_CONFIGURATION_SCHEMA` checks the section at boot: `locales` must be a list of non-empty strings, and `defaultLocale` and `queryParameter` non-empty strings (`null` is refused). A missing key gets the default of the table above. Other keys pass. `IntlConfigBootstrapper` registers the schema again at boot, so it survives a `DI.clearCache()`.
+`INTL_CONFIGURATION_SCHEMA` checks the section at boot: `locales` must be a list of non-empty strings, and `defaultLocale` and `queryParameter` non-empty strings (`null` is refused). A missing key gets the default of the table above. Other keys pass.
 
 ## Services and extension points
 

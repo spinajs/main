@@ -13,7 +13,7 @@ import {
 import type { SchedulerConfig } from '../interfaces.js';
 // The CLI imports command files one by one, never the package index, so the runtime
 // registrations the service needs are pulled in here.
-import '../bootstrap.js';
+import '../schemas/scheduler.configuration.js';
 import '../service/DefaultSchedulerService.js';
 import '@spinajs/durable';
 

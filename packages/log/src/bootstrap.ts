@@ -1,9 +1,9 @@
-import { Configuration, registerConfigurationSchema } from "@spinajs/configuration";
+import { Configuration } from "@spinajs/configuration";
 import { Autoinject, Bootstrapper, Container, DI, Injectable, SyncService, type IContainer } from "@spinajs/di";
 import { Log, setLogContextProvider } from "@spinajs/log-common";
 import { ambientLogContext } from "./trace-context.js";
 import { wirePerfScope } from "./perf.js";
-import CONFIGURATION_SCHEMA from "./schemas/log.configuration.js";
+import "./schemas/log.configuration.js";
 import { inspect, types } from "node:util";
 
 // Long enough for a buffered File / Loki / OTLP target to write the fatal entry, short enough not to hang a crashed app.
@@ -95,8 +95,6 @@ export class LogBotstrapper extends Bootstrapper {
   protected Container!: IContainer;
 
   public bootstrap(): void {
-    registerConfigurationSchema(CONFIGURATION_SCHEMA);
-
     // Best-effort teardown drain: on a CLEAN process exit, force-flush every
     // logger's targets so buffered File / Loki / OTLP entries are written out.
     // beforeExit does NOT run on hard exits ( process.exit / signals / crashes ),

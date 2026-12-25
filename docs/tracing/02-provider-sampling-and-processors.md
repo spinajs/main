@@ -5,7 +5,7 @@
 ## How it works
 
 1. Importing `@spinajs/tracing` registers `TRACING_CONFIGURATION_SCHEMA` and `TracingBootstrapper`.
-2. `TracingBootstrapper.bootstrap()` registers the schema in its own container too, then waits for `Configuration` to resolve (or takes it at once when it already did).
+2. `TracingBootstrapper.bootstrap()` waits for `Configuration` to resolve (or takes it at once when it already did).
 3. `readTracingOptions(configuration)` turns `tracing.*` into `TracingOptions`.
 4. `ensureTracing(options)` registers the provider, an `AsyncLocalStorage` context manager and the W3C propagator (`traceparent`, `tracestate`, `baggage`) with the OpenTelemetry API, and stores the outcome for `tracingState()`.
 5. A package or your code adds span processors to `tracingState().hub`. Until one is there, no span is recorded.

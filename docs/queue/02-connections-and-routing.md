@@ -57,7 +57,7 @@ Reading any other route option, in `QueueClient.getRouteOption(message, key)`: t
 | `queue.routing.<Name>.onEventFailure` | `'drop' \| 'retry'` | `'drop'` | | What a failed event handler leads to: `'drop'` acks the event, `'retry'` retries it like a job, into the failing subscriber only, and dead-letters it once `maxRetries` is used up |
 | `queue.routing.<Name>.groupBy` | `string` | unset | a message field name, not blank; `true`, `false`, a number or `null` fail the boot instead of becoming the name `'true'` or `'5'` | SQS FIFO: the field whose value is the `MessageGroupId`. A route to a `.fifo` queue needs it |
 
-`backoff`, `onEventFailure`, `groupBy` and `maxRetries` are checked at boot by the `queue.routing` configuration schema, which the queue registers when it is imported and again in `QueueBootstrapper`. The schema also states the shape of a route: a string, an object, or an array of those.
+`backoff`, `onEventFailure`, `groupBy` and `maxRetries` are checked at boot by the `queue.routing` configuration schema, which the queue registers when it is imported. The schema also states the shape of a route: a string, an object, or an array of those.
 
 Each transport decides which connection keys it reads; check its docs.
 
