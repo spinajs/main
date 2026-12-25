@@ -137,7 +137,7 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 }
 ```
 
-- **A monthly report**: queue a new mail from a [scheduled task](../04-deferred-sending.md#send-a-monthly-usage-report). `schedule: { cron }` sends only the first one.
+- **A monthly report**: queue a new mail from a [scheduled task](../04-deferred-sending.md#send-a-monthly-usage-report). `schedule: { cron }` works only on a transport that repeats messages.
 - **Fewer retries for mail that is worthless late**, eg. a sign-in code: set `retryCount` per mail, or send it with `send()`.
 - **Queue from the shell**: `spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report" -e usage-report.mjml -m ./report-model.json --deferred`.
 - **Run the worker in code** instead of the CLI: `await (await DI.resolve(EmailService)).processDeferredEmails()`.
