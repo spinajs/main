@@ -8,7 +8,7 @@ import type { AuthnContext, SessionHandle } from '@spinajs/authn/contracts';
 import { AuthnSession, publicOriginOf } from '@spinajs/authn-http';
 import { sessionCookie } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import { BaseController, BasePath, Body, CsrfExempt, Del, Get, Header, OnError, Param, Post, RateLimit, isTrustedPeer } from '@spinajs/http';
+import { BaseController, BasePath, Body, CsrfExempt, Del, Get, Header, OnError, Param, Post, Public, RateLimit, isTrustedPeer } from '@spinajs/http';
 import type { ErrorContext, Request } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
@@ -119,6 +119,7 @@ export class OidcController extends BaseController {
   protected Hooks: Hooks;
 
   @Get(':provider')
+  @Public('starts a sign-in at the identity provider, before there is a session')
   @OidcRateLimit('begin')
   public async begin(
     @Param(PROVIDER) provider: string,
@@ -140,6 +141,7 @@ export class OidcController extends BaseController {
   }
 
   @Get(':provider/callback')
+  @Public('the flow cookie and its one-time state are the guard; a link or reauth flow also needs the session that started it')
   @OidcRateLimit('callback')
   public async callback(
     @Param(PROVIDER) provider: string,
@@ -159,7 +161,12 @@ export class OidcController extends BaseController {
     return new OidcResponse(await login.callback(provider, this.requestOf({ session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept, query, cookie })));
   }
 
+  /**
+   * Starts linking the provider's account to the current session.
+   * @security cookieAuth
+   */
   @Post(':provider/link')
+  @Public('answers the login failure itself when the request has no active session')
   @OidcSessionRateLimit('link')
   public async beginLink(
     @Param(PROVIDER) provider: string,
@@ -179,7 +186,12 @@ export class OidcController extends BaseController {
     return new OidcResponse(await login.beginLink(provider, this.requestOf(facts)));
   }
 
+  /**
+   * Removes the current identity's link of the provider.
+   * @security cookieAuth
+   */
   @Del(':provider/link')
+  @Public('answers 401 itself when the request has no active session')
   @OidcSessionRateLimit('link')
   public async unlink(
     @Param(PROVIDER) provider: string,
@@ -203,6 +215,7 @@ export class OidcController extends BaseController {
   @RateLimit({ config: false })
   @OnError([ValidationFailed, InvalidArgument], () => new OidcResponse(OIDC_LOGOUT_INVALID), { stages: ['arguments'] })
   @Post(':provider/backchannel-logout')
+  @Public('the identity provider calls it; its signed logout token is the guard')
   public async backchannelLogout(
     @Param(PROVIDER) provider: string,
     @Connection() connection: OidcConnection,
@@ -224,8 +237,12 @@ export class OidcController extends BaseController {
     return new OidcResponse(await this.logout.receive(provider, form, now, { ...this.contextOf({ connection, userAgent }, now), purpose: 'request' }));
   }
 
-  /** Re-authenticates the current session at the provider; the callback refreshes its authenticatedAt (FreshAuth). */
+  /**
+   * Re-authenticates the current session at the provider; the callback refreshes its authenticatedAt (FreshAuth).
+   * @security cookieAuth
+   */
   @Get(':provider/reauth')
+  @Public('answers the login failure itself when the request has no active session')
   @OidcSessionRateLimit('reauth')
   public async reauth(
     @Param(PROVIDER) provider: string,
