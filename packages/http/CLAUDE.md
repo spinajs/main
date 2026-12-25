@@ -41,8 +41,8 @@ From `packages/http`, one file or one test:
 - **A controller descriptor is shared by every boot in the process.** Put per-boot data on `controller.Routes`, not on
   `Descriptor.Routes`. Copy a new mutable field of `IRoute` in `detachInheritedRoutes()`, or a subclass changes its
   parent.
-- **Both discovery modes give the same routes in the same order.** Change `FilesystemControllerSource` and
-  `ManifestControllerSource` together.
+- **Both discovery modes give the same routes in the same order.** `FilesystemControllerSource` sorts a manifest's
+  controllers with `inScanOrder()`.
 - **Heavy parsers load on first use** (`src/lazy-modules.ts`): `typescript`, `formidable`, `csv` and `fast-xml-parser`
   have no static import, only `import type`.
 

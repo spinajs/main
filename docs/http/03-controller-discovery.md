@@ -1,6 +1,6 @@
 # Controller discovery
 
-`ControllerSource` services tell the `Controllers` loader which controller classes exist. Three ship with the package: a directory scan, a manifest reader and a DI registry reader. Add your own to mount controllers from a plugin manifest or a remote registry. `@MountWhen` mounts a controller on a condition, and `Controllers.add()` mounts one more controller after startup.
+`ControllerSource` services tell the `Controllers` loader which controller classes exist. Two ship with the package: one reads the controller directories, or the manifest when there is one, the other the DI registry. Add your own to mount controllers from a plugin manifest or a remote registry. `@MountWhen` mounts a controller on a condition, and `Controllers.add()` mounts one more controller after startup.
 
 ## How it works
 
@@ -15,16 +15,17 @@ Sources only **discover**. They never create controller instances; DI does that 
 
 ### `FilesystemControllerSource`
 
-1. Without a manifest, or in `off` mode, `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.controllers')` lists every `.ts` and `.js` file (not `.d.ts`) under each directory in `system.dirs.controllers`.
-2. The scan returns one entry per exported class of each file. A default-exported class counts as one export.
-3. An export is a controller when its prototype extends `BaseController` or carries the route descriptor (`CONTROLLED_DESCRIPTOR_SYMBOL`). DTO classes and helpers in the same file are skipped; several controllers in one file are all found.
+It asks `effectiveManifestOf(container)` for the effective manifest mode and manifest, lists the classes, and keeps the ones that are controllers: the prototype extends `BaseController` or carries the route descriptor (`CONTROLLED_DESCRIPTOR_SYMBOL`). DTO classes and helpers in the same file are skipped; several controllers in one file are all found.
 
-### `ManifestControllerSource`
+**In `off` mode, or in `prefer` mode without a manifest**, `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.controllers')` lists every `.ts` and `.js` file (not `.d.ts`) under each directory in `system.dirs.controllers`, with one entry per exported class. A default-exported class counts as one export.
 
-1. It reads the effective manifest mode and manifest from `effectiveManifestOf(container)`. In `off` mode, or `prefer` without a registered manifest, it returns nothing; `require` without a manifest throws `ManifestMissing`.
-2. Otherwise it returns the classes the manifest lists in `controllers`, re-sorted the way the directory scan orders files (`glob`'s locale-aware sort, not the compiler's code-unit order), so routes register in the same order in both modes. The manifest loads the controllers discovery finds: for the app, the ones a file under the `system.dirs.controllers` of its build exports, and for each package, the ones under the dirs that package's config declares. An app's other controllers stay listed with `mountedBy` and are skipped here, so they run only if a registration does (see [The app's own classes](../manifest/05-the-apps-own-classes.md)). An abstract base, or a package controller another source mounts (authz-http's explain route) is not listed. Each file goes through `manifestFileFor` (root containment and hash), and entries of a listed package that is not installed are skipped.
-3. The same filter as the directory scan applies: only `BaseController` subclasses and classes with the route descriptor are kept.
-4. With a manifest in effect `FilesystemControllerSource` never scans. In `require` mode it returns nothing; in `prefer` mode it lists the same manifest entries, and the loader deduplicates by type.
+**With a manifest in effect** it lists the manifest's `controllers` and scans nothing:
+
+1. The classes come in the order the directory scan gives files (`glob`'s locale-aware sort, not the compiler's code-unit order), so routes register in the same order with and without a manifest.
+2. The manifest loads the controllers discovery finds: for the app, the ones a file under the `system.dirs.controllers` of its build exports, and for each package, the ones under the dirs that package's config declares. An app's other controllers stay listed with `mountedBy` and are skipped here, so they run only if a registration does (see [The app's own classes](../manifest/05-the-apps-own-classes.md)). An abstract base, or a package controller another source mounts (authz-http's explain route) is not listed.
+3. Each file goes through `manifestFileFor` (root containment and hash), and entries of a listed package that is not installed are skipped.
+
+`require` mode without a manifest throws `ManifestMissing`.
 
 ### `DiRegistryControllerSource`
 
@@ -106,7 +107,7 @@ The app loads configuration files only of packages in the `@spinajs` scope (see 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ControllerSource` | Abstract class `ControllerSource` (an `AsyncService`); list `Array.ofType(ControllerSource)`, each a singleton; resolved by `Controllers.getSources()` and by the `http:controllers:cache` command | `FilesystemControllerSource`, `ManifestControllerSource`, `DiRegistryControllerSource` | `ExplainControllerSource` in `@spinajs/authz-http` (mounts a debug controller outside production only) | Add one with `@Injectable(ControllerSource)`. Remove one with `DI.unregister(FilesystemControllerSource)` before `Controllers` resolves, or override `Controllers.getSources()`. |
+| `ControllerSource` | Abstract class `ControllerSource` (an `AsyncService`); list `Array.ofType(ControllerSource)`, each a singleton; resolved by `Controllers.getSources()` and by the `http:controllers:cache` command | `FilesystemControllerSource`, `DiRegistryControllerSource` | `ExplainControllerSource` in `@spinajs/authz-http` (mounts a debug controller outside production only) | Add one with `@Injectable(ControllerSource)`. Remove one with `DI.unregister(FilesystemControllerSource)` before `Controllers` resolves, or override `Controllers.getSources()`. Without `FilesystemControllerSource` the controllers of the manifest are not listed either. |
 | Registered controller | `BaseController` list | none | any class | `DI.register(MyController).as(BaseController)` at module top level or in a `Bootstrapper`, before `Controllers` resolves. |
 
 ### `ControllerSource`: custom implementation

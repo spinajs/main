@@ -12,7 +12,7 @@ import { hashManifest, type Manifest } from '@spinajs/manifest';
 import { testManifest, type TestApp } from '@spinajs/testing';
 
 import { dir, httpApp, req } from './common.js';
-import { BaseController, ControllerSource, Controllers, FilesystemControllerSource, HttpServer, ManifestControllerSource } from '../src/index.js';
+import { BaseController, ControllerSource, Controllers, FilesystemControllerSource, HttpServer } from '../src/index.js';
 import { OptionalUnionScalarController } from './optional-union-scalar/src/controllers.js';
 
 const FIXTURE = dir('optional-union-scalar');
@@ -36,7 +36,6 @@ async function boot(manifest?: Manifest): Promise<TestApp> {
     const app = await httpApp({
       register: (c) => {
         c.unregister(ControllerSource, FilesystemControllerSource);
-        c.unregister(ControllerSource, ManifestControllerSource);
         c.register(OptionalUnionScalarController).as(BaseController);
       },
       resolve: [Intl, Controllers],
