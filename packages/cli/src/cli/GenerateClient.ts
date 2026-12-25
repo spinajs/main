@@ -3,7 +3,7 @@ import { basename, extname, resolve } from 'node:path';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
 import { writeOutput } from '../write-output.js';
-import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptions, unavailableFlag, type GenerateClientFlags } from '../generateClientFlags.js';
+import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptions, type GenerateClientFlags } from '../generateClientFlags.js';
 
 @Command('generate:client', 'Writes a typed client from app.manifest.json')
 @Option('-m, --manifest <path>', false, 'application manifest file', 'app.manifest.json')
@@ -28,12 +28,9 @@ export class GenerateClient extends CliCommand {
   public async execute(options: GenerateClientFlags): Promise<void> {
     // Loaded lazily: @spinajs/client is an optional peer, command discovery must not need it.
     const { readManifest } = await import('@spinajs/manifest');
-    const { generateClientFiles, GENERATOR_TARGETS } = await optionalPeer('@spinajs/client', 'to use generate:client', () => import('@spinajs/client'));
+    const { generateClientFiles } = await optionalPeer('@spinajs/client', 'to use generate:client', () => import('@spinajs/client'));
 
     const filesOptions = toFilesOptions(options);
-    const refused = unavailableFlag(options, GENERATOR_TARGETS);
-    if (refused) throw new Error(`${refused} is not available in this version`);
-
     const out = resolve(options.out);
     const files = await generateClientFiles({ ...filesOptions, manifest: await readManifest(options.manifest), basename: basename(out, extname(out)), fileExtension: extname(out) === '.mts' ? '.mts' : '.ts' });
     const targets = outputPaths(out, files);

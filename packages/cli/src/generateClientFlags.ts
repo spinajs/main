@@ -1,5 +1,5 @@
 import { dirname, join } from 'node:path';
-import type { GenerateClientFilesOptions, GeneratedFile, GeneratorTarget } from '@spinajs/client';
+import type { GenerateClientFilesOptions, GeneratedFile } from '@spinajs/client';
 
 export interface GenerateClientFlags {
   manifest: string;
@@ -21,8 +21,6 @@ export interface GenerateClientFlags {
   importExtension?: 'js' | 'ts' | 'none';
   check?: boolean;
 }
-
-type TargetTable = Readonly<Record<GeneratorTarget, { readonly available: boolean }>>;
 
 export function parseList(value: string): string[] {
   return value
@@ -73,24 +71,6 @@ export function toFilesOptions(flags: GenerateClientFlags): Omit<GenerateClientF
     msw: flags.msw,
     importExtension: flags.importExtension,
   };
-}
-
-/** The first requested flag whose emitter has not landed, as the user typed it. */
-export function unavailableFlag(flags: GenerateClientFlags, targets: TargetTable): string | undefined {
-  const requested: [string, GeneratorTarget[]][] = [
-    ...(flags.hooks ?? []).map((h): [string, GeneratorTarget[]] => [`--hooks ${h}`, [h as GeneratorTarget]]),
-    ...([
-      [flags.zod, '--zod', ['zod']],
-      [flags.models, '--models', ['models']],
-      [flags.socketHooks, '--socket-hooks', ['socket-hooks']],
-      [flags.server, '--server', ['server']],
-      [flags.next, '--next', ['server', 'next']],
-      [flags.mocks, '--mocks', ['mocks']],
-      [flags.msw, '--msw', ['msw']],
-    ] as [boolean | undefined, string, GeneratorTarget[]][]).flatMap(([on, flag, t]): [string, GeneratorTarget[]][] => (on ? [[flag, t]] : [])),
-  ];
-  // A target the installed @spinajs/client does not list is as unavailable as one it lists as not landed.
-  return requested.find(([, ts]) => ts.some((t) => !targets[t]?.available))?.[0];
 }
 
 /** The first file is the client, written to `out` as given; companions sit beside it. */

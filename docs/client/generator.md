@@ -105,7 +105,7 @@ For a script that needs one part, or writes a file of its own from the same data
 | `buildClientModel(manifest, options?)` | the manifest as the generator sees it: `ClientModel` with `controllers`, `sockets` and `manifestHash` |
 | `emitZod(model, options, clientModule)`, `emitMocks(model, clientModule)`, `emitMsw(model, clientModule, mocksModule)` | the contents of one file, as `{ contents, diagnostics }`. The module arguments are import specifiers, such as `./client.js` |
 | `mswPaths(path)` | the MSW paths of one Express 5 path |
-| `GENERATOR_TARGETS`, `requestedTargets(options)` | the known targets, and those that a set of options asks for |
+| `requestedTargets(options)` | the targets that a set of options asks for |
 
 A `ControllerModel` has `key` (`users`), `base` (`Users`), `entry` (the manifest entry) and `routes`. A `RouteModel` has `name`, `method`, `fullPath`, `returns` (the TypeScript of the reply), `args` (`name`, `type`, `required`, `wire`), `pagination` and `kind`: `query` for GET, `none` for HEAD and file routes, `mutation` for the rest. This one lists every call:
 

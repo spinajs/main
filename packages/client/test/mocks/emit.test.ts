@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Manifest } from '@spinajs/manifest';
-import { buildClientModel, emitMocks, generateClient, generateClientFiles, GENERATOR_TARGETS, type GeneratedFile, type GenerateClientFilesOptions, type GeneratorTarget } from '../../src/index.js';
+import { buildClientModel, emitMocks, generateClient, generateClientFiles, requestedTargets, type GeneratedFile, type GenerateClientFilesOptions } from '../../src/index.js';
 import { appBasicManifest, corpusManifest } from '../support/fixture.js';
 import { clearMocks, loadMocks, mockFunction, serverCheck } from '../support/mocks.js';
 import { typecheckFiles } from '../support/typecheck.js';
@@ -85,10 +85,9 @@ describe('client.mocks.ts', function () {
   });
 
   it('is a leaf: no generated file imports client.mocks.ts or client.msw.ts, and runtime/ and formats/ never import mocks/', async () => {
-    // Every target that writes a file of its own; the next emitter that lands joins this list.
-    const writing = (Object.keys(GENERATOR_TARGETS) as GeneratorTarget[]).filter((t) => GENERATOR_TARGETS[t].available);
-    expect(writing).to.deep.equal(['react-query', 'swr', 'zod', 'models', 'socket-hooks', 'server', 'next', 'mocks', 'msw']);
+    // Every target; a new one joins this list.
     const options: GenerateClientFilesOptions = { manifest: await appBasicManifest(), hooks: ['react-query', 'swr'], zod: true, models: true, socketHooks: true, next: true, mocks: true, msw: true };
+    expect(requestedTargets(options)).to.deep.equal(['react-query', 'swr', 'zod', 'models', 'socket-hooks', 'server', 'next', 'mocks', 'msw']);
     for (const basename of ['client', 'api']) {
       const files = await generateClientFiles({ ...options, basename });
       expect(files.map((f) => f.path)).to.include(`${basename}.mocks.ts`);
