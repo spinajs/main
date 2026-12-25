@@ -298,6 +298,13 @@ export async function seedTestFiles(): Promise<string[]> {
 
 - Subclass `fsNative` instead of `fs` when files live on local disk: you keep the sandbox, zip and stream handling.
 - Override `doHash()` and `doMetadata()` when `resolvePath()` cannot return a local path.
+- When the backend cannot zip, unzip or read metadata itself, work on local copies with `withLocalCopies(this, temp, paths, work)`. Only for a provider whose `download()` makes a copy: a local provider returns the file itself, which would be deleted. The function downloads the files, calls `work` with their local paths in the same order and deletes them from `temp`, the provider your `doDownload()` writes to, also when a step fails:
+
+  ```ts
+  protected doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
+  }
+  ```
 - Make `doUpload()` accept directories if callers will `copy()` directories into your provider from `fsNative`.
 - Honour `options.exclusive` in `doUpload()`: throw `ResourceDuplicated` when `dest` exists, atomically if the backend can create-if-absent. Callers such as `@spinajs/configuration-http` rely on it to not overwrite a file.
 - Honour `options.exclusive` in `doWriteStream()` the same way, or throw `MethodNotImplemented` when it is set and the backend cannot create a key only if it is absent. Never ignore it: `@spinajs/upload` relies on it. `options` arrives normalised: always an object, and `readStream` is `undefined` when the caller passed none.
