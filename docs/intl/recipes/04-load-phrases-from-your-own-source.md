@@ -18,13 +18,13 @@ Your translators do not edit JSON files in the repository: they work in a spread
 1. Extend `TranslationSource` and implement `load()`. Return `{ [locale]: { [phrase]: translation } }`; a value may also be a plural object (`{ one, few, many, other }`).
 2. Read your settings through the injected `this.Configuration` and log through `this.Log` (named `intl`).
 3. Return `{}` when the source is unavailable. A thrown error fails `Intl.resolve()` and every service that waits for it.
-4. Decide the precedence. Between sources, the **first** value of a phrase wins. To override the locale files, put your source before them: unregister the file sources, register yours, then register them again.
+4. Register it under `TranslationSource`. It runs after the file sources, and the **last** value of a phrase wins, so your phrases replace those of the locale files.
 
 ```ts sample
 import '@spinajs/log';
 import { readFile } from 'node:fs/promises';
 import { DI } from '@spinajs/di';
-import { Intl, JsonTranslationSource, JsTranslationSource, TranslationSource } from '@spinajs/intl';
+import { Intl, TranslationSource } from '@spinajs/intl';
 
 // Tab-separated export from the translators' spreadsheet, one row per phrase:
 // locale<TAB>phrase<TAB>translation
@@ -59,12 +59,7 @@ class SpreadsheetTranslationSource extends TranslationSource {
   }
 }
 
-// The spreadsheet goes first, so its phrases win over the shipped locale files.
-DI.unregister(JsonTranslationSource);
-DI.unregister(JsTranslationSource);
 DI.register(SpreadsheetTranslationSource).as(TranslationSource);
-DI.register(JsonTranslationSource).as(TranslationSource);
-DI.register(JsTranslationSource).as(TranslationSource);
 
 async function main() {
   const intl = await DI.resolve(Intl);
@@ -78,15 +73,23 @@ main();
 
 1. Importing `@spinajs/intl` in Node registers `JsonTranslationSource` and `JsTranslationSource` under the `TranslationSource` key.
 2. `Intl.resolve()` resolves `Array.ofType(TranslationSource)`: every registered source, in registration order.
-3. It awaits `load()` on each one and merges the result with `_.merge(result, Locales)`, so a phrase already loaded keeps its value. Plural objects merge per category: a later source can add a missing `many`.
+3. It awaits `load()` on each one and merges the result into `Locales`, so a phrase of a later source replaces one already loaded. Plural objects merge per category: a later source can add a missing `many`.
 4. A source registered after `Intl` has resolved is never read.
 
 See [Translation sources](../03-translation-sources.md) for the merge rules and the file sources.
 
 ## Variations
 
-- **Only add phrases.** When the locale files should win, skip the reordering and register the class with `@Injectable(TranslationSource)`, or `DI.register(SpreadsheetTranslationSource).as(TranslationSource)` alone. It then runs after the file sources.
-- **Phrases in the database.** Import `@spinajs/intl-orm`: it registers `DbTranslationSource`, which loads the `intl_translations` table after the file sources. See [Database translation source](../../intl-orm/05-database-translation-source.md).
+- **Only add phrases.** When the locale files should win, your source has to run before them. Register the file sources again behind yours:
+
+  ```ts
+  DI.unregister(JsonTranslationSource);
+  DI.unregister(JsTranslationSource);
+  DI.register(SpreadsheetTranslationSource).as(TranslationSource);
+  DI.register(JsonTranslationSource).as(TranslationSource);
+  DI.register(JsTranslationSource).as(TranslationSource);
+  ```
+- **Phrases in the database.** Import `@spinajs/intl-orm`: it registers `DbTranslationSource`, which loads the `intl_translations` table after the file sources, so a row replaces the phrase of a file. See [Database translation source](../../intl-orm/05-database-translation-source.md).
 - **Filter a shipped source.** Subclass `JsonTranslationSource`, call `super.load()` and drop or rename tables, then swap the registrations:
 
   ```ts sample
@@ -113,7 +116,6 @@ See [Translation sources](../03-translation-sources.md) for the merge rules and 
 ## Pitfalls
 
 - **Registering after `Intl` resolved.** `await DI.resolve(Intl)` and then `DI.register(...)` adds a source nobody reads. Register in the module that boots the app, before anything resolves `Intl`.
-- **Expecting a later source to override.** `DI.register(MySource).as(TranslationSource)` appends: your phrases only fill gaps. Reorder as in the steps.
 - **Throwing from `load()`.** One failing backend stops the boot. Catch, log and return `{}`.
 - **Locale names that do not match.** Your source and the files must use the same locale codes; `pl` and `pl-PL` are two tables.
 

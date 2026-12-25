@@ -9,7 +9,7 @@ It translates phrases, not model columns. Model columns are [Translatable models
 1. Importing `@spinajs/intl-orm` registers `DbTranslationSource` with `@Injectable(TranslationSource)`, after the file sources of `@spinajs/intl` (`JsonTranslationSource`, `JsTranslationSource`), which its own import of `@spinajs/intl` registers first.
 2. The `Intl` service of `@spinajs/intl` (`SpineJsInternationalizationFromJson`) resolves at startup. Its `resolve()` resolves `Array.ofType(TranslationSource)` and calls `load()` on each source in list order.
 3. `DbTranslationSource.load()` runs `IntlTranslation.all()`, groups the rows by `Lang` and returns `{ [Lang]: { [Key]: Value } }`.
-4. `Intl` merges each result with `_.merge(result, this.Locales)`: a phrase already loaded by an earlier source keeps its value.
+4. `Intl` merges each result into `Locales`: a phrase of a later source replaces the one already loaded.
 
 ```mermaid
 sequenceDiagram
@@ -23,7 +23,7 @@ sequenceDiagram
   Db->>T: IntlTranslation.all()
   T-->>Db: rows
   Db-->>Intl: { [Lang]: { [Key]: Value } }
-  Intl->>Intl: _.merge(result, Locales)
+  Intl->>Intl: _.merge(Locales, result)
 ```
 
 ## Configuration
@@ -121,7 +121,8 @@ export class CmsLabelTranslationSource extends TranslationSource {
 
 - Phrases load once, when `Intl` resolves. A row changed later is not seen until the process restarts or `Intl` is resolved again.
 - `load()` reads the whole table in one query, with no paging.
-- On a key present in a file and in the table for the same language, the file wins: the file sources are registered first, and `Intl` keeps phrases already loaded.
+- On a key present in a file and in the table for the same language, the table wins: the file sources are registered first, and the last value of a phrase stays.
+- A row without a text (`Value` is `NULL` or empty) also replaces the phrase of the file. To use the text of the file, delete the row.
 - Two rows with the same `Key` and `Lang` cannot exist: the migration adds the unique index `intl_translations_idx`. `InsertOrUpdate` without `Id` conflicts on it (`Key`, `Lang`).
 - `intl_translations.Key` is `string(32)`. Longer phrase keys need your own migration that widens the column.
 - `load()` queries through the `IntlTranslation` model, so `Orm` must have opened the `default` connection before `Intl` resolves.
@@ -130,7 +131,7 @@ export class CmsLabelTranslationSource extends TranslationSource {
 
 - Resolve `Orm` before `Intl` in your bootstrap.
 - Use short, stable keys (`cart.empty`) rather than full sentences as `Key`, given the 32-character column.
-- Keep a phrase in one place, file or table, to avoid the file silently winning.
+- Ship the default text in a locale file and keep only the changed phrases in the table.
 
 ## Examples
 

@@ -17,7 +17,7 @@ async function globIn(dirs: string[], pattern: string): Promise<string[][]> {
 export class JsonTranslationSource extends TranslationSource {
   public async load(): Promise<{}> {
     const localeDirs = this.Configuration.get<string[]>('system.dirs.locales');
-    let translations = {};
+    const translations = {};
 
     (await globIn(localeDirs, '*.json'))
       .reduce((prev, current) => {
@@ -44,7 +44,7 @@ export class JsonTranslationSource extends TranslationSource {
           return;
         }
 
-        translations = _.merge({ [lang]: (data as any)[lang] ?? data }, translations);
+        _.merge(translations, { [lang]: (data as any)[lang] ?? data });
       });
 
     return translations;
@@ -55,7 +55,7 @@ export class JsonTranslationSource extends TranslationSource {
 export class JsTranslationSource extends TranslationSource {
   public async load(): Promise<{}> {
     const localeDirs = this.Configuration.get<string[]>('system.dirs.locales');
-    let translations = {};
+    const translations = {};
 
     const files = (await globIn(localeDirs, '*.{js,cjs}'))
       .reduce((prev, current) => {
@@ -83,7 +83,7 @@ export class JsTranslationSource extends TranslationSource {
         continue;
       }
 
-      translations = _.merge({ [lang]: (data as any)[lang] ?? data }, translations);
+      _.merge(translations, { [lang]: (data as any)[lang] ?? data });
     }
 
     return translations;

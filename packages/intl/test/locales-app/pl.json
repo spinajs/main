@@ -1,0 +1,6 @@
+{
+    "hello": "cześć",
+    "%d cats": {
+        "few": "%d kotki"
+    }
+}

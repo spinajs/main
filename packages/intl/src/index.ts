@@ -119,8 +119,7 @@ export class SpineJsInternationalizationFromJson extends Intl {
     const sources = await DI.resolve(Array.ofType(TranslationSource));
 
     for (const s of sources) {
-      const translations = await s.load();
-      this.Locales = _.merge(translations, this.Locales);
+      _.merge(this.Locales, await s.load());
     }
   }
 
