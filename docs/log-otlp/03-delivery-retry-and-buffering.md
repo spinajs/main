@@ -8,8 +8,8 @@
 2. A flush starts when the buffer reaches `bufferSize`, on the `interval` timer, or on `forceFlush()`. Only one flush runs at a time; a flush requested during another one joins it.
 3. The flush takes the whole buffer and calls `OtlpLogTarget.send(batch)`.
 4. `send()` builds the payload and runs `AxiosInstance.post("/v1/logs", payload)` inside `RetryPipeline`:
-   1. A failure that `isRetryableOtlpError()` accepts is retried, up to 5 retries after the first attempt.
-   2. The delay is the `Retry-After` header when the response has one (`retryAfterMs()`), capped at 5 s, otherwise exponential backoff from 1 s, capped at 5 s, with jitter.
+   1. A transient failure (see [Error classification](#error-classification)) is retried, up to 5 retries after the first attempt.
+   2. The delay is the `Retry-After` header when the response has one, capped at 5 s, otherwise exponential backoff from 1 s, capped at 5 s, with jitter.
    3. Any other failure leaves the pipeline at once.
 5. On success: `HasError = false`, `Error = null`, the overflow warning is re-armed, and a `trace` line is logged.
 6. On a retryable failure after the last retry: `HasError = true`, an `error` line is logged, and `Queue.requeueFront(batch)` puts the batch back at the front of the buffer for the next flush. After `dispose()` the batch is dropped as in step 7 instead.
@@ -44,7 +44,7 @@ sequenceDiagram
 
 ## Error classification
 
-`isRetryableOtlpError(error)` decides between requeue and drop:
+`isRetryableHttpStatus(status)` of [`@spinajs/util`](../util/17-http-and-network-helpers.md) decides, both for a retry and between requeue and drop:
 
 | Failure | Example | Retryable | Outcome after retries |
 | --- | --- | --- | --- |
@@ -53,16 +53,9 @@ sequenceDiagram
 | HTTP `502`, `503`, `504` | gateway or upstream down | yes | Batch requeued |
 | Any other HTTP status | `400` bad payload, `401`/`403` bad credentials, `404` wrong path, `413` body too large, `500` | no | Batch dropped, `OnDropped` called |
 
-`retryAfterMs(error)` reads the `retry-after` response header:
-
-| Header value | Result |
-| --- | --- |
-| Number or numeric string (`5`, `"3"`) | seconds × 1000, at least 0 |
-| HTTP date (`Wed, 21 Oct 2026 07:28:00 GMT`) | milliseconds until that date, at least 0 |
-| Array | the first element, parsed as above |
-| Missing, empty or unparsable | `undefined`: the backoff delay is used |
-
 ## Retry policy
+
+`RetryPipeline` is `httpPushRetry()` of [`@spinajs/util`](../util/17-http-and-network-helpers.md), the policy the Loki target uses too. `Retry-After` is read as seconds or as an HTTP date; without a usable value the backoff delay is used.
 
 | Setting | Value | Configurable |
 | --- | --- | --- |
@@ -78,9 +71,8 @@ To change the policy, override `resolve()` and replace `RetryPipeline`; see [Ext
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `OtlpLogTarget.RetryPipeline` | Protected field, built in `resolve()` per target instance | `ResiliencePipelineBuilder<void>().addRetry({...})` as above | any `ResiliencePipeline<void>` | Subclass, call `super.resolve()`, then assign a new pipeline |
+| `OtlpLogTarget.RetryPipeline` | Protected field, built in `resolve()` per target instance | `httpPushRetry()`, as above | any `ResiliencePipeline<void>` | Subclass, call `super.resolve()`, then assign a new pipeline |
 | `OtlpLogTarget.send(batch)` | Protected method, wired as the queue's `onFlush` | export with retry, requeue or drop | none | Override in a subclass. It must resolve, never reject, and must either requeue or drop each batch |
-| `isRetryableOtlpError`, `retryAfterMs` | Exported functions | as described above | your own predicate | Reuse them in a custom pipeline's `ShouldHandle` and `DelayGenerator` |
 
 ## Important behaviour
 

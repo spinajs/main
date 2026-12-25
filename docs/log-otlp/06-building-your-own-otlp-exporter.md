@@ -1,13 +1,13 @@
 # Building your own OTLP exporter
 
-The mapping and retry helpers of this package are exported, so a target with another transport or another payload layout can produce the same OTLP records as `OtlpLogTarget`. Use this when subclassing `OtlpLogTarget` is not enough: no HTTP, a different batching rule, or one scope per logger.
+The mapping helpers of this package are exported, so a target with another transport or another payload layout can produce the same OTLP records as `OtlpLogTarget`. Use this when subclassing `OtlpLogTarget` is not enough: no HTTP, a different batching rule, or one scope per logger.
 
 ## How it works
 
 1. Write a class that extends `LogTarget<T>` from `@spinajs/log` and register it with `@Injectable("<TypeName>")`.
 2. In `write(entry)`, wrap the entry in an `IOtlpRecord` with an event time in nanoseconds.
 3. Build the payload with `toOtlp()`, or assemble your own envelope from `toLogRecord()`, `kv()` and `anyValue()`.
-4. Deliver it. For HTTP, classify failures with `isRetryableOtlpError()` and honour `retryAfterMs()`.
+4. Deliver it. For HTTP, classify failures with `isRetryableHttpStatus()` and honour `retryAfterMs()`, both from [`@spinajs/util`](../util/17-http-and-network-helpers.md), or run the call in its `httpPushRetry()`.
 5. Call `this.OnDropped?.(entry)` for every entry you give up on, so a `FallbackGroupTarget` can catch it.
 6. Select the class in config with `type: "<TypeName>"`.
 
@@ -17,7 +17,6 @@ The mapping and retry helpers of this package are exported, so a target with ano
 | --- | --- | --- | --- | --- |
 | `LogTarget<T>` | Abstract base class from `@spinajs/log`; your `@Injectable("<name>")` sets the token, `@Singleton()` or `@PerInstanceCheck()` the lifetime | none | `OtlpLogTarget`, `JsonTarget`, `FileTarget` and the other `@spinajs/log` targets | Implement `write()`; override `forceFlush()` and `dispose()` when you buffer |
 | `toOtlp`, `toLogRecord`, `kv`, `anyValue` | Exported functions | The OTLP mapping described in [OTLP log record mapping](02-otlp-log-record-mapping.md) | none | Call them from your target, or post-process their result |
-| `isRetryableOtlpError`, `retryAfterMs` | Exported functions | The classification described in [Delivery, retry and buffering](03-delivery-retry-and-buffering.md) | none | Use them in your own retry loop or `ResiliencePipeline` |
 
 What each helper gives you:
 
@@ -27,10 +26,6 @@ What each helper gives you:
 | `toLogRecord(record)` | `IOtlpRecord` | One OTLP `LogRecord` object |
 | `kv(obj?)` | Plain object | `[{ key, value }]` attribute list |
 | `anyValue(v)` | Any value | One OTLP `AnyValue` |
-| `isRetryableOtlpError(error)` | axios-shaped error | `true` without a response, or for `429`, `502`, `503`, `504` |
-| `retryAfterMs(error)` | axios-shaped error | Delay from the `retry-after` header in ms, or `undefined` |
-
-`isRetryableOtlpError()` and `retryAfterMs()` read `error.response.status` and `error.response.headers["retry-after"]`. With `fetch` or another client, pass an object of that shape.
 
 ## Important behaviour
 
@@ -105,14 +100,15 @@ export const logger = {
 };
 ```
 
-### Retry with `fetch` using the package's classification
+### Retry with `fetch` using the same classification
 
-A minimal exporter for runtimes without axios. It reuses `toOtlp()`, `isRetryableOtlpError()` and `retryAfterMs()`, and spills what it cannot deliver to `OnDropped`.
+A minimal exporter for runtimes without axios. It reuses `toOtlp()` and the `isRetryableHttpStatus()` and `retryAfterMs()` of `@spinajs/util`, and spills what it cannot deliver to `OnDropped`.
 
 ```ts sample
 import { Injectable, Singleton } from '@spinajs/di';
 import { ICommonTargetOptions, ILogEntry, LogTarget } from '@spinajs/log';
-import { IOtlpRecord, isRetryableOtlpError, retryAfterMs, toOtlp } from '@spinajs/log-otlp';
+import { IOtlpRecord, toOtlp } from '@spinajs/log-otlp';
+import { isRetryableHttpStatus, retryAfterMs } from '@spinajs/util';
 
 interface IFetchOtlpTargetOptions extends ICommonTargetOptions {
   options: { endpoint: string; resource?: Record<string, string> };
@@ -137,9 +133,10 @@ export class FetchOtlpLogTarget extends LogTarget<IFetchOtlpTargetOptions> {
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       let failure: unknown;
+      let response: Response | undefined;
 
       try {
-        const response = await fetch(`${this.Options.options.endpoint}/v1/logs`, {
+        response = await fetch(`${this.Options.options.endpoint}/v1/logs`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body,
@@ -150,7 +147,7 @@ export class FetchOtlpLogTarget extends LogTarget<IFetchOtlpTargetOptions> {
           return;
         }
 
-        failure = { response: { status: response.status, headers: { 'retry-after': response.headers.get('retry-after') ?? undefined } } };
+        failure = new Error(`collector answered ${response.status}`);
       } catch (networkError) {
         failure = networkError;
       }
@@ -158,11 +155,11 @@ export class FetchOtlpLogTarget extends LogTarget<IFetchOtlpTargetOptions> {
       this.HasError = true;
       this.Error = failure;
 
-      if (!isRetryableOtlpError(failure) || attempt === MAX_ATTEMPTS) {
+      if (!isRetryableHttpStatus(response?.status) || attempt === MAX_ATTEMPTS) {
         break;
       }
 
-      const delay = retryAfterMs(failure) ?? 250 * 2 ** attempt;
+      const delay = retryAfterMs(response?.headers.get('retry-after')) ?? 250 * 2 ** attempt;
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
 

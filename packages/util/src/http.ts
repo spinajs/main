@@ -1,3 +1,8 @@
+import { loggableReason } from './loggable-endpoint.js';
+import { asPlainObject } from './object.js';
+import { BackoffType } from './resilience/core.js';
+import { ResiliencePipeline, ResiliencePipelineBuilder } from './resilience/pipeline.js';
+
 /**
  * The delay in milliseconds a `Retry-After` header value asks for, in its delta-seconds ( number or numeric string )
  * or HTTP-date form; a list takes its first element. `undefined` when there is no usable value; never negative.
@@ -27,6 +32,61 @@ const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
  */
 export function isRetryableHttpStatus(status: number | undefined, statuses: readonly number[] = RETRYABLE_STATUS): boolean {
   return status === undefined || statuses.includes(status);
+}
+
+const responseOf = (error: unknown): Record<string, unknown> | undefined => asPlainObject(asPlainObject(error)?.response);
+
+function statusOf(error: unknown): number | undefined {
+  const status = responseOf(error)?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+const MAX_PUSH_DELAY_MS = 5000;
+
+/**
+ * The retry policy of a background push over HTTP ( log batches, telemetry ): 5 retries, exponential from 1 s to 5 s with
+ * jitter, or as long as `Retry-After` asks, at most 5 s. Only errors {@link isRetryableHttpStatus} accepts are retried.
+ * The operation must reject with an error that has `response.status` and `response.headers`, as axios does.
+ */
+export function httpPushRetry(): ResiliencePipeline<void> {
+  return new ResiliencePipelineBuilder<void>()
+    .addRetry({
+      MaxRetryAttempts: 5,
+      Delay: 1000,
+      MaxDelay: MAX_PUSH_DELAY_MS,
+      BackoffType: BackoffType.Exponential,
+      UseJitter: true,
+      ShouldHandle: ({ Error: error }) => error !== undefined && isRetryableHttpStatus(statusOf(error)),
+      DelayGenerator: ({ Outcome }) => {
+        const ms = retryAfterMs(asPlainObject(responseOf(Outcome.Error)?.headers)?.['retry-after']);
+        // MaxDelay does not cap a generated delay
+        return ms === undefined ? undefined : Math.min(ms, MAX_PUSH_DELAY_MS);
+      },
+    })
+    .build();
+}
+
+export interface ILoggableHttpError {
+  name: string;
+  message: string;
+  code?: string;
+  status?: number;
+}
+
+/**
+ * What a failed HTTP call may hand to a log: not the error itself, whose request configuration holds the endpoint and the
+ * headers. The message is redacted as by {@link loggableReason}.
+ */
+export function loggableHttpError(error: unknown, endpoint: string): ILoggableHttpError {
+  const isError = error instanceof Error;
+  const code = asPlainObject(error)?.code;
+  const status = statusOf(error);
+  return {
+    name: isError ? error.name : 'Error',
+    message: loggableReason(isError ? error.message : String(error), endpoint),
+    ...(typeof code === 'string' && { code }),
+    ...(status !== undefined && { status }),
+  };
 }
 
 /**

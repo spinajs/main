@@ -5,56 +5,11 @@ import { IInstanceCheck, Injectable, PerInstanceCheck } from "@spinajs/di";
 import { Log, ILogEntry, LogTarget, ICommonTargetOptions, Logger, BatchQueue } from "@spinajs/log";
 
 
-import axios, { AxiosError, AxiosInstance, isAxiosError } from "axios";
+import axios, { AxiosInstance } from "axios";
 import _ from "lodash";
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan, loggableEndpoint, loggableReason, isRetryableHttpStatus, retryAfterMs as parseRetryAfterMs } from "@spinajs/util";
+import { ResiliencePipeline, httpPushRetry, isRetryableHttpStatus, loggableEndpoint, loggableHttpError } from "@spinajs/util";
 
 export * from "./schemas/log-source-graphana-loki.configuration.js";
-
-
-class LokiPushError extends Error {
-  declare code?: string;
-  declare status?: number;
-}
-
-// The axios error itself is never logged or kept: its `config` and `request` carry the host and the Authorization header.
-function pushFailure(err: unknown, host: string): LokiPushError {
-  const failure = new LokiPushError(loggableReason(err instanceof Error ? err.message : String(err), host ?? ""));
-  failure.name = err instanceof Error ? err.name : "Error";
-  if (err instanceof Error && "code" in err && typeof err.code === "string") failure.code = err.code;
-  const status = isAxiosError(err) ? err.response?.status : undefined;
-  if (status !== undefined) failure.status = status;
-  return failure;
-}
-
-/**
- * HTTP status codes worth retrying against Loki: rate limiting and transient
- * upstream / gateway failures.
- */
-const MAX_RETRY_DELAY_MS = 5000;
-
-/**
- * Decide whether a failed Loki push is worth retrying.
- *
- * Retryable: any error without an HTTP response ( network / timeout / DNS, eg.
- * ECONNREFUSED / ETIMEDOUT / ECONNRESET / EAI_AGAIN ), or an HTTP response with
- * status 429 / 502 / 503 / 504. Everything else ( 4xx client errors like 400 /
- * 401 / 403 / 404, and any other status ) is treated as a permanent error that
- * must surface rather than loop forever.
- */
-export function isRetryableLokiError(error: unknown): boolean {
-  return isRetryableHttpStatus((error as AxiosError | undefined)?.response?.status);
-}
-
-/**
- * Read a `Retry-After` header from a Loki error response and return the delay in
- * milliseconds. Supports both the numeric ( delta-seconds ) and HTTP-date forms.
- * Returns `undefined` when there is no usable header.
- */
-export function retryAfterMs(error: unknown): number | undefined {
-  const headers = (error as AxiosError | undefined)?.response?.headers as Record<string, unknown> | undefined;
-  return parseRetryAfterMs(headers?.["retry-after"]);
-}
 
 export interface IGraphanaOptions extends ICommonTargetOptions {
 
@@ -164,23 +119,7 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
       timeout: this.Options.timeout,
     });
 
-    // one reusable pipeline: exponential backoff + jitter, 5 attempts, 1s..5s,
-    // honoring Retry-After and retrying only transient errors ( network + 429 /
-    // 502 / 503 / 504 ). Non-retryable errors fall straight through to .catch.
-    this.RetryPipeline = new ResiliencePipelineBuilder<void>()
-      .addRetry({
-        MaxRetryAttempts: 5,
-        Delay: TimeSpan.fromSeconds(1),
-        MaxDelay: TimeSpan.fromMilliseconds(MAX_RETRY_DELAY_MS),
-        BackoffType: BackoffType.Exponential,
-        UseJitter: true,
-        ShouldHandle: (o) => o.Error !== undefined && isRetryableLokiError(o.Error),
-        DelayGenerator: ({ Outcome }) => {
-          const ms = retryAfterMs(Outcome.Error);
-          return ms !== undefined ? TimeSpan.fromMilliseconds(Math.min(ms, MAX_RETRY_DELAY_MS)) : undefined;
-        },
-      })
-      .build();
+    this.RetryPipeline = httpPushRetry();
 
     // one BatchQueue owns accumulation, the periodic flush timer and the
     // maxQueue cap ( dropping the oldest ). The actual push happens in send().
@@ -288,15 +227,15 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
     } catch (err) {
       // reached only after retries are exhausted ( transient ) or immediately
       // for a non-retryable error.
-      const failure = pushFailure(err, this.Options.host);
+      const error = loggableHttpError(err, this.Options.host ?? "");
       this.HasError = true;
-      this.Error = failure;
+      this.Error = Object.assign(new Error(error.message), error);
 
-      if (isRetryableLokiError(err) && !this.Disposed) {
+      if (isRetryableHttpStatus(error.status) && !this.Disposed) {
         // retryable but exhausted: put the batch back at the front so the next
         // flush retries it. The queue enforces the maxQueue cap ( dropping the
         // oldest + onOverflow ) so the retry buffer never grows without bound.
-        this.Log.error({ error: failure }, `Cannot write log messages to graphana target - retries exhausted, retaining entries for next flush.`);
+        this.Log.error({ error }, `Cannot write log messages to graphana target - retries exhausted, retaining entries for next flush.`);
         this.Queue.requeueFront(batch);
         return;
       }
@@ -310,7 +249,7 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
         this.OnDropped?.(entry);
       }
 
-      this.Log.error({ error: failure, entries: batch.length }, "Cannot write log messages to graphana target - dropping ${entries} entries because the error is non-retryable or the target is disposed.");
+      this.Log.error({ error, entries: batch.length }, "Cannot write log messages to graphana target - dropping ${entries} entries because the error is non-retryable or the target is disposed.");
     }
   }
 }
