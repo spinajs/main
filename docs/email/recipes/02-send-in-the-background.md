@@ -150,7 +150,7 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 }
 ```
 
-- **A monthly report**: queue a new mail from a [scheduled task](../04-deferred-sending.md#send-a-monthly-usage-report). `schedule: { cron }` sends only the first one.
+- **A monthly report**: queue a new mail from a [scheduled task](../04-deferred-sending.md#send-a-monthly-usage-report). `schedule: { cron }` works only on a transport that repeats messages.
 - **Run the worker from the shell** instead of your own file: `spinajs email-server`. List the mail transport, the queue transport and the ORM driver in `system.cli.imports`, see [CLI commands](../09-cli-commands.md#email-server).
 - **Fewer retries for mail that is worthless late**, eg. a sign-in code: set `retryCount` per mail, or send it with `send()`.
 

@@ -15,7 +15,7 @@ import { OutboxRelay } from './outbox/relay.js';
 import { OutboxWriter } from './outbox/writer.js';
 import { CLAIM_FAILURE_REDELIVERY_MAX_MS, CLAIM_FAILURE_REDELIVERY_MS, queueRedelivery } from './redeliver.js';
 import { context } from '@opentelemetry/api';
-import { markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
+import { isRepeating, markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
 
 export * from './BlackHoleQueueClient.js';
 export * from './redeliver.js';
@@ -270,7 +270,12 @@ export class DefaultQueueService extends QueueService {
                     // at-least-once delivery means a job can be redelivered after it already finished
                     // ( consumer crash before ack, broker failover ). Skip re-running a job whose tracking
                     // row is already terminal so jobs stay idempotent. Acks without re-execution or rethrow.
-                    if (this.Configuration.deduplicate && JOB_TERMINAL_STATUSES.includes(jModel.Status)) {
+                    // Every repeat of a repeating job has the same JobId, so there a finished row is the previous run.
+                    const finished = JOB_TERMINAL_STATUSES.includes(jModel.Status);
+                    if (finished && isRepeating(e)) {
+                      jModel.Attempt = 0;
+                      jModel.Progress = 0;
+                    } else if (finished && this.Configuration.deduplicate) {
                       this.Log.info({ jobName: ev.Name, jobId: ev.JobId, status: jModel.Status }, 'Job ${jobName}:${jobId} already in terminal state ${status}, skipping duplicate delivery');
                       await this.beforeAck(ev, subscriptionId);
                       return;
@@ -402,9 +407,9 @@ export class DefaultQueueService extends QueueService {
     return subscriptionId;
   }
 
-  /** An event without a MessageId has nothing to be deduplicated by, so it is handled as it comes. */
+  /** Handled as they come: an event without a MessageId, and a repeating one, whose repeats all have the same MessageId. */
   protected async handleEventOnce(subscriptionId: string, message: QueueMessage, handle: () => Promise<void>): Promise<void> {
-    if (!(message instanceof QueueEvent) || !message.MessageId) {
+    if (!(message instanceof QueueEvent) || !message.MessageId || isRepeating(message)) {
       return handle();
     }
     const { service, inFlight, ttlMs } = await this.eventDedup();
