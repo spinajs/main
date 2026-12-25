@@ -28,7 +28,7 @@ filters: [{ type: 'RedactFilter', fields: ['password', 'token', 'authorization']
 | --- | --- |
 | `constructor(options?)` | Receives the config item. Call `super(options)`, read and validate your keys once. |
 | `options` | Protected; the config item. |
-| `apply(entry)` | Return the entry to keep it, a changed entry to rewrite it, `null` to drop it. Synchronous. Must not throw: an exception propagates out of the log call. |
+| `apply(entry)` | Return the entry to keep it, a changed entry to rewrite it, `null` to drop it. Synchronous. Must not throw: in `logger.filters` an exception propagates out of the log call, in `targets[].filters` the entry is lost for that target. |
 
 `LogFilter` is not a `SyncService`, but it is built by DI, so `@Autoinject()` properties work.
 

@@ -97,10 +97,19 @@ class ClosableTarget extends LogTarget<ICommonTargetOptions> {
   }
 }
 
+/** Stub fallback with a synchronous write() that throws. */
+@Singleton()
+@Injectable("SyncThrowTarget")
+class SyncThrowTarget extends LogTarget<ICommonTargetOptions> {
+  public write(): void {
+    throw new Error("sync sink");
+  }
+}
+
 // Stub targets are registered purely via the @Injectable decorator side-effect
 // and resolved by DI string name; reference them so the classes are retained
 // ( and the decorators run ) and TS does not flag them as unused.
-void [FlakyThenOkTarget, AlwaysRejectTarget, GiveUpPrimaryTarget, GiveUpOnDisposeTarget, ClosableTarget, MemoryTarget];
+void [FlakyThenOkTarget, AlwaysRejectTarget, GiveUpPrimaryTarget, GiveUpOnDisposeTarget, ClosableTarget, SyncThrowTarget, MemoryTarget];
 
 describe("RetryingTarget ( mechanism A / retry )", () => {
   beforeEach(() => {
@@ -208,6 +217,25 @@ describe("FallbackGroupTarget ( mechanism D / drop-hook )", () => {
     const records = mem.getRecords();
     expect(records).to.have.length(1);
     expect(records[0]).to.eq(e);
+  });
+
+  it("a fallback that throws does not reach the primary that gives up an entry", () => {
+    DI.resolve<FallbackGroupTarget>("FallbackGroupTarget", [
+      {
+        name: "Fallback",
+        type: "FallbackGroupTarget",
+        options: {
+          targets: [
+            { name: "GiveUp", type: "GiveUpPrimaryTarget" },
+            { name: "Throwing", type: "SyncThrowTarget" },
+          ],
+        },
+      },
+    ]);
+    const primary = DI.resolve<GiveUpPrimaryTarget>("GiveUpPrimaryTarget", [{ name: "GiveUp", type: "GiveUpPrimaryTarget" }]);
+
+    expect(primary.OnDropped).to.be.a("function");
+    expect(() => primary.OnDropped?.(entry("dropped"))).to.not.throw();
   });
 
   it("keeps the fallback open until the primary has given up its last entry in dispose()", async () => {

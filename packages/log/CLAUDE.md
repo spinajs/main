@@ -31,8 +31,8 @@ Suite: `npm test`.
   `recomputeGates()`, or calls that the new target wants are dropped before `write()`.
 - **`write()` drops an entry whose `logger` variable is not its own name.** That is why `wrapWrite` removes `logger`,
   `level` and `message` from the fields of a call.
-- **A synchronous throw in a filter or target reaches the code that logs.** `write()` collects rejected promises only.
-  Catch inside `apply()`; make a target's `write()` async or catch there too.
+- **A throw in a logger-level filter reaches the code that logs.** Catch inside `apply()`. A throw in a target or a
+  per-target filter becomes a rejected result of `write()` that nobody reads: the entry is lost for that target only.
 - **All targets of a logger share one entry object.** A filter or target that changes `Variables` works on a copy. Only
   per-target filters get a copy from `write()`. `Variables.error` is already a plain record, never an `Error`.
 - **A target may receive its own diagnostics.** It logs under a separate logger name and once per failure episode
