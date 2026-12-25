@@ -1,7 +1,7 @@
 import { ensureParentDir, loadJsonModel, Templates } from './../index.js';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
-import { Logger, Log } from '@spinajs/log-common';
+import { Logger, Log } from '@spinajs/log';
 
 interface RenderOptions {
   file?: string;
