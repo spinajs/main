@@ -1,14 +1,14 @@
 # Object metadata
 
-`fsS3` stores content hashes, and on `upload()` also file info, as S3 user metadata (`x-amz-meta-*`) on the object. `getMetadata()` and `metadata()` read it back with one `HeadObject`, without downloading the file. `hash()` does the same when a `hash` metadata value is stored, and streams the object otherwise.
+`fsS3` stores a content hash, and on `upload()` also file info, as S3 user metadata (`x-amz-meta-*`) on the object. `getMetadata()` and `metadata()` read it back with one `HeadObject`, without downloading the file. `hash()` does the same when a `hash` metadata value is stored, and streams the object otherwise.
 
 ## How it works
 
 `upload(srcPath, destPath?)`:
 
 1. Throws `IOFail` when `srcPath` does not exist on local disk.
-2. Computes MD5 and SHA-256 of the local file through the base `fs.hash()`, which resolves `FileHasher` from DI.
-3. Calls `FileInfoService.getInfo(srcPath)` and drops `Raw`. A failure is logged as a warning and the upload continues with hashes only.
+2. Computes the SHA-256 of the local file through the base `fs.hash()`, which resolves `FileHasher` from DI.
+3. Calls `FileInfoService.getInfo(srcPath)` and drops `Raw`. A failure is logged as a warning and the upload continues with the hash only.
 4. Uploads with `Upload` from `@aws-sdk/lib-storage`. `Metadata` holds the subset below, each value converted with `String()`, `undefined` and `null` skipped.
 
 | Stored key | Source |
@@ -18,11 +18,10 @@
 | `WordCount`, `LineCount` | `IFileInfo` (text) |
 | `AccessDate`, `CreationDate`, `ModificationDate` | `IFileInfo`, as ISO strings |
 | `hash` | SHA-256 of the content, hex |
-| `md5` | MD5 of the content, hex |
 
 The subset exists because S3 limits user metadata to 2 KB, and `IFileInfo` carries every raw exiftool tag.
 
-`write(path, data, encoding?)` stores only `hash` and `md5`, computed from `data` in memory. `writeStream()` stores the `options.metadata` you pass, as given, and computes nothing: pass `{ hash: <hex SHA-256> }` yourself when `hash()` should answer from metadata.
+`write(path, data, encoding?)` stores only `hash`, computed from `data` in memory. `writeStream()` stores the `options.metadata` you pass, as given, and computes nothing: pass `{ hash: <hex SHA-256> }` yourself when `hash()` should answer from metadata.
 
 **What `hash` means.** The `hash` entry is the hex SHA-256 of the content. `hash(path)` answers a SHA-256 request from it with one `HeadObject` and trusts it as stored: an object whose `hash` does not match its content gets the stored value back. `write()`, `upload()` and `append()` compute it; with `writeStream()` and `setMetadata()` it is whatever the caller wrote.
 
@@ -93,10 +92,10 @@ DI.register(ExtensionFileInfo).as(FileInfoService);
 ## Important behaviour
 
 - **Keys come back lowercased, values as strings.** S3 normalizes metadata names, so `upload()` stores `Height` and `getMetadata()` returns `height: '1080'`. `metadata()` converts the stored file info back, so `info.Height` is `1080`.
-- **`hash()` reads metadata only for SHA-256.** The `md5` entry exists, but `hash(path, 'md5')` streams the object; only a SHA-256 request is answered from `hash`.
+- **`hash()` reads metadata only for SHA-256.** Any other algorithm streams the object. Objects stored by a version before 4.0 also carry an `md5` entry, which is never read.
 - **Without stored `hash`, `hash()` downloads the object.** Objects from `writeStream()` without `metadata.hash`, or from outside the application, are streamed and hashed on every call: a full `GetObject` each time.
 - **`exclusive` is only as strong as the backend's conditional write.** A backend that ignores `If-None-Match` overwrites silently; see [S3 file provider](01-s3-file-provider.md#important-behaviour).
-- **`setMetadata()` replaces everything.** Keys you leave out, `hash` and `md5` included, are deleted.
+- **`setMetadata()` replaces everything.** Keys you leave out, `hash` included, are deleted.
 - **`setMetadata()` works up to 5 GB.** It copies the object onto itself, and a single `CopyObject` is limited to 5 GB.
 - **`append()` refreshes the metadata**, because it re-uploads through `upload()`.
 - **Metadata over 2 KB is rejected by S3.** Keep custom `setMetadata()` values short.
@@ -104,13 +103,13 @@ DI.register(ExtensionFileInfo).as(FileInfoService);
 ## Best practices
 
 - Read file facts with `getMetadata()` and lowercase keys instead of downloading the object.
-- Merge before you write: read `getMetadata()`, add your keys, keep `hash` and `md5`, then call `setMetadata()`.
+- Merge before you write: read `getMetadata()`, add your keys, keep `hash`, then call `setMetadata()`.
 - Use `hash()` to detect a changed object; use `stat().Version` (the ETag) only for equality checks.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: drops hash and md5, so every later hash() downloads the object
+// Don't: drops hash, so every later hash() downloads the object
 await files.setMetadata(key, { 'reviewed-by': 'qa' });
 
 // Do: keep the existing entries

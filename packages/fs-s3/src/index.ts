@@ -310,30 +310,17 @@ export class fsS3 extends fs {
    * Write to file string or buffer
    */
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    // store the same hash metadata as upload() does - otherwise hash() throws
-    // for files created via write()
-    const shaHash = crypto.createHash('sha256');
-    const md5Hash = crypto.createHash('md5');
-
-    if (typeof data === 'string') {
-      shaHash.update(data, encoding ?? 'utf8');
-      md5Hash.update(data, encoding ?? 'utf8');
-    } else {
-      shaHash.update(data);
-      md5Hash.update(data);
-    }
+    // the SDK would send a string as utf8 regardless of `encoding`
+    const body = typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data;
 
     const upload = new Upload({
       client: this.S3,
       params: {
         Bucket: this.Options.bucket,
         Key: path,
-        // the SDK would send a string as utf8 regardless of `encoding`, so the stored bytes would not match the hashes
-        Body: typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data,
-        Metadata: {
-          hash: shaHash.digest('hex'),
-          md5: md5Hash.digest('hex'),
-        },
+        Body: body,
+        // without it hash() would download the object
+        Metadata: { hash: crypto.createHash(STORED_HASH_ALGORITHM).update(body).digest('hex') },
       },
     });
 
@@ -414,8 +401,7 @@ export class fsS3 extends fs {
     }
 
     // srcPath is a local file; the public hash() would read it as a key of this bucket.
-    const hash = await super.doHash(srcPath, 'md5');
-    const shaHash = await super.doHash(srcPath, 'sha256');
+    const hash = await super.doHash(srcPath, STORED_HASH_ALGORITHM);
 
     let fInfo: Partial<IFileInfo> = {};
 
@@ -441,7 +427,7 @@ export class fsS3 extends fs {
 
         // IFileInfo now carries every raw exiftool tag; storing all of them would
         // exceed s3's 2KB user-metadata limit, so persist only a bounded, stable
-        // subset ( plus the content hashes ). Undefined fields are skipped.
+        // subset ( plus the content hash ). Undefined fields are skipped.
         Metadata: Object.fromEntries(
           Object.entries({
             FileSize: fInfo.FileSize,
@@ -460,8 +446,7 @@ export class fsS3 extends fs {
             AccessDate: fInfo.AccessDate,
             CreationDate: fInfo.CreationDate,
             ModificationDate: fInfo.ModificationDate,
-            hash: shaHash,
-            md5: hash,
+            hash,
           })
             .filter(([, value]) => value !== undefined && value !== null)
             .map(([key, value]) => [key, String(value)]),

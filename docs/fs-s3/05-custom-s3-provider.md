@@ -84,7 +84,7 @@ For one fixed second account, redeclare the property with another path instead: 
 
 ### S3 provider: set Content-Type on write
 
-`write()` sets no `Content-Type`, so browsers download every signed file as binary. This `doWrite` override adds it from the extension and keeps the `hash` and `md5` metadata that `hash()` depends on.
+`write()` sets no `Content-Type`, so browsers download every signed file as binary. This `doWrite` override adds it from the extension and keeps the `hash` metadata that `hash()` depends on.
 
 ```ts sample
 import { Upload } from '@aws-sdk/lib-storage';
@@ -105,19 +105,16 @@ const CONTENT_TYPES: Record<string, string> = {
 @PerInstanceCheck()
 export class fsS3Web extends fsS3 {
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    const digest = (algorithm: string) => {
-      const h = crypto.createHash(algorithm);
-      return (typeof data === 'string' ? h.update(data, encoding ?? 'utf8') : h.update(data)).digest('hex');
-    };
+    const body = typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data;
 
     await new Upload({
       client: this.S3,
       params: {
         Bucket: this.Options.bucket,
         Key: path,
-        Body: typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data,
+        Body: body,
         ContentType: CONTENT_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
-        Metadata: { hash: digest('sha256'), md5: digest('md5') },
+        Metadata: { hash: crypto.createHash('sha256').update(body).digest('hex') },
       },
     }).done();
   }

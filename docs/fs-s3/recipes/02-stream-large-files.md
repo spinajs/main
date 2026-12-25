@@ -123,7 +123,7 @@ See [S3 file provider](../01-s3-file-provider.md#operations), [Object metadata](
 ## Pitfalls
 
 - **Waiting for `pipeline()` alone.** The object may not be stored yet, and a refused or failed upload is reported only as `'error'` on the write stream.
-- **`setMetadata()` without the old entries.** It deletes every key you do not pass, `hash` and `md5` included.
+- **`setMetadata()` without the old entries.** It deletes every key you do not pass, `hash` included.
 - **Objects over 5 GB.** `setMetadata()` and `copy()` within the bucket use one `CopyObject`, which S3 limits to 5 GB. Keep the checksum of larger objects in your database instead.
 - **`read()` on a large object.** It holds the whole object in memory. Use `readStream()`.
 - **A stored `hash` is trusted.** `hash()` returns it without reading the content; anyone who may call `setMetadata()` can change it.
