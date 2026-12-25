@@ -91,6 +91,12 @@ export function insertValues(model: ModelBase): Record<string, unknown> {
   return values;
 }
 
+/** What `target` stands for in `column`: the value the belongs-to on that column to its class joins on, else its primary key. */
+export function keyOfTarget(descriptor: IModelDescriptor, column: string, target: ModelBase): unknown {
+  const relation = [...descriptor.Relations.values()].find((r) => r.Type === RelationType.One && r.ForeignKey === column && target instanceof r.TargetModel);
+  return relation ? Reflect.get(target, relation.PrimaryKey) : target.PrimaryKeyValue;
+}
+
 /** The key columns `source` holds no value for. Only `null` and `undefined` are missing; `0` and `''` are keys. */
 export function missingKeyColumns(source: object, columns: readonly string[]): string[] {
   return columns.filter((column) => {
