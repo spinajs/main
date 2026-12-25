@@ -1,6 +1,5 @@
 
 import Express from 'express';
-import _ from 'lodash';
 import { DI, Constructor } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { HTTP_ERROR_MAP } from './tokens.js';

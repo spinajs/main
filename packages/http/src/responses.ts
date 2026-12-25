@@ -3,9 +3,7 @@ import { HTTP_STATUS_CODE, HttpAcceptHeaders, DataTransformer, IResponseOptions 
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
-import _ from 'lodash';
 import * as randomstring from 'randomstring';
-import { __translate, __translateH, __translateL, __translateNumber } from '@spinajs/intl';
 import { Templates } from '@spinajs/templates';
 import { getFs } from '@spinajs/fs';
 // NOTE: import the exception, not the `ServerError` *response* from './index.js'.
