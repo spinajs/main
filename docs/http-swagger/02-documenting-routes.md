@@ -42,6 +42,8 @@ The `@Deprecated()` decorator of `@spinajs/http` ([built-in route middlewares](.
 | `@BasePath('invoices')` + `@Get(':id')` | `/invoices/{id}` |
 | `@BasePath('invoices')` + `@Get('/')` | `/invoices` (as the runtime mounts it) |
 | `@BasePath('/')` + `@Get('health')` | `/health` |
+| `@BasePath('/')` + `@Get('/')` | `/` |
+| `@BasePath('invoices')` + `@Get('list/')` | `/invoices/list` (the router drops a trailing slash) |
 | `@BasePath('invoices')` + `@Get()` on `archive()` | `/invoices/archive` (method name) |
 | no `@BasePath` on `InvoicesController` | `/invoicescontroller/...` (lowercased class name, as the runtime mounts it) |
 | `http.swagger.basePath: 'api'` | `/api` before every path |
