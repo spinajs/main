@@ -1,5 +1,5 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, Logger, Log, LogTarget } from "@spinajs/log-common";
-import { Injectable, Singleton } from "@spinajs/di";
+import { Injectable, PerInstanceCheck } from "@spinajs/di";
 import { resolveTarget } from "../resolveTarget.js";
 
 /**
@@ -38,7 +38,7 @@ export interface IFallbackGroupTargetOptions extends ICommonTargetOptions {
  * The inner targets are declared inline and owned by this wrapper ( resolve /
  * flush / dispose ). Pure / browser-safe - just delegates to its children.
  */
-@Singleton()
+@PerInstanceCheck()
 @Injectable("FallbackGroupTarget")
 export class FallbackGroupTarget extends LogTarget<IFallbackGroupTargetOptions> {
   @Logger("FallbackGroupTarget")

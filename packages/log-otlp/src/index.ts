@@ -1,6 +1,6 @@
 /* eslint-disable promise/always-return */
 /* eslint-disable security/detect-object-injection */
-import { IInstanceCheck, Injectable, PerInstanceCheck } from "@spinajs/di";
+import { Injectable, PerInstanceCheck } from "@spinajs/di";
 import { Log, ILogEntry, LogTarget, ICommonTargetOptions, Logger, BatchQueue, LogLevelToSeverityNumber, safeStringify } from "@spinajs/log";
 
 import axios, { AxiosError, AxiosInstance } from "axios";
@@ -234,12 +234,9 @@ export function toOtlp(batch: IOtlpRecord[], resource?: Record<string, string | 
 
 const OTLP_TARGET_LOGGER = "LogOtlpTarget";
 
-// we mark per instance check because we can have multiple otlp targets for
-// different endpoints/logs but we dont want to create the writer twice for the
-// same one.
 @PerInstanceCheck()
 @Injectable("OtlpLogTarget")
-export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> implements IInstanceCheck {
+export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> {
   @Logger(OTLP_TARGET_LOGGER)
   protected Log: Log;
 
@@ -289,16 +286,6 @@ export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> implements IIns
       this.Options,
       nested
     );
-  }
-
-  __checkInstance__(creationOptions: IOtlpTargetOptions[]): boolean {
-    const def = creationOptions?.[0];
-    if (!def) {
-      return false;
-    }
-
-    const endpoint = ((def as any).options as Partial<IOtlpTargetOptions> | undefined)?.endpoint ?? def.endpoint;
-    return this.Options.name === def.name && this.Options.endpoint === endpoint;
   }
 
   public resolve(): void {

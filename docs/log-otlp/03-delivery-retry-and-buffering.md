@@ -120,7 +120,7 @@ To change the policy, override `resolve()` and replace `RetryPipeline`; see [Ext
 
 ### Report export health on a status endpoint
 
-Read the target's error state for a `/health` response. Pass the target's own definition from `logger.targets`: DI returns the instance the logger uses only when both `name` and `endpoint` match. With `{ name: 'Otlp' }` alone it builds a second target that never exports, so the check always answers `ok`.
+Read the target's error state for a `/health` response. Pass the target's own definition from `logger.targets`: DI returns the instance the logger uses when the `name` matches, and builds the target from the definition when no logger has used it yet.
 
 ```ts sample
 import { DI } from '@spinajs/di';
