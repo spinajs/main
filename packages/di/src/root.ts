@@ -129,7 +129,7 @@ export function uncache<T>(type: string | Class<T> | TypedArray<T>, parent?: boo
  *
  * @param type - class to resolve
  * @param options - optional parameters passed to class constructor
- * @param check - use parent container to check when resolving
+ * @param check - throw when nothing is registered under the type, instead of building the type itself
  * @throws {@link InvalidArgument} if type is null or undefined
  */
 export function resolve<T>(type: Token<T>, options?: unknown[]): T;
