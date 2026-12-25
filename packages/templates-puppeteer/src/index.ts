@@ -12,6 +12,7 @@ import '@spinajs/templates-pug';
 import { AddressInfo } from 'net';
 import { RenderProgressReporter } from './progress.js';
 import { LocalAssetServer } from './asset-server.js';
+import { blockAddresses } from './address-block.js';
 import { BrowserPool } from './browser-pool.js';
 import { loggableEndpoint, noop } from '@spinajs/util';
 
@@ -38,6 +39,8 @@ export interface IPuppeteerRendererOptions {
   navigationTimeout: number;
   /** Page timeout and render watchdog (ms); `0` disables both. */
   renderTimeout: number;
+  /** IP addresses and CIDR subnets (v4, v6) a page may not load from; empty or unset: no request is checked. */
+  blockedAddresses?: string[];
 
   debug: {
     /**
@@ -222,6 +225,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
           ...model,
         },
         language,
+        { redact: options?.redact },
       );
 
       // template is compiled; resource loading starts with setContent
@@ -254,7 +258,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
    * @param html - the HTML content to render
    * @param filePath - output file path
    * @param options.assetBasePath - directory served over the local http server so
-   *   relative asset URLs in the HTML resolve (defaults to the output file's dir)
+   *   relative asset URLs in the HTML resolve; without it the page gets no local file
    * @param options.viewport - fixed viewport for deterministic captures
    */
   public async renderHtmlToFile(
@@ -268,7 +272,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
   ): Promise<void> {
     await this.renderContentToFile(
       filePath,
-      { assetBasePath: options?.assetBasePath ?? dirname(filePath), onProgress: options?.onProgress },
+      { assetBasePath: options?.assetBasePath, onProgress: options?.onProgress },
       async (page, httpPort, markLoading) => {
         if (options?.viewport) {
           await page.setViewport(options.viewport);
@@ -308,7 +312,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
       // fire up local http server for serving images etc, because chromium
       // prevents reading local files when not using the file:// protocol
-      server = await this.assetServer.serve(opts.assetBasePath ?? process.cwd());
+      server = await this.assetServer.serve(opts.assetBasePath);
       const httpPort = (server.address() as AddressInfo).port;
 
       // reuse the pooled browser; open a fresh page per render
@@ -328,6 +332,9 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
       try {
         progress.phase(RenderPhase.Preparing);
         await page.setBypassCSP(true);
+        if (this.Options.blockedAddresses?.length) {
+          await blockAddresses(page, this.Options.blockedAddresses, `http://127.0.0.1:${httpPort}`);
+        }
         // prepare compiles/builds the HTML then calls markLoading() right before
         // setContent, so template-compile time is separated from resource loading.
         await prepare(page, httpPort, () => progress.phase(RenderPhase.Loading));

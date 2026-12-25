@@ -233,6 +233,11 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
+  /** `sqlite3` binds a bigint as NULL. As text it takes the column's affinity, like the value of an `@Int64()` column. */
+  protected toDriverParams(params: unknown[] | undefined): unknown[] {
+    return super.toDriverParams(params).map((p) => (typeof p === 'bigint' ? p.toString() : p));
+  }
+
   protected _executeOnDbOnce(handle: sqlite3.Database, stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
     const queryParams = this.toDriverParams(params);
     const fail = (reject: (reason: unknown) => void, err: unknown) => reject(mapSqliteError(err, this.ErrorContext, stmt, params));
