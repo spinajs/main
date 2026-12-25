@@ -19,7 +19,7 @@ const RECURSIVE_BELONGS_TO = /^NotSupported: @Recursive\(\) is supported on a ha
 const ALLOWED_REFUSALS: ReadonlyMap<IsolationOperationKind, readonly RegExp[]> = new Map<IsolationOperationKind, readonly RegExp[]>([
   // By design: an insert that names another tenant.
   ['insert-foreign-tenant', [/^TenantMismatch: tenancy-orm: insert into /]],
-  // Until v4-td-03c-row-mode-writes.
+  // By design: an upsert could change a row of another tenant.
   ['upsert', [/^NotSupported: tenancy-orm: insert into /]],
   // By design, Invoice.Tags through a junction whose tenant column Tag cannot show; and the test model Folder.Parent is
   // a @Recursive() belongs-to, which the ORM refuses.
