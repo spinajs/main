@@ -109,7 +109,7 @@ sequenceDiagram
 - A failed upload emits `'error'` on the write stream, also after `'finish'`, and aborts its multipart upload, so no parts stay behind.
 - `setMetadata()` copies the object onto itself with the new metadata and keeps its content headers (`ContentType`, `CacheControl`, ...).
 - `hash(key)` returns the stored `hash` entry as it is for SHA-256. For any other algorithm, or without the entry, it streams the whole object.
-- `readStream()` returns the `GetObject` body; nothing touches local disk. `read()` and `download()` do: they go through the `fs-temp-s3` filesystem.
+- `readStream()` returns the `GetObject` body; nothing touches local disk. `read()` holds the whole object in memory, and `download()` writes it to the `fs-temp-s3` filesystem.
 
 See [S3 file provider](../01-s3-file-provider.md#operations), [Object metadata](../03-object-metadata.md) and [Streams](../../fs/12-streams.md).
 
@@ -125,7 +125,7 @@ See [S3 file provider](../01-s3-file-provider.md#operations), [Object metadata](
 - **Waiting for `pipeline()` alone.** The object may not be stored yet, and a refused or failed upload is reported only as `'error'` on the write stream.
 - **`setMetadata()` without the old entries.** It deletes every key you do not pass, `hash` and `md5` included.
 - **Objects over 5 GB.** `setMetadata()` and `copy()` within the bucket use one `CopyObject`, which S3 limits to 5 GB. Keep the checksum of larger objects in your database instead.
-- **`read()` on a large object.** It writes the whole object to local disk and then into memory. Use `readStream()`.
+- **`read()` on a large object.** It holds the whole object in memory. Use `readStream()`.
 - **A stored `hash` is trusted.** `hash()` returns it without reading the content; anyone who may call `setMetadata()` can change it.
 - **`stat().Version` is not a checksum.** It is the ETag, and for multipart uploads it is not the content MD5. Compare it only for equality.
 

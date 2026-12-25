@@ -18,7 +18,6 @@ Operations built on it:
 | Method | Flow | Local copy |
 | --- | --- | --- |
 | `download(path)` | steps above | kept; the caller owns it, or `fs-temp-s3` cleanup removes it |
-| `read(path, encoding?)` | `download()`, `TempFs.read()` | deleted after reading |
 | `append(path, data, encoding?)` | `download()`, `TempFs.append()`, `upload()` | deleted in `finally` |
 | `copy(path, dest, dstFs)` | `download()`, `dstFs.upload()` | deleted in `finally` |
 | `unzip(srcPath, destPath?, dstFs?)` | `download()`, `TempFs.unzip(local, destPath, dstFs ?? TempFs)` | archive deleted in `finally`; the extracted files stay |
@@ -105,9 +104,9 @@ export class AppConfiguration extends FrameworkConfiguration {
 
 ## Best practices
 
-- Put `fs-temp-s3-local` on a volume sized for the largest object you `read`, `append` or `zip`.
+- Put `fs-temp-s3-local` on a volume sized for the largest object you `append`, `unzip` or `zip`.
 - Set `maxFileAge` above the longest job that holds a downloaded file; cleanup deletes files still in use.
-- Use `readStream()` instead of `read()` when the object does not need a local file.
+- Use `readStream()` instead of `download()` when you do not need a local file.
 
 ## Examples
 
