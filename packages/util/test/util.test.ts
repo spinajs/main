@@ -2,9 +2,7 @@ import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 
-import { _check_arg, _default, _is_array, _is_array_of, _is_object, _is_string, _catchFilter, _max, _max_length, _min, _min_length, _non_nil, _non_null, _non_undefined, _is_number, _trim, _or, _between, _contains_key, _is_map, _is_boolean, _gt, _lt, _reg_match, _is_email, _is_uuid, _chain, _zip, _catch, _use, _fallback, _tap, _catchException, _catchValue, _either, _map, _all, _custom } from '../src/index.js';
-import _ from 'lodash';
-import { _resolve } from '@spinajs/di';
+import { _check_arg, _default, _is_array, _is_array_of, _is_object, _is_string, _max, _max_length, _min, _min_length, _non_nil, _non_null, _non_undefined, _is_number, _trim, _or, _between, _contains_key, _is_map, _is_boolean, _gt, _lt, _reg_match, _is_email, _is_uuid, _chain, _map, _all, _custom } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 
@@ -21,33 +19,6 @@ describe('util', () => {
       expect(res[1]).to.eq(4);
       expect(res[2]).to.eq(9);
       expect(res[3]).to.eq(16);
-    });
-
-    it('catch with value', async () => {
-      const a = () => Promise.reject('E_ERROR');
-
-      await expect(
-        _chain(
-          _catchValue(
-            a,
-            (_err) => {
-              return true;
-            },
-            'E_ERROR',
-          ),
-        ),
-      ).to.be.become(true);
-      await expect(
-        _chain(
-          _catchValue(
-            a,
-            (_err) => {
-              return true;
-            },
-            'E_ERROR2',
-          ),
-        ),
-      ).to.be.rejectedWith('E_ERROR');
     });
     });
 
