@@ -169,6 +169,12 @@ export abstract class QueueMessage implements IQueueMessage {
   public hydrate(payload: any) {
     Object.assign(this, payload);
 
+    // a message that travelled as JSON brings an ISO string
+    const createdAt: unknown = this.CreatedAt;
+    if (typeof createdAt === 'string') {
+      this.CreatedAt = DateTime.fromISO(createdAt);
+    }
+
     if (this.Headers) {
       this.Headers = { ...this.Headers };
     }
