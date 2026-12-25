@@ -7,7 +7,8 @@ import { isModelType, ORM } from '../model-members.js';
 import { extendsFrameworkClass } from '../schema/framework-members.js';
 import { unwrapExpression } from '../symbols.js';
 import { modelIdOf } from './access-resources.js';
-import { CACHE_ORM, dependencyFacts, isCacheable, type FragmentFacts } from './cache-models.js';
+import { declaringFragment } from '../dependency-bases.js';
+import { CACHE_ORM, isCacheable } from './cache-models.js';
 import { programDeclares } from './decorator-origin.js';
 
 /** The marker `@spinajs/cache-orm` writes on `.cache()`. */
@@ -23,7 +24,6 @@ interface Facts {
   readonly ctx: ExtractorContext;
   readonly models: readonly ModelEntry[];
   readonly cacheModels: readonly CacheModelEntry[];
-  readonly dependency: (symbol: ts.Symbol) => FragmentFacts | undefined;
 }
 
 const partsOf = (type: ts.Type): readonly ts.Type[] => (type.isIntersection() ? type.types : [type]);
@@ -88,7 +88,7 @@ function callbackCall(receiver: ts.Expression, markers: MarkerReader): { call: t
 
 function relationKind(model: ts.Symbol, name: string, f: Facts): ModelRelation['kind'] | undefined {
   const id = modelIdOf(model, f.ctx);
-  const entry = f.models.find((m) => m.id === id) ?? f.dependency(model)?.models.find((m) => m.id === id);
+  const entry = f.models.find((m) => m.id === id) ?? declaringFragment(model, f.ctx)?.models.find((m) => m.id === id);
   return entry?.relations.find((r) => r.name === name)?.kind;
 }
 
@@ -121,13 +121,13 @@ function filteredPerPrincipal(chain: Chain, call: ts.CallExpression, markers: Ma
 /** A model the manifest knows: this package's, or one a dependency's fragment lists; the build cannot judge any other. */
 function knownModel(model: ts.Symbol, f: Facts): boolean {
   const id = modelIdOf(model, f.ctx);
-  return f.models.some((m) => m.id === id) || (f.dependency(model)?.models.some((m) => m.id === id) ?? false);
+  return f.models.some((m) => m.id === id) || (declaringFragment(model, f.ctx)?.models.some((m) => m.id === id) ?? false);
 }
 
 function untrackedModel(chain: Chain, receiver: ts.Expression, f: Facts): ts.Symbol | undefined {
   const { markers } = f.ctx;
   const joined = chain.calls.filter((c) => c.name !== 'populate').flatMap((c) => c.call.arguments.map((a) => modelClassOf(markers.checker, a)));
-  return [builderModel(markers, markers.checker.getTypeAtLocation(receiver)), ...joined].find((m): m is ts.Symbol => m !== undefined && knownModel(m, f) && !isCacheable(m, f.cacheModels, f.dependency, f.ctx));
+  return [builderModel(markers, markers.checker.getTypeAtLocation(receiver)), ...joined].find((m): m is ts.Symbol => m !== undefined && knownModel(m, f) && !isCacheable(m, f.cacheModels, f.ctx));
 }
 
 /** The options are an object literal that names no `tags`; a variable or a spread may name them. */
@@ -165,7 +165,7 @@ function problemOf(call: ts.CallExpression, receiver: ts.Expression, f: Facts): 
 /** CACHE005: every `.cache()` call the build can follow that throws at run time, reported in the fragment. */
 export function checkCacheQueries(ctx: ExtractorContext, files: readonly ts.SourceFile[], models: readonly ModelEntry[], cacheModels: readonly CacheModelEntry[]): void {
   if (!programDeclares(ctx.program, CACHE_ORM)) return;
-  const facts: Facts = { ctx, models, cacheModels, dependency: dependencyFacts() };
+  const facts: Facts = { ctx, models, cacheModels };
   for (const file of files) walk(file, (node) => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && memberMarker(ctx.markers, node, CACHE_QUERY_MARKER) !== undefined) {
       const problem = problemOf(node, node.expression.expression, facts);

@@ -2,12 +2,11 @@ import { ts } from '@spinajs/compiler-api';
 import type { ModelEntry, ModelTenant, TenancyModel } from '@spinajs/manifest';
 import { walk, type ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
-import { owningPackage, type OwningPackage } from '../schema/framework-members.js';
 import { classSymbolOf, modelIdOf, otherPackageOf, unwrapped } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
-import { baseChain } from '../symbols.js';
-import { fragmentOf } from '../dependency-bases.js';
+import { nearestInChain } from '../symbols.js';
+import { declaringFragment } from '../dependency-bases.js';
 import { isPlainObject } from '@spinajs/util';
 
 export const TENANCY_ORM = '@spinajs/tenancy-orm';
@@ -61,41 +60,13 @@ function registrationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext)
   return out;
 }
 
-/** A base class from a dependency is only a `.d.ts` here, without decorators: whether it is a tenant model is in the dependency's fragment. */
-function dependencyTenants(): (symbol: ts.Symbol) => ModelTenant | undefined {
-  const owners = new Map<string, OwningPackage | undefined>();
-  const models = new Map<string, ModelEntry[]>();
-  const ownerOf = (file: string): OwningPackage | undefined => {
-    if (!owners.has(file)) owners.set(file, owningPackage(file));
-    return owners.get(file);
-  };
-  const modelsOf = (owner: OwningPackage): ModelEntry[] => {
-    let found = models.get(owner.root);
-    if (!found) {
-      found = fragmentOf(owner).fragment?.models ?? [];
-      models.set(owner.root, found);
-    }
-    return found;
-  };
-  return (symbol) => {
-    const file = symbol.declarations?.[0]?.getSourceFile();
-    const owner = file?.isDeclarationFile ? ownerOf(file.fileName) : undefined;
-    return owner?.fragment ? modelsOf(owner).find((m) => m.className === symbol.name)?.tenant : undefined;
-  };
-}
-
-function nearestTenant(symbol: ts.Symbol, registrations: Map<ts.Symbol, Registration>, dependency: (symbol: ts.Symbol) => ModelTenant | undefined, checker: ts.TypeChecker): Found | undefined {
-  const declared = checker.getDeclaredTypeOfSymbol(symbol);
-  for (const current of [declared, ...baseChain(checker, declared)]) {
-    const owner = current.getSymbol();
-    if (!owner) return undefined;
+const nearestTenant = (symbol: ts.Symbol, registrations: Map<ts.Symbol, Registration>, ctx: ExtractorContext): Found | undefined =>
+  nearestInChain(symbol, ctx.checker, (owner) => {
     const registration = registrations.get(owner);
     if (registration) return { tenant: registration.tenant, registration };
-    const inherited = dependency(owner);
-    if (inherited) return { tenant: inherited };
-  }
-  return undefined;
-}
+    const inherited = declaringFragment(owner, ctx)?.models.find((m) => m.className === owner.name)?.tenant;
+    return inherited && { tenant: inherited };
+  });
 
 /**
  * One row per tenant model of the package, then one per model of another package it registers. `models` must be the
@@ -103,14 +74,13 @@ function nearestTenant(symbol: ts.Symbol, registrations: Map<ts.Symbol, Registra
  */
 export function tenantModelsOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], models: ModelEntry[]): TenancyModel[] {
   const registrations = programDeclares(ctx.program, TENANCY_ORM) ? registrationsIn(files, ctx) : new Map<ts.Symbol, Registration>();
-  const dependency = dependencyTenants();
   const covered = new Set<ts.Symbol>();
   const rows: TenancyModel[] = [];
 
   for (const model of models) {
     const declaration = modelDeclarationOf(model);
     const symbol = declaration?.name && ctx.checker.getSymbolAtLocation(declaration.name);
-    const found = symbol && nearestTenant(symbol, registrations, dependency, ctx.checker);
+    const found = symbol && nearestTenant(symbol, registrations, ctx);
     if (!symbol || !found) continue;
     covered.add(symbol);
     rows.push({ model: model.id, tenant: found.tenant, source: found.registration ? ctx.sourceRef(found.registration.node) : model.source });

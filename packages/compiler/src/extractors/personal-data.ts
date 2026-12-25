@@ -2,8 +2,7 @@ import { ts } from '@spinajs/compiler-api';
 import type { ModelEntry, PersonalDataEntry, SourceRef } from '@spinajs/manifest';
 import { walk, type ExtractorContext } from '../context.js';
 import { literalValue, propertyNameText } from '../decorators.js';
-import { fragmentOf } from '../dependency-bases.js';
-import { owningPackage, type OwningPackage } from '../schema/framework-members.js';
+import { declaringFragment } from '../dependency-bases.js';
 import { baseChain } from '../symbols.js';
 import { classSymbolOf, modelIdOf, otherPackageOf, unwrapped } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, originOf, programDeclares } from './decorator-origin.js';
@@ -128,41 +127,22 @@ function factsOf(row: PersonalDataEntry): Facts {
   return facts;
 }
 
-/** A class from a dependency is only a `.d.ts` here, without decorators: what it declares is in that package's fragment. */
-function dependencyPersonalData(ctx: ExtractorContext): (symbol: ts.Symbol) => Declarations | undefined {
-  const owners = new Map<string, OwningPackage | undefined>();
-  const rows = new Map<string, readonly PersonalDataEntry[]>();
-  const ownerOf = (file: string): OwningPackage | undefined => {
-    if (!owners.has(file)) owners.set(file, owningPackage(file));
-    return owners.get(file);
-  };
-  const rowsOf = (owner: OwningPackage): readonly PersonalDataEntry[] => {
-    let found = rows.get(owner.root);
-    if (!found) {
-      found = fragmentOf(owner).fragment?.personalData ?? [];
-      rows.set(owner.root, found);
-    }
-    return found;
-  };
-  return (symbol) => {
-    const file = symbol.declarations?.[0]?.getSourceFile();
-    const owner = file?.isDeclarationFile ? ownerOf(file.fileName) : undefined;
-    if (!owner?.fragment) return undefined;
-    const id = modelIdOf(symbol, ctx);
-    const own = rowsOf(owner).filter((r) => r.model === id);
-    return own.length ? new Map(own.map((r) => [keyOf(r), { facts: factsOf(r) }])) : undefined;
-  };
+/** What the fragment of the dependency that declares `symbol` says of it. */
+function dependencyDeclarations(symbol: ts.Symbol, ctx: ExtractorContext): Array<[Key, Declaration]> {
+  const id = modelIdOf(symbol, ctx);
+  const rows = declaringFragment(symbol, ctx)?.personalData ?? [];
+  return rows.filter((r) => r.model === id).map((r) => [keyOf(r), { facts: factsOf(r) }]);
 }
 
 /** The declarations of a class and its bases, the nearest one of each key first. */
-function inherited(symbol: ts.Symbol, local: Local, dependency: (symbol: ts.Symbol) => Declarations | undefined, checker: ts.TypeChecker): Declarations {
+function inherited(symbol: ts.Symbol, local: Local, ctx: ExtractorContext): Declarations {
   const out: Declarations = new Map();
-  const declared = checker.getDeclaredTypeOfSymbol(symbol);
-  for (const current of [declared, ...baseChain(checker, declared)]) {
+  const declared = ctx.checker.getDeclaredTypeOfSymbol(symbol);
+  for (const current of [declared, ...baseChain(ctx.checker, declared)]) {
     const owner = current.getSymbol();
     if (!owner) break;
     // A package may register more on a dependency's model: the registry merges both, this package's last.
-    const own = new Map([...(dependency(owner) ?? []), ...(local.get(owner) ?? [])]);
+    const own = new Map([...dependencyDeclarations(owner, ctx), ...(local.get(owner) ?? [])]);
     // A subject is the marked class only, as `declaredSubject` of @spinajs/privacy.
     for (const [key, declaration] of own) if (!out.has(key) && (key !== 'subject' || owner === symbol)) out.set(key, declaration);
   }
@@ -188,7 +168,6 @@ const placed = (declarations: Declarations, fallback: SourceRef): Array<[Key, Re
 export function personalDataOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], models: ModelEntry[]): PersonalDataEntry[] {
   if (!programDeclares(ctx.program, PRIVACY)) return [];
   const local = declarationsIn(files, ctx);
-  const dependency = dependencyPersonalData(ctx);
   const covered = new Set<ts.Symbol>();
   const rows: PersonalDataEntry[] = [];
 
@@ -197,7 +176,7 @@ export function personalDataOf(ctx: ExtractorContext, files: readonly ts.SourceF
     const symbol = declaration?.name && ctx.checker.getSymbolAtLocation(declaration.name);
     if (!symbol) continue;
     covered.add(symbol);
-    rows.push(...rowsFor(model.id, placed(inherited(symbol, local, dependency, ctx.checker), model.source)));
+    rows.push(...rowsFor(model.id, placed(inherited(symbol, local, ctx), model.source)));
   }
 
   for (const [symbol, declarations] of local) {
