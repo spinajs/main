@@ -311,9 +311,10 @@ for (let attempt = 0; attempt < 5; attempt++) {
   try { return await Invoice.insert(invoice); } catch { await delay(1000); }
 }
 
-// Do: retry only transport failures, with bounded backoff
+// Do: retry only transport failures, with bounded backoff, and only a read:
+// the server may have run an insert whose answer was lost
 for (let attempt = 0; ; attempt++) {
-  try { return await Invoice.insert(invoice); }
+  try { return await Invoice.get(id); }
   catch (err) {
     if (!isRetryableErrorCode(err) || attempt >= 3) throw err;
     await delay(backoffDelay(attempt, 200, 5000));
