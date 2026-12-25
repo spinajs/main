@@ -8216,17 +8216,6 @@
       "count": 1
     }
   },
-  "packages/util/src/fp.ts": {
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
   "packages/util/src/maybe.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
