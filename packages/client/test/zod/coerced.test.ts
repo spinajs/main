@@ -219,7 +219,8 @@ describe('emitZod: coerced variants, scalar arguments and defaults', function ()
         expect(['5', 5, ' 7 ', '', null, undefined].map((v) => id.safeParse(v).success)).to.deep.equal([true, true, true, true, true, true]);
         expect(['abc', '0', 'Infinity', [1, 2]].map((v) => id.safeParse(v).success)).to.deep.equal([false, false, false, false]);
         expect(id.safeParse(' 7 ').data).to.equal(7);
-        expect(['yes', 'TRUE', 0].map((v) => flag.safeParse(v).data)).to.deep.equal([false, true, false]);
+        expect(['false', 'TRUE', '1', 0, ''].map((v) => flag.safeParse(v).data)).to.deep.equal([false, true, true, false, false]);
+        expect(['yes', 2].map((v) => flag.safeParse(v).success)).to.deep.equal([false, false]);
         expect(['ab', 12, null, undefined].map((v) => name.safeParse(v).success)).to.deep.equal([true, true, true, true]);
         expect(name.safeParse('a').success).to.equal(false);
         expect(['12', '0x10', true, '', null, undefined].map((v) => big.safeParse(v).success)).to.deep.equal([true, true, true, true, true, true]);
@@ -229,7 +230,7 @@ describe('emitZod: coerced variants, scalar arguments and defaults', function ()
       // RouteArgs refuses a missing, null or empty value of a { required: true } argument (400) before converting it.
       it('refuses an absent { required: true } scalar argument, as RouteArgs does', () => {
         const { id, name, big, flag } = routes().items.need;
-        for (const [schema, present] of [[id, '5'], [name, 'ab'], [big, '12'], [flag, 'true'], [flag, 'no']] as const) {
+        for (const [schema, present] of [[id, '5'], [name, 'ab'], [big, '12'], [flag, 'true'], [flag, 'false']] as const) {
           expect(schema.safeParse(present).success, String(present)).to.equal(true);
           expect(['', null, undefined].map((v) => schema.safeParse(v).success), String(present)).to.deep.equal([false, false, false]);
         }
