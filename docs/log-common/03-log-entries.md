@@ -63,7 +63,7 @@
 | String of letters, digits and `_ . , : ; / \ + @ # ~ * ! ? & \| ( ) [ ] < > ' -` | As it is |
 | Any other string | JSON-quoted and escaped |
 
-Escaping turns `$`, U+007F to U+009F, Unicode line and paragraph separators, bidi marks and the BOM into `\uXXXX`. A value therefore stays plain text on one line.
+Escaping turns U+007F to U+009F, Unicode line and paragraph separators, bidi marks and the BOM into `\uXXXX`. A value therefore stays plain text on one line.
 
 ## Layout variables
 

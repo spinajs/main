@@ -1,6 +1,5 @@
-// JSON.stringify leaves U+007F-U+009F, Unicode line breaks and direction marks as they are. `$` is escaped for a target
-// of an application that formats a finished message again.
-const UNSAFE = /[$\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g;
+// JSON.stringify leaves U+007F-U+009F, Unicode line breaks and direction marks as they are.
+const UNSAFE = /[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g;
 const PLAIN = /^[\p{L}\p{N}_.,:;/\\+@#~*!?&|()[\]<>'-]+$/u;
 
 const has = (fields: Record<string, unknown>, name: string): boolean => {
