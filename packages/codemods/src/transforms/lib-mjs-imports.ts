@@ -1,8 +1,6 @@
 import { ExportDeclaration, ImportDeclaration, Node, Project, SourceFile, SyntaxKind, ts } from 'ts-morph';
-import type { Report, Transform } from '../index.js';
+import type { Transform } from '../index.js';
 import { insertNotes } from './notes.js';
-
-const noop: Report = () => undefined;
 
 const LIB_SPECIFIER = /^(@spinajs\/[^/]+)\/lib\/(mjs|cjs)(\/.*)?$/;
 const ROOT_REST = /^(\/(index(\.js)?)?)?$/;
@@ -90,7 +88,7 @@ function reexportedByRoot(project: Project, file: SourceFile, pkg: string, decl?
 export const libMjsImports: Transform = {
   name: 'lib-mjs-imports',
   description: 'Rewrites @spinajs/<pkg>/lib/mjs/... imports to the flat lib/ layout',
-  apply(project, file, report = noop) {
+  apply(project, file, report) {
     let changed = false;
     const notes: Array<{ node: Node; note: string }> = [];
 
@@ -112,7 +110,7 @@ export const libMjsImports: Transform = {
           ? `"${site.value}": lib/cjs is gone in 4.x; import from "${pkg}" or an exported path`
           : `"${site.value}" is not an exported path in 4.x and "${pkg}" does not re-export it; check the package exports`;
       notes.push({ node: site.node.getFirstAncestor((a) => Node.isStatement(a)) ?? site.node, note: `// TODO(spinajs-4): ${message}` });
-      report(site.node, message);
+      report?.(site.node, message);
     }
 
     return insertNotes(file, notes) || changed;
