@@ -48,7 +48,7 @@ An unknown option fails the config.
 | Code | Reported when |
 | --- | --- |
 | `SQL002` | The table is not the table of any model |
-| `SQL003` | The column is not declared on a model with `columns: 'exhaustive'` |
+| `SQL003` | The column is not declared on a model with `columns: 'exhaustive'`, or its prefix is no table or alias of the query |
 | `SQL004` | An unqualified column exists in two tables of the query |
 | `SQL005` | The declared row differs from the row the query returns |
 | `SQL006` | An `INSERT` has another number of values than columns |
