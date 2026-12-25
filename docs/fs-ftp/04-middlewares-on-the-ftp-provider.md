@@ -14,7 +14,7 @@ An `FsMiddleware` runs around every public file method of every provider, `fsFTP
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; singleton unless decorated otherwise | none | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)`. Every registration runs; there is no replacing. |
+| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; singleton unless decorated otherwise | `ReadOnlyFsGuard` of `@spinajs/fs`, which acts only on a `ReadOnly` provider | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)`. Every registration runs; there is no replacing. |
 
 ### `FsMiddleware`: custom implementation
 
