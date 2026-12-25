@@ -37,7 +37,7 @@ import { reportUsage, type UsageOptions } from '@spinajs/usage';
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
 import { findNonFinite } from './non-finite.js';
 import { parseArgv, sameSchema, schemaNameOf } from './util.js';
-import { mergeConfig, mergeInto, pickObjects, pickString, wrapLazyTree } from './util-common.js';
+import { mergeConfig, mergeInto, wrapLazyTree } from './util-common.js';
 import config from './config/configuration.js';
 import { buildEnvironmentFlags } from './environment-flags.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
@@ -50,7 +50,7 @@ import { createValidator } from './validator.js';
 import { nonFiniteError, segmentsOf, toViolations } from './violations.js';
 
 const PROTOCOL_REGEXP = /^([a-zA-Z0-9\-]+:\/\/)+(.+)$/gm;
-const COMMON_WEB_PROTOCOLS = ['http://', 'https://', 'ws://', 'wss://', 'ftp://', 'ftps://', 'file://', 'data://', 'blob://', 'mailto:'];
+const COMMON_WEB_PROTOCOLS = new Set(['http://', 'https://', 'ws://', 'wss://', 'ftp://', 'ftps://', 'file://', 'data://', 'blob://']);
 
 // A Configuration whose check ran but which DI has not cached yet (the microtasks after resolve() returns), by container.
 const CHECKED = new WeakMap<IContainer, FrameworkConfiguration>();
@@ -881,39 +881,23 @@ export class FrameworkConfiguration extends Configuration {
       return;
     }
 
-    // Build protocol map for O(1) lookup
     const protocolMap = new Map<string, ConfigVarProtocol>();
     configProtocols.forEach((p) => {
       InternalLogger.info({ protocol: p.Protocol }, 'Registered configuration protocol: ${protocol}', 'Configuration');
       protocolMap.set(p.Protocol, p);
     });
 
-    // Build common web protocol prefix set for fast checking
-    const webProtocolSet = new Set(COMMON_WEB_PROTOCOLS.map(p => p.toLowerCase()));
-
     const resolveString = async (obj: { [key: string]: unknown }, key: string, val: string, currentPath: string[]) => {
-      // Quick check: does it contain ://?
-      const protocolIndex = val.indexOf('://');
-      if (protocolIndex === -1) {
+      if (COMMON_WEB_PROTOCOLS.has(val.substring(0, val.indexOf('://') + 3).toLowerCase())) {
         return;
       }
 
-      // Extract potential protocol (everything before ://)
-      const potentialProtocol = val.substring(0, protocolIndex + 3).toLowerCase();
-
-      // Skip common web protocols using Set lookup (O(1))
-      if (webProtocolSet.has(potentialProtocol)) {
-        return;
-      }
-
-      // Use regex only if we passed initial checks
       PROTOCOL_REGEXP.lastIndex = 0;
       const match = PROTOCOL_REGEXP.exec(val);
       if (!match) {
         return;
       }
 
-      // O(1) protocol lookup using Map
       const protocol = protocolMap.get(match[1]);
 
       if (!protocol) {
@@ -941,14 +925,10 @@ export class FrameworkConfiguration extends Configuration {
         return;
       }
 
-      const stringEntries = pickString(obj);
-      const objectEntries = pickObjects(obj);
-
-      // Process strings in parallel
-      await Promise.all(stringEntries.map(([key, val]) => resolveString(obj, key, val, currentPath)));
-
-      // Process nested objects in parallel
-      await Promise.all(objectEntries.map(([key, val]) => iterate(val, [...currentPath, key])));
+      // Taken before the first call: what a protocol answers is a value and is not searched for protocols itself.
+      const entries = Object.entries(obj);
+      await Promise.all(entries.map(([key, val]) => (typeof val === 'string' ? resolveString(obj, key, val, currentPath) : undefined)));
+      await Promise.all(entries.map(([key, val]) => (typeof val === 'object' ? iterate(val as Record<string, unknown>, [...currentPath, key]) : undefined)));
     };
 
     await iterate(this.Config);
