@@ -1,4 +1,4 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, RelationType } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
@@ -345,9 +345,9 @@ export class SqlWhereStatement extends WhereStatement {
       const wrapper = this._container.resolve<WrapStatement>(column.Wrapper, [column.Column, this._builder.TableAlias]);
       column = wrapper.wrap();
     } else {
-      column = _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
+      val = columnValueConverter(this._container, this._model, column)(val instanceof ModelBase ? comparedKeyOf(val, this._model, column) : val);
 
-      val = val instanceof ModelBase ? primaryKeyOf(val) : columnValueConverter(this._container, this._model, this._column)(value);
+      column = _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
     }
 
     return {
@@ -365,6 +365,21 @@ export class SqlWhereStatement extends WhereStatement {
       Statements: [`${target} ${this._operator.toUpperCase()} ? AND ?`],
     };
   }
+}
+
+/** What `model` stands for in a comparison with `column`: the value the belongs-to on that column to its class joins on, else its primary key. */
+function comparedKeyOf(model: ModelBase, owner: Constructor<ModelBase> | undefined, column: string): unknown {
+  const relations = owner ? extractModelDescriptor(owner)?.Relations.values() : undefined;
+  const joined = [...(relations ?? [])].find((r) => r.Type === RelationType.One && r.ForeignKey === column && model instanceof r.TargetModel)?.PrimaryKey;
+  if (!joined || model.PrimaryKeyName.includes(joined)) {
+    return primaryKeyOf(model);
+  }
+
+  const key: unknown = Reflect.get(model, joined);
+  if (key === null || key === undefined) {
+    throw new InvalidArgument(`cannot use model ${model.constructor.name} as a where value of ${column}: it has no value in ${joined}, the column the relation joins on`);
+  }
+  return key;
 }
 
 function primaryKeyOf(model: ModelBase): unknown {
