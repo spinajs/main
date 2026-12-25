@@ -1,4 +1,5 @@
 import { Config } from '@spinajs/configuration';
+import { readManifest } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
 import { writeOutput } from '../write-output.js';
@@ -31,7 +32,6 @@ export class GenerateOpenApi extends CliCommand {
 
   public async execute(options: GenerateOpenApiOptions): Promise<void> {
     // Loaded lazily: @spinajs/openapi is an optional peer, command discovery must not need it.
-    const { readManifest } = await import('@spinajs/manifest');
     const { manifestToOpenApi } = await optionalPeer('@spinajs/openapi', 'to use generate:openapi', () => import('@spinajs/openapi'));
 
     const manifest = await readManifest(options.manifest);

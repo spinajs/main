@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { basename, extname, resolve } from 'node:path';
+import { readManifest } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
 import { writeOutput } from '../write-output.js';
@@ -27,7 +28,6 @@ import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptio
 export class GenerateClient extends CliCommand {
   public async execute(options: GenerateClientFlags): Promise<void> {
     // Loaded lazily: @spinajs/client is an optional peer, command discovery must not need it.
-    const { readManifest } = await import('@spinajs/manifest');
     const { generateClientFiles } = await optionalPeer('@spinajs/client', 'to use generate:client', () => import('@spinajs/client'));
 
     const filesOptions = toFilesOptions(options);
