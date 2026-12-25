@@ -2,7 +2,7 @@ import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
 import { readFileSync } from 'fs';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { _write } from '../fp.js';
+import { write } from '../helpers.js';
 import { fsService } from '../index.js';
 
 interface WriteOptions {
@@ -29,9 +29,9 @@ export class FsWriteCommand extends CliCommand {
     if (options.fromFile) {
       // binary-safe: read as buffer and write without re-encoding
       const data = readFileSync(options.fromFile);
-      await _write(path, data, undefined, fsName);
+      await write(path, data, undefined, fsName);
     } else if (options.content !== undefined) {
-      await _write(path, options.content, options.encoding, fsName);
+      await write(path, options.content, options.encoding, fsName);
     } else {
       throw new InvalidArgument('Provide content with --content or --from-file');
     }

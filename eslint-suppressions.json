@@ -3450,11 +3450,6 @@
       "count": 1
     }
   },
-  "packages/fs/src/fp.ts": {
-    "@typescript-eslint/no-duplicate-type-constituents": {
-      "count": 1
-    }
-  },
   "packages/fs/src/helpers.ts": {
     "@typescript-eslint/no-duplicate-type-constituents": {
       "count": 1
@@ -3501,11 +3496,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 5
-    }
-  },
-  "packages/fs/test/fs.fp.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "packages/fs/test/fs.hasher.test.ts": {
