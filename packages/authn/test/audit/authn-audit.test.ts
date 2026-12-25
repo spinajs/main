@@ -7,7 +7,7 @@ import { InvalidOperation } from '@spinajs/exceptions';
 
 import { AUTHN_CONFIGURATION_SCHEMA, AuthnAudit, AuthnEventListener } from '../../src/index.js';
 import type { AuditConfig, AuthnEvent, AuthnEventType } from '../../src/index.js';
-import { configurationOf } from '../behaviour/harness.js';
+import { UncheckedConfiguration, configurationOf } from '../behaviour/harness.js';
 import { TestLog, useTestLog } from './test-log.js';
 
 const expect = chai.expect;
@@ -455,10 +455,10 @@ describe('AuthnAudit', function () {
       expect(a.listeners()).to.include(await DI.resolve(FirstSink));
     });
 
-    it('fails with InvalidOperation, not a TypeError, when the schema is not registered', async () => {
+    it('fails with InvalidOperation, not a TypeError, when no schema filled authn.audit', async () => {
       const child = DI.RootContainer.child();
       children.push(child);
-      child.register(configurationOf({}, undefined, true)).as(Configuration);
+      child.register(UncheckedConfiguration).as(Configuration);
       await child.resolve(Configuration);
       try {
         await child.resolve(AuthnAudit);

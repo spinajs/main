@@ -4,7 +4,7 @@ import Ajv from 'ajv';
 import ajvFormats from 'ajv-formats';
 import ajvKeywords from 'ajv-keywords';
 
-import { AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_DEFAULTS, readDomainConfig, configAt, AuthzConfigBootstrapper } from '@spinajs/authz';
+import { AUTHZ_CONFIGURATION_SCHEMA, AUTHZ_DEFAULTS, readDomainConfig, configAt } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -390,15 +390,13 @@ describe('authz.admin through a child Configuration', function () {
   });
 });
 
-describe('AuthzConfigBootstrapper', () => {
+describe('authz schema registration', () => {
   const registered = () =>
     ((DI.get(Array.ofType('__configurationSchema__' as any)) as unknown[] | null) ?? []).filter((s) => (s as { $id?: string }).$id === AUTHZ_CONFIGURATION_SCHEMA.$id);
 
-  it('finds the schema the module registered at import and adds no second copy', () => {
+  it('happens once, at import', () => {
     expect(registered()).to.have.length(1);
     expect(registered()[0]).to.equal(AUTHZ_CONFIGURATION_SCHEMA);
-    new AuthzConfigBootstrapper().bootstrap();
-    expect(registered()).to.have.length(1);
   });
 
   it('applies the root registration to a Configuration that boots later', async () => {

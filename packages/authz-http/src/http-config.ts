@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { serviceTokenField } from '@spinajs/authz';
 import { rateLimitsSchema } from '@spinajs/http';
 import type { IRateLimitSettings } from '@spinajs/http';
@@ -120,13 +119,6 @@ export const AUTHZ_HTTP_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(AUTHZ_HTTP_CONFIGURATION_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class AuthzHttpConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(AUTHZ_HTTP_CONFIGURATION_SCHEMA);
-  }
-}
 
 /** The configured services as ServicePrincipalSource matches them. */
 export function servicePrincipals(services: readonly ServiceEntry[]): ServicePrincipalConfig[] {

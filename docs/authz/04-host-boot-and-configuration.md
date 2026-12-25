@@ -111,13 +111,12 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `AuthzService` | `AuthzService`, `@PerChildInstance` | `DefaultAuthzService` | none | Not meant to be replaced. |
-| `AuthzConfigBootstrapper` | `Bootstrapper` | registers `AUTHZ_CONFIGURATION_SCHEMA` | none | The schema also registers at import (`registerConfigurationSchemaAtImport`). |
 | `AuthzContributor` | `AuthzContributor`, every registration of the container chain | `ConfigScopeAttributeSchemas` and the contributors of other packages | your own | `@Injectable(AuthzContributor)`; see [Resource adapters and resolvers](09-adapters-and-resolvers.md#contributors). |
 | `AuthzCliBase` | `@spinajs/authz/cli`, base class of CLI commands | none | the commands of `@spinajs/authz-rbac` and `@spinajs/authz-orm` | Extend it for an authz command of your own. It resolves what the command needs from the command's DI container when the command runs and runs the body as `SYSTEM`, so a failing authz boot is reported as one line with exit code 1. |
 
 ## Important behaviour
 
-- **The root schema stays open.** Unknown keys under `authz` are kept, so sections of other packages survive validation.
+- **The root schema stays open.** Importing the package registers `AUTHZ_CONFIGURATION_SCHEMA`. Unknown keys under `authz` are kept, so sections of other packages survive validation.
 - **Domain defaults come from the root only.** Inside `authz.domains.<name>` an unset key stays unset and is inherited from the parent; the schema fills no defaults there.
 - **`authz.bus.service` and `authz.principals` come from the root only**; a domain cannot set them.
 - **Permissions and roles merge across config files.** `authz.permissions` and `authz.rbac.roles` are maps, so a package's config adds entries to the app's. The `grants`, `extends` and `revoke` of a role, `authz.rbac.serviceRoles`, `authz.abac.policies`, `authz.admin.guard.keepHolders` and `authz.fields.neverRead` concatenate across files; any other array the app sets replaces the default (see [Arrays](../configuration/01-configuration-service.md#arrays)).

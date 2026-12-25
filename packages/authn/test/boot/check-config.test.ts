@@ -104,6 +104,7 @@ describe('authn:check-config', () => {
 
   describe('schema', () => {
     const FRAGMENT = { $id: 'spec/authn-probe.configuration.schema.json', $configurationModule: 'authn.probe', type: 'object', properties: { size: { type: 'integer', minimum: 1 } } };
+    const SECOND = { ...FRAGMENT, $id: 'spec/authn-second.configuration.schema.json', $configurationModule: 'authn.second' };
     const OTHER = { $id: 'spec/other.configuration.schema.json', $configurationModule: 'other', type: 'object', properties: { size: { type: 'integer', minimum: 1 } } };
 
     it('checks the authn.* fragment schemas registered after the configuration resolved, as a CLI process loads them, and only those', async () => {
@@ -113,8 +114,8 @@ describe('authn:check-config', () => {
     });
 
     it('reports the violations of every authn schema at once', async () => {
-      const f = await check(merge(sound(), { authn: { probe: { size: 0 }, impersonation: { maxMinutes: 0 } } }), { register: (c) => c.register(FRAGMENT).asValue('__configurationSchema__') });
-      expect(f.map((x) => x.message.split(' ')[0]).sort()).to.deep.eq(['authn.impersonation.maxMinutes', 'authn.probe.size']);
+      const f = await check(merge(sound(), { authn: { probe: { size: 0 }, second: { size: 0 } } }), { register: (c) => [FRAGMENT, SECOND].forEach((s) => c.register(s).asValue('__configurationSchema__')) });
+      expect(f.map((x) => x.message.split(' ')[0]).sort()).to.deep.eq(['authn.probe.size', 'authn.second.size']);
     });
   });
 

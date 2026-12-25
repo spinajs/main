@@ -9,7 +9,8 @@
 | `PasskeyStrategy` | `AuthenticationStrategy` | `authn.strategies` lists `{ name: 'passkey', service: 'PasskeyStrategy' }` |
 | `WebAuthnMfaStep` | `MfaStep` | `authn.mfa.steps` lists `{ name: 'webauthn', service: 'WebAuthnMfaStep' }` |
 | `WebAuthnPasskeyService` | `PasskeyService` | the passkey routes of `@spinajs/authn-http` |
-| `AuthnWebAuthnConfigBootstrapper` | `Bootstrapper` | always: validates `authn.webauthn` and fills its defaults |
+
+It also registers the schema of `authn.webauthn`, which checks the section and fills its defaults.
 
 Registered strategies and steps never run until the configuration lists them.
 

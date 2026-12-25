@@ -6,7 +6,7 @@ import type { IConfigurationSchema } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
 import shipped from '../src/config/authz-orm.js';
-import { AUTHZ_CHANGELOG_CONFIGURATION_SCHEMA, AUTHZ_ORM_CONFIGURATION_SCHEMA, AuthzOrmConfigBootstrapper } from '../src/index.js';
+import { AUTHZ_CHANGELOG_CONFIGURATION_SCHEMA, AUTHZ_ORM_CONFIGURATION_SCHEMA } from '../src/index.js';
 import { AUTHZ_VERIFY_CONFIGURATION_SCHEMA } from '../src/verify/schema.js';
 
 const expect = chai.expect;
@@ -59,10 +59,9 @@ describe('authz-orm shipped config', () => {
     });
   }
 
-  it('registers the three schemas in the Bootstrapper', () => {
-    const registered = (): (IConfigurationSchema & { $id?: string })[] => (DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as IConfigurationSchema[];
-    new AuthzOrmConfigBootstrapper().bootstrap();
-    for (const [, schema] of SECTIONS) expect(registered().map((s) => s.$id)).to.include(schema.$id);
+  it('registers the three schemas at import', () => {
+    const registered = (DI.RootContainer.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as (IConfigurationSchema & { $id?: string })[];
+    for (const [, schema] of SECTIONS) expect(registered.map((s) => s.$id)).to.include(schema.$id);
   });
 });
 

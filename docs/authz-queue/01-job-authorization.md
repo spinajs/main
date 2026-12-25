@@ -108,7 +108,7 @@ export default {
 };
 ```
 
-The schema `AUTHZ_QUEUE_CONFIGURATION_SCHEMA` (`$configurationModule: 'authz.queue'`) validates these keys at boot. The package registers it at import, and `AuthzQueueConfigBootstrapper` registers it again at bootstrap.
+The schema `AUTHZ_QUEUE_CONFIGURATION_SCHEMA` (`$configurationModule: 'authz.queue'`) validates these keys at boot. The package registers it at import.
 
 ## Services and extension points
 
