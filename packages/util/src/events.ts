@@ -5,8 +5,8 @@
 export class ListenerSet<T> {
   private readonly listeners = new Set<(value: T) => unknown>();
 
-  /** @param onError - reporter for a failed listener ( defaults to `console.error` ) */
-  constructor(private readonly onError: (err: unknown) => void = (err) => console.error('Listener failed', err)) {}
+  /** @param onError - reporter for a failed listener, with the value it failed on; it must not throw ( defaults to `console.error` ) */
+  constructor(private readonly onError: (err: unknown, value: T) => void = (err) => console.error('Listener failed', err)) {}
 
   get size(): number {
     return this.listeners.size;
@@ -27,9 +27,9 @@ export class ListenerSet<T> {
     for (const fn of [...this.listeners]) {
       try {
         const r = fn(value);
-        if (r !== null && typeof r === 'object' && typeof (r as PromiseLike<unknown>).then === 'function') (r as PromiseLike<unknown>).then(undefined, this.onError);
+        if (r !== null && typeof r === 'object' && typeof (r as PromiseLike<unknown>).then === 'function') (r as PromiseLike<unknown>).then(undefined, (err: unknown) => this.onError(err, value));
       } catch (err) {
-        this.onError(err);
+        this.onError(err, value);
       }
     }
   }

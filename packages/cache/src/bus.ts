@@ -1,4 +1,5 @@
 import { Injectable, Singleton } from '@spinajs/di';
+import { ListenerSet } from '@spinajs/util';
 import type { TagBump } from './contracts.js';
 import { cacheLog } from './log.js';
 
@@ -43,25 +44,13 @@ export function preferredTagBus(registered: readonly string[]): string | undefin
 @Singleton()
 @Injectable(TagBus)
 export class InProcessTagBus extends TagBus {
-  private readonly subscribers = new Set<(bumps: readonly TagBump[]) => void>();
+  private readonly subscribers = new ListenerSet<readonly TagBump[]>((error) => cacheLog.warn({ error }, 'cache: a tag bus subscriber failed'));
 
   public async publish(bumps: readonly TagBump[]): Promise<void> {
-    // A snapshot: a subscriber may unsubscribe, or subscribe another, while it is called.
-    for (const fn of [...this.subscribers]) {
-      try {
-        fn(bumps);
-      } catch (error) {
-        cacheLog.warn({ error }, 'cache: a tag bus subscriber failed');
-      }
-    }
+    this.subscribers.emit(bumps);
   }
 
   public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
-    // A wrapper keeps two subscriptions of one function apart.
-    const entry = (bumps: readonly TagBump[]): void => fn(bumps);
-    this.subscribers.add(entry);
-    return () => {
-      this.subscribers.delete(entry);
-    };
+    return this.subscribers.add(fn);
   }
 }
