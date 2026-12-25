@@ -17,7 +17,7 @@ A failed job or event comes back after a pause and goes to a dead-letter queue o
 
 1. Route the job with `maxRetries`, a `backoff` and a `deadLetterChannel`. Cap an exponential backoff with `maxDelayMs`: each distinct delay is one retry queue on the broker.
 2. Route the event with `onEventFailure: 'retry'` and `maxRetries`. Without it, a failed event is acked and dropped.
-3. Set `defaultQueueDeadLetterChannel` on the connection. It takes dead letters of messages with no routed one, the dead events here, and bodies that are not valid JSON.
+3. Set `defaultQueueDeadLetterChannel` on the connection. It takes dead letters of messages with no routed one, the dead events here, and bodies that are not a JSON object.
 4. Throw from the handler or from `execute()` to fail. Throw `NonRetryableError` for a failure a retry cannot fix: the message is dead-lettered at once.
 5. Read the dead-letter queue with a raw `subscribe()` on the connection. The transport's headers are in `message.Headers`.
 

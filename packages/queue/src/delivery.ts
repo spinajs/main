@@ -1,7 +1,8 @@
 import { DateTime } from 'luxon';
 import { InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { NonRetryableError } from '@spinajs/durable';
-import { QueueHeaders } from './headers.js';
+import { isPlainObject } from '@spinajs/util';
+import { QueueHeaders, readQueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';
 import type { DeliveryBackoff, IQueueMessage, QueueClient } from './interfaces.js';
@@ -26,6 +27,31 @@ export class UnparseableMessageError extends Error {
     super(`unparseable message body: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
     this.name = 'UnparseableMessageError';
   }
+}
+
+/**
+ * The message in a body a broker delivered. The body wins for `MessageId`, then the broker's own `brokerId`, then the
+ * header; the broker's standard headers win over the body's, since retries and dead letters rewrite them.
+ *
+ * @throws UnparseableMessageError when the body is not a JSON object
+ */
+export function parseQueueMessage(body: string, headers: Record<string, unknown> | undefined, brokerId?: string): IQueueMessage {
+  let message: IQueueMessage;
+  try {
+    message = JSON.parse(body) as IQueueMessage;
+  } catch (err) {
+    throw new UnparseableMessageError(err);
+  }
+  if (!isPlainObject(message)) throw new UnparseableMessageError(new TypeError('the body is not a JSON object'));
+
+  const createdAt: unknown = message.CreatedAt;
+  if (typeof createdAt === 'string') message.CreatedAt = DateTime.fromISO(createdAt);
+
+  const standard = readQueueHeaders(headers);
+  const messageId = message.MessageId ?? brokerId ?? standard[QueueHeaders.MessageId];
+  if (messageId !== undefined) message.MessageId = messageId;
+  if (message.Headers || Object.keys(standard).length > 0) message.Headers = { ...message.Headers, ...standard };
+  return message;
 }
 
 /** Stands in for a body that could not be parsed: no Name, so only the connection defaults apply. */
