@@ -56,6 +56,7 @@ The SQL is the log message; bindings go to the structured `bindings` field only,
 | `executeStatement(builder, sql, bindings, labels, rawSql?)` | `SqlDriver` (protected) | no | Runs one compiled statement: the query log, the spans, the record slow-query capture reads. |
 | `runExplain(prefix, sql, bindings, rawSql = true)` | `SqlDriver` (protected) | no; call it from your `explain()` | Runs `<prefix> <sql>` as a read outside the open transaction, for the plans of [slow-query capture](../orm/13-observability-and-resilience.md#slow-query-capture-in-a-driver-of-your-own). With `rawSql` it rejects anything but a single `SELECT` or `WITH` with `InvalidArgument`. |
 | `logQuery(expression, bindings, builder)` | `SqlDriver` (protected) | optional | Override to log differently; it must never throw. |
+| `ErrorContext` | `SqlDriver` (protected getter) | no; give it to the errors you throw | The `Host`, `User` and `Name` of the connection. `this.Options` holds the password, so it does not belong in an error. |
 | `toDriverParams(params)` | `SqlDriver` (protected) | no; call it from `executeOnDb()` | Converts every `Date` and luxon `DateTime` in `params` with the connection's `DatetimeValueConverter`, so raw SQL binds datetimes the way model writes store them. Returns `params` unchanged (or `[]` for `undefined`) when there is no date. |
 
 ### What `executeOnDb()` returns

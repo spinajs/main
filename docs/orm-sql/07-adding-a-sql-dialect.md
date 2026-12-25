@@ -12,7 +12,7 @@ A new database gets its own driver package: a class that extends `SqlDriver`, se
    2. Translate the `?` placeholders if the client needs another form (`$1` for `pg`, `@p0` for `mssql`).
    3. Use the transaction's connection when `this.Transactions.Current` holds one, otherwise acquire from the pool and report the wait with `Lifecycle.observeAcquireSeconds()`.
    4. Shape the result by `QueryContext` (see [`SqlDriver`](01-sql-driver.md#what-executeondb-returns)).
-   5. Map errors: a primary or unique key failure to `UniqueViolation(message, { table, constraint, columns }, err)`, another constraint failure to `ConstraintViolation(message, kind, info, this.Options, stmt, params, err)`, anything else to `OrmException(message, this.Options, stmt, params, err)`. All three come from `@spinajs/orm`.
+   5. Map errors: a primary or unique key failure to `UniqueViolation(message, { table, constraint, columns }, err)`, another constraint failure to `ConstraintViolation(message, kind, info, this.ErrorContext, stmt, params, err)`, anything else to `OrmException(message, this.ErrorContext, stmt, params, err)`. All three come from `@spinajs/orm`. `ErrorContext` holds the host, user and name of the connection; never give an error `this.Options`, which holds the password.
    6. Run the whole send through `this.Lifecycle.withReconnect(...)` so transport failures retry. A driver with the `sessionSettings` flag wraps that call in `this.Transactions.withSessionSettings(...)`, as PostgreSQL does.
 5. **Dialect registrations.** In `resolve()`, call `super.resolve()`, then register every token `SqlDriver` leaves out and every shared class the engine cannot run. See [What to register](#what-to-register).
 6. **Feature flags.** Implement `supportedFeatures()` and set `SupportedIsolationLevels`. They switch core behaviour; see [Feature flags](#feature-flags).
@@ -583,9 +583,9 @@ export class AnsiDbOrmDriver extends SqlDriver {
     } catch (err) {
       // the transport failed after the write was sent: the server may have run it
       if (release && !this.isRead(stmt, context) && this.isTransportError(err)) {
-        throw new WriteOutcomeUnknown(this.Options, stmt, params, err);
+        throw new WriteOutcomeUnknown(this.ErrorContext, stmt, params, err);
       }
-      throw mapAnsiError(err, this.Options, stmt, params);
+      throw mapAnsiError(err, this.ErrorContext, stmt, params);
     } finally {
       if (release) {
         connection?.release();
