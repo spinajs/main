@@ -1,7 +1,7 @@
 import { mountsTenantMiddlewareWithOptions, TENANT_MIDDLEWARE, type Diagnostic, type Manifest, type ModelEntry, type TenancyEntryPoint, type TenancyEscape } from '@spinajs/manifest';
 import { configAt, diagnostic, type DoctorContext, type DoctorRule } from '../rule.js';
 import { entryName } from './authz-entries.js';
-import { dialectFor } from './sql-queries.js';
+import { connectionEntry, dialectFor } from './sql-queries.js';
 import { isOwn, ownTenancyEntries, rowColumn, tenantModels, withoutTenancyIgnored, type TenantFacts } from './tenancy-models.js';
 import { isPlainObject } from '@spinajs/util';
 
@@ -84,18 +84,6 @@ export const tenancyEscapeWithoutReason: DoctorRule = {
 };
 
 const POSTGRES_DIALECTS: ReadonlySet<string> = new Set(['postgresql', 'pglite']);
-
-/** The `db.Connections` entry a model's connection name resolves to, through `db.Aliases` and `db.DefaultConnection`. */
-function connectionEntry(config: Record<string, unknown> | undefined, connection: string): Record<string, unknown> | undefined {
-  const connections = configAt(config, 'db.Connections');
-  if (!Array.isArray(connections)) return undefined;
-  const alias = configAt(config, `db.Aliases.${connection}`);
-  const fallback = connection === 'default' ? configAt(config, 'db.DefaultConnection') : undefined;
-  const named = typeof alias === 'string' ? alias : fallback;
-  const name = typeof named === 'string' ? named : connection;
-  const entries: unknown[] = connections;
-  return entries.find((entry): entry is Record<string, unknown> => isPlainObject(entry) && entry.Name === name);
-}
 
 /** Why `@spinajs/tenancy-orm` refuses a schema-mode model on its connection, worded as its run-time error (TEN006). */
 function schemaModeProblem(facts: TenantFacts, manifest: Manifest, ctx: DoctorContext): string | undefined {
