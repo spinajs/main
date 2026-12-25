@@ -7,6 +7,8 @@ export interface IPostgresDriverOptions {
    * where a table is looked up.
    */
   Schema?: string | string[];
+  /** `false`: a statement that got no answer from the server is not cancelled there. Default: `true`. */
+  CancelAbandonedStatements?: boolean;
 }
 
 function schemaOption(options: Pick<IDriverOptions, 'Options'>): unknown {

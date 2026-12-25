@@ -387,7 +387,7 @@ export class PostgresOrmDriver extends SqlDriver {
    * @returns undefined when there is nothing to cancel: the socket is closed, the client has no key, or the option is off
    */
   protected cancelAbandoned(client: pg.PoolClient): Promise<void> | undefined {
-    const enabled = (this.Options.Options as Record<string, unknown> | undefined)?.CancelAbandonedStatements !== false;
+    const enabled = (this.Options.Options as IPostgresDriverOptions | undefined)?.CancelAbandonedStatements !== false;
     if (!enabled || !(client instanceof CancellableClient)) {
       return undefined;
     }
