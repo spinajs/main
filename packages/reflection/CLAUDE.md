@@ -14,8 +14,8 @@ Without `--no-config` the whole suite runs. Suite: `npm test`.
 
 ## Invariants
 
-- **Importing the root does not load `glob` or `typescript`.** `loadGlob` imports `glob` on the first scan, and the
-  TypeScript helpers live in the `/typescript` subpath. `test/lazy-imports.test.ts` checks it.
+- **Importing the package does not load `glob`.** `loadGlob` imports it on the first scan. `test/lazy-imports.test.ts`
+  checks it.
 - **No import of `@spinajs/log`**: it closes a reference cycle. Log through `InternalLoggerProxy`.
 - **A scan and a manifest list the same classes in the same order.** `inScanOrder` sorts as the scan does, with
   `localeCompare(…, 'en')`; the order decides which class wins a duplicate name.

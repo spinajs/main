@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/await-thenable */
 /* eslint-disable @typescript-eslint/no-floating-promises */
 import { ListFromFiles, ReflectionException, ResolveFromFiles } from './../src/index.js';
-import { TypescriptCompiler } from './../src/typescript-compiler.js';
 import { FrameworkConfiguration, Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import * as chai from 'chai';
@@ -203,12 +202,6 @@ describe('Reflection tests', () => {
     ResolveFromFiles('/**/*.{ts,js}', 'system.dirs.singletons')(target, 'services');
 
     await expect(target.services).to.be.rejectedWith(ReflectionException);
-  });
-
-  it('Should key computed method names by their source text', () => {
-    const members = new TypescriptCompiler(dir('./test-services/compiler/ComputedMembers.ts')).getClassMembers('ComputedMembers');
-
-    expect([...members.keys()]).to.have.members(['[Symbol.iterator]', 'list']);
   });
 
   // it('Should throw when class not found', () => {
