@@ -16,12 +16,12 @@ You have ten thousand records to push to an API that allows five requests at a t
 ## Steps
 
 1. Build a concurrency limiter once and put it first in a pipeline for the dependency. Keep a reference to the strategy to read its counters.
-2. Split the input with `_batch(size)`.
+2. Split the input with `chunk(items, size)`.
 3. Process the batches with `_concurrent(callback, n)`: at most `n` callbacks run at once, and the results keep the input order.
 4. Run each call through the pipeline, so the shared limit and the retries apply to every caller.
 
 ```ts sample
-import { ResiliencePipelineBuilder, _batch, _chain, _concurrent, concurrencyLimiterStrategy, sleep } from '@spinajs/util';
+import { ResiliencePipelineBuilder, _concurrent, chunk, concurrencyLimiterStrategy, sleep } from '@spinajs/util';
 
 type Contact = { id: number; email: string };
 
@@ -41,11 +41,8 @@ const crm = new ResiliencePipelineBuilder<number>()
   .build();
 
 export async function syncContacts(contacts: Contact[]): Promise<number> {
-  const counts = await _chain<number[]>(
-    contacts,
-    _batch(100),
-    _concurrent((batch: Contact[]) => crm.execute((ctx) => upsertContacts(batch, ctx.Signal)), 5),
-  );
+  const upsert = (batch: Contact[]) => crm.execute((ctx) => upsertContacts(batch, ctx.Signal));
+  const counts = await _concurrent(upsert, 5)(chunk(contacts, 100));
   return counts.reduce((sum, n) => sum + n, 0);
 }
 
@@ -60,18 +57,17 @@ Promise.all([syncContacts(contacts), syncContacts(contacts)]).then(([a, b]) => {
 
 ## How it works
 
-- `_batch(100)` splits the array into arrays of at most 100 elements, synchronously.
+- `chunk(contacts, 100)` splits the array into arrays of at most 100 elements, synchronously.
 - `_concurrent(cb, 5)` starts at most five workers; each takes the next element when its previous call settles. The first rejection rejects the whole call; the other workers still keep taking elements until the input runs out.
-- `_chain(value, ...steps)` starts from `value` and passes each step's result to the next, awaiting promises.
 - The concurrency limiter strategy holds a permit pool shared by every `execute` of that pipeline. A call that finds no free permit waits in a first-in first-out queue (`QueueLimit: Infinity`), or is rejected with `RateLimiterRejectedException` when the queue is full. A queued call whose `Signal` aborts leaves the queue.
 - Because the limiter is the outermost strategy, a call holds its permit through its retries and their delays.
 - `crmLimiter.stats` reads live values: `active`, `queued`, `peak` and `runs`.
 
-See [Async combinators](../04-async-combinators.md) for every combinator and [Concurrency limiter](../07-resilience-pipeline.md#concurrency-limiter) for the limiter options.
+See [Limited concurrency](../04-async-combinators.md) for `_concurrent` and [Concurrency limiter](../07-resilience-pipeline.md#concurrency-limiter) for the limiter options.
 
 ## Variations
 
-- **One at a time, in order.** `_sequence(cb)` maps one element after another, for writes that must not overlap: `_chain(rows, _batch(500), _sequence((b) => repo.insert(b)))`.
+- **One at a time, in order.** A `for` loop with `await`, for writes that must not overlap: `for (const batch of chunk(rows, 500)) await repo.insert(batch);`.
 - **Shed load instead of queueing.** `addConcurrencyLimiter({ PermitLimit: 20, QueueLimit: 0 })` rejects at once with `RateLimiterRejectedException`; map it to HTTP 503 in a request handler.
 - **Serialise per key.** `KeyedMutex` runs tasks for one key one after another, in call order, while different keys run in parallel. A failed task does not block the next, and idle keys are forgotten.
 
@@ -99,15 +95,15 @@ See [Async combinators](../04-async-combinators.md) for every combinator and [Co
 
 ## Pitfalls
 
-- **`_map` runs everything at once.** It is `Promise.all` over the whole array. Use `_concurrent` for input whose size you do not control.
+- **`Promise.all(items.map(...))` runs everything at once.** Use `_concurrent` for input whose size you do not control.
 - **`_concurrent` alone limits only its own call.** Two jobs with `_concurrent(cb, 5)` make ten calls at once. Share a limiter, as above, when the limit belongs to the dependency.
 - **`QueueLimit` defaults to `0`.** Without it every call above `PermitLimit` is rejected, not queued.
 - **A limiter built per call** has its own permits every time and limits nothing. Build the pipeline once.
-- **`_concurrent` and `_batch` throw at creation** when `n` or `size` is not a positive integer. An input that is not an array fails when the step runs.
+- **`_concurrent` throws at creation** when `n` is not a positive integer, and `chunk` when `size` is not one.
 
 ## See also
 
-- [Async combinators](../04-async-combinators.md)
+- [Limited concurrency](../04-async-combinators.md)
 - [Resilience pipeline](../07-resilience-pipeline.md)
 - [Async helpers, caches and graphs](../14-async-helpers-caches-and-graphs.md)
 - [Call an unreliable service](02-call-an-unreliable-service.md)

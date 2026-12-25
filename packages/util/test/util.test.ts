@@ -2,26 +2,11 @@ import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 
-import { _check_arg, _default, _is_array, _is_array_of, _is_object, _is_string, _max, _max_length, _min, _min_length, _non_nil, _non_null, _non_undefined, _is_number, _trim, _or, _between, _contains_key, _is_map, _is_boolean, _gt, _lt, _reg_match, _is_email, _is_uuid, _chain, _map, _all, _custom } from '../src/index.js';
+import { _check_arg, _default, _is_array, _is_array_of, _is_object, _is_string, _max, _max_length, _min, _min_length, _non_nil, _non_null, _non_undefined, _is_number, _trim, _or, _between, _contains_key, _is_map, _is_boolean, _gt, _lt, _reg_match, _is_email, _is_uuid, _custom } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 
 describe('util', () => {
-  describe('fp', () => {
-
-    it('map', async () => {
-      const callback = (a: number) => Promise.resolve(a * a);
-
-      const res = await _chain<number[]>(() => [1, 2, 3, 4], _map(callback), _all());
-      expect(res).to.be.an('array');
-      expect(res).to.have.lengthOf(4);
-      expect(res[0]).to.eq(1);
-      expect(res[1]).to.eq(4);
-      expect(res[2]).to.eq(9);
-      expect(res[3]).to.eq(16);
-    });
-    });
-
     describe('args', () => {
       it('validate string', async () => {
         let val: string = '';

@@ -7,7 +7,7 @@ You reach the API in four ways:
 - [methods on a provider](#instance-api): the full API, use it by default;
 - [static methods on `fs`](#static-api-on-fs) that take `URI`s: for paths stored as `fs://name/path`;
 - [helper functions](#helper-functions) that take a provider name: for a single call on a provider named in a variable;
-- [`_`-prefixed wrappers](#functional-wrappers): steps for `_chain()` and `_pipe()` of `@spinajs/util`.
+- [`_`-prefixed wrappers](#functional-wrappers): the same helpers under a second name.
 
 ## How it works
 
@@ -136,9 +136,9 @@ Each helper resolves a provider with `provider(fileSystem)` and calls the instan
 
 ### Functional wrappers
 
-Every helper except `provider()` has a `_`-prefixed twin with the same arguments. Use them to compose file steps with the [async combinators](../util/04-async-combinators.md) of `@spinajs/util`; elsewhere call the helper or the provider.
+Every helper except `provider()` has a `_`-prefixed twin with the same arguments. Call the helper or the provider in new code.
 
-Five return a **function**, a step you pass to `_chain()` as it is:
+Five return a **function** that does the work when you call it:
 
 | Wrapper | Returns |
 | --- | --- |
@@ -148,7 +148,7 @@ Five return a **function**, a step you pass to `_chain()` as it is:
 | `_isOfMimetype(path, mimetype)` | `() => Promise<void>` |
 | `_readFile(path, options?)` | `() => Promise<Buffer>` |
 
-The others start the work at once and return the helper's promise, so inside a chain wrap the call in a function:
+The others start the work at once and return the helper's promise:
 
 | Wrapper | Work |
 | --- | --- |
@@ -160,19 +160,14 @@ The others start the work at once and return the helper's promise, so inside a c
 | `_hash` | Digest of a file on a provider. |
 | `_fileHash`, `_fileInfo` | Digest and metadata of an absolute **local** path; no provider involved. |
 
-`@spinajs/util` exports a different `_zip` (it calls functions in parallel): alias one of them when a module needs both.
-
 ```ts sample
-import { _append, _isOfMimetype, _list, _move } from '@spinajs/fs';
-import { _chain } from '@spinajs/util';
+import { append, isOfMimetype, list, move } from '@spinajs/fs';
 
 export async function acceptScan(localPath: string, name: string): Promise<string[]> {
-  return _chain<string[]>(
-    _isOfMimetype(localPath, 'application/pdf'),
-    () => _move(`incoming/${name}`, `accepted/${name}`, 'scans'),
-    () => _append('accepted/log.txt', `${name}\n`, 'utf-8', 'scans'),
-    () => _list('accepted', 'scans'),
-  );
+  await isOfMimetype(localPath, 'application/pdf');
+  await move(`incoming/${name}`, `accepted/${name}`, 'scans');
+  await append('accepted/log.txt', `${name}\n`, 'utf-8', 'scans');
+  return list('accepted', 'scans');
 }
 ```
 

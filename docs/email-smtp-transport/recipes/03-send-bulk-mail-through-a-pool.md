@@ -108,5 +108,5 @@ Details: [Send resilience](../03-send-resilience.md) and [Raw nodemailer options
 
 - [SMTP connection](../01-smtp-connection.md)
 - [Send resilience](../03-send-resilience.md)
-- [Async combinators](../../util/04-async-combinators.md): `_concurrent`, `_batch` and `_sequence`.
+- [Limited concurrency](../../util/04-async-combinators.md): `_concurrent`.
 - [Send through a mail provider over TLS](01-send-through-a-provider-over-tls.md)
