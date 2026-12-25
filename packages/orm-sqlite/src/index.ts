@@ -235,19 +235,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   protected _executeOnDbOnce(handle: sqlite3.Database, stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
     const queryParams = this.toDriverParams(params);
-    const fail = (reject: (reason: unknown) => void, err: unknown) =>
-      reject(
-        mapSqliteError(
-          err,
-          {
-            Host: this.Options.Host,
-            User: this.Options.User,
-            Name: this.Options.Name,
-          },
-          stmt,
-          params ? params.join(',') : 'none',
-        ),
-      );
+    const fail = (reject: (reason: unknown) => void, err: unknown) => reject(mapSqliteError(err, this.ErrorContext, stmt, params));
 
     return new Promise((resolve, reject) => {
       switch (queryContext) {
@@ -343,7 +331,7 @@ export class SqliteOrmDriver extends SqlDriver {
     }
 
     const handle = this.handleFor(QueryContext.Select);
-    const fail = (err: unknown) => mapSqliteError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params ? params.join(',') : 'none');
+    const fail = (err: unknown) => mapSqliteError(err, this.ErrorContext, stmt, params);
     const statement = await new Promise<sqlite3.Statement>((resolve, reject) => {
       const prepared: sqlite3.Statement = handle.prepare(stmt, this.toDriverParams(params), (err: Error | null) => {
         if (err) {

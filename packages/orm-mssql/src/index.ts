@@ -133,7 +133,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.toDriverParams(params).forEach((value, index) => req.input(`p${index}`, value));
 
     const result = await req.query(finalQuery).catch((err: unknown) => {
-      throw mapMsSqlError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params);
+      throw mapMsSqlError(err, this.ErrorContext, stmt, params);
     });
 
     switch (context) {
@@ -159,7 +159,7 @@ export class MsSqlOrmDriver extends SqlDriver {
 
     const queue = new RowQueue(request, options.batchSize);
     request.on('row', (row: unknown) => queue.push(row));
-    request.on('error', (err: unknown) => queue.fail(mapMsSqlError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params)));
+    request.on('error', (err: unknown) => queue.fail(mapMsSqlError(err, this.ErrorContext, stmt, params)));
     request.on('done', () => queue.end());
     // in stream mode the outcome arrives through the events above; the promise repeats it
     void request.query(toNamedParameters(stmt.replaceAll('`', ''), params?.length ?? 0)).catch(() => undefined);

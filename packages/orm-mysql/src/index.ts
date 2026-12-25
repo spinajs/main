@@ -158,9 +158,8 @@ export class MySqlOrmDriver extends SqlDriver {
 
     return new Promise((resolve, reject) => {
       const fail = (err: unknown, sent = false) => {
-        const driver = { Host: self.Options.Host, User: self.Options.User, Name: self.Options.Name };
         const unanswered = sent && !answeredByServer(err) && !self.isRead(stmt, context);
-        reject(unanswered ? new WriteOutcomeUnknown(driver, stmt, params, err) : mapMySqlError(err, driver, stmt, params));
+        reject(unanswered ? new WriteOutcomeUnknown(self.ErrorContext, stmt, params, err) : mapMySqlError(err, self.ErrorContext, stmt, params));
       };
 
       const run = (queryable: mysql.Pool | PoolConnection, done: (lost?: boolean) => void) => {
@@ -254,7 +253,7 @@ export class MySqlOrmDriver extends SqlDriver {
       connection
         .query(stmt, bound)
         .on('result', (row: unknown) => queue.push(row))
-        .on('error', (err: unknown) => queue.fail(mapMySqlError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params)))
+        .on('error', (err: unknown) => queue.fail(mapMySqlError(err, this.ErrorContext, stmt, params)))
         .on('end', () => queue.end());
       yield* queue.read();
     } finally {
