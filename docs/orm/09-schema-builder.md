@@ -64,7 +64,6 @@ The optional `schema` argument of `dropTable`, `dropView` and `tableExists` qual
 | --- | --- |
 | `<columnType>(name, ...args)` | Adds a column; see [Column types](#column-types). |
 | `increments(name)` | Shorthand for `int(name).autoIncrement().notNull().primaryKey()`. |
-| `uuid(name)` | Shorthand for `binary(name, 16)`, the 16-byte form `UuidConverter` writes. |
 | `foreignKey(column)` | Adds a `ForeignKeyBuilder` for `column` and returns it. |
 | `ifExists()` | The SQL compilers emit `CREATE TABLE IF NOT EXISTS`. |
 | `temporary()` | `CREATE TEMPORARY TABLE`. |
@@ -85,12 +84,12 @@ Several columns marked `primaryKey()` form a composite key: the SQL compiler emi
 | `boolean`, `bit` | `BOOLEAN`, `BIT` | none |
 | `date`, `dateTime`, `time`, `timestamp` | `DATE`, `DATE_TIME`, `TIME`, `TIMESTAMP` | none |
 | `enum` | `ENUM` | `values: any[]` |
-| `set` | `SET` | `allowed: string[]` (`TableQueryBuilder` only) |
+| `set` | `SET` | `allowed: string[]` |
 | `json` | `JSON` | none |
 | `binary` | `BINARY` | `size: number` |
 | `tinyblob`, `mediumblob`, `longblob` | `TINY_BLOB`, `MEDIUM_BLOB`, `LONG_BLOB` | none |
 
-`smalltext` is declared on both builders but has no `ColumnType` value, so calling it throws `TypeError: table.smalltext is not a function`. Use `text`.
+Both builders also have `uuid(name)`, a shorthand for `binary(name, 16)`: the 16-byte form `UuidConverter` writes.
 
 How each type maps to SQL is dialect business: see [`@spinajs/orm-sql` compilers](../orm-sql/02-query-compilers.md#ddl) and the [SQLite type mapping](../orm-sqlite/04-schema-and-ddl.md#type-mapping).
 
