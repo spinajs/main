@@ -4,14 +4,11 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import {
   _check_arg,
   _try_check_arg,
-  _to_upper,
   _to_lower,
   _trim,
   _between,
   _min_length,
   _max_length,
-  _min,
-  _max,
   _lt,
   _lte,
   _gt,
@@ -22,31 +19,25 @@ import {
   _non_nil,
   _non_empty,
   _contains,
-  _one_of,
   _reg_match,
-  _glob_match,
   _is_email,
   _is_uuid,
   _to_int,
-  _to_float,
   _to_date,
   _positive,
   _finite,
   _integer,
   _convert,
   _or,
-  _is_instance_of,
-  _contains_key,
 } from '../src/index.js';
 
 const run = (check: (a: any, n: string) => any, val: any, name = 'v') => _check_arg(check)(val, name);
 
 describe('args validators (extended)', () => {
   describe('transforms', () => {
-    it('_to_upper / _to_lower only affect strings', () => {
-      expect(run(_to_upper(), 'abc')).to.eq('ABC');
+    it('_to_lower only affects strings', () => {
       expect(run(_to_lower(), 'ABC')).to.eq('abc');
-      expect(run(_to_upper(), 5)).to.eq(5);
+      expect(run(_to_lower(), 5)).to.eq(5);
     });
 
     it('_trim trims whitespace or a given char', () => {
@@ -82,13 +73,6 @@ describe('args validators (extended)', () => {
       expect(() => run(_min_length(3), 'ab')).to.throw(InvalidArgument);
       expect(() => run(_max_length(1), [1, 2])).to.throw(InvalidArgument);
       expect(() => run(_min_length(1), 5)).to.throw(InvalidArgument, /string or an array/);
-    });
-
-    it('_min / _max', () => {
-      expect(run(_min(5), 5)).to.eq(5);
-      expect(run(_max(5), 5)).to.eq(5);
-      expect(() => run(_min(5), 4)).to.throw(InvalidArgument);
-      expect(() => run(_max(5), 6)).to.throw(InvalidArgument);
     });
 
     it('_lt / _lte / _gt / _gte pass through non-numbers', () => {
@@ -135,27 +119,22 @@ describe('args validators (extended)', () => {
   });
 
   describe('choice & pattern', () => {
-    it('_contains / _one_of', () => {
+    it('_contains', () => {
       expect(run(_contains(['a', 'b']), 'a')).to.eq('a');
-      expect(run(_one_of([1, 2, 3]), 2)).to.eq(2);
       expect(() => run(_contains(['a']), 'z')).to.throw(InvalidArgument);
     });
 
-    it('_reg_match / _glob_match pass through non-strings', () => {
+    it('_reg_match passes through non-strings', () => {
       expect(run(_reg_match(/^\d+$/), '123')).to.eq('123');
       expect(() => run(_reg_match(/^\d+$/), 'abc')).to.throw(InvalidArgument);
-      expect(run(_glob_match('*.ts'), 'index.ts')).to.eq('index.ts');
-      expect(() => run(_glob_match('*.ts'), 'index.js')).to.throw(InvalidArgument);
       expect(run(_reg_match(/x/), 5)).to.eq(5);
     });
   });
 
   describe('conversions', () => {
-    it('_to_int / _to_float', () => {
+    it('_to_int', () => {
       expect(run(_to_int(), '42')).to.eq(42);
-      expect(run(_to_float(), '3.14')).to.eq(3.14);
       expect(() => run(_to_int(), 'abc')).to.throw(InvalidArgument);
-      expect(() => run(_to_float(), 'abc')).to.throw(InvalidArgument);
     });
 
     it('_to_date parses ISO strings and Date objects', () => {
@@ -177,23 +156,8 @@ describe('args validators (extended)', () => {
       expect(() => check('neither', 'v')).to.throw(InvalidArgument, /at least one/);
     });
 
-    it('_is_instance_of checks constructor', () => {
-      class Foo {}
-      expect(run(_is_instance_of(Foo), new Foo())).to.be.instanceOf(Foo);
-      expect(() => run(_is_instance_of(Foo), {})).to.throw(InvalidArgument);
-      class Bar extends Foo {}
-      expect(run(_is_instance_of(Foo), new Bar())).to.be.instanceOf(Bar);
-      expect(() => run(_is_instance_of(Foo), new (class Foo {})())).to.throw(InvalidArgument);
-    });
-
-    it('_contains_key on Map and object', () => {
-      expect(run(_contains_key('a'), new Map([['a', 1]]))).to.be.instanceOf(Map);
-      expect(run(_contains_key('a'), { a: 1 })).to.deep.eq({ a: 1 });
-      expect(() => run(_contains_key('z'), new Map([['a', 1]]))).to.throw(InvalidArgument);
-    });
-
     it('_try_check_arg returns a tuple instead of throwing', () => {
-      const check = _try_check_arg(_min(5));
+      const check = _try_check_arg(_gte(5));
       expect(check(6, 'v')).to.deep.eq([true, 6]);
       const [ok, err] = check(1, 'v');
       expect(ok).to.be.false;

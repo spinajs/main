@@ -1,7 +1,5 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import GlobToRegExp from 'glob-to-regexp';
 import { trimChar } from './string.js';
-import { Constructor } from './fp.js';
 import { DateTime } from 'luxon';
 
 /**
@@ -57,30 +55,6 @@ export function _is_number(...checks: ((arg: number, name: string) => unknown)[]
     }
 
     return _check_arg(...checks)(arg, name);
-  };
-}
-
-export function _is_map<K, V>(...checks: ((arg: unknown, name: string) => unknown)[]): (arg: Map<K, V>, name: string) => Map<K, V> {
-  return function (arg: Map<K, V>, name: string) {
-    if (!(arg instanceof Map)) {
-      throw new InvalidArgument(`${name} should be Map`, name, 'TYPE_MISMATCH');
-    }
-
-    return _check_arg(...checks)(arg, name);
-  };
-}
-
-export function _contains_key<K, V>(key: K): (arg: unknown, name: string) => Map<K, V> | object {
-  return function (arg: unknown, name: string) {
-    if (arg instanceof Map) {
-      if (!arg.has(key)) {
-        throw new InvalidArgument(`${name} should contain key ${key}`, name, 'MISSING_KEY');
-      }
-    } else if (typeof arg === 'object' && !Object.keys(arg as object).includes(String(key))) {
-      throw new InvalidArgument(`${name} should contain key ${key}`, name, 'MISSING_KEY');
-    }
-
-    return arg as Map<K, V> | object;
   };
 }
 
@@ -163,16 +137,6 @@ export function _is_object(...checks: ((arg: object, name: string) => object)[])
   };
 }
 
-export function _is_instance_of(c: Constructor<unknown>, ...checks: ((arg: object, name: string) => object)[]) {
-  return function (arg: object, name: string) {
-    if (typeof arg !== 'object' || arg === null || arg === undefined || Array.isArray(arg) || !(arg instanceof c)) {
-      throw new InvalidArgument(`${name} is not type of ${c.name}`, name, 'TYPE_MISMATCH');
-    }
-
-    return _check_arg(...checks)(arg, name);
-  };
-}
-
 export function _or(...checks: ((arg: any, name: string) => any)[]) {
   return function (arg: any, name: string) {
     const errors: string[] = [];
@@ -185,15 +149,6 @@ export function _or(...checks: ((arg: any, name: string) => any)[]) {
     }
 
     throw new InvalidArgument(`${name} should pass at least one check: ${errors.join('; ')}`, name, 'VALIDATION_FAILED');
-  };
-}
-
-export function _to_upper() {
-  return function (arg: unknown, _name: string) {
-    if (typeof arg !== 'string') {
-      return arg;
-    }
-    return arg.toUpperCase();
   };
 }
 
@@ -262,26 +217,6 @@ export function _max_length(length: number, error?: InvalidArgument) {
       }
     }
     else throw new InvalidArgument(`${name} should be a string or an array`, name, 'TYPE_MISMATCH');
-
-    return arg;
-  };
-}
-
-export function _min(value: number, error?: InvalidArgument) {
-  return function (arg: number, name: string) {
-    if (arg < value) {
-      throw error ?? new InvalidArgument(`${name} should be at least ${value}`, name, 'VALUE_TOO_SMALL');
-    }
-
-    return arg;
-  };
-}
-
-export function _max(value: number, error?: InvalidArgument) {
-  return function (arg: number, name: string) {
-    if (arg > value) {
-      throw error ?? new InvalidArgument(`${name} should be at most ${value}`, name, 'VALUE_TOO_LARGE');
-    }
 
     return arg;
   };
@@ -434,15 +369,6 @@ export function _reg_match(reg: RegExp, error?: InvalidArgument) {
   };
 }
 
-export function _glob_match(glob: string, error?: InvalidArgument) {
-  return function (arg: unknown, name: string) {
-    if (typeof arg !== 'string') {
-      return arg;
-    }
-    return _reg_match(GlobToRegExp(glob), error)(arg, name);
-  };
-}
-
 export function _is_email() {
   return _reg_match(/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/);
 }
@@ -457,18 +383,6 @@ export function _to_int(error?: InvalidArgument) {
 
     if (isNaN(res)) {
       throw error ?? new InvalidArgument(`${name} should be integer`, name, 'PARSE_ERROR');
-    }
-
-    return res;
-  };
-}
-
-export function _to_float(error?: InvalidArgument) {
-  return function (arg: string, name: string) {
-    const res = parseFloat(arg);
-
-    if (isNaN(res)) {
-      throw error ?? new InvalidArgument(`${name} should be float`, name, 'PARSE_ERROR');
     }
 
     return res;
@@ -494,18 +408,6 @@ export function _to_date(fromFormat?: string, error?: InvalidArgument) {
 
     return res;
   };
-}
-
-/**
- * 
- * Alias for _contains
- * 
- * @param oneOf 
- * @param error 
- * @returns 
- */
-export function _one_of<T>(oneOf: T[], error?: InvalidArgument) {
-  return _contains(oneOf, error);
 }
 
 /**
