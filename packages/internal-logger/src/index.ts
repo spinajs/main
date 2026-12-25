@@ -259,13 +259,7 @@ export class InternalLogger extends Bootstrapper {
     // when we have log system working, write directly to it
     // first we must check if Configuration module is resolved
     // to obtain information about log targets etc.
-    if (DI.has(Configuration)) {
-      if (DI.resolve(LOG, [logName])) {
-        writeLogEntry(entry, logName);
-      } else {
-        InternalLogger.writeInternal(entry);
-      }
-    } else {
+    if (!DI.has(Configuration) || !writeLogEntry(entry, logName)) {
       InternalLogger.writeInternal(entry);
     }
   }
