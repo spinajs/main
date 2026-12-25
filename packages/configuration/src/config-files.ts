@@ -1,6 +1,6 @@
-import { lstatSync, readdirSync, type Dirent } from 'node:fs';
+import { lstatSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { createRequire } from 'node:module';
-import { posix, win32 } from 'node:path';
+import { dirname, posix, relative, win32 } from 'node:path';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 type Glob = typeof import('glob');
@@ -105,14 +105,18 @@ function isLiteralDir(dir: string): boolean {
 
 /**
  * `glob.sync(pattern)`, for a `<dir>/**\/<file-source pattern>` over a literal absolute directory read with one
- * `readdir` per directory instead of an `lstat` per entry. Same paths, same order, same errors; any other pattern goes to glob.
+ * `readdir` per directory instead of an `lstat` per entry. Same paths, same order, same errors; any other pattern goes to glob,
+ * below the directory that exists.
  */
 export function listConfigFiles(pattern: string): string[] {
   const at = pattern.lastIndexOf('/**/');
   const matches = at > 0 ? fileNameMatcher(pattern.slice(at + 4)) : undefined;
   const dir = pattern.slice(0, at);
   if (!matches || !isLiteralDir(dir)) {
-    return lazyGlob(`list ${pattern} (off mode, glob syntax in a config dir path, or a custom file pattern)`).sync(pattern);
+    // The part of the path that exists is a name, not a pattern: a folder can be called `app[x]`.
+    let cwd = dirname(pattern);
+    while (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory() && dirname(cwd) !== cwd) cwd = dirname(cwd);
+    return lazyGlob(`list ${pattern} (off mode, glob syntax in a config dir path, or a custom file pattern)`).sync(relative(cwd, pattern).replace(/\\/g, '/'), { cwd, absolute: true });
   }
 
   const found: string[] = [];

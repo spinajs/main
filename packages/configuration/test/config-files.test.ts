@@ -5,7 +5,7 @@ import glob from 'glob';
 import minimatch from 'minimatch';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileNameMatcher, listConfigFiles, matchesInAnyDir } from '../src/config-files.js';
 
 const PATTERNS = ['!(*.*).{cjs,js}', '*.test.{cjs,js}', '!(*.*).json', '*.test.json', '*.prod.{cjs,js}', '*.dev.json', '!(*.*).js', '*.a-b_c.json', '*.eu.prod.js'];
@@ -108,12 +108,26 @@ describe('config file listing', () => {
 
     it('hands any other pattern, and a directory with glob syntax, to glob', () => {
       const spy = sinon.spy(glob, 'sync');
-      expect(listConfigFiles(fixGlob(dir, '*.+(json)'))).to.deep.equal(glob.sync(fixGlob(dir, '*.+(json)')));
-      mkdirSync(join(root, '[x]', 'config'), { recursive: true });
-      writeFileSync(join(root, '[x]', 'config', 'a.js'), '');
-      expect(listConfigFiles(fixGlob(join(root, '[x]', 'config'), '!(*.*).js'))).to.deep.equal(glob.sync(fixGlob(join(root, '[x]', 'config'), '!(*.*).js')));
-      expect(listConfigFiles(fixGlob(join(root, '[x]'), '!(*.*).js'))).to.deep.equal([]);
-      expect(spy.callCount).to.equal(5);
+      for (const [d, pattern] of [[dir, '*.+(json)'], [join(root, 'c*'), '!(*.*).js'], [join(root, '{config,outside}'), '!(*.*).js'], [join(root, 'missing', '*'), '!(*.*).js'], [join(root, 'not-a-dir'), '*.+(json)']]) {
+        expect(listConfigFiles(fixGlob(d, pattern)), d).to.deep.equal(glob.sync(fixGlob(d, pattern)));
+      }
+      expect(spy.callCount).to.equal(10);
     });
+
+    for (const name of ['app[x]', 'app{a,b}', 'app+(a)', 'app@(a)', 'app!(a)']) {
+      it(`lists the files below a directory named ${name}`, () => {
+        const app = join(root, name);
+        for (const file of ['config/a.js', 'config/sub/b.js', 'config/a.test.js', 'config/a.json', 'node_modules/@spinajs/one/lib/config/c.js', 'node_modules/@spinajs/two/lib/config/d.js']) {
+          mkdirSync(dirname(join(app, file)), { recursive: true });
+          writeFileSync(join(app, file), '');
+        }
+        const list = (d: string, pattern: string) => listConfigFiles(fixGlob(join(app, d), pattern)).map((f) => relative(app, f).replace(/\\/g, '/'));
+
+        expect(list('config', '!(*.*).{cjs,js}')).to.deep.equal(['config/a.js', 'config/sub/b.js']);
+        expect(list('config', '*.test.{cjs,js}')).to.deep.equal(['config/a.test.js']);
+        expect(list('config', '*.+(json)')).to.deep.equal(['config/a.json']);
+        expect(list('node_modules/@spinajs/*/lib/config', '!(*.*).{cjs,js}')).to.deep.equal(['node_modules/@spinajs/one/lib/config/c.js', 'node_modules/@spinajs/two/lib/config/d.js']);
+      });
+    }
   });
 });
