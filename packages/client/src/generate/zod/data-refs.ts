@@ -1,6 +1,6 @@
 import { literal } from '../ts-type.js';
 import { child, type Location } from './diagnostics.js';
-import type { Check, ZodNode } from './print.js';
+import type { Check } from './print.js';
 import { isJson, type Json } from './refs.js';
 
 /** The keywords whose `{ $data }` value the emitter maps: `const` and the numeric and length limits. */
@@ -36,13 +36,13 @@ function parentPath(pointer: string): string[] | undefined {
 
 /**
  * For a coerced object: what each `$data` check reads. Ajv validates the properties in order on one object, so a
- * keyword reads the siblings before its property as coerced and the ones after as sent: the check reads the object as
- * sent, with `before(name)` applied, and the property through `holder(name)`.
+ * keyword reads the siblings before its property as converted and the ones after as sent: `source` gives the function
+ * the referenced value goes through ('' for none, undefined when it cannot be said), and `holder` the one of the property.
  */
 export interface DataOrder {
   holder: (name: string) => string | undefined;
-  before: (name: string) => { fn: string; uses: ZodNode[]; cut?: boolean } | undefined;
-  /** Says (ZOD005) that the keyword at `at` is left unchecked. */
+  source: (name: string, path: string[]) => string | undefined;
+  /** Says (ZOD004) that the keyword at `at` is left unchecked. */
   unchecked: (at: Location) => void;
 }
 
@@ -65,14 +65,15 @@ function dataCheck(name: string, keyword: (typeof DATA_KEYWORDS)[number], schema
   const path = isDataRef(value) ? parentPath(value.$data) : undefined;
   if (!isDataRef(value) || path === undefined) return [];
   handled.add(locationKey(child(at, 'properties', name, keyword)));
-  const after = order?.before(name);
-  // A replay that cannot be built (ZOD005) leaves the check off.
-  if (after?.cut) {
-    order?.unchecked(child(at, 'properties', name, keyword));
+  const given = order?.source(name, path);
+  if (order && given === undefined) {
+    order.unchecked(child(at, 'properties', name, keyword));
     return [];
   }
   const holder = `Reflect.get(o, ${literal(name)})`;
-  const call = (held: string, source: string): string => `${format('dataLimit')}(${literal(keyword)}, ${held}, ${format('dataRef')}(${source}, ${JSON.stringify(path)}))`;
-  const fn = order ? `((after, hold) => (o) => typeof o !== 'object' || o === null || ${call(`hold(${holder})`, 'after(o)')})(${after?.fn ?? '(o) => o'}, ${order.holder(name) ?? '(v) => v'})` : `(o) => ${call(holder, 'o')}`;
-  return [{ kind: 'refine', fn, ...(after?.uses.length ? { uses: after.uses } : {}), message: `must ${OPERATORS[keyword]} ${value.$data}`, path: [name] }];
+  const source = `${format('dataRef')}(o, ${JSON.stringify(path)})`;
+  const call = (held: string, read: string): string => `${format('dataLimit')}(${literal(keyword)}, ${held}, ${read})`;
+  const hold = order?.holder(name);
+  const fn = order ? `(o) => typeof o !== 'object' || o === null || ${call(hold ? `${hold}(${holder})` : holder, given ? `(${given})(${source})` : source)}` : `(o) => ${call(holder, source)}`;
+  return [{ kind: 'refine', fn, message: `must ${OPERATORS[keyword]} ${value.$data}`, path: [name] }];
 }

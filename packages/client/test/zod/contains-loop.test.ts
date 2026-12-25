@@ -5,7 +5,7 @@ import { appBasicManifest } from '../support/fixture.js';
 import { parity, parityManifest, show } from '../support/parity.js';
 import { clearLoaded } from '../support/zod.js';
 
-const C = { type: 'array', contains: { type: 'number' } };
+const C = { type: 'array', contains: { const: 1 } };
 const NAMED = { CRef: C, CWrap: { allOf: [{ $ref: 'test/CRef' }] }, Loose: { type: 'array', items: C }, FuzzA: { type: 'number' } };
 
 // How the schema of an item or a key reaches the contains.
@@ -71,7 +71,7 @@ describe('emitZod: contains in a schema checked once per item or key', function 
       const manifest = await manifestOf(READERS);
       const diagnostics = emitZod(buildClientModel(manifest), {}).diagnostics;
       for (const name of Object.keys(READERS)) {
-        expect(diagnostics.some((d) => d.schema === `test/${name}`), `${name} has a diagnostic`).to.equal(true);
+        expect(diagnostics.some((d) => d.schema === `test/${name}` && d.code === 'ZOD003'), `${name} says ZOD003`).to.equal(true);
         const result = await parity(manifest, `test/${name}`, options, [...ARRAYS, ...ARRAYS.map((v) => [v]), [[[1], []]], [null, null]]);
         expect(result.errors, `${name}: zod threw`).to.deep.equal([]);
         expect(result.zodStricter.map((d) => show(d.input)), `${name}: zod is stricter`).to.deep.equal([]);

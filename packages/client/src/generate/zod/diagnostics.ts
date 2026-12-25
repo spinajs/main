@@ -3,16 +3,12 @@
  * - `ZOD002`: a format Ajv does not know; the server accepts every value, and so does the schema.
  * - `ZOD003`: a keyword the emitter does not map; it is dropped, so the schema accepts more than the server. A `contains`
  *   in a schema checked once per item or key makes that schema accept any value.
- * - `ZOD004`: Ajv coerces a value in place, and a later keyword reads the result; zod reads the value as sent, so a
- *   `Coerced` schema may accept more than the server. Reported only where a coerced variant is generated.
- * - `ZOD005`: the replay of Ajv's coercions is cut: it reaches `PLAN_DEPTH` keyword levels above a coercion, or it would
- *   build itself again through a recursive `$ref`. What reads it is left unchecked (a coerced infinity below is not refused,
- *   a branch or an `if` that depends on it accepts more); it is never stricter. It is also reported on readers that did not
- *   need the cut (any reader of a cut declaration loses its check): it says "may be looser", not "is looser".
+ * - `ZOD004`: Ajv converts a value in place and another keyword reads the result, where the schema cannot follow it; the
+ *   node of a `Coerced` schema accepts any value. Reported only where a coerced variant is generated.
  * - `MOCK001`: a schema the mock sampler cannot honour; its mock throws instead of giving data the server rejects.
  * - `MSW001`: a route path MSW cannot express (a parameter name it cannot read); that route gets no handler.
  */
-export type GeneratorDiagnosticCode = 'ZOD001' | 'ZOD002' | 'ZOD003' | 'ZOD004' | 'ZOD005' | 'MOCK001' | 'MSW001';
+export type GeneratorDiagnosticCode = 'ZOD001' | 'ZOD002' | 'ZOD003' | 'ZOD004' | 'MOCK001' | 'MSW001';
 
 export interface GeneratorDiagnostic {
   code: GeneratorDiagnosticCode;

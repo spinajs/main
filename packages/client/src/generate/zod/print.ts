@@ -11,8 +11,6 @@ export type Check =
       path?: string[];
       /** Set for `additionalProperties: false` next to `patternProperties`, which an opened root drops. */
       closes?: boolean;
-      /** The check reads the value as it was sent, not as the node parsed it. */
-      onInput?: boolean;
     }
   | { kind: 'gte' | 'lte' | 'gt' | 'lt'; value: number }
   | { kind: 'maxItems'; value: number }
@@ -28,12 +26,6 @@ export interface Property {
   getter?: string;
 }
 
-/** A function that reads schemas, written into it at `use(i)` like the function of a refine. */
-export interface Before {
-  fn: string;
-  uses: ZodNode[];
-}
-
 interface Modifiers {
   checks?: Check[];
   nullable?: boolean;
@@ -45,9 +37,7 @@ interface Modifiers {
   /** Checks of the value before anything, its `before` functions included: Ajv's coercion has not touched it. */
   outerChecks?: Check[];
   /** A function the value goes through first: Ajv's type coercion, or an ajv-keywords `transform`. Outermost first. */
-  before?: (string | Before)[];
-  /** Functions the value goes through after the input checks, just before the schema parses it. */
-  replays?: Before[];
+  before?: string[];
   /** Set on a reference to a declaration that prints a closed object, which the other parts of a node must not open. */
   closedRef?: boolean;
   /** A recursion that wraps a scalar in an array without end: the declaration refuses what overflows the stack. */
@@ -83,10 +73,15 @@ export function isPlainObject(node: ZodNode): boolean {
   return node.kind === 'object' && node.mode === 'strict' && !node.checks?.length && !node.inputChecks?.length && !node.outerChecks?.length && !node.before?.length && !node.guarded && !node.nullable;
 }
 
+/** A node that accepts every value and has no type of its own. */
+export function isUntyped(node: ZodNode): boolean {
+  return node.kind === 'call' && (node.fn === 'unknown' || (node.fn === 'custom' && node.typeArg === 'any')) && !node.checks?.length && !node.inputChecks?.length && !node.before?.length;
+}
+
 const opens = (checks: Check[] | undefined): Check[] | undefined => checks?.filter((c) => c.kind !== 'refine' || !c.closes);
 
 /**
- * Opens the closed object of a node, and of each part of an intersection, as the server opens a schema's root. An object
+ * Opens the closed object of a node, and of each part of an intersection or an `inTurn`, as the server opens a schema's root. An object
  * with checks stays loose instead of stripping, because the checks read the parsed value: a required key the root does
  * not declare must still be there.
  */
@@ -95,8 +90,8 @@ export function reopen(node: ZodNode, mode: 'strip' | 'loose'): ZodNode {
     const opened: ZodNode = { ...node, checks: opens(node.checks), inputChecks: opens(node.inputChecks) };
     return node.mode === 'strict' ? { ...opened, mode: node.checks?.length || node.inputChecks?.length ? 'loose' : mode } : opened;
   }
-  if (node.kind !== 'call' || node.fn !== 'intersection') return node;
-  return { ...node, args: (node.args ?? []).map((a) => ('node' in a ? { node: reopen(a.node, mode) } : a)) };
+  if (node.kind !== 'call' || !['intersection', 'inTurn'].includes(node.fn)) return node;
+  return { ...node, args: (node.args ?? []).map((a) => ('node' in a ? { node: reopen(a.node, mode) } : 'list' in a ? { list: a.list.map((n) => reopen(n, mode)) } : a)) };
 }
 
 /** Every node a node prints, its own included: for the type names they use. */
@@ -120,10 +115,10 @@ export function nodesIn(node: ZodNode): ZodNode[] {
   return found;
 }
 
-/** The schemas the checks and the `before` functions of a node read. */
+/** The schemas the checks of a node read. */
 function readers(node: ZodNode): ZodNode[] {
   const checks = [...(node.checks ?? []), ...(node.inputChecks ?? []), ...(node.outerChecks ?? [])];
-  return [...checks.flatMap((check) => (check.kind === 'refine' ? (check.uses ?? []) : [])), ...(node.before ?? []).flatMap((entry) => (typeof entry === 'string' ? [] : entry.uses)), ...(node.replays ?? []).flatMap((entry) => entry.uses)];
+  return checks.flatMap((check) => (check.kind === 'refine' ? (check.uses ?? []) : []));
 }
 
 const CONSTRUCTORS = { strict: 'strictObject', loose: 'looseObject', strip: 'object' } as const;
@@ -147,9 +142,8 @@ export class Printer {
     let code = this.base(node, indent);
     if (node.checks?.length) code = this.checked(code, node.checks, indent);
     if (node.nullable) code = this.nullable(code);
-    for (const entry of [...(node.replays ?? [])].reverse()) code = this.before(this.fill(entry, indent), code);
     code = this.piped(node.inputChecks, code, indent);
-    for (const entry of [...(node.before ?? [])].reverse()) code = this.before(typeof entry === 'string' ? entry : this.fill(entry, indent), code);
+    for (const fn of [...(node.before ?? [])].reverse()) code = this.before(fn, code);
     code = this.piped(node.outerChecks, code, indent);
     if (node.guarded) code = `guardDepth(${code})`;
     if (node.description !== undefined) {
@@ -215,10 +209,6 @@ export class Printer {
     if (!node.catchall) return object;
     const rest = this.print(node.catchall, indent);
     return this.mini ? `z.catchall(${object}, ${rest})` : `${object}.catchall(${rest})`;
-  }
-
-  private fill(entry: Before, indent: string): string {
-    return entry.fn.replace(/(\d+)/g, (_m, i: string) => this.print(entry.uses[Number(i)], indent));
   }
 
   private refine(check: Extract<Check, { kind: 'refine' }>, indent: string): string {
