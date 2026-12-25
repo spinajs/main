@@ -10,7 +10,7 @@ The helpers are thin wrappers: each one resolves the registered `Mutex` and call
 2. A helper, for example `mutex_acquire(options)`, calls `DI.resolve(Mutex)` on the root container.
 3. DI returns the singleton of the last class registered as `Mutex`.
 4. The helper returns the promise of the matching method: `acquire`, `renew`, `release`, `create`, `delete`, `get` or `wait`.
-5. Without a registration, DI builds the abstract `Mutex` itself and the call throws `TypeError: DI.resolve(...).acquire is not a function`.
+5. Without a registration the call throws `Error: Type Mutex is not registered at container`.
 
 | Helper | Calls | Returns |
 | --- | --- | --- |

@@ -5,7 +5,7 @@ Every lock goes through one DI token: the abstract `Mutex` class from `@spinajs/
 ## How it works
 
 1. A `mutex_*` helper (`mutex_acquire`, `mutex_renew`, `mutex_release`, `mutex_create`, `mutex_delete`, `mutex_get`, `mutex_wait`) calls `DI.resolve(Mutex)` on the root container.
-2. The container returns the instance of the **last** class registered as `Mutex`. Without a registration it builds the abstract `Mutex` itself, and the call fails with `TypeError: ... is not a function`.
+2. The container returns the instance of the **last** class registered as `Mutex`. Without a registration a `mutex_*` helper fails with `Error: Type Mutex is not registered at container`.
 3. The instance is a singleton, cached under its concrete class name, unless the class carries another lifetime decorator.
 4. The helper calls the matching method on it.
 
