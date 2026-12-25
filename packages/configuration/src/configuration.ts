@@ -68,7 +68,7 @@ function assertSafePath(path: string[] | string) {
 }
 
 // True when one path is a prefix of the other: a module at, under or above a path.
-function overlaps(a: string[], b: string[]) {
+function overlaps(a: readonly string[], b: readonly string[]) {
   return isPathPrefix(a, b) || isPathPrefix(b, a);
 }
 
@@ -175,8 +175,7 @@ const rootOf = (path: string): string => path.split('.')[0];
 /** `path` is at, under or above `module`. The root goes first: most modules share none with a branch value. */
 function touches(path: string, module: readonly string[]): boolean {
   if (module.length !== 0 && rootOf(path) !== module[0]) return false;
-  const segments = path.split('.');
-  return isPathPrefix(segments, module) || isPathPrefix(module, segments);
+  return overlaps(path.split('.'), module);
 }
 
 // The roots a branch tree sets, also when it cannot be flattened (a dotted root key names its first segment).
@@ -562,7 +561,7 @@ export class FrameworkConfiguration extends Configuration {
     // An empty path names no module (and reads nothing): it must not match every refused one.
     if (segments.length === 0) return;
     for (const { module, error } of this.RefusedModules.values()) {
-      if (isPathPrefix(module, segments) || isPathPrefix(segments, module)) {
+      if (overlaps(module, segments)) {
         throw new InvalidConfiguration(error.message, error.validationExceptions, error.violations);
       }
     }
@@ -734,15 +733,13 @@ export class FrameworkConfiguration extends Configuration {
     const source = this.Container.resolve(sType);
     // A copy: a source may answer the same object on every Load(), and the next load() must find its $branches there.
     const sCfg = { ...(await source.Load(this)) };
-    const branches = sCfg ? takeBranchesOf(sCfg) : new Map<string, unknown>();
-    const schemas = sCfg ? _.uniq(Object.keys(sCfg).flatMap((k) => this.schemasAt([k]))) : [];
+    const branches = takeBranchesOf(sCfg);
+    const schemas = _.uniq(Object.keys(sCfg).flatMap((k) => this.schemasAt([k])));
     this.checkChange(schemas, [], (root) => mergeConfig(root, copyForCheck(sCfg), 'replace'));
 
     this.Sources.push(source);
 
-    if (sCfg) {
-      mergeConfig(this.Config, sCfg, 'replace');
-    }
+    mergeConfig(this.Config, sCfg, 'replace');
     this.applySchemas(schemas);
     if (branches.size !== 0) this.addBranches(branches);
     this.forgetChecked();
@@ -1047,10 +1044,7 @@ export class FrameworkConfiguration extends Configuration {
   private schemasAt(path: string[] | string): IConfigurationSchema[] {
     if (this.ValidationSchemas === undefined || this.Loading) return [];
     const target = _.toPath(path);
-    return this.schemasOfLineage().filter((s) => {
-      const module = _.toPath(s.$configurationModule);
-      return isPathPrefix(module, target) || isPathPrefix(target, module);
-    });
+    return this.schemasOfLineage().filter((s) => overlaps(_.toPath(s.$configurationModule), target));
   }
 
   /**
