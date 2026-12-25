@@ -110,7 +110,7 @@ const underPath = (path: string, prefix: string): boolean => {
  *   http.throttle.rules     (IThrottleRule[]; first prefix match wins)
  *   http.throttle.ipv6Prefix (16..128, default 64; an IPv6 client is counted per prefix of this many bits, IPv4 whole)
  *
- * Example - protect the unauthenticated rbac auth surface:
+ * Example - protect the anonymous routes of `@spinajs/authn-http`:
  *   throttle: {
  *     enabled: true,
  *     rules: [
