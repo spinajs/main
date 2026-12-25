@@ -2,78 +2,11 @@ import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { expect } from 'chai';
 
-import { _chain, _zip, _map, _all, _use, _catch, _catchFilter, _catchValue, _catchException, _fallback, _tap, _either, _to_array, _pipe, _filter, _reduce, _sequence, _race, _when, _unless, _finally, _tapError, _or_else, _concurrent, _batch } from '../src/index.js';
+import { _chain, _zip, _map, _all, _use, _tap, _pipe, _filter, _reduce, _sequence, _race, _concurrent, _batch } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 
 describe('fp', () => {
-  describe('sync throw handling', () => {
-    it('_catch invokes handler on sync throw', async () => {
-      const a = () => {
-        throw new Error('sync');
-      };
-
-      const res = await _catch(a, async () => 'recovered')();
-      expect(res).to.eq('recovered');
-    });
-
-    it('_catchFilter invokes handler on sync throw when filter matches', async () => {
-      const a = () => {
-        throw new Error('sync');
-      };
-
-      const res = await _catchFilter(
-        a,
-        () => 'handled',
-        (err) => err.message === 'sync',
-      )();
-      expect(res).to.eq('handled');
-    });
-
-    it('_catchFilter rejects on sync throw when filter does not match', async () => {
-      const a = () => {
-        throw new Error('sync');
-      };
-
-      await expect(
-        _catchFilter(
-          a,
-          () => 'handled',
-          (err) => err.message === 'other',
-        )(),
-      ).to.be.rejectedWith('sync');
-    });
-
-    it('_catchValue invokes handler on sync thrown value', async () => {
-      const a = () => {
-        // eslint-disable-next-line no-throw-literal
-        throw 'E_ERROR';
-      };
-
-      const res = await _catchValue(a, () => 'handled', 'E_ERROR')();
-      expect(res).to.eq('handled');
-    });
-
-    it('_catchException invokes handler on sync thrown exception', async () => {
-      class TestError extends Error {}
-      const a = () => {
-        throw new TestError('sync');
-      };
-
-      const res = await _catchException(a, () => 'handled', TestError)();
-      expect(res).to.eq('handled');
-    });
-
-    it('_fallback returns fallback value on sync throw', async () => {
-      const a = () => {
-        throw new Error('sync');
-      };
-
-      const res = await _fallback(a, () => 'fallback')();
-      expect(res).to.eq('fallback');
-    });
-  });
-
   describe('_tap', () => {
     it('supports sync side effect function', async () => {
       let called: unknown;
@@ -95,32 +28,6 @@ describe('fp', () => {
         _tap(Promise.resolve('B')),
       );
       expect(res).to.eq('A');
-    });
-  });
-
-  describe('_either', () => {
-    it('supports sync condition', async () => {
-      const t = await _either(
-        (a) => a === 1,
-        async () => 'yes',
-        async () => 'no',
-      )(1);
-      expect(t).to.eq('yes');
-
-      const f = await _either(
-        (a) => a === 1,
-        async () => 'yes',
-        async () => 'no',
-      )(2);
-      expect(f).to.eq('no');
-    });
-
-    it('without onRejected resolves null when async condition is false', async () => {
-      const r = await _either(
-        async (a) => !!a,
-        async () => 'yes',
-      )(0);
-      expect(r).to.be.null;
     });
   });
 
@@ -177,12 +84,6 @@ describe('fp', () => {
     it('passes through single promise', async () => {
       const res = await _all()(Promise.resolve(7));
       expect(res).to.eq(7);
-    });
-  });
-
-  describe('_to_array', () => {
-    it('wraps single value', () => {
-      expect(_to_array()(5)).to.deep.eq([5]);
     });
   });
 
@@ -244,63 +145,6 @@ describe('fp', () => {
 
       const res = await _race(slow, fast)(1);
       expect(res).to.eq('fast 1');
-    });
-  });
-
-  describe('_when', () => {
-    it('runs fn when condition is truthy', async () => {
-      const res = await _when(
-        (v: number) => v > 5,
-        (v: number) => Promise.resolve(v * 2),
-      )(10);
-      expect(res).to.eq(20);
-    });
-
-    it('supports async condition', async () => {
-      const res = await _when(
-        async (v: number) => v > 5,
-        (v: number) => Promise.resolve(v * 2),
-      )(10);
-      expect(res).to.eq(20);
-    });
-  });
-
-  describe('_unless', () => {
-    it('runs fn when condition is falsy', async () => {
-      const res = await _unless(
-        (v: number) => v > 5,
-        (v: number) => Promise.resolve(v * 2),
-      )(3);
-      expect(res).to.eq(6);
-    });
-  });
-
-  describe('_finally', () => {
-    it('runs cleanup on success, result passes through', async () => {
-      let cleaned = false;
-      const res = await _finally(
-        () => Promise.resolve('ok'),
-        () => {
-          cleaned = true;
-        },
-      )();
-      expect(res).to.eq('ok');
-      expect(cleaned).to.be.true;
-    });
-  });
-
-  describe('_tapError', () => {
-    it('observes error with original args and re-throws', async () => {
-      let seen: unknown[] = [];
-      await expect(
-        _tapError(
-          (_v: number) => Promise.reject(new Error('boom')),
-          (err, v) => {
-            seen = [err.message, v];
-          },
-        )(7),
-      ).to.be.rejectedWith('boom');
-      expect(seen).to.deep.eq(['boom', 7]);
     });
   });
 
@@ -428,24 +272,6 @@ describe('fp', () => {
 
       expect(processedBatches).to.deep.eq([[1, 2], [3, 4], [5]]);
       expect(res).to.deep.eq([3, 7, 5]);
-    });
-  });
-
-  describe('_or_else', () => {
-    it('replaces null and undefined with default', async () => {
-      expect(await _or_else('def')(null)).to.eq('def');
-      expect(await _or_else('def')(undefined)).to.eq('def');
-    });
-
-    it('keeps non-nullish values, including falsy ones', async () => {
-      expect(await _or_else('def')('x')).to.eq('x');
-      expect(await _or_else<number | string, string>('def')(0)).to.eq(0);
-      expect(await _or_else<string, string>('def')('')).to.eq('');
-    });
-
-    it('supports (async) factory default', async () => {
-      expect(await _or_else(() => 'lazy')(null)).to.eq('lazy');
-      expect(await _or_else(async () => 'lazy async')(undefined)).to.eq('lazy async');
     });
   });
 });

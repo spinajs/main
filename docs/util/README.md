@@ -22,7 +22,7 @@ npm install @spinajs/util
 
 | Feature | What it does |
 | --- | --- |
-| [Async combinators](04-async-combinators.md) | Compose async steps: in order, in parallel, in batches, with branches and error handlers |
+| [Async combinators](04-async-combinators.md) | Compose async steps: in order, in parallel, in batches |
 | [Async helpers, caches and graphs](14-async-helpers-caches-and-graphs.md) | Load once, share calls in flight, lock per key, cache with a time limit, find cycles |
 | [Process helpers](06-process-helpers.md) | Wait with a timeout, shut down gracefully, read typed environment variables |
 | [Resilience pipeline](07-resilience-pipeline.md) | Retry, timeout, fallback, circuit breaker, hedging and a concurrency limit for any call |

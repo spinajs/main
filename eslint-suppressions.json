@@ -8224,7 +8224,7 @@
       "count": 1
     },
     "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/util/src/maybe.ts": {
