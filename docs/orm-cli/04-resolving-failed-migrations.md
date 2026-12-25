@@ -1,6 +1,6 @@
 # Resolving failed migrations
 
-`migrate-resolve` records what really happened to a migration whose run died halfway. It accepts two row shapes: **failed** (`up()` threw, `Logs` holds the error) and **interrupted** (the process was killed before recording any outcome). Recording the outcome unblocks the connection.
+`migrate-resolve` records what really happened to a migration whose run died halfway. It accepts two row shapes: **failed** (`up()` threw, `Logs` holds the error) and **interrupted** (no outcome was recorded: the process was killed, or it lost its session lock and may still be working). Recording the outcome unblocks the connection.
 
 ```sh
 spinajs migrate-resolve --name AddInvoiceIndex_2026_10_02_09_00_00 --applied       # the change IS in the database
@@ -11,7 +11,7 @@ spinajs migrate-resolve --name AddInvoiceIndex_2026_10_02_09_00_00 --rolled-back
 
 1. `MigrateResolveCommand.execute(options)` calls `MigrateResolveCommand.action(options)` first. It throws `InvalidArgument` when both `--applied` and `--rolled-back` are given, or neither. No `Orm` is resolved and no connection is opened for a malformed command line.
 2. It calls [`resolveCliMigrator()`](06-cli-orm.md). An ordinary `DI.resolve(Orm)` runs the application's boot check, which rejects with `PendingMigrationsException` on a connection holding a failed row, so it would fail on the very row this command clears.
-3. It calls `migrator.Runner.resolve(name, action)` with `'applied'` or `'rolled-back'`. The runner finds the connection that owns the migration, takes that connection's run lock, so it waits for a run in progress, and forwards to its migration service. A run that crashed frees its lock as described in [Migrations: locking](../orm/31-running-migrations.md#locking): a session lock (postgres, mysql, mssql) at once, its marked row after 10 s, and an unmarked lock-table row (sqlite, `Lock.Mode: 'table'`) only after `Lock.StaleAfter`.
+3. It calls `migrator.Runner.resolve(name, action)` with `'applied'` or `'rolled-back'`. The runner finds the connection that owns the migration, takes that connection's run lock, so it waits for a run in progress, and forwards to its migration service. A run that crashed frees its lock as described in [Migrations: locking](../orm/31-running-migrations.md#locking): a session lock (postgres, mysql, mssql) at once, and a lock-table row (sqlite, `Lock.Mode: 'table'`) only after `Lock.StaleAfter`.
 4. The service refuses, with `OrmException`, a row that is neither failed nor interrupted: healthy, already resolved, or absent (message contains `not in failed state`). The error passes through unchanged.
 5. The runner throws `OrmException` when the migration is registered but its connection is not configured.
 6. On success the command logs, at `success` level:
@@ -84,7 +84,7 @@ DI.register(AuditedMigrateResolveCommand).as(MigrateResolveCommand);
 
 - **Resolve is a statement, not a check.** `--applied` on a change that is not in the database leaves the schema behind the tracking table, and nothing will notice.
 - **`--rolled-back` makes the migration pending again.** The next `migrate-up` runs it, from the top.
-- **An interrupted row is accepted too.** Use it when you know the killed run finished or never started its changes; otherwise the next `migrate-up` re-runs it silently.
+- **An interrupted row is accepted too.** Use it when you know the killed run finished or never started its changes; otherwise the next `migrate-up` re-runs it. Make sure first that the run is gone: on postgres, mysql and mssql a run whose lock connection broke reads as interrupted while it still works.
 - **A failed row whose class no longer exists cannot be resolved.** Delete it from the tracking table by hand.
 - **A healthy row is never rewritten.** Running the same resolve twice fails the second time.
 

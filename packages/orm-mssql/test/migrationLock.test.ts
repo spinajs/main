@@ -1,10 +1,9 @@
 /**
  * The mssql migration lock against a live SQL Server: a session-owned sp_getapplock on a pool of
- * one connection, plus the lock-table row an earlier release takes. Needs the `mssql` service of
- * the root docker-compose.yml, as mssql.test.ts does.
+ * one connection. Needs the `mssql` service of the root docker-compose.yml, as mssql.test.ts does.
  */
 import { DI } from '@spinajs/di';
-import { DefaultMigrationService, IMigrationLockRequest, Migration, MIGRATION_LOCK_ADVISORY_HEARTBEAT, MIGRATION_TABLE_NAME, MigrationLock, MigrationLockLostException, migrationLockAdvisoryMark, migrationLockKey, MigrationRunner, OrmMigration, QueryContext, TableMigrationLock } from '@spinajs/orm';
+import { DefaultMigrationService, IMigrationLockRequest, Migration, MIGRATION_TABLE_NAME, MigrationLock, MigrationLockLostException, migrationLockKey, MigrationRunner, OrmMigration, QueryContext, TableMigrationLock } from '@spinajs/orm';
 import '@spinajs/log';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -144,7 +143,7 @@ describe('mssql migration lock (integration)', function () {
     await expect(runner(MsLock_KillsItsLock_2031_01_01_00_00_00, MsLock_Second_2031_01_02_00_00_00).up()).to.be.rejectedWith(MigrationLockLostException, /Migration lock on connection mssql-lock was lost: its session no longer holds sp_getapplock/);
 
     expect(ran).to.eql(['first']);
-    expect(await isHeld(), 'the run gave the lock-table row back').to.be.false;
+    expect(await isHeld(), 'nobody holds the lock').to.be.false;
   });
 
   it('a failed run releases the lock', async () => {
@@ -176,9 +175,10 @@ describe('mssql migration lock (integration)', function () {
     expect(removed.RowsAffected).to.eq(1);
 
     await driver.insert().into(lockTable).values(dead);
-    const lock = await driver.Container.resolve(MigrationLock, [driver]).acquire({ ...request(), staleAfter: 10_000 });
+    const tableLock = driver.Container.resolve(TableMigrationLock, [driver]);
+    const lock = await tableLock.acquire({ ...request(), staleAfter: 10_000 });
     await lock.release();
-    expect(await isHeld()).to.be.false;
+    expect(await tableLock.isHeld(request())).to.be.false;
   });
 
   // SQL Server ends no idle session, but a proxy or gateway in front of it may
@@ -210,64 +210,31 @@ describe('mssql migration lock (integration)', function () {
     expect(rows).to.eql([{ name: 'spinajs-migration-lock:mssql-lock' }]);
   });
 
-  it('a run whose lock session died but which still refreshes its row keeps the next run out until it releases', async () => {
-    const live = await service(driver).acquireRunLock();
+  it('after the lock session of a run is killed the next run gets the lock at once, and the first run finds out', async () => {
+    const first = await service(driver).acquireRunLock();
     for (const { spid } of await holders()) {
       await admin.executeOnDb(`KILL ${Number(spid)}`, [], QueryContext.Schema);
     }
 
-    try {
-      await expect(service(other, 2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT + 2_000).acquireRunLock()).to.be.rejectedWith(/held by .* but is still refreshing its row/);
-      await expect(live.assertHeld()).to.be.rejectedWith(MigrationLockLostException);
-    } finally {
-      await live.release();
-    }
-
-    await (await service(other, 2_000).acquireRunLock()).release();
-  });
-
-  it('after a crash the next run takes over the row the dead run marked once it goes two heartbeats unrefreshed, not after StaleAfter', async () => {
-    await driver
-      .insert()
-      .into(`${MIGRATION_TABLE_NAME}_lock`)
-      .values({ Id: 1, AcquiredAt: new Date(), Owner: `dead-host:1:0badf00d${migrationLockAdvisoryMark(request().key)}` });
-
-    const start = Date.now();
-    const lock = await service(other, 30_000).acquireRunLock();
-    const took = Date.now() - start;
-    await lock.release();
-
-    expect(took).to.be.at.least(2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT);
-    expect(took).to.be.lessThan(2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT + 2_000);
-  });
-
-  it('after a crash a run whose Lock.Timeout is shorter than two heartbeats still takes over the dead run row, past its timeout', async () => {
-    const dead = `dead-host:2:0badf00d${migrationLockAdvisoryMark(request().key)}`;
-    await driver.insert().into(`${MIGRATION_TABLE_NAME}_lock`).values({ Id: 1, AcquiredAt: new Date(), Owner: dead });
+    const next = await service(other, 2_000).acquireRunLock();
 
     try {
-      const start = Date.now();
-      const lock = await service(other, 5_000).acquireRunLock();
-      const took = Date.now() - start;
-      await lock.release();
-
-      expect(took).to.be.at.least(2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT);
-      expect(took).to.be.lessThan(2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT + 2_000);
+      await expect(first.assertHeld()).to.be.rejectedWith(MigrationLockLostException);
+      await first.release();
+      await next.assertHeld();
     } finally {
-      await driver.del().from(`${MIGRATION_TABLE_NAME}_lock`).where({ Id: 1, Owner: dead });
+      await next.release();
     }
   });
 
-  it('excludes a process of an earlier release that only takes the lock-table row, both ways', async () => {
-    const earlier = other.Container.resolve(TableMigrationLock, [other]);
-    const old = await earlier.acquire(request());
+  it('a run takes the session lock alone: a row in the lock table does not keep it out', async () => {
+    const row = await other.Container.resolve(TableMigrationLock, [other]).acquire(request());
 
-    await expect(service(driver, 700).acquireRunLock()).to.be.rejectedWith(/Could not acquire migration lock on connection mssql-lock within \d+ms - held by /);
-    expect(await holders(), 'the refused run gave the app lock back').to.have.length(0);
-    await old.release();
-
-    const current = await service(driver).acquireRunLock();
-    await expect(earlier.acquire(request(700))).to.be.rejectedWith(/held by /);
-    await current.release();
+    try {
+      await (await service(driver, 700).acquireRunLock()).release();
+      await row.assertHeld();
+    } finally {
+      await row.release();
+    }
   });
 });
