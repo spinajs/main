@@ -1,8 +1,8 @@
+import { Deadline } from '@spinajs/util';
 import type { Permission, PermissionDef } from '../../contracts/permission.js';
 import type { Principal, ResourceRef } from '../../contracts/principal.js';
 import { thrownError } from '../vote.js';
 import { entryCovers, firmFieldsOf } from '../support/compare.js';
-import { Deadline, EXPIRED } from '../support/deadline.js';
 import { newNested } from '../support/misc.js';
 import { logAt } from '../support/plumbing.js';
 import { DEADLINE_FACTOR, SUMMARY_BATCH } from '../types.js';
@@ -17,7 +17,7 @@ export async function coversAt(engine: Engine, holder: Principal, target: Princi
   let strict = false;
   try {
     const summarized = await limit.race(modelSummaries(engine, target, ref, defs, { ...run, nested: newNested() }));
-    if (summarized === EXPIRED) {
+    if (summarized === Deadline.EXPIRED) {
       logAt(engine, 'error', { deadlineMs: limit.ms }, 'Authz domain ${domain}: covers is false: it ran past its deadline of ${deadlineMs} ms');
       return false;
     }
@@ -33,7 +33,7 @@ export async function coversAt(engine: Engine, holder: Principal, target: Princi
     for (let i = 0; i < defs.length; i += SUMMARY_BATCH) {
       const batch = defs.slice(i, i + SUMMARY_BATCH);
       const compared = await limit.race(Promise.all(batch.map((def) => Promise.all(comparedRefs(def, ref).map((r) => Promise.all([quietCheck(engine, holder, def, r, run, true), quietCheck(engine, target, def, r, run)]))))));
-      if (compared === EXPIRED) {
+      if (compared === Deadline.EXPIRED) {
         logAt(engine, 'error', { deadlineMs: limit.ms }, 'Authz domain ${domain}: covers is false: it ran past its deadline of ${deadlineMs} ms');
         return false;
       }

@@ -1,4 +1,4 @@
-import { quote, isObjectLike } from '@spinajs/util';
+import { Deadline, quote, isObjectLike } from '@spinajs/util';
 import { Perf } from '@spinajs/log-common';
 import { SpinaAttr, withSpan } from '@spinajs/tracing';
 import { CHECK_SPAN, EXPLAIN_SPAN, decisionAttributes } from './tracing.js';
@@ -24,7 +24,6 @@ import { deepFreeze, describeError, thrownError } from './vote.js';
 import { ALL_PLAN, nonePlan } from './plan.js';
 import { CachedPlan, DEADLINE_FACTOR, DELEGATE_PRIORITY, ENGINE_FAULT, GLOBAL_TYPE, INVALID_REQUEST, MAX_PRELOADED, NO_FIELDS, NO_LOG, NO_ROLES, SYSTEM_REF, UNKNOWN_RESOURCE, nextGeneration } from './types.js';
 import type { AuthorizerOptions, Engine, Checked, RequestScope, Run } from './types.js';
-import { Deadline, THREW } from './support/deadline.js';
 import { tapsOf, combinatorsOf, compileTable, decisionCacheOf, fieldSetup, readConfig, resourceIndexes, scopeAttributesOf } from './support/setup.js';
 import { contextCacheKey, deniedCopy, newNested, principalCacheId, scopeMap } from './support/misc.js';
 import { logAt, newRun, now } from './support/plumbing.js';
@@ -42,7 +41,7 @@ import type { SummaryItem } from './summary/entries.js';
 import { pipeline } from './pipeline/index.js';
 import type { Resolved } from './pipeline/index.js';
 import { baseHost } from './context/host.js';
-import { admitted, checkEach, checkable, modelSummaries, quietRun } from './summary/checks.js';
+import { THREW, admitted, checkEach, checkable, modelSummaries, quietRun } from './summary/checks.js';
 import { coversAt } from './summary/covers.js';
 import { buildPlan, cachedPlan, planKey } from './plan/build.js';
 
