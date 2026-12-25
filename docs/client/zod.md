@@ -86,7 +86,7 @@ An explicit `@Schema` the server validates with `DataValidator` and the app's `v
 
 These forms come from a `@Schema` written by hand. Avoid them if the client has to give the same answer as the server:
 
-- **`allOf` of closed objects, none with `type: 'object'`.** For `{ allOf: [{ properties: { a: {} }, additionalProperties: false }, { properties: { b: {} }, additionalProperties: false }] }` the server accepts `5`, because these keywords only check objects; zod refuses it. Add `type: 'object'`.
+- **`allOf` of closed objects, none with `type: 'object'`.** For `{ allOf: [{ properties: { a: {} }, additionalProperties: false }, { properties: { b: {} }, additionalProperties: false }] }` the server accepts `5`, because these keywords only check objects; zod refuses it. Add `type: 'object'`. `DataValidator` does not merge the closed objects of an `allOf`: for an explicit `@Schema` it refuses `{ a: 1, b: 2 }` here, with or without the `type`. Write one closed object with both properties instead.
 - **`minItems` with `items` that have no `type`.** For `{ type: 'array', minItems: 1, items: { minLength: 2 } }` zod accepts `[]` without a diagnostic; the server refuses it. Give `items` a `type`.
 - **`transform` in a union, or at the root of an argument.** In `{ oneOf: [{ type: 'string', transform: ['trim'], minLength: 3 }, { const: 'ab' }] }` the server gives the trimmed text to the second member and accepts `' ab '` in a body; zod refuses it. At a root the server transforms nothing, so `{ type: 'string', transform: ['trim'], minLength: 2 }` accepts `' a '` there; zod trims and refuses it. Use `transform` on a property, outside a union.
 
