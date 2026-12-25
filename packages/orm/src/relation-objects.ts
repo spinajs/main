@@ -15,7 +15,7 @@ import _ from 'lodash';
 import type { OrmDriver } from './driver.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { hydratedKey, hydratedValue } from './column-values.js';
-import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk } from './primary-keys.js';
+import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk, wherePk } from './primary-keys.js';
 import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
 import { missingKeyColumns } from './relation-keys.js';
@@ -963,8 +963,24 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // it stays an upsert.
     for (const f of dirty) {
       if (!f.IsNew) await f.update();
-      else if (hasKey(f, this.TargetModelDescriptor!)) await f.insert(InsertBehaviour.InsertOrUpdate);
-      else await f.insert();
+      else if (hasKey(f, this.TargetModelDescriptor!)) {
+        await this.refuseRowOfAnotherOwner(f);
+        await f.insert(InsertBehaviour.InsertOrUpdate);
+      } else await f.insert();
+    }
+  }
+
+  /** Throws when the key of a new member names a stored row of another owner: the upsert would overwrite and move it. */
+  protected async refuseRowOfAnotherOwner(member: T): Promise<void> {
+    const descriptor = this.TargetModelDescriptor!;
+    const { ForeignKey, Name } = this.Relation;
+
+    // Deleted and archived rows count too, an upsert moves them as well. A NULL foreign key is not "another owner": `!=` leaves it out.
+    const query = this.ownStatement(createQuery(this.Relation.TargetModel, SelectQueryBuilder<unknown>).query).withDeleted().withArchived().onPrimary().where(ForeignKey, '!=', this.OwnerJoinValue);
+    wherePk(query, descriptor, pkValueOf(member, descriptor));
+    const rows = (await query.select(ForeignKey).asRaw<unknown[]>()) ?? [];
+    if (rows.length > 0) {
+      throw new OrmException(`relation ${Name} of ${this.Owner.constructor.name}: ${descriptor.Name} ${String(pkValueOf(member, descriptor))} belongs to another owner; load it and add the loaded model to move it`);
     }
   }
 
