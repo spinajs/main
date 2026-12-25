@@ -76,7 +76,7 @@ export class FrameworkLogger extends Log {
   // caller-frame capture in wrapWrite so logging stays zero-cost otherwise.
   public CaptureCallsite = false;
 
-  constructor(public Name: string, variables?: Record<string, unknown>, protected Parent?: Log) {
+  constructor(public Name: string, variables?: Record<string, unknown>) {
     super();
 
     this.Variables = variables ?? {};
