@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { Bootstrapper, DI, Injectable, NewInstance } from "@spinajs/di";
 import { Configuration, format } from "@spinajs/configuration-common";
-import { ILogEntry, LogLevel, createLogEntry, createLogMessageObject, Log, ILogTargetDesc, LogVariables, LOG } from "@spinajs/log-common";
+import { ILogEntry, LogLevel, createLogEntry, createLogMessageObject, Log, LogVariables, LOG } from "@spinajs/log-common";
 import _ from "lodash";
 import { DateTime } from "luxon";
 
@@ -271,11 +271,7 @@ export class InternalLogger extends Bootstrapper {
  */
 @NewInstance()
 export class InternalLoggerProxy extends Log {
-  public Targets: ILogTargetDesc[];
-  protected Variables: Record<string, any> = {};
-  public Timers: Map<string, Date> = new Map<string, Date>();
-
-  constructor(public Name: string, protected variables?: Record<string, unknown>, protected Parent?: Log) {
+  constructor(public Name: string, variables?: Record<string, unknown>, protected Parent?: Log) {
     super();
     Object.assign(this.Variables, variables);
   }
@@ -353,28 +349,5 @@ export class InternalLoggerProxy extends Log {
   write(entry: ILogEntry): Promise<PromiseSettledResult<void>[]> {
     InternalLogger.writeLogEntry({ ...entry, Variables: { ...this.Variables, ...entry.Variables } });
     return Promise.allSettled([]);
-  }
-  addVariable(name: string, value: unknown): void {
-    this.Variables[`${name}`] = value;
-  }
-  timeStart(name: string): void {
-    if (this.Timers.has(name)) {
-      return;
-    }
-
-    this.Timers.set(name, new Date());
-  }
-  timeEnd(name: string): number {
-    const timer = this.Timers.get(name)
-    if (timer) {
-      const cTime = new Date();
-      const diff = cTime.getTime() - timer.getTime();
-
-      this.Timers.delete(name);
-
-      return diff;
-    }
-
-    return 0;
   }
 }
