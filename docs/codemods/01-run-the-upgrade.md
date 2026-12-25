@@ -16,16 +16,15 @@ A second run changes nothing: a TODO that is already there is not written twice.
 
 1. Commit or set aside your changes, so that `git diff` shows only the codemods.
 2. Install 4.x of the `@spinajs/*` packages and `@spinajs/codemods`. `lib-mjs-imports` reads the installed packages to learn which names they export.
-3. Delete the compiled `lib/` folder. The CLI loads `lib/config` before it runs a command, and a compiled 3.x config file that calls `DI.setESMModuleSupport()` stops it with `DI.setESMModuleSupport is not a function`.
-4. List the files that would change:
+3. List the files that would change:
 
    ```sh
    npx spinajs upgrade --to 4 --dry-run
    ```
 
-5. Run it without `--dry-run` and read `git diff`.
-6. Work through the warnings of the run and the comments `git grep "TODO(spinajs-4)"` finds.
-7. Compile the project and run its tests.
+4. Run it without `--dry-run` and read `git diff`.
+5. Work through the warnings of the run and the comments `git grep "TODO(spinajs-4)"` finds.
+6. Compile the project and run its tests.
 
 The command prints these lines, warnings and errors on stderr:
 

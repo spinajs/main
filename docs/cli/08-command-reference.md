@@ -86,7 +86,7 @@ spinajs upgrade --to 4 [--dry-run]
 | `--to <major>` | Required. The only supported value is `4`; any other value throws `Unsupported target major` |
 | `--dry-run` | List the files that would change, write nothing |
 
-Run it from the package root: it visits the files `tsconfig.json` matches. It prints each changed file, and on stderr each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files. The steps before and after it, and what each codemod changes: [`@spinajs/codemods`](../codemods/README.md).
+Run it from the package root: it visits the files `tsconfig.json` matches. It does not load the app's configuration, whose compiled files may still be those of the previous major, and it reads no manifest and sends no [usage data](../usage/README.md). It prints each changed file, and on stderr each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files. The steps before and after it, and what each codemod changes: [`@spinajs/codemods`](../codemods/README.md).
 
 ### `manifest:diff`
 
