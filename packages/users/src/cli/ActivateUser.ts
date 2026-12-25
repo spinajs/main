@@ -11,13 +11,8 @@ export class ActivateUser extends RbacCliCommand {
   protected Log: Log;
 
   public async execute(idOrUuid: string, active: boolean): Promise<void> {
-    try {
-      await (active ? activate(idOrUuid) : deactivate(idOrUuid));
+    await (active ? activate(idOrUuid) : deactivate(idOrUuid));
 
-      this.Log.success({ user: idOrUuid }, active ? 'User ${user} activated' : 'User ${user} deactivated');
-    } catch (e) {
-      this.Log.error({ error: e, user: idOrUuid }, 'Error while activating user ${user}');
-      process.exitCode = 1;
-    }
+    this.Log.success({ user: idOrUuid }, active ? 'User ${user} activated' : 'User ${user} deactivated');
   }
 }
