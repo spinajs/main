@@ -2,10 +2,10 @@ import { ts } from '@spinajs/compiler-api';
 import type { ModelEntry, ModelTenant, TenancyModel } from '@spinajs/manifest';
 import { walk, type ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
-import { classSymbolOf, modelIdOf, otherPackageOf, unwrapped } from './access-resources.js';
+import { classSymbolOf, modelIdOf, otherPackageOf } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
-import { nearestInChain } from '../symbols.js';
+import { nearestInChain, unwrapExpression } from '../symbols.js';
 import { declaringFragment } from '../dependency-bases.js';
 import { isPlainObject } from '@spinajs/util';
 
@@ -42,7 +42,7 @@ function decorated(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registrati
 
 function registered(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registration] | undefined {
   if (!ts.isCallExpression(node) || node.arguments.length === 0 || !isFunctionOf(node.expression, 'registerTenantModel', TENANCY_ORM, ctx.checker)) return undefined;
-  const symbol = classSymbolOf(unwrapped(node.arguments[0]), ctx.checker);
+  const symbol = classSymbolOf(unwrapExpression(node.arguments[0]), ctx.checker);
   if (symbol === undefined || !(symbol.flags & ts.SymbolFlags.Class)) {
     ctx.warn('TEN016', 'registerTenantModel() is called with an argument that names no class, so the build cannot tell which model it makes a tenant model: the manifest does not list it and no tenancy rule checks it. Call registerTenantModel once per class, with the class', node.arguments[0]);
     return undefined;

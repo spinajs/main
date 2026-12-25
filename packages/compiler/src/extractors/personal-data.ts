@@ -3,8 +3,8 @@ import type { ModelEntry, PersonalDataEntry, SourceRef } from '@spinajs/manifest
 import { walk, type ExtractorContext } from '../context.js';
 import { literalValue, propertyNameText } from '../decorators.js';
 import { declaringFragment } from '../dependency-bases.js';
-import { baseChain } from '../symbols.js';
-import { classSymbolOf, modelIdOf, otherPackageOf, unwrapped } from './access-resources.js';
+import { baseChain, unwrapExpression } from '../symbols.js';
+import { classSymbolOf, modelIdOf, otherPackageOf } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, originOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
 import { isPlainObject } from '@spinajs/util';
@@ -96,7 +96,7 @@ function classDeclarations(node: ts.ClassDeclaration, symbol: ts.Symbol, out: Lo
 function registration(node: ts.CallExpression, out: Local, ctx: ExtractorContext): void {
   const name = ['registerDataSubject', 'registerPersonalData'].find((fn) => isFunctionOf(node.expression, fn, PRIVACY, ctx.checker));
   if (name === undefined || node.arguments.length === 0) return;
-  const symbol = classSymbolOf(unwrapped(node.arguments[0]), ctx.checker);
+  const symbol = classSymbolOf(unwrapExpression(node.arguments[0]), ctx.checker);
   if (symbol === undefined || !(symbol.flags & ts.SymbolFlags.Class)) {
     // The decorators of @spinajs/privacy pass the decorated class through.
     if (ctx.packageName !== PRIVACY) ctx.warn('PRV001', `${name}() is called with an argument that names no class, so the build cannot tell which model it marks: the manifest does not list that personal data and the data map leaves it out. Call ${name} once per class, with the class`, node.arguments[0]);
