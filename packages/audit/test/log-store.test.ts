@@ -91,7 +91,7 @@ describe('LogAuditStore', () => {
       expect(line).to.contain('actor="a\\u2028\\u2029\\u0085\\u007f\\u200e\\u200f\\u202a\\u202e\\u2066\\u2069\\u061c\\ufeffb"');
     });
 
-    it('escapes $, so a value cannot bring a ${...} placeholder for a text layout to expand', async () => {
+    it('escapes $, so a value cannot bring a ${...} placeholder into the line', async () => {
       const line = await lineOf({ actor: '${logger}', data: { x: '${?level}y${/level}' } });
       expect(line).to.not.contain('$');
       expect(line).to.contain('actor="\\u0024{logger}"').and.contain('\\u0024{?level}y\\u0024{/level}');

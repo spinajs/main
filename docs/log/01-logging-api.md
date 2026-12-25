@@ -93,7 +93,7 @@ In the object shape, the message is rendered by `renderTemplate()`:
 - `${name}` takes the field `name` of the call, rendered by `renderValue()`: plain tokens as they are, objects as JSON, anything else quoted; control and bidi characters and `$` are escaped.
 - `${?name} ... ${/name}` keeps its body only when the field is set and not empty.
 - A name the call does not pass renders empty. Ambient context and logger variables never fill it.
-- `${name:option}` is left for the target layout.
+- `${name:option}` is printed as it is written.
 
 ## Logger API
 

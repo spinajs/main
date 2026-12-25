@@ -13,7 +13,7 @@ describe("renderTemplate", () => {
     expect(renderTemplate("a${?ip} ip=${ip}${/ip} b=${b}", {})).to.equal("a b=");
   });
 
-  it("leaves ${name:option} to the target layout", () => {
+  it("leaves ${name:option} as it is written", () => {
     expect(renderTemplate("at ${time:HH:mm}", { time: "x" })).to.equal("at ${time:HH:mm}");
   });
 

@@ -2947,11 +2947,8 @@
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "no-useless-escape": {
-      "count": 20
+      "count": 2
     }
   },
   "packages/configuration-db-source/src/bootstrap.ts": {
