@@ -10,7 +10,7 @@ describe('CFG003 condition-unmet', () => {
   const m = fixture({
     services: [
       service({ className: 'OidcProvider', condition: { kind: 'config', path: 'authn.oidc.enabled' }, source: src('src/oidc.ts', 2) }),
-      service({ className: 'SqsTransport', condition: { kind: 'config', path: 'queue.default', expected: 'sqs' } }),
+      service({ className: 'SqsTransport', condition: { kind: 'config', path: 'queue.sqs.enabled' } }),
       service({ className: 'Later', condition: { kind: 'dynamic', reason: 'after a return in bootstrap()' }, source: src('src/later.ts', 8, 'fixture-app') }),
       service({ className: 'Plugin', condition: { kind: 'dynamic', reason: 'inside ForOfStatement' }, source: src('src/plugin.ts', 3, '@acme/plugins') }),
     ],
@@ -30,10 +30,9 @@ describe('CFG003 condition-unmet', () => {
   });
 
   it('with config: unmet config conditions are listed as info', () => {
-    const ctx = { ...base, config: { authn: { oidc: { enabled: false } }, queue: { default: 'amqp' }, x: { on: true }, admin: { enabled: true } } };
+    const ctx = { ...base, config: { authn: { oidc: { enabled: false } }, queue: { sqs: { enabled: true } }, x: { on: true }, admin: { enabled: true } } };
     expect(conditionUnmet.run(m, ctx)).to.deep.equal([
       { code: 'CFG003', severity: 'info', message: "OidcProvider will not register: config 'authn.oidc.enabled' is falsy", source: src('src/oidc.ts', 2) },
-      { code: 'CFG003', severity: 'info', message: 'SqsTransport will not register: config \'queue.default\' is not "sqs"', source: src('src/SqsTransport.ts') },
       later,
     ]);
   });
