@@ -79,7 +79,7 @@ A command sees only what the bin has imported. When it needs your models, an ORM
 | `scheduler:list`, `scheduler:show`, `scheduler:run`, `scheduler:pause`, `scheduler:resume` | `@spinajs/scheduler` | [Lists, runs and pauses schedules](../scheduler/recipes/05-operate-runs.md) |
 | `scheduler:runs`, `scheduler:run:show`, `scheduler:retry`, `scheduler:cancel`, `scheduler:errors`, `scheduler:errors:resolve`, `scheduler:prune` | `@spinajs/scheduler` | [Works on runs and their errors](../scheduler/recipes/05-operate-runs.md) |
 | `fs-describe`, `fs-ls`, `fs-cat`, `fs-cp`, `fs-mv`, `fs-rm`, `fs-mkdir`, `fs-exists`, `fs-stat`, `fs-info`, `fs-hash`, `fs-write`, `fs-upload`, `fs-download`, `fs-zip`, `fs-unzip` | `@spinajs/fs` | [File operations](../fs/11-cli-commands.md) on any configured filesystem |
-| `email-send`, `email-server` | `@spinajs/email` | [Sends a mail, runs the mail worker](../email/09-cli-commands.md) |
+| `email-send`, `email-server` | `@spinajs/email` | [Neither sends mail with the bin alone](../email/09-cli-commands.md); run the worker in code |
 | `email-verification:allow`, `email-verification:block`, `email-verification:unlist`, `email-verification:list`, `email-verification:check`, `email-verification:sync` | `@spinajs/email-verification` | [Maintains the domain lists](../email-verification/05-cli.md), checks an address |
 | `template-render` | `@spinajs/templates` | [Renders a template](../templates/09-cli-command-and-helpers.md) to stdout or a file |
 | `render-pdf` | `@spinajs/templates-pdf` | [Renders HTML or a template to a PDF](../templates-pdf/05-render-pdf-command.md) |

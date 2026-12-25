@@ -194,7 +194,7 @@ sequenceDiagram
 
 ## Variations
 
-- **A mail without a document.** Skip the job: `EmailService.sendDeferred(email)` queues an `EmailSend` job and `spinajs email-server` sends it, with `EmailSendFailed` after the last attempt. See [Send email in the background](../email/recipes/02-send-in-the-background.md).
+- **A mail without a document.** Skip the job: `EmailService.sendDeferred(email)` queues an `EmailSend` job and a mail worker sends it, with `EmailSendFailed` after the last attempt. See [Send email in the background](../email/recipes/02-send-in-the-background.md).
 - **Reminders later.** `emailDeferred({ ..., schedule: { delay: 3 * 24 * 60 * 60 * 1000 } })` queues a mail for a later time, where the transport supports scheduling.
 - **Render in a separate process.** [`@spinajs/queue-templates-pdf`](../queue-templates-pdf/README.md) schedules the render with `scheduleRenderPdf()`, runs Chromium in a forked process and uploads the PDF to a provider.
 - **Progress from the PDF engine.** Pass `{ onProgress }` as the fifth argument of `renderToFile()` and forward the snapshots to `progress()`; see [Render progress](../templates-pdf/04-render-progress.md).
