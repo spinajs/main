@@ -17,8 +17,7 @@ Excel opens a default CSV export with broken Polish letters, every row in one co
 
 1. Add the `templates.csv` section to a config file of the app. `Csv` reads it on every render.
 
-```ts sample
-// config/templates.ts
+```ts sample title="config/templates.ts"
 export default {
   templates: {
     csv: {
@@ -99,5 +98,5 @@ All keys and defaults: [CSV format options](../02-csv-format-options.md).
 ## See also
 
 - [CSV format options](../02-csv-format-options.md)
-- [Extending and replacing the CSV renderer](../03-csv-renderer-service.md)
+- [Extending the renderer](../03-csv-renderer-service.md)
 - [Send a query result as a CSV download](01-send-a-query-result-as-a-csv-download.md)

@@ -60,7 +60,7 @@ confines them first, and the second pass adds nothing.
 - A sub-query that ran on its own before it was attached, is used twice, or is cloned after it was confined gets the
   condition once: a builder whose conditions already end in the `AND <column> = '<tenant>'` this middleware added for
   the current tenant is not confined again; the same condition written by the caller is not taken for it. A query that is attached cannot run on its own
-  ([Query builder](../orm/05-query-builder.md#important-behaviour)).
+  ([Filtering](../orm/28-filtering.md#important-behaviour)).
 - On a connection with tenant settings a sub-query counts as a statement of the transaction: one in another scope than
   the statement around it throws `TenantSwitchDenied` inside a transaction.
 
@@ -403,7 +403,7 @@ collation treats as the tenant column is not caught there.
     by text (`COLLATE NOCASE`, trailing spaces) is refused the same way, unless the statement writes one tenant and the
     row is of that tenant.
   - The update half carries `whenSame(<tenant column>)`: the driver applies it only to a row of the written row's
-    tenant (see [onDuplicate](../orm/05-query-builder.md#guarded-upserts)). A row of another tenant written after that
+    tenant (see [onDuplicate](../orm/29-insert-update-and-delete.md#guarded-upserts)). A row of another tenant written after that
     select keeps every column; the upsert then changes nothing for that row and reports no error. The tenant column
     itself is never updated.
   - On MySQL an `onDuplicate()` without columns conflicts on any unique key, so no select is made and a conflict with

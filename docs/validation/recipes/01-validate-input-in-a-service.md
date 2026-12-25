@@ -102,8 +102,7 @@ See [Validating data](../01-validating-data.md#how-it-works) for the full flow a
 - **An inline schema.** `validator.tryValidate({ type: 'object', ... }, data)` for a one-off check. Build the object once (a module constant), not on every call.
 - **No coercion for sensitive input.** Schemas whose `$id` starts with a `validation.strict.idPrefixes` entry (`authn.` and `authz.` by default) run on an Ajv instance without `coerceTypes`: `{ "login": 123 }` fails `type: 'string'` instead of becoming `'123'`. Add your own prefix in config:
 
-```ts
-// config/validation.ts
+```ts title="config/validation.ts"
 export default {
   validation: {
     strict: { idPrefixes: ['billing.'] },

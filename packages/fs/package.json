@@ -36,7 +36,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/spinajs/exceptions.git"
+    "url": "git+https://github.com/spinajs/main.git"
   },
   "keywords": [
     "di",
@@ -47,9 +47,9 @@
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/core)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/spinajs/exceptions/issues"
+    "url": "https://github.com/spinajs/main/issues"
   },
-  "homepage": "https://github.com/spinajs/exceptions#readme",
+  "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
     "@spinajs/cli": "3.0.23",
     "@spinajs/configuration": "3.0.23",

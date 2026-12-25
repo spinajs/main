@@ -215,7 +215,7 @@ export class PresenceSocket extends BaseSocketController {
 `defineContract<C>('<id>')` from `@spinajs/http-socket-common`. The check needs the application manifest
 (`spinajs build`) and an effective `system.manifest.mode` other than `off`; with `off` the option does nothing. The mode is
 the one the configuration source decided (`SPINAJS_MANIFEST_MODE` or the app's config files, see
-[One switch](../manifest/README.md#one-switch)); a `system.manifest` merged later, e.g. by `onLoad`, does not turn it on.
+[One switch](../manifest/04-runtime-modes.md#one-switch)); a `system.manifest` merged later, e.g. by `onLoad`, does not turn it on.
 
 At `SocketServer.resolve()` the controller is matched to its manifest entry by class name and prefix. Its handlers
 are then compared with the contract (doctor rules SOCK001-SOCK003), and each incoming payload of a command or client event is
@@ -245,7 +245,9 @@ one (SOCK006). An error of such a rule names the rule and the pointer, never the
 | the manifest was built with `spinajs build --no-schemas`, so the app's contracts have no payload schemas | boot fails with an error naming the contracts | one warning per boot naming the contracts; their payloads are not validated (fail-open) |
 
 `prefer` never stops the server and never enforces what it could not verify, so use `require` where the contract is a security or correctness boundary.
-The manifest binding is authoritative: a stale manifest is a `require` boot error, not a silent fallback.
+The manifest binding is authoritative, and it is as old as the last `spinajs build`. With an older manifest `require` fails the boot when a handler
+the recorded contract names is gone or the contract id differs. It does not notice a changed payload type, which is still checked against the old
+schema, or a new command or client event, whose payload is not checked against the contract. Build again after every contract change.
 
 The compiler reads a contract only from a `const`: one held in a `let` or `var` may be reassigned, so it is not recorded. A contract with no explicit id takes `<package>:<VARIABLE>` from the compiler. An explicit id stays exactly as written in
 the manifest, so it must be unique across the app and its packages (SOCK005). A contract imported from another package

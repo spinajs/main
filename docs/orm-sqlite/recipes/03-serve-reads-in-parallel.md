@@ -140,6 +140,6 @@ export async function shipOpenOrders() {
 
 - [Read handle pool](../02-read-pool.md)
 - [Transactions](../03-transactions.md): `beginStatement()`, the writer gate, `Transactions.lockTableShared()`
-- [Connection and driver](../01-connection.md#sqliteormdriver-custom-implementation): overridable members of `SqliteOrmDriver`
+- [Connection](../01-connection.md#sqliteormdriver-custom-implementation): overridable members of `SqliteOrmDriver`
 - [Streams](../../orm/20-streams.md)
 - [Observability and resilience](../../orm/13-observability-and-resilience.md): health probe and pool metrics
