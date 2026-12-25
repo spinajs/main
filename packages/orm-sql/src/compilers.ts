@@ -235,15 +235,11 @@ export class SqlLimitQueryCompiler extends LimitQueryCompiler {
 @NewInstance()
 export class SqlGroupByCompiler implements IGroupByCompiler {
   public group(builder: IGroupByBuilder): ICompilerOutput {
-    const bindings: any[] = [];
-    let stmt = ' GROUP BY ';
     const builds = builder.GroupStatements.map((x) => x.build());
 
-    stmt += builds.map((x) => x.Statements).join(',');
-
     return {
-      bindings,
-      expression: builds.length != 0 ? stmt : '',
+      bindings: builds.flatMap((x): unknown[] => x.Bindings ?? []),
+      expression: builds.length !== 0 ? ` GROUP BY ${builds.map((x) => x.Statements).join(',')}` : '',
     };
   }
 }
@@ -1206,10 +1202,6 @@ export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
       );
     }
 
-    if (this.builder.NewTableName) {
-      _outputs.push(this._renameTable());
-    }
-
     if (this.builder.Columns.length !== 0) {
       _outputs = _outputs.concat(
         this.builder.Columns.map((c) => {
@@ -1233,6 +1225,11 @@ export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
             };
           }),
       );
+    }
+
+    // last, so every statement above still finds the table under its current name
+    if (this.builder.NewTableName) {
+      _outputs.push(this._renameTable());
     }
 
     return _outputs;
@@ -1382,7 +1379,7 @@ export class SqlColumnQueryCompiler implements ColumnQueryCompiler {
 
 
   protected _statementsMappings = {
-    set: (builder: ColumnQueryBuilder) => `SET(${builder.Args[0].map((a: string) => `'${escapeStringLiteral(a)}'`).join(',')})`,
+    set: (builder: ColumnQueryBuilder) => `SET(${builder.Args[0].map((a: string) => this.stringLiteral(a)).join(',')})`,
     string: (builder: ColumnQueryBuilder) => `VARCHAR(${builder.Args[0] ? builder.Args[0] : 255})`,
     boolean: () => `BOOLEAN`,
     float: (builder: ColumnQueryBuilder) => {
@@ -1392,7 +1389,7 @@ export class SqlColumnQueryCompiler implements ColumnQueryCompiler {
     },
     double: (builder: ColumnQueryBuilder) => this._statementsMappings.float(builder),
     decimal: (builder: ColumnQueryBuilder) => this._statementsMappings.float(builder),
-    enum: (builder: ColumnQueryBuilder) => `${builder.Type.toUpperCase()}(${builder.Args[0].map((a: any) => `'${escapeStringLiteral(a)}'`).join(',')})`,
+    enum: (builder: ColumnQueryBuilder) => `${builder.Type.toUpperCase()}(${builder.Args[0].map((a: any) => this.stringLiteral(a)).join(',')})`,
     binary: (builder: ColumnQueryBuilder) => `BINARY(${builder.Args[0] ?? 255})`,
     smallint: (builder: ColumnQueryBuilder) => builder.Type.toUpperCase(),
     tinyint: (builder: ColumnQueryBuilder) => builder.Type.toUpperCase(),
@@ -1416,12 +1413,12 @@ export class SqlColumnQueryCompiler implements ColumnQueryCompiler {
 
     // COLUMN ADDITIONA PROPS
     unsigned: () => 'UNSIGNED',
-    charset: (name: string) => `CHARACTER SET '${escapeStringLiteral(name)}'`,
-    collation: (name: string) => `COLLATE '${escapeStringLiteral(name)}'`,
+    charset: (name: string) => `CHARACTER SET ${this.stringLiteral(name)}`,
+    collation: (name: string) => `COLLATE ${this.stringLiteral(name)}`,
     notnull: () => `NOT NULL`,
     default: () => this._defaultCompiler(),
     autoincrement: () => `AUTO_INCREMENT`,
-    comment: (builder: ColumnQueryBuilder) => `COMMENT '${escapeStringLiteral(builder.Comment)}'`,
+    comment: (builder: ColumnQueryBuilder) => `COMMENT ${this.stringLiteral(builder.Comment)}`,
   };
 
   constructor(protected builder: ColumnQueryBuilder) {
@@ -1471,6 +1468,11 @@ export class SqlColumnQueryCompiler implements ColumnQueryCompiler {
     };
   }
 
+  /** A string written into the definition: a member, a default, a comment, a character set or a collation. */
+  protected stringLiteral(value: string): string {
+    return `'${escapeStringLiteral(value)}'`;
+  }
+
   /** The attribute of a column without NOT NULL; '' leaves its nullability to the database. */
   protected explicitNull(): string {
     return '';
@@ -1494,7 +1496,7 @@ export class SqlColumnQueryCompiler implements ColumnQueryCompiler {
     }
 
     if (_.isString(this.builder.Default.Value)) {
-      _stmt = `DEFAULT '${escapeStringLiteral(this.builder.Default.Value.trim())}'`;
+      _stmt = `DEFAULT ${this.stringLiteral(this.builder.Default.Value.trim())}`;
     } else if (_.isNumber(this.builder.Default.Value)) {
       _stmt = `DEFAULT ${this.builder.Default.Value}`;
     } else if (this.builder.Default.Query instanceof RawQuery) {

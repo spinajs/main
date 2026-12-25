@@ -13,15 +13,19 @@ describe("renderTemplate", () => {
     expect(renderTemplate("a${?ip} ip=${ip}${/ip} b=${b}", {})).to.equal("a b=");
   });
 
-  it("leaves ${name:option} to the target layout", () => {
+  it("leaves ${name:option} as it is written", () => {
     expect(renderTemplate("at ${time:HH:mm}", { time: "x" })).to.equal("at ${time:HH:mm}");
   });
 
-  it("quotes and escapes a value so it cannot forge a field, a line or a placeholder", () => {
+  it("quotes and escapes a value so it cannot forge a field or a line", () => {
     expect(renderTemplate("r=${r}", { r: "a b" })).to.equal('r="a b"');
     expect(renderTemplate("r=${r}", { r: "x\nk=v" })).to.equal('r="x\\nk=v"');
-    expect(renderTemplate("r=${r}", { r: "${level}" })).to.equal('r="\\u0024{level}"');
     expect(renderTemplate("r=${r}", { r: `a${String.fromCharCode(0x2028)}b${String.fromCharCode(0x202e)}c` })).to.equal('r="a\\u2028b\\u202ec"');
+  });
+
+  it("keeps a $ in a value and expands no placeholder that the value brings", () => {
+    expect(renderTemplate("paid ${p}", { p: "$5" })).to.equal('paid "$5"');
+    expect(renderTemplate("r=${r} l=${level}", { r: "${level}", level: "info" })).to.equal('r="${level}" l=info');
   });
 
   it("doubles % in values only when printf args follow", () => {
@@ -43,7 +47,7 @@ describe("renderValue", () => {
 
   it("writes an object or array as escaped JSON and an Error as its message", () => {
     expect(renderValue({ a: "x y", b: [1] })).to.equal('{"a":"x y","b":[1]}');
-    expect(renderValue({ a: "${level}" })).to.equal('{"a":"\\u0024{level}"}');
+    expect(renderValue({ a: "${level}" })).to.equal('{"a":"${level}"}');
     expect(renderValue(new Error("not found"))).to.equal('"not found"');
   });
 

@@ -13,7 +13,7 @@ export default {
 SPINAJS_MANIFEST_MODE=require node lib/index.js
 ```
 
-The config file says `prefer` and the start command switches to `require`: `spinajs build` loads the app's configuration too, and under `require` it stops with `ManifestMissing` before it has written the manifest.
+The config file says `prefer`, so that the app also starts without a manifest while you develop, and the start command switches to `require`.
 
 | `db.Models.Source` | Columns come from | `tableInfo()` is used for |
 |---|---|---|

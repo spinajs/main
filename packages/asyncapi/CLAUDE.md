@@ -15,7 +15,8 @@ From `packages/asyncapi`, one file or one test (without `--no-config` the whole 
 
 ## Invariants
 
-- **Same manifest and options, same bytes.** Maps go through `sorted()`. No clock, environment or file access.
+- **Same manifest and options, same bytes.** Maps go through `sorted()`; the manifest order decides which of two
+  schemas with one type name keeps the short component name. No clock, environment or file access.
 - **`STREAM_FRAMES` repeats `WIRE_EVENTS`** of `@spinajs/http-socket-common`, a devDependency; a test compares them.
 - **`segment()` writes `$2f;`, not `%2f`**, in workflow names: `@asyncapi/parser` decodes `%` in keys and then does
   not find them. Two different workflow and signal pairs must stay two channels.
