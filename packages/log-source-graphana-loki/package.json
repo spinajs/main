@@ -53,11 +53,13 @@
     "@spinajs/di": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/util": "3.0.23",
-    "axios": "^1.2.3",
-    "lodash": "^4.17.21"
+    "axios": "^1.2.3"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {
     "manifest": "lib/manifest.fragment.json"
+  },
+  "devDependencies": {
+    "lodash": "^4.17.21"
   }
 }
