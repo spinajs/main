@@ -149,6 +149,20 @@ describe("@spinajs/internal-logger", () => {
     expect(vars.logger).to.eq("myLogger");
   });
 
+  it("should keep its own logger, level and message when fields use those names", async () => {
+    DI.resolve(InternalLogger).bootstrap();
+    await DI.resolve(Configuration);
+    const spy = sinon.spy(BlackHoleTarget.prototype, "write");
+
+    const fields = { logger: "other", level: "x", message: "y", sku: "A-1" };
+    InternalLogger.info(fields, "real ${message}", "myLogger");
+    new InternalLoggerProxy("proxied").info(fields, "real ${message}");
+
+    const [own, proxied] = spy.args.map(([entry]: unknown[]) => (entry as { Variables: object }).Variables);
+    expect(own).to.include({ logger: "myLogger", level: "INFO", message: "real y", sku: "A-1" });
+    expect(proxied).to.include({ logger: "proxied", level: "INFO", message: "real y", sku: "A-1" });
+  });
+
   it("should carry error on the Error overload", async () => {
     const spy = sinon.spy(BlackHoleTarget.prototype, "write");
     const bootstrappers = DI.resolve(InternalLogger);
@@ -197,5 +211,23 @@ describe("@spinajs/internal-logger", () => {
 
     const vars = (spy.args[0] as any)[0].Variables;
     expect(vars).to.include({ logger: "parent.sub", message: "hello world", app: "a", host: "h", req: "r" });
+  });
+
+  it("should print the buffer without expanding placeholders of a message or a logger name", () => {
+    DI.clearCache();
+    const print = sinon.stub(console, "log");
+    new InternalLogger().bootstrap();
+
+    process.env.SPINAJS_INTERNAL_LOG_TEST = "made-up-secret";
+    try {
+      InternalLogger.info("got ${env:SPINAJS_INTERNAL_LOG_TEST}", "name${env:SPINAJS_INTERNAL_LOG_TEST}");
+      InternalLogger.flush();
+    } finally {
+      delete process.env.SPINAJS_INTERNAL_LOG_TEST;
+      print.restore();
+    }
+
+    const line = print.args.map((a) => String(a[0])).find((l) => l.includes("got "));
+    expect(line).to.include("INFO got ${env:SPINAJS_INTERNAL_LOG_TEST}").and.include("(name${env:SPINAJS_INTERNAL_LOG_TEST})");
   });
 });

@@ -9,7 +9,7 @@ export interface ProblemDetails {
   status: number;
   /** The exception message. */
   detail?: string;
-  /** Request URL, credentials in its query redacted. */
+  /** The path of the matched route with its parameters as declared (`/invoices/:id`); absent when no route serves the path. */
   instance?: string;
   code?: string;
   /**

@@ -177,15 +177,19 @@ export class Container extends EventEmitter implements IContainer {
     // One instance can sit under several keys ( its own and an Array.ofType base ).
     // A Service bound as a value is disposed too, but stays registered: values survive dispose.
     const disposed = new Set<Service>();
-    for (const entry of [...this.registry.valueEntries(), ...this.cache].reverse()) {
-      if (entry.value instanceof Service && !disposed.has(entry.value)) {
-        disposed.add(entry.value);
-        try {
-          await entry.value.dispose();
-        } catch (err: any) {
-          disposalErrors.push(err);
-          // Continue with other services even if one fails
-        }
+    // Looked up again each time: a resolve in flight can finish while another service is disposed.
+    const latest = () =>
+      [...this.registry.valueEntries(), ...this.cache]
+        .map((entry) => entry.value as unknown)
+        .reverse()
+        .find((v): v is Service => v instanceof Service && !disposed.has(v));
+    for (let service = latest(); service; service = latest()) {
+      disposed.add(service);
+      try {
+        await service.dispose();
+      } catch (err: any) {
+        disposalErrors.push(err);
+        // Continue with other services even if one fails
       }
     }
 
