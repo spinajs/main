@@ -3,10 +3,11 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import type { AuthzChange } from '@spinajs/authz';
 import { TestLog } from '@spinajs/authz-testing';
-import { CACHE_METRICS, InProcessTagBus, TagBus } from '@spinajs/cache';
+import { CACHE_METRICS, CacheService, InProcessTagBus, TagBus } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import { Log, Perf } from '@spinajs/log-common';
+import { createTestApp } from '@spinajs/testing';
 import { TagBusChangeBus } from '../src/index.js';
 import type { TagTransport } from '../src/index.js';
 import { Node, pair } from './support/node.js';
@@ -359,6 +360,21 @@ describe('TagBusChangeBus', () => {
       [['*'], true],
       [['*'], true],
     ]);
+  });
+
+  it('in an application it rides the tag bus of the CacheService of its own container', async function () {
+    this.timeout(30_000);
+    const app = await createTestApp({ scope: 'child', bootstrap: false, config: { cache: { ttlJitter: 0, caches: { default: {} } } } });
+    try {
+      const sent: string[] = [];
+      (await app.resolve(CacheService)).bus.subscribe((bumps) => sent.push(...bumps.map((bump) => bump.tag)));
+
+      await (await app.resolve(TagBusChangeBus)).publish(change({ tags: ['role:editor'] }));
+
+      expect(sent).to.include('authz:fs:change:role:editor');
+    } finally {
+      await app.dispose();
+    }
   });
 
   // Last in the file: DI.dispose() clears the root container's cache.

@@ -98,7 +98,8 @@ export class TagBusChangeBus extends ChangeBus {
 
   /** Resolved per attempt, not injected: a cache that cannot start yet must not fail the bus, which retries. */
   protected async transport(): Promise<TagTransport> {
-    return DI.resolve(CacheService);
+    // The container that built the bus: an application in a child container has its own CacheService and tag bus.
+    return (this.Container ?? DI.RootContainer).resolve(CacheService);
   }
 
   /** The transport, subscribed to once; a failed attempt is made again by the next call. */
