@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const RESPONSE_CACHE_DEFAULT_TIMEOUT_MS = 250;
 
@@ -26,11 +25,3 @@ export const CACHE_HTTP_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(CACHE_HTTP_CONFIGURATION_SCHEMA);
-
-// Registered again at boot: uncaching '__configurationSchema__' drops the registration made at import.
-@Injectable(Bootstrapper)
-export class CacheHttpConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(CACHE_HTTP_CONFIGURATION_SCHEMA);
-  }
-}

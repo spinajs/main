@@ -14,7 +14,6 @@ import { DateTime } from 'luxon';
 import { refKey, sessionDataFromColumn } from './session-row.js';
 
 export * from './models/DbSession.js';
-export * from './bootstrap.js';
 export * from './schemas/session-db.configuration.js';
 export * from './migrations/index.js';
 

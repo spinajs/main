@@ -3,7 +3,7 @@ export { TENANT_MODEL_DECLARED, TenantModels } from './tenant-models.js';
 export type { TenantDeclaration } from './tenant-models.js';
 export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './tenant-models.js';
 // Registers the schema of tenancy.orm.
-export { TENANCY_ORM_CONFIGURATION_SCHEMA, TenancyOrmConfigBootstrapper } from './schema.js';
+export { TENANCY_ORM_CONFIGURATION_SCHEMA } from './schema.js';
 // Registers TenantScopeMiddleware as a QueryMiddleware.
 export { TenantScopeMiddleware } from './middleware.js';
 // Registers TenantConnectionRouter as the ConnectionRouter of the Orm and TenantPlacementMiddleware as a QueryMiddleware.
@@ -53,7 +53,7 @@ export { TenantDomainService } from './lifecycle/domains.js';
 export { tenantSchemaOf } from './lifecycle/placement.js';
 // Registers TenantPlacementMigrations as the ORM's PlacementMigrations, and the schema of tenancy.migrations.
 export { TenantPlacementMigrations } from './lifecycle/tenant-migrations.js';
-export { TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA, TenancyMigrationsConfigBootstrapper, migrationSettings } from './lifecycle/pending.js';
+export { TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA, migrationSettings } from './lifecycle/pending.js';
 export type { TenancyMigrationSettings } from './lifecycle/pending.js';
 // Registers the listener that drops stale tenant connections when an Orm resolves.
 export { followTenantChanges } from './lifecycle/follow.js';

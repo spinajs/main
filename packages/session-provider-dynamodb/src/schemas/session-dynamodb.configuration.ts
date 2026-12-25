@@ -1,3 +1,5 @@
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+
 export const SESSION_DYNAMODB_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/session-provider-dynamodb.configuration.schema.json',
   $configurationModule: 'authn.session.aws',
@@ -11,3 +13,5 @@ export const SESSION_DYNAMODB_CONFIGURATION_SCHEMA = {
     writeCapacityUnits: { type: 'integer', minimum: 1, default: 10, description: 'Provisioned write capacity of a table the store creates.' },
   },
 };
+
+registerConfigurationSchemaAtImport(SESSION_DYNAMODB_CONFIGURATION_SCHEMA);

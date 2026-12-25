@@ -1,5 +1,5 @@
-import { Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
+import { Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 /** The value at `path` of the resolved configuration, where the tenancy-orm schemas filled the defaults. */
@@ -38,11 +38,3 @@ export const TENANCY_ORM_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(TENANCY_ORM_CONFIGURATION_SCHEMA);
-
-/** Registers the tenancy.orm schema again at boot: DI.clearCache() drops the registration made at import. */
-@Injectable(Bootstrapper)
-export class TenancyOrmConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(TENANCY_ORM_CONFIGURATION_SCHEMA);
-  }
-}
