@@ -100,7 +100,7 @@ Decorators run in property order. Declare `@Primary()` above every relation that
 | `@HasMany` | `ForeignKey` (column on the target) | `foreignKey` | `<source class name lowercased>_id`, e.g. `Order` → `order_id` |
 | `@HasMany` | `PrimaryKey` (column on this model) | `primaryKey` | This model's primary key. With another column, load the relation with the query's or the list's `populate()`: `whereExist()` and the static `Model.populate()` compare with the primary key instead. |
 | `@HasManyToMany` | `PrimaryKey` (this model's key) | `sourceModelPKey` | This model's primary key |
-| `@HasManyToMany` | `ForeignKey` (the target's key) | `targetModelPKey` | The target's primary key. Give it the same name as this model's key; see [Important behaviour](#important-behaviour). |
+| `@HasManyToMany` | `ForeignKey` (the target's key) | `targetModelPKey` | The target's primary key. |
 | `@HasManyToMany` | `JunctionModelSourceModelFKey_Name` | `junctionModelSourcePk` | `<source class name lowercased>_id` |
 | `@HasManyToMany` | `JunctionModelTargetModelFKey_Name` | `junctionModelTargetPk` | `<target class name lowercased>_id` |
 
@@ -225,7 +225,6 @@ A `QueryRelation` and a `VirtualRelation` have no target-side query, so they are
 - `Orm` resolves every `TargetModel` by class name when it starts. An unknown name throws `OrmException` (`type <T> not found for relation <name> in model <M> in file <file>`).
 - The junction model of a `@HasManyToMany` must be a registered model. Otherwise eager populate throws `InvalidOperation` (`model <J> not exists in orm module`).
 - `ManyToManyRelationList.populate()` finds the junction's relations by target class. The junction model must declare a `@BelongsTo` to both sides, or it throws `OrmException` (`junction model <J> of relation <name> declares no relation targeting <T>; add a @BelongsTo for it`). `update()` and `sync()` do not need them.
-- **The two models of a many-to-many need key columns of the same name.** A query's `populate()` and a `whereExist()` with a callback join the target on the column name of the source model's key (`sourceModelPKey`), not on `targetModelPKey`. With `Id` on one side and `TagId` on the other the statement fails (`no such column`), or matches wrong rows when the target has a column of that name. The list's own `populate()` (`order.Tags.populate()`) and the static `Order.populate('Tags', order)` use the target's key and work.
 - `@Hidden()` on a relation property drops it from `dehydrateWithRelations()` and from the response schema. See [Models](./02-models.md) and [JSON schema](./11-json-schema.md).
 
 ### What a loaded relation holds

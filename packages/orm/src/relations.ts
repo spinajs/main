@@ -522,7 +522,7 @@ export class ManyToManyRelation extends NativeOrmRelation {
         joinTableAlias: this.Alias,
         sourceTablePrimaryKey: this._description.JunctionModelTargetModelFKey_Name,
         joinTableDatabase: this._targetModelDescriptor.Driver?.Options.Database,
-        joinTableForeignKey: this._description.PrimaryKey,
+        joinTableForeignKey: this._description.ForeignKey,
         joinTableDriver: this._targetModelDescriptor.Driver!,
         relation: this._description,
       }
