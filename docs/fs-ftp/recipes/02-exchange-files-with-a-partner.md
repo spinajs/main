@@ -90,7 +90,7 @@ Each method's FTP commands are in [File operations](../02-file-operations.md#met
 | --- | --- | --- | --- |
 | `writeStream()` | Yes | Yes | Throws `MethodNotImplemented('fs ftp does not support writing streams')` |
 | Calls in parallel on one provider | Yes | Yes | No: they are queued and run one after another |
-| `read()` | Reads the file | Downloads to `fs-temp-s3`, reads, deletes the copy | Downloads to `fs-temp`, reads, deletes the copy |
+| `read()` | Reads the file | Reads the object into memory | Downloads to `fs-temp`, reads, deletes the copy |
 | `resolvePath()`, `tmppath()` | Yes | Throw | Throw `MethodNotImplemented` |
 | `signedUrl()` | Throws | With a `signer` | Throws `MethodNotImplemented` |
 
