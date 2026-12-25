@@ -23,7 +23,7 @@ From `packages/cli`, one file:
   `execute()`, and `ERR_MODULE_NOT_FOUND` becomes an "install" message. At the top of the file only `import type`.
 - **A file in `src/cli/` exports command classes only.** The scan lists every exported class or plain function as a
   command (`test/commands-dir.test.ts`). Helpers live in `src/`, like `verify-module.ts`.
-- **Commands are found by the scan of `system.dirs.cli` or in the manifest**, not by the `@Command` registration in DI.
+- **Commands are found by the scan of `system.dirs.cli` or in the manifest.** `@Command` registers nothing in DI.
 - **Commands are listed without being created.** An instance is resolved only for the command that runs and its
   parents. A service that must start before it goes in the `dependencies` of `@Command`.
 - **A command fails with `process.exitCode = 1` and a return.** A throw is reported as fatal and exits with -1.
