@@ -2,8 +2,7 @@
 import { createMockClient, mockFrom, type MockOptions, type MockRouteTable, type MockSchema } from '@spinajs/client/mocks';
 import type { AddressBook, Aged, AppClient, Category, Circle, Feedback, Geo, Named, PageQuery, Registration, Settings, SignUpDto, Square, manifestHash } from './client.js';
 
-const _hash: typeof manifestHash = '43caed9a643b99c3f7f1a61b636d4821354c26eb6c18afd7adf877a31a796207';
-void _hash;
+void ('43caed9a643b99c3f7f1a61b636d4821354c26eb6c18afd7adf877a31a796207' satisfies typeof manifestHash);
 
 const schemas: Record<string, MockSchema> = {
   AddressBook: {
