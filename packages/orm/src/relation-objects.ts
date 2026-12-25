@@ -835,24 +835,16 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // `SubjectExecutor.effectivePolicy` applies to orphans on the save() path. The stamp goes
     // through a model-aware builder so the DateTime passes the column's converter.
     const softDeleteColumn = this.TargetModelDescriptor!.SoftDelete?.DeletedAt;
+    const query = softDeleteColumn
+      ? this.ownStatement(createQuery(this.Relation.TargetModel, UpdateQueryBuilder<unknown>).query).update({ [softDeleteColumn]: DateTime.utc() })
+      : this.ownStatement(createQuery(this.Relation.TargetModel, DeleteQueryBuilder<unknown>).query);
+    query.where(this.Relation.ForeignKey, this.OwnerJoinValue);
     if (softDeleteColumn) {
-      const update = this.ownStatement(createQuery(this.Relation.TargetModel, UpdateQueryBuilder<unknown>).query).update({ [softDeleteColumn]: DateTime.utc() });
-      update.where(this.Relation.ForeignKey, this.OwnerJoinValue);
       // Rows stamped by an earlier sync keep their original deletion time.
-      update.whereNull(softDeleteColumn);
-
-      if (toKeep.length !== 0 && keys.length !== 0) {
-        whereNotAnyPk(update, this.TargetModelDescriptor!, toKeep);
-      }
-
-      applySyncCallback(update, callback);
-      await update;
-      return;
+      query.whereNull(softDeleteColumn);
     }
 
-    const query = this.ownStatement(createQuery(this.Relation.TargetModel, DeleteQueryBuilder<unknown>).query).where(this.Relation.ForeignKey, this.OwnerJoinValue);
-
-    // if we have data in relation, we need to exclude them from the delete query
+    // the rows of the members that stay
     if (toKeep.length !== 0 && keys.length !== 0) {
       whereNotAnyPk(query, this.TargetModelDescriptor!, toKeep);
     }
