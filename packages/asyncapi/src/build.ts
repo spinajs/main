@@ -26,13 +26,7 @@ const STREAM_FRAMES = ['chunk', 'end', 'fail'];
 // Keys whose children are a name -> schema map: the names are user data, not keywords.
 const NAME_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions']);
 
-function componentName(id: string): string {
-  return id
-    .replace(/\.json$/, '')
-    .split('/')
-    .pop()!
-    .replace(/[^A-Za-z0-9_]/g, '_');
-}
+const identifier = (text: string): string => text.replace(/[^A-Za-z0-9_]/g, '_');
 
 // A `$ref` is a URI fragment, which readers percent-decode before resolving the pointer.
 const pointerToken = (key: string): string => key.replace(/~/g, '~0').replace(/\//g, '~1').replace(/%/g, '%25');
@@ -61,6 +55,7 @@ function commandExtensions(command: SocketCommandEntry, controller: SocketContro
 class Builder {
   public readonly schemas: Dict = {};
   public readonly messages: Dict = {};
+  private readonly names = new Map<string, string>();
 
   constructor(private readonly manifest: Manifest) {}
 
@@ -92,12 +87,24 @@ class Builder {
   }
 
   private schemaRef(id: string): string {
-    const name = componentName(id);
-    if (!(name in this.schemas)) {
+    let name = this.names.get(id);
+    if (!name) {
+      name = this.claimName(id);
+      this.names.set(id, name);
       this.schemas[name] = {};
       this.schemas[name] = this.rewrite(this.manifest.schemas[id], false);
     }
     return `#/components/schemas/${name}`;
+  }
+
+  /** The type name, or the whole id when another schema already has that name: the rule of `packages/openapi`. */
+  private claimName(id: string): string {
+    const path = id.replace(/^spinajs\//, '').replace(/\.json$/, '');
+    const short = identifier(path.split('/').pop()!);
+    const full = identifier(path);
+    let name = Object.hasOwn(this.schemas, short) ? full : short;
+    for (let n = 2; Object.hasOwn(this.schemas, name); n++) name = `${full}_${n}`;
+    return name;
   }
 
   private rewrite(schema: unknown, nameMap: boolean): unknown {
@@ -192,12 +199,12 @@ export function manifestToAsyncApi(fullManifest: Manifest, options: AsyncApiOpti
   const operations: Record<string, Dict> = {};
   const errorType: TypeRef | undefined = options.errorSchemaId && b.hasSchema(options.errorSchemaId) ? { text: 'Error', schema: options.errorSchemaId } : undefined;
 
-  for (const controller of [...manifest.socketControllers].sort((x, y) => x.prefix.localeCompare(y.prefix))) {
-    for (const command of [...controller.commands].sort((x, y) => x.name.localeCompare(y.name))) {
+  for (const controller of manifest.socketControllers) {
+    for (const command of controller.commands) {
       addCommand(b, controller, command, errorType, channels, operations);
     }
 
-    for (const event of [...controller.events].sort((x, y) => x.name.localeCompare(y.name))) {
+    for (const event of controller.events) {
       const address = `socket/${controller.prefix}/events/${event.name}`;
       const chan = channelRef(address);
       channels[address] = { address, messages: { event: b.message(`${controller.prefix}.events.${event.name}`, event.payload) } };
@@ -205,7 +212,7 @@ export function manifestToAsyncApi(fullManifest: Manifest, options: AsyncApiOpti
     }
   }
 
-  for (const msg of [...manifest.queueMessages].sort((x, y) => x.className.localeCompare(y.className))) {
+  for (const msg of manifest.queueMessages) {
     const address = `queue/${msg.className}`;
     const chan = channelRef(address);
     channels[address] = {

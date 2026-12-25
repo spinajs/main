@@ -18,12 +18,12 @@ export function install(root: string, pm: PackageManager, run: Runner = spawnRun
   return run(pm, pm === 'yarn' ? [] : ['install'], { cwd: root }) === 0;
 }
 
-export type GitResult = 'committed' | 'initialized' | 'skipped';
+export type GitResult = 'committed' | 'initialized' | 'skipped' | 'failed';
 
 export function initGit(root: string, run: Runner = spawnRunner): GitResult {
   if (run('git', ['--version'], { cwd: root, quiet: true }) !== 0) return 'skipped';
   if (run('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, quiet: true }) === 0) return 'skipped';
-  if (run('git', ['init', '-q'], { cwd: root }) !== 0) return 'skipped';
+  if (run('git', ['init', '-q'], { cwd: root }) !== 0) return 'failed';
   if (run('git', ['add', '-A'], { cwd: root, quiet: true }) !== 0) return 'initialized';
   return run('git', ['commit', '-q', '-m', 'Initial commit from create-spinajs'], { cwd: root, quiet: true }) === 0 ? 'committed' : 'initialized';
 }

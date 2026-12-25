@@ -38,11 +38,11 @@ export default {
 
 3. Compile, so the files exist as `lib/config/system.js` and `lib/config/system.prod.js`. The mode is read from the compiled `.js` and `.json` files of the app's config dirs, never from `.ts`.
 
-4. Build the manifest under the environment that will run it. The build records the value as `buildEnv`; a boot under another `APP_ENV` logs one warning in `prefer` and `require`. Switch the mode off for this one command: `spinajs build` loads the same configuration, and with `require` from `system.prod.js` it stops with `ManifestMissing` while there is no manifest yet.
+4. Build the manifest under the environment that will run it. The build records the value as `buildEnv`; a boot under another `APP_ENV` logs one warning in `prefer` and `require`. The mode does not matter here: `spinajs build` never reads the manifest it is about to write.
 
 ```bash
 npm run build
-APP_ENV=production SPINAJS_MANIFEST_MODE=off npx spinajs build --fail-on-warning
+APP_ENV=production npx spinajs build --fail-on-warning
 APP_ENV=production node lib/index.js
 ```
 
@@ -87,7 +87,6 @@ See [One switch](../04-runtime-modes.md#one-switch) and [`off`, `prefer` or `req
 - **A misspelled key.** Only `path` and `mode` exist. Another key under `system.manifest` is logged as `Unknown system.manifest keys ... are ignored` and dropped.
 - **A misspelled mode.** A mode other than `off`, `prefer` or `require` fails the boot with a message naming the three.
 - **Treating `prefer` as a guarantee.** It does not enforce what it could not verify, and it falls back to scans when the file is gone. Use `require` wherever validation or socket contracts are a security boundary.
-- **Building with the mode on.** `spinajs build` boots in the mode of the app and reads the old manifest first. In `require` it stops when the file is missing or edited, although the message tells you to run `spinajs build`. In `prefer` and `require` it stops with `<file> does not export class <Class>` after you rename or remove a CLI command class, because the CLI lists its commands from the old manifest. `SPINAJS_MANIFEST_MODE=off` on the `spinajs build` line avoids all of these, also in a Dockerfile or a CI job.
 - **A manifest older than the code.** Neither `prefer` nor `require` compares it with your source: a new controller in a scanned folder is not loaded, and a changed DTO is checked against its old schema. The boot stops when a listed class is gone and, in `require`, when you register a controller yourself that the manifest does not list. Rebuild after code changes.
 
 ## See also
