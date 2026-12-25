@@ -97,7 +97,7 @@ export abstract class SqlQueryCompiler<T extends QueryBuilder> extends SelectQue
   protected tryConvertValue(v: any) {
     let val = v;
     const converters = this._container.get(ORM_DB_VALUE_CONVERTERS);
-    const converterType = v ? converters?.get(v.constructor.name) : undefined;
+    const converterType = converters?.get(v?.constructor.name);
     if (converterType) {
       const converter = this._container.resolve<ValueConverter>(converterType);
       val = converter.toDB(val, null as any, null as any, null);
