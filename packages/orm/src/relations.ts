@@ -8,8 +8,6 @@ import type { Constructor } from '@spinajs/di';
 
 import { BelongsToPopulateDataMiddleware, BelongsToRelationRecursiveMiddleware, BelongsToRelationResultTransformMiddleware, DiscriminationMapMiddleware, HasManyRelationMiddleware, HasManyToManyRelationMiddleware, QueryRelationMiddleware, VirtualRelationMiddleware } from './middlewares.js';
 import type { ModelBase } from './model.js';
-import type { Orm } from './orm.js';
-import { Orm as OrmClass } from './orm.js';
 import type { OrmDriver } from './driver.js';
 import type _ from 'lodash';
 import { JoinMethod } from './enums.js';
@@ -427,7 +425,7 @@ export class OneToManyRelation extends NativeOrmRelation {
 }
 
 @NewInstance()
-@Inject(Container, OrmClass)
+@Inject(Container)
 export class ManyToManyRelation extends NativeOrmRelation {
   protected _joinModel: Constructor<ModelBase>;
   protected _joinModelDescriptor: IModelDescriptor;
@@ -450,21 +448,20 @@ export class ManyToManyRelation extends NativeOrmRelation {
     return copy;
   }
 
-  constructor(_container: Container, protected _orm: Orm, _query: ISelectQueryBuilder<any>, _description: IRelationDescriptor, _parentRelation?: NativeOrmRelation) {
+  constructor(_container: Container, _query: ISelectQueryBuilder<any>, _description: IRelationDescriptor, _parentRelation?: NativeOrmRelation) {
     super(_container, _query, _description, _parentRelation);
 
-    this._joinModel = this._orm.Models.find((m) => m.name === this._description.JunctionModel?.name)?.type ?? undefined;
-
-
-    if (this._joinModel === undefined) {
-      throw new InvalidOperation(`model ${this._description.JunctionModel} not exists in orm module`);
-    }
-
-    this._joinModelDescriptor = extractModelDescriptor(this._joinModel)!;
+    this._joinModel = this._description.JunctionModel!;
+    this._joinModelDescriptor = _paramCheck(() => extractModelDescriptor(this._joinModel), `Model ${this._joinModel.name} does not have model descriptor set`);
 
     const driver = DI.resolve(ORM_CONNECTION, [this._joinModelDescriptor.Connection, this._joinModel]);
     if (!driver) {
       throw new InvalidOperation(`model ${this._joinModelDescriptor.Name} have invalid connection ${this._joinModelDescriptor.Connection}`);
+    }
+
+    // Set by the Orm for each model it registered; without it the junction's columns were never read.
+    if (!this._joinModelDescriptor.Driver) {
+      throw new InvalidOperation(`junction model ${this._joinModel.name} of relation ${_description.Name} is not registered in the Orm; import its file before the Orm is resolved`);
     }
 
     const cnt = driver.Container;
