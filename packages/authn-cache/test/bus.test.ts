@@ -236,6 +236,25 @@ describe('TagBusCredentialChangeBus', () => {
     expect(b.reports.some((m) => m.startsWith('Publishing a credential change on the cache tag bus failed'))).to.eq(true);
   });
 
+  it('dispose does not wait for a cache that never answered, and a late answer joins no tag bus', async () => {
+    const shared = new CountingBus();
+    const gate = Promise.withResolvers<void>();
+    class LateNode extends Node {
+      protected async transport(): Promise<TagTransport> {
+        await gate.promise;
+        return super.transport();
+      }
+    }
+    const node = new LateNode(shared);
+    const connected = node.ready();
+
+    await node.dispose();
+    gate.resolve();
+    await connected;
+
+    expect(shared.active).to.eq(0);
+  });
+
   it('a tag bus that fails when left does not fail dispose: the failure is reported', async () => {
     const [a] = track(await pair(new ClosedBus()));
 

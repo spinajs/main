@@ -80,9 +80,6 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     this.listeners.clear();
-    const connected = this.connection;
-    this.connection = undefined;
-    if (connected) await connected.catch(() => undefined);
     const unsubscribe = this.unsubscribe;
     const stopGaps = this.stopGaps;
     this.unsubscribe = undefined;
@@ -110,7 +107,8 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
       // Here and not in subscribe: a bus that only publishes joins the tag bus too.
       this.watchDispose();
       const connecting = this.transport().then((transport) => {
-        if (this.unsubscribe === undefined) {
+        // dispose() does not wait for a connection still being made.
+        if (this.unsubscribe === undefined && !this.disposed) {
           this.unsubscribe = transport.bus.subscribe((bumps) => this.receive(bumps));
           // In the same step as subscribe: a pub/sub bus may report a gap right after it.
           this.stopGaps ??= transport.bus.onGap(() => this.deliver({ kind: 'all' }));
