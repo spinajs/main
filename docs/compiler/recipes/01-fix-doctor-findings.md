@@ -35,7 +35,7 @@ hash        5f0c...
 manifest written to /srv/shop/app.manifest.json
 ```
 
-   `not loaded` counts classes that no `system.dirs` scan brings in (`CMP006`). They stay in the manifest with `mountedBy: 'di'` and run only if something registers them. Move the file under a configured dir, or add the dir; see [The app's own classes](../../manifest/05-the-apps-own-classes.md).
+   `not loaded` counts classes that no `system.dirs` scan brings in (`CMP006`). It leaves out workflows, which `CMP006` also reports. The classes stay in the manifest with `mountedBy: 'di'` and run only if something registers them. Move the file under a configured dir, or add the dir; see [The app's own classes](../../manifest/05-the-apps-own-classes.md).
 
 2. Run the doctor on the manifest. The text format prints one line per finding: severity, code, `file:line:col`, message. Errors come first.
 
@@ -130,7 +130,7 @@ export class OrdersController extends BaseController {
 }
 ```
 
-4. Rebuild and check again, this time against the loaded configuration too. `--config` adds the checks that need it: `system.dirs` entries that do not exist (`CFG002`), registrations whose config condition is unmet (`CFG003`), names in `http.routes.middlewares` no middleware has (`CFG004`), and the configuration parts of the authorization, SQL and tenancy rules. Pass the `--env` (and `--app`) the deployment uses.
+4. Rebuild and check again, this time against the loaded configuration too. `--config` adds the checks that need it: `system.dirs` entries that do not exist (`CFG002`), registrations whose config condition is unmet (`CFG003`), and the configuration parts of the authorization, SQL and tenancy rules. `CFG004` then checks the `http.routes.middlewares` of the loaded configuration instead of the names the build recorded. Pass the `--env` (and `--app`) the deployment uses.
 
 ```bash
 npx spinajs build
@@ -148,7 +148,7 @@ The doctor exits with `1` when a finding reaches the `--fail-on` severity (`erro
 - **CI annotations.** `--format github` prints `::error file=…,line=…::` lines that GitHub shows on the pull request; `info` becomes `::notice`. `--format json` prints one line `{"diagnostics":[…],"summary":{…}}` for other tools. The full pipeline is in [Gate a CI pipeline on spinajs commands](../../cli/recipes/08-gate-ci.md).
 - **Fail on warnings.** `--fail-on warning` makes `HTTP004`, `CFG001` and the other warnings fail the run; `info` never fails it.
 - **Another manifest path.** `--manifest dist/app.manifest.json` reads the file `spinajs build --out` wrote.
-- **Workspace libraries.** The `AUTHZ` and most `TEN` rules report only the app's own code. List your own libraries in the app's `package.json` so their findings count as the app's (each library needs its own manifest fragment):
+- **Workspace libraries.** The `AUTHZ` rules except `AUTHZ003`, and most `TEN` rules, report only the app's own code. List your own libraries in the app's `package.json` so their findings count as the app's (each library needs its own manifest fragment):
 
 ```json
 { "spinajs": { "doctor": { "ownPackages": ["@acme/*"] } } }

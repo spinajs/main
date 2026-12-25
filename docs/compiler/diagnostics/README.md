@@ -80,7 +80,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | [TEN003](TEN003.md) | warning | `spinajs doctor` | A unique index of a row-mode tenant model without the tenant column. |
 | [TEN004](TEN004.md) | warning | `spinajs doctor` | A route, schedule or job that declares no tenancy in an app with tenant models. |
 | [TEN005](TEN005.md) | warning | `spinajs doctor` | An across-tenants call whose reason is not a string literal. |
-| [TEN006](TEN006.md) | error | `spinajs doctor` | A schema-mode tenant model on a connection that is neither PostgreSQL nor PGlite. |
+| [TEN006](TEN006.md) | error | `spinajs doctor` | A schema-mode tenant model on a connection that is neither PostgreSQL nor PGlite, or (`--config`) on PGlite without `Options.Shared`. |
 | [TEN007](TEN007.md) | error | `spinajs doctor` | `.acrossTenants()` on a schema-mode tenant model. |
 | [TEN008](TEN008.md) | warning | `spinajs doctor` | The across-tenants mark of `@spinajs/tenancy-orm` used by hand. |
 | [TEN009](TEN009.md) | warning | `spinajs doctor` | `TenantMiddleware` in `http.routes.middlewares` with options. |

@@ -56,6 +56,6 @@ The rules do not change your code: none has a fix. They do not check writes, suc
 
 ## Related packages
 
-- [`@spinajs/authz-orm`](../authz-orm/README.md): ships `@AccessResource`, `.accessible()`, `.unscoped()` and the run-time guard this rule mirrors.
+- [`@spinajs/authz-orm`](../authz-orm/README.md): ships `@AccessResource`, `.accessible()`, `.unscoped()` and the run-time guard that `require-accessible` mirrors.
 - [`@spinajs/authz`](../authz/README.md): `authz().runAs(SYSTEM, reason, fn)`, the engine and the access plans behind `.accessible()`.
-- [`@spinajs/orm`](../orm/README.md): the model statics and query builder members the rule follows.
+- [`@spinajs/orm`](../orm/README.md): the model statics and query builder members that `require-accessible` follows.
