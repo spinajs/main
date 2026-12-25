@@ -4238,13 +4238,13 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
+      "count": 7
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 10
+      "count": 7
     },
     "complexity": {
       "count": 1
