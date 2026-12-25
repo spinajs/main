@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import { runInNewContext } from 'node:vm';
 import {
-  allMaybe,
   asciiLower,
   asPlainObject,
   asString,
@@ -9,7 +8,6 @@ import {
   compareCodePoints,
   compareStrings,
   deepFreeze,
-  describeValue,
   escapeHtml,
   getOwnPath,
   isFiniteNumber,
@@ -64,34 +62,6 @@ describe('string helpers', () => {
     expect(quote(undefined)).to.equal('undefined');
     expect(quote(Symbol('s'))).to.equal('Symbol(s)');
     expect(quote(Object.create(null))).to.equal('[object Object]');
-  });
-
-  it('describeValue is short and runs no code of the value', () => {
-    class Point {}
-    let called = false;
-    const sneaky = {
-      get x() {
-        called = true;
-        return 1;
-      },
-      toString() {
-        called = true;
-        return 'x';
-      },
-    };
-    expect(describeValue('x'.repeat(100))).to.equal(JSON.stringify('x'.repeat(63) + '…'));
-    expect(describeValue([1, 2])).to.equal('array(2)');
-    expect(describeValue({})).to.equal('object');
-    expect(describeValue(Object.create(null))).to.equal('object');
-    expect(describeValue(new Point())).to.equal('Point');
-    expect(describeValue(new Map())).to.equal('Map');
-    expect(describeValue(null)).to.equal('null');
-    expect(describeValue(undefined)).to.equal('undefined');
-    expect(describeValue(10n)).to.equal('10n');
-    expect(describeValue(Symbol('s'))).to.equal('symbol');
-    expect(describeValue(() => 1)).to.equal('function');
-    expect(describeValue(sneaky)).to.equal('object');
-    expect(called).to.be.false;
   });
 
   it('truncate with codePoints never splits a surrogate pair', () => {
@@ -221,14 +191,6 @@ describe('dates', () => {
 describe('maybe-async helpers', () => {
   it('thenMaybe stays synchronous for a plain value', () => {
     expect(thenMaybe(2, (n) => n * 2)).to.equal(4);
-  });
-
-  it('allMaybe returns values synchronously when none is a promise', async () => {
-    const sync = allMaybe([1, 'a'] as const);
-    expect(sync).to.deep.equal([1, 'a']);
-    const later = allMaybe([1, Promise.resolve('b')]);
-    expect(later).to.be.instanceOf(Promise);
-    expect(await later).to.deep.equal([1, 'b']);
   });
 });
 

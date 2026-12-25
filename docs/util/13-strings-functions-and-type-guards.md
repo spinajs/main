@@ -19,7 +19,6 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | `compareStrings(a, b)` | UTF-16 code-unit order, the order of `sort()` without a comparator |
 | `compareCodePoints(a, b)` | Unicode code-point order (UTF-8 byte order); differs from `compareStrings` only for characters above U+FFFF against U+E000-U+FFFF |
 | `quote(v)` | A value for an error message: strings JSON-quoted, anything else through `String`; never throws |
-| `describeValue(v)` | A short, safe description of an unknown value: strings quoted and cut to 64 code points, `array(n)`, `object` or the class name; runs no getter or `toString` of the value |
 | `safeDecodeURIComponent(s)` | The percent-decoded text, or `s` itself when it is not valid percent-encoding |
 | `escapeRegExp(s)` | `s` with the regular expression metacharacters and `/` escaped, so `new RegExp(escapeRegExp(s))` matches `s` literally |
 | `formUrlEncode(s)` | One value in `application/x-www-form-urlencoded` form (a space is `+`), as OAuth client credentials need it (RFC 6749 section 2.3.1) |
@@ -44,7 +43,6 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | Function | Behaviour |
 | --- | --- |
 | `thenMaybe(value, next)` | `next(value)` right away, or once `value` resolves when it is a promise or another thenable |
-| `allMaybe(values)` | The values themselves when none is a thenable, else `Promise.all(values)` |
 
 ### Functions
 
@@ -63,13 +61,11 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | `isPromise(v)` | A native `Promise` only (`instanceof Promise`) |
 | `isThenable(v)` | Any object or function with a callable `then`: promises from other realms or libraries, and awaitable objects |
 | `isDefined(v)` | Not `null` and not `undefined`; narrows to `T`, so `list.filter(isDefined)` drops nils from the type |
-| `isFunction(v)` | `typeof v === 'function'`, classes included |
 | `isNonEmptyString(v)` | A string other than `''` |
 | `isStringArray(v, { nonEmpty? })` | An array of strings; with `nonEmpty: true` no element may be `''` (an empty array still matches) |
 | `isFiniteNumber(v)` | A number other than `NaN` and `±Infinity` |
 | `isNonNegativeInt(v)` | A safe integer `>= 0` |
 | `isObjectLike(v)` | Any non-null object, arrays included; narrows to `Record<string, unknown>`. `isPlainObject` is the one that refuses arrays |
-| `isIntInRange(v, min, max)` | An integer from `min` to `max`, both included |
 
 ### Readers for untyped data
 

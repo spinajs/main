@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { sleep, nextTick, withTimeout, onShutdown, runShutdown, clearShutdownHandlers, envString, envInt, envBool, envRequired, TimeSpan } from '../src/index.js';
+import { sleep, withTimeout, onShutdown, runShutdown, clearShutdownHandlers, envString, envInt, envBool, envRequired, TimeSpan } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 
@@ -18,14 +18,6 @@ describe('process utilities', () => {
       const start = Date.now();
       await sleep(TimeSpan.fromMilliseconds(15));
       expect(Date.now() - start).to.be.gte(10);
-    });
-
-    it('nextTick resolves on a later turn', async () => {
-      let flag = false;
-      const p = nextTick().then(() => (flag = true));
-      expect(flag).to.be.false;
-      await p;
-      expect(flag).to.be.true;
     });
 
     it('withTimeout resolves when the promise is fast', async () => {

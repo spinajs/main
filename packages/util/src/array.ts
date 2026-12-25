@@ -64,31 +64,6 @@ export const uniqueBy = <T, K>(arr: T[], keyFn: (item: T) => K): T[] => {
   return out;
 };
 
-/**
- * Groups array elements into a `Map` keyed by the result of `keyFn`, preserving
- * insertion order within each group.
- *
- * @param arr - source array
- * @param keyFn - maps an element ( and its index ) to a group key
- * @returns a `Map` from key to the elements sharing it
- * @example
- * groupBy([1, 2, 3, 4], n => (n % 2 ? 'odd' : 'even'));
- * // Map { 'odd' => [1, 3], 'even' => [2, 4] }
- */
-export const groupBy = <T, K>(arr: T[], keyFn: (item: T, index: number) => K): Map<K, T[]> => {
-  const out = new Map<K, T[]>();
-  arr.forEach((item, index) => {
-    const key = keyFn(item, index);
-    const bucket = out.get(key);
-    if (bucket) {
-      bucket.push(item);
-    } else {
-      out.set(key, [item]);
-    }
-  });
-  return out;
-};
-
 const natural = (a: unknown, b: unknown): number => ((a as number) < (b as number) ? -1 : (a as number) > (b as number) ? 1 : 0);
 
 /**

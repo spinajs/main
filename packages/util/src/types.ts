@@ -39,16 +39,6 @@ export function isDefined<T>(value: T | null | undefined): value is T {
 }
 
 /**
- * Type guard for functions.
- *
- * @param value - value to test
- * @returns true if `value` is callable
- */
-export function isFunction(value: unknown): value is (...args: any[]) => unknown {
-  return typeof value === 'function';
-}
-
-/**
  * Type guard for strings with at least one character.
  *
  * @param v - value to test
@@ -106,9 +96,4 @@ export function asNonEmptyString(v: unknown): string | undefined {
 /** `null` for `null` and `undefined`, otherwise `Number(v)` ( a BIGINT column read as a string, say ). */
 export function numberOrNull(v: unknown): number | null {
   return v === null || v === undefined ? null : Number(v);
-}
-
-/** Type guard for integers from `min` to `max`, both included. */
-export function isIntInRange(v: unknown, min: number, max: number): v is number {
-  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 }

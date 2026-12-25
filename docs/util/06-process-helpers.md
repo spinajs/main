@@ -9,7 +9,6 @@ Process-level helpers: promise-based waiting, graceful shutdown handlers, typed 
 | Function | Behaviour |
 | --- | --- |
 | `sleep(ts)` | Resolves after `ts`, any [`TimeSpanLike`](05-timespan.md). A negative or empty span resolves on the next timer tick |
-| `nextTick()` | Resolves on the next event loop turn (`setImmediate`, or `setTimeout(0)` where it is missing). Use it to break up long synchronous loops |
 | `withTimeout(promise, ts, error?)` | Settles like `promise`, or rejects with `error` (default `Error('Operation timed out after <ms>ms')`) when `ts` passes first. The operation keeps running |
 
 ### Graceful shutdown
@@ -119,13 +118,14 @@ console.log(config);
 ### Keep the event loop responsive during a long loop
 
 ```ts sample
-import { nextTick, withTimeout } from '@spinajs/util';
+import { setImmediate } from 'node:timers/promises';
+import { withTimeout } from '@spinajs/util';
 
 async function checksum(rows: string[]): Promise<number> {
   let sum = 0;
   for (let i = 0; i < rows.length; i++) {
     for (const ch of rows[i]) sum = (sum * 31 + ch.charCodeAt(0)) >>> 0;
-    if (i % 1000 === 0) await nextTick();
+    if (i % 1000 === 0) await setImmediate();
   }
   return sum;
 }

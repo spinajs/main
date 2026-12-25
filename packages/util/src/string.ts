@@ -158,48 +158,6 @@ export function quote(v: unknown): string {
   }
 }
 
-const DESCRIBE_MAX = 64;
-
-/**
- * A short description of an unknown value for an error message that must not echo a large or hostile input:
- * strings quoted and cut to 64 code points, arrays as `array(length)`, objects by class name. Never throws and
- * never runs a getter or `toString` of the value.
- *
- * @example
- * describeValue({ a: 1 }); // 'object'
- * describeValue(new Map()); // 'Map'
- * describeValue([1, 2]); // 'array(2)'
- */
-export function describeValue(v: unknown): string {
-  switch (typeof v) {
-    case 'string':
-      return JSON.stringify(truncate(v, DESCRIBE_MAX, '…', { codePoints: true }));
-    case 'bigint':
-      return `${v}n`;
-    case 'symbol':
-      return 'symbol';
-    case 'function':
-      return 'function';
-    case 'object':
-      return v === null ? 'null' : describeObject(v);
-    default:
-      return String(v);
-  }
-}
-
-function describeObject(v: object): string {
-  try {
-    if (Array.isArray(v)) return `array(${v.length})`;
-    const proto: unknown = Object.getPrototypeOf(v);
-    if (proto === null || proto === Object.prototype) return 'object';
-    const ctor: unknown = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
-    const name: unknown = typeof ctor === 'function' ? Object.getOwnPropertyDescriptor(ctor, 'name')?.value : undefined;
-    return typeof name === 'string' && name !== '' ? name : 'object';
-  } catch {
-    return 'object';
-  }
-}
-
 /** The percent-decoded text, or `s` itself when it is not valid percent-encoding. */
 export function safeDecodeURIComponent(s: string): string {
   try {

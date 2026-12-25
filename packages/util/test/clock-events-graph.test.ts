@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { ListenerSet, ManualClock, SystemClock, findCycle, reachable } from '../src/index.js';
+import { ListenerSet, ManualClock, SystemClock, findCycle } from '../src/index.js';
 
 const turn = () => new Promise<void>((r) => setImmediate(r));
 
@@ -91,19 +91,6 @@ describe('graph', () => {
       const edgesOf = (i: number) => (i < n ? [i + 1] : [0]);
       const cycle = findCycle([0], edgesOf);
       expect(cycle?.nodes.length).to.eq(n + 2);
-    });
-  });
-
-  describe('reachable', () => {
-    it('lists the start and every reachable node in breadth-first order', () => {
-      const edges = graph({ a: ['b', 'c'], b: ['d'], c: ['d', 'a'], d: [], e: ['a'] });
-      expect(reachable('a', edges)).to.deep.eq(['a', 'b', 'c', 'd']);
-      expect(reachable('d', edges)).to.deep.eq(['d']);
-    });
-
-    it('follows targetOf', () => {
-      const out: Record<string, { to: string }[]> = { a: [{ to: 'b' }], b: [] };
-      expect(reachable('a', (n) => out[n], (e) => e.to)).to.deep.eq(['a', 'b']);
     });
   });
 });

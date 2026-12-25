@@ -9,7 +9,6 @@ import {
   escapeRegExp,
   formUrlEncode,
   idText,
-  isIntInRange,
   isObjectLike,
   isRetryableHttpStatus,
   matchesNamePattern,
@@ -49,14 +48,6 @@ describe('shared type and value helpers', () => {
     expect(numberOrNull(undefined)).to.be.null;
     expect(numberOrNull('42')).to.eq(42);
     expect(numberOrNull(0)).to.eq(0);
-  });
-
-  it('isIntInRange includes both bounds and refuses non-integers', () => {
-    expect(isIntInRange(6, 6, 10)).to.be.true;
-    expect(isIntInRange(10, 6, 10)).to.be.true;
-    expect(isIntInRange(5, 6, 10)).to.be.false;
-    expect(isIntInRange(7.5, 6, 10)).to.be.false;
-    expect(isIntInRange('7', 6, 10)).to.be.false;
   });
 
   it('idText reads strings, safe integers and bigints', () => {
