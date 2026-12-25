@@ -277,22 +277,6 @@ export function extractValue(value: string | Buffer | undefined, jsonPath?: stri
 }
 
 /**
- * Extracts `jsonPath` from a fetched value, routing extraction failures (eg. invalid JSON) through
- * the `?default=` / `?optional=true` fallback. A missing key resolves to an empty string.
- */
-export function extractWithFallback(value: string | Buffer | undefined, jsonPath: string, params: URLSearchParams, source: string, id: string): unknown {
-  try {
-    return extractValue(value, jsonPath) ?? '';
-  } catch (err) {
-    const fallback = resolveFallback(params, source, id, err);
-    if (fallback.handled) {
-      return fallback.value;
-    }
-    throw err;
-  }
-}
-
-/**
  * Builds an AWS SDK compatible logger that forwards to {@link InternalLogger}.
  *
  * @param source - the log source label eg. `AwsSecretsManagerVarProtocol`

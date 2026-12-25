@@ -71,7 +71,7 @@ Credentials and region follow the standard AWS SDK chain (`AWS_*` environment va
 | `AWS_SECRETS_MANAGER_CONFIGURATION_SCHEMA`, `AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA` | configuration schemas | [04](04-caching.md) |
 | `parseAwsPath`, `ParsedAwsPath` | function, interface | [06](06-writing-a-custom-protocol.md) |
 | `resolveFallback`, `FallbackResult` | function, interface | [03](03-fallbacks-and-failures.md), [06](06-writing-a-custom-protocol.md) |
-| `warnUnknownParams`, `parseBoolParam`, `extractValue`, `extractWithFallback`, `assignNested`, `createSdkLogger` | functions | [06](06-writing-a-custom-protocol.md) |
+| `warnUnknownParams`, `parseBoolParam`, `extractValue`, `assignNested`, `createSdkLogger` | functions | [06](06-writing-a-custom-protocol.md) |
 
 ## Related packages
 
