@@ -6,7 +6,6 @@ import {
   chunk,
   unique,
   uniqueBy,
-  groupBy,
   tryGetHash,
   getOrInsert,
   jsonStringify,
@@ -23,7 +22,6 @@ import {
   memoize,
   isThenable,
   isDefined,
-  isFunction,
 } from '../src/index.js';
 
 chai.use(chaiAsPromised);
@@ -60,12 +58,6 @@ describe('helpers', () => {
       expect(out).to.deep.eq([{ id: 1, v: 'a' }, { id: 2, v: 'c' }]);
       expect(uniqueBy([], (x: number) => x)).to.deep.eq([]);
     });
-
-    it('groupBy buckets by key', () => {
-      const g = groupBy([1, 2, 3, 4], (n) => (n % 2 ? 'odd' : 'even'));
-      expect(g.get('odd')).to.deep.eq([1, 3]);
-      expect(g.get('even')).to.deep.eq([2, 4]);
-    });
   });
 
   describe('hash', () => {
@@ -76,7 +68,7 @@ describe('helpers', () => {
       expect(m.get('b')).to.eq(2);
     });
 
-    it('getOrInsert aliases tryGetHashSync', () => {
+    it('getOrInsert returns existing and computes missing', () => {
       const m = new Map<string, number>();
       expect(getOrInsert(m, 'k', () => 7)).to.eq(7);
       expect(getOrInsert(m, 'k', () => 8)).to.eq(7);
@@ -190,12 +182,6 @@ describe('helpers', () => {
       expect(isDefined('')).to.be.true;
       expect(isDefined(null)).to.be.false;
       expect(isDefined(undefined)).to.be.false;
-    });
-
-    it('isFunction', () => {
-      expect(isFunction(() => 0)).to.be.true;
-      expect(isFunction(class {})).to.be.true;
-      expect(isFunction(42)).to.be.false;
     });
   });
 });

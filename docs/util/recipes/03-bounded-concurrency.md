@@ -91,7 +91,7 @@ See [Limited concurrency](../04-async-combinators.md) for `_concurrent` and [Con
   // [ 'fulfilled', 'rejected' ] 40
   ```
 
-- **Keep the event loop responsive in CPU-bound loops.** `await nextTick()` every few thousand iterations lets timers and I/O run; see [Process helpers](../06-process-helpers.md#waiting).
+- **Keep the event loop responsive in CPU-bound loops.** `await setImmediate()` of `node:timers/promises` every few thousand iterations lets timers and I/O run; see [Process helpers](../06-process-helpers.md#keep-the-event-loop-responsive-during-a-long-loop).
 
 ## Pitfalls
 

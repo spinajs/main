@@ -21,20 +21,6 @@ export function sleep(ts: TimeSpanLike): Promise<void> {
 }
 
 /**
- * Yields control back to the event loop, resolving on the next iteration.
- * Useful to break up long synchronous work so I/O and timers can run.
- */
-export function nextTick(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    if (typeof setImmediate === 'function') {
-      setImmediate(resolve);
-    } else {
-      setTimeout(resolve, 0);
-    }
-  });
-}
-
-/**
  * Races a promise against a time span. If the span elapses first, rejects with
  * `error` ( or a default {@link InvalidArgument}-free `Error` ).
  *

@@ -12,7 +12,6 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `chunk(arr, size)` | Consecutive slices of at most `size` | Takes a `readonly` array. Throws `Error('chunk size must be >= 1')` |
 | `unique(arr)` | Duplicates removed, first occurrence kept | `Set` equality (`SameValueZero`) |
 | `uniqueBy(arr, keyFn)` | Duplicates by `keyFn(item)` removed, first kept | Like lodash `uniqBy` |
-| `groupBy(arr, keyFn)` | `Map<K, T[]>`, keys in first-seen order | `keyFn(item, index)` |
 | `sortedUnique(items, compare?)` | A sorted copy without elements that compare equal to their predecessor | Takes any iterable. Default order is `<` / `>` (code units for strings); pass `compareCodePoints` for code-point order |
 | `arrayOrEmpty(v)` | `v` when it is an array, otherwise `[]` | Typed `readonly`; for a malformed or absent list that should contribute nothing |
 | `stringItems(v, fallback = [])` | The string elements of an array | Other elements are dropped; `fallback` when `v` is not an array |
@@ -22,8 +21,7 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | Function | Behaviour |
 | --- | --- |
 | `tryGetHash(map, key, onMissing)` | Async: when `key` is missing, awaits `onMissing()`, stores and returns the value |
-| `tryGetHashSync(map, key, onMissing)` | Synchronous variant |
-| `getOrInsert(map, key, factory)` | Same as `tryGetHashSync` |
+| `getOrInsert(map, key, factory)` | Synchronous variant |
 
 ### Objects
 
@@ -129,7 +127,7 @@ const user = await getOrInsert(userLoads, id, () => db.loadUser(id));
 ### Group, de-duplicate and batch records for an import
 
 ```ts sample
-import { chunk, frozenCopy, getOrInsert, groupBy, jsonParse, jsonStringify, safeParse, uniqueBy } from '@spinajs/util';
+import { chunk, frozenCopy, getOrInsert, jsonParse, jsonStringify, safeParse, uniqueBy } from '@spinajs/util';
 
 type Row = { email: string; team: string; joined: Date };
 
@@ -140,7 +138,7 @@ const raw: Row[] = [
 ];
 
 const rows = uniqueBy(raw, (r) => r.email);
-const byTeam = groupBy(rows, (r) => r.team);
+const byTeam = Map.groupBy(rows, (r) => r.team);
 const batches = chunk(rows, 500);
 
 const loads = new Map<string, Promise<number>>();

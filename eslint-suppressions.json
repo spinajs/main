@@ -8215,7 +8215,7 @@
   },
   "packages/util/src/maybe.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/util/src/process.ts": {
