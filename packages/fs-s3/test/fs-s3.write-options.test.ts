@@ -6,6 +6,7 @@ import { writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { PassThrough, Readable } from 'stream';
+import { DateTime } from 'luxon';
 import sinon from 'sinon';
 import { expect } from 'chai';
 import {
@@ -234,6 +235,34 @@ describe('fs s3 stored content hash (no server)', () => {
 
     expect(metadata(sent)).to.include({ hash: createHash('sha256').update(SMALL).digest('hex') });
     expect(metadata(sent)).to.not.have.property('md5');
+  });
+
+  it('upload() stores the known file info fields, and metadata() reads them back', async () => {
+    const date = DateTime.fromISO('2026-01-02T03:04:05.000Z');
+    const numbers = { FileSize: 10, Width: 1920, Height: 1080, Duration: 2.5, FrameCount: 60, FrameRate: 24, AudioChannels: 2, Bitrate: 128, WordCount: 3, LineCount: 0 };
+    const texts = { MimeType: 'video/mp4', Encoding: 'utf-8', Codec: 'h264' };
+    const dates = { AccessDate: date, CreationDate: date, ModificationDate: date };
+    const { s3, sent } = stubbed(() => ({ Metadata: Object.fromEntries(Object.entries(metadata(sent) ?? {}).map(([key, value]) => [key.toLowerCase(), value])) }));
+    Object.defineProperty(s3, 'FileInfo', { value: { getInfo: async () => ({ ...numbers, ...texts, ...dates, Make: 'a raw tag', Raw: {} }) } });
+    const src = await localFile(dir, 'b.mp4', SMALL);
+
+    await s3.upload(src, 'b.mp4');
+
+    const all = Object.entries({ ...numbers, ...texts, ...dates });
+    expect(metadata(sent)).to.deep.equal({ ...Object.fromEntries(all.map(([key, value]) => [key, String(value)])), hash: createHash('sha256').update(SMALL).digest('hex') });
+    const info = await s3.metadata('b.mp4');
+    expect(info).to.include({ ...numbers, ...texts });
+    expect(info.CreationDate?.toMillis()).to.equal(date.toMillis());
+  });
+
+  it('upload() leaves out file info fields without a value', async () => {
+    const { s3, sent } = stubbed(() => ({}));
+    Object.defineProperty(s3, 'FileInfo', { value: { getInfo: async () => ({ FileSize: 10, Width: undefined, Codec: null }) } });
+    const src = await localFile(dir, 'c.bin', SMALL);
+
+    await s3.upload(src, 'c.bin');
+
+    expect(Object.keys(metadata(sent) ?? {})).to.deep.equal(['FileSize', 'hash']);
   });
 });
 
