@@ -150,6 +150,14 @@ describe('request validation from the manifest', function () {
       expect((await post('both', { name: 'a' })).status).to.eq(400);
     });
 
+    it('accepts any string for a type that lists known names and allows others', async () => {
+      const other = await post('principal', { type: 'device', id: '1' });
+      expect(other.status, other.text).to.eq(200);
+      expect(other.body).to.deep.equal({ type: 'device' });
+      expect((await post('principal', { type: 'user', id: '1' })).status).to.eq(200);
+      expect((await post('principal', { type: 1, id: '1' })).status).to.eq(400);
+    });
+
     it('does not reject what a partial explicit schema of a nested class lets through', async () => {
       const res = await post('envelope', { item: { name: 'a', extra: true } });
       expect(res.status, res.text).to.eq(200);

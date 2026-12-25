@@ -76,7 +76,12 @@ export const unionType: TypeHandler = (ctx, type) => {
   return { anyOf: parts };
 };
 
+const PRIMITIVE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
+
 export const intersectionType: TypeHandler = (ctx, type) => {
   if (!type.isIntersection()) return undefined;
-  return { allOf: type.types.map((member) => ctx.derive(ctx, member)) };
+  // `string & {}` and `string & { __brand: 'Id' }` are plain strings at runtime; the object part exists only for TypeScript.
+  const primitives = type.types.filter((member) => member.flags & PRIMITIVE);
+  if (primitives.length === 1) return ctx.derive(ctx, primitives[0]);
+  return { allOf: (primitives.length ? primitives : type.types).map((member) => ctx.derive(ctx, member)) };
 };

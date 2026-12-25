@@ -55,6 +55,7 @@ gives, under `spinajs/<package>/CreateInvoice`:
 | A class, an interface | Its public data members, closed with `additionalProperties: false`. Private, protected and `#private` members, methods and function-typed members are left out |
 | A union | `anyOf`, `enum` for literals, or `oneOf` when one property tells the members apart, with `x-discriminator` when they are named types |
 | `A & B` | `allOf` of both. Each member is closed, so no value satisfies the raw schema; [manifest validation](../validation/10-manifest-validation.md) prepares it before use |
+| `string & {}`, a branded `string & { __brand: 'Id' }` | The primitive type alone. So `'user' \| (string & {})` accepts any string |
 | A recursive alias, `type Filter = { not: Filter } \| …` | Published under its name, so that the recursion ends in a `$ref` |
 | `any`, a function, `symbol` | `{}` and SCH001 |
 

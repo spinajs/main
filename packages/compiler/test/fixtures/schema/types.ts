@@ -219,3 +219,8 @@ interface LocalStandard { readonly '~standard': { readonly version: 1; readonly 
 declare const localStandard: LocalStandard;
 @Schema(localStandard)
 export class StdLocalDto { public name: string }
+
+// --- open unions: a list of known names that accepts every other string
+export type OOpenUnion = 'user' | 'group' | (string & {});
+export type OBranded = string & { readonly __brand: 'OrderId' };
+export type OTwoPatterns = `id-${string}` & `${string}-x` & { readonly __brand: 'Code' };
