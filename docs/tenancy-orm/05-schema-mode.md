@@ -94,8 +94,8 @@ export class Invoice_2026_12_01_00_00_00 extends OrmMigration {
     });
   }
 
-  public down(connection: OrmDriver): Promise<void> {
-    return connection.schema().dropTable('invoice');
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('invoice');
   }
 }
 ```
