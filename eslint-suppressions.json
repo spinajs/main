@@ -4755,15 +4755,6 @@
   "packages/log/src/targets/wrappers/FallbackGroupTarget.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/log/src/targets/wrappers/RetryingTarget.ts": {
