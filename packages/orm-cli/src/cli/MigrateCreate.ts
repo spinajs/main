@@ -1,11 +1,12 @@
 import { CliCommand, Command, Option } from '@spinajs/cli';
+import { chooseEnvironment } from '@spinajs/configuration';
 import { InvalidArgument, IOFail } from '@spinajs/exceptions';
 import '@spinajs/log';
 import { Log, Logger } from '@spinajs/log-common';
 import { DateTime } from 'luxon';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { CONNECTION_NAME_REGEXP, DEFAULT_MIGRATION_CONNECTION, DEFAULT_MIGRATION_DIR, ENV_NAME_REGEXP, MIGRATION_NAME_REGEXP, migrationTemplate, parseEnvArgv, RESERVED_ENV_NAMES } from '../migration-scaffold.js';
+import { CONNECTION_NAME_REGEXP, DEFAULT_MIGRATION_CONNECTION, DEFAULT_MIGRATION_DIR, ENV_NAME_REGEXP, MIGRATION_NAME_REGEXP, migrationTemplate, RESERVED_ENV_NAMES } from '../migration-scaffold.js';
 
 export interface IMigrateCreateCommandOptions {
   name: string;
@@ -32,11 +33,9 @@ export class MigrateCreateCommand extends CliCommand {
     const name = options.name ?? '';
     const connection = options.connection ?? DEFAULT_MIGRATION_CONNECTION;
 
-    // An explicit `options.env` wins - that is how the tests in this suite call `execute()`
-    // directly - and falls back to a direct argv read for the real CLI path, where
-    // `packages/cli/src/args.ts` has already stripped `--env <value>` out of what commander sees.
-    // See `parseEnvArgv()`.
-    const env = options.env ?? parseEnvArgv();
+    // the CLI strips `--env` before commander parses, so only `-e` arrives in `options.env`
+    const chosen = chooseEnvironment();
+    const env = options.env ?? (chosen.from === '--env' ? chosen.name : undefined);
 
     if (!MIGRATION_NAME_REGEXP.test(name)) {
       throw new InvalidArgument(`Invalid migration name "${name}" - it must be a plain class-name prefix: a letter followed by letters or digits, no spaces, dashes or underscores. The _yyyy_MM_dd_HH_mm_ss suffix is appended here.`);

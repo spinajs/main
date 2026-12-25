@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { chooseEnvironment, Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
 import { Class, DI } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, IOFail } from '@spinajs/exceptions';
 import { Connection, MIGRATION_FILE_REGEXP, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, PendingMigrationsException, Primary, resolveMigrationTool } from '@spinajs/orm';
 import * as chai from 'chai';
+import { Settings } from 'luxon';
 import 'mocha';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -1104,6 +1105,27 @@ describe('migrate-create', () => {
     expect(content).to.contain('public async down(connection: OrmDriver): Promise<void> {');
   });
 
+  it('refuses to overwrite a file created in the same second', async () => {
+    const dir = path.join(scratch, 'same-second');
+    const cmd = await DI.resolve(MigrateCreateCommand);
+    const { now } = Settings;
+    const second = Date.now();
+    Settings.now = () => second;
+
+    try {
+      await captureStdout(() => cmd.execute({ name: 'Twice', dir, connection: 'first' }));
+      const err = await thrownBy(() => cmd.execute({ name: 'Twice', dir, connection: 'second' }));
+
+      expect(err).to.be.instanceOf(IOFail);
+    } finally {
+      Settings.now = now;
+    }
+
+    const files = fs.readdirSync(dir);
+    expect(files).to.have.lengthOf(1);
+    expect(fs.readFileSync(path.join(dir, files[0]), 'utf-8')).to.contain(`@Migration('first')`);
+  });
+
   it('defaults the connection to "default"', async () => {
     const dir = path.join(scratch, 'default-connection');
     const cmd = await DI.resolve(MigrateCreateCommand);
@@ -1233,6 +1255,18 @@ describe('migrate-create', () => {
 
       const file = fs.readdirSync(dir)[0];
       expect(file).to.match(/^Seed_\d{4}(_\d{2}){5}\.local\.ts$/);
+    });
+
+    it('tags the file with the environment the process boots under when both spellings are given', async () => {
+      const dir = path.join(scratch, 'argv-env-both');
+      const cmd = await DI.resolve(MigrateCreateCommand);
+
+      process.argv = ['node', 'spinajs', 'migrate-create', '--name', 'Seed', '--env', 'dev', '--env=local'];
+
+      await captureStdout(() => cmd.execute({ name: 'Seed', dir, connection: 'default' }));
+
+      expect(chooseEnvironment().name).to.equal('local');
+      expect(fs.readdirSync(dir)[0]).to.match(/^Seed_[0-9_]+[.]local[.]ts$/);
     });
 
     it('an explicit options.env wins over argv', async () => {
