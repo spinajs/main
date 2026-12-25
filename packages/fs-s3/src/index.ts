@@ -1,6 +1,6 @@
 import { Autoinject, DI, Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream, withLocalCopies } from '@spinajs/fs';
 import {
   AbortMultipartUploadCommand,
   S3Client,
@@ -349,18 +349,10 @@ export class fsS3 extends fs {
    * @param encoding
    */
   protected async doAppend(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    /**
-     * We cannot append to file in s3 directly,
-     * we have to download file first, append locally, then upload again new file
-     */
-    const fLocal = await this.download(path);
-
-    try {
-      await this.TempFs.append(fLocal, data, encoding);
-      await this.upload(fLocal, path);
-    } finally {
-      await this.TempFs.rm(fLocal);
-    }
+    await withLocalCopies(this, this.TempFs, [path], async ([local]) => {
+      await this.TempFs.append(local, data, encoding);
+      await this.upload(local, path);
+    });
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
@@ -633,12 +625,7 @@ export class fsS3 extends fs {
       if (await this.isSameObject(path, dest, dstFs)) {
         throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same object in bucket ${this.Options.bucket}`);
       }
-      const file = await this.download(path);
-      try {
-        await dstFs.upload(file, dest);
-      } finally {
-        await this.TempFs.rm(file);
-      }
+      await withLocalCopies(this, this.TempFs, [path], ([local]) => dstFs.upload(local, dest));
     } else {
       // AWS refuses a copy onto itself, not every S3-compatible store does: move() would then delete the only copy
       if (path === dest) {
@@ -873,17 +860,7 @@ export class fsS3 extends fs {
    * extracting directly onto s3 is not supported.
    */
   protected async doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
-    const local = await this.download(srcPath);
-
-    try {
-      return await this.TempFs.unzip(local, destPath, dstFs);
-    } finally {
-      try {
-        await this.TempFs.rm(local);
-      } catch {
-        /* best effort cleanup */
-      }
-    }
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
   }
 
   /**
@@ -892,27 +869,16 @@ export class fsS3 extends fs {
    * object keys.
    */
   protected async doZip(sources: string | (string | string[])[], dstFs: fs, dstFile: string): Promise<IZipResult> {
-    const paths = Array.isArray(sources) ? sources : [sources];
-    const downloaded: [string, string][] = [];
+    const entries = (Array.isArray(sources) ? sources : [sources]).map((s) => (Array.isArray(s) ? s : [s, s]));
+    const keys = entries.map(([key]) => key);
 
-    try {
-      for (const p of paths) {
-        const remote = Array.isArray(p) ? p[0] : p;
-        const entryName = Array.isArray(p) ? p[1] : p;
-        const local = await this.download(remote);
-        downloaded.push([local, entryName]);
-      }
-
-      return await this.TempFs.zip(downloaded, dstFs, dstFile);
-    } finally {
-      for (const [local] of downloaded) {
-        try {
-          await this.TempFs.rm(local);
-        } catch {
-          /* best effort cleanup */
-        }
-      }
-    }
+    return withLocalCopies(this, this.TempFs, keys, (locals) =>
+      this.TempFs.zip(
+        locals.map((local, i) => [local, entries[i][1]]),
+        dstFs,
+        dstFile,
+      ),
+    );
   }
 
   protected zipDestination(): fs {
