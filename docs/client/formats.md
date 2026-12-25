@@ -37,7 +37,7 @@ export const matches = (format: string, value: string): boolean => formatPredica
 | --- | --- |
 | `minCodePoints(n)`, `maxCodePoints(n)` | `minLength` and `maxLength`. They count code points, so an emoji is 1, where `string.length` says 2 |
 | `ajvMultipleOf(n)` | `multipleOf`, with the server's rounding: `ajvMultipleOf(0.1)(0.3)` is `false` |
-| `jsonEqual(a, b)`, also exported as `ajvEqual` | deep equality as `const` and `enum` use it; the order of keys does not matter |
+| `jsonEqual(a, b)` | deep equality as `const` and `enum` use it; the order of keys does not matter |
 | `ajvUniqueItems(items)` | `uniqueItems: true` |
 | `uniqueItemProperties(keys, scalar)` | the `uniqueItemProperties` keyword; `scalar[i]` says whether `keys[i]` holds a scalar |
 

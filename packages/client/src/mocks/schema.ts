@@ -1,4 +1,4 @@
-import { ajvEqual, ajvMultipleOf, formatPredicate, maxCodePoints, minCodePoints } from '../formats/index.js';
+import { ajvMultipleOf, formatPredicate, jsonEqual, maxCodePoints, minCodePoints } from '../formats/index.js';
 import type { MockIssue } from './errors.js';
 import { parsePattern } from './pattern.js';
 
@@ -121,8 +121,8 @@ function fitsNumber(value: number, node: Json): boolean {
 export function fitsNode(value: unknown, node: Json): boolean {
   const types = typesOf(node);
   if (types && !types.some((t) => hasType(value, t))) return false;
-  if ('const' in node && !ajvEqual(value, node.const)) return false;
-  if (Array.isArray(node.enum) && !node.enum.some((member) => ajvEqual(value, member))) return false;
+  if ('const' in node && !jsonEqual(value, node.const)) return false;
+  if (Array.isArray(node.enum) && !node.enum.some((member) => jsonEqual(value, member))) return false;
   if (typeof value === 'string') return fitsString(value, node);
   if (typeof value === 'number') return fitsNumber(value, node);
   return true;
@@ -181,7 +181,7 @@ interface Shape {
 function disjoint(a: Shape, b: Shape): boolean {
   const overlap = (x: string, y: string) => x === y || (x === 'integer' && y === 'number') || (x === 'number' && y === 'integer');
   if (a.types && b.types && !a.types.some((x) => b.types!.some((y) => overlap(x, y)))) return true;
-  return [...a.tags].some(([name, values]) => b.tags.has(name) && !values.some((v) => b.tags.get(name)!.some((w) => ajvEqual(v, w))));
+  return [...a.tags].some(([name, values]) => b.tags.has(name) && !values.some((v) => b.tags.get(name)!.some((w) => jsonEqual(v, w))));
 }
 
 /** Walks one schema without following `$ref`s; a schema is unsupported when any schema it reaches has a local issue. */

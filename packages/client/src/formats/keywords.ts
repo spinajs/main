@@ -37,14 +37,6 @@ export function ajvMultipleOf(n: number): (value: number) => boolean {
 }
 
 /**
- * Deep equality as the server decides `const` and `enum` (see `jsonEqual`): 0 equals -0, NaN equals NaN, key order is
- * ignored, and an own `valueOf` or `toString` key is compared as data. Stock Ajv throws a TypeError there instead.
- */
-export function ajvEqual(a: unknown, b: unknown): boolean {
-  return jsonEqual(a, b);
-}
-
-/**
  * `uniqueItems: true`, as the server checks it with `jsonEqual`. A repeated '__proto__' string is a duplicate.
  * `types` are the primitive types of the `items` schema: like Ajv, only the items of those types are compared, so a
  * non-finite number a coercion left in the array is skipped.
