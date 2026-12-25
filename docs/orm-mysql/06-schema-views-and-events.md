@@ -179,7 +179,7 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 ## Important behaviour
 
 - A multi-statement compile (`alterTable()` with several changes, `cloneTable()` with `deepClone()`) is sent one statement after another, in compile order. Outside a transaction each statement may take a different pooled connection.
-- `comment()`, `enum()` and `set()` members and string defaults double single quotes only, and MySQL reads a backslash in them as an escape. Double it: `comment('C:\\\\temp')` stores `C:\temp`.
+- `comment()`, `enum()` and `set()` members and string defaults are written with the connection's `LiteralQuoter`, which escapes quotes and backslashes: write the text as you want it stored.
 - `TRUNCATE TABLE` resets the auto-increment counter and cannot be rolled back.
 - `onDelete` / `onUpdate` foreign keys need InnoDB tables; MyISAM accepts the syntax and ignores the constraint.
 - A view body has no placeholders: its bindings are inlined by `MySqlLiteralQuoter`, which escapes backslashes (`'it\'s'`).
