@@ -109,7 +109,7 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - Pass `viewport` to `renderHtmlToFile()` for captures you compare across runs; the default viewport is Puppeteer's.
 - Keep the screenshot options constant; each distinct set owns a Chromium process until `DI.dispose()`.
 - Wait for web fonts before the screenshot when a template uses `@font-face`: override `performRender()` ([Extending the renderer](04-custom-image-renderers.md)).
-- When the model carries a secret, compile first with `Templates.render(source, model, language, { redact })` and pass the HTML to `renderHtmlToFile()`. On `renderToFile()` the `redact` list does not reach the renderer's log lines and progress messages. See [Print a document that carries a secret](../templates-pdf/01-rendering-pdfs.md#print-a-document-that-carries-a-secret).
+- When the model carries a secret, pass its values in `redact`: a failed template compile then reports none of them, in the log lines and progress messages too. A later error, eg. from your own `performRender()`, is logged without the list. See [Secret redaction](../templates/05-secret-redaction.md#important-behaviour).
 
 ## Patterns and antipatterns
 
