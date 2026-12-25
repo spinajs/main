@@ -1,4 +1,5 @@
 import { CliCommand, Command, Option } from '../index.js';
+import { optionalPeer } from '../optional-peer.js';
 
 interface UpgradeOptions {
   to: string;
@@ -16,7 +17,7 @@ export class Upgrade extends CliCommand {
       throw new Error(`Unsupported target major "${options.to}"; supported: 4`);
     }
 
-    const { runTransforms, V4_TRANSFORMS } = await this.loadCodemods();
+    const { runTransforms, V4_TRANSFORMS } = await optionalPeer('@spinajs/codemods', 'to use upgrade: npm i -D @spinajs/codemods', () => this.importCodemods());
     const { changedFiles, failedFiles, warnings, scannedFiles } = await runTransforms({ cwd: process.cwd(), transforms: V4_TRANSFORMS, dryRun: options.dryRun === true });
 
     for (const file of changedFiles) {
@@ -39,17 +40,5 @@ export class Upgrade extends CliCommand {
 
   protected importCodemods(): Promise<Codemods> {
     return import('@spinajs/codemods');
-  }
-
-  protected async loadCodemods(): Promise<Codemods> {
-    try {
-      return await this.importCodemods();
-    } catch (err) {
-      const e = err as NodeJS.ErrnoException;
-      if (e.code === 'ERR_MODULE_NOT_FOUND' && e.message.includes('@spinajs/codemods')) {
-        throw new Error('Install @spinajs/codemods to use upgrade: npm i -D @spinajs/codemods', { cause: err });
-      }
-      throw err;
-    }
   }
 }

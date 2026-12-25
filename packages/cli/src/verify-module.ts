@@ -1,3 +1,5 @@
+import { importIfInstalled } from '@spinajs/util';
+
 /**
  * The part of `@spinajs/authz-verify` the commands call. Typed here rather than imported: that package depends on
  * `@spinajs/authz`, which depends on this CLI, so a project reference would be circular.
@@ -41,10 +43,7 @@ export const importVerifyModule = (): Promise<VerifyModule> => import(VERIFY_MOD
 
 /** `undefined` when the optional peer is not installed; any other import failure is thrown. */
 export function loadVerifyModule(): Promise<VerifyModule | undefined> {
-  return importVerifyModule().catch((err: NodeJS.ErrnoException) => {
-    if (err.code === 'ERR_MODULE_NOT_FOUND') return undefined;
-    throw err;
-  });
+  return importIfInstalled(VERIFY_MODULE, importVerifyModule);
 }
 
 /** Whether the run sets exit code 1. Exported for the tests: the command cannot run without z3-solver here, so the AZV090 path is fed by hand. */
