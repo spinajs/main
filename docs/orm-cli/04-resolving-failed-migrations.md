@@ -37,7 +37,7 @@ Exactly one of `--applied` and `--rolled-back`. Neither the CLI nor the ORM can 
 | Result | Exit code |
 | --- | --- |
 | The outcome was recorded | `0` |
-| Both flags or neither, a row that is not failed or interrupted, a migration on an unconfigured connection | `-1` (255 on POSIX) |
+| Both flags or neither, a `--name` no migration is registered under, a row that is not failed or interrupted, a migration on an unconfigured connection | `-1` (255 on POSIX) |
 
 ## Services and extension points
 
@@ -84,7 +84,7 @@ DI.register(AuditedMigrateResolveCommand).as(MigrateResolveCommand);
 
 - **Resolve is a statement, not a check.** `--applied` on a change that is not in the database leaves the schema behind the tracking table, and nothing will notice.
 - **`--rolled-back` makes the migration pending again.** The next `migrate-up` runs it, from the top.
-- **An interrupted row is accepted too.** Use it when you know the killed run finished or never started its changes; otherwise the next `migrate-up` re-runs it silently.
+- **An interrupted row is accepted too.** Use it when you know the killed run finished or never started its changes; otherwise the next `migrate-up` re-runs it, with a warning.
 - **A failed row whose class no longer exists cannot be resolved.** Delete it from the tracking table by hand.
 - **A healthy row is never rewritten.** Running the same resolve twice fails the second time.
 

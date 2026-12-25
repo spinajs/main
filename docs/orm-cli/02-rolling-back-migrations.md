@@ -87,7 +87,7 @@ DI.register(GuardedMigrateDownCommand).as(MigrateDownCommand);
 
 - Run `migrate-status` first, and roll back with `--name` when only one migration is wrong.
 - Pair `--all` with `--connection` in shared environments.
-- Write `down()` against the `OrmDriver` argument, the same way as `up()`; models are not wired during a CLI run.
+- Write `down()` against the `OrmDriver` argument, the same way as `up()`. A model describes the newest schema, not the one this migration goes back to, and its columns were read before the run.
 
 ## Patterns and antipatterns
 
