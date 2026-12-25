@@ -48,35 +48,9 @@ To read every value of a token, resolve `Array.ofType(TOKEN.key)`.
 
 ## How it works
 
-This is the flow of `FrameworkConfiguration`, the default implementation in `@spinajs/configuration`.
+`await DI.resolve(Configuration)` creates the last class registered under `Configuration` and awaits its `resolve()`. The instance is cached: `@Config('path')` properties and `DI.get(Configuration)` read it from then on.
 
-1. `await DI.resolve(Configuration)` creates the last class registered under `Configuration` and awaits its `resolve()`.
-2. `resolve()` throws `InvalidOperation` when no `ConfigurationSource` is registered.
-3. `loadSources()` resolves every `ConfigurationSource` and sorts them by `Order`. See [Configuration sources](05-configuration-sources.md).
-4. `load()` sets `process.env`, merges every source's result in order, with every value registered as `'__configuration__'` in DI in the package layer, then merges `onLoad()`.
-5. `load()` resolves protocol values (`fs-path://...`) through `ConfigVarProtocol`s. See [Config var protocols](06-config-var-protocols.md).
-6. `validate()` checks each section against its `IConfigurationSchema`; it throws `InvalidConfiguration` on violations.
-7. `configure()` calls `configure()` on every top-level section that has one, with `this` bound to the `Configuration`.
-8. The [branch](08-configuration-branches.md) resolvers and providers are attached.
-9. The instance is cached as a singleton; `@Config('path')` properties and `DI.get(Configuration)` read it from then on.
-
-```mermaid
-sequenceDiagram
-  participant App
-  participant DI
-  participant Cfg as FrameworkConfiguration
-  participant Src as ConfigurationSource[]
-  participant Proto as ConfigVarProtocol[]
-  App->>DI: await resolve(Configuration)
-  DI->>Cfg: new + resolve()
-  Cfg->>DI: resolve(Array.ofType(ConfigurationSource))
-  Cfg->>Src: Load(this), by Order
-  Cfg->>Cfg: merge onLoad()
-  Cfg->>DI: resolve(Array.ofType(ConfigVarProtocol))
-  Cfg->>Proto: getVar(path, rootConfig)
-  Cfg->>Cfg: validate(), configure()
-  DI-->>App: Configuration
-```
+How the default implementation loads, merges, validates and configures is in [Configuration service](../configuration/01-configuration-service.md#how-it-works).
 
 ## Services and extension points
 
