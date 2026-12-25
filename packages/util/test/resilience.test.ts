@@ -344,6 +344,16 @@ describe('resilience', () => {
       expect(res).to.eq('second ok');
       expect(action.callCount).to.eq(2);
     });
+
+    it('rejects with an error the ShouldHandle rule does not match', async () => {
+      const action = sinon.stub().rejects(new IOFail('not matched'));
+      const pipeline = new ResiliencePipelineBuilder<string>()
+        .addHedging({ ShouldHandle: new PredicateBuilder<string>().handleResultValue('retry me'), Delay: 10_000 })
+        .build();
+
+      await expect(pipeline.execute(() => action())).to.be.rejectedWith(IOFail, 'not matched');
+      expect(action.callCount).to.eq(1);
+    });
   });
 
   describe('pipeline composition', () => {
