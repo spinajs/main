@@ -93,7 +93,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 - Before hooks run before the statement is built, so before every `QueryMiddleware`: tenancy, authz and the write capture confine and record what a hook left on the instance. After hooks run after every `QueryMiddleware` has finished, the write capture's observers included.
 - A write the ORM refuses runs no hook: `update()` and `archive()` of a model without its key, and `insert()`, `update()`, `archive()`, `Model.insert()` and `save()` of a model whose table was missing when the Orm read it, throw before the before hooks. (`destroy()` deletes by key and is not refused for a missing table.)
 - A column written as a `RawQuery` reads `undefined` in the after hooks: the value the database computed is known only after `refresh()`.
-- `relation.update()` and `relation.sync()` write their members as upserts (`insert(InsertBehaviour.InsertOrUpdate)`): a member fires `beforeInsert` / `afterInsert` with `ctx.behaviour` set, also when its row exists and the upsert updates it. Put a rule that must hold for those members in the insert hooks too, or test `ctx.behaviour`.
+- `relation.update()` and `relation.sync()` of a has-many list write a loaded member with `update()` and a new member without a key with `insert()`: each fires its own hooks. A new has-many member that carries a key, and a many-to-many member without one, is written as an upsert (`insert(InsertBehaviour.InsertOrUpdate)`): it fires `beforeInsert` / `afterInsert` with `ctx.behaviour` set, also when its row exists and the upsert updates it. Put a rule that must hold for those members in the insert hooks too, or test `ctx.behaviour`.
 - A `Transactions.afterCommit()` callback a hook queues inside a savepoint that rolls back is dropped with it.
 
 ## Rows a write did not reach
@@ -251,7 +251,7 @@ A write without a model instance is a statement of its own, and no row hook runs
 - A hook without `when` and without `appliesTo()` runs for every model, the model tables of framework packages included (users, sessions, scheduler retention deletes). Narrow it. The audit trail, the row history, the queue outbox and authz-orm's resource locks write through builders without a model and run no hook.
 - A hook that runs a statement on its own model from `beforeBulk` or `afterBulk` runs the pair for that statement too, without end. From `beforeBulk` it never finishes and never hits the stack limit (20,000 nested levels in under a second, nothing written); from `afterBulk` it writes one row per level until it is stopped. The ORM has no guard against this loop. Add the builder of the inner statement to a `WeakSet` of the hook, and return early when it has `ctx.query`.
 - No hook of any kind runs for a builder without a model (`driver.insert()`, `driver.update()`, `driver.del()`), SQL text or `truncate()`.
-- `@UpdatedAt` is stamped by `update()` and `save()`, not by `Model.update(data)`; a `beforeBulk` hook can stamp it.
+- `@UpdatedAt` is stamped by `update()`, `save()` and `Model.update(data)`, unless `data` names the column. An update builder made with `createQuery(Model, ...)` does not stamp it; a `beforeBulk` hook can.
 
 ```ts sample
 import { Injectable } from '@spinajs/di';
