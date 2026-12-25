@@ -1,18 +1,13 @@
 import { NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { QueryMethod } from '../../enums.js';
 import { QueryContext, SchemaExistsCompiler, TablesInCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
-import { QueryBuilder } from '../base.js';
+import { SchemaStatement } from './statement.js';
 
 /** Whether a schema exists; each driver registers the `SchemaExistsCompiler` that reads its catalog. */
 @NewInstance()
-export class SchemaExistsQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class SchemaExistsQueryBuilder extends SchemaStatement {
   constructor(container: IContainer, driver: OrmDriver, public readonly Schema: string) {
     super(container, driver, undefined);
 
@@ -29,11 +24,7 @@ export class SchemaExistsQueryBuilder extends QueryBuilder {
  * the `TablesInCompiler` that reads its catalog.
  */
 @NewInstance()
-export class TablesInQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class TablesInQueryBuilder extends SchemaStatement {
   constructor(container: IContainer, driver: OrmDriver, public readonly Schema?: string) {
     super(container, driver, undefined);
 

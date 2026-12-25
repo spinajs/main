@@ -1,12 +1,11 @@
 import { NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { QueryMethod } from '../../enums.js';
 import { QueryContext } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import { SchemaOperations } from '../../schema-operations.js';
 import type { ISchemaDrop, SchemaDropResult } from '../../schema-operations.js';
-import { QueryBuilder } from '../base.js';
+import { SchemaStatement } from './statement.js';
 
 /** The schema operations the engine of `driver` registers; refused when it registers none. */
 export function schemaOperationsOf(container: IContainer, driver: OrmDriver): SchemaOperations {
@@ -22,11 +21,7 @@ export function schemaOperationsOf(container: IContainer, driver: OrmDriver): Sc
  * raw catalog read it wraps: a middleware that counts selects (cache-http's `UnseenReadGuard`) never counted that read.
  */
 @NewInstance()
-export class SchemaCommentQueryBuilder extends QueryBuilder<string | null | undefined> {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class SchemaCommentQueryBuilder extends SchemaStatement<string | null | undefined> {
   constructor(container: IContainer, driver: OrmDriver, public readonly Schema: string) {
     super(container, driver, undefined);
   }
@@ -38,12 +33,8 @@ export class SchemaCommentQueryBuilder extends QueryBuilder<string | null | unde
 
 /** Creates a schema; refused when it exists. */
 @NewInstance()
-export class CreateSchemaQueryBuilder extends QueryBuilder<void> {
+export class CreateSchemaQueryBuilder extends SchemaStatement<void> {
   public Comment?: string;
-
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
 
   constructor(container: IContainer, driver: OrmDriver, public readonly Schema: string) {
     super(container, driver, undefined);
@@ -67,11 +58,7 @@ export class CreateSchemaQueryBuilder extends QueryBuilder<void> {
  * schema of that name whose relations fail with `Drop.refusal`. Run it outside a transaction.
  */
 @NewInstance()
-export class DropSchemaQueryBuilder extends QueryBuilder<SchemaDropResult> {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class DropSchemaQueryBuilder extends SchemaStatement<SchemaDropResult> {
   constructor(container: IContainer, driver: OrmDriver, public readonly Schema: string, public readonly Drop: ISchemaDrop) {
     super(container, driver, undefined);
 
