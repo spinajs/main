@@ -3,22 +3,6 @@ import { packageLibDir } from '@spinajs/util';
 import { CSRF_REFUSAL_LOG_FILTERS } from '../middleware/csrf-log.js';
 
 const authnHttp = {
-  authn: {
-    http: {
-      registration: {
-        // Tell the owner of a taken address that someone tried to register with it.
-        notifyExisting: true,
-      },
-      hooks: {
-        // authn.request runs on every request: off unless an app needs it.
-        request: false,
-      },
-      admin: {
-        basePath: 'authn/admin/users',
-      },
-      // No logout.clearSiteData here: config arrays concatenate, so an app could never shorten the list.
-    },
-  },
   http: {
     bot: {
       // reCAPTCHA v3 actions allow only letters, digits, / and _, hence the underscores.

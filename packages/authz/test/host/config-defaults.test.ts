@@ -2,6 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import type { IContainer } from '@spinajs/di';
 
+import shipped from '../../src/config/authz.js';
 import { childWith } from './support.js';
 
 const defaults = {
@@ -35,6 +36,10 @@ describe('authz configuration defaults', function () {
     children.push(child);
     return configuration.get<Section>(['authz']);
   }
+
+  it('leave the combine algorithm to the package config', () => {
+    expect(shipped).to.deep.equal({ authz: { combine: { default: { algorithm: 'deny-overrides' } } } });
+  });
 
   it('come from the schema', async () => {
     expect(await validated(defaults)).to.deep.equal(await validated({}));

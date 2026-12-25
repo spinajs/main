@@ -14,8 +14,8 @@ const authzFsConfig = {
   },
   authz: {
     fsAcl: {
+      // Not left to the schema: the alias above reads it in an app that has the package installed and not imported.
       connection: 'default',
-      relations: ['owner', 'editor', 'viewer'],
     },
   },
 };

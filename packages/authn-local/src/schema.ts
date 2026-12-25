@@ -86,7 +86,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
         ttlSeconds: { type: 'integer', minimum: 1, default: 3600 },
         url: { type: 'string', default: '' },
         // Not `type: 'boolean'`: coerceTypes would turn a null into false and keep every API token after a reset.
-        revokeTokens: { enum: [true, false], default: true },
+        revokeTokens: { enum: [true, false], default: true, description: 'A reset, an admin reset and set also revoke every API and agent token; a voluntary change never does (H32).' },
       },
     },
     invite: {
