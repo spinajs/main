@@ -127,7 +127,7 @@ Some statements expose what they hold, for a compiler or a middleware that inspe
 
 | Class | Contract | Registered by core |
 | --- | --- | --- |
-| `IdentifierQuoter` | `quote(name)` quotes one identifier; `quoteQualified(name)` quotes each dot-separated part. | No. A driver that registers none fails on its first query. |
+| `IdentifierQuoter` | `quote(name)` quotes one identifier; `quoteQualified(name)` quotes each dot-separated part. | No. Every driver must register its own: without one, the statements and compilers of `@spinajs/orm-sql` throw a `TypeError` when the first query compiles. |
 | `LiteralQuoter` | `quote(value)` writes a value as a SQL literal. Used only by `CREATE VIEW`, `CREATE EVENT` and `CREATE POLICY`, which the engine stores as text. | No. |
 | `TableAliasCompiler` | `compile(builder, table?)` renders `[database.]table [as alias]` for FROM, INSERT INTO, UPDATE, DELETE and DDL. `@Singleton`. | No. `SqlDriver` binds `SqlTableAliasCompiler`. |
 
@@ -219,7 +219,7 @@ The catalog reads `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`
 - The select compiler in `@spinajs/orm-sql` compiles populated relations first, then JOIN, then WHERE; both may change table aliases, so the column list is built after them.
 - A `LazyQueryStatement` or a sub-select statement builds a clone of its builder at compile time. Every statement implementation must implement `clone(parent?)` and rebind to `parent`; the abstract classes in `@spinajs/orm` have no `clone()` of their own.
 - An array from `toDB()` (multi-statement DDL) is sent one `executeOnDb` per statement, each awaited before the next.
-- No dialect is a fallback for another: `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper` and `TableExistsCompiler` have no default registration, so a missing one fails on first use instead of emitting another dialect's SQL.
+- No dialect is a fallback for another: `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper` and `TableExistsCompiler` have no default registration, so a missing one fails on first use instead of emitting another dialect's SQL. The exception is the text the core writes itself (for example relation conditions, the soft-delete filter of a junction, the update time of an upsert): without an `IdentifierQuoter` it gets backticks, for test drivers that compile no SQL. Do not rely on it in a real driver.
 - `QueryContext.Transaction` is set by drivers for their own `BEGIN` / `COMMIT` statements, and by `SessionSettingsQueryBuilder`. No other builder uses it.
 - `@spinajs/orm` has no runtime import cycle, and CI keeps it that way: dependency-cruiser's `no-circular` rule (`npm run deps`) plus `scripts/check-orm-cycles.mjs`, which fails when the known-violations baseline lists an orm cycle again. `SelectQueryBuilder.populate()` finds the relation classes through a registry that `relations.ts` fills when it loads, so import the package entry (`@spinajs/orm`), not single files of it.
 
