@@ -128,17 +128,11 @@ What the model holds afterwards:
 
 A scope is a reusable set of conditions you call on a builder: `Invoice.query().overdue(now)`. See [Scopes and builder extensions](16-scopes-and-builder-extensions.md).
 
-### Helpers and fp wrappers
+### Helpers
 
 | Function | Behaviour |
 | --- | --- |
-| `getEntity(idOrEntity, Model, fresh?)` | A number loads with `Model.get()`; a model is returned as-is, or through `fresh()` when `fresh` is true. |
 | `insertModel(model \| model[], behaviour?)` | Inserts; throws `NoRowsAffected` when `RowsAffected <= 0`. An array goes through static `insert()`. Both forms refuse a belongs-to target without its key, as `insert()` does. |
-| `updateModel(model, data?)` | `model.update(data)`; resolves the model, also when nothing changed. |
-| `insertOrUpdateModel(model)` | `model.insertOrUpdate()`; resolves the model. |
-| `deleteModel(model)` | `model.destroy()`; throws `NoRowsAffected` when `RowsAffected <= 0`. |
-| `_getEntity(idOrEntity, Model, fresh?)` | Returns `() => getEntity(...)`. |
-| `_insert(behaviour?)` / `_update(data?)` / `_insertOrUpdate()` / `_delete()` | Return `(model) => insertModel(...)` and so on, for composing pipelines. |
 
 ### Driver and transaction helpers
 
@@ -179,7 +173,7 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
 | --- | --- |
 | `OrmException` | Invalid use: a missing descriptor or relation, `destroy()` executed without keys or `where()`, `newest()` without `@CreatedAt`, `archive()` without `@Archived`, an array insert with a behaviour. Driver errors carry `driver`, `query`, `bindings` and `inner`. |
 | `OrmNotFoundException` | `getOrFail()`, `fresh()`, `refresh()` and any builder's `firstOrFail()` when no row matches. Extends `OrmException`. |
-| `NoRowsAffected` | `insertModel()`, `deleteModel()` and the `_insert()` / `_delete()` wrappers when the statement changed no row. Extends `OrmException`. |
+| `NoRowsAffected` | `insertModel()` when the statement inserted no row. Extends `OrmException`. |
 | `UniqueViolation` | Any statement that breaks a primary key or unique constraint, on every driver. Extends `ResourceDuplicated` from `@spinajs/exceptions`, not `OrmException`. Carries `table`, `constraint` and `columns` when the driver reports them, and the native error as `inner`; its message is the native message. |
 | `ConstraintViolation` | A NOT NULL, CHECK or FOREIGN KEY failure. Extends `OrmException`. `kind` (`ConstraintKind`) is `'not_null'`, `'check'`, `'foreign_key'` or `'other'`; `table`, `constraint`, `columns` and `inner` as for `UniqueViolation`. A driver passes the first three as an `IConstraintViolationInfo`. |
 | `OptimisticLockError` | A write of a `@Version()` model whose row changed since it was read. See [Optimistic locking](22-optimistic-locking.md). |
@@ -329,26 +323,6 @@ export async function unpaidCount(): Promise<number> {
 
 export async function invoicePage(page: number): Promise<Invoice[]> {
   return await Invoice.all(page, 25);
-}
-```
-
-### Compose writes with the fp wrappers
-
-```ts sample
-import { _getEntity, _update, Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-
-@Connection('default')
-@Model('tickets')
-export class Ticket extends ModelBase<Ticket> {
-  @Primary()
-  public Id: number;
-
-  public Status: string;
-}
-
-export async function closeTicket(id: number): Promise<Ticket> {
-  const ticket = await _getEntity(id, Ticket)();
-  return await _update<Ticket>({ Status: 'closed' })(ticket);
 }
 ```
 

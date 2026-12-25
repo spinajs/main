@@ -1,7 +1,7 @@
 import { Bootstrapper, DI } from '@spinajs/di';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
-import { User, UserActivated, UserChanged, deactivate, UserDeactivated, create, UserCreated, deleteUser, UserDeleted, ban, unban, _user_update, USER_COMMON_METADATA, UserBanned, UserUnbanned } from '../src/index.js';
+import { User, UserActivated, UserChanged, deactivate, UserDeactivated, create, UserCreated, deleteUser, UserDeleted, ban, unban, updateUser, USER_COMMON_METADATA, UserBanned, UserUnbanned } from '../src/index.js';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { UserAlreadyExists, UserCreatedIncomplete } from '../src/exceptions.js';
@@ -508,7 +508,7 @@ describe('User model tests', function () {
     sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
 
     const user = await User.query().whereAnything('test@spinajs.pl').firstOrFail();
-    await _user_update({ Login: 'updated-login' })(user);
+    await updateUser(user, { Login: 'updated-login' });
 
     const reloaded = await User.query().whereAnything('test@spinajs.pl').firstOrFail();
     expect(reloaded.Login).to.eq('updated-login');
