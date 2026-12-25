@@ -17,13 +17,21 @@ const TSCONFIG = JSON.stringify({
   include: ['src/*.ts'],
 });
 
+const FRAMEWORK = {
+  '@spinajs/http': 'export declare function Policy(policy: unknown): ClassDecorator & MethodDecorator;\n',
+  '@spinajs/authz-http': 'export declare function Access(permission: string): ClassDecorator & MethodDecorator;\n',
+  '@spinajs/http-socket': `export declare abstract class BaseSocketController {}
+export declare function SocketAccess(permission: string, options?: { allowAnonymous?: boolean }): ClassDecorator & MethodDecorator;
+export declare function SocketPolicy(policy: unknown): ClassDecorator & MethodDecorator;
+`,
+};
+
 const DECORATORS = `declare function SocketController(prefix?: string): ClassDecorator;
 declare function Command(name?: string): MethodDecorator;
 declare function Get(path?: string): MethodDecorator;
-declare function Access(permission: string): ClassDecorator & MethodDecorator;
-declare function Policy(policy: unknown): ClassDecorator & MethodDecorator;
-declare function SocketAccess(permission: string, options?: { allowAnonymous?: boolean }): ClassDecorator & MethodDecorator;
-declare function SocketPolicy(policy: unknown): ClassDecorator & MethodDecorator;
+import { Policy } from '@spinajs/http';
+import { Access } from '@spinajs/authz-http';
+import { SocketAccess, SocketPolicy } from '@spinajs/http-socket';
 `;
 
 const SOCKETS = `import { BaseSocketController } from '@spinajs/http-socket';
@@ -132,8 +140,10 @@ describe('a guard decorator of the other transport', function () {
 
   before(async () => {
     root = mkdtempSync(join(tmpdir(), 'socket-http-access-'));
-    write(root, 'node_modules/@spinajs/http-socket/package.json', JSON.stringify({ name: '@spinajs/http-socket', version: '1.0.0', type: 'module', types: 'index.d.ts' }));
-    write(root, 'node_modules/@spinajs/http-socket/index.d.ts', 'export declare abstract class BaseSocketController {}\n');
+    for (const [name, declarations] of Object.entries(FRAMEWORK)) {
+      write(root, `node_modules/${name}/package.json`, JSON.stringify({ name, version: '1.0.0', type: 'module', types: 'index.d.ts' }));
+      write(root, `node_modules/${name}/index.d.ts`, declarations);
+    }
 
     write(root, 'lib-src/package.json', JSON.stringify({ name: 'guards-lib', version: '1.0.0', type: 'module', main: 'lib/sockets.js' }));
     write(root, 'lib-src/tsconfig.json', TSCONFIG);

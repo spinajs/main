@@ -1,5 +1,5 @@
 declare function Get(p?: string): MethodDecorator;
-declare function Access(permission: string, options?: object): ClassDecorator & MethodDecorator;
+import { Access } from '@spinajs/authz-http';
 declare function fieldsMode(): 'filter' | 'filter-rows' | 'none';
 declare function keyOf(): string;
 declare function optionsOf(): object;

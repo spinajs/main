@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { ts } from '@spinajs/compiler-api';
-import { findDecorator, literalValue } from '../decorators.js';
+import { declaredDecorator, ts } from '@spinajs/compiler-api';
+import { literalValue } from '../decorators.js';
 import type { DeriveContext, JsonSchema } from './derive.js';
 
 export interface ResolvedLiteral {
@@ -50,7 +50,7 @@ export interface ExplicitSchema {
 
 export function explicitSchema(ctx: DeriveContext, type: ts.Type): ExplicitSchema | undefined {
   const declaration = type.getSymbol()?.declarations?.find(ts.isClassDeclaration);
-  const argument = declaration && findDecorator(declaration, 'Schema')?.args[0];
+  const argument = declaration && declaredDecorator(declaration, '@spinajs/validation', ['Schema'], ctx)?.decorator.args[0];
   if (!argument) return undefined;
   const vendor = standardVendor(ctx.checker, argument);
   if (vendor) return standardSchema(ctx.checker, declaration, vendor);

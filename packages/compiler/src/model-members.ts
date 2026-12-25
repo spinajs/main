@@ -1,4 +1,4 @@
-import { ts } from '@spinajs/compiler-api';
+import { declaredDecorator, ts } from '@spinajs/compiler-api';
 import { decoratorsOf, type DecoratorInfo } from './decorators.js';
 import { extendsFrameworkClass, isDeclaredIn, isSymbolKeyed } from './schema/framework-members.js';
 import { baseChain } from './symbols.js';
@@ -94,7 +94,7 @@ export function modelMembers(checker: ts.TypeChecker, model: ts.Type): ModelMemb
       type,
       kind: classify(checker, type, decorators),
       decorators,
-      hidden: decorators.some((d) => d.name === 'Hidden'),
+      hidden: (property.declarations ?? []).some((d) => ts.canHaveDecorators(d) && declaredDecorator(d, ORM, ['Hidden'], { checker }) !== undefined),
       optional: !!(property.flags & ts.SymbolFlags.Optional),
     });
   }
