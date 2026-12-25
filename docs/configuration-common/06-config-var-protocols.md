@@ -16,34 +16,9 @@ class ConfigVar {
 
 ## How it works
 
-This is the flow in `FrameworkConfiguration.load()` (`@spinajs/configuration`), after all sources and `onLoad()` are merged.
+For each string `<protocol>://<path>` in the merged config, the configuration awaits `getVar(path, rootConfig)` of the protocol registered for that prefix. `path` is the text after the prefix and `rootConfig` is the raw merged config object. The return value replaces the string; a `ConfigVar` is read through on access.
 
-1. `loadProtocolVars()` resolves `Array.ofType(ConfigVarProtocol)` in the configuration's own container, which gives the protocols of the nearest container that registers any. Each protocol is created once and its `resolve()` awaited. With no protocols registered it logs a warning and stops.
-2. Protocols are indexed by `Protocol`. A later protocol with the same prefix replaces an earlier one.
-3. The whole config is walked. For every string that contains `://`, a property or an array element:
-   - prefixes `http://`, `https://`, `ws://`, `wss://`, `ftp://`, `ftps://`, `file://`, `data://`, `blob://` are skipped (case-insensitive);
-   - the value is matched against `^([a-zA-Z0-9-]+://)+(.+)$`;
-   - an unknown prefix logs `Protocol ... is not registered` and leaves the string as is.
-4. `protocol.getVar(path, rootConfig)` is awaited, where `path` is the text after the prefix and `rootConfig` is the raw merged config object. The return value replaces the string.
-5. If `getVar()` throws, the error is logged and the original string stays.
-6. Every object that holds a `ConfigVar` is wrapped in a proxy. Reading that key (directly or via `configuration.get()`) returns `configVar.get()`.
-
-```mermaid
-sequenceDiagram
-  participant Cfg as FrameworkConfiguration
-  participant DI
-  participant P as ConfigVarProtocol
-  participant V as ConfigVar
-  participant S as Service
-  Cfg->>DI: resolve(Array.ofType(ConfigVarProtocol))
-  DI->>P: new + resolve()
-  Cfg->>P: getVar("db/password", rootConfig)
-  P-->>Cfg: "s3cr3t" or new ConfigVar(fn)
-  Cfg->>Cfg: replace value, proxy objects holding ConfigVar
-  S->>Cfg: get("db.password")
-  Cfg->>V: get()
-  V-->>S: value (computed on first read)
-```
+Which strings match, which URL schemes are skipped and what happens on an error is in [Config var protocols](../configuration/05-config-var-protocols.md#how-it-works) of `@spinajs/configuration`.
 
 ## Shipped protocols
 
@@ -194,33 +169,9 @@ public async getVar(path: string, configuration: any) {
 }
 ```
 
-## Examples
-
-### Read Docker secrets
-
-`docker-secret://db_password` reads `/run/secrets/db_password`, the file Docker and Swarm mount for a secret.
-
-```ts sample
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { Injectable } from '@spinajs/di';
-import { ConfigVarProtocol } from '@spinajs/configuration-common';
-
-@Injectable(ConfigVarProtocol)
-export class DockerSecretProtocol extends ConfigVarProtocol {
-  public get Protocol(): string {
-    return 'docker-secret://';
-  }
-
-  public async getVar(path: string, configuration: any): Promise<string> {
-    const dir: string = configuration?.secrets?.dir ?? '/run/secrets';
-    return (await readFile(join(dir, path), 'utf8')).trim();
-  }
-}
-```
-
 ## Related
 
-- [The `Configuration` service](04-configuration-service.md): where protocol resolution sits in `load()`.
+- [Keep secrets out of config files](../configuration/recipes/03-keep-secrets-out-of-files.md): a protocol that reads Docker secrets.
+- [Configuration service](../configuration/01-configuration-service.md#how-it-works): where protocol resolution sits in `load()`.
 - [`@spinajs/configuration-fs-protocol`](../configuration-fs-protocol/README.md): `fs-path://`, a lazy protocol.
 - [`@spinajs/configuration-aws-secretmanager-protocol`](../configuration-aws-secretmanager-protocol/README.md): `aws-secrets://` and `aws-parameters://`.
