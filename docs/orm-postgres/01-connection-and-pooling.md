@@ -305,4 +305,4 @@ export async function registerEmail(email: string): Promise<'created' | 'taken'>
 - [`SqlDriver`](../orm-sql/01-sql-driver.md): the execute pipeline and query logging this driver inherits.
 - [Transactions](02-transactions.md): how a transaction pins one pooled client.
 - [Row security, session settings and locks](08-row-security-session-settings-and-locks.md): policies, the settings they read, advisory locks.
-- [Extending the driver](06-extending-the-driver.md): override `connect()`, `isRetryableError()` or `executeOnDb()`.
+- [Extending the driver](06-extending-the-driver.md): override `connect()`, `isTransportError()` or `executeOnDb()`.
