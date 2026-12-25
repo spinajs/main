@@ -629,6 +629,35 @@ describe('OrmMigrator', function () {
     expect(lockWrites()).to.eql(['take', 'release']);
   });
 
+  it('migrate({ placement }) holds the lock of the placement, not of its base connection, until after data()', async () => {
+    createUsersMigration();
+
+    @Migration(CONNECTION, { PerPlacement: true })
+    class MigratorTestPlaced_2026_10_23_00_00_00 extends OrmMigration {
+      public async up() {}
+      public async down() {}
+    }
+
+    const execute = sinon.spy(MigratorTestDriver.prototype, 'execute');
+    const lockWrites = () =>
+      execute
+        .getCalls()
+        .filter((c) => (c.args[0] instanceof InsertQueryBuilder || c.args[0] instanceof DeleteQueryBuilder) && c.args[0].Table === LOCK_TABLE)
+        .map((c) => `${c.args[0] instanceof InsertQueryBuilder ? 'take' : 'release'} ${(c.thisValue as OrmDriver).Options.Name}`);
+    let duringSeed: string[] = [];
+    sinon.stub(MigratorTestPlaced_2026_10_23_00_00_00.prototype, 'data').callsFake(async () => {
+      duringSeed = lockWrites();
+    });
+
+    const migrator = await resolveMigrationTool();
+    const base = migrator.Orm.Connections.get(CONNECTION)!;
+    migrator.Orm.addConnection('migrator#t1', { ...base.Options, Name: 'migrator#t1' });
+    await migrator.migrate({ connection: CONNECTION, placement: 'migrator#t1' });
+
+    expect(duringSeed, 'the seeds run under the lock').to.eql(['take migrator#t1']);
+    expect(lockWrites()).to.eql(['take migrator#t1', 'release migrator#t1']);
+  });
+
   it('migrate({ name }) refuses an unknown name before it takes a lock or creates storage', async () => {
     createUsersMigration();
     const migrator = await resolveMigrationTool();

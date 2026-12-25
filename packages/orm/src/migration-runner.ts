@@ -111,9 +111,6 @@ export interface IMigrationUpOptions {
    * Needs `connection`. The placement keeps a tracking table and a lock of its own.
    */
   placement?: string;
-
-  /** Set by a caller already holding `withRunLock()`; the run then takes no lock of its own. */
-  locked?: boolean;
 }
 
 export interface IMigrationRunnerStatusOptions {
@@ -162,12 +159,12 @@ export class MigrationRunner {
   /**
    * Holds one migration lock per connection that has registered migrations ( or only `connection`,
    * or only the one `name` runs on ) while `fn` runs, so several runner calls - `up()`, then the
-   * seeds - form one run. Locks already held by an enclosing call are reused. An unknown `name`
-   * throws before any lock is taken.
+   * seeds - form one run. With `placement`, the lock of that placement of `connection` instead.
+   * Locks already held by an enclosing call are reused. An unknown `name` throws before any lock is taken.
    */
-  public async withRunLock<R>(connection: string | undefined, fn: () => Promise<R>, name?: string): Promise<R> {
+  public async withRunLock<R>(connection: string | undefined, fn: () => Promise<R>, name?: string, placement?: string): Promise<R> {
     return await this.holdRunLocks(
-      this.plan(name, connection, true).map(([driver]) => driver),
+      this.plan(name, connection, true, placement).map(([driver]) => driver),
       fn,
     );
   }
@@ -222,7 +219,7 @@ export class MigrationRunner {
   }
 
   /** What a service is told about the run lock held for `driver`, checked first; nothing when none is held. */
-  protected async runLockOptions(driver: OrmDriver): Promise<Pick<IMigrationRunOptions, 'locked' | 'lock'>> {
+  protected async runLockOptions(driver: OrmDriver): Promise<Pick<IMigrationRunOptions, 'lock'>> {
     const lock = this.RunLocks.getStore()?.get(driver);
 
     if (!lock) {
@@ -230,11 +227,7 @@ export class MigrationRunner {
     }
 
     await lock.assertHeld();
-    return { locked: true, lock };
-  }
-
-  protected async locking<R>(groups: Array<[OrmDriver, IMigrationUnit[]]>, options: IMigrationUpOptions | undefined, fn: () => Promise<R>): Promise<R> {
-    return options?.locked ? await fn() : await this.holdRunLocks(groups.map(([driver]) => driver), fn);
+    return { lock };
   }
 
   /**
@@ -260,7 +253,8 @@ export class MigrationRunner {
   public up(name?: string, options?: IMigrationUpOptions): Promise<IMigrationUpResult> {
     return runAsMigration(async () => {
       const groups = this.plan(name, options?.connection, false, options?.placement);
-      return await this.locking(groups, options, async () => {
+      const drivers = groups.map(([driver]) => driver);
+      return await this.holdRunLocks(drivers, async () => {
         const result = await this.applyUp(groups, options);
         // since a missing table refuses the model's writes, a model of a table up() created stays unusable until then;
         // wireRelations() reads no column info, so the relations wired by the Orm's resolve stay valid
@@ -409,8 +403,9 @@ export class MigrationRunner {
   public down(name?: string, options?: IMigrationDownFacadeOptions): Promise<OrmMigration[]> {
     return runAsMigration(async () => {
       const groups = this.plan(name, options?.connection, false, options?.placement);
+      const drivers = groups.map(([driver]) => driver);
 
-      return await this.locking(groups, options, async () => {
+      return await this.holdRunLocks(drivers, async () => {
         const executed: OrmMigration[] = [];
 
         for (const [driver, units] of groups) {

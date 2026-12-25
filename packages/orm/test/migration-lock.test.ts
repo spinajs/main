@@ -185,12 +185,12 @@ class MigrationLockTest_LegacyService extends OrmMigrationService {
   public async ensureStorage(): Promise<void> {}
 
   public async up(_units: IMigrationUnit[], options?: IMigrationRunOptions): Promise<OrmMigration[]> {
-    MigrationLockTest_LegacyService.calls.push(`up:${this.name}:${options?.locked && options.lock ? 'locked' : 'unlocked'}`);
+    MigrationLockTest_LegacyService.calls.push(`up:${this.name}:${options?.lock ? 'locked' : 'unlocked'}`);
     return [];
   }
 
   public async down(_units: IMigrationUnit[], options?: IMigrationDownOptions): Promise<OrmMigration[]> {
-    MigrationLockTest_LegacyService.calls.push(`down:${this.name}:${options?.locked && options.lock ? 'locked' : 'unlocked'}`);
+    MigrationLockTest_LegacyService.calls.push(`down:${this.name}:${options?.lock ? 'locked' : 'unlocked'}`);
     return [];
   }
 
@@ -490,8 +490,8 @@ describe('Migration lock', () => {
       const { runner } = await recordingRunner();
 
       await runner.withRunLock('sqlite', async () => {
-        await runner.up(undefined, { connection: 'sqlite', locked: true });
-        await runner.up(undefined, { connection: 'sqlite', locked: true });
+        await runner.up(undefined, { connection: 'sqlite' });
+        await runner.up(undefined, { connection: 'sqlite' });
       });
 
       expect(MigrationLockTest_LegacyService.calls).to.eql(['lock:sqlite', 'status:sqlite', 'up:sqlite:locked', 'status:sqlite', 'up:sqlite:locked', 'release:sqlite']);
