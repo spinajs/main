@@ -1,4 +1,5 @@
 import { ts } from '@spinajs/compiler-api';
+import { compareStrings } from '@spinajs/util';
 import { findDecorator } from '../decorators.js';
 import { resolveAlias, unwrapExpression } from '../symbols.js';
 
@@ -46,7 +47,7 @@ const memberName = (d: ts.Declaration): string | undefined => {
 const implementedBy = (d: ts.Declaration): ts.ExpressionWithTypeArguments[] =>
   ts.isClassLike(d) ? (d.heritageClauses ?? []).filter((c) => c.token === ts.SyntaxKind.ImplementsKeyword).flatMap((c) => [...c.types]) : [];
 
-const bySource = (a: ts.Node, b: ts.Node): number => a.getSourceFile().fileName.localeCompare(b.getSourceFile().fileName) || a.pos - b.pos;
+const bySource = (a: ts.Node, b: ts.Node): number => compareStrings(a.getSourceFile().fileName, b.getSourceFile().fileName) || a.pos - b.pos;
 
 function addTargets(into: CallTarget[], more: readonly CallTarget[]): CallTarget[] {
   for (const target of more) if (!into.some((t) => t.fn === target.fn)) into.push(target);
