@@ -12,17 +12,23 @@ chai.use(chaiAsPromised);
 const OLD = "import x from '@spinajs/http/lib/mjs/index.js';\nexport const y = x;\n";
 
 class Missing extends Upgrade {
-  protected importCodemods(): ReturnType<Upgrade['loadCodemods']> {
+  protected importCodemods(): ReturnType<Upgrade['importCodemods']> {
     return Promise.reject(Object.assign(new Error("Cannot find package '@spinajs/codemods' imported from x"), { code: 'ERR_MODULE_NOT_FOUND' }));
   }
 }
 
+class Broken extends Upgrade {
+  protected importCodemods(): never {
+    throw Object.assign(new Error("Cannot find package 'ts-morph' imported from /app/node_modules/@spinajs/codemods/lib/index.js"), { code: 'ERR_MODULE_NOT_FOUND' });
+  }
+}
+
 class Failing extends Upgrade {
-  protected importCodemods(): ReturnType<Upgrade['loadCodemods']> {
+  protected importCodemods(): ReturnType<Upgrade['importCodemods']> {
     return Promise.resolve({
       V4_TRANSFORMS: [],
       runTransforms: () => Promise.resolve({ changedFiles: [], failedFiles: [{ file: 'src/a.ts', transform: 't', error: 'boom' }], warnings: [], scannedFiles: 1 }),
-    } as unknown as Awaited<ReturnType<Upgrade['loadCodemods']>>);
+    } as unknown as Awaited<ReturnType<Upgrade['importCodemods']>>);
   }
 }
 
@@ -86,6 +92,10 @@ describe('upgrade command', () => {
   });
 
   it('asks to install @spinajs/codemods when it is missing', async () => {
-    await expect(new Missing().execute({ to: '4' })).to.be.rejectedWith(/Install @spinajs\/codemods/);
+    await expect(new Missing().execute({ to: '4' })).to.be.rejectedWith(/install @spinajs\/codemods to use upgrade/);
+  });
+
+  it('names the missing package when a dependency of @spinajs/codemods is missing', async () => {
+    await expect(new Broken().execute({ to: '4' })).to.be.rejectedWith(/^Cannot find package 'ts-morph'/);
   });
 });
