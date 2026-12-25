@@ -226,9 +226,3 @@ See [examples/05-config-var-protocol.ts](examples/05-config-var-protocol.ts).
 
 Runnable examples live in [examples/](examples/) — start with its
 [README](examples/README.md).
-
-## API docs
-
-```bash
-npm run build-docs   # typedoc -> docs/
-```
