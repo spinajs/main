@@ -1,5 +1,5 @@
 /* eslint-disable security/detect-non-literal-fs-filename */
-import { IOFail, ResourceDuplicated } from '@spinajs/exceptions';
+import { Exception, IOFail, ResourceDuplicated } from '@spinajs/exceptions';
 import { constants, createReadStream, createWriteStream, existsSync, readFileSync, Stats, WriteStream } from 'fs';
 import { rm, stat, readdir, rename, mkdir, access, open, appendFile, readFile, copyFile, lstat, realpath } from 'node:fs/promises';
 import { DateTime } from 'luxon';
@@ -657,7 +657,8 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
         await fs.rm(outFile).catch((error: unknown) => this.Logger.warn({ error, outFile }, 'Cannot remove the partial archive ${outFile}'));
       }
 
-      throw err instanceof IOFail ? err : new IOFail(`Cannot write the archive ${outFile}, fs: ${fs.Name}`, err);
+      // As copy and move do: what the destination itself says, such as a refusal, is meant for the caller.
+      throw err instanceof Exception ? err : new IOFail(`Cannot write the archive ${outFile}, fs: ${fs.Name}`, err);
     }
 
     return this.buildZipResult(fs, outFile);

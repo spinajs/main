@@ -9,7 +9,7 @@ import { PassThrough, Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 
 import type { Archiver } from 'archiver';
-import { IOFail } from '@spinajs/exceptions';
+import { CodedHttpException, IOFail } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 
 import { fsApp } from './common.js';
@@ -153,6 +153,15 @@ describe('fs zip destination', function () {
     const remote = new RemoteFs(root, () => settlingUpload(refused));
 
     expect(await rejection(source.zip('small.txt', remote, 'a.zip'))).to.equal(refused);
+  });
+
+  it('passes an exception the destination means for the caller through, as copy and move do', async () => {
+    const refused = new CodedHttpException(409, 'access_required');
+    const remote = new RemoteFs(root, () => settlingUpload(refused));
+
+    const err: unknown = await source.zip('small.txt', remote, 'a.zip').catch((e: unknown) => e);
+
+    expect(err).to.equal(refused);
   });
 
   it('does not remove the key of a failed upload: the store may still hold the previous archive', async () => {
