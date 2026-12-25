@@ -377,7 +377,6 @@
   "createDefaultModelDescriptor",
   "createQuery",
   "createSnapshot",
-  "defineQueryExtension",
   "deleteChunked",
   "deleteModel",
   "diffSchema",

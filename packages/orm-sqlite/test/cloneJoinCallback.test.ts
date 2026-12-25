@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
-import { defineQueryExtension, SelectQueryBuilder, SelectQueryExtension, SortOrder } from '@spinajs/orm';
-import type { BuilderExecution, ICompilerOutput } from '@spinajs/orm';
+import { SelectQueryBuilder, SelectQueryExtension, SortOrder } from '@spinajs/orm';
+import type { BuilderExecution, ICompilerOutput, QueryBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import './migrations/TestMigration_2022_02_08_01_13_00.js';
@@ -305,17 +305,18 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
   describe('with a query extension', () => {
     let merges = 0;
     const clones: BuilderExecution[] = [];
-    const CloneRecorder = defineQueryExtension({
-      name: 'test.clone-join-recorder',
-      target: 'select',
-      methods: {},
-      onMerge() {
+    class CloneRecorder extends SelectQueryExtension {
+      public readonly name = 'test.clone-join-recorder';
+      public readonly methods = {};
+
+      public onMerge(): void {
         merges++;
-      },
-      onClone(_source, clone) {
+      }
+
+      public onClone(_source: QueryBuilder, clone: QueryBuilder): void {
         clones.push(clone.state().execution);
-      },
-    });
+      }
+    }
 
     before(() => {
       DI.register(CloneRecorder).as(SelectQueryExtension);

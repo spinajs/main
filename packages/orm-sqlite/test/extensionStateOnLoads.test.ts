@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { QueryMiddleware, SelectQueryBuilder, SelectQueryExtension, defineQueryExtension } from '@spinajs/orm';
+import { QueryMiddleware, SelectQueryBuilder, SelectQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -11,15 +11,15 @@ import { bootUow, registerUowConnection, UowClient, UowOrder, UowOrderItem } fro
 // What the docs tell an extension to do: state in a WeakMap keyed by the builder, carried by onClone.
 const labels = new WeakMap<object, string>();
 
-const LabelKeeper = defineQueryExtension({
-  name: 'test.label-keeper',
-  target: 'select',
-  methods: {},
-  onClone(source, clone) {
+class LabelKeeper extends SelectQueryExtension {
+  public readonly name = 'test.label-keeper';
+  public readonly methods = {};
+
+  public onClone(source: QueryBuilder, clone: QueryBuilder): void {
     const label = labels.get(source);
     if (label !== undefined) labels.set(clone, label);
-  },
-});
+  }
+}
 
 const seen: string[] = [];
 

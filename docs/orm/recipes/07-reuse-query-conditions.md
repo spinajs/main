@@ -119,7 +119,6 @@ Details: [Scopes and builder extensions](../16-scopes-and-builder-extensions.md)
 ## Variations
 
 - An extension for writes too: register an `UpdateQueryExtension` or `DeleteQueryExtension` with the same `methods`, and augment `IUpdateQueryBuilder` / `IDeleteQueryBuilder`.
-- Build the extension class from a plain object with `defineQueryExtension({ name, target: 'select', methods })` and register it with `DI.register(MyExtension).as(SelectQueryExtension)`.
 - A condition callers must not be able to forget (a tenant filter, a visibility rule) belongs in a `QueryMiddleware`, which runs on every query without a method call. See [QueryMiddleware hooks](../30-query-middlewares.md#query-middleware-hooks).
 
 ## Pitfalls

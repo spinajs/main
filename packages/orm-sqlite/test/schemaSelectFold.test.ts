@@ -4,8 +4,8 @@ import { expect } from 'chai';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { CloneTableQueryBuilder, Orm, QueryContext, RawQuery, SelectQueryBuilder, SelectQueryExtension, defineQueryExtension } from '@spinajs/orm';
-import type { EventQueryBuilder } from '@spinajs/orm';
+import { CloneTableQueryBuilder, Orm, QueryContext, RawQuery, SelectQueryBuilder, SelectQueryExtension } from '@spinajs/orm';
+import type { EventQueryBuilder, QueryBuilder } from '@spinajs/orm';
 
 import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf } from './common.js';
@@ -20,16 +20,16 @@ const folded: string[] = [];
 let refused: string | undefined;
 let narrowed: string | undefined;
 
-const FoldRecorder = defineQueryExtension({
-  name: 'test.schema-select-fold',
-  target: 'select',
-  methods: {},
-  onMerge(source, target) {
+class FoldRecorder extends SelectQueryExtension {
+  public readonly name = 'test.schema-select-fold';
+  public readonly methods = {};
+
+  public onMerge(source: QueryBuilder, target: QueryBuilder): void {
     if (refused !== undefined && source.Table === refused) throw new InvalidOperation('select refused');
     if (narrowed !== undefined && source.Table === narrowed && source instanceof SelectQueryBuilder) source.where('Login', 'root');
     folded.push(`${source.Table} -> ${target.constructor.name}`);
-  },
-});
+  }
+}
 
 describe('a select compiled into a schema statement', function () {
   this.timeout(25000);
