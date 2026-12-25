@@ -86,7 +86,7 @@ export default {
 | `APP_ENV` | `test/support/env.ts` sets it to `test` when unset | The suites boot as `test`. With `APP_ENV` and `NODE_ENV` unset, the app boots as `development`. |
 | `SPINAJS_USAGE_DISABLED` | `test/support/env.ts` sets it to `1` when unset | The suites send no usage event. See [`@spinajs/usage`](../usage/README.md). |
 
-`src/env.ts` reads `.env` from the current directory with `parseEnv()` of `node:util`. It sets only the variables the process does not have yet: a real environment variable wins over `.env`. A missing `.env` is not an error.
+`src/env.ts` reads `.env` from the current directory with Node's own `process.loadEnvFile()`. It sets only the variables the process does not have yet: a real environment variable wins over `.env`. A missing `.env` is not an error.
 
 ## Scripts
 
