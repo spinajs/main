@@ -13,14 +13,9 @@ export class BanUser extends RbacCliCommand {
   protected Log: Log;
 
   public async execute(idOrUuid: string, banOrUnban: boolean, duration: number, reason: string): Promise<void> {
-    try {
-      // ban() takes seconds
-      await (banOrUnban ? ban(idOrUuid, reason, duration * 60) : unban(idOrUuid));
+    // ban() takes seconds
+    await (banOrUnban ? ban(idOrUuid, reason, duration * 60) : unban(idOrUuid));
 
-      this.Log.success({ user: idOrUuid }, banOrUnban ? 'User ${user} banned' : 'User ${user} unbanned');
-    } catch (e: any) {
-      this.Log.error({ error: e, user: idOrUuid }, 'Error while banning user ${user}');
-      process.exitCode = 1;
-    }
+    this.Log.success({ user: idOrUuid }, banOrUnban ? 'User ${user} banned' : 'User ${user} unbanned');
   }
 }
