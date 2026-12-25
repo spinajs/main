@@ -1016,51 +1016,31 @@ export class Container extends EventEmitter implements IContainer {
     }
   }
 
-  protected getNewInstance(typeToCreate: Class<unknown> | Factory<unknown>, a?: IResolvedInjection[], options?: unknown[]): Promise<unknown> | unknown {
-    let args: unknown[] = [null];
-    let newInstance: unknown = null;
-
-    /**
-     * If type is not Constructable, we assume its factory function,
-     * just call it with `this` container.
-     */
+  protected getNewInstance(typeToCreate: Class<unknown> | Factory<unknown>, injections: IResolvedInjection[] = [], options?: unknown[]): Promise<unknown> | unknown {
     if (isFactory(typeToCreate)) {
-      newInstance = typeToCreate(this, ...(options ?? []));
-    } else {
-      if (a!.constructor.name === 'Array') {
-        args = args.concat(a!.filter((i) => !i.autoinject).map((i) => i.instance));
-      }
+      return typeToCreate(this, ...(options ?? []));
+    }
 
-      if (options && options.length !== 0) {
-        args = args.concat(options);
-      }
-
-      /* eslint-disable */
-      newInstance = new (Function.prototype.bind.apply(typeToCreate, args as any))();
-
-      for (const ai of a!.filter((i) => i.autoinject)) {
-        // TYPE HACK to tell typescript we dont care type
-        /* eslint-disable */
-        (newInstance as any)[`${String(ai.autoinjectKey)}`] = ai.instance;
-      }
-
-      if (isAsyncService(newInstance)) {
-        return new Promise((res, rej) => {
-          (newInstance as AsyncService)
-            .resolve()
-            .then(() => {
-              res(newInstance);
-            })
-            .catch((err) => rej(err));
-        });
-      } else {
-        if (newInstance instanceof SyncService) {
-          newInstance.resolve();
-        }
+    const args = [...injections.filter((i) => !i.autoinject).map((i) => i.instance), ...(options ?? [])];
+    const instance = Reflect.construct(typeToCreate, args) as Record<string | symbol, unknown>;
+    for (const { autoinject, autoinjectKey, instance: value } of injections) {
+      if (autoinject) {
+        instance[autoinjectKey] = value;
       }
     }
 
-    return newInstance;
+    if (isAsyncService(instance)) {
+      // An async function, so that a synchronous throw of resolve() is a rejection too.
+      return (async () => {
+        await instance.resolve();
+        return instance;
+      })();
+    }
+    if (instance instanceof SyncService) {
+      instance.resolve();
+    }
+
+    return instance;
   }
 
   public hasRegisteredType<T>(source: Class<T> | string, type: Class<T> | string | TypedArray<T>, parent?: boolean) {
