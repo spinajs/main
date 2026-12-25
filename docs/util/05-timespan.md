@@ -57,7 +57,7 @@
 | `equals(other)` | `true` only for a `TimeSpan` with the same milliseconds |
 | `compareTo(other)` | `-1`, `0` or `1`; use it to sort |
 | `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual` | Comparisons with another `TimeSpan` |
-| `isBetween(start, end)` | Treats all three as times of day (modulo 24 h); a range that crosses midnight, eg. 22:00 to 02:00, works |
+| `isBetween(start, end)` | Treats all three as times of day (modulo 24 h), bounds included; a range that crosses midnight, eg. 22:00 to 02:00, works |
 | `isTimeInRange(start, end)` | Same check against the time of day of two `Date`s (local time) or two `DateTime`s |
 
 ### Conversion
