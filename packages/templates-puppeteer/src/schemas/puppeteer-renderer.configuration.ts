@@ -18,8 +18,8 @@ export function puppeteerRendererSchema(section: string, properties: Record<stri
         type: 'object',
         default: {},
         properties: {
-          // The last two items are the range; an empty list lets the OS pick the port.
-          portRange: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 65535 }, default: [3000, 4000] },
+          // The last two items are the range; an empty list lets the OS pick the port, never one Chromium refuses (eg. 3659).
+          portRange: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 65535 }, default: [] },
         },
       },
       // puppeteer LaunchOptions, passed to puppeteer.launch() as is

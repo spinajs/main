@@ -15,7 +15,7 @@ Template mode, started by `Templates.renderToFile('templates/invoice.pdf', model
 
 1. `Templates.renderToFile()` picks the renderer whose `Extension` is `.pdf` (`PdfRenderer`). No such renderer throws `InvalidOperation`. The call runs inside a `Perf.measure('template.render')` span labelled `engine: 'pdf'`.
 2. `PuppeteerRenderer.renderToFile()` takes the template's directory as the asset base and calls `renderContentToFile()`.
-3. Phase `starting`: `LocalAssetServer.serve()` starts an Express static server for the asset base on `127.0.0.1`, on a random port from `templates.pdf.static.portRange`.
+3. Phase `starting`: `LocalAssetServer.serve()` starts an Express static server for the asset base on `127.0.0.1`, on a port the OS assigns, or a random one from `templates.pdf.static.portRange`.
 4. `BrowserPool.acquire()` returns the pooled Chromium, launching it on first use; `browser.newPage()` opens a fresh page.
 5. `armRenderWatchdog()` and `configurePageTimeouts()` arm the timeouts; `addPageEventListeners()` logs the page's console, errors and responses.
 6. Phase `preparing`: `page.setBypassCSP(true)`, then `Templates.render()` compiles `templates/invoice.pug` with the model plus `__http_template_port__` and `__http_template_address__`.

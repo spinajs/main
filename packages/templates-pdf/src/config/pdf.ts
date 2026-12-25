@@ -9,7 +9,7 @@ const pdf = {
   templates: {
     pdf: {
       static: {
-        portRange: [3000, 4000],
+        portRange: [],
       },
       args: {
         headless: true,

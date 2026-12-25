@@ -13,7 +13,7 @@
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `templates.image.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. A random port in the range is tried up to 10 times on `EADDRINUSE`. With `[]` the OS assigns a free port. |
+| `templates.image.static.portRange` | `number[]` | `[]` | `[min, max]` (integers `0`..`65535`), or `[]` | Port range of the per-render asset server. With `[]` the OS assigns a free port. A random port in a range is tried up to 10 times on `EADDRINUSE`. |
 | `templates.image.args` | Puppeteer `LaunchOptions` | `{ headless: true }` | Any `puppeteer.launch()` option | Passed to `puppeteer.launch()`. `args.args` holds Chromium command-line flags. |
 | `templates.image.executablePath` | `string` | not set | Path to a Chrome or Chromium binary | Overrides `args.executablePath`. Use it when Puppeteer cannot download Chromium. |
 | `templates.image.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | A render that takes longer logs `Rendering to file ... took too long.` at `warn`. |
@@ -29,7 +29,7 @@ The package config file:
 export default {
   templates: {
     image: {
-      static: { portRange: [3000, 4000] },
+      static: { portRange: [] },
       args: { headless: true },
       renderDurationWarning: 5000,
       navigationTimeout: 30000,
@@ -65,8 +65,8 @@ export default {
 
 ## Important behaviour
 
-- **Your `static.portRange` replaces the shipped range** (see [Arrays](../configuration/01-configuration-service.md#arrays)). It must hold `[min, max]` or be empty.
-- **The default is a fixed range, not an OS port.** Two processes rendering at once pick from the same 1001 ports and retry on collisions, and Chromium refuses to open a few of them. Set the range to `[]` to let the OS choose ([Local asset server](../templates-puppeteer/05-local-asset-server.md)).
+- **Your `static.portRange` replaces the shipped range** (see [Arrays](../configuration/01-configuration-service.md#arrays)). It must hold `[min, max]` or be empty, as the default is.
+- **A range can cost assets.** Processes that render at once pick from the same ports and retry on collisions, and Chromium refuses to open some ports. Keep the default `[]` unless a firewall needs fixed ports ([Local asset server](../templates-puppeteer/05-local-asset-server.md)).
 - **`renderTimeout: 0` lets a hung page hang the render.** No watchdog closes it. Raise the timeout instead.
 - **`debug.close: false` leaks pages.** Pages are never closed and renders never time out. Use it only on a developer machine.
 
@@ -118,7 +118,6 @@ async function renderAnnualReportCover(year: number): Promise<void> {
 
   // The cover loads large photos; give it two minutes. Read on the next render.
   configuration.set('templates.image.renderTimeout', 120000);
-  configuration.set('templates.image.static.portRange', []);
 
   const templates = await DI.resolve(Templates);
   await templates.renderToFile('templates/reports/cover.png', { year }, `out/report-${year}-cover.png`);

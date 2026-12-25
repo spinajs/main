@@ -9,7 +9,7 @@ const image = {
   templates: {
     image: {
       static: {
-        portRange: [3000, 4000],
+        portRange: [],
       },
       args: {
         headless: true,
