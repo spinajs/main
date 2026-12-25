@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { AuthzSection, CliCommandEntry, ControllerEntry, PolicyRef, RouteEntry, ScheduleEntry, SocketControllerEntry, SourceRef } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { findDecorator, identifierName, literalValue } from '../decorators.js';
 import { extendsFrameworkClass } from '../schema/framework-members.js';
 import { isAbstractClass } from './abstract.js';
@@ -145,13 +145,11 @@ function eventSystemTask(call: ts.CallExpression, ctx: ExtractorContext): { syst
 /** `QueueJob` subclasses run `execute`; an event runs the callback a literal `consume(Event, handler)` call passes. */
 function queueEntryPoints(files: readonly ts.SourceFile[], ctx: ExtractorContext, system: Map<string, string>): EntryPoint[] {
   const out: EntryPoint[] = files.flatMap((f) => f.statements.flatMap((st) => jobEntryPoint(st, ctx, system) ?? []));
-  const visit = (node: ts.Node): void => {
+  for (const file of files) walk(file, (node) => {
     const message = isConsumeCall(node, ctx) ? identifierName(node.arguments[0]) : undefined;
     const id = message && `event:${message}`;
     if (id && !out.some((e) => e.id === id || e.id === `job:${message}`)) out.push({ kind: 'queue-handler', id, access: [], ...eventSystemTask(node as ts.CallExpression, ctx), source: ctx.sourceRef(node) });
-    ts.forEachChild(node, visit);
-  };
-  files.forEach(visit);
+  });
   return out;
 }
 

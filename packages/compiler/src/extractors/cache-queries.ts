@@ -1,7 +1,7 @@
 import { ts } from '@spinajs/compiler-api';
 import type { MarkerReader } from '@spinajs/compiler-api';
 import type { CacheModelEntry, ModelEntry, ModelRelation } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { chainOf, memberMarker, QueryTracer, scopeOf, type Chain } from '../flow/query-values.js';
 import { isModelType, ORM } from '../model-members.js';
 import { extendsFrameworkClass } from '../schema/framework-members.js';
@@ -166,12 +166,10 @@ function problemOf(call: ts.CallExpression, receiver: ts.Expression, f: Facts): 
 export function checkCacheQueries(ctx: ExtractorContext, files: readonly ts.SourceFile[], models: readonly ModelEntry[], cacheModels: readonly CacheModelEntry[]): void {
   if (!programDeclares(ctx.program, CACHE_ORM)) return;
   const facts: Facts = { ctx, models, cacheModels, dependency: dependencyFacts() };
-  const visit = (node: ts.Node): void => {
+  for (const file of files) walk(file, (node) => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && memberMarker(ctx.markers, node, CACHE_QUERY_MARKER) !== undefined) {
       const problem = problemOf(node, node.expression.expression, facts);
       if (problem !== undefined) ctx.warn('CACHE005', problem, node.expression.name);
     }
-    ts.forEachChild(node, visit);
-  };
-  files.forEach(visit);
+  });
 }

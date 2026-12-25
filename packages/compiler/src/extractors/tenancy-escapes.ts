@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { TenancyEscape } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { QueryTracer } from '../flow/query-values.js';
 import { isDeclaredIn } from '../schema/framework-members.js';
 import { isFunctionOf, programDeclares } from './decorator-origin.js';
@@ -68,12 +68,10 @@ function escapesInFile(file: ts.SourceFile, ctx: ExtractorContext, scan: Scan): 
   let traced: QueryTracer | undefined;
   // Tracing a file costs a type lookup per variable, so it waits for the first builder escape.
   const tracer = (): QueryTracer => (traced ??= new QueryTracer(ctx.markers).run(file));
-  const visit = (node: ts.Node): void => {
+  walk(file, (node) => {
     const escape = (scan.escapes && ts.isCallExpression(node) ? escapeOf(node, tracer, ctx) : undefined) ?? markOf(node, scan, ctx);
     if (escape) out.push(escape);
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return out;
 }
 

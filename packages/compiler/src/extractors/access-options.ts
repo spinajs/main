@@ -7,6 +7,7 @@ import { declaredDecorator } from './decorator-origin.js';
 import { constantValueOf, memberOf } from './object-literals.js';
 import { arrayLiteralOf } from './policies.js';
 import { classChain, ownMethodOf } from '../symbols.js';
+import { walk } from '../context.js';
 
 /** What an access ref of an entry point carries after its permissions. */
 export interface AccessOptions {
@@ -134,10 +135,8 @@ export function unfilteredInputOf(method: ts.MethodDeclaration | undefined, cls:
 /** The package's class declarations by the source the extractors record for an entry. */
 export function classesBySource(files: readonly ts.SourceFile[], ctx: ExtractorContext, key: (s: SourceRef) => string): Map<string, ts.ClassDeclaration> {
   const out = new Map<string, ts.ClassDeclaration>();
-  const visit = (node: ts.Node): void => {
+  for (const file of files) walk(file, (node) => {
     if (ts.isClassDeclaration(node)) out.set(key(ctx.sourceRef(node)), node);
-    ts.forEachChild(node, visit);
-  };
-  files.forEach(visit);
+  });
   return out;
 }
