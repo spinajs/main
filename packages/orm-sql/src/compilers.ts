@@ -630,7 +630,7 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
   }
 
   protected set() {
-    let bindings: any[] = [];
+    const bindings: any[] = [];
     const exprr = [];
 
     for (const prop of Object.keys(this._builder.Value)) {
@@ -644,7 +644,7 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
 
       exprr.push(`${this.Quoter.quote(prop)} = ?`);
 
-      bindings = bindings.concat(this.tryConvertValue(v));
+      bindings.push(this.tryConvertValue(v));
     }
 
     for (const [column, by] of this._builder.Increments) {
