@@ -1,14 +1,13 @@
 import type { TenancyModel, TenancyReach } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
+import { compareSource } from '../sort.js';
 import { compareStrings } from '@spinajs/util';
 import { pathText, type FlowPass } from './authz-flow.js';
+import { sourceKey } from './authz.js';
 
 const classOf = (id: string): string => id.slice(id.lastIndexOf(':') + 1);
 
-function byPlace(a: TenancyReach, b: TenancyReach): number {
-  const [x, y] = [a.source, b.source];
-  return compareStrings(x.file, y.file) || x.line - y.line || x.col - y.col || compareStrings(a.kind, b.kind) || compareStrings(a.entry.id, b.entry.id);
-}
+const byPlace = (a: TenancyReach, b: TenancyReach): number => compareSource(a.source, b.source) || compareStrings(a.kind, b.kind) || compareStrings(a.entry.id, b.entry.id);
 
 /**
  * What every entry point of the package reaches: each statement on a tenant model of `models` that runs in no tenant
@@ -19,7 +18,7 @@ export function tenancyReachesOf(pass: FlowPass, ctx: ExtractorContext, models: 
   const tenantClasses = new Set(models.map((m) => classOf(m.model)));
   const out = new Map<string, TenancyReach>();
   const add = (reach: TenancyReach): void => {
-    const key = `${reach.kind} ${reach.entry.kind} ${reach.entry.id} ${reach.source.file}:${reach.source.line}:${reach.source.col}`;
+    const key = `${reach.kind} ${reach.entry.kind} ${reach.entry.id} ${sourceKey(reach.source)}`;
     if (!out.has(key)) out.set(key, reach);
   };
   for (const { entry, fn } of pass.roots) {
