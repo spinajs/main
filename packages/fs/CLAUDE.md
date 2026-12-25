@@ -27,8 +27,8 @@ Without `--no-config` the `spec` glob in `.mocharc.json` is added and the whole 
   check must be made on the targets of the outer action. `before`, `after` and `failed` run outside that frame: they
   use `ctx.exists`, `ctx.isDir` and `ctx.hasEntries`; a call on `ctx.fs` starts a new checked action and can recurse.
 - **`resolvePath()`, `tmppath()` and the local `srcPath` of `upload()` are not normalised** by the action. A provider
-  checks containment itself with `path.relative`, never `startsWith` (`fsNative.resolvePath`): `/data-old` starts with
-  `/data`.
+  checks containment itself with `isWithin` (`archive.ts`), never `startsWith`: `/data-old` starts with `/data`, and the
+  folder `..data` starts with `..`.
 - **Unzip checks before it writes.** Every entry passes `archiveEntryTarget` before the first write, the file goes to
   the path that call returned, and `assertNoLinkOnDisk` runs before each entry. Do not use `unzipper.Extract`.
 - **A write stream emits `'close'` only when the file is stored.** Callers and `after` hooks wait for `'close'`; a
