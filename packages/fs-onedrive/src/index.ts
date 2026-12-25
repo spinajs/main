@@ -10,7 +10,7 @@ import { Client, ClientOptions, GraphError, ResponseType } from '@microsoft/micr
 
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
+import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult, withLocalCopies } from '@spinajs/fs';
 import { Config, OptionsSchema } from '@spinajs/configuration';
 import { InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { IDriveItem, IDriveItemPage, isDriveItem, isGraphStatus, STAT_FIELDS } from './graph.js';
@@ -281,38 +281,24 @@ export class fsOneDrive extends fs {
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
-    const local = await this.doDownload(path);
-    try {
-      return await this.FileInfo.getInfo(local);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+    return withLocalCopies(this, this.TempFs, [path], ([local]) => this.FileInfo.getInfo(local));
   }
 
   protected async doZip(sources: string | (string | string[])[], dstFs: fs, dstFile: string): Promise<IZipResult> {
-    const paths = Array.isArray(sources) ? sources : [sources];
-    const downloaded: [string, string][] = [];
+    const entries = (Array.isArray(sources) ? sources : [sources]).map((s) => (Array.isArray(s) ? s : [s, s]));
+    const paths = entries.map(([path]) => path);
 
-    try {
-      for (const entry of paths) {
-        const remote = Array.isArray(entry) ? entry[0] : entry;
-        downloaded.push([await this.doDownload(remote), Array.isArray(entry) ? entry[1] : entry]);
-      }
-      return await this.TempFs.zip(downloaded, dstFs, dstFile);
-    } finally {
-      for (const [local] of downloaded) {
-        await this.TempFs.rm(local).catch(() => undefined);
-      }
-    }
+    return withLocalCopies(this, this.TempFs, paths, (locals) =>
+      this.TempFs.zip(
+        locals.map((local, i) => [local, entries[i][1]]),
+        dstFs,
+        dstFile,
+      ),
+    );
   }
 
   protected async doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
-    const local = await this.doDownload(srcPath);
-    try {
-      return await this.TempFs.unzip(local, destPath, dstFs);
-    } finally {
-      await this.TempFs.rm(local).catch(() => undefined);
-    }
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
   }
 
   protected zipDestination(): fs {
@@ -563,14 +549,12 @@ export class fsOneDrive extends fs {
       return;
     }
 
-    const local = await this.doDownload(path);
-    try {
+    const { eTag } = item;
+    await withLocalCopies(this, this.TempFs, [path], async ([local]) => {
       await this.TempFs.append(local, body);
       // Graph compares the eTag when the session is created, so a write that landed since the read above fails the append.
-      await this.uploadFile(this.TempFs.resolvePath(local), path, false, item.eTag);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+      await this.uploadFile(this.TempFs.resolvePath(local), path, false, eTag);
+    });
   }
 
   protected async doMkdir(path: string): Promise<void> {
@@ -760,12 +744,7 @@ export class fsOneDrive extends fs {
       throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same item in onedrive ${this.Name}`);
     }
 
-    const local = await this.doDownload(path);
-    try {
-      await dstFs.upload(local, dest);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+    await withLocalCopies(this, this.TempFs, [path], ([local]) => dstFs.upload(local, dest));
     return source;
   }
 
