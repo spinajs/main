@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { PGlite, type PGliteOptions } from '@electric-sql/pglite';
+import type { PGliteOptions } from '@electric-sql/pglite';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import { ConnectionState, MigrationLock, OrmException, QueryContext, SqlDialect, type IDriverOptions, type ISupportedFeature, type OrmDriver } from '@spinajs/orm';
 import { PostgresMigrationLock, PostgresOrmDriver, hasSearchPathList, pgEscapeIdentifier, searchPathOf, searchPathSql } from '@spinajs/orm-postgres';
 import type pg from 'pg';
 
-import { PglitePool, PglitePoolView, pgCompatibleParsers } from './pool-adapter.js';
-import { acquireSharedPglite } from './shared.js';
+import { PglitePoolView, type PglitePool } from './pool-adapter.js';
+import { acquireSharedPglite, openPglite } from './shared.js';
 import { PGLITE_SQL_DIALECT } from './sql-dialect.js';
 
 export * from './pool-adapter.js';
-export * from './shared.js';
+export { SHARED_IDLE_CLOSE_MS, acquireSharedPglite, execOnSharedPglite } from './shared.js';
 export { PGLITE_SQL_DIALECT } from './sql-dialect.js';
 
 /** `Options` of a PGlite connection entry. */
@@ -131,22 +131,11 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
   }
 
   private async connectOwn(options: IPgliteDriverOptions): Promise<void> {
-    const db = await PGlite.create(await this.pgliteOptions(options));
+    const path = searchPathOf(this.Options);
+    const create = path && !hasSearchPathList(this.Options) ? `CREATE SCHEMA IF NOT EXISTS ${pgEscapeIdentifier(path[0])}; ` : '';
+    const setup = path ? `${create}SET search_path TO ${searchPathSql(path)}` : '';
 
-    try {
-      // A server session gets both from the pool's connection options.
-      await db.exec(`SET TimeZone TO 'UTC'`);
-      const path = searchPathOf(this.Options);
-      if (path) {
-        const create = hasSearchPathList(this.Options) ? '' : `CREATE SCHEMA IF NOT EXISTS ${pgEscapeIdentifier(path[0])}; `;
-        await db.exec(`${create}SET search_path TO ${searchPathSql(path)}`);
-      }
-
-      this.Pool = new PglitePool(db, await pgCompatibleParsers(db), this.Lifecycle.resolvedPoolOptions().AcquireTimeout) as unknown as pg.Pool;
-    } catch (err) {
-      await db.close();
-      throw err;
-    }
+    this.Pool = (await openPglite(this.Lifecycle.resolvedPoolOptions().AcquireTimeout, await this.pgliteOptions(options), setup)) as unknown as pg.Pool;
   }
 
   private async connectShared(name: string, path: readonly string[], create: boolean): Promise<void> {
