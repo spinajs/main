@@ -27,7 +27,7 @@
 | `Retention` | `DefaultQueueService`, protected | The `JobRetentionService`, or `undefined` |
 | `Log` | `DefaultQueueService`, protected, `@Logger('queue')` | Queue logger |
 | `Outbox`, `Relay` | `DefaultQueueService`, protected | The [`OutboxWriter`](14-outbox-table-and-classes.md#outboxwriter), and the [`OutboxRelay`](14-outbox-table-and-classes.md#outboxrelay) or `undefined` |
-| `connectionsFor(message)` | `DefaultQueueService`, protected | The routed `[name, QueueClient]` pairs; throws `ConnectionNotFound` for an unknown name |
+| `connectionsFor(message \| MessageClass)` | `DefaultQueueService`, protected | The routed `[name, QueueClient]` pairs; throws `ConnectionNotFound` for an unknown name |
 | `beforeAck(message, subscriptionId)` | `DefaultQueueService`, protected | Runs after a delivery was handled, just before the transport acknowledges it. An error here makes the transport treat the delivery as failed |
 | `dispose()` | `DefaultQueueService` | Stop the relay, dispose retention and connections |
 
