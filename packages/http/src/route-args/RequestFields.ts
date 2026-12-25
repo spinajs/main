@@ -2,7 +2,6 @@ import { RouteArgs } from './RouteArgs.js';
 import { IRouteParameter, ParameterType, IRouteCall, IRoute, HttpAcceptHeaders } from '../interfaces.js';
 import * as express from 'express';
 import { Injectable } from '@spinajs/di';
-import _ from 'lodash';
 
 @Injectable()
 export class BodyFieldRouteArgs extends RouteArgs {

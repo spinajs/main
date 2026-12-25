@@ -1,5 +1,4 @@
 import { HTTP_STATUS_CODE, IResponseOptions, Response } from '../interfaces.js';
-import _ from 'lodash';
 import { InvalidArgument, BadRequest, JsonValidationFailed } from '@spinajs/exceptions';
 import { HandleException } from '../decorators.js';
 import { Injectable } from '@spinajs/di';

@@ -4123,9 +4123,6 @@
   "packages/http/src/file-middlewares/unzip.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 4
-    },
-    "no-useless-catch": {
-      "count": 1
     }
   },
   "packages/http/src/file-middlewares/validation.ts": {
@@ -4145,9 +4142,6 @@
   "packages/http/src/file-middlewares/zip.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 4
-    },
-    "no-useless-catch": {
-      "count": 1
     }
   },
   "packages/http/src/interfaces.ts": {
@@ -4216,9 +4210,6 @@
   },
   "packages/http/src/route-args/FromParams.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-expressions": {
       "count": 1
     }
   },
