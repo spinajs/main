@@ -107,7 +107,8 @@ A failed stat in `revalidate` mode logs a warning and serves the cached delegate
 ## Important behaviour
 
 - **The context is a deep copy of plain data.** Plain objects and arrays are copied; `Date`, luxon `DateTime` and other class instances inside the model are kept by reference.
-- **Getters and methods on class instances do not render.** Handlebars 4.6+ denies access to properties that are not own properties: `{{user.fullName}}` on a class getter renders `""` and logs a warning to the console. Pass plain data (`model.toJSON()`).
+- **Getters and methods on class instances do not render.** Handlebars 4.6+ denies access to properties that are not own properties: `{{user.fullName}}` on a class getter renders `""` and logs a warning to the console. Pass a computed value by name: `{ user: user.dehydrateWithRelations(), fullName: user.fullName }`.
+- **Columns of an ORM model render as they are, `@Hidden()` ones included.** A relation is a wrapper: `{{user.Role.Name}}` is empty. Pass `user.dehydrateWithRelations()`: it leaves hidden columns out and makes populated relations plain data.
 - **`lang` is reserved.** A model property `lang` is replaced by the render language.
 - **Syntax errors fail the compile step** with `IOFail`, so a broken template is never cached; the next render after the file is fixed compiles it again.
 - **Bare relative paths resolve against `process.cwd()`**, not against `system.dirs.templates`. Use absolute paths or `fs://` URIs.
@@ -128,11 +129,11 @@ A failed stat in `revalidate` mode logs a warning and serves the cached delegate
 ## Patterns and antipatterns
 
 ```ts
-// Don't: an ORM model's getters and relations are prototype properties; Handlebars renders them as ""
+// Don't: `fullName` is a getter on the class, so {{user.fullName}} renders ""; `toJSON()` leaves it out too
 await templates.render(path, { user });
 
-// Do: hand the template plain data
-await templates.render(path, { user: user.toJSON() });
+// Do: pass the computed value by name, and the relations as plain data
+await templates.render(path, { user: user.dehydrateWithRelations(), fullName: user.fullName });
 ```
 
 ```handlebars
