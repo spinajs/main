@@ -55,19 +55,9 @@ export class StandardModelDehydrator extends ModelDehydrator {
       }
 
       const v = c.Converter ? c.Converter.toDB(val, model, c, model.ModelDescriptor!.Converters.get(c.Name)?.Options, options) : val;
-      if (options?.skipNull && v === null) {
-        return;
+      if (!skipsValue(v, options)) {
+        (obj as any)[c.Name] = v;
       }
-
-      if (options?.skipUndefined && v === undefined) {
-        return;
-      }
-
-      if (options?.skipEmptyArray && (Array.isArray(v) && v.length === 0)) {
-        return;
-      }
-
-      (obj as any)[c.Name] = v;
     });
 
     if (model.ModelDescriptor!.TableMissing) {

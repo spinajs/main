@@ -514,15 +514,11 @@ export class SubjectExecutor {
   /** Rows per batched statement. */
   protected get chunkSize(): number {
     const chunk = this.options.chunk ?? DEFAULT_SAVE_CHUNK;
-    return chunk > 0 ? chunk : DEFAULT_SAVE_CHUNK;
+    return chunk >= 1 ? chunk : DEFAULT_SAVE_CHUNK;
   }
 
   /** Splits `items` into runs of at most `chunkSize`. */
   protected chunked<T>(items: T[]): T[][] {
-    const out: T[][] = [];
-    for (let i = 0; i < items.length; i += this.chunkSize) {
-      out.push(items.slice(i, i + this.chunkSize));
-    }
-    return out;
+    return _.chunk(items, this.chunkSize);
   }
 }

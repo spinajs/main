@@ -826,12 +826,8 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * @returns
    */
   protected async _dbDiff(data: T[], callback?: (this: IRelationSyncStatement) => void) {
-    // A composite key is a tuple and always truthy, so filter on the key COLUMNS being set
-    // rather than on the tuple itself.
     const keys = pkColumns(this.TargetModelDescriptor!);
-    const toKeep = data
-      .map((x) => pkValueOf(x, this.TargetModelDescriptor!))
-      .filter((v) => (Array.isArray(v) ? v.every((p) => p !== null && p !== undefined) : v !== null && v !== undefined));
+    const toKeep = data.filter((x) => hasKey(x, this.TargetModelDescriptor!)).map((x) => pkValueOf(x, this.TargetModelDescriptor!) as unknown);
 
     // A `@SoftDelete` target is never hard-deleted — the same degradation
     // `SubjectExecutor.effectivePolicy` applies to orphans on the save() path. The stamp goes
