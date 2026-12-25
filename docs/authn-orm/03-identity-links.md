@@ -13,7 +13,7 @@ Callers resolve the `IdentityLinkStore` port of `@spinajs/authn`; this package r
 | `OidcStrategy` and `OidcController` ([`@spinajs/authn-oidc`](../authn-oidc/README.md)) | `find`, `list` | Login step 3: the OIDC callback checks with `find` whether the subject is linked before it answers it. `DELETE /auth/oidc/:provider/link` lists the identity's links to pick the one `AccountLinkService` removes. |
 | `JwtBearerStrategy` ([`@spinajs/authn-token`](../authn-token/README.md)) | none directly | It answers the token's subject as an external subject; `DefaultAuthnService` maps it in step 4. |
 
-`DefaultAuthnService` takes the store as optional: without a registered `IdentityLinkStore`, an external subject maps to no identity and the login fails as `not_linked`.
+`DefaultAuthnService` takes the store as optional: without a registered `IdentityLinkStore`, an external subject maps to no identity and the login fails as `not_linked`. `@spinajs/authn-oidc` needs it: `OidcProviders` refuses to boot with a configured provider and no `IdentityLinkStore`.
 
 ## How it works
 

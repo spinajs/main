@@ -119,6 +119,10 @@ The schema refuses, when the configuration validates:
 - a `clockSkewSeconds` that is not an integer from 0 to 300;
 - a `requiredClaims` number that is `NaN` or infinite.
 
+`OidcProviders` also refuses a configured provider in a container without a `NonceStore`, with an `InvalidOption` that names the provider: every callback claims its state there, so no flow could complete. Import `@spinajs/authn-orm`, which registers `DbNonceStore`, or register your own. A process that never serves a callback, such as a worker or an app that uses only the logout redirect, needs one too when a provider is configured there. Without a configured provider none is needed.
+
+The same holds for `IdentityLinkStore`, which `@spinajs/authn-orm` registers as `DbIdentityLinkStore`: every sign-in looks its subject up there. An app that signs in another way and only links accounts, with an [`OidcAccountLinks`](06-account-linking.md) of its own that keeps the links in a table of its own, never reads that store but is refused too. Register one whose `find()` answers `null` and whose `list()` answers `[]`: a sign-in through the provider then fails as before, and linking goes through your adapter.
+
 In development and test, `http` URLs pass both checks. An unset env counts as production.
 
 It only warns when a provider's `linking.<key>` is on and `authn.linking.<key>` is off: that switch has no effect.
