@@ -38,7 +38,7 @@ export class UnitOfWork {
       throw new OrmException(`model ${root.constructor.name} has no descriptor, use the @Model decorator`);
     }
 
-    const driver = modelDriver(root.constructor as Constructor<ModelBase>);
+    const driver = modelDriver(root.constructor);
 
     const rollbacks: Array<() => void> = [];
     try {

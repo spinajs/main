@@ -355,7 +355,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public driver(): OrmDriver {
-    return modelDriver(this.constructor as Constructor<ModelBase>);
+    return modelDriver(this.constructor);
   }
 
   /**
