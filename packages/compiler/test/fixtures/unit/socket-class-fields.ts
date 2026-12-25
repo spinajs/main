@@ -1,6 +1,6 @@
 declare function SocketController(prefix?: string): ClassDecorator;
 declare function Command(name?: string): MethodDecorator;
-declare function SocketAccess(permission: string, options?: { fields?: string; also?: unknown[] }): ClassDecorator & MethodDecorator;
+import { SocketAccess } from '@spinajs/http-socket';
 declare function classFieldsMode(): string;
 
 const MODE = classFieldsMode();

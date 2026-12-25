@@ -2,10 +2,8 @@ import type { ControllerEntry, Diagnostic, RouteEntry } from '@spinajs/manifest'
 import { diagnostic, type DoctorRule } from '../rule.js';
 import { ownPackage } from '../own-packages.js';
 import { configPermissions, withoutIgnored } from './authz-entries.js';
+import { redactsFields } from './cache-declarations.js';
 import { reportedAt, routeName } from './inherited.js';
-
-const FIELDS_MIDDLEWARE = 'AuthzFieldsMiddleware';
-const filters = (x: { middlewares: { type: string }[] }): boolean => x.middlewares.some((m) => m.type === FIELDS_MIDDLEWARE);
 
 export const fieldsWithoutFilter: DoctorRule = {
   code: 'AUTHZ008',
@@ -16,7 +14,7 @@ export const fieldsWithoutFilter: DoctorRule = {
     const out: Diagnostic[] = [];
     const check = (c: ControllerEntry, r: RouteEntry): void => {
       const permission = [...(c.access ?? []), ...(r.access ?? [])].find((p) => withFields.has(p));
-      if (permission === undefined || filters(c) || filters(r)) return;
+      if (permission === undefined || redactsFields(c, r)) return;
       out.push(diagnostic('AUTHZ008', 'warning', `${routeName(c, r)} checks ${permission}, declared with fields: true, but returns every field: add { fields: 'filter' } to its @Access.`, reportedAt(c, r)));
     };
     const own = ownPackage(manifest, ctx);
