@@ -130,7 +130,7 @@ Subclass `BaseFileSource` to load a format the framework does not read: YAML, TO
 
 | Member | Kind | Use |
 | --- | --- | --- |
-| `Load(configuration)` | abstract, from `ConfigurationSource` | Call `this.load()` for the common and the environment pattern, merge the two. |
+| `Load(configuration)` | abstract, from `ConfigurationSource` | Return `flattenLayers(await this.LoadLayers(configuration))`: the two layers merged. |
 | `LoadLayers(configuration)` | optional | Return `this.loadFileLayers([common, env], callback)` to join the file sources' layers, so the package files of your format stay below the app. It returns `ConfigLayers`, `{ packages, app }`; `flattenLayers(layers)` merges the two for `Load()`. A source without it merges as a plain source, in `Order`. |
 | `load(extension, callback)` | protected | Globs `extension` under every search directory into one tree; `callback(file)` returns a promise of the parsed object. A rejected promise fails the load, and with it the boot. |
 | `loadFileLayers(extensions, callback)` | protected | The same for several passes, keeping the `packages` and `app` layers apart. |
@@ -147,7 +147,7 @@ Register the subclass under `ConfigurationSource` before the configuration resol
 import { readFileSync } from 'fs';
 import { basename } from 'path';
 import { DI, Injectable } from '@spinajs/di';
-import { BaseFileSource, Configuration, ConfigurationSource, IConfigLike } from '@spinajs/configuration';
+import { BaseFileSource, ConfigLayers, Configuration, ConfigurationSource, flattenLayers, IConfigLike } from '@spinajs/configuration';
 
 /** Loads `KEY=value` files: `config/mail.env` becomes `{ mail: { KEY: 'value' } }`. */
 @Injectable(ConfigurationSource)
@@ -158,7 +158,10 @@ class DotEnvFileSource extends BaseFileSource {
   }
 
   public async Load(configuration: Configuration): Promise<IConfigLike> {
-    const env = this.getEnvironment(configuration);
+    return flattenLayers(await this.LoadLayers(configuration));
+  }
+
+  public LoadLayers(configuration: Configuration): Promise<ConfigLayers> {
     const parse = (file: string) => {
       const section = basename(file).split('.')[0];
       const values: Record<string, string> = {};
@@ -170,12 +173,7 @@ class DotEnvFileSource extends BaseFileSource {
       return Promise.resolve(result as IConfigLike);
     };
 
-    const common: Record<string, unknown> = await this.load('!(*.*).env', parse);
-    const specific: Record<string, unknown> = await this.load(`*.${env}.env`, parse);
-    for (const [section, values] of Object.entries(specific)) {
-      common[section] = { ...(common[section] as object), ...(values as object) };
-    }
-    return common as IConfigLike;
+    return this.loadFileLayers(['!(*.*).env', `*.${this.getEnvironment(configuration)}.env`], parse);
   }
 }
 
