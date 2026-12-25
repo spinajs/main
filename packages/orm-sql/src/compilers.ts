@@ -1001,6 +1001,21 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
     return 'DEFAULT VALUES';
   }
 
+  /** What a column without a value in one row renders as inside a VALUES tuple. */
+  protected omittedValue(_column: ColumnStatement): string {
+    return 'DEFAULT';
+  }
+
+  /** For the `compile()` of an engine that has RETURNING. Empty beside an upsert clause, which carries its own. */
+  protected returning(): string {
+    if (this._builder.Update || this._builder.Returning.length === 0) {
+      return '';
+    }
+
+    const cols = this._builder.Returning[0] === '*' ? ['*'] : this._builder.Returning.map((c: string) => this.Quoter.quote(c));
+    return ` RETURNING ${cols.join(',')}`;
+  }
+
   protected values() {
     if (this._builder.Values.length === 0) {
       throw new InvalidArgument('values count invalid');
@@ -1019,7 +1034,8 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
         // eslint-disable-next-line security/detect-object-injection
         const v = val[i];
         // eslint-disable-next-line security/detect-object-injection
-        const descriptor = (this._builder.getColumns()[i] as ColumnStatement).Descriptor;
+        const column = this._builder.getColumns()[i] as ColumnStatement;
+        const descriptor = column.Descriptor;
 
         if (descriptor) {
           const serverDefault = v === undefined && descriptor.DefaultValue instanceof RawQuery;
@@ -1034,7 +1050,7 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
         }
 
         if (v === undefined) {
-          return 'DEFAULT';
+          return this.omittedValue(column);
         }
 
         if (v === null) {
