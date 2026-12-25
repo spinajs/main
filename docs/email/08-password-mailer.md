@@ -18,7 +18,8 @@ It is **not** registered by this package. `@spinajs/users` registers it as authn
    - `template`: `email.password.<purpose>.template`, by default the built-in `authn/<purpose>.mjml`; `text` is never set;
    - `model`: see [Template model](#template-model);
    - `redact`: the secret, the link and, for `code`, the code;
-   - `from` from `email.password`, and `lang` from the mail or else `email.password.lang`, when set.
+   - `from` from `email.password`, and `lang` from the mail or else `email.password.lang`, when set;
+   - `attachements`: `email.password.attachments`, when not empty.
 5. It resolves `EmailService` from the root container (or uses `Deps.email`) and calls `send()`.
 6. Any failure is rethrown as `IOFail` (`The <purpose> password mail was not sent: <message>`), with the secret and the link redacted and no cause.
 
@@ -142,7 +143,7 @@ export default {
 | `new EmailPasswordMailer()` (as DI builds it) | `@Config('email.password')`, `@Config('email.defaultConnection')` | `DI.resolve(EmailService)` |
 | `new EmailPasswordMailer({ email, options, defaultConnection })` | `options`, `defaultConnection` | `email` |
 
-The `Deps` form (`EmailPasswordMailerDeps`) needs no container; use it in unit tests and in code that holds its own `EmailService`.
+The `Deps` form (`EmailPasswordMailerDeps`) needs no container; use it in unit tests and in code that holds its own `EmailService`. It does not read `app.name`: without `options.appName` the mail has an empty `AppName`.
 
 ### Register without `@spinajs/users`
 
@@ -188,7 +189,7 @@ import { EmailPasswordMailer, EmailService } from '@spinajs/email';
 export async function sendReset(emails: EmailService, address: string, secret: string): Promise<void> {
   const mailer = new EmailPasswordMailer({
     email: emails,
-    options: { connection: 'main', reset: { subject: 'Reset your Acme password' } },
+    options: { connection: 'main', appName: 'Acme', reset: { subject: 'Reset your Acme password' } },
   });
 
   await mailer.send({
@@ -222,4 +223,4 @@ export async function sendReset(emails: EmailService, address: string, secret: s
 - [Secret redaction](07-secret-redaction.md): how `redact` protects the secret.
 - [Replacing or extending `EmailService`](03-email-service.md): the service the mailer sends through.
 - [`@spinajs/users`](../users/README.md): registers this mailer.
-- [`@spinajs/authn`](../authn/README.md): local password login, which issues the secrets.
+- [`@spinajs/authn-local`](../authn-local/README.md): local password login, which issues the secrets.
