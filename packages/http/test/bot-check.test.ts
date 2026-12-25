@@ -99,7 +99,7 @@ function botConfig(overrides: Record<string, unknown> = {}) {
 
 const noopLog = { trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, fatal: () => {}, security: () => {}, success: () => {} };
 
-async function app(): Promise<express.Express> {
+async function app(storage: { realIp?: string } = { realIp: '203.0.113.7' }): Promise<express.Express> {
   const controller = new BotSpecController();
   const cfg = DI.get(Configuration)!;
   for (const [name, value] of Object.entries({ _cfg: cfg, _log: noopLog, _container: DI, _actionLocalStorage: new AsyncLocalStorage() })) {
@@ -107,9 +107,10 @@ async function app(): Promise<express.Express> {
   }
   await controller.resolve();
   const server = express();
+  server.set('trust proxy', true);
   server.use(express.json());
   server.use((req, _res, next) => {
-    (req as unknown as { storage: object }).storage = { realIp: '203.0.113.7' };
+    (req as unknown as { storage: object }).storage = storage;
     next();
   });
   server.use(controller.Router);
@@ -189,6 +190,13 @@ describe('http: bot check', function () {
     expect(calls).to.have.length(1);
     expect(calls[0].verifier).to.eq('stub-score');
     expect(calls[0].input).to.include({ token: 'tok-1', action: 'sign_in', ip: '203.0.113.7' });
+  });
+
+  it('hands the verifier the socket address when no real ip is known, not X-Forwarded-For', async () => {
+    await createTestApp(botAppOptions(botConfig()));
+    const server = await loopbackOrigin(await app({}));
+    await chai.request(server).post('/bot/login').set('x-bot-token', 'tok').set('X-Forwarded-For', '198.51.100.9').send({});
+    expect(calls[0].input.ip).to.match(/127\.0\.0\.1$|^::1$/);
   });
 
   it('uses the check name as the action when the check names none', async () => {
