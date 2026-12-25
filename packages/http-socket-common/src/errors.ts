@@ -13,22 +13,6 @@ export type ErrorCode =
   | 'version_mismatch'
   | 'internal';
 
-export const ERROR_CODES: readonly ErrorCode[] = [
-  'invalid_argument',
-  'unauthenticated',
-  'forbidden',
-  'not_found',
-  'conflict',
-  'failed_precondition',
-  'unimplemented',
-  'deadline_exceeded',
-  'cancelled',
-  'resource_exhausted',
-  'unavailable',
-  'version_mismatch',
-  'internal',
-];
-
 /**
  * Retryability a code has unless the thrower says otherwise. A size-limit refusal is the one
  * `resource_exhausted` that is sent as not retryable: resending the same payload cannot succeed.
@@ -48,6 +32,8 @@ export const DEFAULT_RETRYABLE: Readonly<Record<ErrorCode, boolean>> = {
   version_mismatch: false,
   internal: false,
 };
+
+export const ERROR_CODES = Object.keys(DEFAULT_RETRYABLE) as readonly ErrorCode[];
 
 export interface SocketError {
   code: ErrorCode;
