@@ -52,7 +52,7 @@ Exit code 1 on an analyzer error, on `CMP007`, on `CLI002` (the written manifest
 
 Diagnostics are printed as `severity CODE file:line message`, followed by a summary of services, controllers, routes, models, schemas and diagnostics by severity. An analyzer error always exits with code 1; a warning does so only with `--fail-on-warning`, and only a warning of the app: one with no source, or whose source is the app or a package `spinajs.doctor.ownPackages` lists. A warning from the fragment of another installed package (`CFG010` in `@spinajs/configuration`, say) is printed with `(from package <name>)` and counted apart in the summary, as `package warning(s)`.
 
-The command reads `system.dirs` from the booted configuration. An app class that discovery would not load stays in the manifest with `mountedBy`, is not loaded from it, and gets a `CMP006` warning. When no configured dir maps into the app, the command prints `CMP007`, exits with code 1 and writes nothing.
+The command reads `system.dirs` from the booted configuration. It always runs with `system.manifest.mode` `off`: it does not read the manifest it is about to write. An app class that discovery would not load stays in the manifest with `mountedBy`, is not loaded from it, and gets a `CMP006` warning. When no configured dir maps into the app, the command prints `CMP007`, exits with code 1 and writes nothing.
 
 It warns with `CLI001` when the working directory is not the `tsconfig` folder. It checks the written manifest against the manifest JSON Schema, which the boot skips for a manifest whose hash matches: a manifest that fails is removed, with `CLI002` and exit code 1.
 

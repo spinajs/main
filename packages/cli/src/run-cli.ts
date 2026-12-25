@@ -1,9 +1,11 @@
 import { DI } from '@spinajs/di';
 import { Cli } from './index.js';
 import { runPendingBootstrappers } from './bootstrappers.js';
+import { registerManifestSettings } from '@spinajs/configuration';
 import { Configuration } from '@spinajs/configuration-common';
 import { reportFatal, resolveCliLog } from './cliLog.js';
 import { importCliModules } from './imports.js';
+import { stripFrameworkOptions } from './argv.js';
 import './args.js';
 
 async function cli() {
@@ -12,6 +14,11 @@ async function cli() {
 
     // Bootstrappers register the configuration schemas; the Configuration applies them when it boots.
     await runPendingBootstrappers(ran);
+
+    // `build` replaces the manifest, so a missing, edited or outdated one must not stop it.
+    if (stripFrameworkOptions(process.argv)[2] === 'build') {
+      registerManifestSettings(DI.RootContainer, { mode: 'off', path: 'app.manifest.json' });
+    }
 
     await importCliModules(await DI.resolve(Configuration));
 
