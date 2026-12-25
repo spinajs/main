@@ -104,4 +104,8 @@ describe('mysql upsert guarded by whenSame()', function () {
   it('declares that its upsert honours the guard', () => {
     expect(driver.supportedFeatures().upsertGuard).to.eq(true);
   });
+
+  it('declares that its upsert conflicts on any unique key', () => {
+    expect(driver.supportedFeatures().upsertConflict).to.eq('anyUnique');
+  });
 });

@@ -750,6 +750,22 @@ describe('write capture on sqlite', function () {
       expect(fixture.writes[0].rows).to.deep.eq([{ id: '2', before: { Id: 2, Email: 'x', Name: 'two' }, after: { Id: 2, Email: 'x', Name: 'new' } }]);
     });
 
+    it('checks every unique index of an upsert on a driver that does not declare what its upsert conflicts on', async () => {
+      const driver = db().Connections.get('sqlite')!;
+      await driver.schema().raw('CREATE UNIQUE INDEX cap_member_pair ON cap_member (Name, Email)');
+      const undeclared = { ...driver.supportedFeatures(), upsertConflict: undefined };
+      const features = sinon.stub(driver, 'supportedFeatures').returns(undeclared);
+      try {
+        const { query } = createQuery(CapMember, InsertQueryBuilder);
+        query.values({ Id: 5, Email: 'x', Name: 'new' }).onDuplicate('Email').update(['Name']);
+        await query;
+      } finally {
+        features.restore();
+      }
+
+      expect(fixture.writes[0].unknownKeys).to.eq(true);
+    });
+
     it('reads an upserted row again by its key when the statement changed its conflict value', async () => {
       await db().Connections.get('sqlite')!.schema().raw("CREATE TRIGGER cap_member_mark AFTER UPDATE OF Name ON cap_member BEGIN UPDATE cap_member SET Email = NEW.Email || '!' WHERE Id = NEW.Id; END");
 
