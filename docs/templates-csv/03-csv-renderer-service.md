@@ -16,7 +16,7 @@
 | --- | --- | --- | --- | --- |
 | CSV renderer | `TemplateRenderer` (list element) and `Csv`; singleton; registered by `@Injectable(TemplateRenderer)` at import | `Csv` (`Type` `csv`, `Extension` `.csv`) | none shipped | Replace: `DI.register(MyCsv).as(Csv)` before `Templates` is first resolved; it puts your `TemplateRenderer` in the place of `Csv`. Extend: subclass `Csv` |
 | Another delimited format | `TemplateRenderer`, your class, singleton | none | TSV, Excel CSV, pipe-separated | `@Injectable(TemplateRenderer)` on a `Csv` subclass with its own `Type`, `Extension` and `@Config` path |
-| Format options | `Csv.Options`, `@Config('templates.csv')` getter | `templates.csv` | another config path | Redeclare `Options` in a subclass with your own `@Config(path, { defaultValue })` |
+| Format options | `Csv.Options`, `@Config('templates.csv')` getter | `templates.csv` | another config path | Redeclare `Options` in a subclass with your own `@Config(path)`, and give the section its defaults in a schema ([example](#add-a-tsv-renderer)) |
 
 ### Overridable members of `Csv`
 
@@ -35,19 +35,30 @@ Members inherited from `TemplateRenderer` that `Csv` does not use: `withCache()`
 
 ### Add a TSV renderer
 
-Subclass `Csv`, give it its own `Type` and `Extension`, and point `Options` at its own section with a tab as the default delimiter. `Csv` keeps serving `.csv`.
+Subclass `Csv`, give it its own `Type` and `Extension`, and point `Options` at its own section. A schema gives each key its default, so an app that sets only `templates.tsv.withBOM` keeps the tab. `Csv` keeps serving `.csv`.
 
 ```ts sample
 import '@spinajs/templates-csv';
-import { Config } from '@spinajs/configuration';
+import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { TemplateRenderer, Templates } from '@spinajs/templates';
 import { Csv } from '@spinajs/templates-csv';
 
+const TSV_SCHEMA = {
+  $id: 'app/templates.tsv.configuration.schema.json',
+  $configurationModule: 'templates.tsv',
+  type: 'object',
+  properties: {
+    delimiter: { type: 'string', default: '\t' },
+    eol: { type: 'string', default: '\n' },
+  },
+};
+registerConfigurationSchemaAtImport(TSV_SCHEMA);
+
 @Injectable(TemplateRenderer)
 export class Tsv extends Csv {
-  @Config('templates.tsv', { defaultValue: { delimiter: '\t', eol: '\n' } })
-  protected Options: any;
+  @Config('templates.tsv')
+  protected Options: Record<string, unknown>;
 
   public get Type() {
     return 'tsv';
@@ -86,15 +97,8 @@ import { Csv } from '@spinajs/templates-csv';
 
 @Injectable(TemplateRenderer)
 export class ExcelCsv extends Csv {
-  @Config('templates.excelCsv', {
-    defaultValue: {
-      delimiter: ';',
-      eol: '\r\n',
-      withBOM: true,
-      formatters: { number: (value: number) => `${value}`.replace('.', ',') },
-    },
-  })
-  protected Options: any;
+  @Config('templates.excelCsv')
+  protected Options: Record<string, unknown>;
 
   public get Type() {
     return 'excel-csv';
@@ -113,6 +117,16 @@ async function payrollForAccounting(rows: { employee: string; gross: number }[])
 }
 
 void payrollForAccounting([{ employee: 'Anna Nowak', gross: 8450.5 }]);
+```
+
+Register a schema for `templates.excelCsv` like the TSV one, with the defaults `;`, `\r\n` and `withBOM: true`. A schema default cannot hold a function, so the decimal comma goes into the config file:
+
+```ts title="config/templates.ts"
+export default {
+  templates: {
+    excelCsv: { formatters: { number: (value: number) => `${value}`.replace('.', ',') } },
+  },
+};
 ```
 
 ### Mask personal data before every export

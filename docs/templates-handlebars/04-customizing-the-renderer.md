@@ -38,7 +38,7 @@
 Every mail shows the brand name, the support address and the current year. Put them in the context once instead of in every model.
 
 ```ts sample
-import { Config } from '@spinajs/configuration';
+import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Templates } from '@spinajs/templates';
 import { HandlebarsRenderer } from '@spinajs/templates-handlebars';
@@ -48,8 +48,19 @@ interface BrandSettings {
   supportEmail: string;
 }
 
+const BRAND_SCHEMA = {
+  $id: 'app/brand.configuration.schema.json',
+  $configurationModule: 'app.brand',
+  type: 'object',
+  properties: {
+    name: { type: 'string', default: 'Acme' },
+    supportEmail: { type: 'string', default: 'support@acme.example' },
+  },
+};
+registerConfigurationSchemaAtImport(BRAND_SCHEMA);
+
 class BrandedHandlebarsRenderer extends HandlebarsRenderer {
-  @Config('app.brand', { defaultValue: { name: 'Acme', supportEmail: 'support@acme.example' } })
+  @Config('app.brand')
   protected Brand: BrandSettings;
 
   protected buildContext(model: unknown, language: string): Record<string, unknown> {
