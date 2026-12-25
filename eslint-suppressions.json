@@ -3386,9 +3386,6 @@
   "packages/fs-ftp/src/index.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "packages/fs-ftp/test/fsFTP.actions.test.ts": {
