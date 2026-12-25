@@ -365,14 +365,14 @@ export class Container extends EventEmitter implements IContainer {
   }
 
   /**
-   * clears container registered types information
+   * Forgets the resolved instances; registrations stay
    */
   public clearCache(): void {
     this.cache.clear();
   }
 
   /**
-   * Clears container resolved types
+   * Removes the registrations and the bound values; resolved instances stay
    */
   public clearRegistry(): void {
     this.Registry.clear();
