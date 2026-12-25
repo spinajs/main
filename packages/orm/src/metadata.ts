@@ -87,7 +87,7 @@ export class MetadataRelation<R extends MetadataModel<R>, O extends ModelBase<O>
 
     const model = await this.Relation.TargetModel.where({
       Key: k,
-      [this.Relation.ForeignKey]: this.Owner.PrimaryKeyValue,
+      [this.Relation.ForeignKey]: this.OwnerJoinValue,
     }).first();
 
     if (_.isNil(model)) {
