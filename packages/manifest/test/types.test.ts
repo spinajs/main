@@ -12,9 +12,9 @@ describe('manifest types and schema', () => {
     expect(MANIFEST_VERSION).to.equal(2);
   });
 
-  it('committed schema.json matches a fresh generation from types.ts', function () {
+  it('committed schema.ts matches a fresh generation from types.ts', function () {
     this.timeout(60000);
-    expect(JSON.parse(readFileSync(file('../src/schema.json'), 'utf8'))).to.deep.equal(generate());
+    expect(manifestSchema).to.deep.equal(generate());
   });
 
   it('has no offset-derived definition names', () => {
@@ -24,10 +24,6 @@ describe('manifest types and schema', () => {
   it('never forbids additional properties, so readers ignore unknown fields', () => {
     expect(JSON.stringify(manifestSchema)).to.not.contain('"additionalProperties": false');
     expect(JSON.stringify(manifestSchema)).to.not.contain('"additionalProperties":false');
-  });
-
-  it('schema.ts mirrors schema.json', () => {
-    expect(manifestSchema).to.deep.equal(JSON.parse(readFileSync(file('../src/schema.json'), 'utf8')));
   });
 
   it('accepts the minimal fixture', () => {
