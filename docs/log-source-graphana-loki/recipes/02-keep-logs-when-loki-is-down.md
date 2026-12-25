@@ -87,7 +87,7 @@ Each flush posts the buffer to Loki through a retry pipeline. What happens next 
 | Loki answers | Inside the flush | After the last retry | Reaches `LokiSpill` |
 | --- | --- | --- | --- |
 | `2xx` | done | | no |
-| no response (refused, DNS, timeout), `429`, `502`, `503`, `504` | up to 5 retries, backoff 1 s to 5 s with jitter, `Retry-After` honoured up to 5 s | batch put back at the front of the buffer, sent again with the next flush | only when the buffer passes `maxBufferSize` |
+| no response (refused, DNS, timeout), `429`, `502`, `503`, `504` | up to 5 retries, backoff 1 s to 5 s with jitter, `Retry-After` honoured up to 5 s | batch put back at the front of the buffer, sent again with the next flush | only when the buffer passes `maxBufferSize`, or when the container is disposed before Loki is back |
 | `400`, `401`, `403`, `404`, `413`, `500`, any other status | no retry | batch dropped | yes, every entry of the batch |
 
 ```mermaid
@@ -115,7 +115,7 @@ The full rules are in [Delivery, retry and buffering](../02-delivery-and-retry.m
 
 ## Pitfalls
 
-- **A short outage leaves entries in memory, not in the file.** Transient failures are put back in the buffer; only overflow and permanent errors reach the spill. If the process ends while Loki is down, the entries still buffered are lost.
+- **A short outage leaves entries in memory, not in the file.** Transient failures are put back in the buffer; only overflow, permanent errors and a failed last push in `DI.dispose()` reach the spill. If the process ends without `DI.dispose()` while Loki is down, the entries still buffered are lost.
 - **Slow shutdown during an outage.** A flush against an unreachable Loki retries for up to about 25 s with the default `timeout`, and `forceFlush()` waits for a running flush first. Give your shutdown that much time, or lower `timeout`.
 - **`500` is not retried.** Loki answering `500` drops the batch to the spill at once.
 - **`RetryingTarget` around Loki does nothing.** The Loki target never rejects a write, so a retrying wrapper never retries.
