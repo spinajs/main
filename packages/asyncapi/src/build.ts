@@ -65,7 +65,7 @@ class Builder {
   constructor(private readonly manifest: Manifest) {}
 
   /**
-   * `fields`: the permission whose field set redacts the payload; its properties become optional and marked (G16).
+   * `fields`: the permission whose field set redacts the payload; its properties become optional and marked.
    * `''` when the reply is filtered but the build could not read the permission.
    */
   public message(name: string, type: TypeRef, fields?: string): { $ref: string } {

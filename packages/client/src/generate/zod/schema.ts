@@ -39,7 +39,7 @@ export interface Scope {
 /**
  * - `request`: `<Name>Schema`, as the server validates a JSON body.
  * - `coerced`: `<Name>Coerced`, coerced as Ajv's `coerceTypes: 'array'` does for query, path, header and cookie values.
- * - `reply`: a lenient reply variant (FG-7), whose checks read the request schemas.
+ * - `reply`: a lenient reply variant, whose checks read the request schemas.
  */
 export type Variant = 'request' | 'reply' | 'coerced';
 
@@ -1413,8 +1413,8 @@ export class ZodBuilder {
     return checks.length > 0 ? 'loose' : 'strip';
   }
 
-  // `additionalProperties` does not apply to keys `patternProperties` matches. Until that keyword is mapped, other keys
-  // accept anything, typed as client.ts types them.
+  // A catchall cannot tell the keys a pattern matches from the others, so it only gives them the type of client.ts;
+  // `inputChecks` checks them.
   private patternCatchall(schema: Json): ZodNode {
     const values = [...Object.values(schema.patternProperties as Json), ...(isJson(schema.additionalProperties) ? [schema.additionalProperties] : [])];
     return { kind: 'call', fn: 'custom', typeArg: [...new Set(values.map((v) => this.typeOf(v)))].join(' | '), acceptsUndefined: true };
