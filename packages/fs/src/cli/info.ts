@@ -1,7 +1,6 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
-import { _fs } from '../fp.js';
-import { IOFail } from '@spinajs/exceptions';
+import { provider } from '../helpers.js';
 import { fsService } from '../index.js';
 
 @Command({
@@ -16,13 +15,7 @@ export class FsInfoCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    const provider = _fs(fsName)();
-
-    if (!provider) {
-      throw new IOFail(`Filesystem ${fsName} not found`);
-    }
-
-    const info = await provider.metadata(path);
+    const info = await provider(fsName).metadata(path);
     this.Log.info(`Info for ${path} ( fs: ${fsName} ):`);
     this.Log.info(JSON.stringify(info, null, 2));
   }
