@@ -6,8 +6,8 @@ many requests one client address may send to the route in a fixed window. It is 
 defence: the [authn throttle](../authn/README.md) (per account and per IP, counted before the credential is checked)
 and the [IP throttle gate](24-input-validation.md#the-ip-throttle-gate) stay as they are.
 
-Each limit reads its numbers from `authn.http.rateLimit.<name>` once, when the routes mount. `false` there takes the
-limit off the route.
+Each limit reads its numbers from `authn.http.rateLimit.<name>` once, when the routes mount, or on every request when the
+`authn` root is [branched](../http/18-throttling.md#scope-parts-and-by-tenant). `false` there takes the limit off the route.
 
 | Route | Config key | Default | Throttled answer |
 | --- | --- | --- | --- |
@@ -81,7 +81,8 @@ export default {
 | `authn.http.rateLimit.<name>` | `{ limit?, windowSeconds?, by? }` or `false` | the table above | Merged over the route's default. `limit` is an integer ≥ 0 (`0` closes the route), `windowSeconds` a number > 0, `by` `'ip'` or `'principal'`. `false`: no limit on the route. |
 
 - The schema refuses an unknown route name, an unknown setting (a misspelt `limt`, or `headers`) and a value out of range at boot.
-- The numbers are read once, when the routes mount; a change needs a restart.
+- The numbers are read once, when the routes mount, and a change needs a restart, unless the `authn` root is
+  [branched](../http/18-throttling.md#scope-parts-and-by-tenant): then they are read on every request.
 - Changed numbers start fresh counters: the store key holds the limit and the window.
 - The defaults are exported as `AUTHN_HTTP_RATE_LIMITS`.
 
