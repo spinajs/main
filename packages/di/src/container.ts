@@ -468,7 +468,7 @@ export class Container extends EventEmitter implements IContainer {
       return this.cache.get(getTypeName(service.Type), parent) as T[];
     }
 
-    const r = this.cache.get(this.getCurrentType(service, null as any, parent) ?? service, parent);
+    const r = this.cache.get(this.getCurrentType(service, parent) ?? service, parent);
     return r[r.length - 1] as T;
   }
 
@@ -509,7 +509,7 @@ export class Container extends EventEmitter implements IContainer {
     rejectContextual(service, 'isResolved');
 
     const type = isTypedArray(service) ? service.Type : service;
-    return this.Cache.has(this.getCurrentType(type, null as any, parent) ?? type, parent);
+    return this.Cache.has(this.getCurrentType(type, parent) ?? type, parent);
   }
 
   public isCached(instance: unknown, parent = false): boolean {
@@ -560,7 +560,7 @@ export class Container extends EventEmitter implements IContainer {
    * @param options - options passed to constructor / factory
    */
   public resolve<T>(type: Token<T>, options?: unknown[]): T;
-  public resolve<T>(type: string, options?: unknown[], check?: boolean, tType?: Class<T>): T;
+  public resolve<T>(type: string, options?: unknown[], check?: boolean): T;
   public resolve<T>(type: string, check?: boolean): T;
 
   /**
@@ -595,7 +595,7 @@ export class Container extends EventEmitter implements IContainer {
    * @param options - options passed to constructor / factory
    * @param check - strict check if serivice is registered in container before resolving. Default behavior is not to check and resolve
    */
-  public resolve<T>(type: Class<T> | TypedArray<T> | string | Token<T>, options?: unknown[] | boolean, check?: boolean, tType?: Class<unknown>): Promise<T | T[]> | T | T[] {
+  public resolve<T>(type: Class<T> | TypedArray<T> | string | Token<T>, options?: unknown[] | boolean, check?: boolean): Promise<T | T[]> | T | T[] {
     if (isToken(type)) {
       return this.resolve<T>(type.key, options as unknown[] | undefined, check);
     }
@@ -667,7 +667,7 @@ export class Container extends EventEmitter implements IContainer {
       return listed(this.get(type, false));
     } else {
 
-      const fType = this.getCurrentType(type, tType, check ?? true);
+      const fType = this.getCurrentType(type);
       if (fType === null) {
         return null as any;
       }
@@ -730,11 +730,11 @@ export class Container extends EventEmitter implements IContainer {
     return this.parent instanceof Container ? this.parent.isolatingBelow(owner) : owner;
   }
 
-  private getCurrentType<T>(type: Class<T> | string, tType?: Class<T>, check?: boolean) {
+  private getCurrentType<T>(type: Class<T> | string, parent = true) {
     // finaly resolve single type:
     // 1. last registered type OR
     // 2. if non is registered - type itself
-    let targetType = this.getRegisteredTypes(type, check ?? true);
+    let targetType = this.getRegisteredTypes(type, parent);
 
     if (!targetType) {
       // if nothing is register under string identifier, then return null
@@ -750,8 +750,7 @@ export class Container extends EventEmitter implements IContainer {
     //
     // if not, by default last registered type is resolved
     // if we have override for target type in registry, resolve it ( last registered ) otherwise resolve target type type itself
-    const fType = targetType[targetType.length - 1] ?? tType;
-    return fType;
+    return targetType[targetType.length - 1];
   }
 
   /**
@@ -1127,14 +1126,14 @@ export class Container extends EventEmitter implements IContainer {
 
       let promiseOrVal = null;
       if (_.isArray(tInject)) {
-        const pVals = resolveEach(tInject, (x) => this.resolve(x.type as any, [t.options ?? x.options], false, x.type));
+        const pVals = resolveEach(tInject, (x) => this.resolve(x.type as any, [t.options ?? x.options]));
         if (pVals.some((x) => isPromise(x))) {
           promiseOrVal = Promise.all(pVals);
         } else {
           promiseOrVal = pVals;
         }
       } else {
-        promiseOrVal = this.resolve((tInject?.type as any) ?? t.inject, [t.options ?? tInject?.options], false, tInject?.type);
+        promiseOrVal = this.resolve((tInject?.type as any) ?? t.inject, [t.options ?? tInject?.options]);
       }
 
       if (promiseOrVal instanceof Promise) {
