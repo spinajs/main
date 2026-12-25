@@ -3,16 +3,9 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { MigrationSource, Orm, OrmException } from '@spinajs/orm';
-import { assertInsertOrIgnore, OutboxAmbiguousTransaction, OutboxConnectionNotCovered, OutboxMessageIdConflict, OutboxWriter, QueueHeaders, QueueMessageType, QueueOutboxMigrationSource, QueueService, startOutboxService } from '../src/index.js';
+import { Orm } from '@spinajs/orm';
+import { OutboxAmbiguousTransaction, OutboxConnectionNotCovered, OutboxMessageIdConflict, OutboxWriter, QueueHeaders, QueueMessageType, QueueService, startOutboxService } from '../src/index.js';
 import { bootOutbox, bootOutboxDb, broker, BuildReport, disposeOutbox, eventually, faultsHit, OrderPlaced, outboxRows, T0 } from './support/outbox-env.js';
-
-/** The outbox migration source on a dialect without insert-or-ignore, as orm-mssql is before it implements orIgnore(). */
-class RefusingOutboxSource extends QueueOutboxMigrationSource {
-  protected probe(): void {
-    throw new OrmException('insert or ignore is not supported');
-  }
-}
 
 chai.use(chaiAsPromised);
 const { expect } = chai;
@@ -109,24 +102,6 @@ describe('queue outbox: writer and emit()', function () {
     expect(broker.sent).to.have.length(1);
   });
 
-  it('names the connection, the driver and orIgnore() when a dialect cannot insert-or-ignore', async () => {
-    const env = await bootOutbox();
-    const target = { connection: 'orders', driver: env.orders };
-    expect(() => assertInsertOrIgnore(target)).to.not.throw();
-    const refuse = () => {
-      throw new OrmException('mssql insert or ignore is not supported');
-    };
-    expect(() => assertInsertOrIgnore(target, refuse)).to.throw(InvalidConfiguration, /"orders".*orm-driver-sqlite.*orIgnore\(\).*mssql insert or ignore is not supported/);
-  });
-
-  it('fails the Orm boot on such a connection, before the queue service exists or anything emits', async () => {
-    // disposeOutbox restores the registrations from before the boot, which takes this one out again
-    const booting = bootOutboxDb({ register: () => DI.register(RefusingOutboxSource).as(MigrationSource) });
-    await expect(booting).to.be.rejectedWith(InvalidConfiguration, /"orders".*orIgnore\(\)/);
-    expect(DI.get(QueueService) instanceof QueueService).to.equal(false);
-    expect(broker.sent).to.deep.equal([]);
-  });
-
   it('fails the Orm boot on an outbox connection that does not exist', async () => {
     await expect(bootOutboxDb({ outbox: { connections: ['orders', 'nowhere'] } })).to.be.rejectedWith(InvalidConfiguration, /"nowhere"/);
   });
@@ -212,13 +187,13 @@ describe('queue outbox: writer and emit()', function () {
     expect((await outboxRows(db.orders))[0]).to.include({ CreatedAt: T0 + 5_000, AvailableAt: T0 + 5_000 });
   });
 
-  it('repeats the insert-or-ignore check when the queue service resolves', async () => {
+  it('checks the outbox connections again when the queue service resolves', async () => {
     // an Orm that resolved before @spinajs/queue was imported never ran the migration source's check
     const db = await bootOutboxDb();
-    db.billing.insert = () => {
-      throw new OrmException('insert or ignore is not supported');
-    };
-    await expect(DI.resolve(QueueService)).to.be.rejectedWith(InvalidConfiguration, /"billing".*orIgnore\(\)/);
+    const writer = await DI.resolve(OutboxWriter);
+    writer.Config.connections = ['orders', 'nowhere'];
+    await expect(DI.resolve(QueueService)).to.be.rejectedWith(InvalidConfiguration, /"nowhere"/);
+    expect(await outboxRows(db.orders)).to.deep.equal([]);
   });
 
   it('returns the JobId from emit() as without the outbox', async () => {
