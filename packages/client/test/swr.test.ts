@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Manifest, RouteEntry } from '@spinajs/manifest';
-import { generateClientFiles, GENERATOR_TARGETS, type GenerateClientFilesOptions } from '../src/index.js';
+import { generateClientFiles, type GenerateClientFilesOptions } from '../src/index.js';
 import { appBasicManifest } from './support/fixture.js';
 import { typecheckFiles, type SwrVersion } from './support/typecheck.js';
 
@@ -114,8 +114,7 @@ describe('SWR hooks', () => {
     files = await generate(manifest);
   });
 
-  it('is an available target and adds client.swr.ts after the shared files', () => {
-    expect(GENERATOR_TARGETS.swr.available).to.equal(true);
+  it('adds client.swr.ts after the shared files', () => {
     expect(Object.keys(files)).to.deep.equal(['client.ts', 'client.keys.ts', 'client.react.ts', 'client.swr.ts']);
   });
 

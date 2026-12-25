@@ -33,7 +33,7 @@ From `packages/client`, one file or one test (without `--no-config` the whole su
 
 ## Where a change reaches further
 
-- **A new generator target:** `GENERATOR_TARGETS`, `requestedTargets`, `COMPANIONS` in `generate/files.ts`, a flag in
+- **A new generator target:** `requestedTargets` and `COMPANIONS` in `generate/files.ts`, a flag in
   `packages/cli/src/generateClientFlags.ts`, the tables in `docs/client/generator.md` and the CLI command reference.
 - **A new keyword or format in `@spinajs/validation`** needs its counterpart in `formats`, `generate/zod` and
   `mocks/schema.ts`; `formats/equal.ts` follows `jsonEqual` in `validation/src/keywords.ts`.

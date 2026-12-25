@@ -50,24 +50,9 @@ export interface GenerateClientFilesOptions extends GenerateClientOptions, Sibli
 
 type HooksTarget = NonNullable<GenerateClientFilesOptions['hooks']>[number];
 
-const HOOKS_TARGET_SET: Record<HooksTarget, true> = { 'react-query': true, swr: true };
-
-const HOOKS_TARGETS = Object.keys(HOOKS_TARGET_SET) as HooksTarget[];
+const HOOKS_TARGETS: readonly HooksTarget[] = ['react-query', 'swr'];
 
 export type GeneratorTarget = HooksTarget | 'zod' | 'models' | 'socket-hooks' | 'server' | 'next' | 'mocks' | 'msw';
-
-/** Whether each target's emitter has landed; the CLI refuses a requested target that is not available. */
-export const GENERATOR_TARGETS: Readonly<Record<GeneratorTarget, { readonly available: boolean }>> = {
-  'react-query': { available: true },
-  swr: { available: true },
-  zod: { available: true },
-  models: { available: true },
-  'socket-hooks': { available: true },
-  server: { available: true },
-  next: { available: true },
-  mocks: { available: true },
-  msw: { available: true },
-};
 
 // `hookRoutes` is built once, so every hooks file prints the same routes.
 type EmitOptions = GenerateClientFilesOptions & { basename: string; hookRoutes: HookRoute[] };
@@ -131,7 +116,7 @@ export function requestedTargets(options: GenerateClientFilesOptions): Generator
     mocks: !!options.mocks,
     msw: !!options.msw,
   };
-  return (Object.keys(GENERATOR_TARGETS) as GeneratorTarget[]).filter((t) => requested[t]);
+  return (Object.keys(requested) as GeneratorTarget[]).filter((t) => requested[t]);
 }
 
 function checkOptions(options: GenerateClientFilesOptions): void {

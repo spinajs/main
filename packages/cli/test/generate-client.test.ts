@@ -3,13 +3,13 @@ import { expect } from 'chai';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { generateClient, generateClientFiles, GENERATOR_TARGETS, type GeneratorTarget } from '@spinajs/client';
+import { generateClient, generateClientFiles } from '@spinajs/client';
 import { hashManifest, readManifest } from '@spinajs/manifest';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Cli } from '../src/index.js';
-import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptions, unavailableFlag, type GenerateClientFlags } from '../src/generateClientFlags.js';
+import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptions, type GenerateClientFlags } from '../src/generateClientFlags.js';
 
 const manifestPath = resolve(process.cwd(), '../compiler/test/fixtures/app-basic/app.manifest.json');
 
@@ -103,36 +103,7 @@ describe('generate:client', function () {
     expect(await readFile(join(dir, 'client.zod.ts'), 'utf8')).to.contain("from './client'");
   });
 
-  // Every target has landed, so a refusal test marks its target unavailable in the table the command reads.
-  async function withUnavailable<T>(target: GeneratorTarget, body: () => Promise<T>): Promise<T> {
-    const entry = GENERATOR_TARGETS[target] as { available: boolean };
-    const available = entry.available;
-    entry.available = false;
-    try {
-      return await body();
-    } finally {
-      entry.available = available;
-    }
-  }
-
   describe('flag refusal', () => {
-    const cases: [string[], GeneratorTarget][] = [
-      [['--zod'], 'zod'],
-      [['--models'], 'models'],
-      // an available target beside an unavailable one writes nothing either
-      [['--hooks', 'swr', '--socket-hooks', '--zod'], 'zod'],
-      [['--next', '--models'], 'models'],
-      [['--mocks'], 'mocks'],
-      [['--mocks', '--msw'], 'mocks'],
-    ];
-    for (const [args, target] of cases) {
-      it(`refuses ${args.join(' ')} naming --${target}`, async () => {
-        const out = join(dir, 'client.ts');
-        expect(await withUnavailable(target, () => rejection('--out', out, ...args))).to.equal(`--${target} is not available in this version`);
-        expect(await readFile(out, 'utf8').catch(() => 'absent')).to.equal('absent');
-      });
-    }
-
     it('rejects an unknown hooks value with the allowed list', async () => {
       expect(await rejection('--out', join(dir, 'client.ts'), '--hooks', 'vue')).to.include('use react-query or swr');
     });
@@ -161,7 +132,7 @@ describe('generate:client', function () {
       expect(await readdir(dir)).to.deep.equal([]);
     });
 
-    it('writes an available target', async () => {
+    it('writes a requested target', async () => {
       const out = join(dir, 'client.ts');
       await run('--out', out, '--zod');
       expect(await readFile(out, 'utf8')).to.include('export const manifestHash');
@@ -222,18 +193,6 @@ describe('generate:client', function () {
       ];
       expect(outputPaths(join('d', 'x.mts'), files).map((f) => f.path)).to.deep.equal([join('d', 'x.mts'), join('d', 'x.zod.ts')]);
       expect(outputPaths(join('d', 'x'), files).map((f) => f.path)).to.deep.equal([join('d', 'x'), join('d', 'x.zod.ts')]);
-    });
-
-    it('treats a target missing from the installed table as unavailable', () => {
-      const older = Object.fromEntries(Object.entries(GENERATOR_TARGETS).filter(([target]) => target !== 'mocks'));
-      expect(unavailableFlag({ ...base, mocks: true }, older as unknown as typeof GENERATOR_TARGETS)).to.equal('--mocks');
-      expect(unavailableFlag({ ...base, hooks: ['swr'] }, { ...older, swr: { available: true } } as unknown as typeof GENERATOR_TARGETS)).to.equal(undefined);
-    });
-
-    it('names the flag as typed, and reports --next for its implied server target', () => {
-      const table = { ...GENERATOR_TARGETS, server: { available: false }, next: { available: true } };
-      expect(unavailableFlag({ ...base, next: true }, table)).to.equal('--next');
-      expect(unavailableFlag({ ...base, hooks: ['swr'] }, { ...table, swr: { available: true } })).to.equal(undefined);
     });
   });
 

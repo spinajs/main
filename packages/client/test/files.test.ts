@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { Manifest } from '@spinajs/manifest';
-import { buildClientModel, generateClient, generateClientFiles, GENERATOR_TARGETS, requestedTargets, type GenerateClientFilesOptions } from '../src/index.js';
+import { buildClientModel, generateClient, generateClientFiles, requestedTargets, type GenerateClientFilesOptions } from '../src/index.js';
 import { emitClient } from '../src/generate.js';
 import { assertUniquePaths } from '../src/generate/files.js';
 import { appBasicManifest } from './support/fixture.js';
@@ -68,21 +68,7 @@ describe('generateClientFiles', () => {
     expect([...model.ctx.used]).to.deep.equal(schemas);
   });
 
-  it('lists every generator target with whether its emitter has landed', () => {
-    expect(GENERATOR_TARGETS).to.deep.equal({
-      'react-query': { available: true },
-      swr: { available: true },
-      zod: { available: true },
-      models: { available: true },
-      'socket-hooks': { available: true },
-      server: { available: true },
-      next: { available: true },
-      mocks: { available: true },
-      msw: { available: true },
-    });
-  });
-
-  it('names the targets the options request, in table order whatever the flag order', () => {
+  it('names the targets the options request, in a fixed order whatever the flag order', () => {
     expect(requestedTargets({ manifest })).to.deep.equal([]);
     expect(requestedTargets({ manifest, server: true, hooks: ['swr', 'react-query'], zod: { mini: true }, models: true, socketHooks: true, keyPrefix: 'x' })).to.deep.equal(['react-query', 'swr', 'zod', 'models', 'socket-hooks', 'server']);
     expect(requestedTargets({ manifest, hooks: [], zod: false, models: false, socketHooks: false, server: false, next: false })).to.deep.equal([]);
