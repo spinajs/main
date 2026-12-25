@@ -176,8 +176,8 @@ sequenceDiagram
 1. `plan()` runs as for `up()`. There is no global reordering: each connection rolls back in turn.
 2. The runner holds the run lock of each connection in the plan; `DefaultMigrationService.down()` ensures storage and checks the lock before each migration.
 3. Failed rows do not block a rollback. The service warns that they stay blocking afterwards.
-4. It targets the last batch, or every applied migration with `all: true`.
-5. Applied rows without a registered class are warned about as orphans and stay applied.
+4. It targets the last batch, every applied migration with `all: true`, or, with a `name`, only that migration, whatever batch it is in (the runner passes `named: true` to the service).
+5. Without a `name`, targeted rows without a registered class are warned about as orphans and stay applied.
 6. It runs `down(driver)` newest first, by `(timestamp, name)` descending, inside the transaction mode, and deletes each row after its `down()` succeeds. With `fake`, it deletes the rows without calling `down()`.
 7. A failing `down()` throws `OrmException('Migration <name> failed to roll back on connection <connection>: ...')`. No `Logs` row is written, so `down()` stays available as a recovery path.
 
@@ -215,7 +215,7 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 | Method | Options | Result |
 | --- | --- | --- |
 | `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `placement` | `Promise<IMigrationUpResult>`: `executed` and `touched.models` (`IMigrationTouched`). Re-reads the table info of `touched.models`; runs no `data()`, use `OrmMigrator.migrate()` for that. |
-| `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `placement`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back. |
+| `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `placement`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back, empty when `name` is not applied. |
 | `status(options?: IMigrationRunnerStatusOptions)` | `readOnly`, `connection`, `placement` | `Promise<IMigrationStatusEntry[]>`, see [Status and resolve](#status-and-resolve) |
 | `pending(name?, connection?, placement?)` | as `up()` | `Promise<IMigrationPlanEntry[]>`: what `up()` would apply, in run order; `batch` is one past the connection's highest applied batch. The FAILED migrations of every connection the run would touch follow, with `failed: true`, whatever `name` is: `up()` throws at the first stretch of such a connection, so nothing from there on, on any connection, is listed as applied. `batch` counts registered migrations only, so an applied row whose class is gone, in a higher batch, makes it lower than the one the run records. Read-only. |
 | `resolve(name, action: MigrationResolveAction, options?)` | `'applied'` or `'rolled-back'`; `connection`, `placement` | `Promise<void>` |
@@ -227,7 +227,7 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 | `fake` | Record the outcome without calling `up()` / `down()`. |
 | `connection` | Limit the run to one connection, by name or alias. |
 | `placement` | Run the `PerPlacement` migrations of `connection` on this connection instead; needs `connection`. See [Migrations per placement](10-migrations.md#migrations-per-placement). |
-| `all` | `down()` only: roll back every batch instead of the last one. |
+| `all` | `down()` only: roll back every batch instead of the last one. A `name` is found in every batch without it. |
 
 `compareMigrationNames(a, b)` compares two migration names the way a run orders them: by timestamp, then by name.
 
@@ -351,7 +351,7 @@ The name comes from `Migration.Table`. `IMigrationRecord` is the row type.
 - A failed row on a connection blocks every later `up()` there, even one with nothing pending, until `resolve()` clears it.
 - An interrupted migration re-runs from the top. Under `MigrationTransactionMode.None`, whatever it applied before the crash is still in the database, and non-idempotent data changes apply twice.
 - The checksum hashes the transpiled class source, so a compiler upgrade changes it as readily as an edit. A mismatch only logs a warning.
-- `down(name)` passes a one-element unit list to the service, which warns that the other applied migrations of that batch are orphans. The warning is wrong in this case; the rollback itself is correct.
+- `down(name)` rolls that migration back even when later migrations were applied on top of it. A custom `OrmMigrationService` gets one unit and `named: true`; one that ignores `named` and looks at the last batch only does not find an older migration.
 - `resolve('applied')` through `MigrationRunner` stores the checksum. Calling the service's `resolve()` without the `unit` argument leaves `Checksum` null, so drift is never reported for that row.
 - Two connections on one database that share `Migration.Table` share one lock row. A run over both takes the first connection's lock and then waits for itself on the second until `Lock.Timeout`, and fails. Give each connection on a database its own `Migration.Table`.
 

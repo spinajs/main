@@ -5,7 +5,7 @@
 ```sh
 spinajs migrate-down                                            # the last applied batch
 spinajs migrate-down --all                                      # every applied migration, every connection
-spinajs migrate-down --name CreateInvoices_2026_10_01_09_00_00  # one migration
+spinajs migrate-down --name CreateInvoices_2026_10_01_09_00_00  # one migration, of any batch
 spinajs migrate-down --connection reporting --all               # everything, on one connection
 spinajs migrate-down --fake                                     # drop the tracking rows, run no down()
 ```
@@ -15,7 +15,7 @@ spinajs migrate-down --fake                                     # drop the track
 1. `MigrateDownCommand.execute(options)` calls [`resolveCliMigrator()`](06-cli-orm.md), which boots the `Orm` without the application's boot check, so a database with pending or failed migrations can still be rolled back.
 2. `MigrateDownCommand.announce(options)` logs the scope before anything changes:
    - `--connection`: `Limited to connection <name> - no other configured connection is touched`, always first;
-   - `--name`: a `warn` that the migration service may report other rows as having no registered class, and that those rows are fine (see [Important behaviour](#important-behaviour));
+   - `--name`: `Rolling back a single migration, whatever batch it was applied in: <name>`;
    - `--all`: a `warn`, `Rolling back EVERY applied migration on every configured connection ( --all )`, or `... on connection <name> ( --all )` when `--connection` is given;
    - otherwise: `Rolling back the LAST APPLIED BATCH only - pass --all to reverse every applied migration`.
 3. It calls `migrator.Runner.down(options.name, { all, fake, connection })`. The runner rolls back each connection in turn, newest first; see [Migrations: rollback](../orm/31-running-migrations.md#rollback-migrationrunnerdown).
@@ -28,7 +28,7 @@ The runner throws, and the command fails with exit code `-1`, on an unknown `--n
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `-n, --name [name]` | `string` | none | Roll back only this migration, by class name |
+| `-n, --name [name]` | `string` | none | Roll back only this migration, by class name, whatever batch it was applied in |
 | `-c, --connection [connection]` | `string` | none | Roll back only on this connection, by name or alias. Narrows `--all` and the default batch scope alike |
 | `-a, --all` | `boolean` | `false` | Roll back every applied migration instead of the last batch |
 | `-f, --fake` | `boolean` | `false` | Delete the tracking rows without calling `down()` |
@@ -79,7 +79,7 @@ DI.register(GuardedMigrateDownCommand).as(MigrateDownCommand);
 - **The default is the last batch.** A short `Rolled back 1 migration(s)` is not a full teardown. Pass `--all` for that.
 - **A rollback deletes the tracking row.** It does not stamp it rolled back: the table holds only migrations present in the database. The next `migrate-up` applies the migration again.
 - **Failed rows do not block a rollback.** The migration service warns that they stay blocking afterwards. Clear them with [`migrate-resolve`](04-resolving-failed-migrations.md).
-- **`--name` produces false orphan warnings.** The runner hands the migration service a one-element list, so every other applied row in the target batch looks unmatched and is warned about as having no registered class (file deleted or renamed). Those rows are healthy. Do not delete them, which is what the warning suggests.
+- **`--name` reaches every batch.** It rolls the migration back even when later migrations were applied on top of it, and `--all` adds nothing to it. Check first that no later migration needs what it created.
 - **`--fake` calls no `down()`.** Use it to align the tracking table with a schema changed by hand.
 - **An empty `down()` reports success.** The command cannot tell a no-op `down()` from a real one. Leave `down()` empty only for a change that cannot be reversed.
 

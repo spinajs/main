@@ -63,6 +63,12 @@ export interface IMigrationDownOptions extends IMigrationRunOptions {
    * Roll every applied migration back instead of only the last batch.
    */
   all?: boolean;
+
+  /**
+   * The units are the only migrations meant, in whatever batch they are; the other applied ones are not looked at.
+   * `MigrationRunner.down(name)` passes it.
+   */
+  named?: boolean;
 }
 
 export interface IMigrationStatusEntry {
@@ -732,7 +738,9 @@ export class DefaultMigrationService extends OrmMigrationService {
       // undoes exactly that run rather than the whole history
       let target = appliedRows;
 
-      if (!options?.all) {
+      if (options?.named) {
+        target = appliedRows.filter((r) => units.some((u) => u.name === r.Migration));
+      } else if (!options?.all) {
         const lastBatch = Math.max(...appliedRows.map((r) => r.Batch ?? 0));
         target = appliedRows.filter((r) => (r.Batch ?? 0) === lastBatch);
       }
