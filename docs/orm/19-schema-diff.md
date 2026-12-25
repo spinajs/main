@@ -18,7 +18,7 @@ A model declares the columns the app uses; the table may have more (a column ano
 |---|---|---|
 | Existence | every declared column | missing → added |
 | Family (`integer`, `text`, `datetime`, …) | every declared column | integer → bigint is safe; any other change is `DESTRUCTIVE` |
-| Length | explicit `@Column({ length })` | only where the driver reports lengths (postgres, mssql); sqlite and mysql report none, so `MIG003` |
+| Length | explicit `@Column({ length })` | only where the driver reports lengths (postgres, mssql, mysql for `varchar(n)` and `char(n)`); sqlite reports none, so `MIG003` |
 | Nullability | explicit `@Column` | never for sqlite booleans, which sqlite always creates `NOT NULL` |
 | Indexes, unique columns | `@Index`, `@Column({ unique })` | needs `schema().tableIndexes()` (the driver's `tableIndexes` flag), otherwise `MIG003`; `@Index(..., { unique: true, nullsNotDistinct: true })` is created with `NULLS NOT DISTINCT` where the profile declares `nullsNotDistinct` and is an error (`MIG008`) elsewhere, since a plain unique index there lets an upsert with a `NULL` member insert a duplicate; a live index on the same columns whose NULL handling differs is replaced (dropped, then created) as one `DESTRUCTIVE` change, because creating it fails on rows equal but for a `NULL` member (a live unique that is a PostgreSQL constraint cannot be dropped with `DROP INDEX`: replace it by hand with `ALTER TABLE ... DROP CONSTRAINT`); an expression or prefix index (`lower(email)`, MySQL `email(10)`) is not compared: it is listed as `MIG007` (info), never counts as a declared index and is never dropped, and a declared index whose name it holds is not added |
 | Foreign keys | `@BelongsTo` with a foreign key | created with a new table only; one missing on an existing table is `MIG005` |
@@ -122,15 +122,13 @@ Tables are created before the tables that reference them, then columns are added
 A `modify()` re-states the whole column, so it keeps what the spec does not state from the live column:
 - the nullability of an inferred column;
 - the default, verbatim when the driver reports an expression (`DEFAULT CURRENT_TIMESTAMP` stays `CURRENT_TIMESTAMP`);
-- `unsigned` and `unique`;
+- `unsigned`, when the new type is a number, and `unique`;
 - the length, when the driver reports one.
 
 An aspect the driver does not report cannot be kept, so re-stating it makes the change `DESTRUCTIVE`:
 - the precision of a `decimal` (`precision not compared; re-stated as (10,2)`, or `as the driver's default` without one);
-- an explicit text length on mysql, or a binary length on sqlite or mysql (`length not compared; re-stated as 50`); sqlite stores text as `TEXT`, so its profile's `unboundedText` skips the text case;
+- a binary length on sqlite or mysql, or a text length on a mysql `TEXT` column (`length not compared; re-stated as 50`); sqlite stores text as `TEXT`, so its profile's `unboundedText` skips the text case;
 - a live default that a value converter turned into an object, such as a `TimeSpan` (`live default not re-statable`).
-
-On a driver that reports no length (mysql), a modify of a text column whose spec states no length rewrites `VARCHAR(n)` as `TEXT`, and an index on that column can then fail. Give such a column an explicit `length`.
 
 Other limits of a modify:
 - A `uuid` column is re-stated as `binary(16)`: the schema builder has no other uuid type outside `createTable`, so on postgres a modify re-types a native `uuid` column to `bytea`. Review such a step before running it.

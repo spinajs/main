@@ -82,6 +82,8 @@ function defaultChain(value: ColumnSqlSpec['default'], verbatim = false): Column
   return [{ name: 'default', args: [] }, { name: 'raw', args: [{ raw: value.raw }] }];
 }
 
+const keptUnsigned = (family: ColumnFamily, from?: IColumnDescriptor): boolean => from?.Unsigned === true && ['integer', 'bigint', 'decimal', 'float'].includes(family);
+
 /** The live default as a spec default; drivers report an expression default as a `RawQuery`. */
 function liveDefault(from: IColumnDescriptor): ColumnSqlSpec['default'] {
   const value: unknown = from.DefaultValue;
@@ -107,7 +109,7 @@ export function columnCall(column: TargetColumn, mode: ColumnMode, from?: IColum
   // an inferred spec states no nullability (amendment 7), so the live column decides
   flag('notNull', keep && sql.inferred ? !keep.Nullable : !column.nullable);
   flag('unique', (sql.unique ?? keep?.Unique === true) && !column.primary);
-  flag('unsigned', sql.unsigned ?? keep?.Unsigned);
+  flag('unsigned', sql.unsigned ?? keptUnsigned(sql.family, keep));
   const kept = keep && sql.default === undefined ? liveDefault(keep) : undefined;
   chain.push(...defaultChain(kept ?? sql.default, kept !== undefined));
   return { method: type.method, args: [column.name, ...type.args], chain };
