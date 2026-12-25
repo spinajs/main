@@ -442,16 +442,20 @@ export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase
   }
 
   /**
-   * Deletes the related row and clears the owner's foreign key. One transaction: these used
-   * to be two independent statements, so a throw between them left the owner pointing at a
-   * row that no longer exists.
+   * Clears the owner's foreign key, then deletes the related row, in one transaction. In this
+   * order, because a foreign key constraint refuses to delete a row the owner still points at.
+   * A NOT NULL key cannot be cleared, so there the delete comes first: a constraint that
+   * cascades deletes the owner with the related row.
    */
   public async remove() {
+    const clearsKey = this._owner.ModelDescriptor?.Columns.find((c) => c.Name === this.Relation?.ForeignKey)?.Nullable;
+
     await this._owner.driver().transaction(async () => {
       const val = this.Value;
       this.detach();
+      if (clearsKey) await this._owner.update();
       await val?.destroy();
-      await this._owner.update();
+      if (!clearsKey) await this._owner.update();
     });
   }
 
