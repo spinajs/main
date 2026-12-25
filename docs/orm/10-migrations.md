@@ -93,8 +93,8 @@ export class Invoice_2026_12_01_00_00_00 extends OrmMigration {
     });
   }
 
-  public down(connection: OrmDriver): Promise<void> {
-    return connection.schema().dropTable('invoice');
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('invoice');
   }
 }
 ```
@@ -472,9 +472,10 @@ export class CreateAccounts_2026_10_21_09_00_00 extends OrmMigration {
 
 ### Ship migrations from a plugin package
 
+Export the migration from the package's index. `@Migration()` registers the class when an application imports the package, so the package needs no `MigrationSource` of its own.
+
 ```ts sample
-import { ClassInfo, Injectable } from '@spinajs/di';
-import { Migration, MigrationSource, OrmDriver, OrmMigration } from '@spinajs/orm';
+import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
 
 @Migration('default')
 export class CreateBillingPlans_2026_10_09_09_00_00 extends OrmMigration {
@@ -488,14 +489,6 @@ export class CreateBillingPlans_2026_10_09_09_00_00 extends OrmMigration {
 
   public async down(connection: OrmDriver): Promise<void> {
     await connection.schema().dropTable('billing_plans').ifExists();
-  }
-}
-
-/** Lists the plugin's migrations explicitly instead of relying on a directory scan. */
-@Injectable(MigrationSource)
-export class BillingPluginMigrationSource extends MigrationSource {
-  public async getMigrations(): Promise<Array<ClassInfo<OrmMigration>>> {
-    return [CreateBillingPlans_2026_10_09_09_00_00].map((type) => ({ file: 'billing-plugin', name: type.name, type }));
   }
 }
 ```
