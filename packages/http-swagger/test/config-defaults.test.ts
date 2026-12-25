@@ -33,25 +33,28 @@ function check(config: Json): { ok: boolean; paths: string[]; config: Json } {
   return { ok, paths: (ajv.errors ?? []).map((e) => e.instancePath), config: c };
 }
 
-/** The shipped http.swagger without ui.specUrl, which the package config computes. */
-function shippedValues(): { swagger: Json; uiValues: Json } {
-  const { ui, ...swagger } = shipped.http.swagger;
-  const uiValues: Json = { ...ui };
-  delete uiValues.specUrl;
-  return { swagger, uiValues };
-}
+const DEFAULTS = {
+  enabled: true,
+  title: 'API Documentation',
+  version: '1.0.0',
+  description: '',
+  basePath: '',
+  servers: [],
+  ui: {
+    cssUrl: '/docs/ui/swagger-ui.css',
+    bundleUrl: '/docs/ui/swagger-ui-bundle.js',
+    presetUrl: '/docs/ui/swagger-ui-standalone-preset.js',
+    pageTitle: 'API Documentation',
+  },
+};
 
 describe('http.swagger configuration schema', () => {
-  it('fills the values of the shipped config file, the computed ui.specUrl aside', () => {
-    const { swagger, uiValues } = shippedValues();
-
-    expect(check({}).config).to.deep.eq({ ...swagger, ui: uiValues });
+  it('fills the defaults, without the ui.specUrl the package config computes', () => {
+    expect(check({}).config).to.deep.eq(DEFAULTS);
   });
 
-  it('accepts the shipped values', () => {
-    const { swagger, uiValues } = shippedValues();
-
-    expect(check({ ...swagger, ui: uiValues }).paths).to.deep.eq([]);
+  it('accepts the defaults', () => {
+    expect(check(DEFAULTS).paths).to.deep.eq([]);
   });
 
   for (const [label, config, path] of [

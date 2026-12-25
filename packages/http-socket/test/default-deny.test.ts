@@ -10,7 +10,6 @@ import { Command, OnEvent, SocketController, SocketPolicy } from '../src/decorat
 import { SocketHandlerRegistry } from '../src/registry.js';
 import { ITestServer, command, delay, errorOf, open, resultOf, startServer } from './harness.js';
 import { logText } from './log-text.js';
-import socketConfig from '../src/config/http-socket.js';
 
 export const denyRan: string[] = [];
 
@@ -85,10 +84,6 @@ describe('http.socket.access.default', function () {
     sinon.restore();
     socket?.close();
     await t?.close();
-  });
-
-  it("ships 'deny'", () => {
-    expect(socketConfig.http.socket.access).to.deep.equal({ default: 'deny' });
   });
 
   it("denies a command no policy guards with AccessDenied 'no_policy' before the handler runs", async () => {

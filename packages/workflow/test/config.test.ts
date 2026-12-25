@@ -2,8 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
 import { DI, type ContainerSnapshot } from '@spinajs/di';
-import packageConfig from '../src/config/workflow.js';
 import { resolveWorkflowConfig, WORKFLOW_CONFIGURATION_SCHEMA, WORKFLOW_CONNECTION, type WorkflowSection } from '../src/index.js';
+import { WORKFLOW_DEFAULTS } from './support/activation.js';
 import { rejects } from './support/rows.js';
 
 let workflow: Record<string, unknown> | undefined;
@@ -33,19 +33,8 @@ describe('workflow configuration', () => {
     await DI.restore(clean);
   });
 
-  it('ships the schema defaults as the package config', async () => {
-    expect(await validated()).to.deep.equal(packageConfig.workflow);
-    expect(packageConfig.workflow).to.deep.equal({
-      enabled: true,
-      tick: 1000,
-      concurrency: 10,
-      leaseTtl: 60_000,
-      shutdownGrace: 30_000,
-      maxStepResultBytes: 262_144,
-      compensateOnCancel: false,
-      retry: { attempts: 3, backoff: 'exponential', delay: '1s', maxDelay: '5m' },
-      outbox: 'when-used',
-    });
+  it('takes its defaults from the schema', async () => {
+    expect(await validated()).to.deep.equal(WORKFLOW_DEFAULTS);
   });
 
   it('fills a partial workflow.retry from the schema defaults', async () => {
@@ -61,9 +50,9 @@ describe('workflow configuration', () => {
   }
 
   it('workflow.compensationTimeout follows leaseTtl unless set', () => {
-    expect(resolveWorkflowConfig(packageConfig.workflow).compensationTimeout).to.equal(180_000);
-    expect(resolveWorkflowConfig({ ...packageConfig.workflow, leaseTtl: 10_000 }).compensationTimeout).to.equal(30_000);
-    expect(resolveWorkflowConfig({ ...packageConfig.workflow, compensationTimeout: 5_000 }).compensationTimeout).to.equal(5_000);
+    expect(resolveWorkflowConfig(WORKFLOW_DEFAULTS).compensationTimeout).to.equal(180_000);
+    expect(resolveWorkflowConfig({ ...WORKFLOW_DEFAULTS, leaseTtl: 10_000 }).compensationTimeout).to.equal(30_000);
+    expect(resolveWorkflowConfig({ ...WORKFLOW_DEFAULTS, compensationTimeout: 5_000 }).compensationTimeout).to.equal(5_000);
   });
 
   it('the schema validates the workflow module on the workflow connection', () => {

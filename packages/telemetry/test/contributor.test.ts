@@ -4,12 +4,11 @@ import { DI } from '@spinajs/di';
 import { AuthzConfigError, AuthzContributor, AuthzService } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 
-import shipped from '../src/config/telemetry.js';
 import { TELEMETRY_CONFIGURATION_SCHEMA, TelemetryAccessContributor } from '../src/index.js';
 import { bootChild, disposeChildren } from './support/child-config.js';
 
 // The schema fills every built-in slot an app leaves out; open ones contribute nothing.
-const BUILT_IN_OPEN = Object.fromEntries(Object.keys(shipped.telemetry.auth.policies).map((slot) => [slot, 'PublicPolicy']));
+const BUILT_IN_OPEN = Object.fromEntries(['metrics', 'stats', 'timeline', 'routes', 'perf', 'health', 'ready', 'probeDetail'].map((slot) => [slot, 'PublicPolicy']));
 const SLOTS = { ...BUILT_IN_OPEN, a: 'AccessPolicy', b: 'PublicPolicy', c: 'AccessPolicy' };
 
 describe('TelemetryAccessContributor', function () {
