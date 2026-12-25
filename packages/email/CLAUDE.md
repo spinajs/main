@@ -36,5 +36,5 @@ From `packages/email`, one file or one test:
 - **`EmailSend` is stored data.** Its class name and fields sit in broker messages: a renamed field loses the value of
   mails that are already queued. A new `IEmail` field must be JSON-safe.
 - **`packages/electron` declares its own copy of `IEmail`** and `IEmailAttachement`: a new field goes there too.
-- **A new password mail purpose** needs `PasswordMailPurpose`, `DEFAULT_SUBJECTS`, `BUILTIN_TEMPLATES`, a file in
+- **A new password mail purpose** needs `PasswordMailPurpose`, `PASSWORD_MAIL_DEFAULTS`, a file in
   `src/templates/authn/`, the package config, the schema and the tables in `docs/email/08-password-mailer.md`.
