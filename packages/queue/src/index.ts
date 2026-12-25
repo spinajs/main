@@ -407,9 +407,9 @@ export class DefaultQueueService extends QueueService {
     return subscriptionId;
   }
 
-  /** An event without a MessageId has nothing to be deduplicated by, so it is handled as it comes. */
+  /** Handled as they come: an event without a MessageId, and a repeating one, whose repeats all have the same MessageId. */
   protected async handleEventOnce(subscriptionId: string, message: QueueMessage, handle: () => Promise<void>): Promise<void> {
-    if (!(message instanceof QueueEvent) || !message.MessageId) {
+    if (!(message instanceof QueueEvent) || !message.MessageId || isRepeating(message)) {
       return handle();
     }
     const { service, inFlight, ttlMs } = await this.eventDedup();
