@@ -9,7 +9,7 @@ A client that lost the answer to `POST /orders` cannot know whether the order wa
 
 ## What you need
 
-- Packages: `@spinajs/http`, `@spinajs/idempotency`
+- Packages: `@spinajs/http`, `@spinajs/idempotency`; for the default store also an ORM driver and `@spinajs/orm-cli`
 - A store for the keys: `OrmIdempotencyStore` (the default, a `__idempotency` table on the `default` connection) or `MemoryIdempotencyStore` for one process; see [`@spinajs/idempotency`](../../idempotency/README.md).
 
 ## Steps
@@ -44,7 +44,15 @@ export default {
 };
 ```
 
-2. Mark the route. With `required: true` a request without the header is refused with 400, so no client can forget it.
+2. For the default store, configure the `default` connection and import its driver ([Connections](../../orm/01-connections.md)), then create the `__idempotency` table before the first start:
+
+```sh
+npx spinajs migrate-up
+```
+
+   The app never creates it: while the migration is pending, the ORM refuses to resolve and the boot fails. The command must load the driver and `@spinajs/idempotency` too: list the module that imports them in [`system.cli.imports`](../../cli/01-running-the-cli.md#configuration).
+
+3. Mark the route. With `required: true` a request without the header is refused with 400, so no client can forget it.
 
 ```ts sample
 import { Singleton, Autoinject } from '@spinajs/di';
@@ -91,7 +99,7 @@ export class OrdersController extends BaseController {
 }
 ```
 
-3. On the client, draw one random UUID per operation and send it with every attempt of that operation:
+4. On the client, draw one random UUID per operation and send it with every attempt of that operation:
 
 ```ts sample
 import { randomUUID } from 'node:crypto';
@@ -123,7 +131,7 @@ export async function placeOrder(order: { sku: string; quantity: number }): Prom
 }
 ```
 
-4. Try it:
+5. Try it:
 
 ```sh
 KEY=$(uuidgen)
