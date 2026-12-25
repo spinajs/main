@@ -92,7 +92,7 @@ async function acme(): Promise<void> {
 void acme();
 ```
 
-This entry point skips the `spinajs` bin's argv provider. Register one as in [`@spinajs/cli`: argv provider](../cli/06-argv-provider.md) when you pass `--env` or `--app`.
+This entry point needs no argv provider for `--env` or `--app`: `Cli` hides the framework options from commander by itself. Register one as in [`@spinajs/cli`: argv provider](../cli/06-argv-provider.md) to hide extra options of your own.
 
 ### Write a new command on the CLI migrator
 
