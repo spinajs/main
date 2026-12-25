@@ -1,5 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
+import { errorClassOf } from '@spinajs/exceptions';
 import '@spinajs/authn-http/register-schema';
 import type { Session } from '@spinajs/authn/contracts';
 import { AuthnLogoutExtension, publicOriginOf } from '@spinajs/authn-http';
@@ -48,7 +49,7 @@ export class OidcRpLogout {
     try {
       endpoint = (await discovery.metadata(now.getTime())).end_session_endpoint;
     } catch (err) {
-      this.log?.warn({ provider: strategy.name, errorName: err instanceof Error ? err.name : typeof err }, 'authn-oidc: no logout redirect for ${provider}, its discovery failed: ${errorName}');
+      this.log?.warn({ provider: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: no logout redirect for ${provider}, its discovery failed: ${errorName}');
       return undefined;
     }
     if (endpoint === undefined) return undefined;
