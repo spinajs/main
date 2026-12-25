@@ -10,7 +10,8 @@ The package ships `spinajs fs-*` commands that run provider operations against y
 
 ## What you need
 
-- Packages: `@spinajs/fs`, `@spinajs/cli`
+- Packages: `@spinajs/fs`, `@spinajs/cli`, `@spinajs/log`
+- A module that imports `@spinajs/log` and the packages of your other providers, listed in `system.cli.imports`: see [CLI commands](../11-cli-commands.md#configuration).
 - The application's configuration with `fs.providers`. The package config adds its commands to `system.dirs.cli`, found under `node_modules/@spinajs/fs` of `WORKSPACE_ROOT_PATH` or the current directory.
 
 ## Steps
