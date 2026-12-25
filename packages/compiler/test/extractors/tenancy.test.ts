@@ -299,12 +299,11 @@ describe('tenancy escapes and ignores', () => {
       ['runAcrossTenants', undefined, undefined],
       ['acrossTenants', 'relinks the lines of every tenant', undefined],
       ['mark', undefined, undefined],
-      ['mark', undefined, undefined],
     ]);
   });
 
   it('leaves the member out when the reason is a call, a constant, a template with substitutions, a concatenation or blank', () => {
-    expect(tenancy.escapes.filter((e) => !('reason' in e)).map((e) => e.kind)).to.deep.equal(['acrossTenants', ...Array<string>(5).fill('runAcrossTenants'), 'mark', 'mark']);
+    expect(tenancy.escapes.filter((e) => !('reason' in e)).map((e) => e.kind)).to.deep.equal(['acrossTenants', ...Array<string>(5).fill('runAcrossTenants'), 'mark']);
   });
 
   it('skips a method and a function of the same name that the tenancy packages do not declare', () => {
@@ -320,10 +319,9 @@ describe('tenancy escapes and ignores', () => {
     expect(escape).to.deep.equal({ kind: 'acrossTenants', reason: 'relinks the lines of every tenant', source: { file: 'src/escapes.ts', line: 35, col: 10, package: 'tenancy-pkg' } });
   });
 
-  it('records a hand-written across-tenants mark, by its symbol key or by the Context member tenancy-orm declares, and not a read of it', () => {
+  it('records an assignment to the Context member tenancy-orm declares as a mark, and not a read of it', () => {
     expect(tenancy.escapes.filter((e) => e.kind === 'mark').map((e) => e.source)).to.deep.equal([
-      { file: 'src/marks.ts', line: 3, col: 16, package: 'tenancy-pkg' },
-      { file: 'src/marks.ts', line: 11, col: 17, package: 'tenancy-pkg' },
+      { file: 'src/marks.ts', line: 4, col: 17, package: 'tenancy-pkg' },
     ]);
   });
 

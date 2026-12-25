@@ -108,7 +108,7 @@ Correct code is reported when a scope is opened by your own wrapper: with `withT
 | TEN003 | A unique index a migration creates, index options held in a constant, a decorator imported under another name. |
 | TEN004 | A declaration made by your own function that returns `TenantRoute()`, `NoTenant()` or `AllTenants()`, and your own subclass of `TenantMiddleware` in `@Middleware()`: the route is reported although it is covered. |
 | TEN007 | `.acrossTenants()` on a builder passed in as a parameter. Models are matched by class name, so a row-mode model with the same class name is reported too. |
-| TEN008 | A key built at run time, `Object.assign(query.Context, …)`, `Reflect.set`, `query.Context['tenancy']`, a replaced `Context` object. |
+| TEN008 | `Object.assign(query.Context, …)`, `Reflect.set`, `query.Context['tenancy']`, a replaced `Context` object. |
 | TEN010, TEN011 | A call whose target the program does not determine and a call into another package. The manifest counts them in `authz.flow` (`opaqueCalls`, `externalCalls`, `unresolvedRoots`). A statement on a builder whose model is unknown and an instance write (`invoice.update()`). Models are matched by class name. |
 
 A missed TEN010 is caught at run time, where the statement throws `TenantRequired`. A missed TEN011 is not: review `tenancy.escapes`, which does not depend on the flow pass.
