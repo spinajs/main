@@ -1,6 +1,6 @@
 # Rate limits of the routes with a session
 
-Every route that needs a session and spends something per call (a password hash, a code check, a mail, a new credential) carries a [`@RateLimit`](../http/18-throttling.md#the-options-form-configured-limits-answer-headers-key) that is on by default. Each limit reads `authn.http.rateLimit.<name>` once, when the route is mounted: an object overrides the shipped numbers, `false` takes the limit off the route.
+Every route that needs a session and spends something per call (a password hash, a code check, a mail, a new credential) carries a [`@RateLimit`](../http/18-throttling.md#the-options-form-configured-limits-answer-headers-key) that is on by default. Each limit reads `authn.http.rateLimit.<name>` once, when the route is mounted, or on every request when the `authn` root is [branched](../http/18-throttling.md#scope-parts-and-by-tenant): an object overrides the shipped numbers, `false` takes the limit off the route.
 
 These limits cap volume. The service-side `AuthnThrottle` backoff (the `mfa` and `reauth` flows) still guards against guessing, and still answers first once it holds an account.
 
