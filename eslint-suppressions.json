@@ -4080,10 +4080,7 @@
   },
   "packages/http/src/cache.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 2
+      "count": 7
     },
     "complexity": {
       "count": 1
