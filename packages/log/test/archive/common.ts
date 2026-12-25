@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { ILogArchiveContext, ResolvedFileTargetOptions } from "../../src/archive/index.js";
-import shipped from "../../src/config/log.js";
 
 /**
  * Builds a FrameworkConfiguration that registers two real local fs providers
@@ -58,10 +57,19 @@ export function makeWorkspace() {
  * Default target options for tests, overridable per case.
  */
 export function makeOptions(overrides: Partial<ResolvedFileTargetOptions> = {}): ResolvedFileTargetOptions {
-  // start from the same canonical defaults the package ships ( logger.file ),
-  // so tests exercise the real default values from a single source
+  // The schema defaults of logger.file.
   return {
-    ...shipped.logger.file,
+    fs: "fs-log-default",
+    compress: false,
+    maxSize: 1048576,
+    maxBufferSize: 100,
+    maxQueueSize: 100000,
+    flushInterval: 1000,
+    archiveInterval: 60,
+    archiveStrategy: "SizeLogArchiveStrategy",
+    retentionStrategies: ["CountLogRetentionStrategy"],
+    maxArchiveFiles: 5,
+    maxAge: 604800,
     path: "app.log",
     archivePath: "",
     rotate: "",

@@ -2,8 +2,31 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, type ContainerSnapshot } from '@spinajs/di';
-import shipped from '../src/config/queue.js';
 import '../src/index.js';
+
+const shipped = {
+  queue: {
+    default: 'black-hole',
+    connections: [{ name: 'black-hole', service: 'BlackHoleQueueClient' }],
+    deduplicate: true,
+    deduplicateEvents: false,
+    deduplicateTtl: '7d',
+    retention: { service: 'DefaultJobRetentionService', enabled: false, interval: 3600000 },
+    progress: { minDelta: 5, minInterval: 1000 },
+    outbox: {
+      enabled: false,
+      relay: true,
+      mode: 'when-in-transaction',
+      tick: 1000,
+      batchSize: 100,
+      claimTtl: 30000,
+      maxPublishMs: 10000,
+      maxAge: '24h',
+      backoff: { backoff: 'exponential', delay: '1s', maxDelay: '5m' },
+      retention: '7d',
+    },
+  },
+};
 
 type Json = Record<string, unknown>;
 
@@ -31,23 +54,22 @@ async function queueAfterBoot(value: Json): Promise<Json> {
   return (await DI.resolve(Configuration)).get<Json>('queue');
 }
 
-describe('queue shipped config', () => {
+describe('queue configuration defaults', () => {
   after(async () => {
     if (before) await DI.restore(before);
     DI.clearCache();
   });
 
-  it('equals the schema defaults, but for an empty routing and the outbox connections', async () => {
+  it('come from the schemas', async () => {
     const defaults = await queueAfterBoot({});
     const { outbox, routing, ...rest } = defaults;
     const { outbox: shippedOutbox, ...shippedRest } = shipped.queue;
     expect(routing).to.deep.equal({});
-    // config arrays concatenate, so a shipped list would add itself to the app's
     expect(outbox).to.deep.equal({ ...shippedOutbox, connections: ['default'] });
     expect(rest).to.deep.equal(shippedRest);
   });
 
-  it('passes the schemas unchanged', async () => {
+  it('pass the schemas unchanged', async () => {
     const booted = await queueAfterBoot(JSON.parse(JSON.stringify(shipped)) as Json);
     expect(booted).to.deep.equal({ ...shipped.queue, routing: {}, outbox: { ...shipped.queue.outbox, connections: ['default'] } });
   });

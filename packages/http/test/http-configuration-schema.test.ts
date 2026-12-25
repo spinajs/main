@@ -6,7 +6,6 @@ import Ajv from 'ajv';
 import { HttpConfigBootstrapper } from '../src/bootstrap.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
-import httpConfig from '../src/config/http.js';
 
 const SCHEMAS = [HTTP_CONFIGURATION_SCHEMA];
 const bad = (http: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { http } });
@@ -31,7 +30,7 @@ describe('http configuration schema', () => {
   describe('cookie.options', () => {
     it('keeps the other defaults when the app sets one option', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { http: { cookie: { options: { sameSite: 'lax' } } } } });
-      expect(configuration.get('http.cookie.options')).to.deep.eq({ ...httpConfig.http.cookie.options, sameSite: 'lax' });
+      expect(configuration.get('http.cookie.options')).to.deep.eq({ maxAge: 900000, httpOnly: true, sameSite: 'lax' });
     });
   });
 

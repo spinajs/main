@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import assert from 'node:assert/strict';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import shipped from '../src/config/idempotency.js';
 import { IDEMPOTENCY_CONFIGURATION_SCHEMA, IdempotencyService } from '../src/index.js';
 import { bootIdempotencyApp } from './support/app.js';
 
@@ -17,11 +16,6 @@ describe('idempotency configuration', function () {
     } finally {
       await app.dispose();
     }
-  });
-
-  it('ships the schema defaults in the package config', () => {
-    const defaults = Object.fromEntries(Object.entries(IDEMPOTENCY_CONFIGURATION_SCHEMA.properties).map(([key, property]) => [key, property.default]));
-    expect(shipped.idempotency).to.deep.equal(defaults);
   });
 
   it('registers the schema at import', () => {

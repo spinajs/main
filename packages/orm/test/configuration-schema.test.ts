@@ -6,7 +6,19 @@ import { useTestApp } from '@spinajs/testing';
 import '@spinajs/log';
 import { ORM_CONFIGURATION_SCHEMA } from '../src/configuration-schema.js';
 import * as schemaModule from '../src/configuration-schema.js';
-import shipped from '../src/config/orm.js';
+
+const shipped = {
+  db: {
+    Connections: [],
+    Aliases: {},
+    StrictTableCheck: true,
+    MigrationCheck: 'fail',
+    Explain: { Enabled: false, SlowQueryMs: 200, MaxPerMinute: 10, CaptureBindings: false },
+    Models: { Source: 'database' },
+    WriteCapture: { MaxRows: 0, Required: [] },
+    Transaction: { TurnWarnMs: 30000 },
+  },
+};
 
 describe('orm configuration schema registration', () => {
   it('is registered at import without a bootstrapper', () => {
@@ -28,7 +40,7 @@ describe('orm configuration schema defaults', () => {
 
   const app = useTestApp({ configuration: SchemaConf });
 
-  it('fills every db key from the schema with the values the package config ships', () => {
+  it('fills every db key from the schema with its default', () => {
     expect(app().config.get('db')).to.deep.equal(shipped.db);
   });
 

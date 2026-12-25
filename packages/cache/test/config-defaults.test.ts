@@ -2,8 +2,16 @@ import { expect } from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
-import shipped from '../src/config/cache.js';
 import { CACHE_CONFIGURATION_SCHEMA } from '../src/index.js';
+
+const shipped = {
+  cache: {
+    maxTtl: '1h',
+    ttlJitter: 0.1,
+    breaker: { failures: 5, resetAfter: '10s' },
+    caches: { default: { store: 'MemoryCacheStore', maxEntries: 50000, maxBytes: 134217728, consistency: 'eventual' } },
+  },
+};
 
 describe('cache config defaults', () => {
   it('ships the values the schema fills into an empty cache section', async () => {

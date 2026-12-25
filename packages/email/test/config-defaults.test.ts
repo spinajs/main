@@ -46,7 +46,7 @@ function service(): ProbedEmailService {
   return email;
 }
 
-describe('email shipped config', function () {
+describe('email configuration defaults', function () {
   this.timeout(15000);
 
   after(() => {
@@ -54,10 +54,23 @@ describe('email shipped config', function () {
     DI.clearCache();
   });
 
-  it('equals the schema defaults, connections aside', async () => {
+  it('comes from the schema', async () => {
     const cfg = await boot({});
-    // Config arrays concatenate, so the file ships no connections list.
-    expect(cfg.get('email')).to.deep.eq({ ...shipped.email, connections: [] });
+    const template = (file: string) => ({ file: `authn/${file}.mjml`, fs: 'email-builtin-templates' });
+    expect(cfg.get('email')).to.deep.eq({
+      templateFs: 'email-templates',
+      retry: { count: 3 },
+      attachments: { check: true },
+      connections: [],
+      password: {
+        reset: { subject: 'Reset your password', template: template('reset') },
+        invite: { subject: 'Set up your account', template: template('invite') },
+        verify: { subject: 'Confirm your email address', template: template('verify') },
+        code: { subject: 'Your sign-in code', template: template('code') },
+        'account-exists': { subject: 'You already have an account', template: template('account-exists') },
+        'email-change': { subject: 'Confirm your new email address', template: template('email-change') },
+      },
+    });
   });
 
   it('leaves the resilience of a connection to its sender class', async () => {
