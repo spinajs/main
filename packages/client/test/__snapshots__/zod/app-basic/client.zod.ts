@@ -3,8 +3,7 @@ import { z } from 'zod';
 import { coerceNumber, numberArgument } from '@spinajs/client/formats';
 import type { ArticleDto, ChatMessage, CreateArticleDto, CreateUserDto, ListQuery, UserDto, ValidationProblem, manifestHash } from './client.js';
 
-const _hash: typeof manifestHash = '4f9f1f1e01dc6cece1cf085c91eff8f43a30625f9777ffe5ae93bd38063f3e5a';
-void _hash;
+void ('4f9f1f1e01dc6cece1cf085c91eff8f43a30625f9777ffe5ae93bd38063f3e5a' satisfies typeof manifestHash);
 
 export const ArticleDtoSchema = /*#__PURE__*/ z.strictObject({
   id: z.number(),

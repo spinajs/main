@@ -3,8 +3,7 @@ import { z } from 'zod';
 import { additionalProperties, ajvMultipleOf, ajvUniqueItems, booleanArgument, coerceNumber, coerceString, contains, dataLimit, dataRef, dependencies, isDateTime, isEmail, maxCodePoints, minCodePoints, numberArgument, patternProperties, propertyNames } from '@spinajs/client/formats';
 import type { AddressBook, Aged, Category, Circle, Feedback, Geo, Named, PageQuery, Registration, Settings, SignUpDto, Square, manifestHash } from './client.js';
 
-const _hash: typeof manifestHash = '43caed9a643b99c3f7f1a61b636d4821354c26eb6c18afd7adf877a31a796207';
-void _hash;
+void ('43caed9a643b99c3f7f1a61b636d4821354c26eb6c18afd7adf877a31a796207' satisfies typeof manifestHash);
 
 export const AddressBook_addressSchema = /*#__PURE__*/ z.strictObject({
   city: z.string().refine(minCodePoints(1), 'must NOT have fewer than 1 characters'),
