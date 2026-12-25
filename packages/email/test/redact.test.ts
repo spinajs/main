@@ -4,7 +4,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidOperation } from '@spinajs/exceptions';
 
-import { EmailSent, IEmail, redactText, REDACTED } from '../src/index.js';
+import { EmailSent, IEmail } from '../src/index.js';
 import { capturingEmailService, dump, holds, recordPerf } from './capture.js';
 
 chai.use(chaiAsPromised);
@@ -23,25 +23,6 @@ const secretMail = (): IEmail => ({
 });
 
 const plainMail = (): IEmail => ({ to: ['client@acme.com'], connection: 'test', subject: 'Your invoice', model: { Total: 10 }, text: 'Total 10' });
-
-describe('redaction helpers', () => {
-  it('replaces each value raw and URI-encoded, the longer value first', () => {
-    const text = `link ${LINK} token ${TOKEN} encoded ${encodeURIComponent(TOKEN)} nested ${encodeURIComponent(LINK)}`;
-    const out = redactText(text, [TOKEN, LINK]);
-    expect(holds(out, TOKEN)).to.equal(false);
-    expect(out).to.not.contain('app.example.com');
-    expect(out).to.equal(`link ${REDACTED} token ${REDACTED} encoded ${REDACTED} nested ${REDACTED}`);
-  });
-
-  it('replaces short values', () => {
-    expect(redactText('a1b2', ['1', '2'])).to.equal('a[redacted]b[redacted]');
-  });
-
-  it('ignores empty values and leaves text without them untouched', () => {
-    expect(redactText('nothing here', ['', TOKEN])).to.equal('nothing here');
-    expect(redactText('nothing here', undefined)).to.equal('nothing here');
-  });
-});
 
 describe('DefaultEmailService with secret values ( redact )', () => {
   recordPerf();

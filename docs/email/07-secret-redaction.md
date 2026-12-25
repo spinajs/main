@@ -18,7 +18,8 @@
 | --- | --- | --- |
 | `REDACTED` | `'[redacted]'` | The replacement text. |
 | `hasSecrets(email)` | `(Pick<IEmail, 'redact'>) => boolean` | `true` when `redact` holds a non-empty value. |
-| `redactText(text, secrets)` | `(string, readonly string[] \| undefined) => string` | Replaces each secret, raw and URI-encoded. |
+
+`redactError(err, secrets)` is in `@spinajs/util`; `errorMessage()` of `@spinajs/exceptions` gives the redacted text of the result.
 
 ## Services and extension points
 
@@ -26,7 +27,7 @@
 | --- | --- | --- | --- | --- |
 | Redaction helpers | plain functions | as above | | Call them from custom transports, mailers and `EmailService` overrides. |
 
-`EmailPasswordMailer` and the `@spinajs/teams` invitation mailer both build on these: they put the token and the link into `redact` and wrap their own errors with `redactText()`.
+`EmailPasswordMailer` and the `@spinajs/teams` invitation mailer both build on these: they put the token and the link into `redact` and wrap their own errors with `redactError()`.
 
 ## Important behaviour
 
@@ -76,8 +77,9 @@ export async function sendSignInCode(address: string, code: string, link: string
 ### Wrap your own mailer's errors
 
 ```ts sample
-import { IOFail } from '@spinajs/exceptions';
-import { emailSend, redactText } from '@spinajs/email';
+import { errorMessage, IOFail } from '@spinajs/exceptions';
+import { emailSend } from '@spinajs/email';
+import { redactError } from '@spinajs/util';
 
 export async function sendApiKey(address: string, apiKey: string): Promise<void> {
   const secrets = [apiKey];
@@ -85,7 +87,7 @@ export async function sendApiKey(address: string, apiKey: string): Promise<void>
     await emailSend({ connection: 'main', to: [address], subject: 'Your new API key', text: `Key: ${apiKey}`, redact: secrets });
   } catch (err) {
     // No cause: anything hanging off the original error may hold the key.
-    throw new IOFail(`The API key mail was not sent: ${redactText(err instanceof Error ? err.message : String(err), secrets)}`);
+    throw new IOFail(`The API key mail was not sent: ${errorMessage(redactError(err, secrets))}`);
   }
 }
 ```

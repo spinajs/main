@@ -1,8 +1,8 @@
 import { DI } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { InvalidArgument, InvalidOperation, IOFail } from '@spinajs/exceptions';
+import { errorMessage, InvalidArgument, InvalidOperation, IOFail } from '@spinajs/exceptions';
+import { redactError } from '@spinajs/util';
 import { EmailService, IEmail, PasswordMailConfiguration } from './interfaces.js';
-import { redactText } from './redact.js';
 import { PASSWORD_MAIL_DEFAULTS } from './schemas/email.smtp.configuration.js';
 
 /** `AuthnMailPurpose` of `@spinajs/authn-local`. */
@@ -85,7 +85,7 @@ export class EmailPasswordMailer {
       await service.send(email);
     } catch (err) {
       // No cause: anything hanging off the original error may hold the secret, not only its message.
-      throw new IOFail(`The ${mail.purpose} password mail was not sent: ${redactText(err instanceof Error ? err.message : String(err), secrets)}`);
+      throw new IOFail(`The ${mail.purpose} password mail was not sent: ${errorMessage(redactError(err, secrets))}`);
     }
   }
 
