@@ -68,7 +68,8 @@ This still writes the app into `directory`.
 | --- | --- |
 | `committed` | A repository with the commit `Initial commit from create-spinajs` |
 | `initialized` | A repository without a commit, usually because git has no user name and email |
-| `skipped` | No repository: git is missing, `git init` failed, or the folder is inside another repository |
+| `skipped` | No repository: git is missing, or the folder is inside another repository |
+| `failed` | No repository: `git init` failed; git's own message is on the terminal |
 
 A full example is in [Build your own creator](recipes/04-build-your-own-creator.md).
 
