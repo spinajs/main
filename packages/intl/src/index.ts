@@ -96,11 +96,6 @@ export abstract class Intl extends AsyncService {
 @Injectable(Intl)
 export class SpineJsInternationalizationFromJson extends Intl {
   /**
-   * Map with avaible translations, keyed by locale name
-   */
-  public Locales = {};
-
-  /**
    * Logger for this module
    */
   @Logger('Intl')
@@ -372,21 +367,11 @@ export function __translateH(text: string) {
 }
 
 export function guessLanguage(lang?: string) {
-  if (!lang) {
+  if (lang) return lang;
 
-    if (typeof AsyncLocalStorage === 'function') {
-      const store = DI.get(AsyncLocalStorage);
-      if (store) {
-        const storage = store.getStore() as IIntlAsyncStorage;
-        if (storage && storage.language) {
-          return storage.language;
-        }
-      }
-    }
-
-  }
-
-  return lang ?? DI.get(Configuration)!.get<string>('intl.defaultLocale');
+  // not a function in the browser
+  const storage = typeof AsyncLocalStorage === 'function' ? (DI.get(AsyncLocalStorage)?.getStore() as IIntlAsyncStorage | undefined) : undefined;
+  return storage?.language || defaultLanguage();
 }
 
 export function defaultLanguage() {
