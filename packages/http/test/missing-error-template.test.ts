@@ -140,13 +140,12 @@ describe('A missing error template', function () {
     }
   });
 
-  it('answers a client that does not accept HTML with plain text', async () => {
+  it('answers a client that does not accept HTML with 400 and JSON', async () => {
     const res = await req().get('templated/rendered').set('Accept', 'application/json').timeout(5000);
 
-    expect(res).to.have.status(500);
-    expect(res).to.have.header('content-type', /^text\/plain/);
-    const ticket = /ticket (\w+)/.exec(res.text)?.[1];
-    expect(ticket, res.text).to.be.a('string');
-    expect(logsWith(ticket ?? '')).to.have.lengthOf(1);
+    expect(res).to.have.status(400);
+    expect(res).to.have.header('content-type', /^application\/json/);
+    expect(res.body).to.deep.equal({ error: { message: 'invalid request content type', code: 400 } });
+    expect(logsWith('fatal page')).to.be.empty;
   });
 });
