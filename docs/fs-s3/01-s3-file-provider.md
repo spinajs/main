@@ -78,9 +78,9 @@ fs: {
 
 | Method | S3 call | Behaviour |
 | --- | --- | --- |
-| `write(path, data, encoding?)` | `Upload` (multipart) | Stores `hash` (SHA-256) and `md5` metadata. A string `data` is stored as bytes in `encoding` (default `utf8`). |
+| `write(path, data, encoding?)` | `Upload` (multipart) | Stores `hash` (SHA-256) metadata. A string `data` is stored as bytes in `encoding` (default `utf8`). |
 | `writeStream(path, options?)`, `writeStream(path, source, options?)` | `Upload` with a `PassThrough` body: one `PutObject` up to 5 MiB, a multipart upload above | Returns the `PassThrough`. `options.contentType` becomes `ContentType`, `options.metadata` becomes `Metadata` (stored as given; S3 lower-cases the keys; the 2 KB metadata limit applies), `options.exclusive` sends `IfNoneMatch: '*'`. The stream emits `close` once the object is stored, and `error` when the upload fails (`ResourceDuplicated` for a refused exclusive write, else `IOFail`), also after `finish`. A source that fails or closes before its end fails the stream; a destroyed stream stores nothing. Computes no `hash` metadata. See [Write stream options](../fs/02-file-operations.md#write-stream-options). |
-| `upload(srcPath, destPath?)` | `Upload` | `srcPath` must be an **absolute** local path. `destPath` defaults to `basename(srcPath)`. Sets `ContentType` to the detected `MimeType`. Stores file info and hashes; see [Object metadata](03-object-metadata.md). |
+| `upload(srcPath, destPath?)` | `Upload` | `srcPath` must be an **absolute** local path. `destPath` defaults to `basename(srcPath)`. Sets `ContentType` to the detected `MimeType`. Stores file info and the hash; see [Object metadata](03-object-metadata.md). |
 | `read(path, encoding?)` | `GetObject` | Holds the whole object in memory; use `readStream()` for a large one. |
 | `readStream(path, encoding?)` | `GetObject` | Returns the response body. With `encoding`, returns it decoded by `iconv-lite`. A body that breaks off is an `error` event of the returned stream; destroying the returned stream closes the body. |
 | `download(path)` | `GetObject` | Writes to a `fs-temp-s3` temp path with the same extension and returns that local path. The caller deletes it. |

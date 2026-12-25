@@ -1,4 +1,5 @@
 import 'mocha';
+import { createHash } from 'crypto';
 import { once } from 'events';
 import { mkdtempSync, rmSync } from 'fs';
 import { writeFile } from 'fs/promises';
@@ -47,6 +48,13 @@ function stubbed(reply: (command: unknown) => unknown, logger: unknown = quiet) 
   Object.defineProperty(s3, 'S3', { value: client });
   Object.defineProperty(s3, 'Logger', { value: logger });
   return { s3, sent };
+}
+
+async function localFile(dir: string, name: string, content: Buffer): Promise<string> {
+  const path = join(dir, name);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp path of this test
+  await writeFile(path, content);
+  return path;
 }
 
 const refused = (status: number) => () => {
@@ -191,14 +199,41 @@ describe('fs s3 exclusive multipart refusal, abort failing (no server)', functio
 
   it('upload: still ResourceDuplicated, and an AbortMultipartUpload was sent', async () => {
     const { s3, sent } = stubbed(multipartRefusedThenAbortFails);
-    const src = join(dir, 'big.bin');
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp path of this test
-    await writeFile(src, BIG);
+    const src = await localFile(dir, 'big.bin', BIG);
     const doUpload = (s3 as unknown as { doUpload(src: string, dest: string, options: { exclusive: boolean }): Promise<void> }).doUpload.bind(s3);
 
     await expect(doUpload(src, 'taken.bin', { exclusive: true })).to.be.rejectedWith(ResourceDuplicated);
 
     expect(sent.filter((c) => c instanceof AbortMultipartUploadCommand)).to.have.length(1);
+  });
+});
+
+describe('fs s3 stored content hash (no server)', () => {
+  let dir: string;
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), 'fs-s3-hash-'));
+  });
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => sinon.restore());
+
+  const metadata = (sent: Command[]) => sent.find((c) => c instanceof PutObjectCommand)?.input.Metadata;
+
+  it('write() stores the SHA-256 of the bytes it sends, and nothing else', async () => {
+    const { s3, sent } = stubbed(() => ({}));
+
+    await s3.write('a.txt', 'zażółć', 'utf16le');
+
+    expect(metadata(sent)).to.deep.equal({ hash: createHash('sha256').update(Buffer.from('zażółć', 'utf16le')).digest('hex') });
+  });
+
+  it('upload() stores the SHA-256 of the file and no MD5', async () => {
+    const { s3, sent } = stubbed(() => ({}));
+    const src = await localFile(dir, 'a.txt', SMALL);
+
+    await s3.upload(src, 'a.txt');
+
+    expect(metadata(sent)).to.include({ hash: createHash('sha256').update(SMALL).digest('hex') });
+    expect(metadata(sent)).to.not.have.property('md5');
   });
 });
 
