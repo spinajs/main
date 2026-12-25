@@ -415,7 +415,7 @@ export class RedisThrottleStore extends ThrottleStore {
 - Counting is per client address, the one `RealIp` resolves for authn too. Set [`http.trustProxy`](17-client-ip-and-trust-proxy.md) behind a proxy, or every client shares the proxy's counter.
 - `MemoryThrottleStore` limits per process; with N instances the effective limit is N × `limit`.
 - A failing store answers the request with the store's error (500), it does not let the request through.
-- `@RateLimit` with `limit: 0` closes the route; an `http.throttle` rule needs a `limit` of at least 1.
+- `limit: 0` is not "unlimited": `@RateLimit` closes the route, an `http.throttle` rule refuses every request it covers.
 - `X-RateLimit-*` headers are opt-in, for `http.throttle` rules and `@RateLimit` alike: set `headers: true`.
 
 ## Best practices

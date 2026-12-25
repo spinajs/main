@@ -36,7 +36,7 @@ export class TracingMiddleware extends ServerMiddleware {
   constructor() {
     super();
     // First of the server middlewares, so the span covers all of them and RequestId (1) reads its ids.
-    // `http.bodyLimits` and `http.middlewares` (body parsers) are mounted before every server middleware and stay outside it.
+    // `http.middlewares`, and `http.bodyLimits` when that list holds a handler of the app, are mounted earlier and stay outside it.
     this.Order = -3;
   }
 

@@ -46,8 +46,7 @@ const http = {
   http: {
     /**
      * Cookie defaults. This MUST live under `http.` - every consumer reads
-     * `http.cookie.secret` ( responses, @FromCookie, the rbac session middleware ),
-     * and the parser that makes signed cookies work is bound to it.
+     * `http.cookie.secret` ( responses, `@Cookie`, `CookieParserMiddleware` ).
      *
      * Override the secret per app: this default is public, and signed cookies are
      * only as trustworthy as the key that signs them.
