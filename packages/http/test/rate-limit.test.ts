@@ -396,6 +396,14 @@ describe('RateLimitMiddleware', () => {
     it('keys ip by default', async () => {
       expect(new RateLimitMiddleware(1, 60).by).to.eq('ip');
     });
+
+    it('counts a principal under its type, escaped, and its id', async () => {
+      const store = new MemoryThrottleStore();
+      const increment = sinon.spy(store, 'increment');
+      const mw = await registered(await makeMiddleware({ limit: 5, windowSeconds: 60, by: 'principal' }, {}, store));
+      await run(mw, { realIp: '1.2.3.4', Principal: { ...user('u:1'), type: 'a:b%' } });
+      expect(increment.firstCall.args[0].endsWith(':principal:a%3Ab%25:u:1'), increment.firstCall.args[0]).to.eq(true);
+    });
   });
 
   describe('declared unlimited: { config: false }', () => {

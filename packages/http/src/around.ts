@@ -3,6 +3,7 @@ import type { Log } from '@spinajs/log';
 import { UnexpectedServerError } from '@spinajs/exceptions';
 import type { HttpMiddleware, IController, IMiddlewareContext, IRoute, IRouteOutcome, Request, RouteMiddleware } from './interfaces.js';
 import { RouteAnsweredInPlace, RouteClientGone } from './exceptions.js';
+import { named } from './guards.js';
 import { markStage, noteRouteError, routeErrorOf } from './errors/on-error.js';
 import { DeferredCapture, attachResponseCapture, responseCaptureOf } from './response-capture.js';
 import type { CapturedJsonReply } from './response-capture.js';
@@ -180,6 +181,5 @@ function aroundHandler(middleware: AroundMiddleware, scope: AroundScope, log: Lo
     void runAround();
   };
 
-  Object.defineProperty(handler, 'name', { value: name, writable: true });
-  return handler;
+  return named(handler, name);
 }
