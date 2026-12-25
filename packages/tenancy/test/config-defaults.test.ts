@@ -3,11 +3,20 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
 
-import shipped from '../src/config/tenancy.js';
 import { TENANCY_CONFIGURATION_SCHEMA, TenancyConfigBootstrapper } from '../src/index.js';
 import { tenancyApp } from './support/app.js';
 
-describe('tenancy shipped config', () => {
+const HTTP_DEFAULTS = {
+  resolvers: ['domain', 'subdomain', 'path', 'header', 'principal', 'session'],
+  header: 'x-tenant',
+  unknownTenant: 404,
+  baseDomains: [],
+  pathParam: 'tenant',
+  principalAttribute: 'tenant',
+  sessionKey: 'tenant',
+};
+
+describe('tenancy configuration defaults', () => {
   let app: TestApp | undefined;
 
   afterEach(async () => {
@@ -15,18 +24,20 @@ describe('tenancy shipped config', () => {
     app = undefined;
   });
 
-  it('ships the defaults the schema fills into an unset tenancy section', async () => {
+  it('come from the schema, which leaves tenancy.access unset', async () => {
     app = await tenancyApp();
-    expect(app.config.get('tenancy')).to.deep.eq(shipped.tenancy);
+    expect(app.config.get('tenancy')).to.deep.eq({
+      registry: 'ConfigTenantRegistry',
+      registryCacheMs: 5000,
+      config: { overridable: [] },
+      tenants: [],
+      http: HTTP_DEFAULTS,
+    });
   });
 
-  it('leaves tenancy.access unset, so the access check is picked from those registered', () => {
-    expect(shipped.tenancy).to.not.have.property('access');
-  });
-
-  it('fills the http defaults of a tenancy section that sets other keys', async () => {
+  it('fill the http keys of a tenancy section that sets other keys', async () => {
     app = await tenancyApp({ registryCacheMs: 0 });
-    expect(app.config.get('tenancy.http')).to.deep.eq(shipped.tenancy.http);
+    expect(app.config.get('tenancy.http')).to.deep.eq(HTTP_DEFAULTS);
     expect(app.config.get('tenancy.registry')).to.eq('ConfigTenantRegistry');
   });
 });

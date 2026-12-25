@@ -4,11 +4,16 @@ import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 
-import shipped from '../src/config/audit-orm.js';
 import '../src/index.js';
 import '../src/queue/index.js';
 
 const SECTIONS = ['seal', 'ship', 'queue'] as const;
+
+const DEFAULTS = {
+  seal: { settleSeconds: 30, batchSize: 1000, maxSeals: 100, keys: [], keylessUpTo: {} },
+  ship: { batchSize: 200, maxBatches: 50, deliverTimeoutMs: 30000, runBudgetMs: 300000 },
+  queue: { maxMessageBytes: 200000 },
+};
 
 async function sectionsOf(config: Record<string, unknown>): Promise<Record<string, unknown>> {
   const app = await createTestApp({ config });
@@ -20,15 +25,14 @@ async function sectionsOf(config: Record<string, unknown>): Promise<Record<strin
   }
 }
 
-describe('audit-orm shipped config', function () {
+describe('audit-orm configuration defaults', function () {
   this.timeout(30000);
 
-  it('holds the schema defaults of audit.seal, audit.ship and audit.queue', async () => {
-    expect(Object.keys(shipped)).to.deep.eq(['audit']);
-    expect(await sectionsOf({})).to.deep.eq(shipped.audit);
+  it('of audit.seal, audit.ship and audit.queue come from the schemas', async () => {
+    expect(await sectionsOf({})).to.deep.eq(DEFAULTS);
   });
 
-  it('passes the schemas unchanged', async () => {
-    expect(await sectionsOf(structuredClone(shipped))).to.deep.eq(shipped.audit);
+  it('pass the schemas unchanged', async () => {
+    expect(await sectionsOf({ audit: structuredClone(DEFAULTS) })).to.deep.eq(DEFAULTS);
   });
 });
