@@ -4162,13 +4162,13 @@
   },
   "packages/http/src/response-methods/file.ts": {
     "@typescript-eslint/no-floating-promises": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     },
     "promise/catch-or-return": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/http/src/response.ts": {

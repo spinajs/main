@@ -318,6 +318,16 @@ describe('http & controller tests', function () {
     expect(response.header['content-length']).to.be.not.null;
   });
 
+  it('sends a json file with its name, status and headers', async () => {
+    const response = await req().get('files/jsonExport').send();
+
+    expect(response).to.have.status(201);
+    expect(response).to.have.header('content-type', 'application/json; charset=utf-8');
+    expect(response).to.have.header('content-disposition', `attachment; filename*=UTF-8''export%20%C5%BC.json`);
+    expect(response).to.have.header('x-rows', '1');
+    expect(response.body).to.deep.eq([{ foo: 'bar' }]);
+  });
+
   it('Should get an in-memory buffer with its mime type', async () => {
     const response = await req().get('files/buffer').send();
 
