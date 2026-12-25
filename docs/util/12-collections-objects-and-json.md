@@ -39,14 +39,11 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `withoutOwnPath(from, path)` | A copy of `from` without the value at `path`; a path that is not there gives a shallow copy. A one-segment list is a literal key: `withoutOwnPath(settings, ['mail.from'])` removes the own key `'mail.from'`. Throws like `withOwnPath` |
 | `unsafeKeyIn(value)` | The first own unsafe key at any depth of objects and arrays, or `undefined`: `unsafeKeyIn(JSON.parse('{"a":{"__proto__":{}}}'))` gives `'__proto__'`. Cycles are walked once |
 | `isPathPrefix(prefix, path)` | Whether the segment list `prefix` leads `path`; equal lists and `[]` count: `isPathPrefix(['a'], ['a', 'b'])` is `true` |
-| `copyPlainData(v, { maxDepth = 32, maxValues = 10_000 })` | A deep copy of primitives, arrays, Dates (any realm) and strict plain objects; unsafe keys dropped. Throws `TypeError` on a cycle or a non-data value (Map, class instance, function, symbol) and `RangeError` past a limit |
-| `deepEqual(a, b, { maxWork = 10_000, maxDepth = 64 })` | Bounded structural equality of plain data; see [Important behaviour](#important-behaviour) |
-| `deepMerge(base, over, { arrays = 'replace' })` | A new object: strict plain objects merge recursively, `undefined` in `over` keeps the base value, anything else replaces. `arrays: 'concat'` appends `over` items to base items, as configuration files merge. Unsafe keys dropped; throws `TypeError` when an argument is not a strict plain object, or on a cycle |
 | `deepFreeze(v, { skipDates? })` | Freezes `v` and everything reachable through own enumerable properties, in place, and returns `v`. Buffers and typed arrays stay mutable; with `skipDates: true` Dates do too |
 | `omitUndefined(value)` | A shallow copy without the own keys whose value is `undefined`, so `'key' in copy` sees only what was set |
 | `frozenCopy(v, maxDepth = 16)` | A frozen deep copy of plain data. `Date`s are copied and their setters throw. Values nested deeper than `maxDepth` become `undefined` |
 
-The option types are `CopyPlainDataOptions`, `DeepEqualOptions` and `DeepMergeOptions`.
+To copy a value use `structuredClone`, to compare two use `isDeepStrictEqual` of `node:util`, and to merge objects use `mergeWith` of lodash. Without a customizer, `mergeWith` mixes arrays by position; a customizer that returns an array as it is shares it with the input, so return `_.cloneDeep()` of it.
 
 ### JSON with `Map`, `Set` and `Date`
 
@@ -106,7 +103,6 @@ console.log(back.balances.get('ann'), back.tags.has('vip'));
 
 - `reviver` converts **any** object with `dataType: 'Map'`, `'Set'` or `'Date'`, including your own data that happens to use that field name.
 - `JSON.stringify` calls `toJSON()` before the replacer, so `replacer` reads a Date from the holder (`this`). Called as a plain function (`replacer(key, value)`, no holder) it cannot see the Date, which stays an ISO string. A `TimeSpan` always reaches it as a string and comes back as a string.
-- `deepEqual` compares primitives by `Object.is` (`0` and `-0` differ), Dates by time, and arrays and plain objects by own enumerable data properties with equal key sets (`{ x: undefined }` is not `{}`); both sides must share a prototype. A Map, Set, typed array, boxed primitive or class instance is equal only to itself. It never runs a getter (a Proxy still runs its traps) and answers `false` past `maxWork` or `maxDepth`.
 - `deepFreeze` does not freeze `Map` or `Set` contents: they are not own enumerable properties.
 - `frozenCopy` turns a `Map`, `Set`, typed array or class instance into a plain object of its own enumerable properties; a `Map` or `Set` becomes `{}`. Its `Readonly<T>` type is only true for plain data.
 - A frozen copy's `Date` blocks its setters, but `Date.prototype.setTime.call(d, 0)` still changes it.
