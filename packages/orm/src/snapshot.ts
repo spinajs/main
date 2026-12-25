@@ -8,7 +8,8 @@ import type { IModelDescriptor, IValueConverter } from './interfaces.js';
  *
  * `Columns` holds a *value copy* of every column at the moment the model was hydrated from
  * the database. `Relations` holds, per relation name, the primary keys of the members that
- * were present when that relation was populated.
+ * were present when that relation was populated. `LinkKeys` holds, per many-to-many relation and in
+ * the same order, the values their junction rows hold.
  *
  * Both must be copies. If a snapshot aliases live state, a later mutation changes the
  * baseline as well, the diff is empty, and `save()` silently does nothing.
@@ -16,12 +17,14 @@ import type { IModelDescriptor, IValueConverter } from './interfaces.js';
 export interface IModelSnapshot {
   Columns: Map<string, unknown>;
   Relations: Map<string, unknown[]>;
+  LinkKeys: Map<string, unknown[]>;
 }
 
 export function createSnapshot(): IModelSnapshot {
   return {
     Columns: new Map<string, unknown>(),
     Relations: new Map<string, unknown[]>(),
+    LinkKeys: new Map<string, unknown[]>(),
   };
 }
 

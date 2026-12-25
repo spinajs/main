@@ -254,10 +254,19 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     if (typeof relation[Symbol.iterator] === 'function') {
+      const members = [...(relation as Iterable<ModelBase>)];
       this.__snapshot__.Relations.set(
         name,
-        [...(relation as Iterable<ModelBase>)].map((m) => m.PrimaryKeyValue),
+        members.map((m) => m.PrimaryKeyValue),
       );
+
+      const descriptor = this.ModelDescriptor?.Relations.get(name);
+      if (descriptor?.Type === RelationType.ManyToMany) {
+        this.__snapshot__.LinkKeys.set(
+          name,
+          members.map((m) => Reflect.get(m, descriptor.ForeignKey) as unknown),
+        );
+      }
     }
   }
 

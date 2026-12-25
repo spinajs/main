@@ -51,7 +51,7 @@ export interface IRelationDelta {
 /**
  * Junction rows to create, update and destroy for one manyToMany relation on one owner.
  * `Added` holds target models because their keys may not exist yet; `RemovedKeys` holds
- * plain keys because those models are gone from the array.
+ * the values the junction rows hold, because those models are gone from the array.
  */
 export interface IJunctionDelta {
   Descriptor: IRelationDescriptor;

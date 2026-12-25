@@ -115,7 +115,7 @@ function writtenColumns(model: ModelBase): string[] {
 /** What a rolled-back `save()` must put back on its models (column values, versions, keys, diff baselines), so a retry writes the same edits. */
 export function captureWriteState(models: ModelBase[]): () => void {
   const saved = models.map((model) => {
-    const snapshot = model.Snapshot ? Object.assign(createSnapshot(), { Columns: new Map(model.Snapshot.Columns), Relations: new Map(model.Snapshot.Relations) }) : null;
+    const snapshot = model.Snapshot ? Object.assign(createSnapshot(), { Columns: new Map(model.Snapshot.Columns), Relations: new Map(model.Snapshot.Relations), LinkKeys: new Map(model.Snapshot.LinkKeys) }) : null;
     return { model, snapshot, values: writtenColumns(model).map((c): [string, unknown] => [c, Reflect.get(model, c)]) };
   });
 
