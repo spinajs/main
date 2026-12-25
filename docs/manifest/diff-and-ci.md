@@ -166,7 +166,7 @@ Types are compared structurally through the schemas the build derived, following
 
 ### Permissions
 
-The `permissions` section compares what each route requires: its `@Access` permissions, those of its controller, and its policies.
+The `permissions` section compares what each route requires: its `@Access` permissions, those of its controller, and its policies. The permissions of one `@Access` are one requirement, because any of them is enough: `note:read OR note:write`.
 
 | Change | Breaking |
 | --- | --- |
@@ -211,14 +211,14 @@ An escape is matched by its file, its model and its reason, not by its line: mov
 
 ### Authz
 
-The `authz` section compares the manifest `authz` sections: entry-point access, access resources, `spinajs-authz-ignore` comments and the policy hash. An entry point is keyed `<kind> <id>` (`socket-command notes.add`). Its access is printed with its OR/AND structure: `(note:read AND note:write) OR (note:audit)`, an access policy's options object after its permissions (`(note:read {"allowAnonymous":true})`). `Public` and `AllowAnonymous` are open declarations, not guards. `isOpenAccess(groups)` of `@spinajs/manifest` applies the same reading to one entry point: it is open with no group, or with one group of open declarations alone; an empty group is ignored, as the route builder drops it.
+The `authz` section compares the manifest `authz` sections: entry-point access, access resources, `spinajs-authz-ignore` comments and the policy hash. An entry point is keyed `<kind> <id>` (`socket-command notes.add`). Its access is printed with its OR/AND structure. The permissions of one `@Access` or `@SocketAccess` are alternatives, `(note:read OR note:write)`; the policies of one group are all required, `(note:read AND OwnerPolicy)`; groups are alternatives again. An access policy's options object stands after its permissions (`(note:read {"allowAnonymous":true})`). `Public` and `AllowAnonymous` are open declarations, not guards. `isOpenAccess(groups)` of `@spinajs/manifest` applies the same reading to one entry point: it is open with no group, or with one group of open declarations alone; an empty group is ignored, as the route builder drops it.
 
 | Row | Breaking | Widening |
 | --- | --- | --- |
 | An unguarded entry point gets a guard, or anonymous callers stop reaching it | yes | no |
-| A guard removed, a requirement dropped or swapped (`note:admin` to `note:read`), an alternative added, a literal resource changed | no | yes |
+| A guard removed, a requirement dropped or swapped (`note:admin` to `note:read`), a permission added to an `@Access` or `@SocketAccess` list, another alternative added, a literal resource changed | no | yes |
 | Anonymous callers start reaching the entry point (`allowAnonymous: true`, `@AllowAnonymous`) | no | yes |
-| A requirement added, an alternative removed (whoever passes now passed before) | no | no |
+| A requirement added, a permission taken off a list, another alternative removed (whoever passes now passed before) | no | no |
 | An access resource removed: its lists stop being filtered | no | yes |
 | An access resource added, an ignore comment added or removed, the policy hash changed | no | no |
 

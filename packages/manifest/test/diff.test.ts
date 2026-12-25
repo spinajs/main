@@ -408,7 +408,7 @@ describe('diffManifest', () => {
       routeOf(head, 'get', '/users/:id').access = ['user:read', 'user:audit'];
       const change = find(diffManifest(base, head).changes, 'permissions', 'GET /users/:id');
       expect(change).to.include({ breaking: false });
-      expect(change?.detail).to.equal('user:audit now required on GET /users/:id');
+      expect(change?.detail).to.equal('user:audit OR user:read now required on GET /users/:id; user:read no longer required on GET /users/:id');
     });
 
     it('dropped permission is not breaking', () => {
