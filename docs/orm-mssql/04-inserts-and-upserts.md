@@ -90,7 +90,7 @@ These cases reach [write-capture](../orm/25-write-capture.md) observers as an in
 
 ### Upsert
 
-1. `InsertBehaviour.InsertOrUpdate` or `insert().onDuplicate(columns).update([...])` sets `QueryContext.Upsert`. Without `columns`, a model query uses its unique columns, or its primary key when none is unique (SQL Server's `tableInfo()` flags only UNIQUE constraints, so a model without one merges on its key).
+1. `InsertBehaviour.InsertOrUpdate` or `insert().onDuplicate(columns).update([...])` sets `QueryContext.Upsert`. [Which row an upsert matches](#which-row-an-upsert-matches) lists the columns each call merges on.
 2. `MsSqlOnDuplicateQueryCompiler.compile()` throws `OrmException('no unique columns defined in table <table>')` when the target is empty (a model with neither a unique column nor a primary key).
 3. It builds the source from the inserted values of the unique columns and matches on all of them:
 
@@ -116,7 +116,7 @@ WHEN NOT MATCHED THEN INSERT ([Id],[sku],[owner_id]) VALUES (?,?,?)
 
    A row of another owner is "updated" to its own values, so it still comes back through `OUTPUT` and the model learns its key. `WHEN MATCHED AND <guard>` would skip the row and report no key. See [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts).
 
-4. The upsert of a model compiles to [the keys batch](#the-keys-batch) with the `OUTPUT` clause after the `MERGE`, and `executeOnDb()` returns the same object as for an insert: `RowsAffected` is the `MERGE`'s own count (`1` for a row inserted or updated), `InsertedKeys` the key of that row. An upsert without a model keeps `; SELECT SCOPE_IDENTITY() as ID;` and `executeOnDb()` returns the `[{ ID }]` rows; `MsSqlServerResponseMapper.read()` reports their count as `RowsAffected` and the last row's `ID` as `LastInsertId`, `0` when it is `NULL`.
+4. The upsert of a model compiles to [the keys batch](#the-keys-batch) with the `OUTPUT` clause after the `MERGE`, and `executeOnDb()` returns the same object as for an insert: `RowsAffected` is the `MERGE`'s own count (`1` for a row inserted or updated), `InsertedKeys` the key of that row. An upsert without a model, or of a model whose key the batch cannot output (one the caller supplies, for example), keeps `; SELECT SCOPE_IDENTITY() as ID;` and `executeOnDb()` returns the `[{ ID }]` rows; `MsSqlServerResponseMapper.read()` reports their count as `RowsAffected` and the last row's `ID` as `LastInsertId`, `0` when it is `NULL`.
 5. An upsert takes one row. `MsSqlOnDuplicateQueryCompiler.compile()` throws `NotSupported('mssql upsert takes one row per statement, …')` before the `MERGE` is sent, also when `MaxBindings` / `MaxInsertRows` would split the insert into statements of one row: the `MERGE` matches and inserts a single source row. Upsert one row per call, inside one `transaction()` when the rows belong together:
 
 ```ts
@@ -126,6 +126,21 @@ await driver.transaction(async () => {
   }
 });
 ```
+
+### Which row an upsert matches
+
+The `MERGE` joins its columns with `AND`, against the inserted values:
+
+| Call | Columns of the `ON` condition |
+| --- | --- |
+| `onDuplicate(columns)` | exactly these; works without a model too |
+| `onDuplicate()` of a model query | every column of a `UNIQUE` constraint at once, else the primary key |
+| `Model.insert(row, InsertOrUpdate)` | the one unique index other than the key that the row carries in full, else the key |
+| `model.insert(InsertOrUpdate)` | the primary key when the model holds it, else as `Model.insert()` |
+
+- For `UNIQUE (TenantId, Code)` a row with both merges `ON` both; a row with only `Code` merges on the key, so it never overwrites the row of another tenant that holds the same `Code`.
+- A row that carries two or more unique indexes in full leaves nothing to choose, so it is matched as by `onDuplicate()` without columns. A stored row equal in only one of them does not match: the `MERGE` inserts, and fails with `UniqueViolation`. Name the columns with `onDuplicate(columns)` on a table with several unique constraints.
+- A `CREATE UNIQUE INDEX` counts as a unique index; a filtered or disabled index does not, an index that holds the whole key, such as `UNIQUE (TenantId, Id)`, is implied by the key and is never chosen, and `INCLUDE` columns are not part of a target. The indexes come from `tableInfo()`'s `UniqueConstraints` (see [`tableInfo()`](01-configuration.md#important-behaviour)).
 
 ## Services and extension points
 
@@ -222,8 +237,6 @@ export class InsertMissingMsSqlDriver extends MsSqlOrmDriver {
 - **Any unique key counts, and identities are spent.** A duplicate under any unique constraint or index of the table is ignored, not only the one the caller had in mind. A duplicate key that a trigger raises in another table is not ignored: the insert fails. A refused insert still uses up an `IDENTITY` value. A model inserted with `InsertOrIgnore` whose row was ignored keeps an empty key.
 - **`InsertBehaviour.InsertOrReplace` throws** `OrmException('mssql insert or replace is not supported')` at compile time. Use `InsertBehaviour.InsertOrUpdate`.
 - **An upsert takes one row per statement.** Several rows with `onDuplicate()` throw `NotSupported` before the `MERGE` is sent. Upsert the rows one at a time, in one `transaction()` when they belong together.
-- **`MERGE` matches on every unique column**, joined with `AND`, against the inserted values. It works on a builder query without a model: `driver.insert().into('t').values({...}).onDuplicate('Email').update(['Name'])`.
-- **A model upsert matches on one unique index, as a whole.** `Model.insert(row, InsertOrUpdate)` merges on the one unique index other than the key that the row carries in full, else on the key. For `UNIQUE (TenantId, Code)` a row with both merges `ON` both; a row with only `Code` merges on the key, so it never overwrites the row of another tenant that holds the same `Code`. A `CREATE UNIQUE INDEX` counts as well; a filtered or disabled index does not, an index that holds the whole key, such as `UNIQUE (TenantId, Id)`, is implied by the key and is never chosen, and `INCLUDE` columns are not part of a target. The indexes come from `tableInfo()`'s `UniqueConstraints` (see [`tableInfo()`](01-configuration.md#important-behaviour)).
 - **`SCOPE_IDENTITY()` after a `MERGE` that updated is not reliable.** On a fresh session it is `NULL`; on a pooled session that inserted before, it can be the identity of that earlier insert, in another table. `LastInsertId` of an upsert is therefore no key; the key of a model upserted with `InsertOrUpdate` comes from `OUTPUT`.
 - **Large batches are split.** `MaxBindings` is `2000` and `MaxInsertRows` `1000`, so a multi-row insert becomes several statements of at most 1000 rows and 2000 parameters, run in one transaction, or in one savepoint of the caller's transaction.
 
