@@ -65,7 +65,7 @@ sequenceDiagram
 | `IdentifierQuoter` | `BacktickIdentifierQuoter` (`@spinajs/orm-sql`) | | [Query dialect](06-query-dialect.md) |
 | `LiteralQuoter` | `SqlLiteralQuoter` (`@spinajs/orm-sql`) | | [Query dialect](06-query-dialect.md) |
 
-Every other token (`SelectQueryCompiler`, `WhereStatement`, `BooleanValueConverter`, ...) keeps the shared class `SqlDriver.resolve()` registered; see [What `SqlDriver.resolve()` registers](../orm-sql/01-sql-driver.md#what-sqldriverresolve-registers). `OrmDriver.resolve()` adds `StandardObjectToSqlConverter`, `JsonValueConverter`, `UuidConverter` and `UniversalValueConverter`.
+Every other token (`SelectQueryCompiler`, `WhereStatement`, `BooleanValueConverter`, ...) keeps the shared class `SqlDriver.resolve()` registered; see [What `SqlDriver.resolve()` registers](../orm-sql/01-sql-driver.md#what-sqldriverresolve-registers). `OrmDriver.resolve()` adds `StandardObjectToSqlConverter`, `JsonValueConverter`, `UuidConverter`, `UniversalValueConverter`, `Int64ValueConverter`, and `TableMigrationLock` as `MigrationLock`.
 
 `@SqlDialect(SQLITE_SQL_DIALECT)` on the class records a `SqlDialectProfile` named `sqlite` in the build manifest: the parser grammar, the placeholder form and the JavaScript type each column family has in a raw row. `spinajs doctor`, the ESLint rule for raw SQL and [schema diff](../orm/19-schema-diff.md#native-types-come-from-the-driver) read it. A subclass under its own driver string inherits the profile at run time, but the manifest lists it under `orm-driver-sqlite` only: map the connection to `sqlite` under `spinajs.orm.dialects` in the `package.json` of the app. See [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
 
@@ -92,7 +92,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Driver class | `'orm-driver-sqlite'` and `SqliteOrmDriver`, new instance per connection | `SqliteOrmDriver` | your subclasses | Own `@Injectable('<string>')` per subclass, or `DI.register(Sub).as('orm-driver-sqlite')` before `Orm` resolves. |
-| Any dialect token | the token in the table above, in `driver.Container`, new instance per resolve | the table above | the `Sql*` class from `@spinajs/orm-sql`, or your subclass | `this.Container.register(Mine).as(<token>)` after `super.resolve()`. |
+| Any dialect token | the token in the table above, in `driver.Container`; new instance per resolve, except `SqlExpressions`, `DatetimeValueConverter`, `ServerResponseMapper` and `ModelToSqlConverter`: one per connection | the table above | the `Sql*` class from `@spinajs/orm-sql`, or your subclass | `this.Container.register(Mine).as(<token>)` after `super.resolve()`. |
 | Driver behaviour | protected / public members of `SqliteOrmDriver` | see [Connection](01-connection.md#services-and-extension-points) | | Override in the subclass. |
 
 What to extend for a replacement:
