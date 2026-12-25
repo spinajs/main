@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import Ajv from 'ajv';
 
-import { HttpConfigBootstrapper } from '../src/bootstrap.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -167,12 +166,8 @@ describe('http configuration schema', () => {
   });
 });
 
-describe('HttpConfigBootstrapper', () => {
-  afterEach(disposeTestApps);
-
-  it('registers the http schema under __configurationSchema__', async () => {
-    await createTestApp({ bootstrap: false, config: {} });
-    new HttpConfigBootstrapper().bootstrap();
+describe('http configuration schema registration', () => {
+  it('registers the schema when the module loads', () => {
     const schemas = (DI.get(Array.ofType('__configurationSchema__' as never)) as unknown[] | null) ?? [];
     expect(schemas).to.include(HTTP_CONFIGURATION_SCHEMA);
   });

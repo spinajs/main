@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 // json2csv parser options, passed to AsyncParser as is: keys not listed here are not checked.
 export const CSV_TEMPLATES_CONFIGURATION_SCHEMA = {
@@ -20,11 +19,3 @@ export const CSV_TEMPLATES_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(CSV_TEMPLATES_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class CsvTemplatesConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(CSV_TEMPLATES_CONFIGURATION_SCHEMA);
-  }
-}

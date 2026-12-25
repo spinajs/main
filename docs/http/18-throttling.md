@@ -347,7 +347,7 @@ export const ReportsRateLimit = configuredRateLimit('reports.rateLimit', REPORTS
 ```
 
 - Pass the same `opts` to both helpers. With `{ headers: false }` the schema refuses a configured `headers` at boot, and every route of the factory refuses it when it mounts. `{ headers: true }` is no lock: the config may still turn them off. Without `opts.headers`, the config decides the headers of each route.
-- Register the schema as the shipped packages do: `registerConfigurationSchemaAtImport` at import and `registerConfigurationSchema` in a `Bootstrapper` (both from `@spinajs/configuration`).
+- Register the schema as the shipped packages do: `registerConfigurationSchemaAtImport` (from `@spinajs/configuration`) at the top level of its module.
 
 ## Services and extension points
 

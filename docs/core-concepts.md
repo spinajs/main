@@ -27,8 +27,8 @@ export async function startApp(): Promise<HttpServer> {
 }
 ```
 
-1. **Imports register.** Importing a package runs its decorators, which put its services into the container. Nothing is built yet.
-2. **Bootstrappers run.** A `Bootstrapper` is a package's startup hook. Typically it registers the schema of the package's configuration.
+1. **Imports register.** Importing a package runs its decorators, which put its services into the container, and registers the schema of the package's configuration. Nothing is built yet.
+2. **Bootstrappers run.** A `Bootstrapper` is a package's startup hook. Typically it replaces a service or adds a process handler.
 3. **The configuration loads.** It decides if the app uses the manifest, merges the config files and checks the result. A wrong value stops the start here.
 4. **The file service** starts. The HTTP server needs at least one file provider, a named place to store files such as a folder on disk.
 5. **The controllers load**, from the manifest or from the folders the setting `system.dirs.controllers` lists.

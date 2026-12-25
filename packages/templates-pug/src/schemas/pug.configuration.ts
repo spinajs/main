@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 // pug Options, passed to pug.compileFile() as is: keys not listed here are not checked.
 export const PUG_TEMPLATES_CONFIGURATION_SCHEMA = {
@@ -23,11 +22,3 @@ export const PUG_TEMPLATES_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(PUG_TEMPLATES_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class PugTemplatesConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(PUG_TEMPLATES_CONFIGURATION_SCHEMA);
-  }
-}

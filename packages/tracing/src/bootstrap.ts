@@ -9,14 +9,14 @@ import type { Sampler } from '@opentelemetry/sdk-trace-base';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import { Autoinject, Bootstrapper, Container, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Configuration, registerConfigurationSchema } from '@spinajs/configuration';
+import { Configuration } from '@spinajs/configuration';
 
 import { TRACER_NAME } from './api.js';
 import { HubSampler, SpanProcessorHub } from './hub.js';
 import { FALLBACK_SERVICE_NAME } from './options.js';
 import type { TracingOptions } from './options.js';
 import { W3C_PROPAGATOR } from './propagator.js';
-import { TRACING_CONFIGURATION_SCHEMA } from './schemas/tracing.configuration.js';
+import './schemas/tracing.configuration.js';
 
 export interface TracingState {
   owner: 'spinajs' | 'external' | 'none';
@@ -143,10 +143,8 @@ export class TracingBootstrapper extends Bootstrapper {
   protected Container!: IContainer;
 
   public bootstrap(): void {
-    // The schema and the listener go to the same container: a child-scope app resolves its own Configuration.
-    registerConfigurationSchema(TRACING_CONFIGURATION_SCHEMA, this.Container);
-
-    // Bootstrappers run before Configuration resolves (cli.ts, createTestApp), so the provider waits for it.
+    // Bootstrappers run before Configuration resolves (cli.ts, createTestApp), so the provider waits for it, in the
+    // container of this bootstrapper: a child-scope app resolves its own Configuration.
     const configuration = this.Container.isResolved(Configuration) ? this.Container.get(Configuration) : null;
     if (configuration) {
       ensureTracing(readTracingOptions(configuration));

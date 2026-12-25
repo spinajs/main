@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 // MJMLParsingOptions, passed to mjml2html() as is: keys not listed here are not checked.
 export const MJML_TEMPLATES_CONFIGURATION_SCHEMA = {
@@ -24,11 +23,3 @@ export const MJML_TEMPLATES_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(MJML_TEMPLATES_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class MjmlTemplatesConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(MJML_TEMPLATES_CONFIGURATION_SCHEMA);
-  }
-}

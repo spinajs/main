@@ -103,14 +103,16 @@ DI.register(EarlyBootstrapper).as(Bootstrapper);
     fs.writeFileSync(
       join(dir, 'modules', 'late.js'),
       `import { Bootstrapper, DI } from '${lib('di')}';
-import { registerConfigurationSchema } from '${lib('configuration')}';
+import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '${lib('configuration')}';
+const lateSchema = { $id: 'late-bootstrappers-late-fixture', $configurationModule: 'lateFixture', type: 'object', properties: { enabled: { type: 'boolean' } } };
 class ConfigImportedBootstrapper extends Bootstrapper {
   async bootstrap() {
     console.log('config-imported bootstrapper ran');
     if (process.env.FIXTURE_LATE === 'throw') throw new Error('config-imported bootstrapper failed');
     if (process.env.FIXTURE_LATE === 'schema') {
-      registerConfigurationSchema({ $id: 'late-bootstrappers-late-fixture', $configurationModule: 'lateFixture', type: 'object', properties: { enabled: { type: 'boolean' } } });
+      registerConfigurationSchema(lateSchema);
     }
+    if (process.env.FIXTURE_LATE === 'import') registerConfigurationSchemaAtImport(lateSchema);
     await import('./nested.js');
   }
 }
@@ -178,6 +180,14 @@ export default { fixture: { port: process.env.FIXTURE_PORT === 'invalid' ? 'not-
 
   it('fails the run when a second-pass bootstrapper registers a schema that refuses a loaded value', () => {
     const result = run({ FIXTURE_LATE: 'schema' });
+
+    expect(result.status).to.not.equal(0);
+    expect(result.stderr).to.contain('lateFixture.enabled must be boolean');
+    expect(result.stdout).to.not.contain('0.0.0');
+  });
+
+  it('fails the run when a module loaded after the configuration registers, at import, a schema that refuses a loaded value', () => {
+    const result = run({ FIXTURE_LATE: 'import' });
 
     expect(result.status).to.not.equal(0);
     expect(result.stderr).to.contain('lateFixture.enabled must be boolean');

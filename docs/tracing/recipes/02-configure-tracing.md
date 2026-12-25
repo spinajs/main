@@ -76,7 +76,7 @@ export async function tracingStatus(): Promise<string> {
 
 ## How it works
 
-1. Importing `@spinajs/tracing` registers `TracingBootstrapper`, which registers the `tracing` config schema. The schema fills the defaults and rejects an unknown sampler type.
+1. Importing `@spinajs/tracing` registers the `tracing` config schema and `TracingBootstrapper`. The schema fills the defaults and rejects an unknown sampler type.
 2. Bootstrappers run before the configuration resolves, so the bootstrapper waits for the `di.resolved.Configuration` event, then calls `readTracingOptions()` and `ensureTracing()`.
 3. `ensureTracing()` does nothing when tracing is disabled or already started. When another OpenTelemetry SDK is already registered, it leaves that SDK in place and reports owner `'external'`.
 4. Otherwise it registers a `BasicTracerProvider` with the service name and resource attributes, an `AsyncLocalStorage` context manager, and the W3C propagator (`traceparent`, `tracestate`, `baggage`). Its only processor is the `SpanProcessorHub`, which exporters attach to.

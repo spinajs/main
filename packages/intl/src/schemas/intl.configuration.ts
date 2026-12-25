@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const INTL_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/intl.configuration.schema.json',
@@ -14,11 +13,3 @@ export const INTL_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(INTL_CONFIGURATION_SCHEMA);
-
-// DI.clearCache() drops the registration made at import; a Bootstrapper makes it again.
-@Injectable(Bootstrapper)
-export class IntlConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(INTL_CONFIGURATION_SCHEMA);
-  }
-}

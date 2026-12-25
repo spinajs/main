@@ -218,7 +218,7 @@ describe('@spinajs/tenancy/scheduler: runs of the scheduler loop', function () {
     clock = new FakeClock(T0);
     app = await createTestApp({
       bootstrap: false,
-      // what SchedulerBootstrapper registers in an app: the schema fills the scheduler defaults
+      // what an import of the package registers in an app: the schema fills the scheduler defaults
       schemas: [SCHEDULER_CONFIGURATION_SCHEMA],
       config: {
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },

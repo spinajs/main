@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { DI } from '@spinajs/di';
 import { Cli } from './index.js';
 import { runPendingBootstrappers } from './bootstrappers.js';
-import { JsFileSource, JsonFileSource, registerManifestSettings } from '@spinajs/configuration';
+import { CONFIGURATION_SCHEMA, JsFileSource, JsonFileSource, registerConfigurationSchema, registerManifestSettings, type IConfigurationSchema } from '@spinajs/configuration';
 import { Configuration, ConfigurationSource, StaticConfigurationSource } from '@spinajs/configuration-common';
 import { reportFatal, resolveCliLog } from './cliLog.js';
 import { importCliModules } from './imports.js';
@@ -23,7 +23,6 @@ async function cli() {
 
     const ran = new Set<object>();
 
-    // Bootstrappers register the configuration schemas; the Configuration applies them when it boots.
     await runPendingBootstrappers(ran);
 
     // `build` replaces the manifest, so a missing, edited or outdated one must not stop it. For `upgrade` a decided mode also
@@ -36,6 +35,9 @@ async function cli() {
 
     // Config files and the system.cli.imports modules load after the first pass and register bootstrappers too.
     await runPendingBootstrappers(ran);
+
+    // A schema those modules register at import only logs a refused value; registering it again throws, which stops the bin.
+    for (const schema of DI.get(Array.ofType<IConfigurationSchema>(CONFIGURATION_SCHEMA.key)) ?? []) registerConfigurationSchema(schema);
 
     const log = resolveCliLog();
 
