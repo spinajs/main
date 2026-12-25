@@ -53,7 +53,7 @@ Form fields, files and raw or XML bodies have no entry in `routeSchemas`. For th
 | `$ref` to a manifest schema | the named schema; recursion through getters or `z.lazy` | |
 | `anyOf` / `oneOf` | `z.union`; `oneOf` with `x-discriminator`: `z.discriminatedUnion`; without: exactly one member must pass | |
 | `allOf` of closed objects | one strict object over all their properties | the server merges them the same way |
-| `allOf` with an open member | `z.intersection` | |
+| `allOf` with an open member | `z.intersection`; in a `<Name>Coerced` schema the members in turn | Ajv converts the value in place, so a member reads what the one before it left |
 | `not`, `if` / `then` / `else` | refines | |
 | `$data`, `$merge`, `$patch`, `range`, `exclusiveRange`, `transform`, `uniqueItemProperties` | mapped as Ajv reads them (see the next table for the rest of `ajv-keywords`) | |
 | `x-explicit: 'partial'` | `z.custom<Name>()` | the server does not check it either |
@@ -69,8 +69,8 @@ Each fallback accepts more than the server, never less, and is reported as a dia
 | `ZOD002` | a format the server's Ajv does not know | no format check; the server does none either |
 | `ZOD003` | a keyword not mapped: `$async`, `instanceof`, `dynamicDefaults`, `select`, `regexp` with flags, a `$merge` it cannot resolve, a keyword an app adds | the keyword is dropped |
 | `ZOD003` | a `contains` in the schema of `items`, `additionalItems`, `additionalProperties` or `patternProperties`: the server answers an empty array there as it answered the item before | the item or property value accepts anything, and a `not`, `if`, `oneOf` or `contains` around it is not checked |
-| `ZOD004` | in a `<Name>Coerced` schema, a keyword that reads a value Ajv coerced in place | may accept more than the server |
-| `ZOD005` | the replay of Ajv's coercions is cut (a recursive `$ref`, or 40 keyword levels) | may accept more than the server |
+| `ZOD004` | in a `<Name>Coerced` schema, a keyword that may read a value another schema converted: a `not` or `if` that holds a `type`, a `contains`, `dependencies` or `patternProperties` when it or a keyword next to it converts, or a converted union that holds two objects, a list of objects or of mixed scalars, an intersection of scalars, a nested named union, or a schema without a `type` | the node that holds the keyword accepts anything; a `$data` keyword is dropped |
+| `ZOD004` | at the root of a `<Name>Coerced` schema, a `oneOf` with a number, or an `anyOf` with a list of numbers | accepts `'1e400'`, which the server refuses where the schema is a property |
 
 An explicit `@Schema` the server validates with `DataValidator` and the app's `validation` options (`coerceTypes: true`, `useDefaults: true` by default) is not mirrored: the generated schema follows the manifest's derived validation. A Standard Schema `@Schema` (a zod schema on the server) without a JSON Schema reaches the client as `z.custom<Name>()`; share the real zod schema through a package both sides import instead.
 
@@ -79,6 +79,7 @@ An explicit `@Schema` the server validates with `DataValidator` and the app's `v
 - A JSON body is never coerced; query, path, header and cookie values are, with Ajv's table (`coerceNumber`, `coerceInteger`, `coerceBoolean`, `coerceNull`, `coerceArray` in `@spinajs/client/formats`). Ids under the strict prefixes `authn.` and `authz.` are never coerced.
 - A value that would become `Infinity` or `NaN` is refused, as the server refuses non-finite numbers.
 - Comparisons (`const`, `enum`, `uniqueItems`) treat an own `valueOf`, `toString` or `__proto__` key as data, as the server does.
+- A union in a `<Name>Coerced` schema is checked when its members are scalars, lists of one scalar type and at most one object (`Filter | null`). Give a filter one object type instead of a union of two if the client has to check it.
 - A generated schema is never stricter than the server. Where it is looser, a diagnostic above names the keyword.
 
 ## Forms with react-hook-form

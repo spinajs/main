@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import type { Manifest } from '@spinajs/manifest';
 import { appBasicManifest, corpusManifest } from './support/fixture.js';
 import { diagnosticsFor, acceptsOpened, acceptsStripped, explainedBy, parity, parityManifest, serverRefusal, serverVerdict, show, subjectOf, zodSchemaOf, type ParitySubject, type Variant } from './support/parity.js';
-import { ajvCoerce } from '../src/formats/index.js';
 import { drawInputs, inputsFor, nonFinite, type InputSet } from './support/parity-inputs.js';
 import { coercion, core, explicit, gaps, keywords } from './support/parity-schemas.js';
 import { clearLoaded } from './support/zod.js';
@@ -18,70 +17,28 @@ const once = <T>(load: () => Promise<T>): (() => Promise<T>) => {
 
 const prefixed = (schemas: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [`test/${name}`, schema]));
 
-/**
- * A looser verdict no diagnostic explains, which the owner accepts. It excuses only the inputs `covers` selects on the
- * one schema `schema` (a dedicated schema, one property per gap), and fails the suite where it never fires: the seed is
- * fixed, so a pin that no longer fires is stale. A `code` also requires the schema to carry that diagnostic.
- */
-interface Gap {
-  schema: string;
-  variants: Variant[];
-  why: string;
-  covers(input: unknown): boolean;
-  code?: 'ZOD004';
-}
-
 interface Subject {
   name: string;
   load(): Promise<Manifest>;
-  gaps: Gap[];
   /** The ids that must have every variant; without it, every id must have a `request` variant. */
   named?: string[];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** Ajv would coerce the value to `type` (it is not one already), as the client's port of its coercion tells. */
-const coercesTo = (value: unknown, type: 'number' | 'integer' | 'string'): boolean => {
-  const coerced = ajvCoerce(value, [type]);
-  return typeof coerced === type.replace('integer', 'number') && coerced !== value;
-};
-
-const COERCED_KEYS: Record<string, (input: Record<string, unknown>) => boolean> = {
-  'test/GapAnyOfCoerces': (i) => coercesTo(i.v, 'string'),
-};
-
-const WHY: Record<string, string> = {
-  'test/GapAnyOfCoerces': 'an anyOf member coerces a value that a sibling keyword of the node reads',
-};
-
-/** Looser verdicts that `ZOD004` names, each excused only for an input that holds the value Ajv coerces first. */
-const GAPS: Gap[] = Object.entries(COERCED_KEYS).map(([schema, coerced]) => ({
-  schema,
-  variants: ['coerced'],
-  code: 'ZOD004',
-  why: WHY[schema],
-  covers: (input) => isObject(input) && coerced(input),
-}));
-
-const gapsOf = (...schemas: string[]): Gap[] => GAPS.filter((g) => schemas.includes(g.schema));
-
 /** `parityManifest` sends every named schema as a body, a query argument and a reply, so each has all three variants unless the server refuses it. */
-const handWritten = (name: string, named: () => Record<string, unknown>, gapsHere: Gap[] = [], extra: () => Record<string, unknown> = () => ({})): Subject => ({
+const handWritten = (name: string, named: () => Record<string, unknown>, extra: () => Record<string, unknown> = () => ({})): Subject => ({
   name,
   load: once(async () => parityManifest(await appBasicManifest(), named(), extra())),
-  gaps: gapsHere,
   named: Object.keys(named()).map((key) => `test/${key}`),
 });
 
 const SUBJECTS: Subject[] = [
-  { name: 'app-basic', load: appBasicManifest, gaps: [] },
-  { name: 'schema-corpus', load: once(corpusManifest), gaps: [] },
+  { name: 'app-basic', load: appBasicManifest },
+  { name: 'schema-corpus', load: once(corpusManifest) },
   handWritten('draft-07 core', core),
   handWritten('draft-07 keywords', keywords),
-  handWritten('explicit keywords', explicit, [], () => prefixed(keywords())),
+  handWritten('explicit keywords', explicit, () => prefixed(keywords())),
   handWritten('coercion', coercion),
-  handWritten('diagnosed gaps and regressions', gaps, gapsOf(...GAPS.map((g) => g.schema))),
+  handWritten('diagnosed gaps and regressions', gaps),
 ];
 
 /** Schemas no input satisfies in a variant, so the server accepts none there: the floor does not apply, and none may be accepted. */
@@ -164,13 +121,11 @@ describe('zod parity with the server', function () {
         });
 
         for (const variant of ['request', 'coerced', 'reply'] as const) {
-          it(`${variant}: zod is never stricter, and is looser only where a diagnostic or a pin says so`, async () => {
+          it(`${variant}: zod is never stricter, and is looser only where a diagnostic says so`, async () => {
             const generated = await subjectOf(manifest, mini);
             const options = { ...SERVER[variant], variant, mini };
             const unexplained: string[] = [];
             const thin: string[] = [];
-            const pins = subject.gaps.filter((g) => g.variants.includes(variant));
-            const fired = new Map<Gap, number>();
             let checked = 0;
             let agree = 0;
             let looser = 0;
@@ -216,19 +171,14 @@ describe('zod parity with the server', function () {
                 // A reply takes the keys it does not declare: the server with its closed objects opened accepts the input, or the reply only dropped undeclared keys and the server accepts the rest.
                 if (variant === 'reply' && (acceptsOpened(generated, id, SERVER.reply, d.input) || acceptsStripped(generated, id, SERVER.reply, d.input, d.output))) continue;
                 if (explainedBy(generated, id, SERVER[variant], d.input)) continue;
-                const pin = pins.find((g) => g.schema === id && g.covers(d.input));
-                if (pin) {
-                  fired.set(pin, (fired.get(pin) ?? 0) + 1);
-                  if (pin.code) expect(generated.diagnostics.filter((x) => x.schema === id && x.code === pin.code), `${id} has no ${pin.code}`).to.not.have.length(0);
-                } else lost.push(show(d.input));
+                lost.push(show(d.input));
               }
               if (lost.length > 0) unexplained.push(`${id}: ${lost.sort((a, b) => a.length - b.length).slice(0, 5).join('  ')}`);
             }
 
             totals.push(`parity ${subject.name} ${flavor} ${variant}: ${checked} schemas, agree ${agree}, zod looser ${looser}, zod stricter ${stricter}, fewest accepted ${thinnest}, ${saturated} with few values to accept`);
             expect(checked, 'schemas compared').to.be.greaterThan(0);
-            const stale = pins.filter((g) => !fired.has(g)).map((g) => g.schema);
-            expect({ thin, unexplained, stale }, `thin: schemas with fewer than ${FLOOR} inputs the server accepts; unexplained: looser than the server with no diagnostic or pin to say why; stale: pins no input exercised`).to.deep.equal({ thin: [], unexplained: [], stale: [] });
+            expect({ thin, unexplained }, `thin: schemas with fewer than ${FLOOR} inputs the server accepts; unexplained: looser than the server with no diagnostic to say why`).to.deep.equal({ thin: [], unexplained: [] });
           });
         }
       });

@@ -117,21 +117,25 @@ export function diagnosticsFor(subject: ParitySubject, id: string): GeneratorDia
 
 const relaxed = new WeakMap<Manifest, Map<string, ManifestValidator>>();
 
-/** The server with the keyword a diagnostic names removed: what zod's looser schema is meant to be. */
+/** The server with the keyword a diagnostic names removed, or for `ZOD004` the node that holds it: what zod's looser schema is meant to be. */
 function without(manifest: Manifest, diagnostics: GeneratorDiagnostic[]): ManifestValidator {
   let byPointer = relaxed.get(manifest);
   if (!byPointer) relaxed.set(manifest, (byPointer = new Map()));
-  const key = diagnostics.map((d) => `${d.schema} ${d.pointer}`).join('\n');
+  const key = diagnostics.map((d) => `${d.code} ${d.schema} ${d.pointer}`).join('\n');
   let validator = byPointer.get(key);
   if (!validator) {
     const schemas: Record<string, unknown> = structuredClone(manifest.schemas);
     for (const d of diagnostics) {
       const tokens = d.pointer.split('/').slice(1).map((t) => t.replace(/~1/g, '/').replace(/~0/g, '~'));
+      const whole = d.code === 'ZOD004';
+      if (whole) tokens.splice(['allOf', 'dependencies'].includes(tokens[tokens.length - 2]) ? -2 : -1);
       if (tokens.length === 0) schemas[d.schema] = true;
       else {
         let node: unknown = schemas[d.schema];
         for (const token of tokens.slice(0, -1)) node = typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[token] : undefined;
-        if (typeof node === 'object' && node !== null) delete (node as Record<string, unknown>)[tokens[tokens.length - 1]];
+        if (typeof node !== 'object' || node === null) continue;
+        if (whole) (node as Record<string, unknown>)[tokens[tokens.length - 1]] = true;
+        else delete (node as Record<string, unknown>)[tokens[tokens.length - 1]];
       }
     }
     validator = new ManifestValidator({ ...manifest, schemas });
@@ -142,11 +146,10 @@ function without(manifest: Manifest, diagnostics: GeneratorDiagnostic[]): Manife
 
 /**
  * Whether the keywords that diagnostics name explain zod accepting `input` on `id`: the server accepts it once one of
- * them is removed, or once all are (an input may break two dropped keywords at once). A `ZOD004` is not a dropped
- * keyword, so it explains nothing here.
+ * them is removed, or once all are (an input may break two dropped keywords at once).
  */
 export function explainedBy(subject: ParitySubject, id: string, options: ManifestValidationOptions, input: unknown): boolean {
-  const dropped = diagnosticsFor(subject, id).filter((d) => d.code !== 'ZOD004');
+  const dropped = diagnosticsFor(subject, id);
   const accepts = (named: GeneratorDiagnostic[]): boolean => {
     try {
       return serverVerdict({ ...subject, server: without(subject.manifest, named) }, id, options, input);
