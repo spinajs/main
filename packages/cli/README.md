@@ -159,10 +159,10 @@ export class GreetCommand extends CliCommand {
 
 ### Using commander directly
 
-The commander surface is re-exported from `@spinajs/cli` so you don't need a
-direct dependency on commander. The `Command`/`Option`/`Argument` classes are
-aliased (`CommanderCommand`, `CommanderOption`, `CommanderArgument`) to avoid
-colliding with the decorators of the same name.
+The parts of commander that a command needs are re-exported from `@spinajs/cli` so you don't need a
+direct dependency on commander. The `Command` and `Option` classes are aliased
+(`CommanderCommand`, `CommanderOption`) to avoid colliding with the decorators
+of the same name. Import anything else from `commander`.
 
 ## Registering commands
 
