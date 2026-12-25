@@ -48,6 +48,23 @@ describe('InProcessCredentialChangeBus', () => {
     assert.deepStrictEqual(seen, [{ kind: 'identity', identity: ALICE }]);
   });
 
+  it('reports an async listener that fails, with the change it failed on', async () => {
+    const reports: unknown[] = [];
+    class ReportedBus extends InProcessCredentialChangeBus {
+      protected report(err: unknown, change: CredentialChange): void {
+        reports.push([(err as Error).message, change.kind]);
+      }
+    }
+    const bus = new ReportedBus();
+    const failing = (): unknown => Promise.reject(new Error('listener failure'));
+    bus.subscribe(failing);
+
+    await bus.publish({ kind: 'key', id: 'k-1' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.deepStrictEqual(reports, [['listener failure', 'key']]);
+  });
+
   it('is the default CredentialChangeBus, one per container', async () => {
     const first = await DI.resolve(CredentialChangeBus);
     const second = await DI.resolve(CredentialChangeBus);

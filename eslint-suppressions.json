@@ -1461,7 +1461,7 @@
       "count": 1
     },
     "promise/catch-or-return": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authz-queue/src/hook/initiator.ts": {
@@ -2507,11 +2507,6 @@
   "packages/authz/src/engine/vote.ts": {
     "complexity": {
       "count": 3
-    }
-  },
-  "packages/authz/src/host/bus.ts": {
-    "promise/catch-or-return": {
-      "count": 1
     }
   },
   "packages/authz/src/host/config/defaults.ts": {

@@ -7,6 +7,7 @@ import type { CredentialChange } from '@spinajs/authn/contracts';
 import { CACHE_METRICS, CacheService, stampBumps } from '@spinajs/cache';
 import type { TagBus, TagBump } from '@spinajs/cache';
 import { Log, Logger, Perf } from '@spinajs/log-common';
+import { ListenerSet } from '@spinajs/util';
 
 import { credentialBusTags, readCredentialBusTag } from './tags.js';
 
@@ -36,7 +37,7 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
 
   protected retryMs = 5000;
 
-  private readonly listeners = new Set<(change: CredentialChange) => void>();
+  private readonly listeners = new ListenerSet<CredentialChange>((err, change) => this.report(err, `A credential change listener failed on a ${change.kind} change`));
   private readonly sent = new Set<string>();
   private connection?: Promise<TagTransport>;
   private unsubscribe?: () => void;
@@ -46,7 +47,7 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
   private timer?: NodeJS.Timeout;
 
   public async publish(change: CredentialChange): Promise<void> {
-    this.deliver(change);
+    this.listeners.emit(change);
     const tags = credentialBusTags(change);
     // { kind: 'all' } has no tag: it empties the caches of this process only.
     if (tags.length === 0) return;
@@ -66,13 +67,9 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
   }
 
   public subscribe(listener: (change: CredentialChange) => void): () => void {
-    // Wrapped, so the same function subscribed twice holds two subscriptions.
-    const entry = (change: CredentialChange) => listener(change);
-    this.listeners.add(entry);
+    const remove = this.listeners.add(listener);
     this.listen();
-    return () => {
-      this.listeners.delete(entry);
-    };
+    return remove;
   }
 
   public async dispose(): Promise<void> {
@@ -113,10 +110,10 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
         if (this.unsubscribe === undefined) {
           this.unsubscribe = transport.bus.subscribe((bumps) => this.receive(bumps));
           // In the same step as subscribe: a pub/sub bus may report a gap right after it.
-          this.stopGaps ??= transport.bus.onGap(() => this.deliver({ kind: 'all' }));
+          this.stopGaps ??= transport.bus.onGap(() => this.listeners.emit({ kind: 'all' }));
           // The credential caches may have stored a check before this subscription was live, and a change made
           // elsewhere meanwhile was not heard: at start, and after a failed start.
-          if (this.listeners.size > 0) this.deliver({ kind: 'all' });
+          this.listeners.emit({ kind: 'all' });
         }
         return transport;
       });
@@ -164,17 +161,7 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
       if (this.sent.delete(bump.version) || seen.has(bump.tag)) continue;
       seen.add(bump.tag);
       const change = readCredentialBusTag(bump.tag);
-      if (change !== undefined) this.deliver(change);
-    }
-  }
-
-  private deliver(change: CredentialChange): void {
-    for (const listener of [...this.listeners]) {
-      try {
-        listener(change);
-      } catch (err) {
-        this.report(err, `A credential change listener failed on a ${change.kind} change`);
-      }
+      if (change !== undefined) this.listeners.emit(change);
     }
   }
 
