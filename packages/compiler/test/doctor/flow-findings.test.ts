@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import type { Diagnostic, Manifest } from '@spinajs/manifest';
 import { runDoctor } from '../../src/doctor/index.js';
-import { flowSystemWithoutReason, flowUnscopedRead, flowUnscopedWrite } from '../../src/doctor/rules/index.js';
+import { flowSystemWithoutReason, flowUnscopedRead, flowUnscopedWrite } from '../../src/doctor/rules/flow-findings.js';
 import { fixture, src } from './fixture.js';
 
 const ctx = { cwd: '/fixture', fileExists: () => true, fragmentMtime: () => undefined, libMtime: () => undefined };

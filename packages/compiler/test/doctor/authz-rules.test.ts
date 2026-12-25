@@ -1,7 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { AuthzSection, Manifest, PolicyRef } from '@spinajs/manifest';
-import { fieldsWithoutFilter, handlerWithoutPolicy, resourceMismatch, socketWithoutPolicy, systemWithoutReason, unknownPermission } from '../../src/doctor/rules/index.js';
+import { fieldsWithoutFilter } from '../../src/doctor/rules/fields-without-filter.js';
+import { handlerWithoutPolicy } from '../../src/doctor/rules/handler-without-policy.js';
+import { resourceMismatch } from '../../src/doctor/rules/resource-mismatch.js';
+import { socketWithoutPolicy } from '../../src/doctor/rules/socket-without-policy.js';
+import { systemWithoutReason } from '../../src/doctor/rules/system-without-reason.js';
+import { unknownPermission } from '../../src/doctor/rules/unknown-permission.js';
 import { controller, fixture, route, src } from './fixture.js';
 
 type EntryPoint = AuthzSection['entryPoints'][number];
