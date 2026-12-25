@@ -5,7 +5,7 @@
 
 export type JsonType = 'string' | 'number' | 'integer' | 'boolean' | 'null' | 'array' | 'object';
 
-function hasType(type: JsonType, data: unknown): boolean {
+export function hasType(type: string, data: unknown): boolean {
   switch (type) {
     case 'null':
       return data === null;

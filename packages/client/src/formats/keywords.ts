@@ -2,6 +2,7 @@
  * Ports of the Ajv 8 checks for minLength/maxLength (runtime/ucs2length.ts) and multipleOf.
  * ajv: MIT License, Copyright (c) 2015-2021 Evgeny Poberezkin. The full notice is in ajv-formats.ts.
  */
+import { hasType } from './data-type.js';
 import { jsonEqual } from './equal.js';
 
 /** Length in code points, as Ajv counts it: a lone surrogate counts as one. */
@@ -47,7 +48,7 @@ export function ajvUniqueItems(items: readonly unknown[], types?: readonly strin
   const primitives = new Set<unknown>();
   const objects: unknown[] = [];
   for (const item of items) {
-    if (types && !types.some((t) => isOfType(t, item))) continue;
+    if (types && !types.some((t) => hasType(t, item))) continue;
     if (item !== null && typeof item === 'object') objects.push(item);
     else if (primitives.has(item)) return false;
     else primitives.add(item);
@@ -58,19 +59,6 @@ export function ajvUniqueItems(items: readonly unknown[], types?: readonly strin
     }
   }
   return true;
-}
-
-function isOfType(type: string, item: unknown): boolean {
-  switch (type) {
-    case 'number':
-      return typeof item === 'number' && Number.isFinite(item);
-    case 'integer':
-      return typeof item === 'number' && Number.isInteger(item);
-    case 'null':
-      return item === null;
-    default:
-      return typeof item === type;
-  }
 }
 
 /**
