@@ -37,10 +37,9 @@ The renderer's `dispose()` only disposes the pool it built itself. When you over
 
 ```ts sample
 import puppeteer, { Browser } from 'puppeteer';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log } from '@spinajs/log';
-import { TemplateRenderer } from '@spinajs/templates';
 import { BrowserPool } from '@spinajs/templates-puppeteer';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 
@@ -76,8 +75,6 @@ export class RemoteBrowserPool extends BrowserPool {
   }
 }
 
-@Injectable(TemplateRenderer)
-@PerInstanceCheck()
 export class RemotePdfRenderer extends PdfRenderer {
   @Config('templates.pdf.remoteEndpoint', { defaultValue: 'ws://chrome.internal:3000' })
   protected RemoteEndpoint: string;
@@ -95,7 +92,6 @@ export class RemotePdfRenderer extends PdfRenderer {
 }
 
 // before Templates or PdfRenderer is first resolved
-DI.unregister(PdfRenderer);
 DI.register(RemotePdfRenderer).as(PdfRenderer);
 ```
 

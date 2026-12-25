@@ -173,13 +173,11 @@ Register the subclass under `PdfRenderer`, before anything resolves `Templates` 
 
 ```ts sample
 import { Page } from 'puppeteer';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { RenderProgressCallback, Templates, TemplateRenderer } from '@spinajs/templates';
+import { RenderProgressCallback, Templates } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 
-@Injectable(TemplateRenderer)
-@PerInstanceCheck()
 export class OfflinePdfRenderer extends PdfRenderer {
   protected async renderContentToFile(
     filePath: string,
@@ -207,7 +205,6 @@ export class OfflinePdfRenderer extends PdfRenderer {
 }
 
 // swap the shipped renderer: Templates and DI.resolve(PdfRenderer) now get the offline one
-DI.unregister(PdfRenderer);
 DI.register(OfflinePdfRenderer).as(PdfRenderer);
 
 async function renderPayslip(employeeId: string): Promise<void> {
@@ -225,7 +222,6 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 ## Important behaviour
 
 - `Templates` takes the **first** registered renderer for an extension. A second `@Injectable(TemplateRenderer)` class with `.pdf` is never picked while `PdfRenderer` is registered.
-- A subclass registered `.as(PdfRenderer)` takes its place in the `Templates` list and for code that resolves `PdfRenderer` directly, like the `render-pdf` CLI and `@spinajs/queue-templates-pdf`.
 - The renderer in the `Templates` list is resolved without constructor options. `PdfRenderer` there prints with Puppeteer's default `PDFOptions`; `ImageRenderer` takes a PNG with default `ScreenshotOptions`.
 - The inherited `__checkInstance__()` compares `instanceOptions` with the first element of the options array the container passes (`[options]`). DI caches every instance: equal options return the same renderer, another option set builds one more, with its own Chromium, and `DI.dispose()` closes them all.
 - Give constructor options a default: `Templates` resolves the renderer without options. Such an instance matches only the options that equal the default, not a resolve without options, so pass the options whenever you resolve the class yourself.
@@ -248,10 +244,8 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 @Injectable(TemplateRenderer)
 class BrandedPdfRenderer extends PdfRenderer {}
 
-// Do: take the shipped renderer out first
-@Injectable(TemplateRenderer)
+// Do: put it in the place of the shipped renderer
 class BrandedPdfRenderer extends PdfRenderer {}
-DI.unregister(PdfRenderer);
 DI.register(BrandedPdfRenderer).as(PdfRenderer);
 ```
 

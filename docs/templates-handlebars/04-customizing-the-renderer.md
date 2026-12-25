@@ -14,7 +14,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Handlebars engine | `TemplateRenderer` (list element) and `HandlebarsRenderer`; singleton (`@Singleton()`); registered when the package is imported | `HandlebarsRenderer` (`Type` `handlebars`, `Extension` `.handlebars`) | Engines for other extensions: `PugRenderer` (`@spinajs/templates-pug`), `MjmlRenderer` (`@spinajs/templates-mjml`), `Csv` (`@spinajs/templates-csv`), `XlsxRenderer` (`@spinajs/templates-xlsx`), `PdfRenderer` (`@spinajs/templates-pdf`), `ImageRenderer` (`@spinajs/templates-image`) | Replace: subclass, decorate with `@Singleton()` and `@Injectable(TemplateRenderer)`, and call `DI.unregister(HandlebarsRenderer)` before `Templates` first resolves; or, shorter, `DI.register(MyRenderer).as(HandlebarsRenderer)` with neither. Add: subclass with a different `Type` and `Extension` |
+| Handlebars engine | `TemplateRenderer` (list element) and `HandlebarsRenderer`; singleton (`@Singleton()`); registered when the package is imported | `HandlebarsRenderer` (`Type` `handlebars`, `Extension` `.handlebars`) | Engines for other extensions: `PugRenderer` (`@spinajs/templates-pug`), `MjmlRenderer` (`@spinajs/templates-mjml`), `Csv` (`@spinajs/templates-csv`), `XlsxRenderer` (`@spinajs/templates-xlsx`), `PdfRenderer` (`@spinajs/templates-pdf`), `ImageRenderer` (`@spinajs/templates-image`) | Replace: subclass and `DI.register(MyRenderer).as(HandlebarsRenderer)` before `Templates` first resolves. Add: subclass with a different `Type` and `Extension` |
 | Engine lookup | `Templates`, an `AsyncService` singleton | `Templates` | Your subclass of `Templates` | `DI.register(MyTemplates).as(Templates)`; `getRendererFor(extension)` is public, the lookups are private |
 | Engine map | `ServiceName` returns `Extension` (`IMappableService`) | `.handlebars` | | Inject `@Autoinject(TemplateRenderer, { mapFunc: (r) => r.ServiceName }) Engines: Map<string, TemplateRenderer>` to look engines up by extension in your own service |
 
@@ -39,8 +39,8 @@ Every mail shows the brand name, the support address and the current year. Put t
 
 ```ts sample
 import { Config } from '@spinajs/configuration';
-import { DI, Injectable, Singleton } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { HandlebarsRenderer } from '@spinajs/templates-handlebars';
 
 interface BrandSettings {
@@ -48,11 +48,6 @@ interface BrandSettings {
   supportEmail: string;
 }
 
-// The default would win the `.handlebars` lookup: it is registered first.
-DI.unregister(HandlebarsRenderer);
-
-@Singleton()
-@Injectable(TemplateRenderer)
 class BrandedHandlebarsRenderer extends HandlebarsRenderer {
   @Config('app.brand', { defaultValue: { name: 'Acme', supportEmail: 'support@acme.example' } })
   protected Brand: BrandSettings;
@@ -66,6 +61,9 @@ class BrandedHandlebarsRenderer extends HandlebarsRenderer {
     };
   }
 }
+
+// Takes the place of the default for `.handlebars` files.
+DI.register(BrandedHandlebarsRenderer).as(HandlebarsRenderer);
 
 async function main() {
   const templates = await DI.resolve(Templates);
@@ -89,15 +87,10 @@ Wrap or rebuild the delegate in `compile()`. The result is cached like the defau
 
 ```ts sample
 import Handlebars from 'handlebars';
-import { DI, Injectable, Singleton } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
-import { TemplateRenderer } from '@spinajs/templates';
 import { HandlebarsRenderer } from '@spinajs/templates-handlebars';
 
-DI.unregister(HandlebarsRenderer);
-
-@Singleton()
-@Injectable(TemplateRenderer)
 class MailHandlebarsRenderer extends HandlebarsRenderer {
   // Visible to this renderer only; other code using `handlebars` does not see it.
   protected privateHelpers = {
@@ -123,14 +116,14 @@ class MailHandlebarsRenderer extends HandlebarsRenderer {
   }
 }
 
-void MailHandlebarsRenderer;
+DI.register(MailHandlebarsRenderer).as(HandlebarsRenderer);
 ```
 
 Runtime `helpers` win over helpers of the same name in the global environment, so `privateHelpers` can also shadow a built-in for this renderer only.
 
 ### `Type` and `Extension`: serve `.hbs` files
 
-A second engine with its own extension does not compete with the default, so no `DI.unregister()` is needed. Both share the global helpers; each keeps its own compiled-template cache.
+A second engine with its own extension does not compete with the default: decorate it with `@Injectable(TemplateRenderer)` to add it. Both share the global helpers; each keeps its own compiled-template cache.
 
 ```ts sample
 import { DI, Injectable, Singleton } from '@spinajs/di';
@@ -164,14 +157,9 @@ void main();
 
 ```ts sample
 import Handlebars from 'handlebars';
-import { DI, Injectable, Singleton } from '@spinajs/di';
-import { TemplateRenderer } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
 import { HandlebarsRenderer } from '@spinajs/templates-handlebars';
 
-DI.unregister(HandlebarsRenderer);
-
-@Singleton()
-@Injectable(TemplateRenderer)
 class PlnHandlebarsRenderer extends HandlebarsRenderer {
   public async resolve(): Promise<void> {
     // Built-ins first, so the registrations below replace them.
@@ -182,14 +170,13 @@ class PlnHandlebarsRenderer extends HandlebarsRenderer {
   }
 }
 
-void PlnHandlebarsRenderer;
+DI.register(PlnHandlebarsRenderer).as(HandlebarsRenderer);
 ```
 
 ## Important behaviour
 
-- **Without `DI.unregister(HandlebarsRenderer)` a replacement for `.handlebars` is never used.** `Templates` takes the first match, and the package registers its class at import time.
-- **Unregister and register before `Templates` is first resolved.** The renderer list is cached on first resolve; a later change does not reach an existing `Templates` instance.
-- **Decorate the subclass itself.** `@Injectable(TemplateRenderer)` registers only the class it decorates; an undecorated subclass is not in the renderer list.
+- **Register before `Templates` is first resolved.** The renderer list is cached on first resolve; a later change does not reach an existing `Templates` instance.
+- **An added engine needs its own decorator.** `@Injectable(TemplateRenderer)` registers only the class it decorates; an undecorated subclass is not in the renderer list.
 - **`HandlebarsRenderer.resolve()` touches global state.** Every instance, including subclasses, re-registers the built-ins on the shared environment, and overwrites built-in names you registered before it.
 - **`compile()` runs only on a cache miss.** Per-render logic belongs in `buildContext()` or in a delegate wrapper, not in the body of `compile()`.
 - **Keep `lang` in the context.** `__` and `__n` read `@root.lang`; a `buildContext()` that drops it breaks translation.
@@ -197,7 +184,7 @@ void PlnHandlebarsRenderer;
 ## Best practices
 
 - Call `super.buildContext()` and `super.resolve()` instead of copying their bodies; the defaults carry the `lang` key and the built-in helpers.
-- Keep `DI.unregister()` and the subclass in one module your app imports once at startup, next to the other DI registrations.
+- Keep the registration and the subclass in one module your app imports once at startup, next to the other DI registrations.
 - Give an added engine its own `Type` as well as its own `Extension`, so `Templates.compile(path, type, ...)` can reach it.
 - Prefer a runtime-options wrapper over `allowProtoPropertiesByDefault` everywhere: list the exact properties in `allowedProtoProperties` when you can.
 
@@ -209,12 +196,9 @@ void PlnHandlebarsRenderer;
 @Injectable(TemplateRenderer)
 class MyRenderer extends HandlebarsRenderer {}
 
-// Do: remove the default first
-DI.unregister(HandlebarsRenderer);
-
-@Singleton()
-@Injectable(TemplateRenderer)
+// Do: put it in the place of the default
 class MyRenderer extends HandlebarsRenderer {}
+DI.register(MyRenderer).as(HandlebarsRenderer);
 ```
 
 ## Examples
@@ -224,12 +208,10 @@ class MyRenderer extends HandlebarsRenderer {}
 Check that a service renders the right template with the right model, without reading files.
 
 ```ts sample
-import { DI, Injectable, Singleton } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { HandlebarsRenderer } from '@spinajs/templates-handlebars';
 
-@Singleton()
-@Injectable(TemplateRenderer)
 class RecordingHandlebarsRenderer extends HandlebarsRenderer {
   public calls: { template: string; model: unknown; language?: string }[] = [];
 
@@ -242,7 +224,7 @@ class RecordingHandlebarsRenderer extends HandlebarsRenderer {
 // Runs in a test after the test configuration is registered; `Templates` needs `Intl`, which needs it.
 async function main() {
   DI.clearCache();
-  DI.unregister(HandlebarsRenderer);
+  DI.register(RecordingHandlebarsRenderer).as(HandlebarsRenderer);
 
   const templates = await DI.resolve(Templates);
   await templates.render('mail/welcome.handlebars', { name: 'Anna' }, 'pl');
@@ -257,6 +239,6 @@ void main();
 ## Related
 
 - [Multiple implementations](../di/06-multiple-implementations.md): how the `TemplateRenderer` list is built and cached.
-- [Registering services](../di/01-registering-services.md): `@Injectable`, `@Singleton` and `DI.unregister`.
+- [Registering services](../di/01-registering-services.md): `@Injectable`, `@Singleton` and `DI.register().as()`.
 - [Custom helpers and partials](03-custom-helpers-and-partials.md): helpers without a subclass.
 - [Rendering templates](01-rendering-templates.md#caching): the cache that stores what `compile()` returns.
