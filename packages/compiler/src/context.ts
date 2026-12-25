@@ -39,14 +39,18 @@ export type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
 
 export const isNamedClass = (node: ts.Node): node is NamedClass => ts.isClassDeclaration(node) && node.name !== undefined;
 
+/** Calls `each` for `root` and every node below it, a parent before its children, in source order. */
+export function walk(root: ts.Node, each: (node: ts.Node) => void): void {
+  each(root);
+  ts.forEachChild(root, (child) => walk(child, each));
+}
+
 /** Every named class of `file` that `wanted` accepts, nested ones included, in source order. */
-export function classesIn(file: ts.SourceFile, wanted: (node: NamedClass) => boolean): NamedClass[] {
+export function classesIn(file: ts.SourceFile, wanted: (node: NamedClass) => boolean = () => true): NamedClass[] {
   const out: NamedClass[] = [];
-  const visit = (node: ts.Node): void => {
+  walk(file, (node) => {
     if (isNamedClass(node) && wanted(node)) out.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return out;
 }
 

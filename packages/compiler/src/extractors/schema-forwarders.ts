@@ -1,5 +1,5 @@
 import { ts } from '@spinajs/compiler-api';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { resolveAlias, valueSymbolAt } from '../symbols.js';
 import { registerChainOf } from './register-chain.js';
 import { tokenKey } from './injections.js';
@@ -123,13 +123,11 @@ function readForwards(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
     const forward = { index, steps: [...path.steps, ...after], rest: path.param.dotDotDotToken !== undefined };
     found.set(JSON.stringify(forward), forward);
   };
-  const visit = (node: ts.Node): void => {
+  walk(fn.body, (node) => {
     const site = registeredSchema(node, ctx);
     if (site?.schema) add({ expr: site.schema, steps: [] });
     passedOn(node, ctx).forEach(add);
-    ts.forEachChild(node, visit);
-  };
-  visit(fn.body);
+  });
   return [...found.values()];
 }
 

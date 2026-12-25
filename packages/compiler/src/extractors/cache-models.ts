@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { CacheModelEntry, ModelEntry } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
 import { fragmentOf } from '../dependency-bases.js';
 import { owningPackage } from '../schema/framework-members.js';
@@ -52,12 +52,10 @@ function registered(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registrat
 /** `@Cacheable` classes and literal `registerCacheable(Model, options?)` calls; the first one of a class wins. */
 function registrationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext): Map<ts.Symbol, Registration> {
   const out = new Map<ts.Symbol, Registration>();
-  const visit = (node: ts.Node): void => {
+  for (const file of files) walk(file, (node) => {
     const found = decorated(node, ctx) ?? registered(node, ctx);
     if (found && !out.has(found[0])) out.set(...found);
-    ts.forEachChild(node, visit);
-  };
-  files.forEach(visit);
+  });
   return out;
 }
 

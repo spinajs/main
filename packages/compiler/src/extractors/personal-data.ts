@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { ModelEntry, PersonalDataEntry, SourceRef } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { literalValue, propertyNameText } from '../decorators.js';
 import { fragmentOf } from '../dependency-bases.js';
 import { owningPackage, type OwningPackage } from '../schema/framework-members.js';
@@ -114,13 +114,11 @@ function registration(node: ts.CallExpression, out: Local, ctx: ExtractorContext
 /** The decorated classes and literal registration calls of the package; the last declaration of a key wins, as at run time. */
 function declarationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext): Local {
   const out: Local = new Map();
-  const visit = (node: ts.Node): void => {
+  for (const file of files) walk(file, (node) => {
     const symbol = ts.isClassDeclaration(node) && node.name ? ctx.checker.getSymbolAtLocation(node.name) : undefined;
     if (symbol && ts.isClassDeclaration(node)) classDeclarations(node, symbol, out, ctx);
     if (ts.isCallExpression(node)) registration(node, out, ctx);
-    ts.forEachChild(node, visit);
-  };
-  files.forEach(visit);
+  });
   return out;
 }
 

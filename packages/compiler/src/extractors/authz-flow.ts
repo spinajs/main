@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { AuthzSection, Diagnostic, SourceRef } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { entryName } from '../doctor/rules/authz-entries.js';
 import type { AuthzEffect, FunctionSummary, PathStep } from '../flow/authz-effects.js';
 import { CallGraph, isFunctionLike } from '../flow/call-graph.js';
@@ -54,11 +54,9 @@ function handlersOf(inputs: Handlers, classes: ReadonlyMap<string, ts.ClassDecla
 /** The `x.consume(...)` calls of the package by their source, where `event:` entries point. */
 function consumeCalls(files: readonly ts.SourceFile[], ctx: ExtractorContext): Map<string, ts.CallExpression> {
   const out = new Map<string, ts.CallExpression>();
-  const visit = (node: ts.Node): void => {
+  for (const file of files) walk(file, (node) => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'consume') out.set(sourceKey(ctx.sourceRef(node)), node);
-    ts.forEachChild(node, visit);
-  };
-  files.forEach(visit);
+  });
   return out;
 }
 

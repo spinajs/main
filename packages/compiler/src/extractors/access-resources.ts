@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import type { AuthzSection, ModelEntry } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import { walk, type ExtractorContext } from '../context.js';
 import { findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
 import { modelMembers, type ModelMember } from '../model-members.js';
 import { declaringPackage, owningPackage } from '../schema/framework-members.js';
@@ -132,12 +132,10 @@ function registrationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext)
       ctx.error('AUTHZ012', `${symbol.name} is already registered as resource '${first.type}' with other options; authz-orm refuses the second registration when the application starts`, registration.node);
     }
   };
-  const visit = (node: ts.Node): void => {
+  for (const file of files) walk(file, (node) => {
     const found = registrationDecorator(node, ctx) ?? registrationCall(node, ctx);
     if (found) add(...found);
-    ts.forEachChild(node, visit);
-  };
-  files.forEach(visit);
+  });
   return out;
 }
 
