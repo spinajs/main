@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { safeDecodeURIComponent } from './string.js';
 
 // Some collectors take the API key as a path segment; a long or encoded segment is masked rather than guessed at.
 const PLAIN_PATH_SEGMENT = /^[\w.~-]{0,16}$/;
@@ -113,7 +114,7 @@ function secretParts(url: URL | undefined): string[] {
   const query = [...url.searchParams].map(([name, value]) => (value === '' ? name : value));
   const raw = [url.username, url.password, url.search.slice(1), url.hash.slice(1), ...query];
   raw.push(...(url.host === '' ? [url.pathname] : url.pathname.split('/').filter((segment) => !isPlain(segment))));
-  const parts = raw.flatMap((part) => [part, attempt(decodeURIComponent, part) ?? part]).filter((part) => part.length >= MIN_PART);
+  const parts = raw.flatMap((part) => [part, safeDecodeURIComponent(part)]).filter((part) => part.length >= MIN_PART);
   return [...new Set(parts)].sort((a, b) => b.length - a.length);
 }
 

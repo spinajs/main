@@ -193,7 +193,9 @@ function attempt<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 function laterTurn(): Promise<void> {
-  return new Promise<void>((resolve) => (typeof setImmediate === 'function' ? setImmediate(resolve) : setTimeout(resolve, 0)));
+  return new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
 }
 
 function swallow(p: PromiseLike<unknown>): void {

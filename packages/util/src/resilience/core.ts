@@ -129,15 +129,8 @@ export class PredicateBuilder<T> {
  * Normalizes a `ShouldHandle` option into a predicate. Defaults to "handle any exception".
  */
 export function _resolveShouldHandle<T>(shouldHandle?: ShouldHandle<T>): ShouldHandlePredicate<T> {
-  if (!shouldHandle) {
-    return (o) => o.Error !== undefined;
-  }
-
-  if (shouldHandle instanceof PredicateBuilder) {
-    return shouldHandle.build();
-  }
-
-  return shouldHandle;
+  const rule = shouldHandle ?? new PredicateBuilder<T>();
+  return rule instanceof PredicateBuilder ? rule.build() : rule;
 }
 
 /**
