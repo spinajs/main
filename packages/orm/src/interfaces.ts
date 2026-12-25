@@ -70,6 +70,13 @@ export interface ISupportedFeature {
 
   /** Its `OnDuplicateQueryCompiler` honours `whenSame()`. Unset reads as false. */
   upsertGuard?: boolean;
+
+  /**
+   * Which unique keys can turn its upsert into an update: `target` only the columns `onDuplicate()` names, `anyUnique`
+   * every unique key of the table, whatever `onDuplicate()` names. Unset: the write capture checks both.
+   */
+  upsertConflict?: 'target' | 'anyUnique';
+
   /** Sends `SessionSettings` as transaction-local settings when a transaction begins. Unset reads as false. */
   sessionSettings?: boolean;
 
