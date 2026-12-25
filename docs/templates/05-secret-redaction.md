@@ -28,7 +28,7 @@ Without `redact`, or with an empty list, the original error is rethrown unchange
 
 ## Important behaviour
 
-- **PDF and image output is not fully covered.** For `.pdf` and image files the list is applied only to the error the call rejects with. The renderer compiles the inner template without it, so the log and the `failed` progress message can hold the secret. Compile with `render()` and `redact` first, then pass the HTML to `renderHtmlToFile()`.
+- **PDF and image output is not fully covered.** For `.pdf` and image files the renderer writes its own log lines and `failed` progress message. They are redacted when the template fails to compile. An error after that, eg. from a custom `performRender()`, is redacted only in what the call rejects with.
 - Only the four `Templates` methods redact. Calling a renderer directly, eg. `getRendererFor('.pug').render(...)`, skips redaction.
 - Redaction runs inside the perf span, so the failed metric never holds the secret.
 - The redacted error is a plain `Error`. `instanceof IOFail` and other class checks fail on it; the original `name` is kept as a string.

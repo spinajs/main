@@ -383,8 +383,10 @@ collation treats as the tenant column is not caught there.
 - A builder executes once: awaiting it again returns the first result, in whatever scope, with no query and no
   middleware.
 - A model instance gets the tenant column set before the ORM converts it, so it holds the tenant id after the insert and reads clean. A plain object (`Model.insert({...})`) gets the column from the middleware and is not changed.
-- `relation.update()` and `relation.sync()` of a one-to-many list write their changed members as upserts, so on a tenant
-  target model they throw `NotSupported` inside a tenant. A many-to-many list inserts an unsaved member the same way.
+- `relation.update()` and `relation.sync()` of a one-to-many list write a new member that carries a key value as an
+  upsert, so on a tenant target model they throw `NotSupported` for it inside a tenant. A new member without a key is a
+  plain insert and a changed loaded one an update; both are written. A many-to-many list inserts an unsaved member as an
+  upsert.
 - A many-to-many list's `update()` and `sync()` write the link of a saved member as a plain insert on the junction
   model, so a tenant junction model gets the tenant column from the middleware: inside a tenant the link is written for
   that tenant, also when the member is linked only in another tenant (that tenant's row is left as it is). Junction data

@@ -38,8 +38,8 @@ describe('generate:asyncapi', function () {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('writes an AsyncAPI 3.0 document for the manifest', async () => {
-    const out = join(dir, 'asyncapi.json');
+  it('writes an AsyncAPI 3.0 document for the manifest into a folder that does not exist yet', async () => {
+    const out = join(dir, 'docs', 'api', 'asyncapi.json');
     DI.register(() => ['node', 'script.js', 'generate:asyncapi', '--manifest', manifestPath, '--out', out, '--doc-version', '2.0.0']).as('__cli_argv_provider__');
 
     await DI.resolve(Cli);

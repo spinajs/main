@@ -16,9 +16,10 @@ A browser app shows the same labels and messages as the server, in the user's la
 
 ## Steps
 
-1. Add a controller with two actions: the languages `Intl` has tables for, and the table of one language.
+1. Add a controller with two actions: the languages listed in `intl.locales`, and the table of one language.
 
 ```ts sample
+import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { BasePath, BaseController, Get, Ok } from '@spinajs/http';
 import { Intl } from '@spinajs/intl';
@@ -31,10 +32,13 @@ export class PhrasesController extends BaseController {
   @Autoinject()
   protected Intl!: Intl;
 
+  @Config('intl.locales')
+  protected Languages!: string[];
+
   // GET /i18n/languages -> ["en", "pl"]
   @Get()
   public languages() {
-    return new Ok(Object.keys(this.Intl.Locales));
+    return new Ok(this.Languages);
   }
 
   // GET /i18n/phrases?lang=pl -> { "Order %s shipped": "Zamówienie %s zostało wysłane", ... }
@@ -94,7 +98,7 @@ For translating on the server inside those API calls, see [Translate in the lang
 
 - **Plural phrases are objects.** A `__n()` entry such as `"%d new messages": { "one": "...", "few": "...", "other": "..." }` comes through as an object. The app needs its own plural rules (the browser's `Intl.PluralRules`) to pick the form. See [Show counts with the right plural form](../../intl/recipes/02-plural-forms.md).
 - **The table is loaded once.** `Intl.Locales` is filled when `Intl` resolves. Editing `locales/pl.json` changes the reply only after a restart.
-- **A missing phrase falls back to the key.** The table holds only what the files define; `t()` above returns the phrase itself, like `__()` on the server. To find gaps before release, see [Find and handle missing translations](../../intl/recipes/05-handle-missing-translations.md).
+- **A missing phrase falls back to the key.** The table holds only what the files define; `t()` above returns the phrase itself, while `__()` on the server tries `intl.defaultLocale` first. To find gaps before release, see [Find and handle missing translations](../../intl/recipes/05-handle-missing-translations.md).
 - **The allow-list is fixed at decoration time.** `@Lang(['en', 'pl'])` does not follow `intl.locales`. Update both when you add a language, and keep `intl.defaultLocale` in the list or a request without a language answers `400`.
 - **`Cache-Control: public` with a cookie.** `Vary: Cookie` makes a shared cache key on the whole cookie header. Request the table with `?lang=` from the app, and read [`Vary` and shared caches](../01-request-language.md#vary-and-shared-caches) before caching it on a CDN.
 

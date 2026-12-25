@@ -260,16 +260,28 @@ describe("logger tests", function () {
       .and.satisfy((msg: string) => msg.includes(`${date.toFormat("dd-MM-yyyy")} ${date.toFormat("HH:mm")} Hello hello-custom-var`));
   });
 
-  it("Should log variable with options", () => {
+  it("Should not expand placeholders that a message, an argument or an error brings", () => {
     const spy = sinon.spy(TestTarget.prototype, "sink");
     const log = logger("test-format");
-    const date = DateTime.now();
+    const text = "x ${env:SPINAJS_LOG_TEST} ${custom-var} ${logger}";
 
-    log.info("Hello ${time:HH:mm}");
+    process.env.SPINAJS_LOG_TEST = "made-up-secret";
+    try {
+      log.info(text);
+      log.info("got %s", text);
+      log.info("got", text);
+      log.error(new Error(text));
+      log.error(new Error(text), "failed");
+    } finally {
+      delete process.env.SPINAJS_LOG_TEST;
+    }
 
-    expect(spy.args[0][0])
-      .to.be.a("string")
-      .and.satisfy((msg: string) => msg.includes(`Hello ${date.toFormat("HH:mm")}`));
+    const lines = spy.args.map((a) => a[0]);
+    expect(lines).to.have.length(5);
+    for (const line of lines) {
+      expect(line).to.include(text).and.not.include("made-up-secret");
+      expect(line).to.match(/\(test-format\)$/);
+    }
   });
 
   it("Should format log func arguments", () => {
@@ -292,17 +304,6 @@ describe("logger tests", function () {
 
     expect(spy.args[0][0]).to.contain("INFO count 0 (test-format)");
     expect(spy.args[1][0]).to.contain("INFO flag false (test-format)");
-  });
-
-  it("Custom variables should be avaible in message", () => {
-    const spy = sinon.spy(TestTarget.prototype, "sink");
-    const log = logger("test-variable");
-
-    log.info("${custom-var}");
-
-    expect(spy.args[0][0])
-      .to.be.a("string")
-      .and.satisfy((msg: string) => msg.includes("hello-custom-var"));
   });
 
   it("Should write log only with specified level", () => {
