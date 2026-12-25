@@ -151,6 +151,12 @@ describe('TracingBootstrapper', function () {
       await app.dispose();
     });
 
+    it('fills the type of a sampler configured without one', async () => {
+      const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [TRACING_CONFIGURATION_SCHEMA], config: { tracing: { sampler: { ratio: 0.1 } } } });
+      expect(app.config.get('tracing.sampler')).to.deep.eq({ type: 'parent-ratio', ratio: 0.1 });
+      await app.dispose();
+    });
+
     it('refuses an unknown sampler type', async () => {
       const paths = await configurationViolations({ schemas: [TRACING_CONFIGURATION_SCHEMA], config: { tracing: { sampler: { type: 'sometimes' } } } });
       expect(paths.some((p) => p.startsWith('tracing.sampler'))).to.eq(true, JSON.stringify(paths));

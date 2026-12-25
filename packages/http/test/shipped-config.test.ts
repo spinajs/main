@@ -3,7 +3,9 @@ import { expect } from 'chai';
 import chai from 'chai';
 import chaiHttp from 'chai-http';
 import express from 'express';
+import { FrameworkConfiguration } from '@spinajs/configuration';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { DataValidator } from '@spinajs/validation';
 
 // The built config: ts-node's type check rejects the default helmet import that the build accepts.
 import shipped from '../lib/config/http.js';
@@ -30,6 +32,22 @@ describe('shipped http config', () => {
     expect(res.header['x-content-type-options']).to.eq('nosniff');
     expect(res.header['content-security-policy']).to.be.a('string');
     expect(res.header['strict-transport-security']).to.be.a('string');
+  });
+});
+
+describe('shipped http config beside the shipped config of validation', () => {
+  afterEach(disposeTestApps);
+
+  it('adds its strict prefix to the shipped ones: an authn. schema is still validated without coercion', async function () {
+    // Loads the config files of every installed package.
+    this.timeout(60000);
+    const { container } = await createTestApp({ scope: 'child', bootstrap: false, configuration: FrameworkConfiguration });
+    const validator = await container.resolve(DataValidator);
+    const accepts = ($id: string) => validator.tryValidate({ $id, type: 'object', properties: { ttl: { type: 'number' } } }, { ttl: '5' })[0];
+
+    expect(accepts('authn.test.prefix')).to.eq(false);
+    expect(accepts('http.rateLimit.test.prefix')).to.eq(false);
+    expect(accepts('app.test.prefix'), 'a schema outside the prefixes').to.eq(true);
   });
 });
 

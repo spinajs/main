@@ -175,10 +175,12 @@ const CONFIGURATION_SCHEMA = {
           description: "Per-metric-name slow threshold in ms. A name not present falls back to `default`; 0 means never slow.",
           type: "object",
           properties: {
+            "orm.query": { type: "number", minimum: 0, default: 200 },
+            "http.request": { type: "number", minimum: 0, default: 1000 },
             default: { type: "number", minimum: 0, default: 0 },
           },
           additionalProperties: { type: "number", minimum: 0 },
-          default: { "orm.query": 200, "http.request": 1000, default: 0 },
+          default: {},
         },
         overThresholdLevel: { type: "string", enum: ["trace", "debug", "info", "warn", "error"], default: "warn" },
         underThresholdLevel: { type: "string", enum: ["trace", "debug", "info", "warn", "error"], default: "trace" },

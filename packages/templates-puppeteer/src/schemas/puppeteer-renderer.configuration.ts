@@ -23,7 +23,7 @@ export function puppeteerRendererSchema(section: string, properties: Record<stri
         },
       },
       // puppeteer LaunchOptions, passed to puppeteer.launch() as is
-      args: { type: 'object', default: { headless: true } },
+      args: { type: 'object', default: {}, properties: { headless: { default: true } } },
       executablePath: { type: 'string' },
       renderDurationWarning: { ...TIMEOUT_MS, default: 5000 },
       navigationTimeout: { ...TIMEOUT_MS, default: 30000 },

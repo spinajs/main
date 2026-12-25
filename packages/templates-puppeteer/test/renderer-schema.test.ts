@@ -48,6 +48,11 @@ describe('puppeteer renderer configuration schema', () => {
     }
   }
 
+  it('keeps headless when the app sets other launch options', async () => {
+    expect((await boot({ templates: { shot: { args: { args: ['--no-sandbox'] } } } })).section).to.deep.include({ args: { args: ['--no-sandbox'], headless: true } });
+    expect((await boot({ templates: { shot: { args: { headless: 'shell' } } } })).section).to.deep.include({ args: { headless: 'shell' } });
+  });
+
   it('fills every option a renderer reads when the section is unset', async () => {
     expect((await boot({})).section).to.deep.equal({
       static: { portRange: [3000, 4000] },
