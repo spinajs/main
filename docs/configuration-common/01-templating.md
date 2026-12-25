@@ -11,14 +11,13 @@ type ConfVariables = { message?: string } & { [key: string]: unknown };
 
 ## How it works
 
-1. `format()` checks `customVars.message`. When it is a non-empty string, it formats `message` first, with the same `customVars`, so `message` can carry its own placeholders.
-2. `_format()` resolves the global variables with `DI.resolve(Array.ofType(ConfigVariable))` and indexes each by its `Name`. The index is rebuilt only when DI returns a different collection (a new registration, or `DI.clearCache()`). See [Custom variables](03-custom-variables.md).
-3. Conditional blocks `${?name}...${/name}` are evaluated against `customVars` only. A block is kept when the value is not `undefined`, `null`, `''` or `false`; otherwise the block and everything in it is removed.
-4. Every remaining `${name}` and `${name:option}` is replaced, in order of appearance:
+1. `format()` resolves the global variables with `DI.resolve(Array.ofType(ConfigVariable))` and indexes each by its `Name`. The index is rebuilt only when DI returns a different collection (a new registration, or `DI.clearCache()`). See [Custom variables](03-custom-variables.md).
+2. Conditional blocks `${?name}...${/name}` are evaluated against `customVars` only. A block is kept when the value is not `undefined`, `null`, `''` or `false`; otherwise the block and everything in it is removed.
+3. Every remaining `${name}` and `${name:option}` of the layout is replaced, in one pass:
    - `name` found in `customVars` with a value other than `undefined` or `null`: the custom value is used (rules below).
    - otherwise the global variable named `name` is used: `variable.Value(option ?? null)`.
    - otherwise the placeholder becomes `''`.
-5. The result is returned. `format()` never throws for unknown names; a throwing `ConfigVariable.Value()` or custom function propagates.
+4. The result is returned. `format()` never throws for unknown names; a throwing `ConfigVariable.Value()` or custom function propagates.
 
 ## Placeholder syntax
 
@@ -39,7 +38,7 @@ A name is any run of characters other than `:` and `}` (`${electron-path:exe}` i
 | object | `String(obj)` (`[object Object]`) | `obj.opt`, or `obj.opt()` when it is a function; `''` when missing |
 | `null`, `undefined` | treated as absent: falls through to the global variable of the same name, else `''` | same |
 
-Inserted values are literal: `$&`, `` $` `` and other `String.replace` patterns in a custom value, function result, object property or global variable value are not expanded.
+Inserted values are literal: `${...}` placeholders, `$&`, `` $` `` and other `String.replace` patterns in a custom value, function result, object property or global variable value are not expanded.
 
 Custom values win over global variables of the same name, which makes per-call overrides possible (`format({ hostname: 'web-01' }, '${hostname}')`).
 
@@ -58,7 +57,7 @@ Custom values win over global variables of the same name, which makes per-call o
 - **Only `null` and `undefined` custom values are absent.** `format({ count: 0 }, '${count}')` returns `'0'`, and `format({ user: '' }, '${user}')` returns `''`, not the OS user name.
 - **Conditional blocks hide `false` but keep `0`.** `${?flag}` drops its block for `undefined`, `null`, `''` and `false`; a `0` is a value and the block renders.
 - **Conditional blocks only read `customVars`.** `${?env}` or `${?hostname}` never render, because globals are not consulted.
-- **`message` is formatted twice.** Its placeholders are expanded before it is inserted, so user input in `message` that contains `${env:SECRET}` is expanded too. Do not put untrusted text in `message`; put it in another key.
+- **Only the layout is expanded.** `${env:NAME}` inside `message` or any other value is printed as it stands. Untrusted text belongs in `customVars`, never in `layout`.
 - **Options on string values do not work.** `format({ user: 'bob' }, '${user:upper}')` returns `''`.
 - **Root container only.** `format()` resolves variables from the global `DI`; a `ConfigVariable` registered in a child container is invisible.
 
@@ -71,11 +70,11 @@ Custom values win over global variables of the same name, which makes per-call o
 ## Patterns and antipatterns
 
 ```ts
-// Don't: user-controlled text in `message` is formatted, so "${env:DB_PASSWORD}" leaks the secret
-format({ message: req.body.comment }, '${datetime} ${message}');
+// Don't: user-controlled text in the layout is expanded, so "${env:DB_PASSWORD}" leaks the secret
+format(null, '${datetime} ' + req.body.comment);
 
-// Do: keep untrusted text in its own key; only `message` is formatted recursively
-format({ message: 'comment received', comment: req.body.comment }, '${datetime} ${message}: ${comment}');
+// Do: pass it as a value; values are inserted as they are
+format({ comment: req.body.comment }, '${datetime} ${comment}');
 ```
 
 ## Examples

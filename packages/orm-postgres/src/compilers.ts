@@ -78,6 +78,10 @@ export class PostgresInsertQueryCompiler extends SqlInsertQueryCompiler {
   }
 
   public compile() {
+    if (this._builder.Replace) {
+      throw new NotSupported(`insert into ${this._builder.Table} with orReplace() is not supported on PostgreSQL, which has no statement that replaces a row: use onDuplicate().update() (InsertBehaviour.InsertOrUpdate)`);
+    }
+
     const into = this.into();
     const columns = this.columns();
     const values = this.values();
