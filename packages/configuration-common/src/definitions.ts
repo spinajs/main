@@ -69,7 +69,7 @@ export abstract class Configuration extends AsyncService {
   public NamedEnv?: string;
 
   /**
-   * Get config value for given property. Returns any if value is present, default value if provided or null when empty
+   * Returns the value at `path`, or `defaultValue` ( `undefined` when not given ) when the path has none.
    *
    * @param path - path to property eg. ["system","dirs"] or "system" or "system.dirs"
    */
