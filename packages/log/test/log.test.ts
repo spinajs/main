@@ -283,6 +283,17 @@ describe("logger tests", function () {
       .and.satisfy((msg: string) => msg.includes("Hello 666"));
   });
 
+  it("keeps a falsy first argument", () => {
+    const spy = sinon.spy(TestTarget.prototype, "sink");
+    const log = logger("test-format");
+
+    log.info("count %d", 0 as any);
+    log.info("flag", false as any);
+
+    expect(spy.args[0][0]).to.contain("INFO count 0 (test-format)");
+    expect(spy.args[1][0]).to.contain("INFO flag false (test-format)");
+  });
+
   it("Custom variables should be avaible in message", () => {
     const spy = sinon.spy(TestTarget.prototype, "sink");
     const log = logger("test-variable");
