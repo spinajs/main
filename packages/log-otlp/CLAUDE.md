@@ -24,7 +24,7 @@ endpoint.
 - **Cap a delay from `DelayGenerator` yourself**: it bypasses `MaxDelay`, and one long `Retry-After` blocks every later
   export and `dispose()`.
 - **Options come flat or under `options`.** A new option is read from `this.Options` after the constructor merged both;
-  `__checkInstance__` gets the raw definition and has to look in both places.
+  a `__checkInstance__` of a subclass gets the raw definition and has to look in both places.
 
 ## Where a change reaches further
 

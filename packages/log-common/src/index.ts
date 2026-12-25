@@ -1,4 +1,4 @@
-import { Autoinject, Container, DI, SyncService, token } from "@spinajs/di";
+import { Autoinject, Container, DI, IInstanceCheck, PerInstanceCheck, SyncService, token } from "@spinajs/di";
 import _ from "lodash";
 import { appendsAsEmpty, format, formatArgCount } from "./format.js";
 import { applySerializers, type ISerializedError } from "./serializers.js";
@@ -322,7 +322,12 @@ export interface ILogEntry {
   Variables: LogVariables;
 }
 
-export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncService {
+/**
+ * Base of every log target. Subclasses inherit the lifetime: one instance per target `name`. A target that is one per
+ * type, or one per logger, says so with its own decorator.
+ */
+@PerInstanceCheck()
+export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncService implements IInstanceCheck {
   public HasError = false;
   public Error: Error | null | unknown = null;
   public Options: T;
@@ -344,6 +349,10 @@ export abstract class LogTarget<T extends ICommonTargetOptions> extends SyncServ
         layout: "${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} (${logger})",
       } as T;
     }
+  }
+
+  public __checkInstance__(creationOptions?: T[]): boolean {
+    return this.Options.name === creationOptions?.[0]?.name;
   }
 
   /**

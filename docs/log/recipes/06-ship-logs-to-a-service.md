@@ -143,7 +143,7 @@ See [Wrapper targets](../07-wrapper-targets.md) for the rejection contract and [
 
 - **Swallowing errors in `write()`.** A target that catches and resolves looks delivered: nothing is retried and the fallback never runs. Throw when the entry did not arrive.
 - **Retrying a self-healing target.** `FileTarget`, `JsonFileTarget` and the OTLP and Loki targets never reject a write, so `RetryingTarget` around them does nothing.
-- **Two definitions of one wrapper type.** The wrappers are singletons per type: a second `FallbackGroupTarget` definition reuses the first one's options and inner targets. Use one definition per wrapper type, or a subclass registered under another name.
+- **Two wrappers with one `name`.** The second definition reuses the first one's options and inner targets. Give every wrapper its own `name`, nested ones too.
 - **Inner targets skip routing.** `filters` on an inner definition are not applied, and `enabled: false` does not take it out of the chain. Put filters on the wrapper's own definition.
 - **Rejecting and calling `OnDropped` for the same entry** delivers it to the fallback twice. Do one or the other.
 

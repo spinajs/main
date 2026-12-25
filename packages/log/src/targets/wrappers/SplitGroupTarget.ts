@@ -1,5 +1,5 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, LogTarget } from "@spinajs/log-common";
-import { Injectable, Singleton } from "@spinajs/di";
+import { Injectable, PerInstanceCheck } from "@spinajs/di";
 import { resolveTarget } from "../resolveTarget.js";
 
 /**
@@ -24,7 +24,7 @@ export interface ISplitGroupTargetOptions extends ICommonTargetOptions {
  *
  * Pure / browser-safe - just delegates to its children.
  */
-@Singleton()
+@PerInstanceCheck()
 @Injectable("SplitGroupTarget")
 export class SplitGroupTarget extends LogTarget<ISplitGroupTargetOptions> {
   protected Inner: LogTarget<ICommonTargetOptions>[] = [];

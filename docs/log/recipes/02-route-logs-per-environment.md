@@ -107,7 +107,7 @@ See [Configuration and rules](../02-configuration-and-rules.md) for every key, t
 ## Pitfalls
 
 - **`final` after the catch-all does nothing.** `*` already routed the logger to the console. Put `final` rules first.
-- **Two definitions of one singleton type.** `ConsoleTarget`, `JsonTarget`, `MemoryTarget` and the wrapper targets are singletons: a second `JsonTarget` definition reuses the first one's instance and options, and a logger routed to both writes each entry twice. Keep one definition per singleton type and split by rules.
+- **Two definitions of one singleton type.** `ConsoleTarget`, `JsonTarget` and `MemoryTarget` are singletons: a second `JsonTarget` definition reuses the first one's instance and options, and a logger routed to both writes each entry twice. Keep one definition per singleton type and split by rules.
 - **A typo in a rule's target name** throws `InvalidOption` on the first resolve of every logger the rule matches. A rule that names only disabled targets routes nowhere, silently.
 - **`${logger}` in a file `path` is the target name**, not the logger name. One file target per file you want.
 - **Raising the level of a logger does not route it.** `log.setLevel('trace')` lets `trace` calls past the gate, but no target takes them unless a rule's window holds `trace`.

@@ -84,10 +84,10 @@ targets: [
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Fan-out | `'SplitGroupTarget'`, `@Singleton()` | `SplitGroupTarget` | | Subclass and override `write()`, eg. to route by level. |
-| Flush on severity | `'AutoFlushTarget'`, `@Singleton()` | `AutoFlushTarget` | | Subclass; `Inner` and `Threshold` are protected. |
-| Retry | `'RetryingTarget'`, `@Singleton()` | `RetryingTarget` | | Subclass and replace the protected `RetryPipeline` in `resolve()`. |
-| Failover | `'FallbackGroupTarget'`, `@Singleton()` | `FallbackGroupTarget` | | Subclass; `Inner` is protected. |
+| Fan-out | `'SplitGroupTarget'`, `@PerInstanceCheck()` keyed by target `name` | `SplitGroupTarget` | | Subclass and override `write()`, eg. to route by level. |
+| Flush on severity | `'AutoFlushTarget'`, `@PerInstanceCheck()` keyed by target `name` | `AutoFlushTarget` | | Subclass; `Inner` and `Threshold` are protected. |
+| Retry | `'RetryingTarget'`, `@PerInstanceCheck()` keyed by target `name` | `RetryingTarget` | | Subclass and replace the protected `RetryPipeline` in `resolve()`. |
+| Failover | `'FallbackGroupTarget'`, `@PerInstanceCheck()` keyed by target `name` | `FallbackGroupTarget` | | Subclass; `Inner` is protected. |
 | Drop hook | `LogTarget.OnDropped`, a property set by the wrapper | `null` | | Call `this.OnDropped?.(entry)` in your own buffered target, see [Custom targets](08-custom-targets.md#taking-part-in-fallback-chains). |
 
 ### Custom target inside wrappers: retried webhook alerts with a file fallback
@@ -132,7 +132,7 @@ export class WebhookAlertTarget extends LogTarget<IWebhookTargetOptions> {
 
 ## Important behaviour
 
-- Wrappers are singletons per type: a second definition of the same wrapper type reuses the first one's instance, options and inner targets. Use one definition per wrapper type, or a subclass registered under another name.
+- One wrapper per target `name`: a second definition with a `name` already in use returns the first instance and its inner targets. This holds for nested wrappers too, so give every wrapper its own `name`.
 - Inner definitions bypass logger routing: their `enabled: false` does not stop construction (most targets then ignore writes), and their `filters` are **not** applied.
 - Inner targets resolve through DI like any other, so an inner `ConsoleTarget` is the same singleton as a top-level `ConsoleTarget`, and the wrapper's `dispose()` disposes that shared instance.
 - `SplitGroupTarget` never rejects, so nested inside `FallbackGroupTarget` it never triggers the fallback.

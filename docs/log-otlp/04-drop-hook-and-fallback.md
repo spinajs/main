@@ -58,7 +58,7 @@ Entries are **not** passed to the hook when:
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `OtlpLogTarget.OnDropped` | Public property on each target instance | `null`: dropped entries are discarded | Set by `FallbackGroupTarget` to the next child's `write()` | Assign your own function after the target is resolved, or list the OTLP target first in a `FallbackGroupTarget` |
-| `FallbackGroupTarget` | `"FallbackGroupTarget"`, `@Singleton()`, in `@spinajs/log` | `FallbackGroupTarget` | none | See [`@spinajs/log`](../log/README.md) |
+| `FallbackGroupTarget` | `"FallbackGroupTarget"`, one instance per target `name`, in `@spinajs/log` | `FallbackGroupTarget` | none | See [`@spinajs/log`](../log/README.md) |
 
 ### `OnDropped`: custom handler
 

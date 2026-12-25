@@ -1,5 +1,5 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, LogLevel, LogTarget } from "@spinajs/log-common";
-import { Injectable, Singleton } from "@spinajs/di";
+import { Injectable, PerInstanceCheck } from "@spinajs/di";
 import { levelOf } from "../../levelOf.js";
 import { resolveTarget } from "../resolveTarget.js";
 
@@ -31,7 +31,7 @@ export interface IAutoFlushTargetOptions extends ICommonTargetOptions {
  *
  * Pure / browser-safe - just delegates to its child.
  */
-@Singleton()
+@PerInstanceCheck()
 @Injectable("AutoFlushTarget")
 export class AutoFlushTarget extends LogTarget<IAutoFlushTargetOptions> {
   protected Inner: LogTarget<ICommonTargetOptions>;
