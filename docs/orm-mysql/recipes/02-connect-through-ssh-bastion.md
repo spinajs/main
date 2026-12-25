@@ -43,6 +43,8 @@ export class WarehouseConfiguration extends FrameworkConfiguration {
               Port: 22,
               User: process.env.BASTION_USER ?? 'deploy',
               PrivateKey: process.env.BASTION_KEY_FILE ?? '/run/secrets/bastion_key',
+              // the output of `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the bastion: SHA256:...
+              HostFingerprint: process.env.BASTION_FINGERPRINT,
             },
           },
         ],
@@ -106,12 +108,13 @@ Details: [SSH tunnel](../02-ssh-tunnel.md).
 
 ## Variations
 
-- **Pin the bastion's host key, or use an encrypted private key.** Do the first in production. The `SSH` block has no key for either: subclass `MySqlSSHOrmDriver` and override `connect()`; see [Tunnelled MySQL driver: custom implementation](../02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation), which reads the fingerprint and the passphrase from the environment.
+- **Use an encrypted private key.** The `SSH` block has no key for a passphrase: subclass `MySqlSSHOrmDriver` and override `connect()`; see [Tunnelled MySQL driver: custom implementation](../02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation), which reads the passphrase from the environment.
 - **Tunnel only on developer machines.** Keep the connection `Name` and set `Driver` to `orm-driver-mysql` where the database is reachable directly, leaving the `SSH` block out; the models do not change.
 
 ## Pitfalls
 
 - **`Host: '127.0.0.1'` for a remote database.** The address is resolved on the bastion, so `127.0.0.1` means the bastion itself. Use the database's private address.
+- **No `HostFingerprint`.** Every host key is accepted and the log carries a warning: a host that answers in the bastion's place receives the database credentials. Set it in production.
 - **A missing key file fails startup**, not the first query. Mount the key before the process starts and keep it readable by the service user only.
 - **Every statement crosses the bastion.** For a high-traffic connection prefer a direct `orm-driver-mysql` connection over a VPN or private link.
 
