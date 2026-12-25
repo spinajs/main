@@ -135,38 +135,6 @@ await driver.transaction(async () => {
 | Insert compiler | `InsertQueryCompiler`, new instance per query | `MsSqlInsertQueryCompiler` (not exported) | `SqlInsertQueryCompiler` (`@spinajs/orm-sql`, MySQL spelling) | Extend `SqlInsertQueryCompiler`, register `.as(InsertQueryCompiler)`. |
 | Upsert compiler | `OnDuplicateQueryCompiler`, new instance per query | `MsSqlOnDuplicateQueryCompiler` (not exported) | `SqlOnDuplicateQueryCompiler` (`ON DUPLICATE KEY UPDATE`, not T-SQL) | Extend `SqlOnDuplicateQueryCompiler`; return the `MERGE ... WHEN NOT MATCHED THEN ` prefix. The insert compiler appends `INSERT (...) VALUES (...)` and the `OUTPUT` clause or the identity read. |
 
-### Insert response mapper: custom implementation
-
-`read()` receives what `executeOnDb()` returned: the `{ RowsAffected, LastInsertId, Returning }` object (with `InsertedKeys` from the keys batch) for `Insert` and for the `Upsert` of a model, the `[{ ID }]` rows for an `Upsert` without a model. Return a `DbServerResponse`. `insertedKeys()` calls it for the row count of a model insert that output a key. This one fails such an insert when it wrote no row:
-
-```ts sample
-import { Injectable, NewInstance } from '@spinajs/di';
-import { DbServerResponse, OrmException, ServerResponseMapper } from '@spinajs/orm';
-import { MsSqlOrmDriver, MsSqlServerResponseMapper } from '@spinajs/orm-mssql';
-
-/** Throws instead of leaving the model without a key when a plain insert wrote nothing. */
-export class StrictResponseMapper extends MsSqlServerResponseMapper {
-  public read(data: any): DbServerResponse {
-    const response = super.read(data);
-
-    if (!Array.isArray(data) && response.RowsAffected === 0) {
-      throw new OrmException('insert wrote no row');
-    }
-
-    return response;
-  }
-}
-
-@Injectable('orm-driver-mssql-strict')
-@NewInstance()
-export class StrictMsSqlDriver extends MsSqlOrmDriver {
-  public resolve() {
-    super.resolve();
-    this.Container.register(StrictResponseMapper).as(ServerResponseMapper);
-  }
-}
-```
-
 ### Upsert compiler: custom implementation
 
 Extend `SqlOnDuplicateQueryCompiler` and return the `MERGE ... WHEN NOT MATCHED THEN ` prefix; the insert compiler appends `INSERT (...) VALUES (...)` and the `OUTPUT` clause or the identity read. This one leaves a matched row untouched, so an upsert only inserts missing rows:

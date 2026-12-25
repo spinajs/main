@@ -108,7 +108,7 @@ Methods a subclass overrides:
 | `TableCloneQueryCompiler` | `MsSqlTableCloneQueryCompiler` (throws `MethodNotImplemented`) | nothing | [Schema dialect](06-schema-dialect.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
 | `DatetimeValueConverter` | `IsoDatetimeValueConverter` (`@spinajs/orm-sql`) | `SqlDatetimeValueConverter` | [Value conversion](07-value-conversion.md) |
-| `ServerResponseMapper` | `MsSqlServerResponseMapper` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#insert-response-mapper-custom-implementation) |
+| `ServerResponseMapper` | `MsSqlServerResponseMapper` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#services-and-extension-points) |
 | `DefaultValueBuilder` | `MsSqlDefaultValueBuilder` | nothing | [Schema dialect](06-schema-dialect.md#column-defaults-custom-implementation) |
 | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | the base `ClockQueryCompiler`, which refuses `now()`, `ago()` and `epochMillis()` | [Query dialect](05-query-dialect.md) |
 | `Transactions` | `MsSqlTransactions` (exported): `lockTableShared()` | `Transactions` | [Transactions](03-transactions.md) |
@@ -185,35 +185,18 @@ public resolve() {
 
 ### One production driver with several changes
 
-A strict insert mapper, an application name in the server's session list and no `READ UNCOMMITTED`, for every MSSQL connection:
+An application name in the server's session list and no `READ UNCOMMITTED`, for every MSSQL connection:
 
 ```ts sample
 import { DI, Injectable, NewInstance } from '@spinajs/di';
-import { DbServerResponse, IsolationLevel, OrmException, ServerResponseMapper } from '@spinajs/orm';
-import { MsSqlOrmDriver, MsSqlServerResponseMapper } from '@spinajs/orm-mssql';
+import { IsolationLevel } from '@spinajs/orm';
+import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 import mssql from 'mssql';
-
-export class StrictResponseMapper extends MsSqlServerResponseMapper {
-  public read(data: any): DbServerResponse {
-    const response = super.read(data);
-
-    if (!Array.isArray(data) && response.RowsAffected === 0) {
-      throw new OrmException('insert wrote no row');
-    }
-
-    return response;
-  }
-}
 
 @Injectable('orm-driver-mssql-production')
 @NewInstance()
 export class ProductionMsSqlDriver extends MsSqlOrmDriver {
   public readonly SupportedIsolationLevels: IsolationLevel[] = ['READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
-
-  public resolve() {
-    super.resolve();
-    this.Container.register(StrictResponseMapper).as(ServerResponseMapper);
-  }
 
   protected connectionConfig(): mssql.config {
     const config = super.connectionConfig();
