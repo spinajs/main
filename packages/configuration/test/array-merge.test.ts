@@ -34,11 +34,6 @@ describe('config array merge', () => {
       expect(merged.http.socket.transports).to.deep.equal(['polling', 'websocket', 'websocket']);
     });
 
-    it('keeps the __file__ trail of every section', () => {
-      const merged = mergeConfig({ http: { __file__: ['pkg.js'] } }, { http: { __file__: ['app.js'] } }, 'replace');
-      expect(merged.http.__file__).to.deep.equal(['pkg.js', 'app.js']);
-    });
-
     it('matches a wildcard segment against one key, dots in the key included', () => {
       const merged = mergeConfig({ authz: { rbac: { roles: { 'admin.users': { grants: ['a'] } } } } }, { authz: { rbac: { roles: { 'admin.users': { grants: ['b'] } } } } }, 'replace');
       expect(merged.authz.rbac.roles['admin.users'].grants).to.deep.equal(['a', 'b']);

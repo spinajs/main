@@ -19,7 +19,6 @@ export function leafPaths(schema: JsonSchema, prefix: string): { path: string; s
   const properties = (schema.properties ?? {}) as Record<string, JsonSchema>;
   const out: { path: string; schema: JsonSchema }[] = [];
   for (const [name, child] of Object.entries(properties)) {
-    if (name === '__file__') continue;
     const path = `${prefix}.${name}`;
     out.push({ path, schema: child });
     if (child.properties) out.push(...leafPaths(child, path));
