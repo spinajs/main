@@ -1,6 +1,6 @@
 # Process helpers
 
-Process-level helpers: promise-based waiting, graceful shutdown handlers, typed readers for environment variables, and paths of package files.
+Process-level helpers: promise-based waiting, graceful shutdown handlers, typed readers for environment variables, paths of package files, and optional packages.
 
 ## How it works
 
@@ -40,6 +40,15 @@ Process-level helpers: promise-based waiting, graceful shutdown handlers, typed 
 | `filePathOfUrl(url, windows?)` | The path of a `file:` URL in forward slashes, percent-decoded: `file:///C:/my%20app/x.js` gives `C:/my app/x.js`. `windows` picks whose path rules apply, default those of the running platform. A URL with another scheme throws `TypeError`; so does one with a host under POSIX rules |
 
 A package uses the first two to list its migration, model, command or schema folders in its `config/` file. Use `filePathOfUrl(import.meta.url)` where a path is compared with the result of a glob scan, which has forward slashes on Windows too.
+
+### Optional packages
+
+`importIfInstalled(specifier, load)` answers what `load()` imports, or `undefined` when the package `specifier` itself is not installed. A package that is installed but does not load, for example because one of its own dependencies is missing, rejects with the original error.
+
+```ts
+const sharp = await importIfInstalled('sharp', () => import('sharp'));
+if (sharp === undefined) throw new InvalidOperation('install sharp to resize images');
+```
 
 ## Services and extension points
 

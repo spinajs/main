@@ -1,10 +1,10 @@
 /**
- * Loads `specifier`, or answers undefined when that package itself is not installed. A package that is installed but
- * fails to load (one of its own dependencies missing, or an error at load) rethrows.
+ * What `load` imports, or undefined when the package `specifier` itself is not installed. A package that is installed
+ * but fails to load (one of its own dependencies missing, or an error at load) rethrows.
  */
-export async function importIfInstalled(specifier: string, load: (s: string) => Promise<unknown> = (s) => import(s)): Promise<unknown> {
+export async function importIfInstalled<T>(specifier: string, load: () => Promise<T>): Promise<T | undefined> {
   try {
-    return await load(specifier);
+    return await load();
   } catch (e) {
     const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown };
     // ESM: "Cannot find package '<x>' imported from ..."; CJS: "Cannot find module '<x>'" then the require stack.
