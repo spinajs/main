@@ -23,7 +23,7 @@ A claimed row is held only for `ttlMs`. Work that takes longer must renew the cl
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Clock, DbClock, Heartbeat, RowLease } from '@spinajs/durable';
-import { Orm, type IUpdateResult } from '@spinajs/orm';
+import { Orm, rowsAffected } from '@spinajs/orm';
 
 const LEASE_MS = 60_000;
 
@@ -56,12 +56,12 @@ export async function runExport(job: ClaimedJob, replicaId: string, work: Export
     needsFlush: () => progress !== written,
     renew: async () => {
       const seen = progress;
-      const r = (await driver
+      const r = await driver
         .update()
         .in('export_jobs')
         .update({ ClaimedUntil: dbClock.now() + LEASE_MS, Progress: seen })
-        .where(fence)) as IUpdateResult;
-      if (r.RowsAffected !== 1) return { ok: false, cancelRequested: false };
+        .where(fence);
+      if (rowsAffected(r) !== 1) return { ok: false, cancelRequested: false };
       written = seen;
       const [row] = (await driver.select().from('export_jobs').columns(['CancelRequested']).where({ Id: job.id })) as Array<{ CancelRequested: unknown }>;
       return { ok: true, cancelRequested: !!row?.CancelRequested };
@@ -82,12 +82,12 @@ export async function runExport(job: ClaimedJob, replicaId: string, work: Export
 
   if (stop.signal.reason === 'lost') return 'lost';
   const status = stop.signal.reason === 'cancelled' ? 'cancelled' : 'done';
-  const r = (await driver
+  const r = await driver
     .update()
     .in('export_jobs')
     .update({ Status: status, Progress: progress, ClaimedBy: null, ClaimedUntil: null })
-    .where(fence)) as IUpdateResult;
-  return r.RowsAffected === 1 ? status : 'lost';
+    .where(fence);
+  return rowsAffected(r) === 1 ? status : 'lost';
 }
 ```
 
