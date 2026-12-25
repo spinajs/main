@@ -7,14 +7,14 @@
 1. `ImageRenderer` is decorated `@Injectable(TemplateRenderer)` and `@PerInstanceCheck()`. `@Injectable` registers it twice: in the `TemplateRenderer` list and under its own class name.
 2. `Templates` injects the whole `TemplateRenderer` list when it is first resolved, and picks a renderer by `Extension` (`renderToFile`, `render`) or by `Type` (`compileToFile`, `compile`). The first match in registration order wins.
 3. `DI.resolve(ImageRenderer, [options])` takes the last class registered under `ImageRenderer`. The `render-image` command resolves it this way.
-4. A subclass decorated `@Injectable(TemplateRenderer)` joins the list next to `ImageRenderer`. `DI.unregister(ImageRenderer)` removes the default from both registrations.
+4. A subclass decorated `@Injectable(TemplateRenderer)` joins the list next to `ImageRenderer`. `DI.register(MySubclass).as(ImageRenderer)` puts it in the place of the default, in the list and for step 3.
 5. Each render calls the protected hooks of `PuppeteerRenderer` in this order: `assetServer`, `browserPool`, `armRenderWatchdog()`, `configurePageTimeouts()`, `addPageEventListeners()`, the content step, `performRender()`, the listener cleanup, `warnIfSlow()`, `closePage()`.
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Engine in the `Templates` list | `TemplateRenderer` list, each element `@PerInstanceCheck()`; resolved once, when `Templates` is first resolved | `ImageRenderer` (`.png`, `image`) | `PdfRenderer` (`@spinajs/templates-pdf`); your subclasses | Add: `@Injectable(TemplateRenderer)` on a subclass with a new `Extension`. Replace: `DI.unregister(ImageRenderer)` before the first `DI.resolve(Templates)`, plus the subclass |
+| Engine in the `Templates` list | `TemplateRenderer` list, each element `@PerInstanceCheck()`; resolved once, when `Templates` is first resolved | `ImageRenderer` (`.png`, `image`) | `PdfRenderer` (`@spinajs/templates-pdf`); your subclasses | Add: `@Injectable(TemplateRenderer)` on a subclass with a new `Extension`. Replace: `DI.register(MySubclass).as(ImageRenderer)` before the first `DI.resolve(Templates)` |
 | Renderer resolved by class | `ImageRenderer` key, `@PerInstanceCheck()`; resolved on each `DI.resolve(ImageRenderer, [options])` | `ImageRenderer` | none | `DI.register(MySubclass).as(ImageRenderer)` before the first resolve; in a CLI, in your own entry point before `DI.resolve(Cli)` |
 | Screenshot step | `performRender(page, filePath)`, protected | `page.screenshot({ path: filePath, ...screenshotOptions })` | `PdfRenderer` calls `page.pdf()` | Override; call `super.performRender()` to keep the default capture |
 | Instance identity | `instanceOptions` getter and `__checkInstance__(creationOptions)` | `instanceOptions` returns `screenshotOptions`; `__checkInstance__` compares its JSON with the JSON of the first resolve option | none | Override `instanceOptions` when your constructor changes the options it gets ([rule](#important-behaviour)) |

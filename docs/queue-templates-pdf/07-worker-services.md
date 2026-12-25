@@ -143,7 +143,7 @@ A job with `config` still replaces this registration: `renderPdfToProvider()` re
 ## Important behaviour
 
 - `PdfRenderer` instances are pooled by `pdfOptions`. In the shipped worker the process ends after one render, so the pool lives for one job.
-- `PdfRenderer` is also registered as a `TemplateRenderer` (type `pdf`, extension `.pdf`). Registering a subclass as `PdfRenderer` changes what `renderPdfToProvider()` uses, not the `TemplateRenderer` list.
+- `PdfRenderer` is also registered as a `TemplateRenderer` (type `pdf`, extension `.pdf`). Registering a subclass as `PdfRenderer` before `Templates` is first resolved replaces both.
 - A template engine is chosen by the extension of `input`. Two engines with the same `Extension` make the choice depend on registration order.
 - Template `input` is a local path (relative to the working directory) or an `fs://<provider>/<path>` URI read through a provider.
 - `fsService` fails the whole worker on any provider it cannot create, even one the render does not use.

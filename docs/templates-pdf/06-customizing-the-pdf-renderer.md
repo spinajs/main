@@ -1,18 +1,15 @@
 # Extending the renderer
 
-Subclass `PdfRenderer` to change how a page becomes a PDF: wait for fonts, stamp a watermark, print the screen styles, fail on missing assets. Paper format, margins and other defaults for every PDF need no subclass: set [`templates.pdf.options`](02-renderer-configuration.md#configuration). Then register the subclass where its consumers look for it: under `TemplateRenderer` for `Templates`, under `PdfRenderer` for code that resolves the class.
+Subclass `PdfRenderer` to change how a page becomes a PDF: wait for fonts, stamp a watermark, print the screen styles, fail on missing assets. Paper format, margins and other defaults for every PDF need no subclass: set [`templates.pdf.options`](02-renderer-configuration.md#configuration). Then register the subclass under `PdfRenderer`: it takes the place of the shipped class in `Templates` and for code that resolves the class.
 
 ## How it works
 
 1. Importing `@spinajs/templates-pdf` runs `@Injectable(TemplateRenderer)` on `PdfRenderer`: `DI.register(PdfRenderer).as(TemplateRenderer)` and `DI.register(PdfRenderer).asSelf()`.
-2. `Templates` injects `@Autoinject(TemplateRenderer) Renderers` (an `Array.ofType` list) and picks the **first** renderer whose `Extension` is `.pdf`. The list is cached after its first resolve.
+2. `Templates` injects `@Autoinject(TemplateRenderer) Renderers` (an `Array.ofType` list) and picks the **first** renderer whose `Extension` is `.pdf`. For each class in the list the container builds the last class registered under it, so a subclass registered `.as(PdfRenderer)` stands in the place of `PdfRenderer`. The list is cached after its first resolve.
 3. `DI.resolve(PdfRenderer, [pdfOptions])`, used by `render-pdf` and by `@spinajs/queue-templates-pdf`, takes the **last** registration under `PdfRenderer`.
 4. Every render runs `PuppeteerRenderer.renderContentToFile()`, which calls the protected hooks below. A subclass overrides any of them and calls `super` to keep the default.
 
-| Consumer | Resolves | Picks | To swap in your subclass |
-| --- | --- | --- | --- |
-| `Templates.renderToFile('x.pdf')`, `Templates.compileToFile(..., 'pdf')` | `Array.ofType(TemplateRenderer)` | First with `Extension === '.pdf'` / `Type === 'pdf'` | `DI.unregister(PdfRenderer)` and register the subclass under `TemplateRenderer`, before the first `Templates` resolve |
-| `render-pdf`, `renderPdfToProvider()` (queue worker), your code | `PdfRenderer` | Last registration | `DI.register(MyPdfRenderer).as(PdfRenderer)` before the first resolve |
+One line swaps in your subclass for both: `DI.register(MyPdfRenderer).as(PdfRenderer)`, before `Templates` or `PdfRenderer` is first resolved.
 
 ## Decorators
 
@@ -26,8 +23,7 @@ Subclass `PdfRenderer` to change how a page becomes a PDF: wait for fonts, stamp
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `.pdf` engine of `Templates` | `TemplateRenderer` list, `@PerInstanceCheck` | `PdfRenderer` | Your subclass | `DI.unregister(PdfRenderer)` + `@Injectable(TemplateRenderer)` on the subclass |
-| PDF renderer by class | `PdfRenderer`, `@PerInstanceCheck`, resolved with `[PDFOptions]` | `PdfRenderer` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)` |
+| PDF renderer | `TemplateRenderer` list and `PdfRenderer`, `@PerInstanceCheck`; by class it resolves with `[PDFOptions]` | `PdfRenderer` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)` |
 | Render hooks | Protected methods of `PuppeteerRenderer` and `PdfRenderer` | See the table below | none | Override, call `super` |
 
 ### Hooks you can override
@@ -46,18 +42,16 @@ Subclass `PdfRenderer` to change how a page becomes a PDF: wait for fonts, stamp
 | `renderToFile()`, `renderHtmlToFile()`, `renderContentToFile()` | Entry points and orchestration | Template mode, HTML mode | Add steps around the whole render |
 | `dispose()` | `DI.dispose()` for cached instances, or your call | Closes the pooled browser | Release your own resources, then call `super.dispose()` |
 
-### Replace the renderer for every consumer
+### Replace the renderer
 
-Chromium prints with the `print` media type. This subclass prints the `screen` styles, for templates shared with a web page, and replaces `PdfRenderer` for both kinds of consumer.
+Chromium prints with the `print` media type. This subclass prints the `screen` styles, for templates shared with a web page. `Templates`, `render-pdf` and the queue worker all use it.
 
 ```ts sample title="src/pdf/screen-pdf-renderer.ts"
 // Imported before the app resolves Templates
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { Page } from 'puppeteer';
 
-@Injectable(TemplateRenderer)
 export class ScreenPdfRenderer extends PdfRenderer {
   protected async performRender(page: Page, filePath: string): Promise<void> {
     await page.emulateMediaType('screen');
@@ -65,51 +59,8 @@ export class ScreenPdfRenderer extends PdfRenderer {
   }
 }
 
-// removes PdfRenderer from the TemplateRenderer list and from its own key
-DI.unregister(PdfRenderer);
-// DI.resolve(PdfRenderer, [...]) in the CLI and the queue worker now builds ScreenPdfRenderer
 DI.register(ScreenPdfRenderer).as(PdfRenderer);
 ```
-
-### Replace `PdfRenderer` for code that resolves it by class
-
-Register a subclass under `PdfRenderer` only, and `Templates` keeps the stock renderer. Here every PDF made by the queue worker and by `render-pdf` carries a draft watermark on staging.
-
-```ts sample title="src/pdf/draft-pdf-renderer.ts"
-// Imported by the worker entry / CLI module on staging
-import { DI } from '@spinajs/di';
-import { PdfRenderer } from '@spinajs/templates-pdf';
-import { Page } from 'puppeteer';
-
-export class DraftPdfRenderer extends PdfRenderer {
-  protected async performRender(page: Page, filePath: string): Promise<void> {
-    await page.addStyleTag({
-      content: `body::after {
-        content: 'DRAFT'; position: fixed; top: 40%; left: 10%;
-        font-size: 120px; color: rgba(200, 0, 0, 0.15); transform: rotate(-30deg);
-      }`,
-    });
-    await super.performRender(page, filePath);
-  }
-}
-
-if (process.env.APP_ENV === 'staging') {
-  DI.register(DraftPdfRenderer).as(PdfRenderer);
-}
-```
-
-### Replace the PDF engine of `Templates`
-
-`Templates` takes the first `.pdf` renderer in the list, and `PdfRenderer` registered first. Adding a second `.pdf` renderer has no effect until `PdfRenderer` leaves the list:
-
-```ts
-@Injectable(TemplateRenderer)
-export class BrandedPdfRenderer extends PdfRenderer { /* ... */ }
-
-DI.unregister(PdfRenderer); // before the first DI.resolve(Templates)
-```
-
-`DI.unregister(PdfRenderer)` also removes it from its own key; register your subclass `.as(PdfRenderer)` too when CLI or worker code resolves the class.
 
 ## Important behaviour
 
@@ -132,10 +83,9 @@ DI.unregister(PdfRenderer); // before the first DI.resolve(Templates)
 @Injectable(TemplateRenderer)
 export class BrandedPdfRenderer extends PdfRenderer {}
 
-// Do: take the stock renderer out of the list
-@Injectable(TemplateRenderer)
+// Do: put the subclass in the place of the stock renderer
 export class BrandedPdfRenderer extends PdfRenderer {}
-DI.unregister(PdfRenderer);
+DI.register(BrandedPdfRenderer).as(PdfRenderer);
 ```
 
 ## Examples
