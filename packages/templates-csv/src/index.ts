@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { finished, Readable } from 'stream';
 import { AsyncParser } from '@json2csv/node';
 import { TemplateRenderer, ensureParentDir } from '@spinajs/templates';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -65,6 +66,15 @@ export class Csv extends TemplateRenderer {
     });
 
     // todo: maybe use writable stream in future for large data sets
-    return await parser.parse(model.data).promise();
+    const output = parser.parse(model.data);
+
+    // the parser reads a stream with `pipe`, which does not pass on an error or an early close of the source
+    if (model.data instanceof Readable) {
+      finished(model.data, { writable: false }, (err) => {
+        if (err) output.destroy(err);
+      });
+    }
+
+    return await output.promise();
   }
 }
