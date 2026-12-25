@@ -3,7 +3,7 @@ import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import '../register-schema.js';
 import '@spinajs/authn-session/register-schema';
-import { CsrfGuard, HTTP_STATUS_CODE, CSRF_REFUSED_BODY, RawJsonResponse, ServerMiddleware, parseAllowedOrigins, parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
+import { CsrfGuard, HTTP_STATUS_CODE, CSRF_REFUSED_BODY, RawJsonResponse, ServerMiddleware, parseAllowedOrigins, parseOrigin, requestOrigin } from '@spinajs/http';
 import type { OriginRefusal, ProxyTrust, Request, Response } from '@spinajs/http';
 import { appEnvOf, sessionCookieSameSite } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -104,10 +104,6 @@ export class CsrfOriginGuard extends CsrfGuard {
     // development and test), so either form can be the session cookie.
     const base = this.SessionCookie.name;
     return [...super.ambientCookies(), base, `__Host-${base}`];
-  }
-
-  protected ownOrigin(req: Request): string | undefined {
-    return ownOrigin(req, requestProxyTrust(req));
   }
 
   protected refuse(_reason: OriginRefusal, req: Request): Response {
