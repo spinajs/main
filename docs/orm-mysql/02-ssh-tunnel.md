@@ -149,6 +149,12 @@ export class PinnedSshMySqlDriver extends MySqlSSHOrmDriver {
         proxy.destroy(err);
         return;
       }
+      // mysql2 gave the connection up while the channel was opening
+      if (proxy.destroyed) {
+        channel.close();
+        return;
+      }
+      channel.on('error', (channelErr: Error) => proxy.destroy(channelErr));
       proxy.once('close', () => channel.close());
       toServer.pipe(channel).pipe(fromServer);
     });
