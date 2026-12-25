@@ -9,7 +9,7 @@ Point a `db.Connections` entry at `orm-driver-mysql` and every model, query and 
 
 ## What you need
 
-- Packages: `@spinajs/orm`, `@spinajs/orm-mysql`, `@spinajs/configuration`, `@spinajs/di`
+- Packages: `@spinajs/orm`, `@spinajs/orm-mysql`, `@spinajs/log`, `@spinajs/configuration`, `@spinajs/di`
 - A database and a user that may create tables in it (migrations run as this user).
 - Optional: the CA certificate of the server, when it requires TLS.
 
@@ -18,7 +18,7 @@ Point a `db.Connections` entry at `orm-driver-mysql` and every model, query and 
 1. Install the driver next to the ORM:
 
 ```sh
-npm install @spinajs/orm @spinajs/orm-mysql
+npm install @spinajs/orm @spinajs/orm-mysql @spinajs/log
 ```
 
 2. Add the connection in your configuration class. Read credentials and the CA file path from environment variables; never put them in the file.
@@ -62,13 +62,14 @@ export class ShopDatabaseConfiguration extends FrameworkConfiguration {
 }
 ```
 
-3. Import `@spinajs/orm-mysql` once, before the ORM resolves. The import registers `orm-driver-mysql` (and `orm-driver-mysql-ssh`) in the container.
+3. Import `@spinajs/orm-mysql` once, before the ORM resolves. The import registers `orm-driver-mysql` (and `orm-driver-mysql-ssh`) in the container. Import `@spinajs/log` as well: `Orm` needs a registered logger to boot.
 4. Apply the migrations with `npx spinajs migrate-up`. `Orm` refuses to start while migrations are pending.
 5. Resolve `Orm` and check the connection. `ping()` runs `SELECT 1`; `poolMetrics()` reads the pool counters.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { ConnectionState, Orm } from '@spinajs/orm';
+import '@spinajs/log';
 import '@spinajs/orm-mysql';
 
 export async function shopDatabaseStatus() {

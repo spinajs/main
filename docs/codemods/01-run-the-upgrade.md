@@ -25,7 +25,7 @@ A second run changes nothing: a TODO that is already there is not written twice.
 
 5. Run it without `--dry-run` and read `git diff`.
 6. Work through the warnings of the run and the comments `git grep "TODO(spinajs-4)"` finds.
-7. Compile the project and run its tests.
+7. Compile the project and run its tests. When `@spinajs/log` or `@spinajs/fs` is not found, add it to your `package.json`: `@spinajs/validation`, and with it `@spinajs/orm`, no longer installs them.
 
 The command writes these lines to the log:
 

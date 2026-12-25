@@ -5,10 +5,10 @@ The Microsoft SQL Server driver for [`@spinajs/orm`](../orm/README.md). It runs 
 ## Install
 
 ```sh
-npm install @spinajs/orm @spinajs/orm-mssql
+npm install @spinajs/orm @spinajs/orm-mssql @spinajs/log
 ```
 
-Importing the package registers the driver as `orm-driver-mssql`.
+Importing the package registers the driver as `orm-driver-mssql`. Import `@spinajs/log` once as well: `Orm` needs a registered logger to boot.
 
 ## Features
 
@@ -30,6 +30,7 @@ Importing the package registers the driver as `orm-driver-mssql`.
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
+import '@spinajs/log';
 import '@spinajs/orm-mssql';
 import _ from 'lodash';
 
