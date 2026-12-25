@@ -9,8 +9,6 @@ import { BOT_TOKEN_MAX_LENGTH, BotVerifier } from './contracts.js';
 import type { BotVerdict, IBotCheckConfiguration, IBotConfiguration } from './contracts.js';
 import { BotCheckFailed } from './errors.js';
 
-const DEFAULT_TOKEN_HEADER = 'x-bot-token';
-const DEFAULT_VERIFIER_HEADER = 'x-bot-verifier';
 const UNAVAILABLE_WARNING_PERIOD_MS = 60_000;
 
 /** The `http.bot.verifiers` entries as instances keyed by name. Resolved only once a check is on. */
@@ -29,7 +27,7 @@ export class BotVerifierRegistry {
 @Singleton()
 export class BotCheckService extends AsyncService {
   @Config('http.bot')
-  protected Options: IBotConfiguration | undefined;
+  protected Options!: Required<IBotConfiguration>;
 
   @Autoinject(Container)
   protected Container: IContainer;
@@ -49,9 +47,8 @@ export class BotCheckService extends AsyncService {
 
   /** The configuration of `check` when it runs, otherwise null. */
   public checkFor(check: string): IBotCheckConfiguration | null {
-    const options = this.Options;
-    if (options?.enabled !== true) return null;
-    const cfg = options.checks?.[check];
+    if (!this.Options.enabled) return null;
+    const cfg = this.Options.checks[check];
     return cfg?.enabled === true ? cfg : null;
   }
 
@@ -66,7 +63,8 @@ export class BotCheckService extends AsyncService {
     const verdict = await this.verify(verifier, {
       token,
       action: cfg.action ?? check,
-      ip: (req as { storage?: { realIp?: string } }).storage?.realIp ?? req.ip,
+      // Not req.ip: under express's own `trust proxy` it comes from a client-set X-Forwarded-For.
+      ip: (req as { storage?: { realIp?: string } }).storage?.realIp ?? req.socket.remoteAddress,
       hostname: req.hostname,
     });
 
@@ -87,7 +85,7 @@ export class BotCheckService extends AsyncService {
   }
 
   protected tokenOf(check: string, req: express.Request): string {
-    const token = req.get(this.Options?.header ?? DEFAULT_TOKEN_HEADER);
+    const token = req.get(this.Options.header);
     if (typeof token !== 'string' || token.length === 0 || token.length > BOT_TOKEN_MAX_LENGTH) {
       throw new BotCheckFailed(check, 'missing');
     }
@@ -96,7 +94,7 @@ export class BotCheckService extends AsyncService {
 
   /** The check's verifier, or its fallback when the client names it; naming any other verifier fails the check. */
   protected verifierFor(check: string, cfg: IBotCheckConfiguration, req: express.Request): string {
-    const requested = req.get(this.Options?.verifierHeader ?? DEFAULT_VERIFIER_HEADER);
+    const requested = req.get(this.Options.verifierHeader);
     if (requested === undefined || requested === cfg.verifier) return cfg.verifier;
     if (requested !== cfg.fallback) throw new BotCheckFailed(check, 'failed');
     return requested;
@@ -120,7 +118,7 @@ export class BotCheckService extends AsyncService {
   }
 
   protected enabledChecks(): [string, IBotCheckConfiguration][] {
-    return Object.keys(this.Options?.checks ?? {})
+    return Object.keys(this.Options.checks)
       .map((name) => [name, this.checkFor(name)] as [string, IBotCheckConfiguration | null])
       .filter((entry): entry is [string, IBotCheckConfiguration] => entry[1] !== null);
   }
