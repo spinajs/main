@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { resolve } from 'path';
+import { join, resolve } from 'path';
 
 import { Cli } from '@spinajs/cli';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
@@ -49,6 +49,11 @@ class CliConfiguration extends FrameworkConfiguration {
   }
 }
 
+async function emailSend(...args: string[]): Promise<void> {
+  DI.register(() => ['node', 'script.js', 'email-send', '-c', 'test', '-f', 'a@b.c', '-t', 'd@e.f,g@h.i', '-s', 'Hello', ...args]).as('__cli_argv_provider__');
+  await DI.resolve(Cli);
+}
+
 describe('email-send run by the CLI', () => {
   beforeEach(() => {
     sent.length = 0;
@@ -64,12 +69,17 @@ describe('email-send run by the CLI', () => {
   });
 
   it('sends the mail when nothing resolved the mail service before', async () => {
-    DI.register(() => ['node', 'script.js', 'email-send', '-c', 'test', '-f', 'a@b.c', '-t', 'd@e.f,g@h.i', '-s', 'Hello', '--content', 'text']).as('__cli_argv_provider__');
-
-    await DI.resolve(Cli);
+    await emailSend('--content', 'text');
 
     expect(sent).to.have.length(1);
     expect(sent[0]).to.include({ from: 'a@b.c', subject: 'Hello', text: 'text' });
     expect(sent[0]?.to).to.deep.eq(['d@e.f', 'g@h.i']);
+  });
+
+  it('sends nothing when the model file is missing', async () => {
+    const error = await emailSend('-e', 'report.pug', '-m', join('test', 'files', 'no-such-model.json')).catch((e: unknown) => e);
+
+    expect(sent).to.deep.eq([]);
+    expect(error).to.include({ code: 'ENOENT' });
   });
 });
