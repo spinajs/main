@@ -10,7 +10,7 @@ It does **not** retry, requeue or drop a failed batch on its own. The owner deci
 2. **Enqueue.** `enqueue(item)` appends, then enforces `maxQueue`: items past the cap are removed from the front (oldest) and passed to `onOverflow(droppedItems)`. When the buffer reaches `maxBatch`, `enqueue()` starts a flush and returns its promise; otherwise it resolves at once.
 3. **Flush.** `flush()` returns the running flush when one is in flight, resolves at once on an empty buffer, else takes the whole buffer, empties it, and calls `onFlush(batch)`. With `exportTimeoutMs`, the flush rejects with `BatchQueue flush timed out after <ms>ms` when `onFlush` does not settle in time.
 4. **Fail.** A rejection from `onFlush` reaches whoever awaits `flush()`, `forceFlush()` or the size-triggered `enqueue()`. The timer ignores it. The batch is gone from the buffer unless the owner calls `requeueFront(batch)`.
-5. **Drain.** `forceFlush()` waits for a running flush, then flushes what is left. `shutdown()` stops the timer, runs `forceFlush()`, and turns `enqueue()` into a no-op.
+5. **Drain.** `forceFlush()` waits for a running flush, then flushes what is left, also when the running flush failed; then it rejects. `shutdown()` stops the timer, runs `forceFlush()`, and turns `enqueue()` into a no-op.
 
 ## API
 
