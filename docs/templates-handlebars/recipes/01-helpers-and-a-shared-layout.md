@@ -137,7 +137,7 @@ export default {
 - **An optional last parameter receives `options`.** When a template omits it, Handlebars passes `HelperOptions` in its place; check for it before using the value.
 - **A missing partial throws** `The partial mail-layout could not be found` on render, not at startup. Register partials before the first render.
 - **Translating from a global locale.** Read the language from `options.data.root.lang`; a helper that uses `Intl.CurrentLocale` ignores the language passed to `Templates.render()`.
-- **A missing phrase renders its key.** `{{orderStatus "refunded"}}` without an `order.status.refunded` phrase renders `order.status.refunded`; see [Find and handle missing translations](../../intl/recipes/05-handle-missing-translations.md).
+- **A phrase that the default language lacks too renders its key.** `{{orderStatus "refunded"}}` without any `order.status.refunded` phrase renders `order.status.refunded`; see [Find and handle missing translations](../../intl/recipes/05-handle-missing-translations.md).
 
 ## See also
 

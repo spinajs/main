@@ -110,7 +110,7 @@ await relay.tick();
 
 What the relay guarantees, and what it does not:
 
-- **At least once.** A committed row is published at least once. A crash between publish and mark, or a publish that outlives its claim, publishes it again. A message routed to several queue connections is sent again to the connections that confirmed it only when a failure on another connection could not be recorded: the relay crashed, had lost its claim, or could not write to the database; a recorded failure keeps the confirmed connections in `PublishedTo`, and the retry skips them. Consumers must therefore treat a repeat of a `MessageId` as normal: a job whose `JobId` already finished is skipped (`queue.deduplicate`, on by default), and an event handler must tolerate receiving the same event twice.
+- **At least once.** A committed row is published at least once. A crash between publish and mark, or a publish that outlives its claim, publishes it again. A message routed to several queue connections is sent again to the connections that confirmed it only when a failure on another connection could not be recorded: the relay crashed, had lost its claim, or could not write to the database; a recorded failure keeps the confirmed connections in `PublishedTo`, and the retry skips them. Consumers must therefore treat a repeat of a `MessageId` as normal: a job whose `JobId` already finished is skipped (`queue.deduplicate`, on by default), except a [repeating job](01-events-and-jobs.md#important-behaviour), and an event handler must tolerate receiving the same event twice.
 - **Fenced writes.** Every mark, failure record and release is fenced by `ClaimedBy` and `ClaimEpoch`, so a relay that lost its claim changes nothing.
 - **No ordering.** One relay with no failures publishes in `Id` order, but two relays, a failed publish that is retried later, a row the stop rule released, or a second queue connection reorder messages.
 
@@ -161,7 +161,7 @@ UPDATE queue_outbox SET Status = 'pending', AvailableAt = 0, CreatedAt = <now in
 - **The row commits or rolls back with the business change.** A message emitted inside a transaction on an outbox connection is written in that transaction; a rollback, of the transaction or of the savepoint the emit ran in, leaves no row.
 - **At least once.** A committed row is published at least once, and can be published more than once ([The relay](#the-relay)).
 - **No ordering.** One relay with no failures publishes in `Id` order, but two relays, a failed publish that is retried later, a row the stop rule released, or a second queue connection reorder messages.
-- **Consumers must tolerate duplicates.** A job whose `JobId` already finished is skipped (`queue.deduplicate`, on by default). Events are deduplicated per named subscription by `queue.deduplicateEvents` ([Event deduplication](12-event-deduplication.md), off by default); without it an event handler must tolerate receiving the same event twice.
+- **Consumers must tolerate duplicates.** A job whose `JobId` already finished is skipped (`queue.deduplicate`, on by default), except a [repeating job](01-events-and-jobs.md#important-behaviour). Events are deduplicated per named subscription by `queue.deduplicateEvents` ([Event deduplication](12-event-deduplication.md), off by default); without it an event handler must tolerate receiving the same event twice.
 - **The nudge only shortens the wait.** A nudge that never comes (the process died right after the commit, or the row was written by hand) leaves the row to the next tick of any relay.
 
 ## What happens at boot
