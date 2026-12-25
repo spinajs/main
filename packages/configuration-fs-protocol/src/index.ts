@@ -11,7 +11,7 @@ export class ConfigurationFsPathProtocol extends ConfigVarProtocol {
     return 'fs-path://';
   }
 
-  public async getVar(path: string): Promise<any> {
+  public async getVar(path: string): Promise<ConfigVar> {
     // we defer invocation of path resolve
     // to be sure Config & fsService are resolved
     return new ConfigVar(() => {
@@ -19,7 +19,7 @@ export class ConfigurationFsPathProtocol extends ConfigVarProtocol {
       const reg = /^([^/]*)\/(.*)/;
       const args = path.match(reg);
 
-      if (!args || args.length < 3) {
+      if (!args) {
         InternalLogger.warn(
           { path },
           'Invalid fs-path variable format: ${path}, expected format is fs-path://filesystemName/path/to/file',
