@@ -30,7 +30,7 @@ The callback receives an `IRenderProgress` (`@spinajs/templates`):
 | --- | --- | --- | --- |
 | `starting` | 0 | `Starting renderer` | Before the asset server starts |
 | `preparing` | 10 | `Preparing HTML` | The page is open, before the template compiles |
-| `loading` | 15 to 80 | `Loading resources (<n> done, <n> pending, <n> failed)`, or `<task> <done>/<total>, ...` | Right before `page.setContent()` |
+| `loading` | 15 to 80 | `Loading resources (<n> done, <n> pending, <n> failed)`, where pending and failed appear only when not zero, or `<task> <done>/<total>, ...` | Right before `page.setContent()` |
 | `rendering` | 80 | `Generating output` | Before `performRender()` |
 | `done` | 100 | `Done` | The file is written |
 | `failed` | the last percent | the error message, every URL in it redacted, and the values of `options.redact` when the template failed to compile | Any step threw |
