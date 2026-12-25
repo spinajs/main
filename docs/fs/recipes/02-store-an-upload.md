@@ -26,16 +26,10 @@ Stream an incoming file straight into a provider, refuse it once it grows past a
 ```ts sample
 import { ResourceDuplicated } from '@spinajs/exceptions';
 import { ByteLimitStream, DigestStream, getFs, isOfMimetype } from '@spinajs/fs';
-import type { Writable } from 'node:stream';
+import { once } from 'node:events';
 import { pipeline } from 'node:stream/promises';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
-
-const closed = (out: Writable) =>
-  new Promise<void>((resolve, reject) => {
-    out.once('close', () => resolve());
-    out.once('error', reject);
-  });
 
 export interface StoredUpload {
   key: string;
@@ -50,7 +44,7 @@ export async function storeInvoicePdf(body: NodeJS.ReadableStream, invoiceId: nu
   const limit = new ByteLimitStream(MAX_PDF_BYTES);
   const digest = new DigestStream('sha256');
   const out = await uploads.writeStream(key, { exclusive: true, contentType: 'application/pdf' });
-  const done = closed(out);
+  const done = once(out, 'close'); // rejects on 'error'
   done.catch(() => undefined);
 
   try {
