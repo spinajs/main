@@ -45,7 +45,7 @@ function wrapWrite(this: Log, level: LogLevel) {
       return this.write(createLogMessageObject(null as any, fmt, level, this.Name, { ...vars, ...entryFields }, ...args));
     } else {
       const sErr = err as string;
-      if (message) {
+      if (message !== undefined) {
         return this.write(createLogMessageObject(sErr, null as any, level, this.Name, vars, ...[message, ...args]));
       } else {
         return this.write(createLogMessageObject(sErr, null as any, level, this.Name, vars, ...args));
