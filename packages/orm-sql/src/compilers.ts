@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-empty-interface */
 /* eslint-disable prettier/prettier */
 import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration, asExecutionBuild } from '@spinajs/orm';import { use } from 'typescript-mix';
@@ -432,7 +431,7 @@ export interface SqlSelectQueryCompiler extends IWhereCompiler, IHavingCompiler,
 @NewInstance()
 @Inject(Container)
 export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder> {
-  @use(SqlWhereCompiler, SqlHavingCompiler, SqlColumnsCompiler, TableAliasCompiler, SqlJoinCompiler, SqlWithRecursiveCompiler, SqlGroupByCompiler) this: this;
+  @use(SqlWhereCompiler, SqlHavingCompiler, SqlColumnsCompiler, SqlJoinCompiler, SqlWithRecursiveCompiler, SqlGroupByCompiler) this: this;
 
   constructor(_container: IContainer, builder: SelectQueryBuilder) {
     super(builder, _container);
@@ -592,7 +591,7 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  @use(SqlWhereCompiler, TableAliasCompiler) this: this;
+  @use(SqlWhereCompiler) this: this;
 
   constructor(protected _container: IContainer, builder: UpdateQueryBuilder<unknown>) {
     super(builder, _container);
@@ -674,7 +673,7 @@ export interface SqlDeleteQueryCompiler extends IWhereCompiler { }
 @NewInstance()
 @Inject(Container)
 export class SqlDeleteQueryCompiler extends SqlQueryCompiler<DeleteQueryBuilder<unknown>> {
-  @use(SqlWhereCompiler, TableAliasCompiler) this: this;
+  @use(SqlWhereCompiler) this: this;
 
   constructor(_container: IContainer, builder: DeleteQueryBuilder<unknown>) {
     super(builder, _container);
@@ -885,8 +884,6 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
 export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder> {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  @use(TableAliasCompiler) this: this;
 
   constructor(_container: IContainer, builder: InsertQueryBuilder) {
     super(builder, _container);
@@ -1174,8 +1171,6 @@ export class SqlDropDatabaseQueryCompiler extends DropDatabaseCompiler {
   }
 }
 
-export interface SqlAlterTableQueryCompiler { }
-
 @NewInstance()
 @Inject(Container)
 export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
@@ -1245,15 +1240,11 @@ export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
   }
 }
 
-export interface SqlTableCloneQueryCompiler { }
-
 @NewInstance()
 @Inject(Container)
 export class SqlTableCloneQueryCompiler extends TableCloneQueryCompiler {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  @use(TableAliasCompiler) this: this;
 
   constructor(protected container: Container, protected builder: CloneTableQueryBuilder) {
     super();
@@ -1299,8 +1290,6 @@ export class SqlTableCloneQueryCompiler extends TableCloneQueryCompiler {
   }
 }
 
-export interface SqlTruncateTableQueryCompiler { }
-
 @NewInstance()
 export class SqlTruncateTableQueryCompiler extends TableQueryCompiler {
   constructor(protected container: Container, protected builder: TableQueryBuilder) {
@@ -1314,8 +1303,6 @@ export class SqlTruncateTableQueryCompiler extends TableQueryCompiler {
     };
   }
 }
-
-export interface SqlTableQueryCompiler { }
 
 @NewInstance()
 @Inject(Container)
@@ -1499,8 +1486,6 @@ export class SqlColumnQueryCompiler implements ColumnQueryCompiler {
     return _stmt;
   }
 }
-
-export interface SqlAlterColumnQueryCompiler { }
 
 @NewInstance()
 @Inject(Container)
