@@ -10,7 +10,7 @@ New phrases reach the code before the translators finish, and by default a Polis
 
 ## What you need
 
-- Packages: `@spinajs/intl`, `@spinajs/di`, `@spinajs/log` (plus the setup from [Translate your app into several languages](01-translate-your-app.md))
+- Packages: `@spinajs/intl`, `@spinajs/di` (plus the setup from [Translate your app into several languages](01-translate-your-app.md))
 - A reference locale with every phrase, usually `intl.defaultLocale`. When your keys are English phrases, keep a complete `en.json` anyway: it is the list the check compares against.
 
 ## Steps
@@ -18,7 +18,6 @@ New phrases reach the code before the translators finish, and by default a Polis
 1. **Check coverage.** After `Intl` resolves, compare every table in `intl.Locales` with the reference table. For plural phrases, also check that every plural category of the language is there; the ECMAScript `Intl.PluralRules` lists them.
 
 ```ts sample
-import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { Intl, defaultLanguage } from '@spinajs/intl';
 
@@ -69,7 +68,6 @@ main();
 4. Register the subclass under `Intl` before the first `DI.resolve(Intl)`.
 
 ```ts sample
-import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { IPhraseWithOptions, Intl, SpineJsInternationalizationFromJson, defaultLanguage } from '@spinajs/intl';
 
