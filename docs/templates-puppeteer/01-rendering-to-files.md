@@ -9,7 +9,7 @@ Use `renderToFile()` for templates and `renderHtmlToFile()` when you already hav
 ### `renderToFile(template, model, filePath, language?, options?)`
 
 1. `renderToFile()` takes the directory of `template` as the asset base path. A `template` ending in a string engine's extension (eg. `.pug`) is compiled as is. Otherwise the source path is `<dir>/<basename>.pug`, with the extension stripped when it is this renderer's `Extension` or another Puppeteer renderer's.
-2. `renderContentToFile()` creates a `RenderProgressReporter` for `options.onProgress` and emits `starting`.
+2. `renderContentToFile()` creates a `RenderProgressReporter` for `options.onProgress`, emits `starting` and creates the missing folders of `filePath`.
 3. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` that serves the asset base path. See [Local asset server](05-local-asset-server.md).
 4. `BrowserPool.acquire()` returns the pooled Chromium, launching it on first use. `browser.newPage()` opens a fresh page. See [Browser pool](04-browser-pool.md).
 5. Unless `debug.close` is `false`, `armRenderWatchdog()` arms the render timeout and `configurePageTimeouts()` sets the page timeouts.

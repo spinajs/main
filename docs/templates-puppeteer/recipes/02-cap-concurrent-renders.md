@@ -22,7 +22,6 @@ A month-end run renders 2 000 invoices. Calling `renderHtmlToFile()` for all of 
 
 ```ts sample
 import { Page } from 'puppeteer';
-import { mkdir } from 'fs/promises';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { RenderProgressCallback, TemplateRenderer } from '@spinajs/templates';
@@ -57,7 +56,6 @@ interface IInvoice {
 async function renderMonthEndInvoices(invoices: IInvoice[]): Promise<void> {
   await DI.resolve(Configuration);
   const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4', printBackground: true }]);
-  await mkdir('out/invoices', { recursive: true });
 
   try {
     await Promise.all(

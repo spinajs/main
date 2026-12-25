@@ -48,13 +48,13 @@ html
 ```
 
 2. Resolve one `ImageRenderer` for the batch. The `clip` cuts the screenshot to the certificate, and `scale: 2` captures it at twice the pixel density: 2246 x 1588 pixels.
-3. For each recipient, create the output folder and call `renderToFile()` with the template path, the model, the output path and the recipient's language.
+3. For each recipient, call `renderToFile()` with the template path, the model, the output path and the recipient's language.
 4. Dispose the renderer, or the whole container, when the batch is done. Until then its Chromium keeps the process alive.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { ensureParentDir, RenderPhase } from '@spinajs/templates';
+import { RenderPhase } from '@spinajs/templates';
 import { ImageRenderer } from '@spinajs/templates-image';
 
 interface ICertificate {
@@ -74,7 +74,6 @@ async function renderCertificates(certificates: ICertificate[]): Promise<string[
     const output = `./out/certificates/${certificate.id}.jpeg`;
     const issuedOn = new Date().toLocaleDateString(certificate.language, { dateStyle: 'long' });
 
-    ensureParentDir(output);
     await renderer.renderToFile('./templates/certificates/certificate.pug', { ...certificate, issuedOn }, output, certificate.language, {
       onProgress: (p) => {
         if (p.phase === RenderPhase.Failed) {
@@ -148,7 +147,6 @@ export default {
 - **A clip larger than the content shows the background.** The clip is in CSS pixels from the top left corner; keep it equal to the certificate's CSS size and set `body { margin: 0; }`.
 - **`quality` needs `jpeg` or `webp`.** With `type: 'png'` Puppeteer throws.
 - **Dispose once, not per certificate.** `dispose()` closes the Chromium; the next render launches a new one.
-- **The output folder is not created.** Call `ensureParentDir()` first.
 
 ## See also
 

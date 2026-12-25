@@ -146,7 +146,7 @@ sequenceDiagram
 - **No `assetBasePath`, no images.** It defaults to the OS temp directory, so `logo.png` is not found, the image is blank and the page can read that directory. Always set it.
 - **`progress` 100 is not "ready".** The renderer reports `done` before the upload. Wait for `Status` `success`.
 - **One path, one document.** The upload overwrites an existing file. Put a unique key (the invoice number, a date) into `output.path`.
-- **No output folder to create.** Unlike `Templates.renderToFile()` in [templates recipe 05](../../templates/recipes/05-render-in-background-jobs.md), the worker writes to the OS temp directory, and `fsNative` creates the missing folders of `output.path` on upload.
+- **No output folder to create.** The worker writes to the OS temp directory, and `fsNative` creates the missing folders of `output.path` on upload.
 
 ## See also
 

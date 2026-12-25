@@ -18,13 +18,12 @@ A statement, a report or an export rendered outside an HTTP request has three ne
 1. Pass the user's language explicitly. A job has no request, so without it engines fall back to `intl.defaultLocale`.
 2. Pass `onProgress` to store each snapshot where the UI reads it: a job row, a cache entry, a socket message. Keep the listener short and handle its own failures.
 3. Pass `redact` with every secret in the model: the raw token and each URL that contains it.
-4. Create the output folder with `ensureParentDir()` before rendering.
 
 ```ts sample
 import '@spinajs/templates-pdf';
 import { Autoinject, DI } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { ensureParentDir, IRenderProgress, Templates } from '@spinajs/templates';
+import { IRenderProgress, Templates } from '@spinajs/templates';
 
 interface IStatementJob {
   id: string;
@@ -46,8 +45,6 @@ class StatementRenderer {
   public async render(job: IStatementJob): Promise<string> {
     const output = `./out/statements/${job.id}.pdf`;
     const downloadUrl = `https://app.example.com/statements/${job.id}?token=${job.downloadToken}`;
-
-    ensureParentDir(output);
 
     try {
       await this.Templates.renderToFile('./views/statements/statement.pdf', { customerName: job.customerName, downloadUrl }, output, job.language, {
@@ -105,7 +102,7 @@ sequenceDiagram
 - **Run it in a queue worker.** [`@spinajs/queue-templates-pdf`](../../queue-templates-pdf/README.md) schedules the render with `scheduleRenderPdf()`, runs Chromium in a forked process, uploads the PDF to an `@spinajs/fs` provider and writes progress to the job row. See [Scheduling render jobs](../../queue-templates-pdf/01-scheduling-render-jobs.md).
 - **Progress from inside the page.** A page script that draws charts can log `__spinajs_progress__:{"task":"charts","done":2,"total":5}`; the counts appear in `tasks` of the snapshot. See [Page-reported tasks](../04-render-progress.md#page-reported-tasks).
 - **A progress line in a terminal or CI log.** `onProgress: cliProgressReporter()` rewrites one line on a TTY and prints one line per phase otherwise. Create one reporter per render.
-- **A command that renders and fails the build.** Combine `loadJsonModel()`, `cliProgressReporter()` and `ensureParentDir()` in your own `CliCommand`. See [Your own render command](../09-cli-command-and-helpers.md#your-own-render-command).
+- **A command that renders and fails the build.** Combine `loadJsonModel()` and `cliProgressReporter()` in your own `CliCommand`. See [Your own render command](../09-cli-command-and-helpers.md#your-own-render-command).
 - **Other file formats** take the same options: Excel with [`@spinajs/templates-xlsx`](../../templates-xlsx/README.md), screenshots with [`@spinajs/templates-image`](../../templates-image/README.md), CSV with [`@spinajs/templates-csv`](../../templates-csv/README.md). Only the browser-based engines report progress.
 
 ## Pitfalls
@@ -115,7 +112,6 @@ sequenceDiagram
 - **Redaction only covers the four `Templates` methods.** A renderer called directly, eg. through `getRendererFor('.pdf')`, rethrows the original error.
 - **The redacted error is a plain `Error`.** `instanceof IOFail` and other class checks fail on it, and its stack trace starts at the redaction point. Keep the original name from `err.name`.
 - **Other encodings are not stripped.** Base64 or HTML-escaped forms of a secret stay in the message; add them to `redact` yourself.
-- **The output folder is not always created.** Call `ensureParentDir()` before `renderToFile()`.
 
 ## See also
 

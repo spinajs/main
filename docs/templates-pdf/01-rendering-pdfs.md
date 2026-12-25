@@ -67,7 +67,7 @@ The renderer reads `templates.pdf`; see [Renderer configuration](02-renderer-con
 - The asset server serves the whole asset directory to the page, on loopback only. Keep templates and their assets in a directory that holds nothing else.
 - The page runs scripts and may load from any address, and its Content-Security-Policy is bypassed (`page.setBypassCSP(true)`). For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - `render()` throws `NotSupported`, so `Templates.render('x.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` reject.
-- `PdfRenderer` does not create the output directory; the `render-pdf` command does.
+- Missing folders of the output path are created.
 - When the model carries a secret, compile first and print the HTML, as in [Print a document that carries a secret](#print-a-document-that-carries-a-secret). On `renderToFile()` and `compileToFile()` the `redact` list covers only the error the `Templates` call rejects with; a direct `PdfRenderer` call ignores it.
 - Renders share one Chromium per renderer instance, each in its own page, so concurrent renders run in parallel. Nothing limits their number; see [Cap concurrent renders](../templates-puppeteer/recipes/02-cap-concurrent-renders.md).
 
