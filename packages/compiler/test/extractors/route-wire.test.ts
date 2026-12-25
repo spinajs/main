@@ -157,4 +157,13 @@ describe('route argument wire format', () => {
       c: { in: 'header', name: 'h', shape: 'json' },
     });
   });
+
+  it('reads one value of the body through a value class or a hydrator without a name', () => {
+    const [unnamed] = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('/unnamed-values.ts'))!);
+    expect(unnamed.routes.map((r) => r.params[0].wire)).to.deep.equal([
+      { in: 'body', name: 'price', shape: 'field' },
+      { in: 'body', name: 'price', shape: 'field' },
+      { in: 'body', name: 'price', shape: 'field' },
+    ]);
+  });
 });

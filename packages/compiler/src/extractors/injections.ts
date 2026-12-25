@@ -1,7 +1,7 @@
 import { ts } from '@spinajs/compiler-api';
 import type { ClassPropertiesEntry, Lifetime, PropertyInject, ServiceEntry } from '@spinajs/manifest';
 import { classesIn, walk, type Extractor, type ExtractorContext } from '../context.js';
-import { decoratorsOf, findDecorator, isArrayOfType, literalValue, propertyNameText } from '../decorators.js';
+import { decoratorsOf, findDecorator, isArrayOfType, literalValue, propertyInitializer, propertyNameText } from '../decorators.js';
 import { isListType } from '../runtime-ref.js';
 import { injectedName, tokenConstantKey } from './token-constant.js';
 import { resolveAlias } from '../symbols.js';
@@ -95,7 +95,7 @@ function declaredTypeRef(prop: ts.PropertyDeclaration, ctx: ExtractorContext): P
 
 /** `{ key: true }` in a literal options argument; the other members (pickers, checks) are not evaluated. */
 const isTrueOption = (options: ts.Expression | undefined, key: string): boolean =>
-  !!options && ts.isObjectLiteralExpression(options) && options.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText() === key && p.initializer.kind === ts.SyntaxKind.TrueKeyword);
+  propertyInitializer(options, key)?.kind === ts.SyntaxKind.TrueKeyword;
 
 /** `(path, type, …)`: the type argument is the token, as for `AutoinjectService` when it names one. */
 const namedServiceToken = (d: { args: readonly ts.Expression[] }, prop: ts.PropertyDeclaration, ctx: ExtractorContext): string => injectedName(d.args[1], ctx) ?? tokenOfTypeNode(prop.type, ctx).token;

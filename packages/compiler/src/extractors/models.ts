@@ -22,8 +22,8 @@ const FILLED_LATER = new Set(['UpdatedAt', 'SoftDelete', 'Archived']);
 
 function relationTarget(expr: ts.Expression | undefined, ctx: ExtractorContext): string {
   if (expr && ts.isObjectLiteralExpression(expr)) {
-    const fwd = expr.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'forwardRef');
-    const body = fwd && ts.isArrowFunction(fwd.initializer) ? fwd.initializer.body : undefined;
+    const forward = propertyInitializer(expr, 'forwardRef');
+    const body = forward && ts.isArrowFunction(forward) ? forward.body : undefined;
     return (body && ts.isExpression(body) ? identifierName(body) : undefined) ?? 'unknown';
   }
   return identifierName(expr) ?? stringArg(expr, ctx, 'unknown');

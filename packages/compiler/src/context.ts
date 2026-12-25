@@ -11,7 +11,7 @@ import { deriveSchema, type DeriveOptions, type JsonSchema } from './schema/deri
 import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember, owningPackage } from './schema/framework-members.js';
 import { sanitizeName } from './schema/naming.js';
 import { unwrapTransparent, wrapperName } from './schema/wrappers.js';
-import { compareStrings } from '@spinajs/util';
+import { asPlainObject, compareStrings } from '@spinajs/util';
 
 /** The engine's context: what a plugin gets, and what the extractors that still live in the engine also use. */
 export interface ExtractorContext extends PluginContext {
@@ -83,8 +83,6 @@ function closureFragment(root: string, name: string): ManifestFragment | undefin
   const owner = packageJson === undefined ? undefined : owningPackage(packageJson);
   return owner && fragmentOf(owner).fragment;
 }
-
-const isSchema = (value: unknown): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The context of one plugin or engine step: the shared one with its own `sections` and its own memo. */
 export function pluginContext(base: Omit<ExtractorContext, 'sections' | 'once'>, sections: Readonly<PluginOutput>): ExtractorContext {
@@ -206,10 +204,7 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
     return fragments.get(name);
   };
 
-  const schema = (id: string): JsonSchema | undefined => {
-    const published = schemas[id];
-    return schemaRegistry.get(id) ?? (isSchema(published) ? published : undefined);
-  };
+  const schema = (id: string): JsonSchema | undefined => schemaRegistry.get(id) ?? asPlainObject(schemas[id]);
 
   return pluginContext(
     {
