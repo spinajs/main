@@ -13,7 +13,7 @@ The bin loads only what you tell it to: list a module that imports what the comm
 1. The CLI resolves `fsService` and then `EmailService`, whose senders look up `email.templateFs`.
 2. `EmailServer.execute()` calls `processDeferredEmails()`, which subscribes to `EmailSend` jobs on the queue routed by `queue.routing.EmailSend`.
 3. Each job is sent through the [send pipeline](01-sending-email.md#how-it-works).
-4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits.
+4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits. With the default route (`email-queue-black-hole`) there is no broker, and the command ends at once.
 
 ```sh
 spinajs email-server
@@ -62,7 +62,7 @@ spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report"
 
 - **`email-send` logs the error and rethrows it**, so a failed send is not reported as success.
 - **`email-send` always sets `schedule`** (with `undefined` fields when no schedule option is given).
-- **A stopped `email-server` can cut off a running send**: STOMP and AMQP do not wait for it. The broker delivers an unfinished job again, so a mail that was just sent can go out twice.
+- **A stopped `email-server` can cut off a running send**: the command does not wait for it. The broker delivers an unfinished job again, so a mail that was just sent can go out twice.
 
 ## Best practices
 
