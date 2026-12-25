@@ -25,7 +25,7 @@ export class TenantModel extends ModelBase<TenantModel> {
 
   public state: TenantState;
 
-  /** Lower-case host names. An empty list is stored as '' and read back as [''], which toRecord() drops. */
+  /** Lower-case host names. */
   @Set()
   public domains: string[];
 

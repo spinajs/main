@@ -103,16 +103,18 @@ this.Config = _.merge(this.Config, {
 
 ## Retries
 
-`executeOnDb()` runs every statement, reads and writes alike, through `Lifecycle.withReconnect()`. It re-runs a statement when `isRetryableError()` says the connection failed.
+`executeOnDb()` runs every statement through `Lifecycle.withReconnect()`. It re-runs a statement when `isRetryableError()` says the connection failed: a read always, a write only while it has no client yet, so was not sent.
 
 > [!WARNING]
-> A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is sent twice. Put a write that must not run twice in `transaction()`, where nothing is retried, or make it safe to repeat with a unique key.
+> A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or put the write in `transaction()`.
+
+A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 
 A statement that carries [session settings](08-row-security-session-settings-and-locks.md#session-settings) runs in a transaction of its own, so it is not retried.
 
 `PostgresOrmDriver.isRetryableError(err)`:
 
-1. Returns `false` inside a transaction. The connection carried uncommitted state; replaying the statement on a new connection would apply it outside the transaction.
+1. Returns `false` inside a transaction. The connection carried uncommitted state; replaying the statement on a new connection would apply it outside the transaction. Returns `false` also for a write that was sent and got no answer.
 2. Returns `true` for the base transport codes (`ECONNRESET`, `ECONNREFUSED`, ...; see [Observability and resilience](../orm/13-observability-and-resilience.md#retry-on-transport-failure)).
 3. Returns `true` when the error, or one of up to 5 wrapped `inner` / `cause` errors, carries one of these SQLSTATE codes:
 
@@ -154,6 +156,8 @@ All three are `0` before `connect()` and after `disconnect()`. The health check 
 | any other `23xxx` | `ConstraintViolation`, `kind: 'other'` | same |
 | `22xxx` (a value the type cannot take: out of range, too long, malformed) | `DataException` (extends `OrmException`) | `driver`, `query`, `bindings` |
 | anything else | `OrmException('Error executing orm command ', { Host, User, Name }, stmt, params, err)` | `driver`, `query`, `bindings` |
+
+A write outside a transaction that got no answer from the server is not mapped: the driver throws `WriteOutcomeUnknown` (extends `OrmException`) in its place, see [Retries](#retries).
 
 In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintViolation` keep its message.
 

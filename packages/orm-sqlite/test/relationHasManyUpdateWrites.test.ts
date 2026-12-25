@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { QueryContext } from '@spinajs/orm';
+import { OrmException, QueryContext } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -75,15 +75,35 @@ describe('OneToManyRelationList.update(): what it writes per member', function (
     expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:C:3:2']);
   });
 
-  // Pinned so the follow-up flips it; not wanted behaviour. A partly set composite key counts as no key (hasKey()).
-  it("KNOWN DEFECT: a new member that carries another owner's key takes over that row (follow-up v4-td-03h)", async () => {
+  it("a new member that carries another owner's key: refused, nothing of the call is written", async () => {
+    for (const write of ['update', 'sync'] as const) {
+      const o = await order(1);
+      o.Items.add(new UowOrderItem({ Sku: 'N', Qty: 4 }));
+      o.Items.add(new UowOrderItem({ Id: 3, Sku: 'X', Qty: 7 }));
+      await expect(o.Items[write]()).to.be.rejectedWith(OrmException, 'UowOrderItem 3 belongs to another owner');
+      expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:C:3:2']);
+    }
+  });
+
+  it("a new member that carries the key of the owner's own row: an upsert of that row", async () => {
     const o = await order(1);
-    o.Items.add(new UowOrderItem({ Id: 3, Sku: 'X', Qty: 7 }));
+    o.Items.set([new UowOrderItem({ Id: 1, Sku: 'X', Qty: 7 })]);
+    await o.Items.sync();
+    expect(await items()).to.deep.eq(['1:X:7:1', '3:C:3:2']);
+  });
+
+  it('a new member that carries the key of a row without an owner: an upsert of that row', async () => {
+    await UowOrderItem.insert({ Id: 4, Sku: 'D', Qty: 1 });
+    const o = await order(1);
+    o.Items.add(new UowOrderItem({ Id: 4, Sku: 'X', Qty: 7 }));
+    await o.Items.update();
+    expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:C:3:2', '4:X:7:1']);
+  });
+
+  it('a new member that carries a key no row has: an upsert that inserts', async () => {
+    const o = await order(1);
+    o.Items.add(new UowOrderItem({ Id: 9, Sku: 'X', Qty: 7 }));
     const out = await attempt(() => o.Items.update());
-    expect(out).to.deep.eq({
-      rejected: false,
-      writes: [['INSERT INTO `uow_order_item` (`Id`,`Sku`,`Qty`,`order_id`) VALUES (?,?,?,?) ON CONFLICT (`Id`) DO UPDATE SET `Sku` = EXCLUDED.`Sku`,`Qty` = EXCLUDED.`Qty`,`order_id` = EXCLUDED.`order_id` RETURNING *', [3, 'X', 7, 1]]],
-    });
-    expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:X:7:1']);
+    expect(out).to.deep.eq({ rejected: false, writes: [['INSERT INTO `uow_order_item` (`Id`,`Sku`,`Qty`,`order_id`) VALUES (?,?,?,?) ON CONFLICT (`Id`) DO UPDATE SET `Sku` = EXCLUDED.`Sku`,`Qty` = EXCLUDED.`Qty`,`order_id` = EXCLUDED.`order_id` RETURNING *', [9, 'X', 7, 1]]] });
   });
 });
