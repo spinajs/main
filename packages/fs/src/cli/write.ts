@@ -26,21 +26,16 @@ export class FsWriteCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string, options: WriteOptions): Promise<void> {
-    try {
-      if (options.fromFile) {
-        // binary-safe: read as buffer and write without re-encoding
-        const data = readFileSync(options.fromFile);
-        await _write(path, data, undefined, fsName);
-      } else if (options.content !== undefined) {
-        await _write(path, options.content, options.encoding, fsName);
-      } else {
-        throw new InvalidArgument('Provide content with --content or --from-file');
-      }
-
-      this.Log.success({ path, fsName }, 'Wrote ${path} ( fs: ${fsName} )');
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot write ${path} on ${fsName}');
-      process.exitCode = 1;
+    if (options.fromFile) {
+      // binary-safe: read as buffer and write without re-encoding
+      const data = readFileSync(options.fromFile);
+      await _write(path, data, undefined, fsName);
+    } else if (options.content !== undefined) {
+      await _write(path, options.content, options.encoding, fsName);
+    } else {
+      throw new InvalidArgument('Provide content with --content or --from-file');
     }
+
+    this.Log.success({ path, fsName }, 'Wrote ${path} ( fs: ${fsName} )');
   }
 }

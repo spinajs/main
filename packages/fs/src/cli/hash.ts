@@ -20,13 +20,8 @@ export class FsHashCommand extends CliCommand {
   protected DefaultAlgorithm: string;
 
   public async execute(fsName: string, path: string, options: HashOptions): Promise<void> {
-    try {
-      const hash = await _hash(path, options.algo, fsName);
-      const algo = options.algo || this.DefaultAlgorithm;
-      this.Log.info(`${algo}(${path}) = ${hash}`);
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot hash ${path} on ${fsName}');
-      process.exitCode = 1;
-    }
+    const hash = await _hash(path, options.algo, fsName);
+    const algo = options.algo || this.DefaultAlgorithm;
+    this.Log.info(`${algo}(${path}) = ${hash}`);
   }
 }

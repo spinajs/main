@@ -15,12 +15,7 @@ export class FsMkdirCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    try {
-      await _mkdir(path, fsName);
-      this.Log.success({ path, fsName }, 'Created directory ${path} on filesystem ${fsName}');
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot create directory ${path} on ${fsName}');
-      process.exitCode = 1;
-    }
+    await _mkdir(path, fsName);
+    this.Log.success({ path, fsName }, 'Created directory ${path} on filesystem ${fsName}');
   }
 }

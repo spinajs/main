@@ -15,17 +15,12 @@ export class FsStatCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    try {
-      const stat = await _stat(path, fsName);
-      this.Log.info(`Stat for ${path} ( fs: ${fsName} ):`);
-      this.Log.info(`  type: ${stat.IsDirectory ? 'directory' : 'file'}`);
-      this.Log.info(`  size: ${stat.Size ?? 'n/a'} bytes`);
-      this.Log.info(`  created:  ${stat.CreationTime?.toISO() ?? 'n/a'}`);
-      this.Log.info(`  modified: ${stat.ModifiedTime?.toISO() ?? 'n/a'}`);
-      this.Log.info(`  accessed: ${stat.AccessTime?.toISO() ?? 'n/a'}`);
-    } catch (err) {
-      this.Log.error({ error: err, path, fsName }, 'Cannot stat ${path} on ${fsName}');
-      process.exitCode = 1;
-    }
+    const stat = await _stat(path, fsName);
+    this.Log.info(`Stat for ${path} ( fs: ${fsName} ):`);
+    this.Log.info(`  type: ${stat.IsDirectory ? 'directory' : 'file'}`);
+    this.Log.info(`  size: ${stat.Size ?? 'n/a'} bytes`);
+    this.Log.info(`  created:  ${stat.CreationTime?.toISO() ?? 'n/a'}`);
+    this.Log.info(`  modified: ${stat.ModifiedTime?.toISO() ?? 'n/a'}`);
+    this.Log.info(`  accessed: ${stat.AccessTime?.toISO() ?? 'n/a'}`);
   }
 }
