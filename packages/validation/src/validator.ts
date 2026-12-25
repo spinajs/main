@@ -180,10 +180,6 @@ export class DataValidator extends AsyncService {
     return this.StrictAjvInstance;
   }
 
-  protected set StrictValidator(ajv: StrictAjv) {
-    this.StrictAjvInstance = ajv;
-  }
-
   /**
    * Removes schema from validator. Does nothing if schema is not registered.
    *
