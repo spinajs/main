@@ -63,7 +63,7 @@ See [Customizing commands](08-customizing-commands.md#write-a-new-command-on-the
 ## Important behaviour
 
 - **An application `Orm` resolved earlier is refused.** In a process whose root container already booted the `Orm` as an application, `resolveMigrationTool()` finds the enabled guard that boot cached and throws `OrmException` (`resolveMigrationTool() needs the boot guard disabled ...`). An application boot that failed caches neither the `Orm` nor the guard, so the commands still run after it.
-- **Only the migration commands boot in tool mode.** The CLI commands of other packages that open the database (`@spinajs/authn-keys`, `authn-local`, `authn-orm`, `authn-token`, `authn-totp`, `authz-orm`, `authz-rbac`, `scheduler`, `upload`, `users`) inject the `Orm` and boot it as an application does, so they refuse to run on a database with pending migrations. Run `migrate-up` first.
+- **Only the migration commands boot in tool mode.** Commands of every other package that open the database boot the `Orm` as an application does, so they refuse to run on a database with pending migrations. Run `migrate-up` first.
 - **`migrate-up` seeds.** It runs `OrmMigrator.migrate()`, which calls `data()` of every migration it applied. `--fake` and `--skip-seed` seed nothing.
 - **Everything else still resolves.** Connections are opened, so a configuration or network error still fails the command. `migrate-create` is the only command that resolves nothing.
 - **The table check moves to `migrate-up`.** The CLI boots on a database without tables; a full `migrate-up` then fails with exit code `1` when a registered model still has no table, which is what the application's `Orm.resolve()` would do next.
