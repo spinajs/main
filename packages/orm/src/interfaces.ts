@@ -1553,12 +1553,6 @@ export interface ITypedColumnsBuilder<T> extends IColumnsBuilder, IOrderByBuilde
   groupBy<C extends ColumnRef<Unbox<T>>>(expression: RawQuery | LiteralColumn<Unbox<T>, C>): this;
 }
 
-/**
- * Dummy abstract class for allowing to add extensions for builder via declaration merging & mixins
- */
-//@ts-ignore
-export interface ISelectBuilderExtensions<T> { }
-
 export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];
 

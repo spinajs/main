@@ -112,7 +112,7 @@ export default {
 
 ## Pitfalls
 
-- **The one-argument form needs an instance.** `validator.validate(SignUpDto)` passes the constructor function as data: it fails `type: 'object'`, and passes a schema without `type`. Pass `new SignUpDto(body)`, or the class and the data as two arguments.
+- **The one-argument form needs an instance.** `validator.validate(SignUpDto)` has no data and throws `InvalidArgument`. Pass `new SignUpDto(body)`, or the class and the data as two arguments.
 - **Validation changes the data.** Pass `structuredClone(input)` when the caller must keep its object as it was.
 - **A `required` error sits on the parent.** A missing `email` has `field: '(root)'` and `params.missingProperty: 'email'`, so `getFieldErrors('/email')` does not find it.
 - **`DataValidator` resolves asynchronously.** `await DI.resolve(DataValidator)` and `await` every service that injects it.
