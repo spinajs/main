@@ -104,6 +104,18 @@ describe('shipped http config and the http schema', () => {
     expect(Static).to.have.length(1);
   });
 
+  it('ships the values that authn, authz and the cli read without the http schema', () => {
+    const { trustProxy, etag, throttle, routes, controllers } = shipped.http;
+
+    expect({ trustProxy, etag, throttle, routes, controllers }).to.deep.eq({
+      trustProxy: null,
+      etag: 'express',
+      throttle: { ipv6Prefix: 64 },
+      routes: { middlewares: [] },
+      controllers: { route: { prefix: '' } },
+    });
+  });
+
   it('passes the schema', async () => {
     expect(await configurationViolations({ schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: shipped.http } })).to.deep.eq([]);
   });

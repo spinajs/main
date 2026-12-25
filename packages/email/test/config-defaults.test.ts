@@ -131,7 +131,11 @@ describe('email configuration defaults', function () {
   });
 });
 
-describe('email shipped paths', () => {
+describe('email shipped config', () => {
+  it('holds email.templateFs, which other packages read without the email schema', () => {
+    expect(shipped.email.templateFs).to.eq('email-templates');
+  });
+
   it('reads the built-in templates from the installed package', () => {
     const provider = shipped.fs.providers.find((p) => p.name === 'email-builtin-templates');
 

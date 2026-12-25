@@ -46,14 +46,14 @@ const CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       properties: {
-        count: { type: 'integer', minimum: 0, default: 3 },
+        count: { type: 'integer', minimum: 0, default: 3, description: 'Queue retries of a deferred mail.' },
       },
     },
     attachments: {
       type: 'object',
       default: {},
       properties: {
-        check: { type: 'boolean', default: true },
+        check: { type: 'boolean', default: true, description: 'true: send() reads the attachments as the sending principal before the transport does.' },
       },
     },
     defaultConnection: { type: 'string' },

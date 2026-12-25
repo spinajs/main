@@ -18,7 +18,7 @@ export function puppeteerRendererSchema(section: string, properties: Record<stri
         type: 'object',
         default: {},
         properties: {
-          // The last two items are the range; an empty list lets the OS pick the port.
+          // [min, max]; an empty list lets the OS pick the port.
           portRange: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 65535 }, default: [3000, 4000] },
         },
       },
