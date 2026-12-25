@@ -117,7 +117,7 @@ One flush sends one request. Its body for two `INFO` entries and one `WARN` entr
 
 ## Important behaviour
 
-- The target registers only when the package is imported. Without the import, DI returns `null` for `GraphanaLogTarget` and the logger fails with `InvalidOperation` when it dispatches to that target.
+- The target registers only when the package is imported. Without the import, the first resolve of a logger routed to the target fails with `InvalidOption`: `Log target Loki has unregistered type 'GraphanaLogTarget'`.
 - `labels` has no default. A target without `labels`, or a `labels` object without `app`, pushes streams with no `app` label.
 - `write()` stamps `n_timestamp` on a copy of the entry, so other targets sharing the original entry do not see it.
 - The Loki timestamp is the time `write()` ran, not the time the entry was created.
