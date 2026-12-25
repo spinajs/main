@@ -23,7 +23,6 @@ import { DeferredCapture, capturedJsonReply, responseCaptureOf } from './respons
 import type { CapturedJsonReply } from './response-capture.js';
 
 const TRANSFORMER_HEADER_MAX_LENGTH = 256;
-// RFC 9110 token: only such a name is repeated back in the 400 for an unknown transformer.
 
 export function _setCoockies(res: express.Response, options?: IResponseOptions) {
   const cfg = DI.get(Configuration);
@@ -311,6 +310,7 @@ export function httpResponse(model: any, template: string, options?: IResponseOp
       jsonResponse(
         {
           error: {
+            // only a name that is an RFC 9110 token is repeated back
             message: dataTransformer !== undefined && FIELD_NAME_PATTERN.test(dataTransformer) ? `invalid data transformer ${dataTransformer}` : 'invalid data transformer',
             code: HTTP_STATUS_CODE.BAD_REQUEST,
           },

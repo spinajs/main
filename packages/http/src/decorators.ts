@@ -35,7 +35,7 @@ function Controller(callback: (controller: IControllerDescriptor, target: any, p
 
     if (isFirstDecorator) {
       // SourceFile is the one field that must NOT be inherited: a subclass is
-      // declared in its own file and ControllersCache.getCache() parses that
+      // declared in its own file and DefaultControllerCache.getCache() parses that
       // file looking for the class BY NAME, so an inherited path would send it
       // to the package's file where the subclass does not exist. The collapse
       // otherwise keeps the ancestor's value, so stamp the class's own file
@@ -92,7 +92,7 @@ function createDefaultControllerDescriptor(): IControllerDescriptor {
     Policies: [],
     Routes: new Map<string, IRoute>(),
     // Stamped by Controller() right after the collapse, not here - see there
-    // for why it must be the class's own file. ControllersCache needs it when
+    // for why it must be the class's own file. DefaultControllerCache needs it when
     // the controller was added through DI rather than the file scan.
     SourceFile: undefined,
   };
@@ -660,21 +660,18 @@ export function FromXml(options?: any) {
 }
 
 /**
- * Data taken from cvs file that is uploaded. Actions receives parsed data
+ * Data taken from csv file that is uploaded. Actions receives parsed data
  *
- * @param options - upload options
- * @param cvsParseOptions - cvs parser options
- * @param schema - optional schema for data validation
+ * @param cvsParseOptions - csv parser options
  */
 export function CsvFile(cvsParseOptions?: CsvParseOptions) {
   return Route(Parameter(ParameterType.FromCSV, null, cvsParseOptions));
 }
 
 /**
- * Data taken from cvs file that is uploaded. Actions receives parsed data
+ * Data taken from json file that is uploaded. Actions receives parsed data
  *
  * @param options - upload options
- * @param schema - optional schema for data validation
  */
 export function JsonFile(options?: IUploadOptions) {
   return Route(Parameter(ParameterType.FromJSONFile, null, options));
@@ -702,7 +699,7 @@ export function FormField(schema?: any, options?: IFormOptions) {
 
 /**
  *
- * Shortcut for parameter as autoincrement primary key ( number greater than 0)
+ * Shortcut for parameter as autoincrement primary key ( number, 0 or greater )
  *
  */
 export function PKey(type?: ParameterType) {
@@ -711,7 +708,7 @@ export function PKey(type?: ParameterType) {
 
 /**
  *
- * Shortcut for parameter as uuid primary key ( string with 32 length )
+ * Shortcut for parameter as uuid primary key ( string with 36 length )
  *
  */
 export function Uuid(type?: ParameterType, version?: UuidVersion) {
