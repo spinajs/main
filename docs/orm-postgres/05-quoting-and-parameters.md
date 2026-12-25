@@ -9,7 +9,7 @@ How identifiers and literals are written on a PostgreSQL connection, and how the
    - `null` / `undefined` → `NULL`; finite numbers and bigints as digits; a non-finite number throws `InvalidArgument`.
    - booleans → `TRUE` / `FALSE` (`quoteBoolean()`).
    - strings → `pg.escapeLiteral(value)` (`quoteString()`): single quotes doubled; a string with a backslash becomes ` E'...'` with the backslash doubled.
-   - `Date` and luxon `DateTime` → converted by the connection's `DatetimeValueConverter` (`IsoDatetimeValueConverter`: ISO 8601 in UTC, `'2026-10-19T12:00:00.123Z'`), then quoted as a string.
+   - `Date` and luxon `DateTime` → converted by the connection's `DatetimeValueConverter` (`PostgresDatetimeValueConverter`: ISO 8601 in UTC, `'2026-10-19T12:00:00.123Z'`), then quoted as a string.
    - arrays (the one binding of a `whereIn()` over 1000 values) → one untyped array literal, `'{"a","b"}'`: every element in double quotes with `"` and `\` escaped by a backslash, `null` as `NULL`, numbers, booleans and dates written as above, and the whole text quoted as a string. PostgreSQL takes the element type from the column, as for a bound array; `ARRAY['a', 'b']` would be `text[]` and fail against a `uuid` or enum column. A nested array or an object element throws `InvalidArgument`.
 3. **Placeholders.** Compiled DML keeps `?` placeholders and a bindings array. `PostgresOrmDriver._executeOnDbOnce()` calls `toDriverStatement(stmt, params)` before sending:
    - with no bindings, the statement is sent unchanged, so a `?` inside an inlined literal survives;
