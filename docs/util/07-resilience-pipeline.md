@@ -228,7 +228,7 @@ getInvoice('2026-0042').then((r) => console.log(r.status), console.error);
 - An error thrown by a circuit breaker's `ShouldHandle` rejects the call, and the breaker does not count it. When it was the trial call, the next call is the trial.
 - The circuit breaker records samples only while `Closed`. A call that finishes after the state changed (another call opened the circuit, or `ManualControl` isolated or reset it) does not change the state. `OnHalfOpened` fires on the first call after `BreakDuration`, not on a timer. While the trial call runs, other calls get `BrokenCircuitException`.
 - Hooks are awaited inline: a slow `OnRetry` or `OnOpened` delays the call that triggered it.
-- An error thrown by `FallbackAction` or a hook propagates to the caller, except in two hooks that run outside the call: `OnTimeout`, which runs in the timer, and `OnClosed` when `ManualControl.reset()` triggers it. Catch every error inside those two.
+- An error thrown by `FallbackAction` or a hook propagates to the caller, except from `OnClosed` when `ManualControl.reset()` triggers it, which runs outside a call: catch every error inside it. An error of `OnTimeout` replaces the `TimeoutRejectedException`, unless the callback observes `ctx.Signal` and rejects first.
 
 ## Best practices
 
