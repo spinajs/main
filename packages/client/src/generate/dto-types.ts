@@ -1,14 +1,11 @@
 import { compile } from 'json-schema-to-typescript';
+import { isJson } from './json.js';
 import type { TypeContext } from './ts-type.js';
 
 type Schema = Record<string, unknown>;
 
 /** Returns the type name a `$ref` prints as. */
 export type ReferenceName = (id: string) => string;
-
-function isSchema(value: unknown): value is Schema {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 // Property names are data: a property called `title` or `$ref` must not be read as a keyword.
 function prepareProperties(properties: Schema, reference: ReferenceName, drop: ReadonlySet<string>): Schema {
@@ -24,12 +21,12 @@ const NOTHING: ReadonlySet<string> = new Set();
  */
 export function clientSchema(value: unknown, reference: ReferenceName, drop: ReadonlySet<string> = NOTHING): unknown {
   if (Array.isArray(value)) return (value as unknown[]).map((item) => clientSchema(item, reference, drop));
-  if (!isSchema(value)) return value;
+  if (!isJson(value)) return value;
   if (typeof value.$ref === 'string') return { tsType: reference(value.$ref) };
   const out: Schema = {};
   for (const [key, item] of Object.entries(value)) {
     if (key.startsWith('x-') || key === '$id' || key === '$schema' || key === 'title' || drop.has(key)) continue;
-    out[key] = key === 'properties' && isSchema(item) ? prepareProperties(item, reference, drop) : clientSchema(item, reference, drop);
+    out[key] = key === 'properties' && isJson(item) ? prepareProperties(item, reference, drop) : clientSchema(item, reference, drop);
   }
   return out;
 }

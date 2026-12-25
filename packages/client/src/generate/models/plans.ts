@@ -1,7 +1,8 @@
 import type { RouteEntry, TypeRef } from '@spinajs/manifest';
+import { isJson, list } from '../json.js';
 import type { ClientModel, ControllerModel } from '../model.js';
 import type { RouteModel } from '../routes.js';
-import { lastSegment, literal, propertyKey, type TypeContext } from '../ts-type.js';
+import { lastSegment, literal, objectKey, type TypeContext } from '../ts-type.js';
 
 type Schema = Record<string, unknown>;
 
@@ -75,15 +76,13 @@ export interface ModelPlans {
 const FORMATS = new Set<string>(['date-time', 'date', 'decimal']);
 const MODELABLE = new Set<PlanNode['kind']>(['object', 'record', 'union']);
 
-const isSchema = (value: unknown): value is Schema => typeof value === 'object' && value !== null && !Array.isArray(value);
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
 const types = (schema: Schema): unknown[] => (Array.isArray(schema.type) ? (schema.type as unknown[]) : schema.type === undefined ? [] : [schema.type]);
-const isNullType = (value: unknown): boolean => isSchema(value) && value.type === 'null';
+const isNullType = (value: unknown): boolean => isJson(value) && value.type === 'null';
 const isPartial = (schema: Schema): boolean => schema['x-explicit'] === 'partial';
 const same = (a: PlanNode | null, b: PlanNode | null): boolean => JSON.stringify(a) === JSON.stringify(b);
-const NONE: Usage = { formats: false, models: false };
+export const NONE: Usage = { formats: false, models: false };
 const BOTH: Usage = { formats: true, models: true };
-const either = (uses: Usage[]): Usage => ({ formats: uses.some((u) => u.formats), models: uses.some((u) => u.models) });
+export const either = (uses: Usage[]): Usage => ({ formats: uses.some((u) => u.formats), models: uses.some((u) => u.models) });
 const wire = (schema: unknown): Planned => ({ plan: null, type: schema, uses: NONE });
 
 // A path lets a nested object plan be checked with `satisfies ObjectPlanOf<…>`.
@@ -112,12 +111,12 @@ function formatSlot(schema: Schema): FormatSlot | undefined {
 
 function baseType(schema: Schema): unknown {
   const all = types(schema).filter((t) => t !== 'null');
-  if (all.length === 0 && (isSchema(schema.properties) || isSchema(schema.additionalProperties))) return 'object';
+  if (all.length === 0 && (isJson(schema.properties) || isJson(schema.additionalProperties))) return 'object';
   return all.length === 1 ? all[0] : undefined;
 }
 
 function tagOf(schema: unknown): string | undefined {
-  if (!isSchema(schema)) return undefined;
+  if (!isJson(schema)) return undefined;
   const values = 'const' in schema ? [schema.const] : list(schema.enum);
   return values.length === 1 && (typeof values[0] === 'string' || typeof values[0] === 'number') ? String(values[0]) : undefined;
 }
@@ -205,7 +204,7 @@ class Planner {
 
   /** `named`: a DTO's own schema, which gets an object plan even when nothing converts, so a model can be registered. */
   private node(schema: unknown, path: TypePath | undefined, named = false): Planned {
-    if (!isSchema(schema)) return wire(schema);
+    if (!isJson(schema)) return wire(schema);
     if (typeof schema.$ref === 'string') return this.ref(schema.$ref, schema);
     if ('const' in schema || Array.isArray(schema.enum)) return wire(schema);
     const slot = formatSlot(schema);
@@ -248,7 +247,7 @@ class Planner {
 
   private declaredDiscriminator(schema: Schema): Discriminator | undefined {
     const declared = schema['x-discriminator'];
-    if (!isSchema(declared) || typeof declared.propertyName !== 'string' || !isSchema(declared.mapping)) return undefined;
+    if (!isJson(declared) || typeof declared.propertyName !== 'string' || !isJson(declared.mapping)) return undefined;
     const mapping = Object.entries(declared.mapping)
       .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && this.available.has(this.ctx.nameOf(entry[1])))
       .map(([tag, id]): [string, string] => [tag, this.ctx.nameOf(id)]);
@@ -292,8 +291,8 @@ class Planner {
   }
 
   private shapeOf(member: unknown): Shape | undefined {
-    const target = isSchema(member) && typeof member.$ref === 'string' ? this.ctx.schemaOf(member.$ref) : member;
-    if (!isSchema(target) || !isSchema(target.properties) || target.anyOf || target.oneOf || target.allOf) return undefined;
+    const target = isJson(member) && typeof member.$ref === 'string' ? this.ctx.schemaOf(member.$ref) : member;
+    if (!isJson(target) || !isJson(target.properties) || target.anyOf || target.oneOf || target.allOf) return undefined;
     return { properties: target.properties, required: new Set(list(target.required)), closed: target.additionalProperties === false && !isPartial(target) };
   }
 
@@ -320,7 +319,7 @@ class Planner {
   }
 
   private part(member: unknown, path: TypePath | undefined): Part | undefined {
-    if (!isSchema(member)) return undefined;
+    if (!isJson(member)) return undefined;
     if (typeof member.$ref !== 'string') {
       const planned = this.node(member, path, true);
       if (!planned.plan) return Object.keys(member).length === 0 ? { closed: false, props: [], type: member, uses: NONE } : undefined;
@@ -342,20 +341,20 @@ class Planner {
   // A member that is itself an intersection is closed as the server prepares it, which its own plan already says.
   private closedPart(schema: Schema, plan: PlanOf<'object'>): boolean {
     if (Array.isArray(schema.allOf)) return plan.closed;
-    return schema.additionalProperties === false && isSchema(schema.properties) && !isPartial(schema) && !schema.anyOf && !schema.oneOf;
+    return schema.additionalProperties === false && isJson(schema.properties) && !isPartial(schema) && !schema.anyOf && !schema.oneOf;
   }
 
   // A tuple has no plan kind, so it converts nothing.
   private array(schema: Schema, path: TypePath | undefined): Planned {
-    if (!isSchema(schema.items)) return wire(schema);
+    if (!isJson(schema.items)) return wire(schema);
     const items = this.node(schema.items, child(path, 'number'));
     return items.plan ? { plan: { kind: 'array', items: items.plan }, type: { ...schema, items: items.type }, uses: items.uses } : wire(schema);
   }
 
   private object(schema: Schema, path: TypePath | undefined, named: boolean): Planned {
-    const properties = isSchema(schema.properties) ? schema.properties : undefined;
+    const properties = isJson(schema.properties) ? schema.properties : undefined;
     const extra = schema.additionalProperties;
-    if (!properties && isSchema(extra)) {
+    if (!properties && isJson(extra)) {
       const values = this.node(extra, child(path, 'string'));
       return values.plan ? { plan: { kind: 'record', values: values.plan }, type: { ...schema, additionalProperties: values.type }, uses: values.uses } : wire(schema);
     }
@@ -365,7 +364,7 @@ class Planner {
     if (!named && !closed && !convert) return wire(schema);
     const type: Schema = { ...schema, ...(properties ? { properties: Object.fromEntries(planned.map(([name, p]) => [name, p.type])) } : {}) };
     // Typed extra keys stay wire values, and an index signature must admit the converted property types.
-    if (convert && isSchema(extra)) type.additionalProperties = true;
+    if (convert && isJson(extra)) type.additionalProperties = true;
     const props = planned.map(([name, p]): [string, PlanNode | null] => [name, p.plan]);
     return { plan: { kind: 'object', closed, props, ...(path ? { of: path } : {}) }, type, uses: either(planned.map(([, p]) => p.uses)) };
   }
@@ -378,13 +377,9 @@ export function planModels(model: ClientModel): ModelPlans {
   return { dtos, modelable, controllers };
 }
 
-
-// A `__proto__` key in an object literal sets the prototype instead of defining a property.
-const key = (name: string): string => (name === '__proto__' ? `['__proto__']` : propertyKey(name));
-
 function printUnion(plan: PlanOf<'union'>): string {
   const d = plan.discriminator;
-  const mapping = d && (d.mapping.length > 0 ? `{ ${d.mapping.map(([tag, name]) => `${key(tag)}: ${literal(name)}`).join(', ')} }` : '{}');
+  const mapping = d && (d.mapping.length > 0 ? `{ ${d.mapping.map(([tag, name]) => `${objectKey(tag)}: ${literal(name)}`).join(', ')} }` : '{}');
   const discriminator = d ? `discriminator: { property: ${literal(d.property)}, mapping: ${mapping}${d.absent !== undefined ? `, absent: ${literal(d.absent)}` : ''} }, ` : '';
   return `{ kind: 'union', ${discriminator}members: [${plan.members.map(printPlan).join(', ')}] }`;
 }
@@ -401,7 +396,7 @@ export function printPlan(plan: PlanNode | null): string {
     case 'record':
       return `{ kind: 'record', values: ${printPlan(plan.values)} }`;
     case 'object': {
-      const props = plan.props.map(([name, p]) => `${key(name)}: ${printPlan(p)}`).join(', ');
+      const props = plan.props.map(([name, p]) => `${objectKey(name)}: ${printPlan(p)}`).join(', ');
       return `{ kind: 'object', closed: ${plan.closed}, props: ${props ? `{ ${props} }` : '{}'} }${plan.of ? ` satisfies ObjectPlanOf<${pathType(plan.of)}>` : ''}`;
     }
     case 'union':
@@ -422,12 +417,12 @@ export function planImports(plan: PlanNode | null, into: Set<string>): void {
 }
 
 export function printPlans(planned: ModelPlans): string {
-  const dtos = [...planned.dtos].map(([name, dto]) => `  ${key(name)}: ${printPlan(dto.plan)},`);
+  const dtos = [...planned.dtos].map(([name, dto]) => `  ${objectKey(name)}: ${printPlan(dto.plan)},`);
   const controllers = planned.controllers.flatMap(({ controller, methods }) => {
     const lines = methods
       .filter((m) => m.reply?.plan || m.args.some((a) => a?.plan))
-      .map((m) => `    ${key(m.route.name)}: { ${m.reply?.plan ? `reply: ${printPlan(m.reply.plan)}, ` : ''}args: [${m.args.map((a) => printPlan(a?.plan ?? null)).join(', ')}] },`);
-    return lines.length > 0 ? [`  ${key(controller.key)}: {\n${lines.join('\n')}\n  },`] : [];
+      .map((m) => `    ${objectKey(m.route.name)}: { ${m.reply?.plan ? `reply: ${printPlan(m.reply.plan)}, ` : ''}args: [${m.args.map((a) => printPlan(a?.plan ?? null)).join(', ')}] },`);
+    return lines.length > 0 ? [`  ${objectKey(controller.key)}: {\n${lines.join('\n')}\n  },`] : [];
   });
   const block = (items: string[]) => (items.length > 0 ? `{\n${items.join('\n')}\n}` : '{}');
   return `const plans: ConversionPlans = ${block(dtos)};\n\nconst routePlans: RoutePlans = ${block(controllers)};`;

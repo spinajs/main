@@ -1,5 +1,6 @@
 import type { ParamEntry } from '@spinajs/manifest';
-import { isJson, type SchemaGraph } from './refs.js';
+import { isJson, list } from '../json.js';
+import type { SchemaGraph } from './refs.js';
 
 /** Argument kinds whose values arrive as strings: the server validates them with `coerceTypes: 'array'`, JSON-shaped ones too. */
 export const COERCED_KINDS = new Set(['FromQuery', 'FromParams', 'FromHeader', 'FromCookie', 'QueryFieldRouteArgs', 'ParamFieldRouteArgs', 'HeadersFieldRouteArgs']);
@@ -60,8 +61,7 @@ export function wrapsWithoutEnd(graph: SchemaGraph, key: string): boolean {
         if (visit(entry.schema, entry.owner, wrapped)) return true;
       }
     }
-    const list = (k: string): unknown[] => (Array.isArray(schema[k]) ? (schema[k] as unknown[]) : []);
-    const same = [...list('anyOf'), ...list('oneOf'), ...list('allOf'), ...SAME_VALUE.map((k) => schema[k])];
+    const same = [...list(schema.anyOf), ...list(schema.oneOf), ...list(schema.allOf), ...SAME_VALUE.map((k) => schema[k])];
     if (same.some((member) => visit(member, owner, wrapped))) return true;
     const types: unknown[] = Array.isArray(schema.type) ? schema.type : [schema.type];
     if (!types.includes('array')) return false;
