@@ -14,8 +14,8 @@ From `packages/manifest`, one file:
 
 - Without that `--config` a file argument runs the whole suite: this package's `.mocharc.json` holds a `spec` glob that
   mocha merges in.
-- After a change to `src/types.ts` run `npm run schema`: `src/schema.json` and `src/schema.ts` are generated, and
-  `test/types.test.ts` fails when they are stale.
+- After a change to `src/types.ts` run `npm run schema`: `src/schema.ts` is generated, and
+  `test/types.test.ts` fails when it is stale.
 - The diff snapshots in `test/__snapshots__/` are rewritten with `UPDATE_SNAPSHOT=1` and `test/diff.test.ts`.
 
 ## Invariants
