@@ -11,57 +11,21 @@ import type { Token } from './token.js';
  */
 export const RootContainer: IContainer = new Container();
 
-/***
- * EVENT LISTENER STUFF
- *
- * Allows to use event listener stuff on root container
- */
-
-export function on(event: string, listener: (...args: unknown[]) => void) {
-  return RootContainer.on(event, listener);
-}
-export function addListener(event: string | symbol, listener: (...args: unknown[]) => void) {
-  return RootContainer.addListener(event, listener);
-}
-export function once(event: string | symbol, listener: (...args: unknown[]) => void) {
-  return RootContainer.once(event, listener);
-}
-export function removeListener(event: string | symbol, listener: (...args: unknown[]) => void) {
-  return RootContainer.removeListener(event, listener);
-}
-export function off(event: string | symbol, listener: (...args: unknown[]) => void) {
-  return RootContainer.off(event, listener);
-}
-export function removeAllListeners(event?: string | symbol) {
-  return RootContainer.removeAllListeners(event);
-}
-export function setMaxListeners(n: number) {
-  return RootContainer.setMaxListeners(n);
-}
-export function getMaxListeners() {
-  return RootContainer.getMaxListeners();
-}
-export function listeners(event: string | symbol) {
-  return RootContainer.listeners(event);
-}
-export function rawListeners(event: string | symbol) {
-  return RootContainer.rawListeners(event);
-}
-export function emit(event: string | symbol, ...args: unknown[]) {
-  return RootContainer.emit(event, ...args);
-}
-export function listenerCount(type: string | symbol) {
-  return RootContainer.listenerCount(type);
-}
-export function prependListener(event: string | symbol, listener: (...args: unknown[]) => void) {
-  return RootContainer.prependListener(event, listener);
-}
-export function prependOnceListener(event: string | symbol, listener: (...args: unknown[]) => void) {
-  return RootContainer.prependOnceListener(event, listener);
-}
-export function eventNames(): (string | symbol)[] {
-  return RootContainer.eventNames();
-}
+export const on = RootContainer.on.bind(RootContainer);
+export const addListener = RootContainer.addListener.bind(RootContainer);
+export const once = RootContainer.once.bind(RootContainer);
+export const removeListener = RootContainer.removeListener.bind(RootContainer);
+export const off = RootContainer.off.bind(RootContainer);
+export const removeAllListeners = RootContainer.removeAllListeners.bind(RootContainer);
+export const setMaxListeners = RootContainer.setMaxListeners.bind(RootContainer);
+export const getMaxListeners = RootContainer.getMaxListeners.bind(RootContainer);
+export const listeners = RootContainer.listeners.bind(RootContainer);
+export const rawListeners = RootContainer.rawListeners.bind(RootContainer);
+export const emit = RootContainer.emit.bind(RootContainer);
+export const listenerCount = RootContainer.listenerCount.bind(RootContainer);
+export const prependListener = RootContainer.prependListener.bind(RootContainer);
+export const prependOnceListener = RootContainer.prependOnceListener.bind(RootContainer);
+export const eventNames = RootContainer.eventNames.bind(RootContainer);
 
 /**
  * ===========================================================================
