@@ -7,6 +7,7 @@ import { JobModel, JOB_TERMINAL_STATUSES } from './models/JobModel.js';
 import { v4 as uuidv4 } from 'uuid';
 import { AutoinjectService, registerConfigurationSchema } from '@spinajs/configuration';
 import { FaultInjector } from '@spinajs/durable';
+import { Orm } from '@spinajs/orm';
 import type * as Idempotency from '@spinajs/idempotency';
 import { DateTime } from 'luxon';
 import { runAroundHandle, runBeforeEmit, tracked } from './hook-runner.js';
@@ -183,6 +184,11 @@ export class DefaultQueueService extends QueueService {
 
     if (!options) {
       throw new InvalidArgument(`Type ${event.name} is not defined as Job or Event type. Use proper decorator to configure queue events`);
+    }
+
+    // JobModel has no query methods before the Orm resolves; events need no database
+    if (event.prototype instanceof QueueJob) {
+      await DI.resolve(Orm);
     }
 
     const { durable: eDurable } = options;
