@@ -263,7 +263,7 @@ Types and constants you meet when you write one of these:
 | Name | What it is |
 | --- | --- |
 | `IMigrationUnit` | One migration handed to a service: `name`, `created` (luxon `DateTime`), `type`. |
-| `IMigrationRunOptions`, `IMigrationDownOptions`, `IMigrationStatusOptions` | Options of a service's `up()`, `down()` (adds `all`) and `status()` (`readOnly`). |
+| `IMigrationRunOptions`, `IMigrationDownOptions`, `IMigrationStatusOptions` | Options of a service's `up()`, `down()` (adds `all` and `named`) and `status()` (`readOnly`). |
 | `IMigrationLockRequest` | What `MigrationLock.acquire()` gets: `key`, `lockTable`, `timeout`, `staleAfter`. |
 | `IMigrationLockSession` | The session a `SessionMigrationLock` subclass opens in `openSession()`: `name`, `tryLock()`, `isLocked()`, `unlock()`, `close()`. The subclass also implements `isLockedByAnySession()`. |
 | `IPendingMigration` | `{ name, connection }`, an entry of `PendingMigrationsException.pending` and `failed`. |

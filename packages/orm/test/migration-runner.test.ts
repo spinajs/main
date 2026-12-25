@@ -677,6 +677,39 @@ describe('MigrationRunner', () => {
     expect(dA.calledOnce).to.be.true;
   });
 
+  it('down(name) rolls back a migration of an older batch and calls no other applied migration an orphan', async () => {
+    @Migration('sqlite')
+    class MigrationRunnerTest_NamedA_2021_06_03_00_00_00 extends OrmMigration {
+      public async up(_c: OrmDriver) {}
+      public async down(_c: OrmDriver) {}
+    }
+
+    @Migration('sqlite')
+    class MigrationRunnerTest_NamedB_2021_06_04_00_00_00 extends OrmMigration {
+      public async up(_c: OrmDriver) {}
+      public async down(_c: OrmDriver) {}
+    }
+
+    const [A, B] = [MigrationRunnerTest_NamedA_2021_06_03_00_00_00, MigrationRunnerTest_NamedB_2021_06_04_00_00_00];
+    const driver = await makeDriver();
+    stubDb([row({ Migration: A.name, Batch: 1 }), row({ Migration: B.name, Batch: 2 })]);
+    const dB = sinon.spy(B.prototype, 'down');
+
+    class LoggedRunner extends MigrationRunner {
+      // the logger is shared by name, so it also gets what the service logs
+      public readonly warned = sinon.spy(this.Log, 'warn');
+    }
+
+    const runner = new LoggedRunner(ormLike([ci(A), ci(B)], [['sqlite', driver]]));
+
+    expect((await runner.down(A.name)).map((e) => e.constructor.name)).to.eql([A.name]);
+    expect(dB.called, 'only the named migration').to.be.false;
+
+    // the last batch holds another applied migration here, which the service was not asked about
+    expect((await runner.down(B.name)).map((e) => e.constructor.name)).to.eql([B.name]);
+    expect(runner.warned.getCalls().map(logText), 'an applied migration that was not asked for is not an orphan').to.eql([]);
+  });
+
   it('up({ fake: true }) records the migration without running it', async () => {
     @Migration('sqlite')
     class MigrationRunnerTest_Fake_2021_07_01_00_00_00 extends OrmMigration {
