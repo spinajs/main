@@ -36,10 +36,6 @@ function dropSensitive(req: express.Request, param: IRouteParameter): void {
 
 @Injectable()
 export class FromBody extends RouteArgs {
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromBody;
-  }
-
   public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     if (!req.body) {
       const options: { required?: boolean } | undefined = param.Options;

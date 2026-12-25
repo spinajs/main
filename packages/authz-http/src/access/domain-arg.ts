@@ -12,10 +12,6 @@ export class AccessDomainArg extends RouteArgs {
   @Config('authz.http.access.domain')
   protected Fallback: string;
 
-  public get SupportedType(): string {
-    return 'AccessDomainArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: express.Request) {
     return { CallData: callData, Args: await resolveAuthzDomain(req as Request, this.Fallback) };
   }

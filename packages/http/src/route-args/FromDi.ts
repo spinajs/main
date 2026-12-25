@@ -1,5 +1,5 @@
 import { RouteArgs } from './RouteArgs.js';
-import { IRouteParameter, ParameterType, IRouteCall, Request } from '../interfaces.js';
+import { IRouteParameter, IRouteCall, Request } from '../interfaces.js';
 import { IContainer, Inject, Injectable, Container } from '@spinajs/di';
 
 @Injectable()
@@ -14,10 +14,6 @@ export class FromDi extends RouteArgs {
   }
 
   async resolve(): Promise<void> {}
-
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromDi;
-  }
 
   public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, _req: Request) {
     const srv = await this.Container.resolve(param.RuntimeType, param.Options);

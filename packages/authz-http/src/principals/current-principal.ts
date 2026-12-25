@@ -9,10 +9,6 @@ import '../storage.js';
 /** Route arg of `@CurrentPrincipal()`: the request's principal, UNATTENDED without one (as `authz().current()`). */
 @Injectable()
 export class CurrentPrincipalArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'CurrentPrincipalArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: express.Request) {
     return { CallData: callData, Args: (req as Request).storage?.Principal ?? UNATTENDED };
   }

@@ -17,10 +17,6 @@ export interface IContentDigestOptions {
 /** Route arg of `@ContentDigest()`: the request's RFC 9530 Content-Digest, keyed by lower-cased algorithm. */
 @Injectable()
 export class ContentDigestArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'ContentDigestArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: express.Request) {
     const { required = false, algorithms } = (param.Options ?? {}) as IContentDigestOptions;
     // Node lower-cases header names (FromHeaderArg relies on the same).

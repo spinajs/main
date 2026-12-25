@@ -1,5 +1,5 @@
 import { IContainer, Inject, Injectable, Container, Constructor } from '@spinajs/di';
-import { IRoute, IRouteCall, IRouteParameter, ParameterType, RouteArgs } from '@spinajs/http';
+import { IRoute, IRouteCall, IRouteParameter, RouteArgs } from '@spinajs/http';
 import { ModelBase, SortOrder } from '@spinajs/orm';
 import { InvalidArgument } from '@spinajs/exceptions';
 import express from 'express';
@@ -32,10 +32,6 @@ export class FilterModelRouteArg extends RouteArgs {
   }
 
   async resolve(): Promise<void> { }
-
-  public get SupportedType(): ParameterType | string {
-    return 'FilterModelRouteArg';
-  }
 
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<Constructor<ModelBase> | IColumnFilter<unknown>[]>, req: express.Request, _res: express.Response, route: IRoute) {
     const filter = req.query[param.Name] ?? req.body?.[param.Name];
@@ -94,10 +90,6 @@ function cursorParam(value: unknown, name: string): string | undefined {
 /** `?limit=&after=&before=` as a `KeysetPaginationDTO`. `limit` takes `readPage`'s default and ceiling. */
 @Injectable()
 export class KeysetQueryRouteArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'KeysetQueryRouteArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: express.Request) {
     const after = cursorParam(req.query.after, 'after');
     const before = cursorParam(req.query.before, 'before');
@@ -113,10 +105,6 @@ export class KeysetQueryRouteArg extends RouteArgs {
 /** Route arg of `@Sort()`. */
 @Injectable()
 export class SortRouteArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'SortRouteArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<SortRouteArgOptions>, req: express.Request, _res: express.Response, route: IRoute) {
     const options = param.Options!;
     const sortable = options.columns();
@@ -149,10 +137,6 @@ export class SortRouteArg extends RouteArgs {
 /** Route arg of `@Include()`. */
 @Injectable()
 export class IncludeRouteArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'IncludeRouteArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<IncludeRouteArgOptions>, req: express.Request, _res: express.Response, route: IRoute) {
     const options = param.Options!;
     const raw = req.query[options.field];

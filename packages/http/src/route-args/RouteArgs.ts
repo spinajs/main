@@ -1,5 +1,5 @@
 import { DI, Autoinject, type TypedArray, isClass, isTypedArray } from '@spinajs/di';
-import { ParameterType, IRouteParameter, IRouteCall, IRoute, Request } from './../interfaces.js';
+import { IRouteParameter, IRouteCall, IRoute, Request } from './../interfaces.js';
 import * as express from 'express';
 import { ArgHydrator } from './ArgHydrator.js';
 import { ArgInputFilter } from '../arg-input-filter.js';
@@ -52,8 +52,6 @@ export interface IRouteArgsResult {
 }
 
 export interface IRouteArgs {
-  SupportedType: ParameterType | string;
-
   Priority?: number;
 
   extract(callData: IRouteCall, callArgs: unknown[], routeParameter: IRouteParameter, req: Request, res: express.Response, route?: IRoute): Promise<IRouteArgsResult>;
@@ -64,8 +62,6 @@ export abstract class RouteArgs implements IRouteArgs {
   protected Validator: DataValidator;
 
   public Priority?: number;
-
-  abstract get SupportedType(): ParameterType | string;
 
   public abstract extract(callData: IRouteCall, callArgs: unknown[], routeParameter: IRouteParameter, req: Request, res: express.Response, route?: IRoute): Promise<IRouteArgsResult>;
 

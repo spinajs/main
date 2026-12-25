@@ -1,5 +1,5 @@
 import { RouteArgs } from './RouteArgs.js';
-import { IRouteParameter, ParameterType, IRouteCall, IRoute } from '../interfaces.js';
+import { IRouteParameter, IRouteCall, IRoute } from '../interfaces.js';
 import * as express from 'express';
 import { Injectable } from '@spinajs/di';
 import { ValidationFailed } from '@spinajs/validation';
@@ -27,10 +27,6 @@ function refusal(param: IRouteParameter, name: string, { maxLength, pattern }: S
 
 @Injectable()
 export class FromHeader extends RouteArgs {
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromHeader;
-  }
-
   public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     const options = param.Options as { key?: string; strict?: StrictHeaderOptions } | undefined;
     const name: string = options?.key ? options.key : param.Name;

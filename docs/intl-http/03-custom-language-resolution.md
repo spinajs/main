@@ -20,7 +20,7 @@ Change how the request language is chosen without replacing the shipped services
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Refining middleware | `@Injectable(ServerMiddleware)`, singleton, collected as a list by `HttpServer` | none | any number, ordered by `Order` | Extend `ServerMiddleware`, set `Order` above `1`, write `req.storage.language` in `onBefore(ctx)`. Import the module before `HttpServer` resolves. |
-| Custom language argument | Your `RouteArgs` subclass registered with `@Injectable()` under its class name; singleton; resolved by name from the route parameter `Type` | `LangArgument` for `@Lang()` | any | Pair a `RouteArgs` subclass whose `SupportedType` returns its name with a decorator built from `Route(Parameter('<name>'))`. |
+| Custom language argument | Your `RouteArgs` subclass registered with `@Injectable()` under its class name; singleton; resolved by name from the route parameter `Type` | `LangArgument` for `@Lang()` | any | Pair a `RouteArgs` subclass with a decorator built from `Route(Parameter('<class name>'))`. |
 | `IActionLocalStoregeContext.language` | interface field, added to `@spinajs/http` by `declare module` in this package | written by `IntlHttpMiddleware` | none | Import `@spinajs/intl-http` (or `import type`) to get the typed field on `req.storage`. |
 
 ### Refine the language with a second middleware
@@ -78,10 +78,6 @@ export function StoredLang() {
 
 @Injectable()
 export class StoredLangArgument extends RouteArgs {
-  public get SupportedType() {
-    return 'StoredLangArgument';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request) {
     return { CallData: callData, Args: req.storage.language };
   }

@@ -1,5 +1,5 @@
 import { RouteArgs, IRouteArgsResult } from './RouteArgs.js';
-import { IRouteParameter, ParameterType, IRouteCall, Request } from '../interfaces.js';
+import { IRouteParameter, IRouteCall, Request } from '../interfaces.js';
 import { Injectable } from '@spinajs/di';
 
 /**
@@ -8,10 +8,6 @@ import { Injectable } from '@spinajs/di';
  */
 @Injectable()
 export class IpRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType | string {
-    return ParameterType.Ip;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: req.storage?.realIp };
   }
@@ -23,10 +19,6 @@ export class IpRouteArgs extends RouteArgs {
  */
 @Injectable()
 export class RequestIdRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType | string {
-    return ParameterType.RequestId;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: req.storage?.requestId };
   }
@@ -37,10 +29,6 @@ export class RequestIdRouteArgs extends RouteArgs {
  */
 @Injectable()
 export class UserAgentRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType | string {
-    return ParameterType.UserAgent;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: req.headers['user-agent'] };
   }
@@ -51,10 +39,6 @@ export class UserAgentRouteArgs extends RouteArgs {
  */
 @Injectable()
 export class RefererRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType | string {
-    return ParameterType.Referer;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     const referer = (req.headers.referer ?? req.headers['referrer']) as string | undefined;
     return { CallData: callData, Args: referer };
@@ -69,10 +53,6 @@ export class RefererRouteArgs extends RouteArgs {
  */
 @Injectable()
 export class RawBodyRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType | string {
-    return ParameterType.RawBody;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: req.rawBody };
   }

@@ -57,10 +57,6 @@ export class LangArgument extends RouteArgs {
   @Config('intl.defaultLocale')
   protected defaultLocale!: string;
 
-  get SupportedType(): string {
-    return 'LangArgument';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: sRequest) {
     const lang = extractLanguageFromRequest(req, this.LangQueryParameter);
 

@@ -1,15 +1,11 @@
 import { RouteArgs } from './RouteArgs.js';
-import { IRouteParameter, ParameterType, IRouteCall, IRoute } from '../interfaces.js';
+import { IRouteParameter, IRouteCall, IRoute } from '../interfaces.js';
 import * as express from 'express';
 import { Injectable } from '@spinajs/di';
 import _ from 'lodash';
 
 @Injectable()
 export class FromQuery extends RouteArgs {
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromQuery;
-  }
-
   public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     // some framework route-args functions use _ prefix to make linter happy
     // eg. orm-http uses include param for automatic inlude relations with @FromModel() decorator

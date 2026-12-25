@@ -43,10 +43,6 @@ function parseJsonValue(value: unknown, field: string) {
  */
 @Injectable()
 export class AsDbModel extends RouteArgs {
-  public get SupportedType(): string {
-    return 'AsDbModel';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: sRequest, _res: express.Response, route: IRoute) {
     const field: string = param.Options?.field ?? param.Name;
     let arg: any;
@@ -90,10 +86,6 @@ export class FromDbModel extends RouteArgs {
   protected Log: Log;
 
   async resolve(): Promise<void> { }
-
-  public get SupportedType(): string {
-    return 'FromDbModel';
-  }
 
   public async extract(callData: IRouteCall, args: unknown[], param: IRouteParameter, req: sRequest, _res?: express.Response, route?: IRoute) {
     let result = null;

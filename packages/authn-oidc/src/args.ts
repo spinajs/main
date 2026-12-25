@@ -19,10 +19,6 @@ export interface OidcConnection {
 /** The whole query string, built into the parameter's DTO and validated by its schema. */
 @Injectable()
 export class OidcQueryArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'OidcQueryArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: Request, _res: express.Response, route?: IRoute): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: await this.tryHydrateParam(req.query, param, route!) };
   }
@@ -30,10 +26,6 @@ export class OidcQueryArg extends RouteArgs {
 
 @Injectable()
 export class OidcConnectionArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'OidcConnectionArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     const socket = req.socket as { encrypted?: boolean; remoteAddress?: string } | undefined;
     const connection: OidcConnection = {

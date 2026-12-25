@@ -8,10 +8,6 @@ import '../storage.js';
 /** Route arg of `@RequestSignal()`: `req.storage.signal`, set while a deadline applies (`http.deadline`, `@Deadline`). */
 @Injectable()
 export class RequestSignalArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'RequestSignalArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: express.Request) {
     return { CallData: callData, Args: (req as Request).storage?.signal };
   }

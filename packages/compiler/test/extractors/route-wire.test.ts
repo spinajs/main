@@ -140,8 +140,7 @@ describe('route argument wire format', () => {
   });
 
   it('every default kind is an http ParameterType value, an http route-arg type or an orm-http route-arg type', () => {
-    const supportedType = (arg: { prototype: object }): unknown => Reflect.get(arg.prototype, 'SupportedType', {});
-    const runtime = new Set<unknown>([...Object.values(ParameterType), supportedType(RequestStreamArg), supportedType(ContentDigestArg), 'AsDbModel', 'FromDbModel']);
+    const runtime = new Set<unknown>([...Object.values(ParameterType), RequestStreamArg.name, ContentDigestArg.name, 'AsDbModel', 'FromDbModel']);
     expect(Object.entries(PARAM_KINDS).filter(([, kind]) => !runtime.has(kind))).to.deep.equal([]);
   });
 

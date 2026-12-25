@@ -36,7 +36,6 @@ Members a subclass uses:
 
 | Member | Kind | Meaning |
 | --- | --- | --- |
-| `SupportedType` | getter, `'LangArgument'` | Parameter type this handler serves. Keep it when you replace the handler. |
 | `extract(callData, args, param, req)` | method | Returns `{ CallData, Args }`; `Args` is the value passed to the action. |
 | `LangQueryParameter` | protected, `@Config('intl.queryParameter')` | Name looked up in query, cookies and `x-` header. |
 | `defaultLocale` | protected, `@Config('intl.defaultLocale')` | Fallback value. |
