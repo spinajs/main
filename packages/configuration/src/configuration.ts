@@ -44,7 +44,7 @@ import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { defaultLazyVars, isUnresolved } from './lazy-defaults.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
-import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
+import { branchedValue, flattenBranch, layInto, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
 import { createValidator } from './validator.js';
 import { nonFiniteError, segmentsOf, toViolations } from './violations.js';
@@ -122,26 +122,6 @@ function copyOnPath(node: unknown): object {
   if (typeof node !== 'object' || node === null) return {};
   const target = LAZY_TARGETS.get(node);
   return target === undefined ? _.clone(node) : withLazyVars(_.clone(target));
-}
-
-// Not _.set: copyForCheck keeps the class instances of the shared tree by reference, and _.set would write the value,
-// and then the schemas' coercion, into them. `laid` is marked before the walk reads through a copied class instance.
-function layIntoCopy(root: object, paths: readonly string[], valueOf: (path: string) => unknown, laid: { copiedInstance: boolean }): void {
-  const fresh = new Set<object>();
-  for (const path of paths) {
-    const at = path.split('.');
-    let node = root;
-    for (const key of at.slice(0, -1)) {
-      const existing: unknown = Reflect.get(node, key);
-      const reuse = typeof existing === 'object' && existing !== null && fresh.has(existing);
-      if (!reuse && isClassInstance(existing)) laid.copiedInstance = true;
-      const child = reuse ? existing : copyOnPath(existing);
-      fresh.add(child);
-      Reflect.set(node, key, child);
-      node = child;
-    }
-    Reflect.set(node, at[at.length - 1], valueOf(path));
-  }
 }
 
 const MAX_PARSED_PATHS = 10_000;
@@ -639,11 +619,17 @@ export class FrameworkConfiguration extends Configuration {
   // A copied class instance lacks its #private fields, so a getter over one throws a TypeError on the copy, whether the
   // walk to a path or the schemas read it.
   private checkLaidIn(schemas: IConfigurationSchema[], root: string, paths: readonly string[], copies: ReadonlyMap<string, unknown>): Record<string, unknown> | undefined {
-    const laid = { copiedInstance: false };
+    let copiedInstance = false;
+    // copyForCheck keeps the class instances of the shared tree by reference: without a copy, the value and the coercion
+    // of the schemas would be written into them.
+    const copy = (node: unknown) => {
+      if (isClassInstance(node)) copiedInstance = true;
+      return copyOnPath(node);
+    };
     try {
-      return this.checkChange(schemas, [root], (r) => layIntoCopy(r, paths, (p) => copies.get(p), laid));
+      return this.checkChange(schemas, [root], (r) => layInto(r, paths.map((p) => ({ path: p.split('.'), value: copies.get(p) })), 0, copy));
     } catch (e) {
-      if (!(e instanceof TypeError) || !laid.copiedInstance) throw e;
+      if (!(e instanceof TypeError) || !copiedInstance) throw e;
       throw new InvalidConfiguration(`${paths.join(', ')}: a class instance above the value could not be copied for the check (${e.message})`);
     }
   }
