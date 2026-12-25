@@ -72,15 +72,7 @@ const FILE_INFO_FIELDS: [string, (v: string) => unknown][] = [
 /** An SDK log entry without the content of files: the SDK does not mask `Body`, and the output of a read holds its stream. */
 const withoutContent = (entry: { input?: object }) => ({ ...entry, input: { ...entry.input, Body: undefined }, output: undefined });
 
-/**
- * Abstract layer for file operations.
- * Basic implementation is just wrapper for native node fs functions
- *
- * It allows to wrap other libs eg. aws s3, ftp
- * and inject it into code without changing logic that use them.
- *
- * TODO: map errors to some kind of common errors shared with other implementations
- */
+/** Files as objects of one S3 bucket. */
 @Injectable('fs')
 @PerInstanceCheck()
 @OptionsSchema({
@@ -246,13 +238,7 @@ export class fsS3 extends fs {
     this.Logger.info({ provider: this.Options.name }, 'S3 provider ${provider} disposed successfully');
   }
 
-  /**
-   *
-   * Tries to download file to local filesystem, then returns local filesystem path.
-   * Native implementation simply returns local path and does nothing.
-   *
-   * @param path - file to download
-   */
+  /** Downloads into `fs-temp-s3` and returns the path of that copy; the caller deletes it. */
   protected async doDownload(path: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(extname(path));
     const { Body: body } = await this.S3.send(new GetObjectCommand({ Bucket: this.Options.bucket, Key: path }));
@@ -285,12 +271,6 @@ export class fsS3 extends fs {
     return content;
   }
 
-  /**
-   *
-   * @param path
-   * @param _encoding
-   * @returns
-   */
   protected async doReadStream(path: string, encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
     const command = new GetObjectCommand({
       Bucket: this.Options.bucket,
