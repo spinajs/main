@@ -73,11 +73,18 @@ class Builder {
   private redactable(schema: unknown, permission: string, depth: number): unknown {
     if (!schema || typeof schema !== 'object' || Array.isArray(schema) || depth > 8) return schema;
     const node = schema as Dict;
-    if (typeof node.$ref === 'string') return this.redactable(this.schemas[node.$ref.replace('#/components/schemas/', '')], permission, depth + 1);
+    if (typeof node.$ref === 'string') {
+      const component = this.schemas[node.$ref.replace('#/components/schemas/', '')];
+      return component ? this.redactable(component, permission, depth + 1) : schema;
+    }
     const { required: _required, ...out } = node;
     if (node.items && typeof node.items === 'object') out.items = this.redactable(node.items, permission, depth + 1);
     if (node.properties && typeof node.properties === 'object') {
       out.properties = Object.fromEntries(Object.entries(node.properties as Dict).map(([key, p]) => [key, p && typeof p === 'object' ? { ...(p as Dict), 'x-spina-fields': permission } : p]));
+    }
+    for (const key of ['anyOf', 'oneOf', 'allOf']) {
+      const members = node[key];
+      if (Array.isArray(members)) out[key] = members.map((member) => this.redactable(member, permission, depth + 1));
     }
     return out;
   }
