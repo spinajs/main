@@ -230,15 +230,11 @@ export class SqlLimitQueryCompiler extends LimitQueryCompiler {
 @NewInstance()
 export class SqlGroupByCompiler implements IGroupByCompiler {
   public group(builder: IGroupByBuilder): ICompilerOutput {
-    const bindings: any[] = [];
-    let stmt = ' GROUP BY ';
     const builds = builder.GroupStatements.map((x) => x.build());
 
-    stmt += builds.map((x) => x.Statements).join(',');
-
     return {
-      bindings,
-      expression: builds.length != 0 ? stmt : '',
+      bindings: builds.flatMap((x): unknown[] => x.Bindings ?? []),
+      expression: builds.length !== 0 ? ` GROUP BY ${builds.map((x) => x.Statements).join(',')}` : '',
     };
   }
 }
@@ -1201,10 +1197,6 @@ export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
       );
     }
 
-    if (this.builder.NewTableName) {
-      _outputs.push(this._renameTable());
-    }
-
     if (this.builder.Columns.length !== 0) {
       _outputs = _outputs.concat(
         this.builder.Columns.map((c) => {
@@ -1228,6 +1220,11 @@ export class SqlAlterTableQueryCompiler extends AlterTableQueryCompiler {
             };
           }),
       );
+    }
+
+    // last, so every statement above still finds the table under its current name
+    if (this.builder.NewTableName) {
+      _outputs.push(this._renameTable());
     }
 
     return _outputs;

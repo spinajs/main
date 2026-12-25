@@ -271,6 +271,34 @@ describe('resilience', () => {
       expect(opened).to.eq(1);
     });
 
+    it('lets the next call try again when ShouldHandle throws for the trial call', async () => {
+      const clock = sinon.useFakeTimers();
+      try {
+        let broken = false;
+        const pipeline = new ResiliencePipelineBuilder<string>()
+          .addCircuitBreaker({
+            MinimumThroughput: 1,
+            BreakDuration: 1000,
+            ShouldHandle: (o) => {
+              if (broken) throw new Error('broken rule');
+              return o.Error !== undefined;
+            },
+          })
+          .build();
+
+        await expect(pipeline.execute(() => Promise.reject(new IOFail('down')))).to.be.rejectedWith('down');
+        await clock.tickAsync(1000);
+
+        broken = true;
+        await expect(pipeline.execute(() => Promise.resolve('up'))).to.be.rejectedWith('broken rule');
+
+        broken = false;
+        expect(await pipeline.execute(() => Promise.resolve('up'))).to.eq('up');
+      } finally {
+        clock.restore();
+      }
+    });
+
     it('manual isolate rejects with IsolatedCircuitException', async () => {
       const control = new CircuitBreakerManualControl();
       const pipeline = new ResiliencePipelineBuilder<string>().addCircuitBreaker({ ManualControl: control }).build();
@@ -343,6 +371,16 @@ describe('resilience', () => {
       const res = await pipeline.execute(() => action());
       expect(res).to.eq('second ok');
       expect(action.callCount).to.eq(2);
+    });
+
+    it('rejects with an error the ShouldHandle rule does not match', async () => {
+      const action = sinon.stub().rejects(new IOFail('not matched'));
+      const pipeline = new ResiliencePipelineBuilder<string>()
+        .addHedging({ ShouldHandle: new PredicateBuilder<string>().handleResultValue('retry me'), Delay: 10_000 })
+        .build();
+
+      await expect(pipeline.execute(() => action())).to.be.rejectedWith(IOFail, 'not matched');
+      expect(action.callCount).to.eq(1);
     });
   });
 
