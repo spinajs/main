@@ -344,6 +344,7 @@
   "WriteCaptureMiddleware",
   "WriteCaptureRequired",
   "WriteObserver",
+  "WriteOutcomeUnknown",
   "_descriptor",
   "_modelProxyFactory",
   "_prepareColumnDesc",

@@ -1,17 +1,36 @@
+import { fileURLToPath } from 'node:url';
 import { DI } from '@spinajs/di';
 import { Cli } from './index.js';
 import { runPendingBootstrappers } from './bootstrappers.js';
-import { Configuration } from '@spinajs/configuration-common';
+import { JsFileSource, JsonFileSource, registerManifestSettings } from '@spinajs/configuration';
+import { Configuration, ConfigurationSource, StaticConfigurationSource } from '@spinajs/configuration-common';
 import { reportFatal, resolveCliLog } from './cliLog.js';
 import { importCliModules } from './imports.js';
+import { stripFrameworkOptions } from './argv.js';
 import './args.js';
 
 async function cli() {
   try {
+    const command = stripFrameworkOptions(process.argv)[2];
+
+    // `upgrade` runs on an app of the previous major, whose compiled config may not load here. It needs no config of the app,
+    // and sends no usage data because it cannot read the app's opt-out.
+    if (command === 'upgrade') {
+      DI.unregister(JsFileSource);
+      DI.unregister(JsonFileSource);
+      DI.register(StaticConfigurationSource({ system: { dirs: { cli: [fileURLToPath(new URL('./cli', import.meta.url))] }, usage: { enabled: false } } })).as(ConfigurationSource);
+    }
+
     const ran = new Set<object>();
 
     // Bootstrappers register the configuration schemas; the Configuration applies them when it boots.
     await runPendingBootstrappers(ran);
+
+    // `build` replaces the manifest, so a missing, edited or outdated one must not stop it. For `upgrade` a decided mode also
+    // keeps the manifest source from importing the app's config files to look for one.
+    if (command === 'build' || command === 'upgrade') {
+      registerManifestSettings(DI.RootContainer, { mode: 'off', path: 'app.manifest.json' });
+    }
 
     await importCliModules(await DI.resolve(Configuration));
 
