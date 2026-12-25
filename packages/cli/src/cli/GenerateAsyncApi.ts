@@ -1,3 +1,4 @@
+import { readManifest } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
 import { writeOutput } from '../write-output.js';
@@ -19,7 +20,6 @@ interface GenerateAsyncApiOptions {
 export class GenerateAsyncApi extends CliCommand {
   public async execute(options: GenerateAsyncApiOptions): Promise<void> {
     // Loaded lazily: @spinajs/asyncapi is an optional peer, command discovery must not need it.
-    const { readManifest } = await import('@spinajs/manifest');
     const { manifestToAsyncApi } = await optionalPeer('@spinajs/asyncapi', 'to use generate:asyncapi', () => import('@spinajs/asyncapi'));
 
     const manifest = await readManifest(options.manifest);

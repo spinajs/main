@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import type { Manifest } from '@spinajs/manifest';
+import { readManifest } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
+import { parseList } from '../generateClientFlags.js';
 import { optionalPeer } from '../optional-peer.js';
 import { writeOutput } from '../write-output.js';
 
@@ -24,9 +23,8 @@ export class GenerateConfigTypes extends CliCommand {
   public async execute(options: GenerateConfigTypesOptions): Promise<void> {
     const { generateConfigTypes } = await optionalPeer('@spinajs/compiler', 'to use generate:config-types', () => this.importCompiler());
 
-    const manifest = JSON.parse(readFileSync(resolve(options.manifest), 'utf8')) as Manifest;
-    const modules = options.modules?.split(',').map((m) => m.trim()).filter((m) => m.length > 0);
-    const { source, warnings } = await generateConfigTypes(manifest, { modules });
+    const modules = options.modules === undefined ? undefined : parseList(options.modules);
+    const { source, warnings } = await generateConfigTypes(await readManifest(options.manifest), { modules });
     for (const warning of warnings) console.error(warning);
 
     console.log(`Wrote ${await writeOutput(options.out, source)}`);
