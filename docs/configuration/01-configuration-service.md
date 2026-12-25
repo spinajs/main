@@ -105,6 +105,7 @@ The package also registers the schema of the `system` section, `SYSTEM_CONFIGURA
 | `system.dirs.<name>` | `string \| string[]` | | a directory or a list of non-empty paths | Directories scanned for controllers, CLI commands and so on. The package that scans a list documents its name. |
 | `system.dirs.locales` | `string[]` | `[]` | non-empty paths | See [Translation sources](../intl/03-translation-sources.md). |
 | `system.dirs.migrations` | `string[]` | `[]` | non-empty paths | See [Migrations](../orm/10-migrations.md#discovery-directories). |
+| `system.dirs.schemas` | `string[]` | not set | non-empty paths | See [Schema sources](../validation/05-schema-sources.md). |
 | `system.manifest.mode` | `string` | `'off'` | `off`, `prefer`, `require` | See [Manifest settings](12-manifest-settings.md#configuration). |
 | `system.manifest.path` | `string` | `'app.manifest.json'` | a path, relative to the working directory | See [Manifest settings](12-manifest-settings.md#configuration). |
 | `system.usage.enabled` | `boolean` | `true` | | See [Anonymous usage data](#anonymous-usage-data). |
