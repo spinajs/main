@@ -190,7 +190,7 @@ class FunctionAnalysis {
   }
 
   private call(node: ts.CallExpression | ts.NewExpression, scope: Scope): void {
-    if (ts.isCallExpression(node) && tenantScopeOf(this.markers, node) === 'all') this.addEscape({ site: node, path: [] });
+    if (ts.isCallExpression(node) && tenantScopeOf(this.markers, node) === 'all') keepShorter(this.escapes, escapeKey, { site: node, path: [] });
     const run = this.memberExecution(node);
     if (run !== undefined) this.executed(run, node, scope);
     else if (this.startsAtOnce(node)) this.escaped(node, scope);
@@ -223,9 +223,9 @@ class FunctionAnalysis {
       const summary = this.summaries.get(target.fn);
       if (summary === undefined) continue;
       const step: PathStep = { name: this.graph.nameOf(target.fn), node, via: target.via };
-      for (const e of summary.effects) this.add({ ...e, ...this.exempt(e, scope), ...inTenancy(e, scope), path: [step, ...e.path] });
-      for (const r of summary.systemRuns) this.addRun({ ...r, path: [step, ...r.path] });
-      for (const x of summary.escapes ?? []) this.addEscape({ ...x, path: [step, ...x.path] });
+      for (const e of summary.effects) keepShorter(this.effects, effectKey, { ...e, ...this.exempt(e, scope), ...inTenancy(e, scope), path: [step, ...e.path] });
+      for (const r of summary.systemRuns) keepShorter(this.systemRuns, runKey, { ...r, path: [step, ...r.path] });
+      for (const x of summary.escapes ?? []) keepShorter(this.escapes, escapeKey, { ...x, path: [step, ...x.path] });
     }
   }
 
@@ -238,7 +238,7 @@ class FunctionAnalysis {
   private systemRun(node: ts.CallExpression, scope: Scope): void {
     const [principal, reasonArgument, callback] = node.arguments;
     const reason = literalReason(reasonArgument);
-    this.addRun({ site: node, ...(reason === undefined ? {} : { reason }), path: [] });
+    keepShorter(this.systemRuns, runKey, { site: node, ...(reason === undefined ? {} : { reason }), path: [] });
     // The innermost runAs(SYSTEM) decides: its reason is the one the audit records.
     const inner: Scope = { ...scope, system: reason === undefined ? {} : { reason } };
     for (const outside of [node.expression, principal, reasonArgument]) this.visit(outside, scope);
@@ -249,7 +249,7 @@ class FunctionAnalysis {
   /** `runInTenant(t, fn)`, `forEachTenant(fn)`, `runAcrossTenants(reason, fn)`: what the callbacks reach runs in that scope. */
   private tenantRun(node: ts.CallExpression, scope: Scope): void {
     const tenancy = tenantRunOf(node, this.markers) ?? 'tenant';
-    if (tenancy === 'all') this.addEscape({ site: node, path: [] });
+    if (tenancy === 'all') keepShorter(this.escapes, escapeKey, { site: node, path: [] });
     const inner: Scope = { ...scope, tenancy };
     this.visit(node.expression, scope);
     for (const argument of node.arguments) {
@@ -277,7 +277,7 @@ class FunctionAnalysis {
     }
     for (const variant of this.tracer.variantsOf(value)) {
       const site = meta.param === undefined ? (variant.origin ?? meta.origin) : at;
-      this.add({ kind: this.effectKind(variant.kind, at), model: variant.model, ...scoped, ...tenancyAt(value, scope), site, path: [] });
+      keepShorter(this.effects, effectKey, { kind: this.effectKind(variant.kind, at), model: variant.model, ...scoped, ...tenancyAt(value, scope), site, path: [] });
     }
   }
 
@@ -305,24 +305,13 @@ class FunctionAnalysis {
     const awaited = this.checker.getAwaitedType(this.checker.getTypeAtLocation(at));
     return awaited !== undefined && modelShape(this.checker, awaited)?.shape === 'one' ? 'read-one' : 'read-many';
   }
+}
 
-  private add(e: AuthzEffect): void {
-    const key = effectKey(e);
-    const had = this.effects.get(key);
-    if (had === undefined || e.path.length < had.path.length) this.effects.set(key, e);
-  }
-
-  private addRun(r: SystemRun): void {
-    const key = runKey(r);
-    const had = this.systemRuns.get(key);
-    if (had === undefined || r.path.length < had.path.length) this.systemRuns.set(key, r);
-  }
-
-  private addEscape(r: EscapeRun): void {
-    const key = escapeKey(r);
-    const had = this.escapes.get(key);
-    if (had === undefined || r.path.length < had.path.length) this.escapes.set(key, r);
-  }
+/** Of two entries with one key, the one reached by fewer calls stays. */
+function keepShorter<T extends { readonly path: readonly unknown[] }>(into: Map<string, T>, keyOf: (entry: T) => string, entry: T): void {
+  const key = keyOf(entry);
+  const had = into.get(key);
+  if (had === undefined || entry.path.length < had.path.length) into.set(key, entry);
 }
 
 interface Reach {
