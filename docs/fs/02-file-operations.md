@@ -180,7 +180,7 @@ export async function acceptScan(localPath: string, name: string): Promise<strin
 
 - `paths` is a path, or an array of paths and `[sourcePath, entryName]` tuples.
 - A plain path to a directory adds its **content** recursively at the root of the archive, without the directory's own name. A plain path to a file is added under its **base name**.
-- A tuple adds one file under `entryName` as given (folders included). It is for files only: with a directory as source, the archive gets an empty folder of that name.
+- A tuple adds its source under `entryName` as given (folders included): a file, or on `fsNative` a directory with its content. An empty directory adds no entry.
 - Two sources that end up under one entry name are both stored; an extractor then writes one over the other. Give them different names with tuples.
 - Every source must exist. Otherwise `zip()` throws one `IOFail` listing all missing paths.
 - `fsNative.zip()` writes to `dstFs`, or to the provider named `fs-temp` when you pass none. `fsTemp.zip()` writes to itself; `fsS3`, `fsFTP` and `fsOneDrive` write to their temp fs.
