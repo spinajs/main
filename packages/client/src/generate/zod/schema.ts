@@ -500,7 +500,7 @@ export class ZodBuilder {
   private constant(value: unknown): ZodNode {
     if (value === null) return call('null');
     if (typeof value !== 'object') return call('literal', { code: literal(value) });
-    const check = `(v) => ${this.format('ajvEqual')}(v, ${valueCode(value)})`;
+    const check = `(v) => ${this.format('jsonEqual')}(v, ${valueCode(value)})`;
     return { kind: 'call', fn: 'custom', typeArg: valueType(value), args: [{ code: check }, { code: literal('must be equal to constant') }] };
   }
 
@@ -516,7 +516,7 @@ export class ZodBuilder {
       kind: 'call',
       fn: 'custom',
       typeArg: [...new Set(unique.map(valueType))].join(' | '),
-      args: [{ code: `(v) => [${members}].some((e) => ${this.format('ajvEqual')}(v, e))` }, { code: literal('must be equal to one of the allowed values') }],
+      args: [{ code: `(v) => [${members}].some((e) => ${this.format('jsonEqual')}(v, e))` }, { code: literal('must be equal to one of the allowed values') }],
     };
   }
 

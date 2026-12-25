@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import fc from 'fast-check';
-import { ajvEqual, ajvMultipleOf, ajvUniqueItems, maxCodePoints, minCodePoints, uniqueItemProperties, type JsonType } from '../../src/formats/index.js';
+import { ajvMultipleOf, ajvUniqueItems, jsonEqual, maxCodePoints, minCodePoints, uniqueItemProperties, type JsonType } from '../../src/formats/index.js';
 import { describeInput, serverAjv } from './server-ajv.js';
 
 const LENGTH_CORPUS = ['', 'a', 'ab', 'é', 'é', '😀', '😀😀', '\ud83d', '\ude00', '\ude00\ud83d', 'a\ud83d', '👨‍👩‍👧', '🇵🇱', 'x😀y'];
@@ -92,46 +92,46 @@ describe('@spinajs/client/formats: keyword helpers', function () {
     return stock === 'throws' ? ownKeysEqual(a, b) : stock;
   };
 
-  it('ajvEqual answers as const and enum, and never throws', () => {
+  it('jsonEqual answers as const and enum, and never throws', () => {
     for (const expected of JSON_CORPUS) {
       for (const input of JSON_CORPUS) {
-        expect(outcome(() => ajvEqual(input, expected)), `${describeInput(expected)} vs ${describeInput(input)}`).to.equal(reference(input, expected));
+        expect(outcome(() => jsonEqual(input, expected)), `${describeInput(expected)} vs ${describeInput(input)}`).to.equal(reference(input, expected));
       }
     }
     fc.assert(
-      fc.property(json(), json(), (expected, input) => outcome(() => ajvEqual(input, expected)) === reference(input, expected)),
+      fc.property(json(), json(), (expected, input) => outcome(() => jsonEqual(input, expected)) === reference(input, expected)),
       { numRuns: 500 },
     );
-    fc.assert(fc.property(json(), (value) => ajvEqual(value, structuredClone(value))));
+    fc.assert(fc.property(json(), (value) => jsonEqual(value, structuredClone(value))));
   });
 
-  it('ajvEqual compares own valueOf and toString keys as data, as the server does', () => {
+  it('jsonEqual compares own valueOf and toString keys as data, as the server does', () => {
     expect(ajv.compile({ const: { a: 1 } })({ valueOf: 1 })).to.be.false;
-    expect(ajvEqual({ valueOf: 1 }, { a: 1 })).to.be.false;
-    expect(ajvEqual({ valueOf: 1 }, { valueOf: 1 })).to.be.true;
-    expect(ajvEqual({ toString: false }, { toString: false })).to.be.true;
+    expect(jsonEqual({ valueOf: 1 }, { a: 1 })).to.be.false;
+    expect(jsonEqual({ valueOf: 1 }, { valueOf: 1 })).to.be.true;
+    expect(jsonEqual({ toString: false }, { toString: false })).to.be.true;
   });
 
-  it('ajvEqual compares values nested deeper than the call stack', () => {
+  it('jsonEqual compares values nested deeper than the call stack', () => {
     const deep = (n: number): unknown => {
       let value: unknown = 1;
       for (let i = 0; i < n; i++) value = [value];
       return value;
     };
-    expect(ajvEqual(deep(20000), deep(20000))).to.be.true;
-    expect(ajvEqual(deep(20000), deep(20001))).to.be.false;
+    expect(jsonEqual(deep(20000), deep(20000))).to.be.true;
+    expect(jsonEqual(deep(20000), deep(20001))).to.be.false;
   });
 
-  it('ajvEqual treats 0 and -0 as equal and ignores key order', () => {
-    expect(ajvEqual(0, -0)).to.be.true;
-    expect(ajvEqual({ a: 1, b: 2 }, { b: 2, a: 1 })).to.be.true;
-    expect(ajvEqual([1, 2], [2, 1])).to.be.false;
+  it('jsonEqual treats 0 and -0 as equal and ignores key order', () => {
+    expect(jsonEqual(0, -0)).to.be.true;
+    expect(jsonEqual({ a: 1, b: 2 }, { b: 2, a: 1 })).to.be.true;
+    expect(jsonEqual([1, 2], [2, 1])).to.be.false;
   });
 
-  it('ajvEqual treats NaN as equal to NaN, as uniqueItems on non-JSON data shows', () => {
+  it('jsonEqual treats NaN as equal to NaN, as uniqueItems on non-JSON data shows', () => {
     const unique = ajv.compile({ uniqueItems: true });
     expect(unique([NaN, NaN])).to.be.false;
-    expect(ajvEqual(NaN, NaN)).to.be.true;
+    expect(jsonEqual(NaN, NaN)).to.be.true;
     expect(ajvUniqueItems([NaN, NaN])).to.be.false;
   });
 
