@@ -12,7 +12,7 @@ const rowTypes = (text: string, family: ColumnFamily): Record<string, string> =>
 const everywhere = (ts: string): Record<string, string> => Object.fromEntries(Object.keys(PROFILES).map((name) => [name, ts]));
 
 describe('the raw-SQL row type of a text column whose property is a list', () => {
-  for (const text of ['string[]', 'readonly string[]', 'Array<string>', 'ReadonlyArray<string>', 'string[] | null', 'Array<string | null> | undefined', '("a" | "b")[]']) {
+  for (const text of ['string[]', 'readonly string[]', 'Array<string>', 'ReadonlyArray<string>', 'string[] | null', 'Array<string | null> | undefined', '("a" | "b")[]', '(() => string)[] | null']) {
     it(`reads ${text} in a text column as string on every profile`, () => {
       expect(rowTypes(text, 'text')).to.deep.equal(everywhere('string'));
     });
