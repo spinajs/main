@@ -3,7 +3,7 @@ import { fsApp, tempOptions } from './common.js';
 import { expect } from 'chai';
 import sinon from 'sinon';
 
-import { DI, Injectable, NewInstance, ResolveException } from '@spinajs/di';
+import { DI, Injectable, NewInstance, ResolveException, ServiceNotFound } from '@spinajs/di';
 import { fs, fsService, fsTemp, IFsTempOptions, IProviderConfiguration, MaxAgeTempCleanupStrategy, TempCleanupStrategy } from '../src/index.js';
 import { sleep } from '@spinajs/util';
 import type { TestApp } from '@spinajs/testing';
@@ -136,7 +136,7 @@ describe('fs temp generic ( any backend ) tests', function () {
       DI.resolve(fsTemp, [
         tempOptions({ name: 'bad-strategy', provider: 'fs-temp-local', cleanup: false, cleanupStrategy: 'NoSuchStrategy' }),
       ]),
-    ).to.be.rejectedWith(ResolveException);
+    ).to.be.rejectedWith(ServiceNotFound, 'NoSuchStrategy');
   });
 
   it('should fail at service level when configured backend is missing', async () => {

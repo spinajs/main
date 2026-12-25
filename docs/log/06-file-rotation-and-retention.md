@@ -5,7 +5,7 @@ Every `FileTarget` and `JsonFileTarget` owns a `LogArchiveService` that runs one
 ## How it works
 
 1. `FileTarget.init()` builds an `ILogArchiveContext` and resolves a fresh `LogArchiveService` (`@NewInstance()`).
-2. `LogArchiveService.start(ctx)` looks up `options.archiveStrategy` among the classes registered under `LogArchiveStrategy` (`DI.RootContainer.Registry.getTypes(LogArchiveStrategy)`, matched on the class `name`) and resolves it. It does the same for each name in `options.retentionStrategies` under `LogRetentionStrategy`. An unknown name throws `ResolveException`, which fails the target's init.
+2. `LogArchiveService.start(ctx)` resolves the class that is registered under `LogArchiveStrategy` with the name `options.archiveStrategy` (`DI.RootContainer.resolveNamed()`). It does the same for each name in `options.retentionStrategies` under `LogRetentionStrategy`. An unknown name throws `ServiceNotFound`, which fails the target's init.
 3. It calls `strategy.start(ctx)`. The strategy owns its schedule and calls `triggerRotation(ctx)` when a rotation is due.
 4. `triggerRotation()` calls `ctx.rotate()`, which is `LogArchiveService.rotate(ctx)`, and turns any error into a warning on the `LogFileTarget` logger.
 5. `rotate(ctx)`, under the target's write lock:
@@ -66,7 +66,7 @@ All keys live under the file target's `options` (defaults from `logger.file`). S
 | --- | --- | --- | --- | --- |
 | Rotation strategy | `LogArchiveStrategy`, `@NewInstance()`; picked by class name from `archiveStrategy` | `SizeLogArchiveStrategy` | `CronLogArchiveStrategy` | Subclass `LogArchiveStrategy` or a shipped strategy, decorate `@Injectable(LogArchiveStrategy)` and `@NewInstance()`, name it in `archiveStrategy`. |
 | Retention strategy | `LogRetentionStrategy`, `@NewInstance()`; list picked by class names from `retentionStrategies` | `CountLogRetentionStrategy` | `AgeLogRetentionStrategy` | Subclass `LogRetentionStrategy`, decorate `@Injectable(LogRetentionStrategy)` and `@NewInstance()`, add its name to `retentionStrategies`. |
-| Archive orchestration | `LogArchiveService`, `@NewInstance()`; resolved by class in `FileTarget.init()` | `LogArchiveService` | none | `DI.register(MyArchiveService).as(LogArchiveService)` with a `@NewInstance()` subclass; override `rotate()`, `moveToArchive()`, `compress()`, `nextSequence()` or `resolveStrategy()`. |
+| Archive orchestration | `LogArchiveService`, `@NewInstance()`; resolved by class in `FileTarget.init()` | `LogArchiveService` | none | `DI.register(MyArchiveService).as(LogArchiveService)` with a `@NewInstance()` subclass; override `rotate()`, `moveToArchive()`, `compress()` or `nextSequence()`. |
 
 ### Shipped strategies
 

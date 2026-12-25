@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import "mocha";
 import { expect } from "chai";
-import { DI } from "@spinajs/di";
+import { DI, ServiceNotFound } from "@spinajs/di";
 import { Configuration } from "@spinajs/configuration";
 import "@spinajs/configuration";
 import { FsBootstrapper, fsService } from "@spinajs/fs";
@@ -333,6 +333,18 @@ describe("log archive subsystem", function () {
       });
       expect(ran).to.be.true;
     });
+  });
+
+  it("names an unknown strategy in the error", async () => {
+    const { service, ctx } = await ctxWithService({ retentionStrategies: ["CountLogRetentionStrategy", "NoSuchStrategy"] });
+    let err: unknown;
+    try {
+      await service.start(ctx);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).to.be.instanceOf(ServiceNotFound);
+    expect((err as Error).message).to.contain("NoSuchStrategy");
   });
 
   it("resolves the default strategies when none are configured", async () => {

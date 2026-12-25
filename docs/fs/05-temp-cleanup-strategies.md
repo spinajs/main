@@ -5,8 +5,8 @@ A cleanup strategy decides which temp files are stale, deletes them, and owns th
 ## How it works
 
 1. `fsTemp.resolve()` reads `cleanupStrategy`; the options schema of `fsTemp` defaults it to `MaxAgeTempCleanupStrategy`.
-2. It looks the name up among the classes registered under `TempCleanupStrategy` (`DI.RootContainer.Registry.getTypes(TempCleanupStrategy)`, matched on class name). No match throws `ResolveException`.
-3. It resolves the class. Strategies are `@NewInstance()`, so each temp provider gets its own instance and schedule.
+2. It resolves the class that is registered under `TempCleanupStrategy` with this name (`DI.RootContainer.resolveNamed()`). An unknown name throws `ServiceNotFound`.
+3. Strategies are `@NewInstance()`, so each temp provider gets its own instance and schedule.
 4. When `cleanup` is `true`, it calls `start(backend, options)`. `backend` is the backend provider; `options` is the whole temp provider entry, custom keys included, after the [check](01-providers-and-configuration.md#provider-options): `cleanupInterval` and `maxFileAge` always have a value.
 5. The schedule calls `safeCleanup(backend, options)`, which runs `cleanup()` and logs a warning instead of throwing.
 6. `fsTemp.dispose()` calls `stop()`, then waits in `idle()` for a sweep that is still running.
