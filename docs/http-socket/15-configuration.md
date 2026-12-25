@@ -4,7 +4,7 @@ Everything the socket server reads lives under `http.socket`, plus `system.dirs.
 
 ## How it works
 
-1. Importing the package registers `SOCKET_CONFIGURATION_SCHEMA` (`registerConfigurationSchemaAtImport`), and `SocketConfigBootstrapper` registers it again at bootstrap.
+1. Importing the package registers `SOCKET_CONFIGURATION_SCHEMA` (`registerConfigurationSchemaAtImport`).
 2. The configuration loads the package defaults (`lib/*/config/http-socket.js`) and merges your files over them.
 3. The schema validates `http.socket` and fills every key left out with its default. A bad value fails the boot with `InvalidConfiguration`, which names the full path of every bad key (`http.socket.rate.burst`).
 4. `SocketServer` warns when `drainMs + 3000` reaches `http.shutdownTimeout`.
@@ -49,7 +49,6 @@ Import `@spinajs/authn-http` before `SocketServer` resolves. The server resolves
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `SocketConfigBootstrapper` | `Bootstrapper`, singleton | registers `SOCKET_CONFIGURATION_SCHEMA` | none | Not meant to be replaced; register your own schema for your own keys |
 | Configuration values | `Configuration` (`@spinajs/configuration`) | package defaults merged under your files | A `FrameworkConfiguration` subclass, config files, other sources | See [`@spinajs/configuration`](../configuration/README.md) |
 
 ### Settings from code

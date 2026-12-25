@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 // parseDuration's grammar (durable/src/duration.ts), units case-insensitive; the lookahead refuses a zero amount
 const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
@@ -19,13 +18,4 @@ export const IDEMPOTENCY_CONFIGURATION_SCHEMA = {
   },
 };
 
-// The http gate imports this package with import(), after the Configuration resolved: too late for a Bootstrapper.
 registerConfigurationSchemaAtImport(IDEMPOTENCY_CONFIGURATION_SCHEMA);
-
-// Again at boot: DI.clearCache() drops the import-time registration, and the schema holds the idempotency defaults.
-@Injectable(Bootstrapper)
-export class IdempotencyConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(IDEMPOTENCY_CONFIGURATION_SCHEMA);
-  }
-}

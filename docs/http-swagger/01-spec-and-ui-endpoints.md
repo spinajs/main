@@ -46,7 +46,7 @@ With `http.controllers.route.prefix: 'api'` the two controller routes become `/a
 
 ## Configuration
 
-The `HTTP_SWAGGER_CONFIGURATION_SCHEMA` schema (registered on import and by `SwaggerConfigBootstrapper`) checks `http.swagger` at boot and fills the defaults below; a bad value fails the boot with `InvalidConfiguration`.
+The `HTTP_SWAGGER_CONFIGURATION_SCHEMA` schema (registered on import) checks `http.swagger` at boot and fills the defaults below; a bad value fails the boot with `InvalidConfiguration`.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
