@@ -112,7 +112,6 @@ Details: [Resolving failed migrations](../04-resolving-failed-migrations.md), [M
 - **Editing a migration that is already applied.** `migrate-status` flags it with `[checksum mismatch - the file changed after it was applied]`, and the change never runs. Fix an applied migration with a new migration.
 - **A failed migration whose class was deleted.** `migrate-resolve` refuses a migration it cannot find; delete its row from the tracking table by hand.
 - **`migrate-down` without `--all`.** It reverses the last batch only. A short `Rolled back 1 migration(s)` is not a full teardown.
-- **`migrate-down --name` warnings.** The migration service may warn that other rows of the batch have no registered class. Those rows are healthy; do not delete them.
 
 ## See also
 
