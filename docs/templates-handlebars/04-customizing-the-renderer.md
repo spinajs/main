@@ -80,16 +80,18 @@ void main();
 
 Two needs the config key cannot cover:
 
-- Handlebars `RuntimeOptions` (`allowProtoPropertiesByDefault`, per-call `helpers` and `partials`) go to the delegate, not to `Handlebars.compile()`.
+- Handlebars `RuntimeOptions` (`allowedProtoProperties`, per-call `helpers` and `partials`) go to the delegate, not to `Handlebars.compile()`.
 - A source format with extra content, such as a front-matter block holding the mail subject.
 
-Wrap or rebuild the delegate in `compile()`. The result is cached like the default one.
+Strip the source in `resolveContent()` and wrap the delegate in `compile()`. `super.compile()` keeps the syntax check, and the result is cached like the default one.
 
 ```ts sample
 import Handlebars from 'handlebars';
 import { DI } from '@spinajs/di';
-import { IOFail } from '@spinajs/exceptions';
 import { HandlebarsRenderer } from '@spinajs/templates-handlebars';
+
+// a leading "---\nsubject: ...\n---" block; the mail sender reads it separately
+const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 
 class MailHandlebarsRenderer extends HandlebarsRenderer {
   // Visible to this renderer only; other code using `handlebars` does not see it.
@@ -97,19 +99,17 @@ class MailHandlebarsRenderer extends HandlebarsRenderer {
     unsubscribeLink: (userId: string) => `https://acme.example/unsubscribe?u=${encodeURIComponent(userId)}`,
   };
 
-  protected async compile(template: string): Promise<HandlebarsTemplateDelegate<any>> {
-    // Drop a leading "---\nsubject: ...\n---" block; the mail sender reads it separately.
-    const source = (await this.resolveContent(template)).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
-    if (source.trim().length === 0) {
-      throw new IOFail(`Template file ${template} has no body`);
-    }
+  protected async resolveContent(template: string): Promise<string> {
+    return (await super.resolveContent(template)).replace(FRONT_MATTER, '');
+  }
 
-    const compiled = Handlebars.compile(source, this.Options);
+  protected async compile(template: string): Promise<HandlebarsTemplateDelegate<any>> {
+    const compiled = await super.compile(template);
 
     return (context: any, options?: Handlebars.RuntimeOptions) =>
       compiled(context, {
-        // ORM models keep their getters reachable from templates.
-        allowProtoPropertiesByDefault: true,
+        // a getter of a value object in the model, eg. {{total.formatted}} of a Money class
+        allowedProtoProperties: { formatted: true },
         ...options,
         helpers: { ...this.privateHelpers, ...options?.helpers },
       });
