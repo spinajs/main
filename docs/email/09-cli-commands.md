@@ -2,24 +2,24 @@
 
 The package ships two `@spinajs/cli` commands: `email-send` sends one mail from the shell, and `email-server` runs the worker that delivers [deferred mails](04-deferred-sending.md). The shipped config adds this package's `cli` folder to `system.dirs.cli`, so both are discovered without extra setup.
 
-> [!WARNING]
-> `email-server` does not run a worker: it uses `EmailService` before it has resolved and ends with a `TypeError`. Run the worker in your own process: [Send email in the background](recipes/02-send-in-the-background.md).
+The bin loads only what you tell it to: list a module that imports what the command needs in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). Both commands need your mail transport, eg. `@spinajs/email-smtp-transport`.
 
 ## How it works
 
 ### `email-server`
 
-1. `EmailServer.execute()` resolves `EmailService` lazily (`@LazyInject()`).
-2. It calls `processDeferredEmails()`, which subscribes to `EmailSend` jobs on the queue routed by `queue.routing.EmailSend`.
+`email-server` also needs the queue transport and an ORM driver, with a `queue` connection or alias and the queue migrations applied: the queue [tracks every job](../queue/03-job-tracking.md#configuration) in the database.
+
+1. The CLI resolves `fsService` and then `EmailService`, whose senders look up `email.templateFs`.
+2. `EmailServer.execute()` calls `processDeferredEmails()`, which subscribes to `EmailSend` jobs on the queue routed by `queue.routing.EmailSend`.
 3. Each job is sent through the [send pipeline](01-sending-email.md#how-it-works).
+4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits.
 
 ```sh
 spinajs email-server
 ```
 
 ### `email-send`
-
-The bin loads only what you tell it to: list a module that imports your mail transport, eg. `@spinajs/email-smtp-transport`, in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration).
 
 1. The CLI resolves `fsService` and then `EmailService`, whose senders look up `email.templateFs`.
 2. `SendEmailCommand.execute(options)` reads `--model` as a JSON file. A file that is missing or is not JSON stops the command, and no mail is sent.
@@ -62,11 +62,12 @@ spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report"
 
 - **`email-send` logs the error and rethrows it**, so a failed send is not reported as success.
 - **`email-send` always sets `schedule`** (with `undefined` fields when no schedule option is given).
-- **`email-server` returns after it has subscribed.** It does not wait for jobs.
+- **A stopped `email-server` can cut off a running send**: STOMP and AMQP do not wait for it. The broker delivers an unfinished job again, so a mail that was just sent can go out twice.
 
 ## Best practices
 
 - Use `email-send` against a `BlackHoleEmailSender` or `redirectTo` connection to smoke-test configuration on a new stack.
+- Run `email-server` as its own process next to the HTTP app.
 
 ## Related
 
