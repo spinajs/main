@@ -8,8 +8,8 @@ chai.use(chaiAsPromised);
 
 const definition: ClientDefinition = {
   users: {
-    get: { method: 'get', path: '/users/{id}', params: ['id'] },
-    remove: { method: 'delete', path: '/users/{id}', params: ['id'], void: true },
+    get: { method: 'get', path: '/users/{id}', args: [{ in: 'path', shape: 'whole' }] },
+    remove: { method: 'delete', path: '/users/{id}', args: [{ in: 'path', shape: 'whole' }], void: true },
     name: { method: 'get', path: '/users/name' },
   },
 };

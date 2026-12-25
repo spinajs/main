@@ -26,7 +26,7 @@ export interface RequestParts {
   form?: FormData;
 }
 
-export function emptyParts(): RequestParts {
+function emptyParts(): RequestParts {
   return { path: {}, query: [], headers: {}, cookies: [], fields: {} };
 }
 
@@ -35,7 +35,7 @@ export function wireText(value: unknown, shape: ArgShape): string {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
-export function pathArgument(value: unknown, shape: ArgShape): PathArgument {
+function pathArgument(value: unknown, shape: ArgShape): PathArgument {
   return { value, text: wireText(value, shape) };
 }
 
@@ -58,7 +58,7 @@ function partValue(value: unknown, shape: ArgShape): string | Blob {
   return typeof value === 'object' && !(value instanceof Date) ? JSON.stringify(value) : wireText(value, shape);
 }
 
-export function appendPart(form: FormData, name: string, value: unknown, shape: ArgShape = 'value'): void {
+function appendPart(form: FormData, name: string, value: unknown, shape: ArgShape = 'value'): void {
   if (value === undefined || value === null) return;
   for (const item of Array.isArray(value) && shape !== 'json' ? (value as unknown[]) : [value]) {
     if (item !== undefined && item !== null) form.append(name, partValue(item, shape));

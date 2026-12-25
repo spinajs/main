@@ -1,7 +1,6 @@
 import { ProblemError, type ProblemDetails } from './errors.js';
 import { fillPath } from './path.js';
-import { appendQuery } from './query.js';
-import { appendPart, bindArgs, checkHeader, emptyParts, pathArgument, type ArgWire, type RequestParts } from './wire.js';
+import { bindArgs, checkHeader, type ArgWire, type RequestParts } from './wire.js';
 
 export interface ClientOptions {
   baseUrl: string;
@@ -23,11 +22,8 @@ export interface RouteDefinition {
    * when a placeholder inside it has no value, and `\` escapes the next character.
    */
   path: string;
-  /** One entry per positional argument. When present, the `params` / `query` / `body` slots below are ignored. */
+  /** One entry per positional argument; absent for a route without arguments. */
   args?: ArgWire[];
-  params?: string[];
-  query?: string[];
-  body?: 'json' | 'multipart';
   void?: boolean;
 }
 
@@ -39,21 +35,6 @@ function asBag(value: unknown): Bag {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Bag) : {};
 }
 
-// Without `args`, positional arguments are [params?] [query?] [body?]; a slot exists only when the route declares it.
-function slotParts(route: RouteDefinition, args: unknown[]): RequestParts {
-  let index = 0;
-  const next = (): unknown => args[index++];
-  const parts = emptyParts();
-  const params = route.params?.length ? next() : undefined;
-  for (const [key, value] of Object.entries(asBag(params))) if (value !== undefined && value !== null) parts.path[key] = pathArgument(value, 'value');
-  const query = route.query?.length ? next() : undefined;
-  for (const [key, value] of Object.entries(asBag(query))) appendQuery(parts.query, key, value);
-  const body = route.body ? next() : undefined;
-  if (route.body === 'multipart' && body) parts.form = new FormData();
-  parts.body = body;
-  return parts;
-}
-
 function buildUrl(baseUrl: string, route: RouteDefinition, parts: RequestParts): string {
   const path = fillPath(route.path, parts.path, `${route.method.toUpperCase()} ${route.path}`);
   const qs = parts.query.join('&');
@@ -61,12 +42,9 @@ function buildUrl(baseUrl: string, route: RouteDefinition, parts: RequestParts):
 }
 
 function requestBody(parts: RequestParts, headers: Record<string, string>): BodyInit | undefined {
-  const hasFields = Object.keys(parts.fields).length > 0;
-  if (parts.form) {
-    for (const [key, value] of Object.entries({ ...asBag(parts.body), ...parts.fields })) appendPart(parts.form, key, value);
-    return parts.form;
-  }
+  if (parts.form) return parts.form;
   if (parts.body instanceof Blob) return parts.body;
+  const hasFields = Object.keys(parts.fields).length > 0;
   if (parts.body === undefined && !hasFields) return undefined;
   headers['content-type'] = 'application/json';
   return JSON.stringify(hasFields ? { ...asBag(parts.body), ...parts.fields } : parts.body);
@@ -122,7 +100,7 @@ function requestInit(route: RouteDefinition, options: ClientOptions, headers: Re
 function call(route: RouteDefinition, options: ClientOptions, id: { controller: string; name: string }) {
   return async (...args: unknown[]): Promise<unknown> => {
     const doFetch = options.fetch ?? globalThis.fetch;
-    const parts = route.args ? bindArgs(route.args, args) : slotParts(route, args);
+    const parts = bindArgs(route.args ?? [], args);
 
     const headers = await requestHeaders(options, parts);
     const init = requestInit(route, options, headers, id);
