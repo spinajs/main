@@ -87,10 +87,7 @@ So wait for `'close'` (the data is stored and the middlewares' `after` hooks ran
 
 ```ts
 const out = await files.writeStream('reports/2026-10.csv', source, { exclusive: true, contentType: 'text/csv' });
-await new Promise<void>((resolve, reject) => {
-  out.once('close', () => resolve());
-  out.once('error', reject);
-});
+await once(out, 'close'); // from node:events; rejects on 'error'
 ```
 
 ## Static API on `fs`
@@ -280,6 +277,7 @@ export async function exportOrders(orders: { Id: number; Total: number }[]): Pro
 
 ```ts sample
 import { getFs } from '@spinajs/fs';
+import { once } from 'node:events';
 import { Readable } from 'stream';
 
 export async function storeUpload(body: Readable, fileName: string): Promise<number> {
@@ -287,10 +285,7 @@ export async function storeUpload(body: Readable, fileName: string): Promise<num
   await uploads.mkdir('incoming');
 
   const target = await uploads.writeStream(`incoming/${fileName}`, body);
-  await new Promise<void>((resolve, reject) => {
-    target.on('close', () => resolve());
-    target.on('error', reject);
-  });
+  await once(target, 'close');
 
   const info = await uploads.stat(`incoming/${fileName}`);
   return info.Size ?? 0;
