@@ -123,14 +123,14 @@ export function format(customVars: ConfVariables | null, layout: string): string
   // A `${` matches up to the next `}`, so none after the last `}` can; without the cut each of those would
   // rescan the rest of the text.
   const end = text.lastIndexOf('}') + 1;
-  const filled = text.slice(0, end).replace(LayoutRegexp, (_match, name: string, _option, option: string) => {
+  const filled = text.slice(0, end).replace(LayoutRegexp, (_match, name: string, _option, option?: string) => {
     const value = customVars?.[name];
     if (!_isSet(value)) {
       const variable = Vars.get(name);
-      return variable ? variable.Value(option ?? null) : '';
+      return variable ? variable.Value(option) : '';
     }
     if (typeof value === 'function') {
-      return String(value(option ?? null));
+      return String(value(option));
     }
 
     // optional parameter eg. {object:property}
