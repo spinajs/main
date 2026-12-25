@@ -78,7 +78,7 @@ console.log(monthly.build(), '|', weekly.build());
 
 | Decorator | Instances | Cached |
 | --- | --- | --- |
-| none, `@Singleton()`, `@PerInstance()` | One per owning container | Yes |
+| none, `@Singleton()` | One per owning container | Yes |
 | `@NewInstance()` | One per resolve and per injection | No |
 | `@PerChildInstance()` | One per container that resolves it | Yes, in that container |
 | `@PerInstanceCheck()` | One per option set accepted by `__checkInstance__` | Yes, all of them |

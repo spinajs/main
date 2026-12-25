@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `name` | `string` | The class name, the factory's function name (`''` for an inline arrow function), or the key of a value |
 | `kind` | `'class' \| 'factory' \| 'value'` | How it was registered |
-| `lifetime` | `ServiceLifetime` | `'singleton'`, `'new-instance'`, `'per-child'`, `'per-instance'`, `'per-instance-check'`, `'factory'` or `'value'` |
+| `lifetime` | `ServiceLifetime` | `'singleton'`, `'new-instance'`, `'per-child'`, `'per-instance-check'`, `'factory'` or `'value'` |
 | `instantiated` | `boolean` | This container's cache holds an instance of the class; always `true` for a value |
 | `async` | `boolean` | The class extends `AsyncService`. A class that is async only through a dependency gives `false` |
 | `injects` | `InjectionDescription[]` | What the class injects, inherited entries included |

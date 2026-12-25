@@ -18,10 +18,9 @@ A lifetime decides whether a resolve reuses an instance or builds a new one, and
 | `@Singleton()` | class | none | One instance per owning container. The default, so the decorator only documents intent |
 | `@NewInstance()` | class | none | A new instance on every resolve and every injection. Not cached, not recorded in the registry; `DI.get()` never returns it |
 | `@PerChildInstance()` | class | none | One instance per container: the root has one, every child builds its own |
-| `@PerInstance()` | class | none | Cached like `Singleton`: one instance per concrete class in the owner container |
 | `@PerInstanceCheck()` | class | none | One instance per distinct set of constructor options, chosen by the instance's `__checkInstance__(options)` |
 
-`ResolveType` has the matching members: `Singleton`, `NewInstance`, `PerChildContainer`, `PerInstance`, `PerInstanceCheck`.
+`ResolveType` has the matching members: `Singleton`, `NewInstance`, `PerChildContainer`, `PerInstanceCheck`.
 
 When a class has several lifetime decorators, the one closest to `class` runs first and the top one wins.
 
@@ -68,7 +67,6 @@ console.log(login === sameLogin, login === upload);
 - Options that are all `undefined` count as no options when matching a creation in flight. An injected dependency (`@Autoinject`, `@Inject`) resolves with `[undefined]`, a direct `DI.resolve(Class)` with `undefined`; both share one creation. `__checkInstance__` still gets the options as passed, so make it accept both.
 - A `@PerInstanceCheck()` class whose constructor synchronously resolves itself with the same options throws `Error('Circular dependency detected for <Class>')`. Only the synchronous part of the creation is checked.
 - A `@PerInstanceCheck()` class resolved alone and as an `Array.ofType(T)` element shares one creation path: the list reuses or caches the same instance a single resolve returns. See [Multiple implementations](06-multiple-implementations.md#important-behaviour).
-- `@PerInstance()` behaves exactly like `@Singleton()` in the current container: both cache one instance per concrete class.
 - A singleton resolved through a child container is created and cached in the container that registered it (usually the root), with that container's dependencies. A class registered nowhere is cached where it is first resolved: when that is the root, children reuse it; when it is a child, a sibling child builds its own. Register app-wide singletons in the root (`DI.register(Pool).asSelf()`).
 - Options passed to `resolve()` are ignored when a cached instance is returned.
 - `@NewInstance()` and factory registrations are left out of `Array.ofType` results; see [Multiple implementations](06-multiple-implementations.md#important-behaviour).

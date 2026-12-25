@@ -403,7 +403,7 @@ export interface IAutoinjectOptions<T> {
 }
 
 /** `@spinajs/manifest`'s `Lifetime` for classes, plus what a factory or a value registration is. */
-export type ServiceLifetime = 'singleton' | 'new-instance' | 'per-child' | 'per-instance' | 'per-instance-check' | 'factory' | 'value';
+export type ServiceLifetime = 'singleton' | 'new-instance' | 'per-child' | 'per-instance-check' | 'factory' | 'value';
 
 export interface InjectionDescription {
   /** The DI key; for `Array.ofType(T)` or `Array.chainOf(T)` the key of `T`, with `array` set. */

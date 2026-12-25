@@ -396,21 +396,6 @@ export function NewInstance() {
 }
 
 /**
- * If we have multiple registered types at one base type
- * we can resolve only one by default. Per instance means, that
- * we can resolve all types registered at base type once. Limitaiton is
- * that, you should call resolve not on base type, but on target type.
- *
- * In comparison, Singleton flag means that only one instance can be resolved
- * for base class
- */
-export function PerInstance() {
-  return AddDependency((descriptor: IInjectDescriptor<unknown>) => {
-    descriptor.resolver = ResolveType.PerInstance;
-  });
-}
-
-/**
  *
  * Before resolve, check function on all resolved instances of given type is called with creation options
  * It is used for ensuring that for eg. only one instance of service with provided

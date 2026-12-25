@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { AsyncService, Autoinject, Container, DI, IContainer, IInstanceCheck, Inject, NewInstance, PerChildInstance, PerInstance, PerInstanceCheck } from '../src/index.js';
+import { AsyncService, Autoinject, Container, DI, IContainer, IInstanceCheck, Inject, NewInstance, PerChildInstance, PerInstanceCheck } from '../src/index.js';
 
 class Model {}
 class A extends Model {}
@@ -33,9 +33,6 @@ class Consumer {
 
   constructor(public dep: Dep) {}
 }
-
-@PerInstance()
-class PerInstanceSvc {}
 
 @PerInstanceCheck()
 class NamedSvc implements IInstanceCheck {
@@ -157,17 +154,6 @@ describe('owner-container singletons (DI-2)', () => {
 
       expect(child.getRegisteredTypes(Store, false)).to.equal(null);
       expect(child.hasRegistered(RootStore, false)).to.equal(false);
-    });
-
-    it('PerInstance is cached in the owner', () => {
-      DI.register(PerInstanceSvc).asSelf();
-      const child = DI.child();
-
-      const fromChild = child.resolve(PerInstanceSvc);
-
-      expect(DI.resolve(PerInstanceSvc)).to.equal(fromChild);
-      expect(DI.RootContainer.Cache.has(PerInstanceSvc)).to.equal(true);
-      expect(child.Cache.has(PerInstanceSvc)).to.equal(false);
     });
 
     it('PerInstanceCheck is cached in the owner', () => {

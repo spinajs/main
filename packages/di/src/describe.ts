@@ -9,7 +9,6 @@ const LIFETIMES: Record<ResolveType, ServiceLifetime> = {
   [ResolveType.Singleton]: 'singleton',
   [ResolveType.NewInstance]: 'new-instance',
   [ResolveType.PerChildContainer]: 'per-child',
-  [ResolveType.PerInstance]: 'per-instance',
   [ResolveType.PerInstanceCheck]: 'per-instance-check',
 };
 
