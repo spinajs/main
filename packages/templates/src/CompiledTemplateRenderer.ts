@@ -1,5 +1,5 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import { guessLanguage, defaultLanguage } from '@spinajs/intl';
+import { guessLanguage } from '@spinajs/intl';
 import { TemplateRenderer } from './interfaces.js';
 
 /**
@@ -39,7 +39,7 @@ export abstract class CompiledTemplateRenderer<TDelegate extends CompiledTemplat
    * (async-context) language, else the framework default.
    */
   protected resolveLanguage(language?: string): string {
-    return (language ? language : guessLanguage()) ?? defaultLanguage();
+    return guessLanguage(language);
   }
 
   /**
