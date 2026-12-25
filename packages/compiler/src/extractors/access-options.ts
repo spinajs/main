@@ -5,7 +5,7 @@ import { identifierName, literalValue, type DecoratorInfo } from '../decorators.
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
 import { constantValueOf, memberOf } from './object-literals.js';
-import { arrayLiteralOf, AUTHZ_HTTP, HTTP_SOCKET } from './policies.js';
+import { AUTHZ_HTTP, HTTP_SOCKET, spreadArgs } from './policies.js';
 import { classChain, ownMethodOf } from '../symbols.js';
 
 /** What an access ref of an entry point carries after its permissions. */
@@ -83,7 +83,7 @@ function socketOptionsOf(options: ts.Expression, ctx: ExtractorContext): AccessO
  * it reads as options that may set every member, so the entry is recorded open and skipping the input filter.
  */
 function optionsArgOf(decorator: DecoratorInfo, ctx: ExtractorContext): ts.Expression | undefined {
-  const args = decorator.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
+  const args = spreadArgs(decorator, ctx);
   return args.find(ts.isSpreadElement) ?? args[1];
 }
 

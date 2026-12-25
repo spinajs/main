@@ -26,9 +26,9 @@ describe('@Idempotent', () => {
   });
 
   it('reports options that are not a literal once', () => {
-    const before = ctx.diagnostics.length;
-    extract('idempotent-marker.ts');
-    const reported = ctx.diagnostics.slice(before).filter((d) => d.code === 'CMP001');
+    const fresh = createContext(unit, 'unit', 'test/fixtures/unit');
+    extractControllers(fresh, unit.sourceFiles.find((f) => f.fileName.endsWith('idempotent-marker.ts'))!);
+    const reported = fresh.diagnostics.filter((d) => d.code === 'CMP001');
     expect(reported.map((d) => d.message)).to.deep.equal(['non-literal decorator argument: chosenOptions()']);
   });
 
