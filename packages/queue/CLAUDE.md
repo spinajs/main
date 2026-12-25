@@ -26,8 +26,10 @@ tracing files then fail through shared state, although each passes alone. Judge 
 - **Resolve hooks on every call** (`hook-runner.ts`), never once in `resolve()`: an app can register them later.
 - **The final `success` update in `consume()` stays outside the `try`.** Inside it, a failed write would count as a
   failed attempt of a job that succeeded.
-- **Writes on `queue_outbox` go through `OutboxStore`**, fenced by its `RowLease`, one statement at a time; the insert
-  keeps `orIgnore()`. Relay timers and nudges run in `inRootContext`, or they inherit the emitter's transaction.
+- **Statements on `queue_outbox` go through `OutboxStore`**, except in `forget.ts`, one at a time. What the relay writes
+  under a claim is fenced by its `RowLease`; `purgePublished` and `deleteOutboxMessages()` (`forget.ts`) have no
+  claim. The insert keeps `orIgnore()`.
+- **Relay timers and nudges run in `inRootContext`**, or they inherit the emitter's transaction.
 - **Outbox migration names use the `db.Connections` name**, never `default` or an alias: a changed name runs it again.
 - **`modify()` on a `queue_jobs` column restates `NOT NULL` and the default**: MySQL drops what is left out.
 
