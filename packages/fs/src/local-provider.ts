@@ -12,12 +12,13 @@ import type { Archiver } from 'archiver';
 import type { File, Open } from 'unzipper';
 import type {} from './typings/unzipper.js';
 import { cp, FileHandle } from 'fs/promises';
-import { finished, PassThrough, Readable, Writable } from 'node:stream';
+import { finished, PassThrough, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { onceAsync, toArray } from '@spinajs/util';
 import { getFs } from './helpers.js';
 import { FS_NATIVE_OPTIONS_SCHEMA } from './schemas/provider-options.js';
 import { archiveEntryTarget, findEndRecord, isWithin } from './archive.js';
+import { pipeToClose } from './streams.js';
 
 const loadArchiver = onceAsync(() => import('archiver'));
 const loadUnzipper = onceAsync(() => import('unzipper'));
@@ -137,17 +138,6 @@ async function writeEntry(archive: string, entry: File, target: string, isDirect
     if (opened) await rm(target, { force: true }).catch(() => undefined);
     throw new IOFail(`Cannot unzip ${archive}: cannot write entry ${JSON.stringify(entry.path)}`, err);
   }
-}
-
-/** Pipes `source` into a stream of writeStream() and resolves on its 'close': a remote upload can still fail after 'finish'. */
-async function pipeToClose(source: Readable, target: Writable): Promise<void> {
-  const closed = new Promise<void>((resolve, reject) => {
-    target.on('error', reject);
-    target.once('close', () => resolve());
-  });
-  closed.catch(() => undefined);
-  await pipeline(source, target);
-  await closed;
 }
 
 /**
@@ -639,7 +629,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     archive.on('error', fail);
     archive.pipe(body);
 
-    const stored = pipeToClose(body, wStream);
+    const stored = pipeToClose([body], wStream);
     this.addZipEntries(archive, paths)
       .then(() => archive.finalize())
       .catch(fail);
