@@ -16,7 +16,7 @@ let seq = 0;
 let failures = 0;
 let joining = false;
 
-const TESTS: readonly ((e: StoredAuditEvent, f: AuditFilter) => boolean)[] = [(e, f) => f.kinds === undefined || f.kinds.includes(e.kind), (e, f) => f.actions === undefined || f.actions.includes(e.action), (e, f) => f.subject === undefined || (e.subject?.type === f.subject.type && e.subject?.id === f.subject.id), (e, f) => f.subjectType === undefined || e.subject?.type === f.subjectType, (e, f) => f.actor === undefined || e.actor === f.actor, (e, f) => f.traceId === undefined || e.traceId === f.traceId, (e, f) => f.dataSubject === undefined || e.dataSubject === f.dataSubject, (e, f) => f.afterSeq === undefined || e.seq > f.afterSeq, (e, f) => f.from === undefined || e.at >= f.from, (e, f) => f.to === undefined || e.at <= f.to];
+const TESTS: readonly ((e: StoredAuditEvent, f: AuditFilter) => boolean)[] = [(e, f) => f.kinds === undefined || f.kinds.includes(e.kind), (e, f) => f.actions === undefined || f.actions.includes(e.action), (e, f) => f.subject === undefined || (e.subject?.type === f.subject.type && e.subject?.id === f.subject.id), (e, f) => f.subjectType === undefined || e.subject?.type === f.subjectType, (e, f) => f.actor === undefined || e.actor === f.actor, (e, f) => f.traceId === undefined || e.traceId === f.traceId, (e, f) => f.dataSubject === undefined || e.dataSubject === f.dataSubject, (e, f) => f.afterSeq === undefined || e.seq > f.afterSeq, (e, f) => f.beforeSeq === undefined || e.seq < f.beforeSeq, (e, f) => f.from === undefined || e.at >= f.from, (e, f) => f.to === undefined || e.at <= f.to];
 
 // Stands in for the statement confinement of a table trail, for the data-subject reads and erasures only: inside a
 // tenant scope they see that tenant's events.

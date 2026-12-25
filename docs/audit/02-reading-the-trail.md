@@ -20,6 +20,7 @@
 | `limit` | 100 | 1 to 1000; anything else is refused with `AuditConfigError`. |
 | `order` | `asc` | By `seq`. |
 | `afterSeq` | none | Only events after this `seq`. |
+| `beforeSeq` | none | Only events before this `seq`: the cursor of a newest-first page ([Newest first, page by page](#newest-first-page-by-page)). |
 | `kinds`, `actions` | all | Only these kinds or actions; an empty list returns nothing. |
 | `subjectType` | all | Only events about subjects of this type. |
 | `from`, `to` | none | Bounds on `at`, both inclusive. |
@@ -38,6 +39,31 @@ export async function page(after: number) {
 }
 ```
 
+## Newest first, page by page
+
+With `order: 'desc'` a read answers the newest events. `beforeSeq` continues below them: pass the `seq` of the last event of a page to get the next one, until a page is shorter than `limit`. No event comes twice, whatever is recorded meanwhile. One can be missing: `seq` is given at the insert and the event becomes visible at the commit, so a transaction that commits late can add an event with a lower `seq` than events already read. A loop that has passed that `seq` does not show it. Paging with `afterSeq` has the same limit.
+
+```ts sample
+import { audit } from '@spinajs/audit';
+import type { StoredAuditEvent } from '@spinajs/audit';
+
+const PAGE = 50;
+
+export async function* newestFirst(person: string): AsyncGenerator<readonly StoredAuditEvent[]> {
+  let beforeSeq: number | undefined;
+  for (;;) {
+    const events = await audit().trail('security').about(person, { order: 'desc', limit: PAGE, beforeSeq });
+    if (events.length > 0) yield events;
+    if (events.length < PAGE) return;
+    beforeSeq = events[events.length - 1].seq;
+  }
+}
+```
+
+`beforeSeq` is a position on one connection, like `afterSeq`. `of`, `byActor`, `byTrace`, `since` and `about` read one connection and take it as it is; `sinceEach` and `aboutEach` walk every connection and refuse it with `AuditConfigError` unless `query.source` names one. They still read oldest first, so there it is the upper end of the walk. The trail does not check that `beforeSeq` is a number it can use: a cursor that comes from a request must be validated as a whole number by the caller.
+
+A custom reader that ignores `beforeSeq` would answer the same page again, so every one of these reads checks what it gets and throws `AuditNotSupported` instead ([An `AuditReader`](10-custom-stores-and-sinks.md#an-auditreader)).
+
 ## What comes back
 
 A read returns `StoredAuditEvent`s: the `AuditEvent` plus `seq`, its position in the table it was read from, and `redacted`, true when an erasure blanked its payload (`data` is then `{}`). The payload is stored as canonical JSON, so its keys come back sorted, whatever order the producer wrote them in. `at` comes back as a `Date` with millisecond precision on every dialect.
@@ -46,9 +72,9 @@ A read returns `StoredAuditEvent`s: the `AuditEvent` plus `seq`, its position in
 
 ## Events on several connections
 
-A transactional event is written on the connection of the audited write, a confirmed or deferred one on the trail's `connection` (or the `connection` the write named). One trail can therefore have a table on several connections, each with its own `seq`. A read covers one of them: `query.source`, else the trail's connection. Pass `source` to read the events written transactionally on another connection; `seq` and `afterSeq` are positions on that connection only.
+A transactional event is written on the connection of the audited write, a confirmed or deferred one on the trail's `connection` (or the `connection` the write named). One trail can therefore have a table on several connections, each with its own `seq`. A read covers one of them: `query.source`, else the trail's connection. Pass `source` to read the events written transactionally on another connection; `seq`, `afterSeq` and `beforeSeq` are positions on that connection only.
 
-`sinceEach(seq, query?)` reads all of them: it walks the trail's own connection, then every other connection that holds the trail's table, page by page (with `query.source`, that connection only) (`AuditReader.listEach`, as `aboutEach` and `forget` do). Each page is `{ connection, events }`, `connection` undefined for the trail's own. Events come oldest first on each connection (`query.order` is ignored); connections are not merged by time. A position belongs to one connection, so a `seq` or `afterSeq` above 0 is refused with `AuditConfigError` unless `query.source` names the connection to resume. A connection whose catalog cannot be read fails the walk instead of being left out.
+`sinceEach(seq, query?)` reads all of them: it walks the trail's own connection, then every other connection that holds the trail's table, page by page (with `query.source`, that connection only) (`AuditReader.listEach`, as `aboutEach` and `forget` do). Each page is `{ connection, events }`, `connection` undefined for the trail's own. Events come oldest first on each connection (`query.order` is ignored); connections are not merged by time. A position belongs to one connection, so a `seq` or `afterSeq` above 0, or any `beforeSeq`, is refused with `AuditConfigError` unless `query.source` names the connection to resume. A connection whose catalog cannot be read fails the walk instead of being left out.
 
 ```ts sample
 import { audit } from '@spinajs/audit';
@@ -115,11 +141,11 @@ export class Member extends ModelBase<Member> {}
 registerAuditable(Invoice, false); // Invoice.audit and row.audit are gone; auditOf(Invoice) still reads its events
 ```
 
-`Model.audit(trail?)`, `row.audit(trail?)` and `auditOf` read the `default` trail unless named. When the model's connection is not the trail's, both are read and merged by `at`: transactional events sit on the model's connection, the others on the trail's. Such a merged read refuses `afterSeq` (a position on one connection); pass `source` to page one of them. A connection that cannot be reached fails a merged read instead of returning part of it. `row.audit()` on a row without a primary key value is refused.
+`Model.audit(trail?)`, `row.audit(trail?)` and `auditOf` read the `default` trail unless named. When the model's connection is not the trail's, both are read and merged by `at`: transactional events sit on the model's connection, the others on the trail's. Such a merged read refuses `afterSeq` and `beforeSeq` (positions on one connection); pass `source` to page one of them. A connection that cannot be reached fails a merged read instead of returning part of it. `row.audit()` on a row without a primary key value is refused.
 
 ## `AuditNotSupported`
 
-Thrown when the trail cannot answer from this application: its store has no reader (`LogAuditStore`, a shipping trail without `reader`), or, for `verify`, the trail is not sealed or its reader cannot verify.
+Thrown when the trail cannot answer from this application: its store has no reader (`LogAuditStore`, a shipping trail without `reader`), its reader ignores `beforeSeq`, or, for `verify`, the trail is not sealed or its reader cannot verify.
 
 ## Inside a tenant scope
 

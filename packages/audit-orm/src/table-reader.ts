@@ -36,6 +36,7 @@ function scope(select: Select, filter: AuditFilter): void {
 
 function span(select: Select, filter: AuditFilter): void {
   if (filter.afterSeq !== undefined) select.where('seq', '>', filter.afterSeq);
+  if (filter.beforeSeq !== undefined) select.where('seq', '<', filter.beforeSeq);
   if (filter.from !== undefined) select.where('at', '>=', filter.from);
   if (filter.to !== undefined) select.where('at', '<=', filter.to);
 }

@@ -559,6 +559,14 @@ describe('TableAuditReader', function () {
         expect((await events.of(patient, { order: 'desc', limit: 1 })).map((e) => e.action)).to.deep.eq(['update']);
       });
 
+      it('beforeSeq pages newest first without repeating an event', async () => {
+        await audit().record([order('a', 'p:1'), order('b', 'p:1'), order('c', 'p:1')], { trail });
+        const events = audit().trail(trail);
+        const first = await events.about('p:1', { order: 'desc', limit: 2 });
+        const second = await events.about('p:1', { order: 'desc', limit: 2, beforeSeq: first[first.length - 1].seq });
+        expect([...first, ...second].map((e) => e.subject?.id)).to.deep.eq(['c', 'b', 'a']);
+      });
+
       it('blanks an event of another kind named erasure, and keeps the erasure records forget wrote', async () => {
         const events = audit().trail(trail);
         await events.forget(patient);

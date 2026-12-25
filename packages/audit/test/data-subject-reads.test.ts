@@ -85,6 +85,19 @@ class ListOnlyStore extends MemoryAuditStore {
   }
 }
 
+// A reader written before AuditFilter.beforeSeq: it filters by data subject and ignores the bound.
+class IgnoresBeforeSeq extends MemoryAuditReader {
+  override list(trail: TrailConfig, filter: AuditFilter): Promise<readonly StoredAuditEvent[]> {
+    return super.list(trail, { ...filter, beforeSeq: undefined });
+  }
+}
+
+class NoBeforeSeqStore extends MemoryAuditStore {
+  override reader(): Promise<AuditReader | undefined> {
+    return Promise.resolve(new IgnoresBeforeSeq());
+  }
+}
+
 const pagesOf = async (walk: AsyncGenerator<AuditPage>): Promise<AuditPage[]> => {
   const pages: AuditPage[] = [];
   for await (const page of walk) pages.push(page);
@@ -100,6 +113,8 @@ const TRAILS = {
   masked: { store: 'MemoryAuditStore', mask: ['dataSubject'] },
   omitted: { store: 'MemoryAuditStore', omit: ['dataSubject'] },
   hashed: { store: 'MemoryAuditStore', hash: ['dataSubject'] },
+  beforeseq: { store: 'MemoryAuditStore', hash: ['dataSubject'] },
+  nobefore: { store: 'NoBeforeSeqStore' },
 };
 
 const order = (id: string, dataSubject?: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, dataSubject, data: { after: { Note: `n${id}` } } });
@@ -118,6 +133,7 @@ describe('audit().trail data subjects', function () {
         container.register(SourceStore).as(AuditStore);
         container.register(UnfilteredStore).as(AuditStore);
         container.register(ListOnlyStore).as(AuditStore);
+        container.register(NoBeforeSeqStore).as(AuditStore);
       },
     });
   };
@@ -342,5 +358,48 @@ describe('audit().trail data subjects', function () {
     expect(ListOnlyReader.reads).to.eq(1);
     const pages = await pagesOf(reader.listEach(trailConfig(), { order: 'desc', limit: 2 }));
     expect(pages.map((p) => p.events.map((e) => e.seq))).to.deep.eq([[1, 2], [3, 4], [5]]);
+  });
+
+  describe('beforeSeq', () => {
+    it('pages one data subject newest first on a hashed trail', async () => {
+      await boot(SECRET);
+      await record([order('1', 'user:7'), order('2', 'user:8'), order('3', 'user:7'), order('4', 'user:7')], 'beforeseq');
+      const trail = audit().trail('beforeseq');
+      const first = await trail.about('user:7', { order: 'desc', limit: 2 });
+      expect(first.map((e) => e.subject?.id)).to.deep.eq(['4', '3']);
+      const second = await trail.about('user:7', { order: 'desc', limit: 2, beforeSeq: first[1].seq });
+      expect(second.map((e) => e.subject?.id)).to.deep.eq(['1']);
+    });
+
+    it('bounds of, byActor and since too', async () => {
+      await boot();
+      await record([order('1'), order('1'), order('1')]);
+      const trail = audit().trail();
+      const below = { beforeSeq: 3, order: 'desc' } as const;
+      const reads = [trail.of({ type: 'orders', id: '1' }, below), trail.byActor(MemoryAuditStore.events()[0].actor, below), trail.since(1, below)];
+      expect((await Promise.all(reads)).map((events) => events.map((e) => e.seq))).to.deep.eq([[2, 1], [2, 1], [2]]);
+    });
+
+    it('refuses a reader that ignores beforeSeq', async () => {
+      await boot();
+      await record([order('1', 'user:7'), order('2', 'user:7')], 'nobefore');
+      const trail = audit().trail('nobefore');
+      const [newest] = await trail.about('user:7', { order: 'desc', limit: 1 });
+      const message = 'audit: the reader IgnoresBeforeSeq of trail "nobefore" does not filter by beforeSeq';
+      await expect(trail.about('user:7', { order: 'desc', beforeSeq: newest.seq })).to.be.rejectedWith(AuditNotSupported, message);
+      await expect(trail.of({ type: 'orders', id: '2' }, { beforeSeq: newest.seq })).to.be.rejectedWith(AuditNotSupported, message);
+      await expect(pagesOf(trail.aboutEach('user:7', { beforeSeq: newest.seq, source: 'orders' }))).to.be.rejectedWith(AuditNotSupported, message);
+      await expect(pagesOf(trail.sinceEach(0, { beforeSeq: newest.seq, source: 'orders' }))).to.be.rejectedWith(AuditNotSupported, message);
+    });
+
+    it('is a position on one connection: aboutEach and sinceEach need query.source with it', async () => {
+      await boot();
+      await record([order('1', 'user:7'), order('2', 'user:7')], 'default');
+      const trail = audit().trail('default');
+      await expect(pagesOf(trail.aboutEach('user:7', { beforeSeq: 2 }))).to.be.rejectedWith(AuditConfigError, /beforeSeq is a position on one connection/);
+      await expect(pagesOf(trail.sinceEach(0, { beforeSeq: 2 }))).to.be.rejectedWith(AuditConfigError, /beforeSeq is a position on one connection/);
+      const walks = [trail.aboutEach('user:7', { beforeSeq: 2, source: 'orders' }), trail.sinceEach(0, { beforeSeq: 2, source: 'orders' })];
+      for (const pages of await Promise.all(walks.map(pagesOf))) expect(pages.map((p) => [p.connection, p.events.map((e) => e.seq)])).to.deep.eq([['orders', [1]]]);
+    });
   });
 });
