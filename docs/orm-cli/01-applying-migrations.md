@@ -147,9 +147,10 @@ Blocked by 1 FAILED migration(s), the run stops at the first one ( BATCH  CONNEC
 
 ### `MigrateUpCommand`: refuse to migrate production without a confirmation
 
-`execute()` runs the migrations and calls the hooks: `reportRun(migrator, executed, options)` logs the result, `explainEmptyNamedRun(migrator, name, connection?)` decides how an empty named run is reported, and `checkModelTables(orm, fake?)` checks the tables after a full run. This subclass adds a guard before the shipped behaviour.
+`execute()` runs the migrations and calls the hooks: `reportRun(migrator, executed, options)` logs the result, `explainEmptyNamedRun(migrator, name, connection?)` decides how an empty named run is reported, and `checkModelTables(orm, fake?)` checks the tables after a full run. This subclass adds a guard before the shipped behaviour. The guard asks the loaded configuration, which chose the database: `process.argv` and `process.env` do not show an environment set through DI or in a config file, and a config file can change `process.env` after the choice.
 
 ```ts sample
+import { Configuration, explicitAppEnv, isProduction } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IMigrateUpCommandOptions, IMigrateUpResult, MigrateUpCommand } from '@spinajs/orm-cli';
@@ -157,9 +158,11 @@ import { IMigrateUpCommandOptions, IMigrateUpResult, MigrateUpCommand } from '@s
 /** `migrate-up` that runs against production only when MIGRATE_CONFIRM=yes is set. */
 export class ConfirmedMigrateUpCommand extends MigrateUpCommand {
   public async execute(options: IMigrateUpCommandOptions): Promise<IMigrateUpResult | void> {
-    const production = (process.env.APP_ENV ?? 'production').startsWith('prod');
+    const configuration = DI.get(Configuration)!;
+    // an environment nobody named counts as production here
+    const production = isProduction(configuration) || (explicitAppEnv(configuration) ?? 'prod').startsWith('prod');
 
-    if (production && !options.fake && process.env.MIGRATE_CONFIRM !== 'yes') {
+    if (production && !options.fake && !options.dryRun && process.env.MIGRATE_CONFIRM !== 'yes') {
       throw new InvalidArgument('Refusing to migrate production: set MIGRATE_CONFIRM=yes to apply, or pass --fake to only record');
     }
 
