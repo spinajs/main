@@ -19,6 +19,7 @@ import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
 import { PersonalDataRegistry, dataSubjectKey, subjectErased } from './registry.js';
 import { ModelRows } from './rows.js';
+import './schema.js';
 import { describedScope as described, PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
 
 /**

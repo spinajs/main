@@ -7,11 +7,6 @@ const privacyCli = {
       cli: [...packageLibDirs('privacy', 'cli/commands')],
     },
   },
-  privacy: {
-    audit: { keep: [] as string[], reads: false },
-    retention: { batch: 500 },
-    erase: { chunk: 500 },
-  },
 };
 
 export default privacyCli;

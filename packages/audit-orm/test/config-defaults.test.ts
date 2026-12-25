@@ -7,6 +7,8 @@ import { createTestApp } from '@spinajs/testing';
 import '../src/index.js';
 import '../src/queue/index.js';
 
+import shipped from '../src/config/audit-orm.js';
+
 const SECTIONS = ['seal', 'ship', 'queue'] as const;
 
 const DEFAULTS = {
@@ -27,6 +29,10 @@ async function sectionsOf(config: Record<string, unknown>): Promise<Record<strin
 
 describe('audit-orm configuration defaults', function () {
   this.timeout(30000);
+
+  it('of audit.queue are in the package config too', () => {
+    expect(shipped).to.deep.eq({ audit: { queue: DEFAULTS.queue } });
+  });
 
   it('of audit.seal, audit.ship and audit.queue come from the schemas', async () => {
     expect(await sectionsOf({})).to.deep.eq(DEFAULTS);

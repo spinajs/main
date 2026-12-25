@@ -6,7 +6,7 @@ Everything tenancy reads lives under `tenancy`. This package reads the root keys
 
 1. Importing the package registers `TENANCY_CONFIGURATION_SCHEMA` (`$id` `spinajs/tenancy.configuration.schema.json`) with `registerConfigurationSchemaAtImport`, and `TenancyConfigBootstrapper` registers it again at boot.
 2. When the configuration is not resolved yet, it applies the schema when it boots. When it is already resolved, the schema validates `tenancy` at once: a refused value is logged, and every later read of `tenancy` throws `InvalidConfiguration` until it validates.
-3. The schema holds the defaults, and the package's configuration file `tenancy` ships the same values. The configuration fills them into an unset key at boot, so the code reads every key but `tenancy.access` as set.
+3. The schema holds the defaults. The configuration fills them into an unset key at boot, so the code reads every key but `tenancy.access` as set.
 4. `tenancy.registry` and `tenancy.access` are read once per container, when `TenancyServices` resolves. `tenancy.registryCacheMs` is read on every registry lookup. `tenancy.tenants` is parsed again whenever the configured array is replaced.
 
 The schema is open at the root and inside `http`: keys it does not name pass, for the packages that read them.
