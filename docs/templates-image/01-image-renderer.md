@@ -16,13 +16,13 @@ Two ways in:
 3. `ImageRenderer.renderToFile()` (inherited from `PuppeteerRenderer`) finds the source: `templates/card.png` becomes the Pug file next to it, `templates/card.pug`. A path with the extension of a registered text engine is the source itself.
 4. `PuppeteerRenderer.renderContentToFile()` runs the shared render:
    1. reports the `starting` phase to `options.onProgress`;
-   2. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` for the template's directory, on a port from `templates.image.static.portRange`;
+   2. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` for the template's directory, on a port the OS assigns, or one from `templates.image.static.portRange`;
    3. `BrowserPool.acquire()` returns the renderer's Chromium, launching it on first use with `templates.image.args` and `executablePath`;
    4. `browser.newPage()` opens a fresh page; timeouts and the render watchdog are armed unless `debug.close` is `false`;
    5. page `console`, `pageerror`, `response` and `requestfailed` events are logged to the `puppeteer-templates` logger.
 5. In the `preparing` phase the page gets `setBypassCSP(true)`, then `Templates.render()` compiles the source with `language` and the model plus two extra keys: `__http_template_port__` and `__http_template_address__` (`http://127.0.0.1:<port>`).
 6. In the `loading` phase `page.setContent()` loads the HTML and its images, styles and fonts.
-7. In the `rendering` phase `ImageRenderer.performRender()` calls `page.screenshot({ path: filePath, ...screenshotOptions })`.
+7. In the `rendering` phase `ImageRenderer.performRender()` calls `page.screenshot({ ...screenshotOptions, path: filePath })`; `path` is always the output file.
 8. The `done` phase is reported. In all cases the page and the asset server are closed; the browser stays in the pool. A render slower than `renderDurationWarning` logs a warning.
 
 Any error in steps 4 to 7 reports the `failed` phase with the error message, is logged and is rethrown.
@@ -46,7 +46,7 @@ sequenceDiagram
   T->>Pug: render(...)
   Pug-->>IR: HTML
   IR->>Page: setContent(HTML)
-  IR->>Page: screenshot({ path: 'out.png', ...screenshotOptions })
+  IR->>Page: screenshot({ ...screenshotOptions, path: 'out.png' })
   IR->>Page: close()
   IR->>AS: close(server)
 ```
@@ -55,7 +55,7 @@ sequenceDiagram
 
 `renderHtmlToFile(html, filePath, options?)` skips the Pug step. It runs the same steps 4 and 6 to 8, with these differences:
 
-- The asset server serves `options.assetBasePath`, or the output file's directory when it is not set.
+- The asset server serves `options.assetBasePath`, or no file when it is not set.
 - `options.viewport` (`{ width, height, deviceScaleFactor? }`) is applied with `page.setViewport()` before the content loads.
 - A `<base href="http://127.0.0.1:<port>/">` is inserted into `<head>` so relative URLs (`logo.svg`, `css/card.css`) load from the asset server. HTML that already has a `<base>` tag is left as it is.
 
@@ -92,7 +92,6 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - **Only `.png` goes through `Templates`.** The instance `Templates` holds is built without screenshot options, so its `Extension` is `.png`. `templates.renderToFile('card.jpeg', ...)` throws `InvalidOperation`. Resolve a JPEG renderer for JPEG.
 - **The image format follows the output path.** The `Templates` instance passes no `type` to `page.screenshot()`, so Puppeteer derives the format from the extension of `filePath`.
 - **An output path reads the `.pug` file next to it.** `card.png` and `card` (no extension) read `card.pug`, also in a JPEG renderer. `card.handlebars` is compiled as it is when that engine is registered. Any other extension gets `.pug` appended: `card.v2` reads `card.v2.pug`.
-- **Never pass `path` in the screenshot options.** It replaces the output file of every render of that instance.
 - **The output directory must exist.** `renderToFile()` and `renderHtmlToFile()` do not create it; the `render-image` command does.
 - **`render()` and `Templates.render()` throw** for `.png`: there is no string output.
 - **One Chromium per renderer instance.** It launches on the first render, relaunches when it crashes or disconnects, and closes only on `dispose()`. Concurrent renders share it, without a limit; each gets its own page and its own asset server ([Cap concurrent renders](../templates-puppeteer/recipes/02-cap-concurrent-renders.md)).
@@ -109,7 +108,7 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - Pass `viewport` to `renderHtmlToFile()` for captures you compare across runs; the default viewport is Puppeteer's.
 - Keep the screenshot options constant; each distinct set owns a Chromium process until `DI.dispose()`.
 - Wait for web fonts before the screenshot when a template uses `@font-face`: override `performRender()` ([Extending the renderer](04-custom-image-renderers.md)).
-- When the model carries a secret, compile first with `Templates.render(source, model, language, { redact })` and pass the HTML to `renderHtmlToFile()`. On `renderToFile()` the `redact` list does not reach the renderer's log lines and progress messages. See [Print a document that carries a secret](../templates-pdf/01-rendering-pdfs.md#print-a-document-that-carries-a-secret).
+- When the model carries a secret, pass its values in `redact`: a failed template compile then reports none of them, in the log lines and progress messages too. A later error, eg. from your own `performRender()`, is logged without the list. See [Secret redaction](../templates/05-secret-redaction.md#important-behaviour).
 
 ## Patterns and antipatterns
 
