@@ -6,8 +6,6 @@ import { ServerMiddleware } from '../interfaces.js';
 import type { IFinishContext, IMiddlewareContext } from '../interfaces.js';
 import { UNMATCHED_PATH, routePathOf } from '../reply-pipeline.js';
 
-const STARTED = Symbol('perfRollupStarted');
-
 /**
  * Emits one perf rollup per request ( eg. "orm.query x14 240ms" ). Creates the accumulator on `req.storage.perf` in
  * onBefore - the SAME object the action's `AsyncLocalStorage.run(req.storage, …)` exposes, so measurements taken
@@ -32,8 +30,7 @@ export class PerfRollup extends ServerMiddleware {
     return this.Enabled;
   }
 
-  public onBefore({ res, storage }: IMiddlewareContext): void {
-    (res.locals as Record<symbol, number>)[STARTED] = Date.now();
+  public onBefore({ storage }: IMiddlewareContext): void {
     storage.perf = { requestId: storage.requestId, byName: {} };
   }
 
@@ -41,12 +38,11 @@ export class PerfRollup extends ServerMiddleware {
     if (aborted) {
       return;
     }
-    const started = (res.locals as Record<symbol, number | undefined>)[STARTED] ?? Date.now();
     // `path` is `http:<METHOD> <mounted path>`
     const route = path ? path.slice(path.indexOf(' ') + 1) : (routePathOf(req) ?? UNMATCHED_PATH);
     Perf.flushScope(storage.perf, {
       labels: { method: req.method, route, status: res.statusCode },
-      totalMs: Date.now() - started,
+      totalMs: Date.now() - storage.responseStart.getTime(),
     });
   }
 }

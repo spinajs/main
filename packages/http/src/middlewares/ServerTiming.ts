@@ -4,8 +4,6 @@ import { Config } from '@spinajs/configuration';
 import { ServerMiddleware, IServerTimingEntry } from '../interfaces.js';
 import type { IMiddlewareContext, IReplyContext } from '../interfaces.js';
 
-const STARTED = Symbol('serverTimingStarted');
-
 /**
  * Emits a `Server-Timing` response header so browsers / devtools can show
  * internal phase durations alongside the network waterfall.
@@ -35,18 +33,13 @@ export class ServerTiming extends ServerMiddleware {
     return this.Enabled;
   }
 
-  public onBefore({ res, storage }: IMiddlewareContext): void {
-    (res.locals as Record<symbol, number>)[STARTED] = Date.now();
+  public onBefore({ storage }: IMiddlewareContext): void {
     storage.serverTiming = storage.serverTiming ?? [];
   }
 
   public onAfter({ res, storage }: IReplyContext): void {
-    const started = (res.locals as Record<symbol, number | undefined>)[STARTED];
-    if (started === undefined) {
-      return;
-    }
     const entries: IServerTimingEntry[] = storage.serverTiming ?? [];
-    entries.push({ name: 'total', dur: Date.now() - started });
+    entries.push({ name: 'total', dur: Date.now() - storage.responseStart.getTime() });
     res.setHeader('Server-Timing', entries.map(formatEntry).join(', '));
   }
 }

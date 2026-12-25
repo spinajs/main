@@ -31,7 +31,7 @@ describe("PerfRollup middleware", () => {
 
   /** The request's context, as the server gives it to every hook; `path` is set when a route matched. */
   const ctxOf = (url: string, status: number, requestId: string, path?: string) => {
-    const req: any = { method: "GET", originalUrl: url, storage: { requestId } };
+    const req: any = { method: "GET", originalUrl: url, storage: { requestId, responseStart: new Date() } };
     return { req, res: { statusCode: status, locals: {} } as any, storage: req.storage, path };
   };
 

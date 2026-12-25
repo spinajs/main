@@ -340,6 +340,7 @@ export interface IActionLocalStoregeContext {
    * W3C span id identifying this service's span within the trace.
    */
   spanId?: string;
+  /** When `HttpServer` took the request, before every middleware. */
   responseStart: Date;
   responseEnd: Date;
   responseTime: number;

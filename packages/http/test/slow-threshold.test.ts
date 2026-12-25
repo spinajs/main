@@ -41,12 +41,10 @@ function recording(mw: SlowRequestWarning, thresholdMs: number): unknown[][] {
 }
 
 function finished(mw: SlowRequestWarning, tookMs: number, storage: Record<string, unknown>): void {
-  const request = { method: 'GET', originalUrl: '/x', headers: {}, storage } as unknown as Request;
+  const request = { method: 'GET', originalUrl: '/x', headers: {}, storage: { ...storage, responseStart: new Date(1_000) } } as unknown as Request;
   const ctx = { req: request, res: { statusCode: 200, locals: {} } as unknown as express.Response, storage: request.storage };
   const now = Date.now;
   try {
-    Date.now = () => 1_000;
-    mw.onBefore(ctx);
     Date.now = () => 1_000 + tookMs;
     mw.onFinish({ ...ctx, aborted: false, settled: Promise.resolve({}) });
   } finally {
