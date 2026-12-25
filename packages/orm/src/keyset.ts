@@ -85,17 +85,7 @@ function keysetBranch(pairs: KeysetPair[], index: number, side: 'after' | 'befor
  */
 export function applyKeysetPredicate(query: IWhereBuilder<unknown>, columns: KeysetColumn[], values: unknown[], side: 'after' | 'before'): void {
   const pairs: KeysetPair[] = columns.map((c, i) => ({ ...c, value: values.at(i) }));
-  const branches = pairs.map((_, i) => keysetBranch(pairs, i, side));
-
-  query.where(function () {
-    for (const [i, branch] of branches.entries()) {
-      if (i === 0) {
-        this.where(branch);
-      } else {
-        this.orWhere(branch);
-      }
-    }
-  });
+  query.whereAny(...pairs.map((_, i) => keysetBranch(pairs, i, side)));
 
   // an OR among the query's own conditions would otherwise capture it: `a OR b AND keyset` returns `a` on every page
   const predicate = query.Statements.at(-1);

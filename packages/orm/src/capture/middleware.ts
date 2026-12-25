@@ -11,6 +11,7 @@ import { WriteCaptureLimitExceeded, WriteCaptureRequired } from '../exceptions.j
 import { QueryMethod } from '../enums.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
 import { forQueries, sameTable, tablePart } from '../query-target.js';
+import { rowsAffected } from '../sql-helpers.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { WriteObserver } from './contracts.js';
 import type { CaptureInterest, CapturedRow, RowChange, WriteStatement } from './contracts.js';
@@ -300,10 +301,6 @@ async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pendin
   if (keys === undefined) return undefined;
   const inserted = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, keys.keys.filter((k) => !conflicting.rows.has(k)), plan.pk, lock, query.Database);
   return mergeReads([conflicting, keylessRead(keys.keyless), inserted]);
-}
-
-function rowsAffected(result: unknown): unknown {
-  return typeof result === 'object' && result !== null && 'RowsAffected' in result ? result.RowsAffected : undefined;
 }
 
 const allDeleted = (plan: Plan, before: ReadonlyMap<string, CapturedRow>, result: unknown): boolean => plan.statement.kind === 'delete' && rowsAffected(result) === before.size;
