@@ -12,8 +12,6 @@ import { MIGRATION_LOCK_STALE_AFTER, MIGRATION_LOCK_TIMEOUT, MigrationLock, Migr
 import type { IMigrationLockHandle, IMigrationLockRequest } from './migration-lock.js';
 import { runMigrationUp } from './schema-touches.js';
 
-export { MIGRATION_LOCK_MAX_STEALS, MIGRATION_LOCK_POLL_INTERVAL, MIGRATION_LOCK_STALE_AFTER, MIGRATION_LOCK_TIMEOUT } from './migration-lock.js';
-
 export const MIGRATION_TABLE_NAME = 'spinajs_migration';
 
 export type MigrationResolveAction = 'applied' | 'rolled-back';

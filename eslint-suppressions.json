@@ -6189,9 +6189,6 @@
   "packages/orm/src/driver.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1
-    },
-    "prettier/prettier": {
-      "count": 1
     }
   },
   "packages/orm/src/exceptions.ts": {

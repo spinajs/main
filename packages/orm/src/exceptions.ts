@@ -2,7 +2,7 @@ import { ConcurrencyConflict, Exception, InvalidArgument, InvalidOperation, Reso
 import type { IDriverOptions } from './interfaces.js';
 
 /**
- * Exception thrown when functionality is not supported
+ * An error of the ORM or of a statement it ran; `driver`, `query` and `bindings` name the statement, `inner` is the cause.
  */
 export class OrmException extends Exception {
   constructor(message?: string, public driver?: Partial<IDriverOptions>, public query?: string, public bindings? : any, public inner?: Error | unknown) {

@@ -4,17 +4,6 @@ import { ManyToManyRelationList, OneToManyRelationList } from './relation-object
 import { ORM_RELATION_HAS_MANY_FACTORY, ORM_RELATION_HAS_MANY_TO_MANY_FACTORY } from './tokens.js';
 
 /**
- * Pool telemetry needs no registration: the ORM publishes into the `Metrics` singleton from
- * `@spinajs/telemetry-common`, which self-registers via its own `@Injectable()` and owns a private
- * prom-client registry. `@spinajs/telemetry` re-exports that very class, so its `/metrics`
- * endpoint renders the same registry the ORM writes to.
- *
- * The dependency runs orm -> telemetry-common and never orm -> telemetry: the latter pulls in
- * `@spinajs/http`, and putting the HTTP stack underneath every database connection inverts the
- * graph. Same reason `configuration-common` and `log-common` exist.
- */
-
-/**
  * Register default relation type factory
  * for hasMany & hasManyToMany
  *

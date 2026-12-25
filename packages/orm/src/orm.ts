@@ -16,7 +16,7 @@ import { DateTime } from 'luxon';
 import { extractModelDescriptor, extractOwnMigrationDescriptor } from './descriptor.js';
 import { buildModelJsonSchema } from './schema.js';
 import { TimeSpan } from '@spinajs/util';
-import { MIGRATION_FILE_REGEXP } from './migration-runner.js';
+import { MIGRATION_FILE_REGEXP } from './symbols.js';
 import { MIGRATION_DI_SOURCE, mergeMigrationEnv, resolveMigrationEnv } from './migration-environment.js';
 import { MigrationSource } from './migration-sources.js';
 import { MODELS, ORM_CONNECTION, ORM_DB_VALUE_CONVERTERS } from './tokens.js';
@@ -274,8 +274,7 @@ export class Orm extends AsyncService {
           updateModelDescriptor(m.type, (d) => {
             // Rebuilt from the declarations on every read: merging into the previous read would keep the columns a
             // migration dropped or renamed, and the converters their old types mapped to.
-            // D9: with the manifest as the source, tableInfo() only feeds the drift check below
-             // D9: with the manifest as the source, tableInfo() only feeds the drift check below.
+            // D9: with the manifest as the source, tableInfo() only feeds the drift check below.
             // Drivers report `Ignore: false` for every column, and only `@Ignore()` may decide it.
             d.Columns = entry ? mergeColumns(declaredColumns(m.type, d), manifestColumns(entry, dialect), DECORATOR_FLAGS) : mergeColumns(declaredColumns(m.type, d), columns, ['Ignore']);
             d.TableMissing = false;

@@ -1,5 +1,4 @@
 import { Log } from '@spinajs/log-common';
-/* eslint-disable prettier/prettier */
 import { ModelToSqlConverter, ObjectToSqlConverter } from './interfaces.js';
 import type { IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
@@ -20,9 +19,6 @@ import type { IPoolMetrics } from './metrics.js';
 import type { QueryPlan } from './explain/types.js';
 import './hydrators.js';
 import './dehydrators.js';
-
-// Lane S imports these from '../introspection.js'; this keeps '../driver.js' valid for them too ( review 2.1 ).
-export type { LiveForeignKey, LiveIndex } from './introspection.js';
 
 /**
  * Body of a transaction. Whatever it resolves with becomes the result of `transaction()`.
@@ -122,7 +118,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * @param params - binding parameters
    * @param context - query context to optimize queries sent to DB
    */
-  //public abstract execute(stmt: string | object, params: any[], context: QueryContext): Promise<any[] | any>;
   public abstract execute(builder: Builder<any>): Promise<any[] | any>;
 
   /**
