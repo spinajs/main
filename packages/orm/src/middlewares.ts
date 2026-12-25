@@ -18,7 +18,7 @@ function relationKey(value: unknown): unknown {
 }
 
 export class HasManyRelationMiddleware implements IQueryMiddleware {
-  constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _path: string) { }
+  constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor) { }
 
   public async afterHydration(data: ModelBase[]): Promise<any[]> {
     const self = this;
@@ -137,7 +137,7 @@ export class QueryRelationMiddleware implements IQueryMiddleware {
 }
 
 export class VirtualRelationMiddleware implements IQueryMiddleware {
-  constructor(protected relationCallback:  (this: ISelectQueryBuilder, relation: NativeOrmRelation) => void, protected callback: (data: ModelBase[]) => ISelectQueryBuilder, protected mapper: (owner: ModelBase, data: ModelBase[]) => ModelBase | ModelBase[], protected _description: IRelationDescriptor) { }
+  constructor(protected relationCallback:  (this: ISelectQueryBuilder, relation: NativeOrmRelation) => void, protected _description: IRelationDescriptor) { }
 
   public async afterHydration(data: ModelBase[]): Promise<any[] | void> {
     return Promise.all(data.map(async d => {
@@ -156,12 +156,10 @@ export class HasManyToManyRelationMiddleware implements IQueryMiddleware {
    *        `ManyToManyRelation.compile()`. It says `Type: Many` and its `ForeignKey` is the
    *        junction's source column, which is what the row-matching below needs.
    * @param _targetModelDescriptor - descriptor of the model on the far side of the junction
-   * @param _relationDescriptor - the model's own `@HasManyToMany` descriptor. Optional so no
-   *        existing caller breaks, but without it the `ManyToManyRelationList` handed to the
-   *        user carries the synthetic descriptor instead — no `JunctionModel`, no junction
-   *        key names — and `sync()` / `update()` / the set operations all fail on it.
+   * @param _relationDescriptor - the model's own `@HasManyToMany` descriptor: the list handed to the
+   *        user needs its `JunctionModel` and junction key names for `sync()`, `update()` and the set operations
    */
-  constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _targetModelDescriptor: IModelDescriptor, protected _relationDescriptor?: IRelationDescriptor) {}
+  constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _targetModelDescriptor: IModelDescriptor, protected _relationDescriptor: IRelationDescriptor) {}
 
   public async afterHydration(data: ModelBase[]): Promise<any[]> {
     const self = this;
@@ -176,10 +174,7 @@ export class HasManyToManyRelationMiddleware implements IQueryMiddleware {
         data.forEach((d) => {
           const ownerKey = relationKey((d as any)[self._description.PrimaryKey]);
           const relData = relationData.filter((rd) => relationKey((rd as any).JunctionModel[self._description.ForeignKey]) === ownerKey);
-          // The real @HasManyToMany descriptor, not the synthetic join one — see the
-          // constructor doc. Falls back to the synthetic descriptor so a caller that does
-          // not supply it keeps the previous ( broken but unchanged ) behaviour.
-          const list = new ManyToManyRelationList<ModelBase, ModelBase>(d, self._relationDescriptor ?? self._description, []);
+          const list = new ManyToManyRelationList<ModelBase, ModelBase>(d, self._relationDescriptor, []);
           relData.forEach((rd) => {
             const junction = self.junctionOf(rd);
             list.add(rd, junction);
@@ -215,7 +210,7 @@ export class HasManyToManyRelationMiddleware implements IQueryMiddleware {
    * snapshotted like any row a query returns, so `save()` can tell a changed junction column.
    */
   private junctionOf(target: ModelBase): ModelBase | undefined {
-    const JunctionModel = this._relationDescriptor?.JunctionModel;
+    const JunctionModel = this._relationDescriptor.JunctionModel;
     const row = (target as ModelBase & { JunctionModel?: Partial<ModelBase> }).JunctionModel;
     if (!JunctionModel || !row) {
       return undefined;
@@ -284,11 +279,10 @@ export class BelongsToRelationResultTransformMiddleware implements IQueryMiddlew
    * @param obj  - The object which contains the value you want to change/set.
    * @param path  - The array representation of path to the value you want to change/set.
    * @param value - The value you want to set it to.
-   * @param setrecursively - If true, will set value of non-existing path as well.
    */
-  protected setDeep(obj: any, path: any[], value: any, setrecursively = true) {
+  protected setDeep(obj: any, path: any[], value: any) {
     path.reduce((a, b, level) => {
-      if (setrecursively && typeof a[b] === 'undefined' && level !== path.length - 1) {
+      if (typeof a[b] === 'undefined' && level !== path.length - 1) {
         a[b] = {};
         return a[b];
       }
