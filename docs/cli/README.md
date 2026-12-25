@@ -8,7 +8,7 @@ Build command line tools from DI-managed classes. You declare a command with `@C
 npm install @spinajs/cli
 ```
 
-The package ships the `spinajs` bin (`lib/cli.js`).
+The package ships the `spinajs` bin (`lib/cli.js`). It installs neither `@spinajs/log`, which the example below uses, nor `@spinajs/fs` with its `fs-*` commands: add them when you need them.
 
 ## Features
 

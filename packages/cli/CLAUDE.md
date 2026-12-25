@@ -44,9 +44,9 @@ From `packages/cli`, one file:
   commander parses. Add another one to `SPINAJS_ARGV_OPTIONS` (`src/argv.ts`), or commander rejects it.
 - **An option for all commands is a `CliCommandHook`** (`src/hooks.ts`). `@spinajs/tenancy` adds its tenant options
   this way; do not hard-code one here.
-- **No static import of `@spinajs/log`:** log depends on fs, and fs on this package. Use `@spinajs/log-common` and
-  `resolveCliLog()`. `authz-ir` and `authz-verify` depend on this package as well, so not even their types are imported:
-  see `AuthzIrModule` in `src/cli/AuthzExport.ts`.
+- **No import of `@spinajs/log` in `src/`:** it is a devDependency for the tests, because log depends on fs, and fs on
+  this package. Use `@spinajs/log-common` and `resolveCliLog()`. `authz-ir` and `authz-verify` depend on this
+  package as well, so not even their types are imported: see `AuthzIrModule` in `src/cli/AuthzExport.ts`.
 - **`Build` passes booted configuration to the compiler as data.** The compiler evaluates none. A configuration value
   that analysis needs is read in `src/cli/Build.ts` and becomes an option of `buildAppManifest`.
 - **A new command or option** also goes in [08-command-reference.md](../../docs/cli/08-command-reference.md), and a new
