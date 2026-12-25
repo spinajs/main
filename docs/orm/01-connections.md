@@ -105,7 +105,7 @@ sequenceDiagram
 
 How each driver applies `Pool.*` and `Options` is driver-specific: see [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md) and [`@spinajs/orm-pglite`](../orm-pglite/README.md).
 
-`IDriverOptions` is the type of one entry, and `IPoolOptions` the type of its `Pool`. `ORM_CONFIGURATION_SCHEMA` is the JSON schema of the `db.*` keys that belong to no connection (`StrictTableCheck`, `MigrationCheck`, `Explain`, `Models`, `WriteCapture`, `Transaction`). The package registers it with the configuration service on import, so a wrong value fails the configuration check at boot. The entries of `db.Connections` are not part of that schema.
+`IDriverOptions` is the type of one entry, and `IPoolOptions` the type of its `Pool`. `ORM_CONFIGURATION_SCHEMA` is the JSON schema of the `db.*` keys. The package registers it with the configuration service on import, so a wrong value fails the configuration check at boot. Of `Connections`, `DefaultConnection` and `Aliases` it checks only the shape: a list of objects, a string and an object. The keys inside one entry of `db.Connections` are not checked.
 
 ```ts
 this.Config = _.merge(this.Config, {
