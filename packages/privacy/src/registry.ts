@@ -66,7 +66,7 @@ export function subjectErased(registry: PersonalDataRegistry, report: ErasureRep
 
 const YEARS = /^\s*(\d+)\s*y\s*$/i;
 
-// parseDuration of @spinajs/durable stops at weeks; a retention is usually stated in years.
+// parseDuration stops at weeks; a retention is usually stated in years.
 function durationOf(value: string, at: string): number {
   const years = YEARS.exec(value);
   try {

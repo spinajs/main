@@ -1,37 +1,17 @@
 import { canonicalize } from './hash.js';
+import { modelRows, movedFacets, type Facets } from './model-rows.js';
 import { entryTenancies } from './tenancy.js';
 import type { Manifest, ModelTenant, TenancyEntryPoint, TenancyEscape, TenancyModel } from './types.js';
 
 export interface TenancyChange { kind: 'added' | 'removed' | 'changed'; id: string; breaking: boolean; detail: string }
 
-type Facet = readonly [name: string, of: (tenant: ModelTenant) => string];
-
-const FACETS: readonly Facet[] = [
+const FACETS: Facets<ModelTenant> = [
   ['isolation', (t) => t.isolation ?? 'default'],
   ['column', (t) => (t.column === false ? 'none' : (t.column ?? 'default'))],
   ['rls', (t) => (t.rls === undefined ? 'default' : t.rls ? 'on' : 'off')],
 ];
 
-const describeTenant = (tenant: ModelTenant): string => FACETS.map(([name, of]) => `${name} ${of(tenant)}`).join(', ');
-
-function modelChanges(base: TenancyModel[], head: TenancyModel[]): TenancyChange[] {
-  const before = new Map(base.map((m) => [m.model, m.tenant]));
-  const after = new Map(head.map((m) => [m.model, m.tenant]));
-  const out: TenancyChange[] = [];
-  for (const model of before.keys()) {
-    if (!after.has(model)) out.push({ kind: 'removed', id: `model ${model}`, breaking: false, detail: 'no longer a tenant model: its rows are not confined to a tenant' });
-  }
-  for (const [model, tenant] of after) {
-    const old = before.get(model);
-    if (old === undefined) {
-      out.push({ kind: 'added', id: `model ${model}`, breaking: false, detail: `now a tenant model (${describeTenant(tenant)})` });
-      continue;
-    }
-    const moved = FACETS.filter(([, of]) => of(old) !== of(tenant)).map(([name, of]) => `${name} changed from ${of(old)} to ${of(tenant)}`);
-    if (moved.length > 0) out.push({ kind: 'changed', id: `model ${model}`, breaking: false, detail: moved.join('; ') });
-  }
-  return out;
-}
+const modelsOf = (manifest: Manifest): Map<string, ModelTenant> => new Map((manifest.tenancy?.models ?? []).map((m) => [m.model, m.tenant]));
 
 /** What `@spinajs/tenancy-orm` uses where neither the model nor the configuration states a value. */
 const effectiveIsolation = (tenant: ModelTenant): string => tenant.isolation ?? 'row';
@@ -42,11 +22,11 @@ const effectiveColumn = (tenant: ModelTenant): string | false => tenant.column ?
  * column: either is breaking. `rls` only adds a guard on top of the filter, so it is not.
  */
 function defaultsChanges(base: ModelTenant, head: ModelTenant, models: TenancyModel[]): TenancyChange[] {
-  const moved = FACETS.filter(([, of]) => of(base) !== of(head)).map(([name, of]) => `${name} changed from ${of(base)} to ${of(head)}`);
-  if (moved.length === 0) return [];
+  const detail = movedFacets(FACETS, base, head);
+  if (!detail) return [];
   const inherits = (key: 'isolation' | 'column'): boolean => models.some((m) => m.tenant[key] === undefined);
   const breaking = (effectiveIsolation(base) !== effectiveIsolation(head) && inherits('isolation')) || (effectiveColumn(base) !== effectiveColumn(head) && inherits('column'));
-  return [{ kind: 'changed', id: 'tenancy defaults', breaking, detail: moved.join('; ') }];
+  return [{ kind: 'changed', id: 'tenancy defaults', breaking, detail }];
 }
 
 const entryId = (entry: TenancyEntryPoint): string => `${entry.kind} ${entry.id}`;
@@ -106,5 +86,6 @@ function escapeChanges(base: TenancyEscape[], head: TenancyEscape[]): TenancyCha
 /** The tenancy rows of a manifest diff: the build's tenancy defaults, tenant models, entry points whose scope moved, and escapes with their reasons. */
 export function tenancyChanges(base: Manifest, head: Manifest): TenancyChange[] {
   const [b, h] = [base.tenancy, head.tenancy];
-  return [...defaultsChanges(base.tenancyDefaults ?? {}, head.tenancyDefaults ?? {}, h?.models ?? []), ...modelChanges(b?.models ?? [], h?.models ?? []), ...entryChanges(entryTenancies(base), entryTenancies(head)), ...escapeChanges(b?.escapes ?? [], h?.escapes ?? [])];
+  const models = modelRows(FACETS, modelsOf(base), modelsOf(head), 'no longer a tenant model: its rows are not confined to a tenant', 'now a tenant model');
+  return [...defaultsChanges(base.tenancyDefaults ?? {}, head.tenancyDefaults ?? {}, h?.models ?? []), ...models, ...entryChanges(entryTenancies(base), entryTenancies(head)), ...escapeChanges(b?.escapes ?? [], h?.escapes ?? [])];
 }
