@@ -15,7 +15,7 @@
 | Caller | How |
 | --- | --- |
 | Your code | `@Autoinject(EmailService)`, `DI.resolve(EmailService)` |
-| `emailSend()`, `emailDeferred()`, `_emailSend()`, `_emailDeferred()` | `resolve(EmailService)` on each call |
+| `emailSend()`, `emailDeferred()` | `resolve(EmailService)` on each call |
 | `EmailSend.execute()` (deferred worker) | `emailSend(this)` |
 | `email-send`, `email-server` CLI commands | `@LazyInject()` |
 | `EmailPasswordMailer` | `DI.resolve(EmailService)`, unless built with `Deps` |

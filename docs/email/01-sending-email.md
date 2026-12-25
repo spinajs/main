@@ -60,7 +60,6 @@ The service does **not** render templates or build MIME messages. It hands the `
 | --- | --- |
 | `emailSend(email)` | Resolves `EmailService` from the root container and calls `send(email)`. |
 | `emailDeferred(email)` | Resolves `EmailService` and calls `sendDeferred(email)`. Returns the `EmailSend` job. |
-| `_emailSend(email)`, `_emailDeferred(email)` | Same as above, kept for compatibility. |
 
 ### The `EmailSent` event
 

@@ -304,7 +304,7 @@ const store = new FtpStore(checkOptions(FtpStore, { service: 'FtpStore', name: '
 - A bare name (`target: 'FtpStore'`) is checked as an entry without options. The constructor gets the defaults, or `undefined` when no default filled anything.
 - Options schemas are checked with the Ajv options of the configuration except `removeAdditional`, each by an instance of its own: a format or keyword added in `initValidator()` is unknown to them.
 - `$id` is optional; it names the schema in `violations`. Two schemas may share one, as two installed copies of a package do. A `$ref` reaches its own schema only, by `#/...` or by `$id`, never the schema of another class.
-- `@AutoinjectNamedService(s)` and `service()` pass no entry to the constructor, so they check nothing. `BrowserFrameworkConfiguration` has no schema validation, and the browser entry exports neither function.
+- `@AutoinjectNamedService(s)` and `resolveNamedService(s)()` pass no entry to the constructor, so they check nothing. `BrowserFrameworkConfiguration` has no schema validation, and the browser entry exports neither `@OptionsSchema` nor `checkOptions()`.
 
 ## Removed keys
 
