@@ -95,6 +95,8 @@ interface HttpApiOptions {
   required: ['options'],
   properties: {
     defaults: { type: 'object' },
+    // read by EmailService
+    redirectTo: { type: 'array', items: { type: 'string' } },
     options: {
       type: 'object',
       required: ['endpoint', 'apiKey'],
@@ -181,6 +183,8 @@ import { EmailConnectionOptions, EmailSender, IEmail } from '@spinajs/email';
   type: 'object',
   required: ['options'],
   properties: {
+    // read by EmailService
+    redirectTo: { type: 'array', items: { type: 'string' } },
     options: { type: 'object', required: ['fs'], properties: { fs: { type: 'string', minLength: 1 } } },
   },
 })
@@ -224,7 +228,7 @@ export class OutboxEmailSender extends EmailSender {
 
 ## Best practices
 
-- Describe the connection entry with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas): a typo then fails at boot, not on the first mail. Keep in `resolve()` only what a schema cannot check, such as whether a filesystem is registered, and throw `ResolveException` there.
+- Describe the connection entry with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas): a missing required key then fails at boot, not on the first mail, and an unknown top-level key is logged as a warning. Keep in `resolve()` only what a schema cannot check, such as whether a filesystem is registered, and throw `ResolveException` there.
 - Call `attachmentFile()` instead of reading `path` yourself, so an attachment the service already read is not read again as another principal.
 - Keep provider secrets (`password`, an API key) in environment variables referenced from the config file.
 
