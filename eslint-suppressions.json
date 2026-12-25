@@ -5280,7 +5280,7 @@
   },
   "packages/orm-mysql/test/pool.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 10
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1

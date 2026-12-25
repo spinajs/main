@@ -29,6 +29,7 @@ import { mysqlInsertedKeys, reportedAutoIncrementStep, TRACK_AUTO_INCREMENT_STEP
 
 export * from './errors.js';
 import { Client as SSHClient } from 'ssh2';
+import { createHash } from 'crypto';
 import fs from 'fs';
 import { Duplex, PassThrough } from 'stream';
 
@@ -885,21 +886,37 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
   }
 
   private openSshClient(): Promise<SSHClient> {
+    const ssh = this.Options.SSH!;
+    const connection = this.Options.Name;
+
+    if (!ssh.HostFingerprint) {
+      this.Log?.warn({ connection, host: ssh.Host }, 'the ssh host key of ${host} is not checked for ${connection}: set SSH.HostFingerprint');
+    }
+
     return new Promise((resolve, reject) => {
       const client = new SSHClient();
 
-      client.on('ready', () => resolve(client));
-
-      // stays attached after `ready`: an 'error' with no listener would crash the process
-      client.on('error', (err) => {
-        reject(err);
+      client.on('ready', () => {
+        client.on('error', (err) => this.Log?.warn({ error: err, connection }, 'ssh tunnel error for ${connection}'));
+        resolve(client);
       });
 
+      // stays attached after `ready`: an 'error' with no listener would crash the process
+      client.on('error', reject);
+
       client.connect({
-        host: this.Options.SSH!.Host,
-        port: this.Options.SSH!.Port,
-        username: this.Options.SSH!.User,
-        privateKey: fs.readFileSync(this.Options.SSH!.PrivateKey),
+        host: ssh.Host,
+        port: ssh.Port,
+        username: ssh.User,
+        privateKey: fs.readFileSync(ssh.PrivateKey),
+        hostVerifier: (key: Buffer) => {
+          const fingerprint = `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+          const accepted = !ssh.HostFingerprint || ssh.HostFingerprint === fingerprint;
+          if (!accepted) {
+            reject(new OrmException(`connection ${connection}: the host key of ${ssh.Host} is ${fingerprint}, SSH.HostFingerprint expects ${ssh.HostFingerprint}`));
+          }
+          return accepted;
+        },
       });
     });
   }
