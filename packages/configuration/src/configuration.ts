@@ -39,7 +39,7 @@ import { findNonFinite } from './non-finite.js';
 import { parseArgv, sameSchema, schemaNameOf } from './util.js';
 import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './util-common.js';
 import config from './config/configuration.js';
-import { buildEnvironmentFlags } from './environment-flags.js';
+import { environmentFlags } from './environment-flags.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { defaultLazyVars, isUnresolved } from './lazy-defaults.js';
@@ -781,11 +781,11 @@ export class FrameworkConfiguration extends Configuration {
 
   private async loadTree(): Promise<Map<string, unknown>> {
     this.Config = {};
-    this.NamedEnv = this.Env ?? this.Container.get<NodeJS.ProcessEnv>('process.env')?.APP_ENV ?? process.env.NODE_ENV;
 
     // add env variables to config
     const env = this.Container.get<NodeJS.ProcessEnv>('process.env');
-    const appEnv = this.Env ?? env?.APP_ENV ?? process.env.NODE_ENV ?? 'development';
+    this.NamedEnv = this.Env ?? env?.APP_ENV ?? process.env.NODE_ENV;
+    const appEnv = this.NamedEnv ?? 'development';
     this.set('process.env', {
       ...process.env,
       ...env,
@@ -794,7 +794,7 @@ export class FrameworkConfiguration extends Configuration {
 
     // Defaults of this module, which sources may override. The flags follow the APP_ENV that selects the config files.
     mergeConfig(this.Config, _.cloneDeep(config), 'concat');
-    mergeConfig(this.Config, { configuration: buildEnvironmentFlags({ APP_ENV: appEnv }) }, 'concat');
+    mergeConfig(this.Config, { configuration: environmentFlags(appEnv) }, 'concat');
 
     InternalLogger.info({ appEnv: this.merged<string>('process.env.APP_ENV') }, 'APP_ENV set to ${appEnv}', 'Configuration');
 
