@@ -72,7 +72,7 @@ describe('postgres dialect', function () {
         })
         .toDB();
 
-    expect(compile).to.throw(MethodNotImplemented, 'table clone is not supported on postgres');
+    expect(compile).to.throw(MethodNotImplemented, 'orm-driver-postgres has no table clone');
   });
 
   it('refuses scheduled events, which postgres does not have natively', () => {

@@ -90,7 +90,7 @@ describe('mssql dialect', function () {
         })
         .toDB();
 
-    expect(compile).to.throw(MethodNotImplemented, 'table clone is not supported on mssql');
+    expect(compile).to.throw(MethodNotImplemented, 'orm-driver-mssql has no table clone');
   });
 
   it('writes datetimes as DATETIMEOFFSET(3), defaulting to SYSDATETIMEOFFSET()', () => {

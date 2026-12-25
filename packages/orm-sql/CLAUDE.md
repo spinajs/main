@@ -24,8 +24,9 @@ from `lib/`: rebuild it first.
 ## Invariants
 
 - **`SqlDriver.resolve()` leaves out on purpose the classes that emit MySQL SQL under a neutral `Sql*` name:** on
-  duplicate, alter table and column, table clone, limit, truncate, default value and event. A driver registers one
-  itself where it is valid; in `SqlDriver` it would give MySQL SQL to an engine that lacks its own.
+  duplicate, alter table and column, limit, truncate and default value. For table clone and event it registers the
+  `Unsupported*` class. A driver registers the MySQL one itself where it is valid; in `SqlDriver` it would give MySQL SQL
+  to an engine that lacks its own.
 - **The last registration wins.** A driver registers after `super.resolve()`, in its own `Container`; a registration in
   the root container does not replace one.
 - **Where, having, join, column, group and recursive compilers cannot be replaced through DI.** They are mixed in with

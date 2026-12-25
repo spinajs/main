@@ -38,7 +38,6 @@ sequenceDiagram
 | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `TableExistsCompiler` | `SqliteTableExistsCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `SchemaExistsCompiler`, `TablesInCompiler` | `SqliteSchemaExistsCompiler`, `SqliteTablesInCompiler` | yes, both | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
-| `TableCloneQueryCompiler` | `SqliteTableCloneQueryCompiler` (throws `MethodNotImplemented`: no `CREATE TABLE ... LIKE`) | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `TableKeyOperations` | `SqliteTableKeyOperations` | yes | [Schema and DDL](04-schema-and-ddl.md#drop-a-unique-key) |
 | `CatalogReader` | `SqliteCatalogReader` | yes | [Connection](01-connection.md#table-reflection) |
 | `Transactions` | `SqliteTransactions` | yes | [Transactions](03-transactions.md) |
@@ -51,7 +50,6 @@ sequenceDiagram
 | `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` (`@spinajs/orm-sql`) | | [Schema and DDL](04-schema-and-ddl.md) |
 | `IndexQueryCompiler` | `SqliteIndexQueryCompiler` | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `SqlExpressions` | `SqliteSqlExpressions` | yes | [Query dialect](06-query-dialect.md#sql-fragments) |
-| `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (`@spinajs/orm-sql`, throw) | | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `InsertQueryCompiler` | `SqliteInsertQueryCompiler` | yes | [Inserts and upserts](05-inserts-and-upserts.md) |
 | `OnDuplicateQueryCompiler` | `SqlOnConflictQueryCompiler` (`@spinajs/orm-sql`) | | [Inserts and upserts](05-inserts-and-upserts.md) |
 | `ServerResponseMapper` | `SqliteServerResponseMapper` | yes | [Inserts and upserts](05-inserts-and-upserts.md) |

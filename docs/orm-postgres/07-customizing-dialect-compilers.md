@@ -32,7 +32,7 @@ Every PostgreSQL compiler this package ships is exported, so you can subclass th
 | Drop database, alter table | `DropDatabaseCompiler`, `AlterTableQueryCompiler` | `SqlDropDatabaseQueryCompiler`, `SqlAlterTableQueryCompiler` | | Subclass the shared class and override `compile()`. |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` | | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register it `.as(SelectQueryCompiler)`. |
 | Events | `EventQueryCompiler`, `DropEventQueryCompiler`, `@NewInstance()`, `@Inject(Container)`, resolved with `[builder]` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (throw `MethodNotImplemented`) | | Extend the abstract token and implement `compile()`; also return `events: true` from `supportedFeatures()`. |
-| Table clone | `TableCloneQueryCompiler` | `PostgresTableCloneQueryCompiler` (throws `MethodNotImplemented`) | | Implement the abstract token and register it in its place. |
+| Table clone | `TableCloneQueryCompiler` | `UnsupportedTableCloneCompiler` (throws `MethodNotImplemented`) | | Implement the abstract token and register it in its place. |
 
 ### `PostgresInsertQueryCompiler`
 

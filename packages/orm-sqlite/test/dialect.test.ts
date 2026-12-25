@@ -81,7 +81,7 @@ describe('sqlite dialect', function () {
         }));
 
         expect(err).to.be.instanceOf(MethodNotImplemented);
-        expect((err as Error).message).to.contain('table clone is not supported on sqlite');
+        expect((err as Error).message).to.contain('orm-driver-sqlite has no table clone');
         expect(await connection.schema().tableExists('dialect_users_copy')).to.eq(false);
       });
 
