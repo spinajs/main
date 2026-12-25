@@ -13,6 +13,7 @@ Put the mail on a queue with `sendDeferred()` and return at once; a separate wor
 - Packages: `@spinajs/email`, `@spinajs/queue`, a queue transport such as [`@spinajs/queue-stomp-transport`](../../queue-stomp-transport/README.md), and a mail transport such as `@spinajs/email-smtp-transport` in the worker.
 - A working `send()` setup, see [Send a templated email with attachments](01-send-a-templated-email.md).
 - A broker both the app and the worker reach.
+- A database for the worker: an ORM driver such as `@spinajs/orm-mysql`, a connection named `queue` (or an alias of that name) and the migrations of `@spinajs/queue` applied with `npx spinajs migrate-up`. The queue keeps a row per job there, see [Job tracking](../../queue/03-job-tracking.md#configuration).
 
 ## Steps
 
@@ -70,11 +71,22 @@ export async function queueOrderConfirmation(customer: string, orderNo: string):
 
 ```ts sample title="src/mail-worker.ts"
 import '@spinajs/email-smtp-transport';
-import { DI } from '@spinajs/di';
+import '@spinajs/orm-mysql';
+import '@spinajs/queue-stomp-transport';
+import { Configuration } from '@spinajs/configuration';
+import { Bootstrapper, DI } from '@spinajs/di';
 import { EmailService } from '@spinajs/email';
 import { fsService } from '@spinajs/fs';
+import { Orm } from '@spinajs/orm';
 
 async function main(): Promise<void> {
+  for (const bootstrapper of DI.resolve(Array.ofType(Bootstrapper))) {
+    await bootstrapper.bootstrap();
+  }
+  await DI.resolve(Configuration);
+
+  // every delivered job is tracked in `queue_jobs`
+  await DI.resolve(Orm);
   // the senders look up `email.templateFs` when EmailService resolves
   await DI.resolve(fsService);
 
@@ -159,6 +171,7 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 - **A mail with `redact` values is refused** with `InvalidOperation`, because the whole mail sits on the queue. Send such mail with `send()`, see [Send a mail that carries a token or code](03-send-a-mail-with-secrets.md).
 - **Two retry layers multiply.** The SMTP transport retries one send in-process (`resilience.retries`); the queue retries the whole job after that. Keep the product of both reasonable.
 - **A mail queued without a principal runs unattended.** On a guarded filesystem its attachments are refused on delivery, and the refusal is retried like any failure.
+- **A worker without the ORM sends nothing.** Each job fails on its `queue_jobs` row before the mail is sent, and ends in the dead letter queue. Import the driver and `await DI.resolve(Orm)` before `processDeferredEmails()`.
 - **The worker needs the mail transport and the template filesystem.** It sends the mail, so import `@spinajs/email-smtp-transport` and configure `email.connections` and `fs` there too.
 
 ## See also
