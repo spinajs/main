@@ -8,7 +8,7 @@ A scan builds one `ClassInfo` per exported class of each file. Two things decide
 2. **Export name.** With a `typeMatcher`, the name is `typeMatcher(path.parse(file).name, key)`: the file's base name without its last extension, and the export key; see [Type matcher](#type-matcher). Without one, the name is the key.
 3. **Type.** `type` is `module[name]`. A value without a prototype (a constant, an arrow function, a missing export) is skipped, and so is a class already taken for this file under another name.
 4. **List mode.** `@ListFromFiles` adds `{ file, name, type, instance: undefined }` and moves to the next key.
-5. **Resolve mode.** `@ResolveFromFiles` checks `type.prototype instanceof AsyncService`:
+5. **Resolve mode.** `@ResolveFromFiles` builds the same list first. When every file is imported, it starts all classes of the list together and checks `type.prototype instanceof AsyncService`:
    - `AsyncService`: it awaits `DI.resolve(type)`, which runs `resolve()` on a new instance, and stores the result.
    - Any other class: it stores the value `DI.resolve(type)` returns, without awaiting it.
 6. **Lifetime.** `DI.resolve(type)` honours the class's lifetime decorator. Without one, the class is a singleton in the root container.

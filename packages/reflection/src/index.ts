@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import _ from 'lodash';
 import { Configuration } from '@spinajs/configuration-common';
-import { AsyncService, Class, ClassInfo, DI, IContainer } from '@spinajs/di';
+import { Class, ClassInfo, DI, IContainer } from '@spinajs/di';
 import { Exception } from '@spinajs/exceptions';
 import { _check_arg, _is_string, _non_empty, memoizeAsync } from '@spinajs/util';
 import { Log } from '@spinajs/log-common';
@@ -110,12 +110,14 @@ function _listOrResolveFromFiles(
       // tsconfig reference cycle, so fall back to the pre-logger proxy
       const logger = DI.check(Log) ? DI.resolve(Log, ['reflection']) : DI.resolve(InternalLoggerProxy, ['reflection']);
 
+      const resolved = (listed: Array<ClassInfo<any>>) =>
+        noResolve ? listed : resolveListed(listed, (err, ci) => logger.error({ error: err, type: ci.name, file: ci.file }, 'Cannot resolve type ${type} from file ${file}'));
+
       const section = options.manifest ?? (typeMatcher ? undefined : MANIFEST_SECTIONS[configPath]);
       if (section) {
-        const container = owner ?? DI.RootContainer;
-        const listed = await listFromManifest(container, section);
+        const listed = await listFromManifest(owner ?? DI.RootContainer, section);
         if (listed) {
-          return noResolve ? listed : resolveListed(listed, (err, ci) => logger.error({ error: err, type: ci.name, file: ci.file }, 'Cannot resolve type ${type} from file ${file}'));
+          return resolved(listed);
         }
       }
 
@@ -159,11 +161,11 @@ function _listOrResolveFromFiles(
             const _k = Object.keys(fTypes);
             if (_k.length === 0) {
               logger.warn({ file: f }, 'File ${file} does not contain any exported type !');
-              return null;
+              return [];
             }
 
             const seen = new Set<unknown>();
-            const found: Array<Promise<ClassInfo<any> | null>> = [];
+            const found: Array<ClassInfo<any>> = [];
 
             for (const key of _k) {
               const nameToResolve = typeMatcher ? typeMatcher(path.parse(f).name, key) : key;
@@ -176,57 +178,14 @@ function _listOrResolveFromFiles(
               }
               seen.add(type);
 
-              if (noResolve) {
-                found.push(
-                  Promise.resolve({
-                    file: f,
-                    name: nameToResolve,
-                    instance: undefined,
-                    type,
-                  }),
-                );
-                continue;
-              }
-
-              try {
-                if (type.prototype instanceof AsyncService) {
-                  found.push(
-                    (DI.resolve(type) as any).then(
-                      (instance: any) => {
-                        return {
-                          file: f,
-                          instance,
-                          name: nameToResolve,
-                          type,
-                        };
-                      },
-                      (err: unknown) => {
-                        logger.error({ error: err, type: nameToResolve, file: f }, 'Cannot resolve type ${type} from file ${file}');
-                        return null;
-                      },
-                    ),
-                  );
-                  continue;
-                }
-
-                found.push(
-                  Promise.resolve({
-                    file: f,
-                    instance: DI.resolve(type),
-                    name: nameToResolve,
-                    type,
-                  }),
-                );
-              } catch (err) {
-                logger.error({ error: err, type: nameToResolve, file: f }, 'Cannot resolve type ${type} from file ${file}');
-              }
+              found.push({ file: f, name: nameToResolve, instance: undefined, type });
             }
 
-            return Promise.all(found);
+            return found;
           });
         });
 
-      return Promise.all(fPromises).then((x) => x.flat().filter((i) => i !== null && i !== undefined));
+      return resolved((await Promise.all(fPromises)).flat());
     }
   };
 }

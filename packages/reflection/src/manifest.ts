@@ -123,19 +123,20 @@ function listedMissing(file: string, entry: ManifestEntryRef, section: ManifestS
   return `${file} does not export class ${entry.className} listed in manifest section ${section} ( ${entry.source.file}:${entry.source.line}, manifest ${manifest.app.name} )`;
 }
 
-/** Resolves the listed classes through DI; a type that cannot be resolved is reported and dropped, as a directory scan does. */
+/** Resolves the listed classes through DI, all at the same time and in list order; a type that cannot be resolved is reported and dropped. */
 export async function resolveListed(listed: Array<ClassInfo<unknown>>, onError: (err: unknown, ci: ClassInfo<unknown>) => void): Promise<Array<ClassInfo<unknown>>> {
-  const out: Array<ClassInfo<unknown>> = [];
+  const resolved = await Promise.all(
+    listed.map(async (ci) => {
+      try {
+        const type = ci.type as Class<unknown>;
+        const instance = type.prototype instanceof AsyncService ? await DI.resolve(type as Class<AsyncService>) : DI.resolve(type);
+        return Object.assign(new ClassInfo<unknown>(), { ...ci, instance });
+      } catch (err) {
+        onError(err, ci);
+        return undefined;
+      }
+    }),
+  );
 
-  for (const ci of listed) {
-    try {
-      const type = ci.type as Class<unknown>;
-      const instance = type.prototype instanceof AsyncService ? await DI.resolve(type as Class<AsyncService>) : DI.resolve(type);
-      out.push(Object.assign(new ClassInfo<unknown>(), { ...ci, instance }));
-    } catch (err) {
-      onError(err, ci);
-    }
-  }
-
-  return out;
+  return resolved.filter((ci) => ci !== undefined);
 }
