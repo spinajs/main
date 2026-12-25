@@ -61,7 +61,7 @@ Form fields, files and raw or XML bodies have no entry in `routeSchemas`. For th
 
 ## What cannot be mapped
 
-Each fallback accepts more than the server, never less, and is reported as a diagnostic: `{ code, severity, schema, pointer, message }` on the file (`generateClientFiles`) and on stderr (`spinajs generate:client`, see the [CLI reference](../cli/08-command-reference.md#generateclient)). `--zod-unsupported error` makes them errors.
+Each fallback accepts more than the server ([exceptions](#hand-written-schemas-that-differ)) and is reported as a diagnostic: `{ code, severity, schema, pointer, message }` on the file (`generateClientFiles`) and on stderr (`spinajs generate:client`, see the [CLI reference](../cli/08-command-reference.md#generateclient)). `--zod-unsupported error` makes them errors.
 
 | Code | When | The schema at that node |
 | --- | --- | --- |
@@ -80,7 +80,15 @@ An explicit `@Schema` the server validates with `DataValidator` and the app's `v
 - A value that would become `Infinity` or `NaN` is refused, as the server refuses non-finite numbers.
 - Comparisons (`const`, `enum`, `uniqueItems`) treat an own `valueOf`, `toString` or `__proto__` key as data, as the server does.
 - A union in a `<Name>Coerced` schema is checked when its members are scalars, lists of one scalar type and at most one object (`Filter | null`). Give a filter one object type instead of a union of two if the client has to check it.
-- A generated schema is never stricter than the server. Where it is looser, a diagnostic above names the keyword.
+- A generated schema is never stricter than the server, and where it is looser a diagnostic above names the keyword. The next section lists the exceptions.
+
+### Hand-written schemas that differ
+
+These forms come from a `@Schema` written by hand. Avoid them if the client has to give the same answer as the server:
+
+- **`allOf` of closed objects, none with `type: 'object'`.** For `{ allOf: [{ properties: { a: {} }, additionalProperties: false }, { properties: { b: {} }, additionalProperties: false }] }` the server accepts `5`, because these keywords only check objects; zod refuses it. Add `type: 'object'`.
+- **`minItems` with `items` that have no `type`.** For `{ type: 'array', minItems: 1, items: { minLength: 2 } }` zod accepts `[]` without a diagnostic; the server refuses it. Give `items` a `type`.
+- **`transform` in a union, or at the root of an argument.** In `{ oneOf: [{ type: 'string', transform: ['trim'], minLength: 3 }, { const: 'ab' }] }` the server gives the trimmed text to the second member and accepts `' ab '` in a body; zod refuses it. At a root the server transforms nothing, so `{ type: 'string', transform: ['trim'], minLength: 2 }` accepts `' a '` there; zod trims and refuses it. Use `transform` on a property, outside a union.
 
 ## Forms with react-hook-form
 
