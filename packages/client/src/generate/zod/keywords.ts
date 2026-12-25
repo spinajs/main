@@ -1,7 +1,7 @@
-import { literal } from '../ts-type.js';
+import { isJson, type Json } from '../json.js';
+import { literal, objectKey } from '../ts-type.js';
 import { child, type Location } from './diagnostics.js';
-import { objectKey, use, type Check, type ZodNode } from './print.js';
-import { isJson, type Json } from './refs.js';
+import { use, type Check, type ZodNode } from './print.js';
 
 /** What the keyword mappings need from the schema builder, bound to the node being built. */
 export interface KeywordHost {

@@ -1,7 +1,7 @@
+import { isDataRef, isJson, unescapePointer, type Json } from '../json.js';
 import { literal } from '../ts-type.js';
 import { child, type Location } from './diagnostics.js';
 import type { Check } from './print.js';
-import { isJson, type Json } from './refs.js';
 
 /** The keywords whose `{ $data }` value the emitter maps: `const` and the numeric and length limits. */
 export const DATA_KEYWORDS = [
@@ -23,15 +23,13 @@ const OPERATORS: Record<string, string> = {
   maxProperties: 'NOT have more properties than',
 };
 
-export const isDataRef = (value: unknown): value is { $data: string } => isJson(value) && typeof value.$data === 'string' && Object.keys(value).length === 1;
-
 /**
  * The path below the parent object of a relative JSON pointer `1/...`: the only form a check on that parent can read.
  * `0`, an index form (`1#`), a deeper climb and an absolute pointer reach data outside it.
  */
 function parentPath(pointer: string): string[] | undefined {
   const match = /^1((?:\/[^/]*)*)$/.exec(pointer);
-  return match ? match[1].split('/').slice(1).map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~')) : undefined;
+  return match ? match[1].split('/').slice(1).map(unescapePointer) : undefined;
 }
 
 /**

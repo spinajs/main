@@ -1,16 +1,13 @@
 import { compileType } from '../dto-types.js';
 import { parameterList } from '../routes.js';
 import { literal, type TypeContext } from '../ts-type.js';
-import type { ControllerPlan, MethodPlan, ModelPlans, Planned, Usage } from './plans.js';
-
-const NONE: Usage = { formats: false, models: false };
+import { either, NONE, type ControllerPlan, type MethodPlan, type ModelPlans, type Planned, type Usage } from './plans.js';
 
 // An unused type parameter fails `noUnusedParameters` unless its name starts with `_`.
 export function typeParameters(used: Usage): string {
   return `<${used.formats ? 'F' : '_F'} extends $FormatSlots = PlainFormats, ${used.models ? 'M' : '_M'} = $NoEntries>`;
 }
 
-const anyUse = (uses: Usage[]): Usage => ({ formats: uses.some((u) => u.formats), models: uses.some((u) => u.models) });
 const converted = (planned: Planned | undefined): boolean => planned !== undefined && (planned.uses.formats || planned.uses.models);
 
 /** Whether the controller's model client differs from its 4.0 client. */
@@ -41,7 +38,7 @@ function methodLine(method: MethodPlan, printer: TypeContext): { line: string; u
   const { route } = method;
   const typeOf = (planned: Planned | undefined, fallback: string) => (converted(planned) ? printer.expression(planned?.type) : fallback);
   const args = route.args.map((arg, i) => ({ ...arg, type: typeOf(method.args[i], arg.type) }));
-  const used = anyUse([method.reply, ...method.args].map((p) => p?.uses ?? NONE));
+  const used = either([method.reply, ...method.args].map((p) => p?.uses ?? NONE));
   return { line: `  ${route.name}(${parameterList(args).join(', ')}): Promise<${typeOf(method.reply, route.returns)}>;`, used };
 }
 
@@ -58,7 +55,7 @@ export async function emitModelTypes(planned: ModelPlans, ctx: TypeContext): Pro
       continue;
     }
     const lines = controller.methods.map((m) => methodLine(m, printer));
-    blocks.push(`export interface ${base}ModelClient${typeParameters(anyUse(lines.map((l) => l.used)))} {\n${lines.map((l) => l.line).join('\n')}\n}`);
+    blocks.push(`export interface ${base}ModelClient${typeParameters(either(lines.map((l) => l.used)))} {\n${lines.map((l) => l.line).join('\n')}\n}`);
     members.push(`  ${key}: ${base}ModelClient<F, M>;`);
   }
   const converts = planned.controllers.some(hasModelClient);

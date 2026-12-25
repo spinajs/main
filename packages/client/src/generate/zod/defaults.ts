@@ -1,5 +1,7 @@
-import { objectKey, valueCode } from './print.js';
-import { isJson, type Json, type SchemaGraph } from './refs.js';
+import { isJson, type Json } from '../json.js';
+import { objectKey } from '../ts-type.js';
+import { valueCode } from './print.js';
+import type { SchemaGraph } from './refs.js';
 
 const isObjectRoot = (schema: Json): boolean =>
   schema.type === 'object' || (Array.isArray(schema.type) && schema.type.includes('object')) || isJson(schema.properties) || Array.isArray(schema.allOf);
