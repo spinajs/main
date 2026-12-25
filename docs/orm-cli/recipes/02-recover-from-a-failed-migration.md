@@ -95,7 +95,7 @@ Details: [Resolving failed migrations](../04-resolving-failed-migrations.md), [M
 
 ## Variations
 
-- **An interrupted migration (`??`).** The process died before it recorded any outcome. Nothing blocks, and the next `migrate-up` re-runs it from the top. When you know the first attempt completed, record it with `--applied` so it does not run twice.
+- **An interrupted migration (`??`).** The process died before it recorded any outcome, or it lost its session lock (postgres, mysql, mssql) and still works. Make sure that it is gone before you run `migrate-up` or `migrate-resolve`. Nothing blocks, and the next `migrate-up` re-runs it from the top. When you know the first attempt completed, record it with `--applied` so it does not run twice.
 - **Take back the last release.** `migrate-down` reverses the last applied batch, which is one `migrate-up` run, through each migration's `down()`. `--name` reverses one migration, `--all` every applied one, `--connection` limits either to one connection.
 
   ```bash

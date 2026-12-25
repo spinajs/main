@@ -14,7 +14,7 @@ Migrations and their seeds run in a process of their own, `npx spinajs migrate-u
 2. `OrmMigrator.migrate()` takes the run lock of every connection (see [Locking](#locking)), applies the pending migrations in `(timestamp, name)` order across connections, re-reads the table info of the models they touched and runs the `data()` seeds of the migrations it applied. See [A run](#a-run-migrationrunnerup).
 3. After a full run the command checks the model tables as the application's boot will, and exits `1` when a registered model still has no table. See [Applying migrations](../orm-cli/01-applying-migrations.md).
 
-Run it as a release step, a Kubernetes `Job` or init container, or a `predeploy` script. Replicas that run it at the same time are safe: each run holds one lock per connection for the whole run, seeds included, so the second one waits for the first and then finds nothing pending.
+Run it as a release step, a Kubernetes `Job` or init container, or a `predeploy` script. Replicas that run it at the same time are safe: each run holds one lock per connection for the whole run, seeds included, so the second one waits for the first and then finds nothing pending. On postgres, mysql and mssql there are two exceptions: the connection that holds the lock breaks during a migration, or one of the replicas still runs version 3.0.28 or earlier. See [Session locks](#session-locks-postgres-mysql-and-mssql).
 
 Seeds also run on demand, with `npx spinajs migrate-seed` ([Seeding](../orm-cli/09-seeding.md)). A desktop or Electron main process that has no deploy step migrates itself, explicitly, before anything else resolves the `Orm`:
 
@@ -239,7 +239,7 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 | --- | --- | --- |
 | `applied` | `FinishedAt` set, `RolledBackAt` null | Applied; skipped by `up()`. |
 | `failed` | `FinishedAt` null, `Logs` set | `up()` threw. Blocks every later `up()` on the connection. |
-| `interrupted` | `StartedAt` set; `FinishedAt`, `Logs`, `RolledBackAt` null; no fresh lock | The process died mid-run. Still pending; `up()` re-runs it with a warning. |
+| `interrupted` | `StartedAt` set; `FinishedAt`, `Logs`, `RolledBackAt` null; nobody holds the lock | The process died mid-run, or it lost its [session lock](#session-locks-postgres-mysql-and-mssql) and still works. Still pending; `up()` re-runs it with a warning. |
 | `rolledBack` | `RolledBackAt` set | Resolved as rolled back; pending again. |
 | `pending` | no row, or not applied and not failed | Will run on the next `up()`. |
 | `checksumMismatch` | stored `Checksum` differs | The class source changed after it was applied. Advisory. |
@@ -277,7 +277,7 @@ One migration run per connection at a time, across processes. `up()`, `down()` a
 
 A dialect lock that also takes the row calls `acquireUnderAdvisory(request)` while it holds its advisory lock. The row's `Owner` then ends with `migrationLockAdvisoryMark(request.key)`: `:advisory:` and the first 8 hex chars of the SHA-256 of the key. A row with the same mark found by the next advisory holder is deleted once that holder has seen it go two heartbeats unrefreshed: its writer lost that advisory lock, and either crashed or, when the server ended its session, is still migrating and refreshing the row. The two heartbeats are timed by the waiting process, not by `AcquiredAt`, so clock skew does not shorten them, and such a row's age is not judged at all: neither a `StaleAfter` below the heartbeat nor a clock running ahead takes over a row that is still refreshed. A marked row found unrefreshed at `request.timeout` is watched past it, for at most two heartbeats and a poll interval (10.5 s), so a shorter timeout still takes over a crashed run's row; the wait ends as soon as the row is refreshed. Any other row keeps the `StaleAfter` rule: a row without a mark, a row of an earlier release ending in `:advisory`, and a row marked under another key, which two configs spelling one table differently (`Schema` unset and `'public'`) both reach. `acquire()` keeps the rule for every row. Call `acquireUnderAdvisory()` only while holding the advisory lock exclusively for this acquisition, on a session of its own: advisory locks are re-entrant per session.
 
-`StaleAfter` is the staleness rule of this lock only; the session locks below take their row refresh and keep-alive intervals from it. Staleness is judged by the client clock, so hosts whose clocks disagree steal early or wait long by the skew. `status()` reports a row as interrupted only once no fresh lock row exists, so with `Lock.Enabled: false` it reports every open row as interrupted.
+`StaleAfter` is the staleness rule of this lock only; the session locks below take their keep-alive interval from it. Staleness is judged by the client clock, so hosts whose clocks disagree steal early or wait long by the skew. `status()` reports a row as interrupted only once no fresh lock row exists, so with `Lock.Enabled: false` it reports every open row as interrupted.
 
 ### A driver's own lock
 
@@ -299,17 +299,35 @@ this.Container.register(MyMigrationLock).as(MigrationLock);
 | `orm-driver-mysql`, `orm-driver-mysql-ssh` | `MySqlMigrationLock`: `GET_LOCK('spinajs_mig_<sha1 of key>', 0)` | a connection outside the pool (through its own SSH channel) | `SELECT IS_USED_LOCK(name)` |
 | `orm-driver-mssql` | `MsSqlMigrationLock`: `sp_getapplock` with `@LockOwner = 'Session'` | a pool of exactly one connection | `sys.dm_tran_locks` where `resource_type = 'APPLICATION'` |
 
-1. `acquire()` opens the session and polls a non-blocking attempt every `MIGRATION_LOCK_POLL_INTERVAL` until `Lock.Timeout`. Holding the lock takes no pooled connection, so `Pool.Max: 1` still serves the migrations, but the row refresh does: see the `Pool.Max: 1` caveat in [Best practices](#best-practices). The session is named `spinajs-migration-lock:<connection>`, and its idle limit is turned off where the server has one (mysql `wait_timeout`, postgres 14+ `idle_session_timeout`; SQL Server has none).
-2. It then takes the lock-table row with `TableMigrationLock.acquireUnderAdvisory()`, with its refresh, inside the same `Lock.Timeout`. A process that takes only the row is kept out too. If the row cannot be taken, the session lock is given back.
-3. `assertHeld()` asks the lock's own session whether it still holds the lock. A dead or killed session frees the lock, and the run stops with `MigrationLockLostException` before its next migration. It also checks the row. Between migrations the session is asked the same every `min(StaleAfter / 3, MIGRATION_LOCK_SESSION_KEEPALIVE)` (30 s), so a proxy or gateway does not drop it as idle; a failed answer marks the lock lost for good.
-4. `release()` deletes the row, then unlocks and closes the session.
-5. `isHeld()` is true when any session holds the lock or a fresh row exists.
+1. `acquire()` opens the session and polls a non-blocking attempt every `MIGRATION_LOCK_POLL_INTERVAL` until `Lock.Timeout`. Holding the lock takes no pooled connection, so `Pool.Max: 1` still serves the migrations. The session is named `spinajs-migration-lock:<connection>`, and its idle limit is turned off where the server has one (mysql `wait_timeout`, postgres 14+ `idle_session_timeout`; SQL Server has none).
+2. It writes no row to the lock table, and a row there does not keep it out.
+3. `assertHeld()` asks the lock's own session whether it still holds the lock. A dead or killed session frees the lock, and the run stops with `MigrationLockLostException` before its next migration. Between migrations the session is asked the same every `min(StaleAfter / 3, MIGRATION_LOCK_SESSION_KEEPALIVE)` (30 s), so a proxy or gateway does not drop it as idle; a failed answer marks the lock lost for good.
+4. `release()` unlocks and closes the session.
+5. `isHeld()` is true while any session holds the lock.
 
-A crashed run leaves its row behind, marked with the key's advisory mark, and its session lock is freed. The next run that takes the session lock for the same key deletes that row once it has seen it go two heartbeats (10 s) unrefreshed, so it does not wait for `StaleAfter`. A run whose session the server ended while it still migrates keeps refreshing its row, so the next run waits until that run stops before its next migration and releases the row, or until `Lock.Timeout`, plus the overrun described next. A `Lock.Timeout` shorter than the two heartbeats does not prevent the takeover: a run that finds the row unrefreshed at its timeout goes on watching it, for at most 10.5 s (two heartbeats and a poll interval) past the timeout, and fails at once if the row is refreshed meanwhile. So a run facing a live holder that lost its session but still refreshes its row fails at that holder's next refresh, up to about 5 s past `Lock.Timeout`, and the error names the wait made. The wait is timed with a monotonic clock, so a step of the waiting host's wall clock does not shorten it. Its error says which: the row is still being refreshed (that run may still be migrating), or it was not watched long enough to tell. An unmarked row, from an earlier release or `Lock.Mode: 'table'`, still waits for `StaleAfter`.
+A crashed run frees its lock at once, so the next run starts without a wait.
+
+The server also frees the lock when the connection that holds it breaks during a long migration. That migration still runs, on another connection:
+
+- A second run can take the lock. It finds the migration unfinished and starts that same migration again from the top, while the first run is still in it. A migration that is not safe to run twice can damage data.
+- `migrate-status` says `INTERRUPTED` for the migration, although the first run still works in it.
+- The first run stops with `MigrationLockLostException` before its next migration.
+- A second `migrate-down` starts the same `down()` again too. `migrate-status` still says `applied` for that migration, and no warning is logged.
+
+Two runs keep each other out only when they take the same lock. For all processes that migrate one database:
+
+- Use one `Lock.Mode`. A run with `'auto'` holds the session lock and a run with `'table'` holds the row; they do not see each other.
+- Use the same `Database`, `Options.Schema` and `Migration.Table` values. They are part of the lock key, so `Schema` unset in one process and `'public'` in another give two different locks.
+- Stop the migrations of version 3.0.28 and earlier before the first run of this version: they know only the lock-table row. Version 3.0.29 and later takes the same session lock as this one.
 
 A host that disappears without closing its connections (power loss, a network partition) leaves its session open on the server, and the lock with it, until the server's TCP keepalive gives up on the connection, often two hours with operating-system defaults. Until then the next run fails after `Lock.Timeout` naming the lock; end the session by hand (`pg_terminate_backend`, `KILL`) to go on sooner.
 
-Use `Lock.Mode: 'table'` where a session lock does not exclude: postgres behind PgBouncer in transaction pooling (or any pooler that does not pin a session), where the lock and its checks land on different server connections, and mysql multi-primary clusters (Galera / Percona XtraDB Cluster, Group Replication in multi-primary mode), where `GET_LOCK` is local to one node. `release()` after the session died only logs, at debug level, that the unlock failed: the lost lock was already reported by `assertHeld()`.
+Use `Lock.Mode: 'table'` where a session lock does not exclude. Nothing else keeps two runs apart there:
+
+- Postgres behind PgBouncer in transaction pooling, or any pooler that does not pin a session. The lock and its checks land on different server connections. Two runs can also land on the same one, which grants the lock to both, and both start the first migration.
+- MySQL multi-primary clusters (Galera / Percona XtraDB Cluster, Group Replication in multi-primary mode), where `GET_LOCK` is local to one node.
+
+`release()` after the session died only logs, at debug level, that the unlock failed: the lost lock was already reported by `assertHeld()`.
 
 ## Schema
 
@@ -353,13 +371,13 @@ The name comes from `Migration.Table`. `IMigrationRecord` is the row type.
 - The checksum hashes the transpiled class source, so a compiler upgrade changes it as readily as an edit. A mismatch only logs a warning.
 - `down(name)` rolls that migration back even when later migrations were applied on top of it. A custom `OrmMigrationService` gets one unit and `named: true`; one that ignores `named` and looks at the last batch only does not find an older migration.
 - `resolve('applied')` through `MigrationRunner` stores the checksum. Calling the service's `resolve()` without the `unit` argument leaves `Checksum` null, so drift is never reported for that row.
-- Two connections on one database that share `Migration.Table` share one lock row. A run over both takes the first connection's lock and then waits for itself on the second until `Lock.Timeout`, and fails. Give each connection on a database its own `Migration.Table`.
+- Two connections on one database that share `Migration.Table` share one lock. A run over both takes the first connection's lock and then waits for itself on the second until `Lock.Timeout`, and fails. Give each connection on a database its own `Migration.Table`.
 
 ## Best practices
 
-- Keep `Lock.StaleAfter` well above the longest stretch a run may go without reaching the database, such as a long synchronous step: the lock-table row is refreshed every `StaleAfter / 3`, and a run that cannot refresh it for `StaleAfter` loses it.
+- With the lock-table row (sqlite, or `Lock.Mode: 'table'`), keep `Lock.StaleAfter` well above the longest stretch a run may go without reaching the database, such as a long synchronous step: the lock-table row is refreshed every `StaleAfter / 3`, and a run that cannot refresh it for `StaleAfter` loses it.
 - With `Pool.Max: 1` and the lock-table row (sqlite, or `Lock.Mode: 'table'`), the refresh can wait behind an open `PerRun` or `PerMigration` transaction. Keep `Lock.StaleAfter` above the longest such transaction, or the run stops before its next migration.
-- With a session lock (postgres, mysql, mssql) the row refresh shares the pool too. With `Pool.Max: 1`, a single statement longer than 10 s, such as a large `CREATE INDEX`, leaves the row unrefreshed for that long. If the lock session also dies during it, the next run takes the row over after 10 s while that statement is still running. The first run stops at its next `assertHeld()`, before its next migration (with `PerRun` its open transaction rolls back), but the long statement has already run alongside the next run. Use `Pool.Max` of 2 or more for long migrations.
+- With a session lock (postgres, mysql, mssql), write a long migration so that it can run twice: check for the table or the column first, and update only the rows that still need it. A broken lock connection lets a second run start it again.
 - Run `npx spinajs migrate-up` as a deploy step, before the new application version starts, and let the boot check stop a start that skipped it.
 - Boot processes that inspect or operate on migrations, such as deploy gates, with `resolveMigrationTool()`.
 - Gate a deploy with `npx spinajs migrate-status` or `migrate-up --dry-run`, which exit `1` while anything is pending or failed, or with `migrator.Runner.status()` in a script.

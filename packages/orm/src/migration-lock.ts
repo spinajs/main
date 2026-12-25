@@ -55,7 +55,7 @@ export interface IMigrationLockRequest {
    */
   readonly timeout: number;
 
-  /** Ms after which a table lock counts as abandoned; read by `TableMigrationLock` only. */
+  /** Ms after which a table lock counts as abandoned. A session lock takes its keep-alive interval from it. */
   readonly staleAfter: number;
 }
 
@@ -101,7 +101,7 @@ function lockRowVersion(holder: LockRow): string {
 export abstract class MigrationLock {
   constructor(protected driver: OrmDriver) {}
 
-  /** Waits up to `request.timeout` ( a session lock's marked row: see `TableMigrationLock.acquireUnderAdvisory()` ), then throws `OrmException`. */
+  /** Waits up to `request.timeout`, then throws `OrmException`. */
   public abstract acquire(request: IMigrationLockRequest): Promise<IMigrationLockHandle>;
 
   /** Whether any run holds the lock now. Never takes it: `status()` asks while a run may be going. */
@@ -526,9 +526,6 @@ export interface IMigrationLockSession {
  * While held, the session is asked every `min(staleAfter / 3, MIGRATION_LOCK_SESSION_KEEPALIVE)`
  * whether it still holds the lock: that keeps it from idling out during a long migration, and a
  * failed answer marks the lock lost for good.
- *
- * 3.x only: after the session lock it also takes the lock-table row, so a process of an earlier
- * release, which knows only the row, and this one exclude each other during a rolling deploy.
  */
 export abstract class SessionMigrationLock extends MigrationLock {
   @Logger('ORM')
@@ -537,15 +534,11 @@ export abstract class SessionMigrationLock extends MigrationLock {
   public async acquire(request: IMigrationLockRequest): Promise<IMigrationLockHandle> {
     const deadline = Date.now() + request.timeout;
     const session = await this.openSession(request);
-    let row: IMigrationLockHandle;
 
     try {
       if (!(await this.poll(deadline, () => session.tryLock()))) {
         throw new OrmException(`Could not acquire migration lock on connection ${this.driver.Options.Name} within ${request.timeout}ms - another migration run holds ${session.name}`);
       }
-
-      // a session lock won at the deadline still gets one try at the row, or a dead run's row it removes is named as the holder
-      row = await this.acquireRow({ ...request, timeout: Math.max(MIGRATION_LOCK_POLL_INTERVAL, deadline - Date.now()) });
     } catch (err) {
       await this.closeQuietly(session);
       throw err;
@@ -566,29 +559,24 @@ export abstract class SessionMigrationLock extends MigrationLock {
         }
 
         await this.assertLocked(session);
-        await row.assertHeld();
       },
       release: async () => {
         await keepAlive.stop();
 
         try {
-          await row.release();
+          await session.unlock();
+        } catch (err) {
+          // the session is gone, and its lock with it; a lost lock was already reported by assertHeld()
+          this.Log.debug({ error: err, connection: this.driver.Options.Name, lock: session.name }, 'Could not unlock ${lock} on connection ${connection}, closing its session');
         } finally {
-          try {
-            await session.unlock();
-          } catch (err) {
-            // the session is gone, and its lock with it; a lost lock was already reported by assertHeld()
-            this.Log.debug({ error: err, connection: this.driver.Options.Name, lock: session.name }, 'Could not unlock ${lock} on connection ${connection}, closing its session');
-          } finally {
-            await session.close();
-          }
+          await session.close();
         }
       },
     };
   }
 
   public async isHeld(request: IMigrationLockRequest): Promise<boolean> {
-    return (await this.isLockedByAnySession(request)) || (await this.tableLock().isHeld(request));
+    return await this.isLockedByAnySession(request);
   }
 
   /**
@@ -601,18 +589,9 @@ export abstract class SessionMigrationLock extends MigrationLock {
   /** Asked on the driver's own pool, never taking the lock. */
   protected abstract isLockedByAnySession(request: IMigrationLockRequest): Promise<boolean>;
 
-  /** The lock-table row, taken while this run holds the session lock. */
-  protected acquireRow(request: IMigrationLockRequest): Promise<IMigrationLockHandle> {
-    return this.driver.Container.resolve(TableMigrationLock, [this.driver]).acquireUnderAdvisory(request);
-  }
-
   /** What a lock session is called on the server ( application or program name ), so operators can tell it from the pool. */
   protected sessionLabel(): string {
     return `spinajs-migration-lock:${this.driver.Options.Name}`;
-  }
-
-  protected tableLock(): MigrationLock {
-    return this.driver.Container.resolve(TableMigrationLock, [this.driver]);
   }
 
   protected async poll(deadline: number, attempt: () => Promise<boolean>): Promise<boolean> {

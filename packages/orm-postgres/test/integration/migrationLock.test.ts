@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import pg from 'pg';
 import { DI } from '@spinajs/di';
-import { advisoryKeyPair, DefaultMigrationService, IMigrationLockRequest, Migration, MIGRATION_LOCK_ADVISORY_HEARTBEAT, MIGRATION_TABLE_NAME, MigrationLock, MigrationLockLostException, migrationLockAdvisoryMark, migrationLockKey, MigrationRunner, OrmMigration, QueryContext, TableMigrationLock } from '@spinajs/orm';
+import { advisoryKeyPair, DefaultMigrationService, IMigrationLockRequest, Migration, MIGRATION_TABLE_NAME, MigrationLock, MigrationLockLostException, migrationLockKey, MigrationRunner, OrmMigration, QueryContext, TableMigrationLock } from '@spinajs/orm';
 import { PostgresMigrationLock, PostgresOrmDriver } from '../../src/index.js';
 import { adminQuery, bootPostgres, PG_SERVER, PgTestDb, requirePostgres } from './support.js';
 
@@ -112,7 +112,7 @@ describe('postgres migration lock (integration)', function () {
     await expect(runner(PgLock_KillsItsLock_2031_01_01_00_00_00, PgLock_Second_2031_01_02_00_00_00).up()).to.be.rejectedWith(MigrationLockLostException, /Migration lock on connection pg was lost: its session no longer holds pg advisory lock/);
 
     expect(ran).to.eql(['first']);
-    expect(await isHeld(), 'the run gave the lock-table row back').to.be.false;
+    expect(await isHeld(), 'nobody holds the lock').to.be.false;
   });
 
   it('a failed run releases the lock', async () => {
@@ -144,9 +144,10 @@ describe('postgres migration lock (integration)', function () {
     expect(removed.RowsAffected).to.eq(1);
 
     await pgdb.driver.insert().into(lockTable).values(dead);
-    const lock = await pgdb.driver.Container.resolve(MigrationLock, [pgdb.driver]).acquire({ ...request(), staleAfter: 10_000 });
+    const tableLock = pgdb.driver.Container.resolve(TableMigrationLock, [pgdb.driver]);
+    const lock = await tableLock.acquire({ ...request(), staleAfter: 10_000 });
     await lock.release();
-    expect(await isHeld()).to.be.false;
+    expect(await tableLock.isHeld(request())).to.be.false;
   });
 
   it('the lock session outlives the server idle timeout ( idle_session_timeout )', async () => {
@@ -180,62 +181,29 @@ describe('postgres migration lock (integration)', function () {
     expect(rows).to.eql([{ name: 'spinajs-migration-lock:pg' }]);
   });
 
-  it('a run whose lock session died but which still refreshes its row keeps the next run out until it releases', async () => {
-    const live = await service(pgdb.driver).acquireRunLock();
+  it('after the lock session of a run is killed the next run gets the lock at once, and the first run finds out', async () => {
+    const first = await service(pgdb.driver).acquireRunLock();
     await adminQuery(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND classid = ${pair[0] >>> 0} AND objid = ${pair[1] >>> 0} AND objsubid = 2`);
 
-    try {
-      await expect(service(other, 2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT + 2_000).acquireRunLock()).to.be.rejectedWith(/held by .* but is still refreshing its row/);
-      await expect(live.assertHeld()).to.be.rejectedWith(MigrationLockLostException);
-    } finally {
-      await live.release();
-    }
-
-    await (await service(other, 2_000).acquireRunLock()).release();
-  });
-
-  it('after a crash the next run takes over the row the dead run marked once it goes two heartbeats unrefreshed, not after StaleAfter', async () => {
-    await pgdb.driver
-      .insert()
-      .into(`${MIGRATION_TABLE_NAME}_lock`)
-      .values({ Id: 1, AcquiredAt: new Date(), Owner: `dead-host:1:0badf00d${migrationLockAdvisoryMark(request().key)}` });
-
-    const start = Date.now();
-    const lock = await service(other, 30_000).acquireRunLock();
-    const took = Date.now() - start;
-    await lock.release();
-
-    expect(took).to.be.at.least(2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT);
-    expect(took).to.be.lessThan(2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT + 2_000);
-  });
-
-  it('after a crash a run whose Lock.Timeout is shorter than two heartbeats still takes over the dead run row, past its timeout', async () => {
-    const dead = `dead-host:2:0badf00d${migrationLockAdvisoryMark(request().key)}`;
-    await pgdb.driver.insert().into(`${MIGRATION_TABLE_NAME}_lock`).values({ Id: 1, AcquiredAt: new Date(), Owner: dead });
+    const next = await service(other, 2_000).acquireRunLock();
 
     try {
-      const start = Date.now();
-      const lock = await service(other, 5_000).acquireRunLock();
-      const took = Date.now() - start;
-      await lock.release();
-
-      expect(took).to.be.at.least(2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT);
-      expect(took).to.be.lessThan(2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT + 2_000);
+      await expect(first.assertHeld()).to.be.rejectedWith(MigrationLockLostException);
+      await first.release();
+      await next.assertHeld();
     } finally {
-      await pgdb.driver.del().from(`${MIGRATION_TABLE_NAME}_lock`).where({ Id: 1, Owner: dead });
+      await next.release();
     }
   });
 
-  it('excludes a process of an earlier release that only takes the lock-table row, both ways', async () => {
-    const earlier = other.Container.resolve(TableMigrationLock, [other]);
-    const old = await earlier.acquire(request());
+  it('a run takes the session lock alone: a row in the lock table does not keep it out', async () => {
+    const row = await other.Container.resolve(TableMigrationLock, [other]).acquire(request());
 
-    await expect(service(pgdb.driver, 700).acquireRunLock()).to.be.rejectedWith(/Could not acquire migration lock on connection pg within \d+ms - held by /);
-    expect(await pgdb.driver.executeOnDb(`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2 AND classid = ${pair[0] >>> 0}`, [], QueryContext.Select)).to.have.length(0);
-    await old.release();
-
-    const current = await service(pgdb.driver).acquireRunLock();
-    await expect(earlier.acquire(request(700))).to.be.rejectedWith(/held by /);
-    await current.release();
+    try {
+      await (await service(pgdb.driver, 700).acquireRunLock()).release();
+      await row.assertHeld();
+    } finally {
+      await row.release();
+    }
   });
 });
