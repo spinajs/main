@@ -142,6 +142,9 @@ function maxRows(): number {
   return n === undefined || n === 0 ? Infinity : n;
 }
 
+/** Rows one captured statement may reach: `size`, or `db.WriteCapture.MaxRows` when that is lower. */
+export const captureBatch = (size: number): number => Math.min(size, maxRows());
+
 function project(row: CapturedRow | undefined, pk: string, columns: readonly string[] | '*'): CapturedRow | undefined {
   if (row === undefined || columns === '*') return row;
   const wanted = new Set([pk, ...columns]);

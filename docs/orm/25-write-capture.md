@@ -186,6 +186,12 @@ The rows of an update or delete are those the key select finds; of an insert tho
 
 An upsert is also refused after it ran, when the read after it finds more rows than the limit. In the capture's own transaction that rolls it back. In the caller's transaction only the caller's rollback undoes it, and without a transaction it has already committed.
 
+Code that changes many rows splits them with `captureBatch(size)`: it returns `size`, or `MaxRows` when that is lower.
+
+```ts
+for (const part of chunk(ids, captureBatch(500))) await Invoice.destroy().whereIn('id', part);
+```
+
 Other limits:
 
 - The model needs a single-column primary key. A captured write of a model with a composite key throws `InvalidOperation`: `write capture: <Model> needs a single-column primary key, it has <n>`.

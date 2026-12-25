@@ -3,7 +3,7 @@ import type { AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import type { Assignment, AssignmentSubject } from '../contracts.js';
 import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Orm, UniqueViolation } from '@spinajs/orm';
+import { Orm, UniqueViolation, captureBatch } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { chunk } from '@spinajs/util';
 import type { DateTime } from 'luxon';
@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { AdminAssignmentStore } from '../admin/ports.js';
 import type { AssignmentQuery, ListResult, Page } from '../admin/ports.js';
 import { rowToAssignment } from './assignment-row.js';
-import { DELETE_CHUNK, capped } from './capture-limit.js';
+import { DELETE_CHUNK } from './capture-limit.js';
 import { ASSIGNMENT_COLUMN_WIDTHS, SUBJECT_KEY_MAX_LENGTH, scopeToColumns, subjectKeyOf, subjectToColumns } from './columns.js';
 import { recordDriver, requireTransaction } from './context.js';
 import { withDbRbacStore } from './db-store.js';
@@ -312,7 +312,7 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
 
   private async deleteRows(tx: AuthzTx, where: string, rows: readonly AssignmentRecord[]): Promise<readonly Assignment[]> {
     // spinajs-orm-ignore ORM102: deliberate batching, one statement per DELETE_CHUNK rows
-    for (const ids of chunk(rows.map((r) => r.id), capped(DELETE_CHUNK))) await AssignmentRecord.destroy().whereIn('id', ids);
+    for (const ids of chunk(rows.map((r) => r.id), captureBatch(DELETE_CHUNK))) await AssignmentRecord.destroy().whereIn('id', ids);
 
     await bumpVersion(tx, this.domain(), where);
     const gone = rows.map(rowToAssignment);

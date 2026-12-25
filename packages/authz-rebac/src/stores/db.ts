@@ -3,13 +3,11 @@ import { chunk } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { AUTHZ_CONNECTION, AuthzConfigError, changeLog, principalKey } from '@spinajs/authz';
 import type { AuthzTx, ChangeEntry, PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
 // Registers DbChangeLog and its migration: the tuple writes below append to it.
 import '@spinajs/authz-orm/changelog';
 import { stableStringify } from '@spinajs/authz-ir';
 import { ConcurrencyConflict } from '@spinajs/exceptions';
-import { Connection, ConnectionMismatch, DateTime as DateTimeColumn, Model, ModelBase, NotAnOrmDriver, OrmConnectionMissing, OrmNotResolved, Primary, TransactionRequired, UniqueViolation, modelDriver, requireModelTransaction, supportsRowLocks } from '@spinajs/orm';
+import { Connection, ConnectionMismatch, DateTime as DateTimeColumn, Model, ModelBase, NotAnOrmDriver, OrmConnectionMissing, OrmNotResolved, Primary, TransactionRequired, UniqueViolation, captureBatch, modelDriver, requireModelTransaction, supportsRowLocks } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 // A value import: @DateTime() reads the property's design type.
 import { DateTime } from 'luxon';
@@ -30,16 +28,6 @@ const IN_CHUNK = 500;
 
 // 13 bind parameters a row: 100 rows stay under the 2100 parameters of MSSQL.
 const INSERT_CHUNK = 100;
-
-/**
- * `size`, or `db.WriteCapture.MaxRows` when that is lower: the capture refuses a statement of more rows once the table
- * has history, and one statement per tuple never did. Read as the capture reads it.
- */
-function capped(size: number): number {
-  const limit = DI.get(Configuration)?.get<number>('db.WriteCapture.MaxRows');
-  // 0: unlimited
-  return limit ? Math.min(size, limit) : size;
-}
 
 /** An `authz_rebac_tuple` row. */
 @Connection(AUTHZ_CONNECTION)
@@ -161,7 +149,7 @@ async function removeRows(removes: readonly Tuple[], removed: (t: Tuple, key: st
     removed(tuple, key);
   }
   // spinajs-orm-ignore ORM102: deliberate batching, one statement per IN_CHUNK tuple keys
-  for (const part of chunk(keys, capped(IN_CHUNK))) await TupleRecord.destroy().whereIn('tuple_key', part);
+  for (const part of chunk(keys, captureBatch(IN_CHUNK))) await TupleRecord.destroy().whereIn('tuple_key', part);
   return out;
 }
 
@@ -188,7 +176,7 @@ async function insertRows(driver: OrmDriver, adds: readonly Tuple[], actor: Prin
   const out: Tuple[] = [];
   const raced: Tuple[] = [];
   // In sequence: savepoints of one transaction must not interleave.
-  for (const part of chunk(fresh, capped(INSERT_CHUNK))) {
+  for (const part of chunk(fresh, captureBatch(INSERT_CHUNK))) {
     const done = await insertPart(driver, part);
     for (const f of done.inserted) {
       out.push(f.tuple);
