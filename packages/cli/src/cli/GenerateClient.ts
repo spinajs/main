@@ -1,7 +1,8 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { basename, extname, resolve } from 'node:path';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
+import { writeOutput } from '../write-output.js';
 import { diagnosticErrors, diagnosticLines, outputPaths, parseList, toFilesOptions, unavailableFlag, type GenerateClientFlags } from '../generateClientFlags.js';
 
 @Command('generate:client', 'Writes a typed client from app.manifest.json')
@@ -51,11 +52,7 @@ export class GenerateClient extends CliCommand {
       return;
     }
 
-    await mkdir(dirname(out), { recursive: true });
-    for (const file of targets) {
-      await writeFile(file.path, file.contents);
-      console.log(`Wrote ${file.path}`);
-    }
+    for (const file of targets) console.log(`Wrote ${await writeOutput(file.path, file.contents)}`);
   }
 
   private async check(targets: { path: string; contents: string }[]): Promise<void> {

@@ -1,8 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
 import { Config } from '@spinajs/configuration';
 import { CliCommand, Command, Option } from '../index.js';
 import { optionalPeer } from '../optional-peer.js';
+import { writeOutput } from '../write-output.js';
 
 interface GenerateOpenApiOptions {
   manifest: string;
@@ -45,9 +44,6 @@ export class GenerateOpenApi extends CliCommand {
       etag: this.Etag !== false,
     });
 
-    const out = resolve(options.out);
-    await mkdir(dirname(out), { recursive: true });
-    await writeFile(out, JSON.stringify(doc, null, 2));
-    console.log(`OpenAPI document written to ${out}`);
+    console.log(`OpenAPI document written to ${await writeOutput(options.out, JSON.stringify(doc, null, 2))}`);
   }
 }
