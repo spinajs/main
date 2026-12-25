@@ -1,4 +1,4 @@
-import { OrmException, TableKeyOperations } from '@spinajs/orm';
+import { TableKeyOperations } from '@spinajs/orm';
 import { isObjectLike } from '@spinajs/util';
 import type { MsSqlOrmDriver } from './index.js';
 import { msSqlEscapeIdentifier } from './statements.js';
@@ -18,10 +18,7 @@ export class MsSqlTableKeyOperations extends TableKeyOperations {
 
     await this.driver.transaction(async (tx) => {
       const filtered = new Set(namesOf(await tx.schema().raw(FILTERED_INDEXES, [schema, table])));
-      const keys = (await this.driver.schema().tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]) && !filtered.has(i.name));
-      if (keys.length === 0) {
-        throw new OrmException(`table ${table} has no unique key over (${columns.join(', ')})`);
-      }
+      const keys = await this.uniqueKeysOver(table, columns, filtered);
 
       // Named in the schema the keys were read from: an unqualified name resolves in the login's default schema.
       const target = `${msSqlEscapeIdentifier(schema)}.${msSqlEscapeIdentifier(table)}`;

@@ -86,7 +86,7 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 | `ColumnQueryCompiler` | `SqlColumnQueryCompiler` | Needed by `createTable` and `alterTable`. Subclass for identity and type names. |
 | `AlterTableQueryCompiler`, `AlterColumnQueryCompiler` | `SqlAlterTableQueryCompiler`, `SqlAlterColumnQueryCompiler` | Override `_add()` / `_modify()` / `_rename()` / `IsStandaloneStatement` on the column compiler and `_renameTable()` on the table compiler as needed; throw `NotSupported` for what the engine lacks. |
 | `SchemaExistsCompiler`, `TablesInCompiler` | none | Your own: `schema().schemaExists()` and `tablesIn()`. |
-| `TableKeyOperations` | none | Your own: `dropUnique(columns)` in `alterTable()`, which needs the key's name from the catalog. |
+| `TableKeyOperations` | none | Your own: `dropUnique(columns)` in `alterTable()`, which needs the key's name from the catalog. The inherited `uniqueKeysOver()` finds the keys through your `CatalogReader`. |
 | `SchemaOperations` | none | Your own, when the engine has schemas: `createSchema()`, `dropSchema()`, `schemaComment()`. See [Schema builder](../orm/09-schema-builder.md). |
 | `MigrationLock` | `TableMigrationLock` (`@spinajs/orm`, registered by `OrmDriver`) | Replace it when the engine has a session lock (`GET_LOCK`, `pg_advisory_lock`, `sp_getapplock`). |
 | `SessionSettingsQueryCompiler`, `SessionSettingStatement`, `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler`, `RoleMembershipStatement`, `PolicyExistsStatement` | the `Unsupported*` classes, registered by `SqlDriver` | Replace them when the engine has transaction-local settings and row level security. |

@@ -1,13 +1,10 @@
-import { extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { extractModelDescriptor, generatedKeyColumn } from '@spinajs/orm';
 import type { DbServerResponse, IColumnDescriptor, InsertQueryBuilder } from '@spinajs/orm';
 
 /** The lone `auto` primary key column that table info flags as the rowid alias. */
 function rowidColumn(insert: InsertQueryBuilder): IColumnDescriptor | undefined {
   const descriptor = insert.Model === undefined ? null : extractModelDescriptor(insert.Model);
-  const pk = descriptor ? pkColumns(descriptor) : [];
-  if (!descriptor || pk.length !== 1 || pkGeneration(descriptor, pk[0]) !== 'auto') return undefined;
-  const column = descriptor.Columns.find((c) => c.Name === pk[0]);
-  return column?.AutoIncrement === true ? column : undefined;
+  return descriptor ? generatedKeyColumn(descriptor) : undefined;
 }
 
 /**

@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { SqlOperator } from './enums.js';
 import type { SortOrder } from './enums.js';
 import { OrmException } from './exceptions.js';
-import type { IModelDescriptor, IOrderByBuilder, IWhereBuilder, PrimaryKeyGeneration } from './interfaces.js';
+import type { IColumnDescriptor, IModelDescriptor, IOrderByBuilder, IWhereBuilder, PrimaryKeyGeneration } from './interfaces.js';
 
 /**
  * Separator used when flattening a composite key into one string. NUL never appears in an
@@ -228,6 +228,16 @@ export function orderByPk(builder: IOrderByBuilder, descriptor: IModelDescriptor
 /** Generation strategy for one primary key column. Unrecorded columns default to `auto`. */
 export function pkGeneration(descriptor: IModelDescriptor, column: string): PrimaryKeyGeneration {
   return descriptor.PrimaryKeyGeneration?.get(column) ?? 'auto';
+}
+
+/** The lone `auto` primary key column the database numbers itself: the only column an insert id can stand for. */
+export function generatedKeyColumn(descriptor: IModelDescriptor): IColumnDescriptor | undefined {
+  const keys = pkColumns(descriptor);
+  if (keys.length !== 1 || pkGeneration(descriptor, keys[0]) !== 'auto') {
+    return undefined;
+  }
+
+  return descriptor.Columns.find((c) => c.Name === keys[0] && c.AutoIncrement === true);
 }
 
 /**
