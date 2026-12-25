@@ -7,7 +7,7 @@
 1. **Get a logger.** `DI.resolve(Log, [name])` or a `@Logger(name)` property calls the factory registered under `Log`. `@spinajs/log` registers one that returns the cached logger from `Log.Loggers` for that name, or creates a `FrameworkLogger`.
 2. **Log a message.** `log.info(...)` (or any level method) checks `isEnabled(level)`, which compares the level with `getLevel()`. Below it, the call returns at once.
 3. **Build the entry.** The implementation turns the arguments into an `ILogEntry` with `createLogMessageObject()`; see [Log entries](03-log-entries.md).
-4. **Dispatch.** `log.write(entry)` hands the entry to the logger's targets and resolves with one `PromiseSettledResult` per target. In `FrameworkLogger`, a target whose `write()` rejects shows up as a `rejected` result; a target that throws synchronously makes the log call itself throw.
+4. **Dispatch.** `log.write(entry)` hands the entry to the logger's targets and resolves with one `PromiseSettledResult` per target. In `FrameworkLogger`, a target whose `write()` rejects or throws shows up as a `rejected` result; the log call returns and the other targets get the entry.
 5. **Drain.** `log.flush()` calls `forceFlush()` on every target of the logger. `Log.flushAll()` does this for every logger in `Log.Loggers`. `Log.clearLoggers()` flushes, disposes and forgets them.
 
 ## Decorators

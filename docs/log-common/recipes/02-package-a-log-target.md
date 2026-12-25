@@ -230,7 +230,7 @@ See [Log targets](../06-log-targets.md#the-logtarget-contract) for the full cont
 - **Rejecting and calling `OnDropped` for the same entry.** Inside a `FallbackGroupTarget` the entry then reaches the fallback twice. A buffered target resolves and reports through `OnDropped`; an unbuffered one rejects. Never both.
 - **Retrying every failure.** A `400` for a malformed record comes back on every retry and blocks the queue until `maxQueue` pushes it out. Requeue only what can succeed later.
 - **A timestamp taken at delivery.** `new Date()` in `toRecord()` gives every entry of a batch the send time. Stamp in `write()`.
-- **Throwing from `write()`.** A synchronous throw propagates out of the caller's `log.info()`. Keep `write()` free of work that can throw, or make it `async`.
+- **Throwing from `write()`.** The logger ignores it, as it ignores a rejection: the entry is lost and nothing reports it. Catch the error, then set `HasError` and `Error`.
 - **Using the package before it is imported.** A `type` that is not registered fails the resolve of the first logger routed to it with `InvalidOption`. Import the package in the app's entry file, before any logger resolves.
 
 ## See also

@@ -128,6 +128,16 @@ describe("SplitGroupTarget fan-out", () => {
     expect(memFlush.callCount).to.eq(1);
     expect(holeFlush.callCount).to.eq(1);
   });
+
+  it("writes to the other targets when one throws", () => {
+    memWrite.restore();
+    memWrite = sinon.stub(MemoryTarget.prototype, "write").throws(new Error("sync sink"));
+    const log = DI.resolve(Log, ["split-throwing"]);
+
+    expect(() => log.info("hello")).to.not.throw();
+
+    expect(holeWrite.callCount).to.eq(1);
+  });
 });
 
 describe("AutoFlushTarget threshold", () => {

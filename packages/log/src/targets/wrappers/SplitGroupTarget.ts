@@ -40,8 +40,8 @@ export class SplitGroupTarget extends LogTarget<ISplitGroupTargetOptions> {
       return Promise.resolve();
     }
 
-    // wrap in Promise.resolve because some targets' write is sync / void.
-    return Promise.allSettled(this.Inner.map((t) => Promise.resolve(t.write(entry)))).then(() => undefined);
+    // async: some targets' write is sync, and one that throws must not stop the others.
+    return Promise.allSettled(this.Inner.map(async (t) => t.write(entry))).then(() => undefined);
   }
 
   public forceFlush(): Promise<void> {
