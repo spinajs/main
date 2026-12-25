@@ -131,38 +131,14 @@ Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8
 MySQL defaults a view to `SQL SECURITY DEFINER`: it runs with its creator's privileges. This compiler makes `INVOKER` the default, so a reporting user reads only what its own grants allow, unless a migration asks for `security('DEFINER')`.
 
 ```ts sample
-import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
-import { CreateViewCompiler, CreateViewQueryBuilder } from '@spinajs/orm';
-import { SqlCreateViewQueryCompiler } from '@spinajs/orm-sql';
-import { MySqlOrmDriver } from '@spinajs/orm-mysql';
+import { Injectable, NewInstance } from '@spinajs/di';
+import { CreateViewCompiler } from '@spinajs/orm';
+import { MySqlCreateViewCompiler, MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 @NewInstance()
-@Inject(Container)
-export class InvokerByDefaultViewCompiler extends SqlCreateViewQueryCompiler {
-  protected Engine = 'mysql';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
-
-  protected _replace(): string {
-    return this.builder.Replace ? 'OR REPLACE' : '';
-  }
-
+export class InvokerByDefaultViewCompiler extends MySqlCreateViewCompiler {
   protected _prefixOptions(): string {
-    const options: string[] = [];
-
-    if (this.builder.Algorithm) {
-      options.push(`ALGORITHM=${this.builder.Algorithm}`);
-    }
-
-    options.push(`SQL SECURITY ${this.builder.Security ?? 'INVOKER'}`);
-
-    return options.join(' ');
-  }
-
-  protected _checkOption(): string {
-    return this.checkOptionSql();
+    return [super._prefixOptions(), this.builder.Security ? '' : 'SQL SECURITY INVOKER'].filter(Boolean).join(' ');
   }
 }
 
