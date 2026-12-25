@@ -152,19 +152,18 @@ void main();
 
 ```ts sample
 import '@spinajs/templates-pug';
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { PugRenderer } from '@spinajs/templates-pug';
 
-@Injectable(TemplateRenderer)
 class ReloadablePugRenderer extends PugRenderer {
   public forgetCompiledTemplates(): void {
     this.Cache.clear();
   }
 }
 
-// PugRenderer comes first for `.pug`; remove it so the subclass handles those files
-DI.unregister(PugRenderer);
+// the subclass takes the place of PugRenderer for `.pug` files
+DI.register(ReloadablePugRenderer).as(PugRenderer);
 
 async function reloadTemplates(): Promise<void> {
   const templates = await DI.resolve(Templates);
