@@ -32,7 +32,7 @@ With `locales/pl.json` holding both phrases, `lang: 'pl'`, `name: 'Anna'` and `c
 ## Important behaviour
 
 - **A deferred mail loses the request language.** The queue job carries `lang`, not the context of the request that queued it. A worker renders a mail without `lang` in `intl.defaultLocale`.
-- **The language is not checked.** With a `lang` that has no phrase table, `__` uses the table of the current locale and `__n` [prints the raw plural object](../intl/02-plural-forms.md#important-behaviour) into the mail.
+- **The language is not checked.** With a `lang` that has no phrase table, `__` and `__n` use the table of the current locale.
 - **The subject is sent as given.** Translate it yourself before `send()`.
 - **The recipient's language is not the caller's.** Inside a request a mail without `lang` uses the language of the user who made the request, also when it goes to somebody else.
 
