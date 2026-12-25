@@ -19,6 +19,7 @@
 | `templates.image.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | A render that takes longer logs `Rendering to file ... took too long.` at `warn`. |
 | `templates.image.navigationTimeout` | integer (ms) | `30000` | `>= 0` | `page.setDefaultNavigationTimeout()`. `0` disables it. |
 | `templates.image.renderTimeout` | integer (ms) | `30000` | `>= 0` | `page.setDefaultTimeout()` and the watchdog that closes the page when a render runs longer. `0` disables both. |
+| `templates.image.blockedAddresses` | `string[]` | `[]` | IP addresses and CIDR subnets, v4 and v6; no host names | Addresses a page may not load from; see [Block chosen addresses](../templates-puppeteer/06-untrusted-content.md#block-chosen-addresses). `[]` checks nothing |
 | `templates.image.debug.close` | `boolean` | `true` | `true`, `false` | `false` keeps each page open after the render and disarms timeouts and the watchdog. Combine with `args.headless: false` to inspect the page. |
 | `system.dirs.cli` | `string[]` | this package's `lib/cli` under `WORKSPACE_ROOT_PATH ?? cwd`, and the same path one directory up | Absolute paths | Appended so `@spinajs/cli` finds the `render-image` command. |
 
@@ -33,6 +34,7 @@ export default {
       renderDurationWarning: 5000,
       navigationTimeout: 30000,
       renderTimeout: 30000,
+      blockedAddresses: [],
       debug: { close: true },
     },
   },

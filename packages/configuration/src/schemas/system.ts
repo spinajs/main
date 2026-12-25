@@ -16,6 +16,7 @@ export const SYSTEM_CONFIGURATION_SCHEMA = {
       properties: {
         locales: { ...DIR_LIST, default: [], description: 'Directories of the translation files.' },
         migrations: { ...DIR_LIST, default: [], description: 'Directories of the migration files; an empty list scans the default ones.' },
+        schemas: { ...DIR_LIST, description: 'Directories of the JSON schema files that @spinajs/validation loads.' },
       },
       additionalProperties: { oneOf: [{ type: 'string' }, DIR_LIST] },
     },

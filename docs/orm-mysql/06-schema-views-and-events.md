@@ -12,7 +12,7 @@
 | Token | MySQL registers | Emits |
 | --- | --- | --- |
 | `ColumnQueryCompiler` | `MySqlColumnQueryCompiler` | `` `name` TYPE [UNSIGNED] [CHARACTER SET '...'] [COLLATE '...'] [NOT NULL \| NULL] [DEFAULT ...] [AUTO_INCREMENT] [COMMENT '...'] [UNIQUE] ``; `NULL` only on a `TIMESTAMP` without `notNull()`; `exact()` fills the character set and collation, see below |
-| `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | one `ALTER TABLE` per dropped column (`` DROP COLUMN `c` ``), rename and changed column |
+| `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | one `ALTER TABLE` per dropped column (`` DROP COLUMN `c` ``) and changed column, then the table rename |
 | `IndexQueryCompiler` | `SqlIndexQueryCompiler` (from `SqlDriver`) | `` CREATE [UNIQUE] INDEX `i` ON `t` (...) ``, or `` DROP INDEX `i` ON `t` `` after `drop()` |
 | `AlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` | `ADD <column> [AFTER x]`, `MODIFY <column>`, `RENAME COLUMN a TO b` |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `date()`: `(CURRENT_DATE())`; `dateTime()`: `CURRENT_TIMESTAMP(3)`, the precision of a `DATETIME(3)` column; `value(v)`; `raw(q)`. Both read the session clock, in the session zone (`TimeZone`, see [Connection](01-mysql-driver.md)). |
@@ -193,20 +193,6 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 - Keep one DDL change per migration step, so a partial failure is easy to reason about.
 - Write `down()` with `ifExists()` on every drop, since it may run after a half-applied `up()`.
 - Guard event migrations with `supportedFeatures().events`, so the same migration runs on SQLite in tests.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: a rename next to another change; the rename is sent first, so the next ALTER names a table that is gone
-await connection.schema().alterTable('invoices', (t) => {
-  t.rename('invoice');
-  t.int('DueDays').addColumn();
-});
-
-// Do: rename last, in a call of its own
-await connection.schema().alterTable('invoices', (t) => t.int('DueDays').addColumn());
-await connection.schema().alterTable('invoices', (t) => t.rename('invoice'));
-```
 
 ## Examples
 

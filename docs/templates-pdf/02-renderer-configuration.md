@@ -21,6 +21,7 @@
 | `templates.pdf.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
 | `templates.pdf.renderTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it and the watchdog | `page.setDefaultTimeout()` and the watchdog that closes the page of a render running longer |
 | `templates.pdf.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | A render longer than this logs a `warn` |
+| `templates.pdf.blockedAddresses` | `string[]` | `[]` | IP addresses and CIDR subnets, v4 and v6; no host names | Addresses a page may not load from; see [Block chosen addresses](../templates-puppeteer/06-untrusted-content.md#block-chosen-addresses). `[]` checks nothing |
 | `templates.pdf.debug.close` | `boolean` | `true` | `true`, `false` | `false` keeps each rendered page open and disables both timeouts, for inspection with `headless: false` |
 | `templates.pdf.options` | `object` | `{}` | puppeteer `PDFOptions` | Default `PDFOptions` for every render. Options the renderer is resolved with override these keys |
 | `system.dirs.cli` | `string[]` | appends `node_modules/@spinajs/templates-pdf/lib/cli` under `WORKSPACE_ROOT_PATH ?? cwd`, and the same path one directory up | Directory paths | Makes the [`render-pdf` command](05-render-pdf-command.md) discoverable |

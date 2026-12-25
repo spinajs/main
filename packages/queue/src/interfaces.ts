@@ -471,7 +471,8 @@ export interface IQueueConfiguration {
   /**
    * Skip re-executing a job whose {@link JobModel} is already in a terminal state
    * ( `success` or `dead` ). Messaging is at-least-once, so duplicates happen on
-   * consumer crash and on broker failover - dedup keeps jobs idempotent.
+   * consumer crash and on broker failover - dedup keeps jobs idempotent. A repeating job
+   * ( `ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat` ) is never skipped: its repeats share one JobId.
    *
    * Defaults to `true`.
    */
