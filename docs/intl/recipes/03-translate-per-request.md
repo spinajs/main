@@ -21,6 +21,7 @@ Code deep in the call stack (a mail builder, a validator, a template) needs the 
 
 ```ts sample
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { IIntlAsyncStorage, Intl, __translate, __translateNumber, defaultLanguage, guessLanguage } from '@spinajs/intl';
 
@@ -44,8 +45,8 @@ function buildDigest(name: string, unread: number) {
 }
 
 function supportedLanguage(requested: string): string {
-  const intl = DI.get(Intl)!;
-  return requested in intl.Locales ? requested : defaultLanguage();
+  const supported = DI.get(Configuration)!.get<string[]>('intl.locales');
+  return supported.includes(requested) ? requested : defaultLanguage();
 }
 
 async function runDigestJob(job: DigestJob) {
@@ -104,7 +105,7 @@ sequenceDiagram
 
 - **`Intl.__()` and the global `__()` ignore the store.** They use `CurrentLocale`. Only `guessLanguage()` reads the request language: pass its result on.
 - **A store created with `new AsyncLocalStorage()`.** `guessLanguage()` reads the instance registered in DI. Get it with `DI.resolve(AsyncLocalStorage)`.
-- **An unchecked language.** `IntlHttpMiddleware` accepts any 2 to 5 character value and `guessLanguage()` returns what it finds; neither checks `intl.locales`. `__()` and `__n()` fall back to the `CurrentLocale` table. To choose another language, check against `intl.Locales` as `supportedLanguage()` does.
+- **An unchecked language.** `IntlHttpMiddleware` accepts any 2 to 5 character value and `guessLanguage()` returns what it finds; neither checks `intl.locales`. `__()` and `__n()` fall back to the `CurrentLocale` table. To choose another language, check against `intl.locales` as `supportedLanguage()` does.
 - **Setting `CurrentLocale` instead.** It is one value for the whole process: two concurrent requests overwrite each other.
 
 ## See also

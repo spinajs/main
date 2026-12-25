@@ -38,7 +38,7 @@ With `locales/pl.json` holding both phrases, `lang: 'pl'`, `name: 'Anna'` and `c
 
 ## Best practices
 
-- Always set `lang` from the recipient's profile, after a check against `Object.keys(intl.Locales)`.
+- Always set `lang` from the recipient's profile, after a check against `intl.locales`.
 - For a layout that differs per language, keep one file per language and build the `template` name yourself.
 
 ## Examples
@@ -68,9 +68,11 @@ export class OrderMailer {
   @Config('email.defaultConnection')
   protected Connection: string;
 
+  @Config('intl.locales')
+  protected Languages: string[];
+
   public async sendShipped(customer: Customer, orderNo: string): Promise<void> {
-    const known = Object.keys(this.Translations.Locales);
-    const lang = customer.language && known.includes(customer.language) ? customer.language : defaultLanguage();
+    const lang = customer.language && this.Languages.includes(customer.language) ? customer.language : defaultLanguage();
 
     await this.Emails.sendDeferred({
       connection: this.Connection,

@@ -26,7 +26,7 @@ Your app shows text to users who speak different languages. Keep the phrases in 
 }
 ```
 
-2. Add the directory to `system.dirs.locales` and pick the default language with `intl.defaultLocale`.
+2. Add the directory to `system.dirs.locales`, pick the default language with `intl.defaultLocale` and list the languages you support in `intl.locales`.
 3. Resolve `Intl` during boot with `await DI.resolve(Intl)`. It is an async service: its `resolve()` loads every phrase file before any code translates.
 4. Inject `Intl` where you translate and pin the language on the phrase with `{ phrase, locale }`. Extra arguments fill the `util.format` placeholders (`%s`, `%d`, `%j`).
 
@@ -41,7 +41,7 @@ class AppConfiguration extends FrameworkConfiguration {
   protected onLoad(): unknown {
     return {
       system: { dirs: { locales: [join(process.cwd(), 'locales')] } },
-      intl: { defaultLocale: 'en' },
+      intl: { defaultLocale: 'en', locales: ['en', 'pl'] },
     };
   }
 }
