@@ -16,13 +16,7 @@ export function registerManifest(container: IContainer, manifest: Manifest): voi
 
 /** The manifest of the nearest container in the lineage that registered one. */
 export function manifestOf(container: IContainer): Manifest | undefined {
-  let current: IContainer | undefined = container;
-  while (current) {
-    const found = current.get(MANIFEST, false);
-    if (found) return found;
-    current = current.Parent;
-  }
-  return undefined;
+  return container.get(MANIFEST);
 }
 
 /** The `system.manifest` in effect: decided once per configuration load, before any package config file loads. */
@@ -155,13 +149,7 @@ export function checkPendingProperties(container: IContainer): void {
 
 /** The effective `system.manifest` of the nearest container in the lineage that decided one. */
 export function manifestSettingsOf(container: IContainer): ManifestSettings | undefined {
-  let current: IContainer | undefined = container;
-  while (current) {
-    const found = current.get(MANIFEST_SETTINGS, false);
-    if (found) return found;
-    current = current.Parent;
-  }
-  return undefined;
+  return container.get(MANIFEST_SETTINGS);
 }
 
 export interface EffectiveManifest {
