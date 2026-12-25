@@ -48,9 +48,7 @@ const STORED_HASH_ALGORITHM = 'sha256';
 /** The DeleteObjects key limit on AWS and MinIO (localstack accepts more, so only the unit test pins it). */
 const DELETE_BATCH = 1000;
 
-/**
- * IFileInfo fields upload() stores as s3 metadata
- */
+/** IFileInfo fields upload() stores as s3 metadata, and how metadata() reads each back. */
 const FILE_INFO_FIELDS: [string, (v: string) => unknown][] = [
   ['FileSize', toNumber],
   ['MimeType', toText],
@@ -428,29 +426,14 @@ export class fsS3 extends fs {
         // IFileInfo now carries every raw exiftool tag; storing all of them would
         // exceed s3's 2KB user-metadata limit, so persist only a bounded, stable
         // subset ( plus the content hash ). Undefined fields are skipped.
-        Metadata: Object.fromEntries(
-          Object.entries({
-            FileSize: fInfo.FileSize,
-            MimeType: fInfo.MimeType,
-            Encoding: fInfo.Encoding,
-            Width: fInfo.Width,
-            Height: fInfo.Height,
-            Duration: fInfo.Duration,
-            FrameCount: fInfo.FrameCount,
-            FrameRate: fInfo.FrameRate,
-            AudioChannels: fInfo.AudioChannels,
-            Bitrate: fInfo.Bitrate,
-            Codec: fInfo.Codec,
-            WordCount: fInfo.WordCount,
-            LineCount: fInfo.LineCount,
-            AccessDate: fInfo.AccessDate,
-            CreationDate: fInfo.CreationDate,
-            ModificationDate: fInfo.ModificationDate,
-            hash,
-          })
-            .filter(([, value]) => value !== undefined && value !== null)
-            .map(([key, value]) => [key, String(value)]),
-        ),
+        Metadata: {
+          ...Object.fromEntries(
+            FILE_INFO_FIELDS.map(([key]) => [key, fInfo[key]])
+              .filter(([, value]) => value !== undefined && value !== null)
+              .map(([key, value]) => [key, String(value)]),
+          ),
+          hash,
+        },
       },
     });
 
