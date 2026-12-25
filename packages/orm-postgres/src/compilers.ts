@@ -21,16 +21,10 @@ export class PostgresTableExistsCompiler implements TableExistsCompiler {
     // database holds many schemas, and a connection cannot ask about another database at
     // all. Unqualified checks go against current_schema() — the head of search_path —
     // which is where an unqualified CREATE TABLE would land the table.
-    if (this.builder.Database) {
-      return {
-        bindings: [this.builder.Table, this.builder.Database],
-        expression: `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = ? LIMIT 1`,
-      };
-    }
-
+    const { Table: table, Database: schema } = this.builder;
     return {
-      bindings: [this.builder.Table],
-      expression: `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = current_schema() LIMIT 1`,
+      bindings: schema ? [table, schema] : [table],
+      expression: `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = ${schema ? '?' : 'current_schema()'} LIMIT 1`,
     };
   }
 }

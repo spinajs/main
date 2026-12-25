@@ -1,7 +1,6 @@
 /** One row of `information_schema.columns` — only the fields tableInfo() reads. */
 export interface ITableColumnInfo {
   column_name: string;
-  data_type: string;
   udt_name: string;
   is_nullable: 'YES' | 'NO';
   column_default: string | null;
