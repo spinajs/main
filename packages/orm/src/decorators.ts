@@ -10,13 +10,13 @@ import 'reflect-metadata';
 import type { ModelBase } from './model.js';
 import type { ColumnName } from './typing.js';
 import { InvalidOperation, InvalidArgument } from '@spinajs/exceptions';
+import { captureSourceFile } from '@spinajs/util';
 import { ManyQueryRelationList } from './relation-objects.js';
 import type { Relation } from './relation-objects.js';
 import { Orm } from './orm.js';
 import { MODELS, MIGRATIONS, ORM_RELATION_HAS_MANY_FACTORY, ORM_RELATION_HAS_MANY_TO_MANY_FACTORY } from './tokens.js';
 import { MODEL_DESCTRIPTION_SYMBOL, MIGRATION_DESCRIPTION_SYMBOL } from './symbols.js';
 import { extractModelDescriptor, createDefaultModelDescriptor } from './descriptor.js';
-import { captureSourceFile } from './source-file.js';
 import { OrmException } from './exceptions.js';
 
 export { MODEL_DESCTRIPTION_SYMBOL, MIGRATION_DESCRIPTION_SYMBOL } from './symbols.js';
@@ -173,12 +173,6 @@ export function extractDecoratorDescriptor(callback: (model: IModelDescriptor, t
 }
 
 /**
- * The frames that sit between `@Migration()` and the migration's own file: this module, and the
- * transpiler / metadata helpers that call into it.
- */
-const MIGRATION_SOURCE_SKIP_MARKERS = ['decorators.ts', 'decorators.js', 'source-file.ts', 'source-file.js', 'tslib', 'reflect-metadata', '__decorate', '__esDecorate', 'node:internal'];
-
-/**
  * Sets migration option
  *
  * @param connection - connection name, must exists in configuration file
@@ -187,7 +181,7 @@ const MIGRATION_SOURCE_SKIP_MARKERS = ['decorators.ts', 'decorators.js', 'source
 export function Migration(connection: string, options?: IMigrationOptions) {
   // captured OUTSIDE the returned function on purpose: this is the frame the user's file called,
   // so the stack still points at their migration source rather than at the decorator application
-  const sourceFile = captureSourceFile(MIGRATION_SOURCE_SKIP_MARKERS);
+  const sourceFile = captureSourceFile(['decorators.ts', 'decorators.js']);
 
   return (target: any) => {
     // Static properties are inherited through the constructor's prototype chain. A plain

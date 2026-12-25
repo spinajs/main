@@ -364,7 +364,6 @@
   "buildTargetSchema",
   "bumpVersionRow",
   "captureReadScope",
-  "captureSourceFile",
   "columnCall",
   "columnDrift",
   "columnKind",

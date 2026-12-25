@@ -1,6 +1,7 @@
 import { Class, DI, getInheritedDescriptor } from '@spinajs/di';
-import { BasePolicy, captureControllerSourceFile, IPolicyGroup } from '@spinajs/http';
+import { BasePolicy, IPolicyGroup } from '@spinajs/http';
 import type { ContractShape, SocketContract } from '@spinajs/http-socket-common';
+import { captureSourceFile } from '@spinajs/util';
 import { BaseSocketController } from './controller.js';
 import { ConnectionArg, FromDiArg, PayloadArg, ReasonArg, SignalArg } from './args.js';
 import { ICommandOptions, IEventOptions, ISocketControllerDescriptor, ISocketHandlerDescriptor, ISocketParameter, SOCKET_CONTROLLER_DESCRIPTOR, SocketArg, SocketHandlerKind, SocketMiddleware } from './interfaces.js';
@@ -80,7 +81,7 @@ function Handler(kind: Exclude<SocketHandlerKind, 'unknown'>, name: string | und
 export function SocketController(prefix?: string, options: { contract?: SocketContract<ContractShape> } = {}) {
   const describe = SocketDescriptor((descriptor) => {
     descriptor.Prefix = prefix ? prefix : null;
-    descriptor.SourceFile = captureControllerSourceFile();
+    descriptor.SourceFile = captureSourceFile(['decorators.ts', 'decorators.js', 'descriptor-inheritance']);
     if (options.contract) {
       descriptor.Contract = options.contract;
     }
