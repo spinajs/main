@@ -208,13 +208,11 @@ export class StompQueueClient extends StompConnection {
     const channels = _.isString(channelOrMessage) ? [channelOrMessage] : this.getChannelForMessage(channelOrMessage);
     this.assertSubscribable(channelOrMessage, channels, subscriptionId);
 
-    channels.forEach((c) => {
-      const key = this.subscriptionKey(c, subscriptionId);
-      const existing = this.Subscriptions.get(key);
-
-      const registered = existing?.handlers.get(channelOrMessage);
+    // every channel is checked before any is registered, so a refused class leaves no handler behind
+    for (const c of channels) {
+      const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.get(channelOrMessage);
       if (registered === callback) {
-        return;
+        continue;
       }
       if (registered) {
         throw new InvalidArgument(
@@ -225,6 +223,15 @@ export class StompQueueClient extends StompConnection {
 
       if (durable && !subscriptionId) {
         throw new InvalidArgument(`subscriptionId cannot be empty if using durable subscriptions`);
+      }
+    }
+
+    channels.forEach((c) => {
+      const key = this.subscriptionKey(c, subscriptionId);
+      const existing = this.Subscriptions.get(key);
+
+      if (existing?.handlers.has(channelOrMessage)) {
+        return;
       }
 
       if (existing) {

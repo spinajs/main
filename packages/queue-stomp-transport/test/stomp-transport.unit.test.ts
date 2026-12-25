@@ -484,6 +484,16 @@ describe('stomp queue transport - unit', function () {
       expect(second.called).to.be.false;
     });
 
+    it('refuses a class whose later channel holds another handler, and registers nothing on the earlier one', async () => {
+      const c = await connected();
+      sinon.stub(c, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
+      await c.subscribe(OrderShipped, sinon.stub().resolves());
+      c.unsubscribe('/queue/a');
+
+      await expect(c.subscribe(OrderShipped, sinon.stub().resolves())).to.be.rejectedWith(InvalidArgument, /already has a handler/);
+      expect([...c.subs.keys()]).to.deep.equal(['/queue/b']);
+    });
+
     it('delivers to every message class routed to the same channel and keeps the subscription until the last one leaves', async () => {
       class EventA {}
       class EventB {}
