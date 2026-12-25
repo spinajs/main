@@ -15,14 +15,14 @@ const rejection = (p: Promise<unknown>) =>
 
 describe('the fallback of a fetched value', () => {
   beforeEach(() => {
-    sinon.stub(SecretsManagerClient.prototype, 'send').callsFake((command: unknown) => {
-      const { SecretId } = (command as { input: { SecretId: string } }).input;
-      return Promise.resolve({ SecretString: SecretId === 'json' ? '{"a":1}' : 'not json' });
-    });
-    sinon.stub(SSMClient.prototype, 'send').callsFake((command: unknown) => {
-      const { Name } = (command as { input: { Name?: string } }).input;
-      return Name ? Promise.resolve({ Parameter: { Value: Name === 'json' ? '{"a":1}' : 'not json' } }) : Promise.reject(new Error('AccessDenied'));
-    });
+    const secrets = sinon.stub(SecretsManagerClient.prototype, 'send');
+    secrets.resolves({ SecretString: 'not json' });
+    secrets.withArgs(sinon.match({ input: { SecretId: 'json' } })).resolves({ SecretString: '{"a":1}' });
+
+    const parameters = sinon.stub(SSMClient.prototype, 'send');
+    parameters.rejects(new Error('AccessDenied'));
+    parameters.withArgs(sinon.match({ input: { Name: 'json' } })).resolves({ Parameter: { Value: '{"a":1}' } });
+    parameters.withArgs(sinon.match({ input: { Name: 'text' } })).resolves({ Parameter: { Value: 'not json' } });
   });
 
   afterEach(() => {
