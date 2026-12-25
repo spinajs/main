@@ -1,6 +1,6 @@
 import { Autoinject, NewInstance } from '@spinajs/di';
 import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult } from '@spinajs/orm';
-import { _columnWrap, SqlLiteralQuoter, SqlTextWrapper } from '@spinajs/orm-sql';
+import { _columnWrap, SqlDateTimeWrapper, SqlLiteralQuoter, SqlTextWrapper } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
 
 /**
@@ -47,6 +47,14 @@ export class MySqlLiteralQuoter extends SqlLiteralQuoter {
   // mysql reads a backslash inside a literal as an escape, so doubling quotes alone is not enough
   protected quoteString(value: string): string {
     return mysql.escape(value);
+  }
+}
+
+/** MySQL has no DATETIME() function, and a cast without a precision rounds to the second. */
+@NewInstance()
+export class MySqlDateTimeWrapper extends SqlDateTimeWrapper {
+  public wrap(): string {
+    return `CAST(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)} AS DATETIME(6))`;
   }
 }
 

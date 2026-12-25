@@ -80,7 +80,7 @@ export default {
 
 ## Important behaviour
 
-- Set `assetBasePath` in every request, also for HTML without assets: it is the directory the page may read, and it defaults to the OS temp directory. Relative URLs (`<img src="logo.png">`) resolve against it.
+- `assetBasePath` is the directory the page may read; relative URLs (`<img src="logo.png">`) resolve against it. Without it the page gets no local file.
 - The page may load any `http(s)` address the worker reaches. For HTML that users write, fork a worker with a restricted renderer; see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - `output.path` cannot leave the provider: a path that climbs above its root (`../`) fails the job.
 - In template mode the template is compiled to an HTML string and then rendered like raw HTML. The model does **not** get the `__http_template_port__` and `__http_template_address__` values that `PdfRenderer.renderToFile()` adds; use relative URLs with `assetBasePath` instead.
