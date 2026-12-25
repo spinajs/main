@@ -3,7 +3,7 @@ import { BadRequestResponse } from './badRequest.js';
 
 /**
  * Internall response function.
- * Returns HTTP 403 FORBIDDEN ERROR
+ * Returns HTTP 405 METHOD NOT ALLOWED ERROR
  * @param err - error to send
  */
 
