@@ -8,7 +8,7 @@ export function sourceRef(file: string, pkg = 'test-app'): SourceRef {
   return { file, line: 1, col: 1, package: pkg };
 }
 
-/** A valid, empty v1 manifest for unit tests; `root` becomes `app.root`, against which `app.outDir` (`test`) is resolved. */
+/** A valid, empty manifest for unit tests; `root` becomes `app.root`, against which `app.outDir` (`test`) is resolved. */
 export function testManifest(overrides: Partial<Manifest> & { root?: string } = {}): Manifest {
   const { root, ...rest } = overrides;
   const manifest: Manifest = {
