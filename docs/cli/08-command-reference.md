@@ -26,7 +26,7 @@ These work with every command. `@spinajs/configuration` consumes them and the ar
 | `generate:asyncapi` | `@spinajs/asyncapi` | Writes an AsyncAPI 3.0 document from a manifest |
 | `generate:client` | `@spinajs/client` | Writes a typed HTTP client and socket contracts |
 | `generate:config-types` | `@spinajs/compiler` | Writes the `ConfigPaths` declarations |
-| `configuration:dump` | none | Logs the resolved configuration |
+| `configuration:dump` | none | Prints the resolved configuration |
 | `authz:verify` | `@spinajs/authz-verify` | Checks an app's authorization assertions against its policy IR |
 | `authz:export` | `@spinajs/authz-ir` | Writes the policy IR as an OpenFGA model |
 | `authz:import <model>` | `@spinajs/authz-ir` | Turns an OpenFGA model into an `authz.rebac` config fragment |
@@ -86,7 +86,7 @@ spinajs upgrade --to 4 [--dry-run]
 | `--to <major>` | Required. The only supported value is `4`; any other value throws `Unsupported target major` |
 | `--dry-run` | List the files that would change, write nothing |
 
-Run it from the package root: it visits the files `tsconfig.json` matches. It logs each changed file, each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files. The steps before and after it, and what each codemod changes: [`@spinajs/codemods`](../codemods/README.md).
+Run it from the package root: it visits the files `tsconfig.json` matches. It prints each changed file, and on stderr each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files. The steps before and after it, and what each codemod changes: [`@spinajs/codemods`](../codemods/README.md).
 
 ### `manifest:diff`
 
@@ -201,7 +201,7 @@ spinajs generate:config-types --manifest app.manifest.json --out src/spinajs-con
 spinajs configuration:dump [-p, --path <path>]
 ```
 
-Logs the whole resolved configuration as JSON, or the value at `--path`.
+Prints the whole resolved configuration to stdout as JSON, or the value at `--path`.
 
 ### `authz:verify`
 
@@ -228,7 +228,7 @@ See [the verify command](../authz-verify/03-cli.md).
 spinajs authz:export [--ir <path>] [--format openfga] [-o, --out <path>] [--strict]
 ```
 
-Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.json`) as an OpenFGA model, to stdout or to the `--out` file; missing folders are created. A part of the policy with no exact OpenFGA form is logged as a warning, and with `--strict` it fails the command.
+Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.json`) as an OpenFGA model, to stdout or to the `--out` file; missing folders are created. A part of the policy with no exact OpenFGA form is printed as a warning on stderr, and with `--strict` it fails the command.
 
 ### `authz:import`
 
@@ -236,7 +236,7 @@ Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.js
 spinajs authz:import <model> [--format openfga] [-o, --out <path>] [--strict]
 ```
 
-Reads the OpenFGA model file `<model>` and writes the config fragment `{ "authz": { "rebac": { ... } } }` to `--out` (default `authz.rebac.json`); missing folders are created. A part of the model with no `authz.rebac` form is logged as a warning. With `--strict` it fails the command and nothing is written.
+Reads the OpenFGA model file `<model>` and writes the config fragment `{ "authz": { "rebac": { ... } } }` to `--out` (default `authz.rebac.json`); missing folders are created. A part of the model with no `authz.rebac` form is printed as a warning on stderr. With `--strict` it fails the command and nothing is written.
 
 The options and the mapping of both commands: [OpenFGA](../authz-ir/04-openfga.md).
 
