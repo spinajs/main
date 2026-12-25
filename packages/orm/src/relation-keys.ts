@@ -4,19 +4,31 @@ import { RelationType } from './interfaces.js';
 import type { IModelDescriptor, IRelationDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns } from './primary-keys.js';
+import { snapshotEquals } from './snapshot.js';
+
+interface IHeldTarget {
+  relation: IRelationDescriptor;
+  /** The model's `SingleRelation`, whose `Value` is `target`. */
+  holder: object;
+  target: object;
+}
 
 /** The target each `@BelongsTo` accepted by `accepts` holds. */
-function heldTargets(model: ModelBase, accepts: (relation: IRelationDescriptor) => boolean): Array<{ relation: IRelationDescriptor; target: object }> {
-  const held: Array<{ relation: IRelationDescriptor; target: object }> = [];
+function heldTargets(model: ModelBase, accepts: (relation: IRelationDescriptor) => boolean): IHeldTarget[] {
+  const held: IHeldTarget[] = [];
   for (const [, relation] of model.ModelDescriptor?.Relations ?? []) {
     if (relation.Type !== RelationType.One || !relation.ForeignKey || !accepts(relation)) {
       continue;
     }
 
     const holder: unknown = Reflect.get(model, relation.Name);
-    const target: unknown = holder !== null && typeof holder === 'object' ? Reflect.get(holder, 'Value') : undefined;
+    if (holder === null || typeof holder !== 'object') {
+      continue;
+    }
+
+    const target: unknown = Reflect.get(holder, 'Value');
     if (target !== null && typeof target === 'object') {
-      held.push({ relation, target });
+      held.push({ relation, holder, target });
     }
   }
 
@@ -38,6 +50,32 @@ function heldTargets(model: ModelBase, accepts: (relation: IRelationDescriptor) 
  */
 export function effectiveForeignKeys(model: ModelBase): Map<string, unknown> {
   return new Map(heldTargets(model, (relation) => !relation.Recursive).map(({ relation, target }) => [relation.ForeignKey, Reflect.get(target, relation.PrimaryKey)]));
+}
+
+/**
+ * Points the belongs-to of `member`, a row in the has-many `list` of `owner`, at `owner` when it still holds the owner
+ * the row is stored with. That target decides the foreign key of the write, so the row would stay with its old owner. A
+ * target attached since the row was read is the caller's own move and is kept.
+ */
+export function leaveStoredOwner(member: ModelBase, list: IRelationDescriptor, owner: ModelBase): void {
+  const column = list.ForeignKey;
+  const converter = member.ModelDescriptor?.Columns.find((c) => c.Name === column)?.Converter;
+  const isStored = (key: unknown) => snapshotEquals(member.Snapshot?.Columns.get(column), key, converter);
+  if (member.IsNew || isStored(Reflect.get(owner, list.PrimaryKey))) {
+    return;
+  }
+
+  for (const { relation, holder, target } of heldTargets(member, (r) => r.ForeignKey === column)) {
+    if (isStored(Reflect.get(target, relation.PrimaryKey))) {
+      Reflect.set(holder, 'Value', owner);
+    }
+  }
+}
+
+/** Remembers the target each `@BelongsTo` of `model` holds; the returned function puts them back. */
+export function captureHeldTargets(model: ModelBase): () => void {
+  const held = heldTargets(model, () => true);
+  return () => held.forEach(({ holder, target }) => Reflect.set(holder, 'Value', target));
 }
 
 /**
