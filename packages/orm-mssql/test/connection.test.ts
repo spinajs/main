@@ -82,6 +82,22 @@ describe('mssql reconnect', () => {
     expect(driver.pool).to.eq(opened[1]);
   });
 
+  it('leaves the replaced pool open until its transactions are done', async function () {
+    this.timeout(10_000);
+    const driver = await connected();
+    let used = 1;
+    // a pool with one borrowed connection, as an open transaction holds it
+    Object.assign(opened[0], { _connected: true, pool: { numUsed: () => used, numPendingAcquires: () => 0 } });
+
+    await driver.connect();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(closed).to.deep.eq([]);
+
+    used = 0;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(closed).to.deep.eq([opened[0]]);
+  });
+
   it('keeps the pool it has when the server still refuses', async () => {
     const driver = await connected();
     refuse = 'connect';

@@ -273,10 +273,19 @@ export class MsSqlOrmDriver extends SqlDriver {
 
     const previous = this._connectionPool;
     this._connectionPool = pool;
-    // not awaited: it waits for the statements and transactions still running on that pool
-    if (previous) void this.closePool(previous);
+    if (previous) this.retirePool(previous);
 
     return this;
+  }
+
+  /** Closes a replaced pool once nothing runs on it: `mssql` refuses the next statement of an open transaction as soon as its pool starts to close. */
+  private retirePool(pool: mssql.ConnectionPool): void {
+    if (!pool.connected || pool.borrowed + pool.pending === 0) {
+      void this.closePool(pool);
+      return;
+    }
+
+    setTimeout(() => this.retirePool(pool), 1000).unref();
   }
 
   private async closePool(pool: mssql.ConnectionPool): Promise<void> {
