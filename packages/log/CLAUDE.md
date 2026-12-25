@@ -29,7 +29,7 @@ Suite: `npm test`.
   only the level windows of the targets, and entries replayed from the internal logger go straight to `write()`.
 - **`MinLevel` and `CaptureCallsite` are derived from `Targets`.** Code that changes `Targets` on a live logger calls
   `recomputeGates()`, or calls that the new target wants are dropped before `write()`.
-- **`write()` drops an entry whose `logger` variable is not its own name.** That is why `wrapWrite` removes `logger`,
+- **`write()` drops an entry whose `logger` variable is not its own name.** That is why `createLogEntry()` removes `logger`,
   `level` and `message` from the fields of a call.
 - **A synchronous throw in a filter or target reaches the code that logs.** `write()` collects rejected promises only.
   Catch inside `apply()`; make a target's `write()` async or catch there too.
@@ -50,5 +50,4 @@ Suite: `npm test`.
   labels. Change both.
 - **`LogContext` reads the `AsyncLocalStorage` DI singleton that `@spinajs/http` runs each action in.** The keys
   `requestId`, `perf`, `Tenant` and `Principal` are written by other packages.
-- **Call shapes** (`wrapWrite`) are repeated in `createEntry()` of `packages/internal-logger/src/index.ts`.
 - **`LOG` and `LOG_IMPLEMENTATION`** are also registered by `packages/electron/src/renderer.ts`.

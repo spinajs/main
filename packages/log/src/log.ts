@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 import { Configuration } from "@spinajs/configuration";
 import { DI, IContainer, NewInstance } from "@spinajs/di";
-import { ICommonTargetOptions, LogLevel, ILogOptions, ILogEntry, StrToLogLevel, createLogMessageObject, renderTemplate, ILogRule, ITargetsOption, LogTarget, Log, LogFilter, ILogFilterOptions, ILogTargetDesc, readPersistedLevel, LOG, LOG_IMPLEMENTATION } from "@spinajs/log-common";
+import { ICommonTargetOptions, LogLevel, ILogOptions, ILogEntry, StrToLogLevel, createLogEntry, ILogRule, ITargetsOption, LogTarget, Log, LogFilter, ILogFilterOptions, ILogTargetDesc, readPersistedLevel, LOG, LOG_IMPLEMENTATION } from "@spinajs/log-common";
 import GlobToRegExp from "glob-to-regexp";
 import { InvalidOperation, InvalidOption } from "@spinajs/exceptions";
 import { InternalLoggerProxy } from "@spinajs/internal-logger";
@@ -31,26 +31,7 @@ function wrapWrite(this: Log, level: LogLevel) {
     const extra = (this as FrameworkLogger).CaptureCallsite ? { callsite: captureCallsite() } : undefined;
     const vars = extra ? { ...this.Variables, ...extra } : this.Variables;
 
-    if (err instanceof Error) {
-      return this.write(createLogMessageObject(err, message, level, this.Name, vars, ...args));
-    } else if (err !== null && typeof err === "object" && !Array.isArray(err)) {
-      // merging-object form: `err` is a bag of structured fields, `message` is a
-      // `${field}` template ( see renderTemplate ), the rest are printf args. Fields are spread into Variables
-      // ( so a nested `error` key still runs the serializer ).
-      const fields = err as Record<string, unknown>;
-      const fmt = typeof message === "string" ? renderTemplate(message, fields, args.length !== 0) : "";
-      // core fields stay owned by the entry; a `logger` field would also make write() drop it
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { logger: _logger, level: _level, message: _message, ...entryFields } = fields;
-      return this.write(createLogMessageObject(null as any, fmt, level, this.Name, { ...vars, ...entryFields }, ...args));
-    } else {
-      const sErr = err as string;
-      if (message !== undefined) {
-        return this.write(createLogMessageObject(sErr, null as any, level, this.Name, vars, ...[message, ...args]));
-      } else {
-        return this.write(createLogMessageObject(sErr, null as any, level, this.Name, vars, ...args));
-      }
-    }
+    return this.write(createLogEntry(err, message, level, this.Name, vars, args));
   };
 }
 

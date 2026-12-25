@@ -17,4 +17,3 @@ Test, from `packages/internal-logger`:
   back; the rules of the targets do.
 - **State is static on `InternalLogger`,** one buffer per process, capped at `LogBufferLimit` with the oldest dropped.
   Assign it as `InternalLogger.LogBuffer`: through a subclass name it creates a second buffer.
-- **`createEntry()` repeats the call shapes of `wrapWrite`** in `packages/log/src/log.ts`. Change both.
