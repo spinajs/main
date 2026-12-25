@@ -206,7 +206,7 @@ runs inside a tenant on a connection of that tenant. The rules below are for row
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents, characters a collation may ignore or surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
 | an insert or update of a tenant table that sets a foreign key to a tenant model (declared by a `@BelongsTo` on the written model or a `@HasMany` on the target) to a value that names no row of the written row's tenant: a row of another tenant, or no row at all (`InvoiceTag.insert({ tag_id: <a tag of t2> })` inside `t1`) | `TenantMismatch`, in every scope, with or without a model, through `update(data)` too. In the all-tenants scope the tenant is the inserted row's, or for an update that of each row it changes. `NULL` is not checked. A raw SQL value for such a key, and an `increment()` of it, are refused with `InvalidOperation` |
-| `@Tenant({ isolation: 'schema' })` | `NotSupported`: schema placements are not available yet |
+| `@Tenant({ isolation: 'schema' })` on a connection that cannot serve [schema mode](05-schema-mode.md#which-connections-serve-schema-mode): MySQL, MSSQL, SQLite, or PGlite without `Options.Shared` | `NotSupported` (`TEN006`) |
 | a statement marked with `query.Context.unconfined`: the reads of an audit trail that answer a state from every scope's events (orm-history's `asOf`, `latest`, `latestBefore` and its coverage, replay-orm's history reads, a trail read with `allScopes: true`) | `NotSupported` inside a tenant, also with no tenant model registered and for such a select embedded in another statement: those reads need the rows of every tenant; allowed with no scope and inside `runAcrossTenants(reason)` |
 
 `archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
@@ -383,8 +383,10 @@ collation treats as the tenant column is not caught there.
 - A builder executes once: awaiting it again returns the first result, in whatever scope, with no query and no
   middleware.
 - A model instance gets the tenant column set before the ORM converts it, so it holds the tenant id after the insert and reads clean. A plain object (`Model.insert({...})`) gets the column from the middleware and is not changed.
-- `relation.update()` and `relation.sync()` of a one-to-many list write their changed members as upserts, so on a tenant
-  target model they throw `NotSupported` inside a tenant. A many-to-many list inserts an unsaved member the same way.
+- `relation.update()` and `relation.sync()` of a one-to-many list write a new member that carries a key value as an
+  upsert, so on a tenant target model they throw `NotSupported` for it inside a tenant. A new member without a key is a
+  plain insert and a changed loaded one an update; both are written. A many-to-many list inserts an unsaved member as an
+  upsert.
 - A many-to-many list's `update()` and `sync()` write the link of a saved member as a plain insert on the junction
   model, so a tenant junction model gets the tenant column from the middleware: inside a tenant the link is written for
   that tenant, also when the member is linked only in another tenant (that tenant's row is left as it is). Junction data

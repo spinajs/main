@@ -174,7 +174,7 @@ sequenceDiagram
 - **`spinajs build` reads `lib/`, not `src/`.** Compile first; a build that finds no `system.dirs` mapping to the app stops with `CMP007`.
 - **Build where the app runs.** Run it from the app's folder with the same `APP_ENV`, `--app`, `--apppath` and `--config-path` as the deployment, or the hashes differ and classes outside the scanned dirs are missing (`CMP006`).
 - **Rebuild the manifest after every change** to a controller, DTO, model, migration, schedule or `@spinajs/*` version. No mode notices every source change made after the build: a new controller is not loaded, and a changed DTO is checked against its old schema ([When to build again](../build-to-running-app.md#when-to-build-again)).
-- **`require` before the manifest exists.** `spinajs build` loads the same configuration as the app, so with `system.manifest.mode: 'require'` in `app.prod.ts` it stops with `ManifestMissing`. Set `SPINAJS_MANIFEST_MODE=require` only where the app starts, as the second stage of the Dockerfile does.
+- **`require` before the manifest exists.** Commands such as `spinajs migrate-up` stop with `ManifestMissing` when `require` is set and there is no manifest. Run `spinajs build` first, or set `SPINAJS_MANIFEST_MODE=require` only where the app starts, as the second stage of the Dockerfile does.
 - **`prefer` is not a safety net.** It falls back to discovery when the file is missing and skips what it cannot verify. Run production and CI in `require`.
 - **Config arrays replace.** Your `http.middlewares` list drops the shipped ones; start from `defaultMiddlewares()` when you change it.
 - **The public cookie secret.** `http.cookie.secret` keeps a public default; outside development and test the session cookie refuses it. Set it from the environment.

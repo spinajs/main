@@ -11,4 +11,9 @@ export class CoockieParams extends BaseController {
   public signed(@Cookie(true) name: string) {
     return new Ok({ name });
   }
+
+  @Get()
+  public flag(@Cookie() b: boolean) {
+    return new Ok({ b });
+  }
 }

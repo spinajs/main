@@ -277,7 +277,7 @@ To see a holder: `SELECT IS_USED_LOCK('spinajs_mig_…')` returns the connection
 - `ping()` bypasses `Lifecycle.withReconnect()`, so a dead server does not turn every probe into a reconnect loop.
 - `OrmException` from a failed statement carries the bindings (`params`). Log it with care when bindings hold personal data.
 - Size `Pool.Max` against the server's `max_connections`: each process and each connection entry opens its own pool.
-- The server's `sql_mode` must not contain `NO_BACKSLASH_ESCAPES`: `mysql2` escapes every bound value with backslashes. See [Literal quoting](07-set-membership-and-literals.md#configuration).
+- The server's `sql_mode` must not contain `NO_BACKSLASH_ESCAPES`: `mysql2` escapes every bound value with backslashes. `connect()` reads the mode and rejects with an `OrmException` when it is set. The mode is read when a pool opens, not on each connection the pool adds later: do not turn it on while an application runs. See [Literal quoting](07-set-membership-and-literals.md#configuration).
 - `openDedicatedConnection(programName?)` (public) opens a `mysql2/promise` connection outside the pool with the same settings, session zone and collation; `programName` becomes its `program_name` connection attribute. The caller ends it. Use it for a lock or a session that must outlive one statement.
 - `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, not `OrmException`: a `catch` that tests `instanceof OrmException` does not see duplicates. See [Errors](#errors).
 - The constraint names come from the server's message text. A server running with a non-English `lc_messages` reports the right class but leaves `constraint`, `table` and `columns` empty.

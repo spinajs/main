@@ -20,7 +20,7 @@ The manifest describes the compiled app, and it records the configuration the bu
 3. **Optionally run `spinajs doctor`** on the manifest: `spinajs doctor --format github` in CI, plain `spinajs doctor` in a Dockerfile.
 4. **Optionally pre-build the controller cache** if the image also runs with `system.manifest.mode` `off`: `spinajs http:controllers:cache`. With a manifest in effect the cache is not read for parameter names ([Controller cache and CLI](../http/21-controller-cache-and-cli.md)).
 5. **Ship** `lib/`, `app.manifest.json`, `package.json` and a production `node_modules`. In `require` mode the runtime loads neither `typescript` nor the compiler, and `glob` only for a translation or schema dir that exists, a package fragment without `configFiles` or a config dir with glob syntax in its path ([Modes](04-runtime-modes.md#modes)). Keep `glob` installed: the packages still depend on it.
-6. **Start the app with the manifest on:** set `SPINAJS_MANIFEST_MODE=require` where the app starts. `system.manifest.mode` in a config file works too, but `spinajs build` reads the same file and with `require` it stops while there is no manifest: then run step 2 with `SPINAJS_MANIFEST_MODE=off`.
+6. **Start the app with the manifest on:** set `SPINAJS_MANIFEST_MODE=require` where the app starts. `system.manifest.mode` in a config file works too; `spinajs build` ignores the mode.
 
 A Dockerfile that follows these steps (an illustration of the order, not a tested image):
 

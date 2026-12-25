@@ -42,7 +42,8 @@ export function timeoutStrategy<T>(options: TimeoutStrategyOptions | TimeSpanLik
         const error = new TimeoutRejectedException(`Operation timed out after ${timeout.toString()}`);
         controller.abort(error);
 
-        Promise.resolve(opts.OnTimeout?.({ Timeout: timeout, Context: ctx })).finally(() => reject(error));
+        const onTimeout = async () => opts.OnTimeout?.({ Timeout: timeout, Context: ctx });
+        onTimeout().then(() => reject(error)).catch(reject);
       }, timeout.totalMilliseconds);
     });
 

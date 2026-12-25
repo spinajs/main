@@ -94,7 +94,7 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `CURRENT_DATE()` is MySQL. |
 | `TableCloneQueryCompiler` | `SqlTableCloneQueryCompiler` | MySQL syntax (`CREATE TABLE ... LIKE`). |
 
-Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `OrderByQueryCompiler`, `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target).
+Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `OrderByQueryCompiler`, `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target), `DateWrapper` and `DateTimeWrapper` (when the engine has no `DATE()` or `DATETIME()` function).
 
 Override for speed or correctness when the engine allows it: `InStatement`, to bind a long `whereIn()` list as one parameter (`listExpression()`, `listBinding()`, `listThreshold`; see [Statements](03-statements.md#services-and-extension-points)), and `StartsWithStatement`, when the engine's `LIKE` has more wildcards than `%` and `_` (`pattern()`).
 
@@ -140,7 +140,8 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `TextWrapper` | (SqlDriver, `TEXT`) | `MySqlTextWrapper` (`CHAR`) | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | (SqlDriver, `TEXT`) |
 | `JoinStatement` | `SqlLiteJoinStatement` | (SqlDriver) | `MsSqlJoinStatement` | `PostgresJoinStatement` |
 | `WhereStatement` | (SqlDriver) | (SqlDriver) | `MsSqlWhereStatement` | (SqlDriver) |
-| `DateTimeWrapper` | (SqlDriver, `DATETIME()`) | (SqlDriver) | (SqlDriver) | `PostgresDateTimeWrapper` (`CAST(... AS TIMESTAMP)`) |
+| `DateTimeWrapper` | (SqlDriver, `DATETIME()`) | `MySqlDateTimeWrapper` (`CAST(... AS DATETIME(6))`) | `MsSqlDateTimeWrapper` (`CAST(... AS DATETIMEOFFSET)`) | `PostgresDateTimeWrapper` (`CAST(... AS TIMESTAMP)`) |
+| `DateWrapper` | (SqlDriver, `DATE()`) | (SqlDriver) | `MsSqlDateWrapper` (the UTC date) | (SqlDriver) |
 | Session settings and row level security compilers and statements | (SqlDriver, throw) | (SqlDriver, throw) | (SqlDriver, throw) | `Postgres*` |
 | Other | `SqliteModelToSqlConverter` as `ModelToSqlConverter` | | `MsSqlMigrationService` as `DefaultMigrationService` | `PostgresJsonValueConverter` as `JsonValueConverter` |
 
