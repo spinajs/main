@@ -48,8 +48,7 @@
     "@spinajs/configuration-common": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/fs": "3.0.23",
-    "@spinajs/internal-logger": "3.0.23",
-    "@aws-sdk/client-secrets-manager": "^3.709.0"
+    "@spinajs/internal-logger": "3.0.23"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {
