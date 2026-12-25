@@ -32,8 +32,22 @@ class ProbeFlushTarget extends LogTarget<ICommonTargetOptions> {
   }
 }
 
+class ThrowingTarget extends LogTarget<ICommonTargetOptions> {
+  public write(): void {
+    throw new Error('probe broken target');
+  }
+}
+
+/** The logger of the handlers fails before it reaches the console; the loggers used in the boot work. */
+const failing = (type: string) => ({
+  targets: [{ name: 'Failing', type }, ...CONSOLE.targets],
+  rules: [{ name: 'process', level: 'trace', target: 'Failing' }, ...CONSOLE.rules],
+});
+
 function loggerConfiguration(): unknown {
   if (mode.startsWith('invalid')) return { targets: 'not-a-list' };
+  if (mode.endsWith('-unregistered-target')) return failing('NotRegisteredTarget');
+  if (mode.endsWith('-throwing-target')) return failing('ThrowingTarget');
   const flushed = { targets: [...CONSOLE.targets, { name: 'Probe', type: 'ProbeFlushTarget' }], rules: [...CONSOLE.rules, { name: '*', level: 'trace', target: 'Probe' }] };
   const logger = mode.includes('-flush') ? flushed : CONSOLE;
   return mode.endsWith('-keep') ? { ...logger, exitOnUncaught: false } : logger;
@@ -59,6 +73,7 @@ async function boot(): Promise<void> {
 
 DI.register(ProbeConfiguration).as(Configuration);
 DI.register(ProbeFlushTarget).as('ProbeFlushTarget');
+DI.register(ThrowingTarget).as('ThrowingTarget');
 
 const listenerCounts = (): string => `${process.listenerCount('unhandledRejection')},${process.listenerCount('uncaughtException')}`;
 const printListeners = (label: string): void => void process.stdout.write(`__PROBE__${label}:${listenerCounts()}__PROBE__\n`);
