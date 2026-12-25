@@ -78,33 +78,38 @@ export class ReportingConfiguration extends FrameworkConfiguration {
 
 ### Handle routing: custom implementation
 
-Override `usesWriter()` when some reads must see the writer's state: tables `ATTACH`ed on the writer, `TEMP` tables, or data a bulk job writes in many small autocommit steps. Call `super.usesWriter()` for every other case, so transactions keep their guarantee. A read sent to the writer this way also waits at the writer gate while another async path has a transaction open, so it never sees that transaction's uncommitted rows.
+Override `usesWriter()` when some reads must see the writer's state: tables `ATTACH`ed on the writer, or `TEMP` tables. Call `super.usesWriter()` for every other case, so transactions keep their guarantee. A read sent to the writer this way also waits at the writer gate while another async path has a transaction open, so it never sees that transaction's uncommitted rows.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { QueryContext } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
-/** Sends every read to the writer while a nightly import runs, so readers never see a half-imported batch from another handle. */
-@Injectable('orm-driver-sqlite-import-aware')
+/** Sends every read to the writer while an archive file is attached: the read handles do not see it. */
+@Injectable('orm-driver-sqlite-archive-aware')
 @NewInstance()
-export class ImportAwareSqliteDriver extends SqliteOrmDriver {
-  public ImportRunning = false;
+export class ArchiveAwareSqliteDriver extends SqliteOrmDriver {
+  private archiveAttached = false;
 
   protected usesWriter(queryContext: QueryContext): boolean {
-    return this.ImportRunning || super.usesWriter(queryContext);
+    return this.archiveAttached || super.usesWriter(queryContext);
+  }
+
+  /** One archive at a time: a second call fails while the first runs. */
+  public async withArchive<T>(filename: string, read: () => Promise<T>): Promise<T> {
+    await this.executeOnDb('ATTACH DATABASE ? AS archive', [filename], QueryContext.Schema);
+    this.archiveAttached = true;
+    try {
+      return await read();
+    } finally {
+      this.archiveAttached = false;
+      await this.executeOnDb('DETACH DATABASE archive', [], QueryContext.Schema);
+    }
   }
 }
 
-export async function nightlyImport(driver: ImportAwareSqliteDriver, rows: Array<{ Sku: string; Qty: number }>) {
-  driver.ImportRunning = true;
-  try {
-    for (const row of rows) {
-      await driver.insert().into('stock').values(row);
-    }
-  } finally {
-    driver.ImportRunning = false;
-  }
+export async function ordersOfYear(driver: ArchiveAwareSqliteDriver, year: number) {
+  return await driver.withArchive(`./data/orders-${year}.sqlite`, async () => await driver.select().from('orders').database('archive'));
 }
 ```
 
