@@ -230,15 +230,11 @@ export class SqlLimitQueryCompiler extends LimitQueryCompiler {
 @NewInstance()
 export class SqlGroupByCompiler implements IGroupByCompiler {
   public group(builder: IGroupByBuilder): ICompilerOutput {
-    const bindings: any[] = [];
-    let stmt = ' GROUP BY ';
     const builds = builder.GroupStatements.map((x) => x.build());
 
-    stmt += builds.map((x) => x.Statements).join(',');
-
     return {
-      bindings,
-      expression: builds.length != 0 ? stmt : '',
+      bindings: builds.flatMap((x): unknown[] => x.Bindings ?? []),
+      expression: builds.length !== 0 ? ` GROUP BY ${builds.map((x) => x.Statements).join(',')}` : '',
     };
   }
 }

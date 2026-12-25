@@ -1465,6 +1465,13 @@ describe('Select query builder', () => {
     expect(result.expression).to.equal('SELECT `id`,`parent_id`,`slug` FROM `roles` GROUP BY DATE(`CreatedAt`)');
   });
 
+  it('group by raw binds its parameters after the where values', () => {
+    const result = sqb().from('roles').count('id').where('parent_id', 1).groupBy(RawQuery.create('DATE_FORMAT(`CreatedAt`, ?)', ['%Y'])).groupBy('slug').take(3).toDB();
+
+    expect(result.expression).to.equal('SELECT COUNT(`id`) as `count` FROM `roles` WHERE `parent_id` = ? GROUP BY DATE_FORMAT(`CreatedAt`, ?),`slug` LIMIT ?');
+    expect(result.bindings).to.deep.equal([1, '%Y', 3]);
+  });
+
   it('clone() preserves group by (B18)', () => {
     const query = sqb().groupBy('Category').from('roles').columns(['id', 'parent_id', 'slug']);
     const cloned = query.clone().toDB();
