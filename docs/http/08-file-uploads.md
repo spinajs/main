@@ -53,7 +53,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `@File(options?)` | parameter | `IUploadOptions` | One uploaded file (or an array when the parameter type is an array). |
 | `@Files(options?)` | parameter | `IUploadOptions` | Always an array, even for one file. |
-| `@CsvFile(options?)` | parameter | `ICsvOptions`: `csv-parse` options, plus `Schema` (row JSON schema) and `DeleteFile` | Parsed, validated and hydrated rows. |
+| `@CsvFile(options?)` | parameter | `csv-parse` options, plus `Schema` (row JSON schema) and `DeleteFile` | Parsed, validated and hydrated rows. |
 | `@JsonFile(options?)` | parameter | `IUploadOptions` without `fs`, plus `DeleteFile` | The parsed content of an uploaded JSON file, as plain data: it goes through the [input filters](07-argument-input-filters.md) but is not validated or built into a class. A missing file or malformed JSON gives `BadRequest` (400). |
 | `@FormField(schema?, options?)` | parameter | JSON schema; formidable options | One text field. |
 | `@Form(options?)` | parameter | `IFormOptions` (formidable options), used when this argument is the one that parses the form | All text fields as one object of the parameter type. |
@@ -84,7 +84,6 @@ All options are passed to `formidable` as well.
 | `maxFields` | `number` | 1000 | Number of text fields; `0` for no limit. |
 | `maxFieldsSize` | `number` | 20 MB | Bytes of all text fields together. |
 | `encoding` | `string` | `'utf-8'` | Field encoding. |
-| `multiples` | `boolean` | | No effect. |
 
 ### `IUploadedFile`
 
@@ -140,7 +139,6 @@ export default {
 - Every file of the request is written to the upload directory, also a file in a field no argument names, and also on a route with only `@FormField()` or `@Form()`. Clean the directory periodically.
 - With several file arguments on one action, only one of them gives its `maxFileSize` and other parser options to the parse. Give all of them the same values.
 - `Name` and `Type` come from the client. Validate the content with `FileValidationMiddleware` and `Info`, not with `Type`.
-- `@CsvFile()` takes `csv-parse` options typed as `CsvParseOptions`; pass `Schema` and `DeleteFile` in a variable, not an object literal, to get past the excess-property check.
 - The upload provider must be local (`fsNative`): formidable writes to disk before anything else runs.
 
 ## Best practices
@@ -194,14 +192,11 @@ export class ContactRow {
   }
 }
 
-// In a variable: Schema and DeleteFile are not csv-parse options.
-const CSV_OPTIONS = { delimiter: ';', columns: ['email', 'name'], from: 2, DeleteFile: true };
-
 @BasePath('contacts')
 export class ContactsImportController extends BaseController {
   /** POST /contacts/import  multipart, field "contacts" = contacts.csv */
   @Post('import')
-  public import(@CsvFile(CSV_OPTIONS) @Type(Array.ofType(ContactRow)) contacts: ContactRow[]) {
+  public import(@CsvFile({ delimiter: ';', columns: ['email', 'name'], from: 2, DeleteFile: true }) @Type(Array.ofType(ContactRow)) contacts: ContactRow[]) {
     return new Ok({ imported: contacts.length });
   }
 }
