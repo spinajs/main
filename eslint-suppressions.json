@@ -6162,7 +6162,7 @@
   },
   "packages/orm/src/decorators.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 31
+      "count": 15
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 25
