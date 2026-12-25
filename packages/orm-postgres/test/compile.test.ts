@@ -255,6 +255,17 @@ describe('postgres SQL compilation', function () {
       expect(() => iqb().into('users', 'archive').values({ id: 1 }).toDB()).to.throw(NotSupported, ".database('archive')");
     });
 
+    it('refuses insert-or-replace, also next to an upsert clause', () => {
+      const insert = () => iqb().into('users').values({ id: 1, email: 'a@b.c' }).orReplace();
+
+      expect(() => insert().toDB()).to.throw(NotSupported, 'insert into users with orReplace()');
+      expect(() => {
+        const query = insert();
+        query.onDuplicate('id').update(['email']);
+        query.toDB();
+      }).to.throw(NotSupported, 'insert into users with orReplace()');
+    });
+
     it('spells insert-or-ignore as ON CONFLICT DO NOTHING, not INSERT IGNORE', () => {
       const result = iqb().into('users').values({ id: 1, email: 'spine@spine.pl' }).orIgnore().toDB();
 

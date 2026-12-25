@@ -6,7 +6,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DateTime } from 'luxon';
 import { ClientSecretCredential } from '@azure/identity';
-import { Client, ClientOptions, GraphError, ResponseType } from '@microsoft/microsoft-graph-client';
+import { Client, ClientOptions, GraphError, Middleware, MiddlewareFactory, ResponseType } from '@microsoft/microsoft-graph-client';
 
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
@@ -127,16 +127,32 @@ export class fsOneDrive extends fs {
       authorityHost: this.Config.aad_endpoint,
     });
 
-    this.Client = Client.initWithMiddleware({
-      debugLogging: this.Options.debug,
-      authProvider: {
-        getAccessToken: async () => {
-          const token = await this.OneDriveCredentials.getToken((this.constructor as typeof fsOneDrive).GRAPH_SCOPE);
-          return token?.token ?? '';
-        },
+    const middleware = MiddlewareFactory.getDefaultMiddlewareChain({
+      getAccessToken: async () => {
+        const token = await this.OneDriveCredentials.getToken((this.constructor as typeof fsOneDrive).GRAPH_SCOPE);
+        return token?.token ?? '';
       },
-      ...this.graphHost(),
     });
+    if (this.Options.debug) {
+      middleware.unshift(this.requestLog());
+    }
+
+    this.Client = Client.initWithMiddleware({ middleware, ...this.graphHost() });
+  }
+
+  /** Logs every Graph request. The client's own `debugLogging` can only print to the console. */
+  protected requestLog(): Middleware {
+    let next: Middleware;
+    return {
+      setNext: (middleware) => {
+        next = middleware;
+      },
+      execute: (context) => {
+        const url = typeof context.request === 'string' ? context.request : context.request.url;
+        this.Logger.debug({ provider: this.Name, method: context.options?.method, url }, 'Graph request of ${provider}: ${method} ${url}');
+        return next.execute(context);
+      },
+    };
   }
 
   /**

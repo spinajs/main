@@ -18,7 +18,7 @@ export function stamp(query: InsertQueryBuilder, entry: TenantModelEntry, scope:
   }
   // The update half of an upsert changes the row its conflict target finds, in whatever tenant that row is.
   if (query.Update || query.Replace) {
-    throw new NotSupported(`tenancy-orm: insert into ${entry.table} with onDuplicate() or orReplace() could change a row of another tenant; upserts on tenant models land with v4-td-03c-row-mode-writes`);
+    throw new NotSupported(`tenancy-orm: insert into ${entry.table} with onDuplicate() or orReplace() could change a row of another tenant; upserts on tenant models are refused inside a tenant, so read the row first, then insert or update it`);
   }
   const tenant = scope.tenant.id;
   const other = values.find((value) => value !== undefined && value !== null && value !== tenant);
