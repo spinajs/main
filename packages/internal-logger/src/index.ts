@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { Bootstrapper, DI, Injectable, NewInstance } from "@spinajs/di";
 import { Configuration, format } from "@spinajs/configuration-common";
-import { ILogEntry, LogLevel, createLogEntry, createLogMessageObject, Log, LogVariables, LOG } from "@spinajs/log-common";
+import { ILogEntry, LogLevel, consoleByLevel, createLogEntry, createLogMessageObject, Log, LogVariables, LOG } from "@spinajs/log-common";
 import _ from "lodash";
 import { DateTime } from "luxon";
 
@@ -71,19 +71,7 @@ export class InternalLogger extends Bootstrapper {
     [LogLevel.Fatal]: whiteBgRed,
     [LogLevel.Security]: yellowBgRed,
   });
-  protected StdConsoleCallbackMap = {
-    [LogLevel.Error]: console.error,
-    [LogLevel.Fatal]: console.error,
-    [LogLevel.Security]: console.error,
-
-    [LogLevel.Info]: console.log,
-    [LogLevel.Success]: console.log,
-
-    [LogLevel.Trace]: console.debug,
-    [LogLevel.Debug]: console.debug,
-
-    [LogLevel.Warn]: console.warn,
-  };
+  protected StdConsoleCallbackMap = consoleByLevel();
 
   // Per process, not per instance: a restored DI container resolves a new bootstrapper for every app it boots.
   private static exitDumpAttached = false;

@@ -32,6 +32,7 @@ The level enum, its name maps, the OpenTelemetry severity mapping, and the runti
 | `LogLevelToSeverityNumber` | `LogLevel` to OpenTelemetry `SeverityNumber` (1 to 24). `Success` sits in the INFO band, `Security` at the top of the FATAL band. |
 | `SILENT_LEVEL` | `LogLevel.Security + 1` (`1000`). `disableAll()` sets it, so even `security()` is gated out. |
 | `normalizeLevel(level)` | Returns a number as it is; maps a name through `StrToLogLevel`; throws `Error('Invalid log level: <name>')` for an unknown name. |
+| `consoleByLevel()` | Returns a new map from `LogLevel` to the `console` method that prints it, eg. `console.warn` for `Warn`. For a target that writes to the console. |
 
 ### Runtime level control
 
