@@ -14,7 +14,7 @@ Members a subclass can use or shadow:
 | Member | Kind | Use |
 | --- | --- | --- |
 | `Options` | public, the provider entry | Read your own extra keys from it. |
-| `AwsConfig` | protected, `@Config('fs.s3.config')` getter | Shadow per instance or redeclare with another `@Config` path for different credentials. |
+| `AwsConfig` | protected, `@Config('fs.s3.config')` getter | Redeclare with another `@Config` path for different credentials. |
 | `S3` | protected `S3Client` | Send any `@aws-sdk/client-s3` command; set in `resolve()`. |
 | `TempFs` | protected, `@FileSystem('fs-temp-s3')` getter | Redeclare with another `@FileSystem()` name. |
 | `FileInfo` | protected `FileInfoService` | Used by `upload()`. |
@@ -38,49 +38,37 @@ Members a subclass can use or shadow:
 
 ### S3 provider: credentials per provider
 
-`fs.s3.config` is shared by every `fsS3`. This subclass reads AWS settings from an `aws` key of its own provider entry, so each bucket can live in another account or region. `AwsConfig` is a getter on the `fsS3` prototype; an own property defined on the instance shadows it. `@OptionsSchema` declares the new key; the rest of the entry keeps the schema of `fsS3`.
+`fs.s3.config` is shared by every `fsS3`. For a bucket in another account or region, redeclare `AwsConfig` in a subclass with another configuration path. Write one subclass per account; its provider entries share those settings.
 
 ```ts sample
 import { S3ClientConfig } from '@aws-sdk/client-s3';
-import { FrameworkConfiguration, OptionsSchema } from '@spinajs/configuration';
+import { Config, FrameworkConfiguration } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsS3 } from '@spinajs/fs-s3';
 
-type S3ProviderOptions = ConstructorParameters<typeof fsS3>[0];
-
 @Injectable('fs')
 @PerInstanceCheck()
-@OptionsSchema({ type: 'object', required: ['aws'], properties: { aws: { type: 'object' } } })
-export class fsS3Account extends fsS3 {
-  constructor(options: S3ProviderOptions & { aws: S3ClientConfig }) {
-    super(options);
-    Object.defineProperty(this, 'AwsConfig', { value: options.aws });
-  }
+export class fsS3Partner extends fsS3 {
+  @Config('fs.s3.partner')
+  protected AwsConfig: S3ClientConfig;
 }
 
 export class AppConfiguration extends FrameworkConfiguration {
   protected onLoad() {
     return {
       fs: {
-        providers: [
-          {
-            service: 'fsS3Account',
-            name: 'partner-feed',
-            bucket: 'partner-feed-eu',
-            createBucketIfNotExists: false,
-            aws: {
-              region: 'eu-west-1',
-              credentials: { accessKeyId: process.env.PARTNER_KEY_ID!, secretAccessKey: process.env.PARTNER_SECRET! },
-            },
+        s3: {
+          partner: {
+            region: 'eu-west-1',
+            credentials: { accessKeyId: process.env.PARTNER_KEY_ID!, secretAccessKey: process.env.PARTNER_SECRET! },
           },
-        ],
+        },
+        providers: [{ service: 'fsS3Partner', name: 'partner-feed', bucket: 'partner-feed-eu', createBucketIfNotExists: false }],
       },
     };
   }
 }
 ```
-
-For one fixed second account, redeclare the property with another path instead: `@Config('fs.s3archive.config') protected AwsConfig: S3ClientConfig;`.
 
 ### S3 provider: set Content-Type on write
 
@@ -165,7 +153,7 @@ export class fsS3Versioned extends fsS3 {
 ## Best practices
 
 - Override one operation at a time and call `super` where the base behaviour still applies.
-- Read custom settings from `this.Options` instead of new global config keys, so each provider entry stays self-contained.
+- Read custom settings from `this.Options` instead of new global config keys, so each provider entry stays self-contained. AWS settings are the exception: `fsS3` reads them from `AwsConfig`.
 - Keep class names stable and unminified: they are configuration values.
 
 ## Related
