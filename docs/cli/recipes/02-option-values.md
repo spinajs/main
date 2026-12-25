@@ -81,8 +81,7 @@ export class ArchiveOrdersCommand extends CliCommand {
 
 4. Put the per-environment value in config. An environment file of the app (`orders.production.js`) wins over the common one when the command runs with `--env production`.
 
-```ts sample
-// src/config/orders.ts
+```ts sample title="src/config/orders.ts"
 const config = {
   orders: {
     archiveDir: '/var/archive/orders',

@@ -52,7 +52,7 @@ Every hook is optional; a middleware implements only those it needs.
 | `onBefore?(ctx): void \| Response \| Promise<void \| Response>` | before the action, in chain order | `IMiddlewareContext` | change `req`, set headers, throw to refuse, return a `Response` to answer |
 | `onAfter?(ctx): void \| Promise<void>` | in the reply pipeline, before the reply is sent | `IReplyContext` | read or change the reply: `ctx.response`, its `data`, the headers on `ctx.res`; read `ctx.error` |
 | `onFinish?(ctx): void \| Promise<void>` | once the response finished or the client went away | `IFinishContext` | log, record metrics; a throw is logged on the `http` logger |
-| `onAround?(invocation, proceed): Promise<void>` | wraps the rest of the chain | `IRouteInvocation` and `proceed` | see [Around middlewares](#around-middlewares) |
+| `onAround?(invocation, proceed): Promise<void>` | wraps the rest of the chain | `IRouteInvocation` and `proceed` | see [Around middlewares](34-around-middlewares.md) |
 | `documentation?(route): IRouteMiddlewareDoc \| undefined` | when an API document is generated, on the instance mounted on the route (`BaseController.MountedMiddlewares(method)`) | the route | describe the answers it gives instead of the route (`responses`), the headers it sets on the route's own success answers (`headers`) and `x-` extensions, and the request headers it reads (`requestHeaders`); see [In API documents](#in-api-documents) |
 
 ### Contexts
@@ -68,7 +68,7 @@ A route middleware's hooks get the route fields set. The fields are optional on 
 
 ### Reading and changing the reply
 
-To read or change the reply of a route, write a middleware and do it in `onAfter(ctx)`: read or replace `ctx.response.data`, set `ctx.response.statusCode`, call `ctx.response.setHeader(name, value)`, or replace `ctx.response`. To observe the reply that was sent, read the `reply` of the `IRouteOutcome` that `proceed()` resolves with in an [`onAround`](#around-middlewares). The response capture behind `proceed()` and `@Idempotent` is internal to `@spinajs/http`: nothing else can attach to it.
+To read or change the reply of a route, write a middleware and do it in `onAfter(ctx)`: read or replace `ctx.response.data`, set `ctx.response.statusCode`, call `ctx.response.setHeader(name, value)`, or replace `ctx.response`. To observe the reply that was sent, read the `reply` of the `IRouteOutcome` that `proceed()` resolves with in an [`onAround`](34-around-middlewares.md). The response capture behind `proceed()` and `@Idempotent` is internal to `@spinajs/http`: nothing else can attach to it.
 
 ### Answering in `onBefore`
 
@@ -110,105 +110,83 @@ The action runs inside the AsyncLocalStorage context of `req.storage`, so the se
 
 When the headers are already sent as the reply pipeline starts, because an action wrote `res` itself (`res.send()`, `res.pipe()`, `res.sendFile()`), no `onAfter` runs: the reply can no longer change. `onFinish` still runs. An action that wrote `res` and returned nothing gets no 404.
 
+### Stage
+
+| `Stage` | Runs |
+| --- | --- |
+| `'beforePolicy'` | before the [policy gate](13-policies.md): it is entered first, so its `onAfter` and `onFinish` see a policy refusal (401, 403) as an error reply. The [`Audit`](../audit-http/01-audit.md) middleware of `@spinajs/audit-http` uses it. The policies always run after the `'beforePolicy'` middlewares: when an `onBefore` answers, the gate still runs, and a refusal replaces that answer; the action never runs. Two answers skip the policies, and the action does not run for either: an `@Idempotent` replay of an unrestricted principal's completed request, made right after this stage ([Replays before the policies](26-idempotency.md#replays-before-the-policies)), and the 504 of a [deadline](29-request-deadlines.md) that already passed. |
+| `'outer'` | right after the policy gate, before every `'inner'` one |
+| `'inner'` (unset) | after every `'outer'` one |
+
+Keep `'beforePolicy'` for middlewares that must observe every request of the route, refused or not: logging, auditing, metrics. It runs for callers the policies would refuse, so it must not trust the principal or do work on its behalf.
+
+An `'outer'` middleware runs right after the policy gate, before every `'inner'` one. An outer middleware that answers alone therefore skips the inner middlewares as well as the action. Within a stage, the [entry order](#entered-middlewares) holds. On the way out the order reverses: `onAfter` and `onFinish` of the inner middlewares run before those of the outer ones, and those of the `'beforePolicy'` ones run last.
+
+### `onRegister`
+
+`onRegister(route, path, controller)` runs once per route, when the route is mounted, and only for enabled middlewares. Check configuration or load an optional dependency there. A throw fails the registration with `RouteRegistrationException`, which names the middleware and the route.
+
+### A reply shaped per principal
+
+A middleware whose `onAfter` shapes the reply for the caller who asked says so on its class, so that a response cache
+can refuse to give that reply to another caller without depending on the middleware's package:
+
+```ts sample
+import { IController, IReplyContext, IRoute, RouteMiddleware } from '@spinajs/http';
+
+declare module '@spinajs/http' {
+  interface IActionLocalStoregeContext {
+    seesCostPrices?: boolean;
+  }
+}
+
+export class HideCostPrices extends RouteMiddleware {
+  public static readonly PerPrincipalReply = true;
+
+  public isEnabled(_route: IRoute, _controller: IController): boolean {
+    return true;
+  }
+
+  public async onAfter({ response, storage, error }: IReplyContext): Promise<void> {
+    if (error !== undefined || storage.seesCostPrices === true) return;
+    const data: unknown = await response.data;
+    if (Array.isArray(data)) response.data = data.map((row: object) => ({ ...row, costPrice: undefined }));
+  }
+}
+```
+
+A consumer reads the member from the class, `'PerPrincipalReply' in type && type.PerPrincipalReply === true`, where
+`type` is the middleware's class or the `constructor` of a mounted instance. Only the value `true` counts: a missing
+member, `'true'` or `1` do not, and neither does an instance property. The member is a `static readonly` with the literal
+type `true`, so a subclass inherits it, and a subclass that redeclares it as `false` does not compile. Do not unset it in
+a subclass: a middleware that does not shape the reply per caller is a separate class.
+
+`AuthzFieldsMiddleware`, the field filter of `@Access(…, { fields: 'filter' })` of `@spinajs/authz-http`
+([Field filters](../authz-http/06-field-filters.md)), declares it. `@ResponseCache` of `@spinajs/cache-http` refuses to
+register a route with `scope: 'tenant'` or `'shared'` that mounts such a middleware on the route or on its controller.
+A `DataTransformer` may declare it too: `AuthzFieldTransformer` (`x-data-transform: authz-fields`) does, and a request
+that names such a transformer runs uncached, whatever the route's scope. Nothing in `@spinajs/http` reads the member.
+On a route that mounts such a middleware, the validator of `@ResponseCache` never answers 304 before the action
+([Tags and validators](../cache-http/01-tags-and-validators.md)).
+
 ## Decorators
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@Middleware(type, ...options)` | class or method | `type`: a `RouteMiddleware` class; `options`: constructor arguments | Adds the middleware to the controller (class) or the route (method). |
 | `@Deadline(ms)` | class or method | positive milliseconds | Adds `DeadlineMiddleware`, which moves the request's deadline earlier, never later; see [Request deadlines](29-request-deadlines.md). |
-| `@Accepts(types)` | class or method | `HttpAcceptHeaders` flags, eg. `HttpAcceptHeaders.JSON \| HttpAcceptHeaders.HTML` | Adds `AcceptsMiddleware`, which refuses the request with `ExpectedResponseUnacceptable`, answered as `NotAcceptable` (406), when the `Accept` header allows none of `types`. |
-| `@Consumes(...types)` | class or method | media types as `req.is()` takes them: `'application/json'`, `'text/*'`, `'json'` | Adds `ConsumesMiddleware`, which refuses a request with a body of none of `types` with `UnsupportedMediaTypeException`, answered as `UnsupportedMediaType` (415). See [`@Consumes`](#consumes). |
-| `@NoCompression()` | class or method | none | Adds `NoCompressionMiddleware`, which keeps the `Compression` server middleware off the replies. See [`@NoCompression`](#nocompression). |
-| `@SlowThreshold(ms)` | class or method | milliseconds, `Infinity` for never | Adds `SlowThresholdMiddleware`: the `SlowRequestWarning` server middleware judges the route's requests against `ms` in place of `http.slowRequest.thresholdMs`. See [`@SlowThreshold`](#slowthreshold). |
+| `@Accepts(types)` | class or method | `HttpAcceptHeaders` flags, eg. `HttpAcceptHeaders.JSON \| HttpAcceptHeaders.HTML` | Adds `AcceptsMiddleware`, which refuses the request with `ExpectedResponseUnacceptable`, answered as `NotAcceptable` (406), when the `Accept` header allows none of `types`. See [`@Accepts`](33-built-in-route-middlewares.md#accepts). |
+| `@Consumes(...types)` | class or method | media types as `req.is()` takes them: `'application/json'`, `'text/*'`, `'json'` | Adds `ConsumesMiddleware`, which refuses a request with a body of none of `types` with `UnsupportedMediaTypeException`, answered as `UnsupportedMediaType` (415). See [`@Consumes`](33-built-in-route-middlewares.md#consumes). |
+| `@NoCompression()` | class or method | none | Adds `NoCompressionMiddleware`, which keeps the `Compression` server middleware off the replies. See [`@NoCompression`](33-built-in-route-middlewares.md#nocompression). |
+| `@SlowThreshold(ms)` | class or method | milliseconds, `Infinity` for never | Adds `SlowThresholdMiddleware`: the `SlowRequestWarning` server middleware judges the route's requests against `ms` in place of `http.slowRequest.thresholdMs`. See [`@SlowThreshold`](33-built-in-route-middlewares.md#slowthreshold). |
 | `@BotCheck(name)` | class or method | a key of `http.bot.checks` | Adds `BotCheckMiddleware`, which asks a captcha or score service before the arguments are read. See [Bot checks](23-bot-check.md). |
 | `@Idempotent(options?)` | method | see [Idempotency-Key](26-idempotency.md#options) | Adds `IdempotencyMiddleware` (`'outer'`), which runs the route once per `Idempotency-Key`. |
-| `@Deprecated(options)` | class or method | `{ since: Date, sunset?: Date, link?: string }` | Adds `DeprecationMiddleware`, which sets `Deprecation`, `Sunset` and `Link: rel="deprecation"` on every reply. See [Built-in: `@Deprecated`](#built-in-deprecated). |
+| `@Deprecated(options)` | class or method | `{ since: Date, sunset?: Date, link?: string }` | Adds `DeprecationMiddleware`, which sets `Deprecation`, `Sunset` and `Link: rel="deprecation"` on every reply. See [`@Deprecated`](33-built-in-route-middlewares.md#deprecated). |
 | `@RateLimit(limit, windowSeconds, by?)` | class or method | `limit` per `windowSeconds`, counted per client address (`'ip'`, default) or per authenticated principal (`'principal'`) | Adds `RateLimitMiddleware` (`'outer'`), which answers 429 with `Retry-After` over the limit; one counter per route. See [Throttling](18-throttling.md#per-route-limits-ratelimit). |
 
-### `@Accepts`
+## Built-in route middlewares
 
-The `Accept` header is matched with Express's `req.accepts()`, which honours lists, wildcards and `q` values. The value is the OR of the flag of every type the header allows:
-
-| Type allowed by `Accept` | `HttpAcceptHeaders` |
-| --- | --- |
-| `application/json` | `JSON` (1) |
-| `text/html` | `HTML` (2) |
-| `application/xml`, `text/xml` | `XML` (4) |
-| `text/plain` | `TEXT` (8) |
-| `image/png`, `image/jpeg` | `IMAGE` (16) |
-| `application/pdf` | `PDF` (32) |
-| none of the above | `OTHER` (64) |
-
-`*/*` or a missing header allows every type, so it sets every flag except `OTHER`. `@AcceptType()` gives an action the same value as an argument.
-
-### `@Consumes`
-
-`@Consumes(...types)` checks the request's `Content-Type` against `types` with Express's `req.is()`, which ignores parameters such as `charset`, and takes wildcards (`text/*`) and extensions (`json`). A request without a body (no `Transfer-Encoding`, no `Content-Length` or `Content-Length: 0`) passes, whatever its method. A body without a `Content-Type` is refused, an empty one sent with `Transfer-Encoding: chunked` too: the request announces a body. Every 415 is logged on the `http` logger like any error of the route, as the 406 of `@Accepts` is. The 415 answer is the error answer of `UnsupportedMediaTypeException`, the same shape as the 406 of `@Accepts`: a problem document whose `detail` names the accepted types, or the HTML error page for an HTML client. `@Consumes()` without a type throws `InvalidArgument` at import.
-
-With `@Consumes` on both the controller and a route, the route's declaration replaces the controller's on that route.
-
-```ts sample
-import { BaseController, BasePath, Body, BodyField, Consumes, Ok, Post } from '@spinajs/http';
-
-@BasePath('imports')
-@Consumes('application/json')
-export class ImportsController extends BaseController {
-  @Post()
-  public create(@Body() data: object) {
-    return new Ok(data);
-  }
-
-  @Post('csv')
-  @Consumes('text/csv')
-  // The text parser reads text/csv only when http.bodyParsers.text.type lists it; @BodyField() takes that text whole.
-  public csv(@BodyField() rows: string) {
-    return new Ok({ size: rows.length });
-  }
-}
-// POST /imports with Content-Type: text/plain -> 415 { detail: 'the request body must be application/json' }
-```
-
-### `@NoCompression`
-
-`@NoCompression()` sends the replies of the route, or of every route of the controller, uncompressed whatever `Accept-Encoding` asks: its `onBefore` marks the response, and the `Compression` server middleware's filter, asked when the headers go out, leaves a marked response alone. A compression handler of your own can ask the same with `isCompressionSkipped(res)`. Use it for a body that is already compressed (an archive, an image), one the client reads as it streams, or one that mixes a secret with input the client controls, where compression would leak the secret through the length (BREACH). It is an `'outer'` middleware, so an answer an inner middleware gives is uncompressed too; an answer given before it ran, such as the policy gate's refusal, is still compressed.
-
-```ts sample
-import { BaseController, BasePath, Get, NoCompression, Ok } from '@spinajs/http';
-
-@BasePath('exports')
-export class ExportsController extends BaseController {
-  @Get('report')
-  @NoCompression()
-  public report() {
-    return new Ok({ rows: [] });
-  }
-}
-```
-
-### `@SlowThreshold`
-
-`SlowRequestWarning` logs a request that took `http.slowRequest.thresholdMs` (1000 by default) or longer. `@SlowThreshold(ms)` sets another threshold for the route, or for every route of the controller; a route's own declaration wins over the controller's. `Infinity` never warns: use it for a long poll, a report export or a stream, which are slow on purpose. A negative value or `NaN` throws `InvalidArgument` at import.
-
-`SlowThresholdMiddleware` is an `'outer'` middleware whose `onBefore` puts `ms` on `req.storage.slowThresholdMs`, which `SlowRequestWarning.onFinish` reads. A request the policy gate refused, or one that matched no route, keeps the configured threshold.
-
-```ts sample
-import { BaseController, BasePath, Get, Ok, SlowThreshold } from '@spinajs/http';
-
-@BasePath('reports')
-@SlowThreshold(5000)
-export class ReportsController extends BaseController {
-  @Get('daily')
-  public daily() {
-    return new Ok({ total: 3 });
-  }
-
-  @Get('export')
-  @SlowThreshold(Infinity)
-  public export() {
-    return new Ok([]);
-  }
-}
-```
+`@Accepts`, `@Consumes`, `@NoCompression`, `@SlowThreshold`, `RouteTiming`, `CacheControl`, `NoStore` and `@Deprecated` are described in [Built-in route middlewares](33-built-in-route-middlewares.md).
 
 ## Global route middlewares
 
@@ -276,7 +254,7 @@ export default { http: { routes: { middlewares } } };
 | `onBefore?(ctx): void \| Response \| Promise<void \| Response>` | Before the action. A returned `Response` answers. |
 | `onAfter?(ctx): void \| Promise<void>` | On every reply, before it is sent: `ctx.response`, `ctx.error`. |
 | `onFinish?(ctx): void \| Promise<void>` | After the response finished, or the client went away (`ctx.aborted`). |
-| `onAround?(invocation, proceed): Promise<void>` | Wraps the rest of the chain. See [Around middlewares](#around-middlewares). |
+| `onAround?(invocation, proceed): Promise<void>` | Wraps the rest of the chain. See [Around middlewares](34-around-middlewares.md). |
 | `documentation?(route): IRouteMiddlewareDoc \| undefined` | What the middleware adds to the route's API document. See [In API documents](#in-api-documents). |
 
 ### `RouteMiddleware`: custom implementation
@@ -328,132 +306,7 @@ Headers set in `onAfter`, on `ctx.res` or with `ctx.response.setHeader()`, win o
 
 ## Around middlewares
 
-`onAround(invocation, proceed)` wraps everything after the middleware: the later middlewares, the action, the error handlers and the reply pipeline. Use it when the code before and after the route needs one scope, when the middleware may answer instead of the route, or when it must see every outcome; `onBefore`, `onAfter` and `onFinish` are enough for the rest.
-
-- `proceed()` runs the rest of the chain and settles when the response finished. It can be called once: a second call rejects, and so does a call after `onAround` settled, for example from a timer.
-- Not calling `proceed()` ends the chain, and the middleware answers itself. Send a `Response` with `sendReply(invocation.req, invocation.res, response)` so the entered middlewares' `onAfter` see it; writing `res` directly works too, but skips them. A middleware that neither proceeds nor answers gets a 500. The answer must be sent, or its sending awaited, before the `onAround` promise settles, for example `await new Promise((r) => res.once('finish', r))` after `sendFile` or `pipe`; otherwise the request is answered 500.
-- A throw before `proceed()` goes to the route's error handlers. A throw after it is logged on the `http` logger, because the chain has already run.
-- Around middlewares nest in chain order: the `proceed()` of the first one includes the second one.
-
-| What happens | `proceed()` |
-| --- | --- |
-| The response finished, with any status | Resolves `{ reply, error? }`. `reply` is the `CapturedJsonReply` that was sent, after every `onAfter` change, or `null` when the answer was not a JSON reply. It is built on its first read (a second JSON serialization of the body), so an `onAround` that does not read it costs nothing. `error` is the error the chain raised, when the error handlers answered it, or the error of a throwing `onAfter`. |
-| The client went away before `proceed()` | Rejects with `RouteClientGone`, `beforeRoute: true`. Nothing after the middleware ran. |
-| The client went away after the chain started, before the answer | Rejects with `RouteClientGone`, `beforeRoute: false`. The action may still be running. |
-
-When an error handler turns the error into another one, `error` is the last one. The exception is an error with `crash: true`: once recorded, it is kept.
-
-`@Idempotent` replays a stored reply through `sendReply` as a `ReplayedResponse`: the `onAfter` of the middlewares entered before the idempotency gate run for a replay too. Those are the `'beforePolicy'` and `'outer'` ones applied before it: global and controller ones, and route ones written below `@Idempotent` (decorators apply bottom-up, see [Entered middlewares](#entered-middlewares)). The inner middlewares and the action do not run, so they see nothing of it. A replay for an authenticated, unrestricted principal on a route with policies is answered earlier, right after the `'beforePolicy'` stage and before the policy gate: only the `'beforePolicy'` middlewares are entered for it, so a middleware that decorates replies belongs in `'beforePolicy'` ([Middlewares on an early replay](26-idempotency.md#middlewares-on-an-early-replay)).
-
-On a replay `ctx.response.data` is the stored JSON body, which those outer hooks already shaped on the first answer. A hook that changes data checks `ctx.response instanceof ReplayedResponse` and leaves a replay alone; otherwise it applies itself a second time, and the client gets that. The stored bytes are sent unless a hook changed `data`; then the stored `ETag` is dropped. Headers a hook adds are never stored, except `Content-Type`, `Location` and `ETag`, which describe the body: a replay restores the route's own headers only ([Idempotency](26-idempotency.md#headers-of-a-replay)).
-
-### Stage
-
-| `Stage` | Runs |
-| --- | --- |
-| `'beforePolicy'` | before the [policy gate](13-policies.md): it is entered first, so its `onAfter` and `onFinish` see a policy refusal (401, 403) as an error reply. The [`Audit`](../audit-http/01-audit.md) middleware of `@spinajs/audit-http` uses it. The policies always run after the `'beforePolicy'` middlewares: when an `onBefore` answers, the gate still runs, and a refusal replaces that answer; the action never runs. Two answers skip the policies, and the action does not run for either: an `@Idempotent` replay of an unrestricted principal's completed request, made right after this stage ([Replays before the policies](26-idempotency.md#replays-before-the-policies)), and the 504 of a [deadline](29-request-deadlines.md) that already passed. |
-| `'outer'` | right after the policy gate, before every `'inner'` one |
-| `'inner'` (unset) | after every `'outer'` one |
-
-Keep `'beforePolicy'` for middlewares that must observe every request of the route, refused or not: logging, auditing, metrics. It runs for callers the policies would refuse, so it must not trust the principal or do work on its behalf.
-
-An `'outer'` middleware runs right after the policy gate, before every `'inner'` one. An outer middleware that answers alone therefore skips the inner middlewares as well as the action. Within a stage, the [entry order](#entered-middlewares) holds. On the way out the order reverses: `onAfter` and `onFinish` of the inner middlewares run before those of the outer ones, and those of the `'beforePolicy'` ones run last.
-
-### `onRegister`
-
-`onRegister(route, path, controller)` runs once per route, when the route is mounted, and only for enabled middlewares. Check configuration or load an optional dependency there. A throw fails the registration with `RouteRegistrationException`, which names the middleware and the route.
-
-### A reply shaped per principal
-
-A middleware whose `onAfter` shapes the reply for the caller who asked says so on its class, so that a response cache
-can refuse to give that reply to another caller without depending on the middleware's package:
-
-```ts sample
-import { IController, IReplyContext, IRoute, RouteMiddleware } from '@spinajs/http';
-
-declare module '@spinajs/http' {
-  interface IActionLocalStoregeContext {
-    seesCostPrices?: boolean;
-  }
-}
-
-export class HideCostPrices extends RouteMiddleware {
-  public static readonly PerPrincipalReply = true;
-
-  public isEnabled(_route: IRoute, _controller: IController): boolean {
-    return true;
-  }
-
-  public async onAfter({ response, storage, error }: IReplyContext): Promise<void> {
-    if (error !== undefined || storage.seesCostPrices === true) return;
-    const data: unknown = await response.data;
-    if (Array.isArray(data)) response.data = data.map((row: object) => ({ ...row, costPrice: undefined }));
-  }
-}
-```
-
-A consumer reads the member from the class, `'PerPrincipalReply' in type && type.PerPrincipalReply === true`, where
-`type` is the middleware's class or the `constructor` of a mounted instance. Only the value `true` counts: a missing
-member, `'true'` or `1` do not, and neither does an instance property. The member is a `static readonly` with the literal
-type `true`, so a subclass inherits it, and a subclass that redeclares it as `false` does not compile. Do not unset it in
-a subclass: a middleware that does not shape the reply per caller is a separate class.
-
-`AuthzFieldsMiddleware`, the field filter of `@Access(…, { fields: 'filter' })` of `@spinajs/authz-http`
-([Field filters](../authz-http/06-field-filters.md)), declares it. `@ResponseCache` of `@spinajs/cache-http` refuses to
-register a route with `scope: 'tenant'` or `'shared'` that mounts such a middleware on the route or on its controller.
-A `DataTransformer` may declare it too: `AuthzFieldTransformer` (`x-data-transform: authz-fields`) does, and a request
-that names such a transformer runs uncached, whatever the route's scope. Nothing in `@spinajs/http` reads the member.
-On a route that mounts such a middleware, the validator of `@ResponseCache` never answers 304 before the action
-([Tags and validators](../cache-http/01-tags-and-validators.md)).
-
-### State between stages
-
-State is shared, never copied. Every hook, the action and the error handlers see the same `req`, `res` and `req.storage` objects for the whole request.
-
-- Typed per-request state goes on `req.storage` (`IActionLocalStoregeContext`, extended by declaration merging). `ctx.storage` and `invocation.storage` are the same object.
-- Untyped per-response state goes on `res.locals`.
-- What an around middleware writes before `proceed()` is visible to the later middlewares, the action and the error handlers. After `proceed()` resolves, the middleware sees what they wrote.
-
-Log how every route of a controller answered:
-
-```ts sample
-import { randomUUID } from 'node:crypto';
-import { Log, Logger } from '@spinajs/log';
-import { BaseController, BasePath, Get, IRouteInvocation, IRouteOutcome, Middleware, MiddlewareStage, Ok, RouteClientGone, RouteMiddleware } from '@spinajs/http';
-
-declare module '@spinajs/http' {
-  interface IActionLocalStoregeContext {
-    auditId?: string;
-  }
-}
-
-export class AnswerAudit extends RouteMiddleware {
-  public override readonly Stage: MiddlewareStage = 'outer';
-
-  @Logger('audit')
-  protected Log!: Log;
-
-  public async onAround({ storage, path }: IRouteInvocation, proceed: () => Promise<IRouteOutcome>): Promise<void> {
-    storage.auditId = randomUUID();
-    try {
-      const { reply, error } = await proceed();
-      this.Log.info({ route: path, auditId: storage.auditId, status: reply?.status, failed: error !== undefined }, 'route answered');
-    } catch (err) {
-      if (!(err instanceof RouteClientGone)) throw err;
-      this.Log.warn({ route: path, auditId: storage.auditId, beforeRoute: err.beforeRoute }, 'client went away');
-    }
-  }
-}
-
-@BasePath('reports')
-@Middleware(AnswerAudit)
-export class ReportsController extends BaseController {
-  @Get()
-  public daily() {
-    return new Ok({ total: 3 });
-  }
-}
-```
+A middleware with an `onAround` hook wraps the rest of the chain: see [Around middlewares](34-around-middlewares.md), also for [state shared between the hooks](34-around-middlewares.md#state-between-stages).
 
 ## In API documents
 
@@ -519,116 +372,6 @@ export class MaintainedReportsController extends BaseController {
 ```
 
 Every route of the controller documents `503` as a `$ref` to `#/components/responses/ReportsMaintenance`.
-
-## Built-in: `RouteTiming`
-
-`RouteTiming` adds a `route;dur=<ms>` entry to the `Server-Timing` header: the time from its `onBefore` to its `onAfter`, which covers the inner middlewares, the argument extraction, the action and the error handlers. It is an `'outer'` middleware, and it times error replies too. When the [`ServerTiming`](15-server-middlewares.md) server middleware is on, the entry joins its list, next to `total`; otherwise `RouteTiming` appends the header itself. A reply an action wrote to `res` itself gets no entry, since `onAfter` does not run for it.
-
-```ts sample
-import { BaseController, BasePath, Get, Middleware, Ok, RouteTiming } from '@spinajs/http';
-
-@BasePath('search')
-@Middleware(RouteTiming)
-export class SearchController extends BaseController {
-  @Get()
-  public query() {
-    return new Ok([]);
-  }
-}
-// Server-Timing: route;dur=3.42, total;dur=4
-```
-
-`RouteTiming` is registered as `RouteMiddleware`, so `http.routes.middlewares: ['RouteTiming']` times every route.
-
-## Built-in: `CacheControl` and `NoStore`
-
-`CacheControl(maxAge, options?)` sets `Cache-Control` on the replies of a GET, HEAD or FILE route; other routes do not mount it. `options` is an `ICacheControlOptions`, described below.
-
-| Reply | `Cache-Control` |
-| --- | --- |
-| 2xx or 304 | `max-age=<maxAge>` and the options below |
-| 2xx or 304 to a request with `Authorization`, or one that sets a cookie (`IResponseOptions.Coockies`, or `res.cookie()` before `CacheControl`'s `onAfter`; a cookie a later `onAfter`, such as a server middleware's, sets is not seen) | `private, max-age=<maxAge>`, even with `public: true`: a shared cache must not hand one client's answer or cookie to another |
-| other 3xx | none, unless `redirects: true`: a redirect to a login page must not be kept for everyone |
-| an error reply, or 400 and above | `no-store`, so a cache never keeps a failure |
-| a reply that fails while it is sent (eg. its data rejects) | none: the error reply the failure is answered with drops the headers the `onAfter` hooks set for the failed reply |
-
-| Option | Directive |
-| --- | --- |
-| `public: true` | `public`: shared caches may keep the reply. A reply to a request with `Authorization`, or one that sets a cookie, still goes out `private`; off by default |
-| `private: true` | `private`: only the browser may keep the reply |
-| `redirects: true` | 3xx replies get the directives too |
-| `staleWhileRevalidate: <seconds>` | `stale-while-revalidate=<seconds>` (RFC 5861) |
-| `immutable: true` | `immutable` (RFC 8246) |
-| `vary: ['Cookie', 'Accept-Language']` | `Vary: Cookie, Accept-Language` on every reply except an error reply `CacheControl` marks `no-store`, added to what CORS, the answer or another hook already put in `Vary`, each field once. `['*']` alone sends `Vary: *` |
-
-`maxAge` and `staleWhileRevalidate` must be non-negative integers, and `public` and `private` exclude each other; another value throws `InvalidArgument` when the route is built. A `Cache-Control` the answer set itself (`IResponseOptions.Headers`) or an earlier step set on `res` (the `no-store` of an authenticated request) is kept. With `CacheControl` on both the controller and the route, the route's wins: its `onAfter` runs first. A reply that depends on a request header (a session cookie, `Accept-Language`) must name it in `vary`, or a shared cache serves one client's reply to another. A field name that is not an HTTP token, an empty string, or `*` next to a name throws `InvalidArgument` when the route is built. In your own `onAfter` hook, `appendVary(res, ctx.response, ['X-Tenant'])` adds fields the same way. `spinajs doctor` reports `CacheControl` where it never runs or has nothing to cache (`CACHE001`), and `public: true` on a route with `@Access` or `@Policy` that names no `vary` (`CACHE004`).
-
-`NoStore` sets `Cache-Control: no-store` and `Pragma: no-cache` on every reply of the route: in `onBefore`, so a reply the action writes to `res` itself has them, and again in `onAfter`, so they win over a `Cache-Control` the answer set itself and go out with error replies. Use it for answers that hold a secret: a token, a share link. A refusal of the policy gate comes before it and does not get them.
-
-```ts sample
-import { BaseController, BasePath, CacheControl, Get, Middleware, NoStore, Ok, Post } from '@spinajs/http';
-
-@BasePath('products')
-@Middleware(CacheControl, 300)
-export class ProductsController extends BaseController {
-  @Get()
-  public list() {
-    return new Ok([]);
-  }
-  // Cache-Control: max-age=300
-
-  @Get('featured')
-  @Middleware(CacheControl, 60, { staleWhileRevalidate: 30 })
-  public featured() {
-    return new Ok([]);
-  }
-  // Cache-Control: max-age=60, stale-while-revalidate=30
-
-  @Post('share')
-  @Middleware(NoStore)
-  public share() {
-    return new Ok({ link: 'https://example.com/s/abc' });
-  }
-  // Cache-Control: no-store, Pragma: no-cache
-}
-```
-
-Both are registered as `RouteMiddleware`: `http.routes.middlewares: ['NoStore']` marks every route, `{ service: 'CacheControl', options: [60] }` every GET route. The `private` downgrade only sees `Authorization` and cookies set on the reply: a per-user reply authenticated by a session cookie the request carries, with no `no-store` from the authentication (authn-http sets one), goes out `max-age=60`, and a shared cache may keep it. Declare `private: true` or `NoStore` on routes that answer per user. `CacheControl` is `@NewInstance()`, so each declaration keeps its own options.
-
-For one answer only, put the exported `NO_STORE` header (`{ Name: 'Cache-Control', Value: 'no-store' }`) in its `IResponseOptions.Headers`: `new Ok(body, { Headers: [NO_STORE] })`.
-
-## Built-in: `@Deprecated`
-
-`@Deprecated(options: IDeprecationOptions)` on a route, or on a controller for every route of it, mounts `DeprecationMiddleware`, which announces the deprecation on every reply, error replies included:
-
-| Option | Header |
-| --- | --- |
-| `since: Date`, required | `Deprecation: @<unix seconds>` (RFC 9745): when the route was deprecated |
-| `sunset: Date` | `Sunset: <HTTP-date>` (RFC 8594): when the route stops answering |
-| `link: string` | `Link: <link>; rel="deprecation"` (RFC 9745): a page about the deprecation and the way off it |
-
-A missing `since` (RFC 9745 defines the header as a date only), an invalid `Date`, a `sunset` before `since`, or a `link` that is empty or holds spaces or angle brackets throws `InvalidArgument` at the decorator, so the module fails at import. A `Link` the answer set itself is kept: the deprecation link joins it. A reply that fails while it is sent (its data rejects) is answered with an error reply that carries none of these headers: the reply pipeline drops what the `onAfter` hooks set for the failed reply. With `@Deprecated` on both the controller and a route, the route's declaration replaces the controller's on that route; the same holds for a subclass of `DeprecationMiddleware` mounted with `@Middleware`, and for a class registered in its place with `DI.register(Mine).as(DeprecationMiddleware)`. Mounted by name (`http.routes.middlewares`), `DeprecationMiddleware` needs its options too: `{ service: 'DeprecationMiddleware', options: [{ since }] }`.
-
-```ts sample
-import { BaseController, BasePath, Deprecated, Get, Ok } from '@spinajs/http';
-
-@BasePath('orders')
-export class OrdersController extends BaseController {
-  @Get('legacy-list')
-  @Deprecated({ since: new Date('2026-01-01T00:00:00Z'), sunset: new Date('2026-12-31T23:59:59Z'), link: 'https://example.com/docs/orders-v2' })
-  public legacyList() {
-    return new Ok([]);
-  }
-}
-// Deprecation: @1767225600
-// Sunset: Thu, 31 Dec 2026 23:59:59 GMT
-// Link: <https://example.com/docs/orders-v2>; rel="deprecation"
-```
-
-The route documentation says so too:
-
-- The compiler records `@Deprecated` on a route or a controller in the manifest as `doc.deprecated` of the route, as the JSDoc `@deprecated` tag does, so the OpenAPI document `@spinajs/openapi` generates from the manifest marks the operation `deprecated: true`. It does not see a `DeprecationMiddleware` mounted with `@Middleware`, nor the inherited routes of a `@Deprecated` subclass.
-- At runtime both controller metadata providers (`ManifestControllerMetadata` and `CacheControllerMetadata`, which http-swagger reads) mark every route whose own or controller middlewares include a `DeprecationMiddleware`, however it was mounted and inherited ones included, through `withDeprecatedRoutes(controller, documentation)`. A metadata provider of your own calls it on the documentation it returns.
 
 ## Important behaviour
 

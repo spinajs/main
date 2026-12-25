@@ -90,7 +90,7 @@ void main();
 - A controller entry merges the routes and guards of its base classes (`bases`), so a route a subclass inherits is checked under the subclass's path.
 - `diffManifest` applies `publishedManifest` to both sides itself and sorts the changes by section, id and kind, so two runs over the same pair give the same result.
 
-See [Runtime](../README.md#runtime), [Diffing two manifests](../README.md#diffing-two-manifests) and [Manifest format](../01-manifest-format.md) for every field.
+See [Runtime](../04-runtime-modes.md#runtime), [Inherited routes and compiler upgrades](../diff-and-ci.md#inherited-routes-and-compiler-upgrades) and [Manifest format](../01-manifest-format.md) for every field.
 
 ## Variations
 
@@ -104,7 +104,7 @@ console.log(`manifest ${manifest?.hash ?? 'none'} is intact`);
 ```
 
 - **Fail on widening in a script.** `failsOn(diff, 'widening')` gives the same answer as `manifest:diff --fail-on widening`.
-- **Other sections.** `models` (tables, columns, relations), `migrations`, `schedules`, `commands`, `socketControllers`, `configModules` and the `authz`, `tenancy`, `cacheModels` and `personalData` sections are read the same way ([Authorization facts](../README.md#authorization-facts), [Tenancy facts](../README.md#tenancy-facts), [Personal data](../README.md#personal-data)).
+- **Other sections.** `models` (tables, columns, relations), `migrations`, `schedules`, `commands`, `socketControllers`, `configModules` and the `authz`, `tenancy`, `cacheModels` and `personalData` sections are read the same way ([Authorization facts](../07-recorded-facts.md#authorization-facts), [Tenancy facts](../07-recorded-facts.md#tenancy-facts), [Personal data](../07-recorded-facts.md#personal-data)).
 
 ## Pitfalls
 

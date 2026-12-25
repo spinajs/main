@@ -53,8 +53,7 @@ sequenceDiagram
 | `templates.mjml.printerSupport` | `boolean` | `false` | `true`, `false` | Add print media queries; may hurt mail client support. |
 | `templates.cache.mode` | `string` | `'always'` in development, `'cache'` otherwise | `'cache'`, `'revalidate'`, `'always'` | Cache of the **Handlebars** delegate. The MJML compile is never cached. See [`@spinajs/templates`](../templates/README.md). |
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 export default {
   templates: {
     cache: { mode: 'revalidate' },
@@ -73,7 +72,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| MJML renderer | `TemplateRenderer` list element, singleton | `MjmlRenderer` | your subclass | See [Replacing or extending `MjmlRenderer`](02-mjml-renderer-extension.md). |
+| MJML renderer | `TemplateRenderer` list element, singleton | `MjmlRenderer` | your subclass | See [Extending the renderer](02-mjml-renderer-extension.md). |
 | Handlebars pre-pass | `TemplateRenderer` with `Type` `'handlebars'` | `HandlebarsRenderer` | any renderer with that `Type` | See [The Handlebars pre-pass](02-mjml-renderer-extension.md#the-handlebars-pre-pass). |
 
 ## Important behaviour
@@ -197,7 +196,7 @@ export async function sendPasswordChanged(to: string, firstName: string): Promis
 
 ## Related
 
-- [Replacing or extending `MjmlRenderer`](02-mjml-renderer-extension.md): swap the renderer or add a variant.
+- [Extending the renderer](02-mjml-renderer-extension.md): swap the renderer or add a variant.
 - [`@spinajs/templates`](../templates/README.md): `Templates`, `TemplateRenderer`, cache modes and `IRenderOptions`.
 - [`@spinajs/templates-handlebars`](../templates-handlebars/README.md): helpers available in `.mjml` templates.
 - [`@spinajs/email`](../email/01-sending-email.md): the `IEmail` fields `template`, `model` and `lang`.

@@ -18,8 +18,7 @@ Reuse a few open SMTP connections for a large batch instead of a new connection 
 
 1. Configure a pooled connection. `rateLimit` mails per `rateDelta` milliseconds is the cap; set `resilience.timeout` above `rateDelta`, because a mail that waits for the next window is still inside its send attempt.
 
-```ts sample
-// config/email.ts in your app
+```ts sample title="config/email.ts"
 const config = {
   email: {
     connections: [

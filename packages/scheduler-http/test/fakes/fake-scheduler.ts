@@ -199,6 +199,9 @@ export class FakeSchedulerService extends SchedulerService {
 
   public async subscribe(target: SubscribeTarget, listener: RunEventListener, options: SubscribeOptions = {}): Promise<Unsubscribe> {
     this.record('subscribe', target, options);
+    if ('schedule' in target && !this.schedules.some((s) => s.name === target.schedule)) {
+      throw new ScheduleNotFound(target.schedule);
+    }
 
     const matches = (e: RunEvent) => ('runId' in target ? e.runId === target.runId : e.schedule === target.schedule);
     const position = (e: RunEvent) => ('runId' in target ? e.seq : e.id);

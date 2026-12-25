@@ -73,7 +73,7 @@ export async function printCatalogue(photos: string[]): Promise<void> {
 
 ## Important behaviour
 
-- `setContent()` waits for the page's `load` event. Images a script adds after `load` may still be missing from the PDF; report them with the protocol and wait for them in the page, or override `performRender()` to wait (see [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md)).
+- `setContent()` waits for the page's `load` event. Images a script adds after `load` may still be missing from the PDF; report them with the protocol and wait for them in the page, or override `performRender()` to wait (see [Extending the renderer](06-customizing-the-pdf-renderer.md)).
 - Snapshots are throttled; do not count callback calls to count resources. Read `resourcesLoaded`, `resourcesPending` and `resourcesFailed`.
 - A slow callback cannot slow the render, and its errors are lost. Log inside the callback if you need them.
 - `failed` keeps the last percent and carries the error message in `message`.

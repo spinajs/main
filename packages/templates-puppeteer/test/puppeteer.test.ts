@@ -27,6 +27,8 @@ class TestPuppeteerRenderer extends PuppeteerRenderer {
   @Config('templates.puppeteerTest')
   protected Options: IPuppeteerRendererOptions;
 
+  public loadedImages: unknown;
+
   public get Type() {
     return 'puppeteer-test';
   }
@@ -36,6 +38,7 @@ class TestPuppeteerRenderer extends PuppeteerRenderer {
   }
 
   protected async performRender(page: Page, filePath: string): Promise<void> {
+    this.loadedImages = await page.evaluate('[...document.images].filter((image) => image.naturalWidth > 0).length');
     await page.screenshot({ path: filePath });
   }
 }
@@ -220,6 +223,20 @@ describe('PuppeteerRenderer engine', function () {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('should serve files to raw HTML only from the asset directory the caller names', async () => {
+    const r = await renderer();
+    // img1.png is a neighbour of the output file
+    const out = dir('templates/raw-html-assets.png');
+    outputs.push(out);
+    const html = '<img src="img1.png">';
+
+    await r.renderHtmlToFile(html, out);
+    expect(r.loadedImages, 'no directory named').to.eq(0);
+
+    await r.renderHtmlToFile(html, out, { assetBasePath: dir('templates') });
+    expect(r.loadedImages, 'directory named').to.eq(1);
   });
 
   it('should honor an explicit viewport for raw HTML', async () => {

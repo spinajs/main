@@ -47,5 +47,5 @@ The manifest sections need no database and no tenant scope: they read only the m
 
 ## Related
 
-- [`@spinajs/manifest`](../manifest/README.md): the manifest, its `authz` and `personalData` sections, and `dataMap`.
+- [`@spinajs/manifest`](../manifest/README.md): the manifest; [Recorded facts](../manifest/07-recorded-facts.md) covers its `authz` and `personalData` sections, and `dataMap`.
 - [`@spinajs/authz-verify`](../authz-verify/README.md): the permission matrix.

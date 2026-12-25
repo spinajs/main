@@ -60,7 +60,7 @@ Task-first guides with working code: [Recipes](recipes/README.md).
    };
    ```
 
-2. Wire the model at boot (next section) and apply the migrations of [Database storage](02-database-storage.md#migrations) with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations); the app refuses to boot until they are applied.
+2. Wire the model at boot (next section) and apply the migrations of [Database storage](02-database-storage.md#migrations) with [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations); the app refuses to boot until they are applied.
 3. Assign the role, and check:
 
    ```ts

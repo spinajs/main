@@ -10,7 +10,7 @@ A lock is a row: its `Name`, its `Holder`, a `Locked` flag and an optional expir
 
 1. Your startup code calls `DI.register(OrmMutex).as(Mutex)`. The package registers nothing in DI by itself.
 2. Importing `@spinajs/orm-threading` registers the `__mutex__` model under `__models__` (`@Model`) and the `Mutex_2024_12_03_11_41_00` and `MutexHolder_2026_11_16_00_00_00` migrations under `__migrations__` (`@Migration`).
-3. [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) applies the migrations on the `default` connection, which creates the `__mutex__` table; `Orm.resolve()` fails while one is pending. See [Migrations](../orm/10-migrations.md).
+3. [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) applies the migrations on the `default` connection, which creates the `__mutex__` table; `Orm.resolve()` fails while one is pending. See [Migrations](../orm/10-migrations.md).
 4. The first `mutex_*` helper call, or `DI.resolve(Mutex)`, builds one `OrmMutex` (singleton, the DI default).
 
 Every method trims `Name` and throws `InvalidArgument` for an empty name. An empty or missing `Holder` becomes `threading.mutex.holder`, or, when that is empty, `processIdentity()` from `@spinajs/threading`: `<host>:<pid>:<random>`, at most 32 characters, generated once per process. A missing `ttl` becomes `threading.mutex.ttl`; a negative or non-finite `ttl` passed to a method throws `InvalidArgument`.
@@ -40,7 +40,7 @@ The update is atomic per row on every driver, so of many holders racing for a fr
 2. On each tick it reads the row with `this.get(name)`.
 3. It resolves `true` when the row is unlocked or its `LockedUntil` has passed on the database clock, and `false` when `timeout` ms have passed.
 4. A name with no row, or one deleted while waiting, counts as free: it resolves `true`.
-5. It rejects when the read throws.
+5. It rejects when the read throws, and stops checking.
 
 ### Clock
 

@@ -124,9 +124,9 @@ More hooks per engine: [Custom renderers](../06-custom-renderers.md) and [Compil
 ## Variations
 
 - **Handlebars helpers and partials** are registered on the shared Handlebars environment, not through DI. See [Custom helpers and partials](../../templates-handlebars/03-custom-helpers-and-partials.md).
-- **Other handlebars hooks**: pre-process sources in `compile()`, serve `.hbs` files by overriding `Extension` and `Type`. See [Customizing the renderer](../../templates-handlebars/04-customizing-the-renderer.md).
-- **Pug**: compile options come from the `templates.pug` config key; helpers and a per-tenant `basedir` are in [Customizing `PugRenderer`](../../templates-pug/03-customizing-pug-renderer.md).
-- **PDF and images**: page size, margins and Chromium options are config; a new browser-based format is a `PuppeteerRenderer` subclass. See [Customizing the PDF renderer](../../templates-pdf/06-customizing-the-pdf-renderer.md).
+- **Other handlebars hooks**: pre-process sources in `compile()`, serve `.hbs` files by overriding `Extension` and `Type`. See [Extending the renderer](../../templates-handlebars/04-customizing-the-renderer.md).
+- **Pug**: compile options come from the `templates.pug` config key; helpers and a per-tenant `basedir` are in [Extending the renderer](../../templates-pug/03-customizing-pug-renderer.md).
+- **PDF and images**: page size, margins and Chromium options are config; a new browser-based format is a `PuppeteerRenderer` subclass. See [Extending the renderer](../../templates-pdf/06-customizing-the-pdf-renderer.md).
 - **Change how an engine is chosen,** not the engine: subclass `Templates`, eg. to add a default extension to template names. See [Replacing the `Templates` service](../08-replacing-the-templates-service.md).
 
 ## Pitfalls

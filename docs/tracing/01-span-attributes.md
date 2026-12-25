@@ -2,7 +2,7 @@
 
 `SpinaAttr` holds the `spina.*` attribute keys. The table names the package that sets each key and on which span. Use these constants when your own spans carry the same facts, so one query in the tracing backend finds framework and app spans alike.
 
-This page documents the keys. The spans themselves are listed in [Where each span comes from](README.md#where-each-span-comes-from).
+This page documents the keys. The spans themselves are listed in [Where each span comes from](04-framework-spans.md#where-each-span-comes-from).
 
 ## How it works
 

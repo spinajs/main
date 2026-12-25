@@ -56,11 +56,11 @@ Methods a subclass overrides:
 
 | Method | Visibility | Stock behaviour | Page |
 | --- | --- | --- | --- |
-| `connect()`, `disconnect()`, `ping()` | public | one `mssql.ConnectionPool` per connection; `SELECT 1` | [Connection and configuration](01-configuration.md) |
-| `connectionConfig()` | protected | the `mssql.config` `connect()` passes, with `useUTC: true` | [Connection and configuration](01-configuration.md) |
+| `connect()`, `disconnect()`, `ping()` | public | one `mssql.ConnectionPool` per connection; `SELECT 1` | [Connection](01-configuration.md) |
+| `connectionConfig()` | protected | the `mssql.config` `connect()` passes, with `useUTC: true` | [Connection](01-configuration.md) |
 | `executeOnDb(stmt, params, context)` | public | backticks stripped, `@p<n>` parameters, result shaped by context | [Executing statements](02-executing-statements.md) |
 | `executeStreamOnDb(stmt, params, { batchSize })` | public | rows in `mssql` stream mode on a pooled connection of its own | [Executing statements](02-executing-statements.md#streaming-rows) |
-| `openDedicatedPool(appName?)`, `dedicatedPoolConfig(appName?)` | public, protected | a pool of one connection the caller closes | [Connection and configuration](01-configuration.md#services-and-extension-points) |
+| `openDedicatedPool(appName?)`, `dedicatedPoolConfig(appName?)` | public, protected | a pool of one connection the caller closes | [Connection](01-configuration.md#services-and-extension-points) |
 | `tableSchemaName()` | public | `Options.Schema`, else `dbo` | [Schema dialect](06-schema-dialect.md) |
 | `isRetryableError(err)` | public | not used: `executeOnDb()` does not retry | [Executing statements](02-executing-statements.md#retry-statements-after-a-dropped-connection) |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | protected | `mssql.Transaction`, `SAVE TRANSACTION` | [Transactions](03-transactions.md) |
@@ -77,7 +77,7 @@ Methods a subclass overrides:
 | Token (`@spinajs/orm`) | MSSQL implementation | Replaces | Page |
 | --- | --- | --- | --- |
 | `IdentifierQuoter` | `BracketIdentifierQuoter` | nothing (`SqlDriver` registers none) | [Query dialect](05-query-dialect.md) |
-| `CatalogReader` | `MsSqlCatalogReader`: `schema().tableInfo()` (`INFORMATION_SCHEMA`), `tableIndexes()`, `tableForeignKeys()` | the base class, which refuses every read | [Connection and configuration](01-configuration.md#important-behaviour), [Schema dialect](06-schema-dialect.md) |
+| `CatalogReader` | `MsSqlCatalogReader`: `schema().tableInfo()` (`INFORMATION_SCHEMA`), `tableIndexes()`, `tableForeignKeys()` | the base class, which refuses every read | [Connection](01-configuration.md#important-behaviour), [Schema dialect](06-schema-dialect.md) |
 | `LiteralQuoter` | `MsSqlLiteralQuoter` | nothing | [Query dialect](05-query-dialect.md#literal-quoting-custom-implementation) |
 | `TableAliasCompiler` | `MsSqlTableAliasCompiler` | `SqlTableAliasCompiler` | [Query dialect](05-query-dialect.md) |
 | `LimitQueryCompiler` | `MsSqlLimitCompiler` | nothing | [Query dialect](05-query-dialect.md#paging-custom-implementation) |
@@ -90,6 +90,7 @@ Methods a subclass overrides:
 | `StartsWithStatement` | `MsSqlStartsWithStatement` | `SqlStartsWithStatement` | [Query dialect](05-query-dialect.md) |
 | `WhereStatement` | `MsSqlWhereStatement` (escapes `[` in a `LikeLiteral`) | `SqlWhereStatement` | [Query dialect](05-query-dialect.md) |
 | `TextWrapper` | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` | [Query dialect](05-query-dialect.md) |
+| `DateWrapper`, `DateTimeWrapper` | `MsSqlDateWrapper` (the UTC date), `MsSqlDateTimeWrapper` (`DATETIMEOFFSET`) | `SqlDateWrapper`, `SqlDateTimeWrapper` | [Query dialect](05-query-dialect.md) |
 | `InsertQueryCompiler` | `MsSqlInsertQueryCompiler` | `SqlInsertQueryCompiler` | [Inserts and upserts](04-inserts-and-upserts.md) |
 | `OnDuplicateQueryCompiler` | `MsSqlOnDuplicateQueryCompiler` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#upsert-compiler-custom-implementation) |
 | `TableExistsCompiler` | `MsSqlTableExistsCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
@@ -112,8 +113,8 @@ Methods a subclass overrides:
 | `DefaultValueBuilder` | `MsSqlDefaultValueBuilder` | nothing | [Schema dialect](06-schema-dialect.md#column-defaults-custom-implementation) |
 | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | the base `ClockQueryCompiler`, which refuses `now()`, `ago()` and `epochMillis()` | [Query dialect](05-query-dialect.md) |
 | `Transactions` | `MsSqlTransactions` (exported): `lockTableShared()` | `Transactions` | [Transactions](03-transactions.md) |
-| `MigrationLock` | `MsSqlMigrationLock` (exported): `sp_getapplock` | `MigrationLock`, the lock table alone | [Connection and configuration](01-configuration.md#migration-lock) |
-| `DefaultMigrationService` | `MsSqlMigrationService` (exported; refuses a migration table outside `Options.Schema`). A connection's own `Migration.Service` is not replaced; extend `MsSqlMigrationService` instead of `DefaultMigrationService` to keep the refusal | `DefaultMigrationService` | [Connection and configuration](01-configuration.md) |
+| `MigrationLock` | `MsSqlMigrationLock` (exported): `sp_getapplock` | `MigrationLock`, the lock table alone | [Connection](01-configuration.md#migration-lock) |
+| `DefaultMigrationService` | `MsSqlMigrationService` (exported; refuses a migration table outside `Options.Schema`). A connection's own `Migration.Service` is not replaced; extend `MsSqlMigrationService` instead of `DefaultMigrationService` to keep the refusal | `DefaultMigrationService` | [Connection](01-configuration.md) |
 
 ### A driver for tests: custom implementation
 

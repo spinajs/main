@@ -71,7 +71,7 @@ aws: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AwsSecretsManagerVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsSecretsManagerVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsSecretsManagerVarProtocol)`; see [Replacing and extending](05-replacing-and-extending-the-aws-protocols.md) |
+| `AwsSecretsManagerVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsSecretsManagerVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsSecretsManagerVarProtocol)`; see [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) |
 | `SecretsManagerClient` | not in DI; `protected Client` field | built on the first `getVar()` from `aws.secretsManager` | any client you assign | Assign `this.Client` in a subclass constructor |
 | `TtlCache` | not in DI; `protected cache` field | `new TtlCache()` | any `TtlCache` | Override the field in a subclass; see [Caching](04-caching.md) |
 
@@ -81,7 +81,7 @@ aws: {
 - `SecretBinary` comes back as a base64 string, because the config layer cannot hold a `Buffer`. With `#json.path` the binary payload is parsed as UTF-8 JSON first.
 - A missing secret value (neither string nor binary) becomes `''`, so no config key stays `undefined`.
 - A `#json.path` that names a missing key returns `''`. Array items are reachable by index: `#hosts.0`.
-- A value that is not valid JSON makes `#json.path` throw `Cannot extract '<path>': value is not valid JSON (...)`. `?default=` and `?optional=true` cover this error like a failed fetch.
+- A value that is not valid JSON makes `#json.path` throw `Cannot extract '<path>': value is not valid JSON`. `?default=` and `?optional=true` cover this error like a failed fetch.
 - The cache key is id plus `versionStage` plus `versionId`. All `#json.path` reads of one secret share one fetch.
 - `my-secret` and `my-secret?versionStage=AWSCURRENT` use different cache keys and fetch twice, although AWS returns the same version.
 - `versionId` and `versionStage` together are both sent; AWS decides whether they match.

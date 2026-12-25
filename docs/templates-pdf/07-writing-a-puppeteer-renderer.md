@@ -29,8 +29,8 @@
 
 An audit trail needs the document as Chromium saw it, with images, fonts and styles inlined. This renderer writes an MHTML archive through the DevTools protocol, from the same Pug templates as the PDFs.
 
-```ts sample
-// src/pdf/mhtml-renderer.ts, imported at app start
+```ts sample title="src/pdf/mhtml-renderer.ts"
+// Imported at app start
 import { writeFile } from 'fs/promises';
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
@@ -89,7 +89,7 @@ export async function issueInvoice(invoice: { number: string; total: number }): 
 
 ## Related
 
-- [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override): every hook the base calls.
+- [Extending the renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override): every hook the base calls.
 - [`@spinajs/templates-puppeteer`](../templates-puppeteer/README.md): the base class, `BrowserPool`, `LocalAssetServer` and `RenderProgressReporter`.
 - [`@spinajs/templates-image`](../templates-image/README.md): the screenshot renderer built on the same base.
 - [`@spinajs/templates`](../templates/README.md): the `TemplateRenderer` contract and engine lookup.

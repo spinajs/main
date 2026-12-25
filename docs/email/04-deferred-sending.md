@@ -55,8 +55,7 @@ sequenceDiagram
 
 Route all three to a real broker to make deferred mail work:
 
-```ts
-// config/queue.ts in your app
+```ts title="config/queue.ts"
 export default {
   queue: {
     routing: {
@@ -90,7 +89,7 @@ export default {
 Whether a schedule is honoured depends on the queue transport; see [`@spinajs/queue`](../queue/README.md).
 
 > [!WARNING]
-> Use `delay` only. Every repeat of `cron`, `period` or `repeat` is the same message with the same `JobId`, so with `queue.deduplicate` on (the default) only the first one sends a mail. For a recurring mail, queue a new one from a [scheduled task](#send-a-monthly-usage-report).
+> `cron`, `period` and `repeat` need a transport that repeats messages. Every repeat has the same `JobId` and job row, so `queue.deduplicate` does not protect it: a message that the broker delivers twice sends the mail twice. For a recurring mail, prefer to queue a new one from a [scheduled task](#send-a-monthly-usage-report).
 
 ### The `EmailSendFailed` event
 

@@ -17,7 +17,7 @@ spinajs privacy:map --format json -o data-map.json
 ```
 
 The map is `dataMap(manifest)` of `@spinajs/manifest` and the Markdown is `dataMapMarkdown(map)`; the
-[manifest reference](../manifest/README.md#data-map) describes both. A category the build could not read as a
+[manifest reference](../manifest/07-recorded-facts.md#data-map) describes both. A category the build could not read as a
 literal shows as `?`. Prefer `-o <file>` in scripts: an app that logs to the console writes its log lines to
 stdout too.
 

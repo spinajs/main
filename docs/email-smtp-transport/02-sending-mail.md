@@ -69,8 +69,7 @@ sequenceDiagram
 | `email.attachments.check` | `boolean` | `true` | `true`, `false` | Read by `EmailService`. `true`: the service reads every attachment and the transport sends `file`. `false`: the transport reads `path` itself. |
 | `fs.defaultProvider` | `string` | none | a registered `fs` provider name | Filesystem for attachments without `provider`. |
 
-```ts
-// config/email.ts
+```ts title="config/email.ts"
 export default {
   email: {
     templateFs: 'email-templates',

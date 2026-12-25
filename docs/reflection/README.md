@@ -1,10 +1,6 @@
 # `@spinajs/reflection`
 
-Loads classes from directories named in configuration, and optionally resolves them through `@spinajs/di`. It also re-exports the `use` and `delegate` mixin decorators and ships `TypescriptCompiler` (on the `@spinajs/reflection/typescript` subpath), a reader for method declarations in a TypeScript source file.
-
-`typescript` and `glob` are optional peer dependencies, and importing the package loads neither: `glob` is imported on the first directory scan, `typescript` only by `@spinajs/reflection/typescript`. An app that scans directories installs `glob` (`^8`); without it the first scan throws `ReflectionException` naming the peer. An app that [lists everything from a manifest](07-listing-from-a-manifest.md) needs neither. `@spinajs/configuration` depends on `glob` itself, so a usual install has it.
-
-It does **not** register anything in DI by itself, and it does **not** watch directories: a scan runs once, on the first read of the decorated property. It is not `reflect-metadata`; decorator metadata lives in [`@spinajs/di`](../di/README.md).
+Loads classes from directories named in configuration, and resolves them through `@spinajs/di` when you ask for it. It also has the `use` and `delegate` mixin decorators, and a reader for the method declarations of a TypeScript source file.
 
 ## Install
 
@@ -14,37 +10,18 @@ npm install @spinajs/reflection
 
 The scan decorators read `Configuration` from the container, so a `@spinajs/configuration` implementation must be resolved before the first read. Decorated properties are accessors on the prototype: keep `useDefineForClassFields: false` in `tsconfig.json`, as [`@spinajs/di`](../di/README.md#install) requires.
 
-The `browser` export of the package contains only `use` and `delegate`.
-
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [Loading classes from directories](01-loading-classes-from-directories.md) | `@ResolveFromFiles` and `@ListFromFiles`: glob the directories of a config key, import each file, return `ClassInfo` entries with or without a resolved instance |
-| [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md) | The type matcher argument, and how the scanned class's own DI lifetime and `AsyncService` base decide what `instance` holds |
-| [Scan services](03-scan-services.md) | The services a scan resolves (`Configuration`, `Log` or `InternalLoggerProxy`, the `__module_loader__` seam) and how to replace each one |
-| [Pluggable discovery sources](04-pluggable-discovery-sources.md) | The pattern `@spinajs/http`, `@spinajs/cli` and `@spinajs/http-socket` use: an abstract source in DI, a filesystem implementation built on `@ListFromFiles`, and alternatives next to it |
-| [Mixins](05-mixins.md) | `use` and `delegate`, re-exported from `typescript-mix`: copy methods of other classes or objects into a class |
-| [TypeScript source inspection](06-typescript-source-inspection.md) | `TypescriptCompiler.getClassMembers()`: the method declarations of a named class in a `.ts` file |
-| [Listing from a manifest](07-listing-from-a-manifest.md) | What replaces a scan when the app boots from `app.manifest.json`, and `listFromManifest()`, `resolveListed()`, `inScanOrder()` for a package that lists classes itself |
-
-`ReflectionException` (extends `Exception` from `@spinajs/exceptions`) is what a scanned property rejects with when `Configuration` is not resolved yet, or when `glob` is not installed.
-
-## Recipes
-
-Task-first guides with complete code: [reflection recipes](recipes/README.md).
-
-## Extension points at a glance
-
-| Service | DI token and lifetime | Default implementation | How to replace or extend |
-| --- | --- | --- | --- |
-| Configuration the scan reads | `Configuration`; read with `DI.get()` from the root container, so it must already be resolved | `FrameworkConfiguration` from `@spinajs/configuration` | `DI.register(MyConfig).as(Configuration)`. See [Scan services](03-scan-services.md#configuration-custom-implementation) |
-| Scan logger | `Log` resolved with the name `reflection` when registered, else `InternalLoggerProxy` | `InternalLoggerProxy` until `@spinajs/log` is imported | Register a `Log` or `InternalLoggerProxy` subclass. See [Scan services](03-scan-services.md#logger-custom-implementation) |
-| Module loader | Value `__module_loader__` in the root container | none: `import()` or `require()` | `DI.register(loader).asValue('__module_loader__')`. See [Scan services](03-scan-services.md#module-loader-custom-implementation) |
-| Scanned class lifetime | The scanned class itself, resolved by type in the root container | Singleton | `@NewInstance()`, `@PerChildInstance()`, `AsyncService`. See [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md) |
-| Exports taken per file | The `typeMatcher` argument | Every exported class | A function `(fileName, exportKey) => exportName`. See [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md#type-matcher) |
-| Discovery source | Your abstract class, `@Injectable(Base)` per implementation, injected as a list | none in this package | See [Pluggable discovery sources](04-pluggable-discovery-sources.md) |
-| Mixed-in behaviour | `@use(...)` on a class | none | Pass classes or object literals. See [Mixins](05-mixins.md) |
+| [Loading classes from directories](01-loading-classes-from-directories.md) | List the classes in the folders of a config key, with or without an instance of each |
+| [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md) | Pick one export per file; decide by its DI lifetime which instance a class gives |
+| [Scan services](03-scan-services.md) | Replace the configuration, the logger or the module loader that scans use |
+| [Pluggable discovery sources](04-pluggable-discovery-sources.md) | Write a service that finds classes in folders and in other sources, as `@spinajs/http` does |
+| [Mixins](05-mixins.md) | Copy the methods of other classes or objects into a class |
+| [TypeScript source inspection](06-typescript-source-inspection.md) | Read the method declarations of a class in a `.ts` file; needs `typescript` |
+| [Listing from a manifest](07-listing-from-a-manifest.md) | Take the classes from the build manifest instead of a scan, also in your own package |
+| [Recipes](recipes/README.md) | Step-by-step guides, from loading a plugin folder to mixins and testing a scan |
 
 ## Quick start
 
@@ -74,6 +51,30 @@ async function main() {
 
 void main();
 ```
+
+## Not in this package
+
+It does not register anything in DI by itself, and it does not watch directories: a scan runs once, on the first read of the decorated property. It is not `reflect-metadata`; decorator metadata lives in [`@spinajs/di`](../di/README.md).
+
+## Entry points and optional peers
+
+`typescript` and `glob` are optional peer dependencies, and importing the package loads neither: `glob` is imported on the first directory scan, `typescript` only by `@spinajs/reflection/typescript`. An app that scans directories installs `glob` (`^8`); without it the first scan throws `ReflectionException` naming the peer. An app that [lists everything from a manifest](07-listing-from-a-manifest.md) needs neither. `@spinajs/configuration` depends on `glob` itself, so a usual install has it.
+
+`ReflectionException` (extends `Exception` from `@spinajs/exceptions`) is what a scanned property rejects with when `Configuration` is not resolved yet, or when `glob` is not installed.
+
+The `browser` export of the package contains only `use` and `delegate`.
+
+## Extension points at a glance
+
+| Service | DI token and lifetime | Default implementation | How to replace or extend |
+| --- | --- | --- | --- |
+| Configuration the scan reads | `Configuration`; read with `DI.get()` from the root container, so it must already be resolved | `FrameworkConfiguration` from `@spinajs/configuration` | `DI.register(MyConfig).as(Configuration)`. See [Scan services](03-scan-services.md#configuration-custom-implementation) |
+| Scan logger | `Log` resolved with the name `reflection` when registered, else `InternalLoggerProxy` | `InternalLoggerProxy` until `@spinajs/log` is imported | Register a `Log` or `InternalLoggerProxy` subclass. See [Scan services](03-scan-services.md#logger-custom-implementation) |
+| Module loader | Value `__module_loader__` in the root container | none: `import()` or `require()` | `DI.register(loader).asValue('__module_loader__')`. See [Scan services](03-scan-services.md#module-loader-custom-implementation) |
+| Scanned class lifetime | The scanned class itself, resolved by type in the root container | Singleton | `@NewInstance()`, `@PerChildInstance()`, `AsyncService`. See [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md) |
+| Exports taken per file | The `typeMatcher` argument | Every exported class | A function `(fileName, exportKey) => exportName`. See [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md#type-matcher) |
+| Discovery source | Your abstract class, `@Injectable(Base)` per implementation, injected as a list | none in this package | See [Pluggable discovery sources](04-pluggable-discovery-sources.md) |
+| Mixed-in behaviour | `@use(...)` on a class | none | Pass classes or object literals. See [Mixins](05-mixins.md) |
 
 ## Related packages
 

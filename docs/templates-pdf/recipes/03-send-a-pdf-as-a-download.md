@@ -18,8 +18,7 @@ Render the PDF per request into a temporary file of a local file provider, then 
 
 1. Add the provider:
 
-```ts
-// src/config/files.ts
+```ts title="src/config/files.ts"
 import { join } from 'node:path';
 
 export default {

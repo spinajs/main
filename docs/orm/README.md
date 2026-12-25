@@ -1,8 +1,6 @@
 # `@spinajs/orm`
 
-The core ORM: models declared with decorators, a fluent query builder, relations, a unit of work with dirty tracking, transactions, a schema builder and migrations.
-
-It contains **no SQL** and talks to no database on its own. Statements and compilers are abstract; a dialect driver (`@spinajs/orm-sqlite`, `@spinajs/orm-mysql`, `@spinajs/orm-postgres`, `@spinajs/orm-pglite` or `@spinajs/orm-mssql`, built on `@spinajs/orm-sql`) supplies them.
+The SpinaJS ORM. You declare a table as a class with decorators, then query it, follow its relations, save changes in a transaction and change its schema with migrations. A driver package for your database sends the SQL.
 
 ## Install
 
@@ -10,40 +8,68 @@ It contains **no SQL** and talks to no database on its own. Statements and compi
 npm install @spinajs/orm @spinajs/orm-sqlite
 ```
 
-Pick the driver package for your database.
+Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-mysql`, `@spinajs/orm-postgres`, `@spinajs/orm-pglite` or `@spinajs/orm-mssql`.
 
 ## Features
 
+### Models and relations
+
 | Feature | What it does |
 | --- | --- |
-| [Connections](01-connections.md) | Boots `Orm`, opens the configured connections, checks for pending migrations, binds models to the connections and reads their table info |
-| [Models](02-models.md) | Declares a model class over a table: primary keys, timestamps, soft delete, archiving, hidden and guarded columns, column SQL specs and indexes |
-| [Model API](03-model-api.md) | Static and instance methods on `ModelBase`: get, find, where, insert, upsert, update, destroy, clone, scopes, and the errors they throw |
-| [Converters and hydration](04-converters-and-hydration.md) | Converts column values between the database and JS, maps rows to models and back, and takes request data with `fill()` |
-| [Query builder](05-query-builder.md) | Builds select, insert, update and delete queries, and hooks query and model middleware |
-| [Streams](20-streams.md) | `query.stream()`: reads a large result in batches, hydrated and populated per batch, from a server-side cursor or by keyset |
-| [Keyset pagination](21-keyset-pagination.md) | `query.paginate()`: stable pages with opaque `next`/`previous` cursors, in any mix of directions |
-| [Optimistic locking](22-optimistic-locking.md) | `@Version()`: update, destroy and save match the version the model was read at, `OptimisticLockError` (HTTP 409) otherwise |
-| [Read replicas](24-read-replicas.md) | `Replicas` per connection: model selects on healthy replicas, writes and transactions on the primary, read-your-writes per request |
-| [Write capture](25-write-capture.md) | `WriteObserver`: the rows an insert, update or delete reaches, read once before and once after the statement for every observer that asks, in one transaction; `db.WriteCapture.MaxRows` |
-| [Model hooks](26-model-hooks.md) | Code before and after a model's inserts, updates, archives and deletes and after its loads: method decorators, `@ModelHooks()`, app-wide `ModelHook` |
-| [Query result cache seams](27-query-result-cache.md) | What a query cache plugs into: the `QueryResultCache` port, the select a populate came from, the session settings in scope, the read accessors a cache describes a select with, what a write changed, the tables a transaction has written, principal-scoped statements |
-| [Typed queries](18-typed-queries.md) | Checks column names, values and result shapes at compile time; strict mode is opt-in per package |
-| [Scopes and builder extensions](16-scopes-and-builder-extensions.md) | Adds your own methods to query builders: per-model scopes, prototype extensions, builder subclasses |
-| [SQL helpers](17-sql-helpers.md) | Dialect expressions (`SqlExpressions`), affected rows, duplicate keys, SQL fragments, typed raw SQL (`sql<Row>` and `executeSql`, checked by `spinajs doctor` and the `typed-sql` ESLint rule), composite-key `IN`, chunked writes and purges for stores that use a connection directly |
-| [Relations](06-relations.md) | Declares belongs-to, one-to-many, many-to-many, recursive and custom relations, populates them, queries by them and changes their members |
-| [Unit of work](07-unit-of-work.md) | Saves a model graph in dependency order with dirty tracking, an identity map and orphan policies |
-| [Transactions](08-transactions.md) | Runs queries and saves atomically, with isolation levels and shared table locks |
-| [Schema builder](09-schema-builder.md) | Creates and alters tables, columns, indexes, foreign keys, views, events and databases |
-| [Migrations](10-migrations.md) | `OrmMigrator`: orders, locks and runs migrations and their seeds from `npx spinajs migrate-up`, re-reads the touched models; the boot check (`OrmMigrationGuard`, `db.MigrationCheck`); `resolveMigrationTool()`; `migrateTestDatabase()` |
-| [JSON schema](11-json-schema.md) | Builds a request and a response JSON schema of every model from its table |
-| [Architecture](12-architecture.md) | How a query becomes SQL, and the extension points a dialect driver implements |
-| [Observability and resilience](13-observability-and-resilience.md) | Pool metrics, connection state and retry with backoff |
-| [Discrimination maps](14-discrimination-maps.md) | Hydrates rows of one table into different model subclasses by a discriminator column |
-| [Metadata models](15-metadata-models.md) | Free-form key/value data of a model in a table of its own, read and written by key |
-| [Session settings](34-session-settings.md) | Sets values on the database session (a tenant, a principal) for the statements of a transaction |
-| [Schema diff](19-schema-diff.md) | Compares the schema the models declare with a live database: partial models, unmanaged columns, what is compared, `MIG0xx` codes |
-| [Model columns from the manifest](23-manifest-model-source.md) | `db.Models.Source = 'manifest'`: no `tableInfo()` merge at boot, drift checks for declared columns, converters by family |
+| [Connections](01-connections.md) | Configure your databases, boot `Orm` and choose the connection of each model |
+| [Models](02-models.md) | Map a table to a class: keys, timestamps, soft delete, hidden columns, indexes |
+| [Relations](06-relations.md) | Link models, load them with `populate()`, filter by them and change their members |
+| [Converters and hydration](04-converters-and-hydration.md) | Convert column values between database and JS; fill models from request data |
+| [Discrimination maps](14-discrimination-maps.md) | Load the rows of one table as different model classes, chosen by a column value |
+| [Metadata models](15-metadata-models.md) | Store free-form key/value data of a model in a table of its own |
+| [JSON schema](11-json-schema.md) | Get a request and a response JSON schema of each model, built from its table |
+| [Model columns from the manifest](23-manifest-model-source.md) | Take column types from the build manifest at boot; needs manifest mode `require` |
+
+### Queries
+
+| Feature | What it does |
+| --- | --- |
+| [Model API](03-model-api.md) | Read and write rows with static methods, or save and delete one loaded model |
+| [Query builder](05-query-builder.md) | Build a select: columns, aggregates, joins, sorting and limits; run it with `await` |
+| [Filtering](28-filtering.md) | Choose rows by comparisons, lists, groups, sub-queries and literal text search |
+| [Query middlewares](30-query-middlewares.md) | Write code that runs around each statement, such as a tenant filter or an audit |
+| [Scopes and builder extensions](16-scopes-and-builder-extensions.md) | Write your own query methods, for one model or for a whole kind of builder |
+| [SQL helpers](17-sql-helpers.md) | Write raw SQL with bindings, match composite keys, insert and purge in batches |
+| [Typed queries](18-typed-queries.md) | Have the compiler reject wrong columns and values; needs strict mode, set per package |
+| [Streams](20-streams.md) | Read a large result in batches without holding it in memory |
+| [Keyset pagination](21-keyset-pagination.md) | Page with `next` and `previous` cursors that stay right while rows are added |
+
+### Writes and transactions
+
+| Feature | What it does |
+| --- | --- |
+| [Insert, update and delete](29-insert-update-and-delete.md) | Insert many rows, upsert, and change or delete rows by condition without loading them |
+| [Transactions](08-transactions.md) | Commit or roll back several writes together, with savepoints and isolation levels |
+| [Unit of work](07-unit-of-work.md) | Save a model and its related models in one call; writes only what changed |
+| [Optimistic locking](22-optimistic-locking.md) | Refuse to overwrite a row someone else changed; needs a `@Version()` column |
+| [Model hooks](26-model-hooks.md) | Write code that runs before and after a model's writes, and after its loads |
+| [Write capture](25-write-capture.md) | Write an observer that gets the rows a model write reaches, before and after it |
+
+### Schema
+
+| Feature | What it does |
+| --- | --- |
+| [Schema builder](09-schema-builder.md) | Create and alter tables, columns, indexes, foreign keys and views; events on MySQL |
+| [Row level security](32-row-level-security.md) | Write policies that filter rows per role and switch them on; PostgreSQL and PGlite only |
+| [Migrations](10-migrations.md) | Write ordered schema changes and seed data, per connection and environment |
+| [Running migrations](31-running-migrations.md) | Apply migrations as a deploy step, roll back, seed, recover from a failed run |
+| [Schema diff](19-schema-diff.md) | Compare your models with a live database and get the changes it is missing |
+
+### Operations and internals
+
+| Feature | What it does |
+| --- | --- |
+| [Observability and resilience](13-observability-and-resilience.md) | Watch connections and pools; opt-in slow query log; some drivers retry lost connections |
+| [Read replicas](24-read-replicas.md) | Send model selects to read-only copies of the database, writes to the primary |
+| [Query result cache seams](27-query-result-cache.md) | Write a cache for query results on the port and accessors the ORM provides |
+| [Session settings](34-session-settings.md) | Write a provider that tells PostgreSQL who is asking, for row level security |
+| [Architecture](12-architecture.md) | Follow a query from the builder to SQL, and change how a dialect writes it |
+| [Recipes](recipes/README.md) | Step-by-step guides, from a first model to migrations |
 
 ## Quick start
 
@@ -72,9 +98,9 @@ export async function latestUnpaidInvoices(): Promise<Invoice[]> {
 
 Boot `Orm` and configure the `sqlite` connection first: see [Connections](01-connections.md).
 
-## Recipes
+## Not in this package
 
-Step-by-step solutions for common tasks, from a first model to migrations: see [orm recipes](recipes/README.md).
+It contains no SQL and opens no database connection by itself: the driver package does both. It caches no query results; [`@spinajs/cache-orm`](../cache-orm/README.md) does. The commands that run migrations, such as `npx spinajs migrate-up`, are in [`@spinajs/orm-cli`](../orm-cli/README.md).
 
 ## Related packages
 
