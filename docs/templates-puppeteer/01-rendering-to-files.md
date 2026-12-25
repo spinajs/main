@@ -29,7 +29,7 @@ Steps 2 to 7 and 9 to 12 are the same. Step 8 differs:
 
 - No template engine runs.
 - `options.viewport` is applied with `page.setViewport()` when given.
-- `injectBaseHref()` adds `<base href="http://127.0.0.1:<port>/">` so relative URLs in the HTML load from `options.assetBasePath`. The asset base path defaults to the directory of `filePath`.
+- `injectBaseHref()` adds `<base href="http://127.0.0.1:<port>/">` so relative URLs in the HTML load from `options.assetBasePath`. Without it no local file is served.
 
 ```mermaid
 sequenceDiagram
@@ -113,7 +113,7 @@ export default {
 - `renderToFile()` maps an output path to its **`.pug`** source: `reports/invoice.pdf` compiles `reports/invoice.pug`. A path ending in a string engine's extension, eg. `invoice.pug`, is compiled as is, so `Templates.compileToFile('invoice.pug', 'pdf', ...)` works. A path with an extension no engine owns gets `.pug` appended: `invoice.v2` compiles `invoice.v2.pug`.
 - `render()` throws `NotSupported`: a Puppeteer renderer cannot render to a string. `Templates.render('invoice.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` fail; use `renderToFile()` or `compileToFile()`.
 - When the model carries a secret, pass its values in `options.redact`: a failed template compile then reports none of them, in the log lines and the `failed` message too. A later error, eg. from your own `performRender()`, is logged without the list; only the error a `Templates` call rejects with is redacted then.
-- The asset server for `renderToFile()` serves the **template's directory**. For `renderHtmlToFile()` it serves `assetBasePath`, or the **output file's directory** when you omit it.
+- The asset server for `renderToFile()` serves the **template's directory**. For `renderHtmlToFile()` it serves `assetBasePath`, or nothing when you omit it.
 - `renderToFile()` does **not** add a `<base>` tag. The page has no URL of its own, so a relative `img(src='logo.png')` in a template does not load. Use `__http_template_address__` or declare the `<base>` yourself.
 - `injectBaseHref()` (raw HTML only) leaves HTML that already has a `<base ...>` tag untouched. Without a `<head>` it adds one inside `<html>`; without `<html>` it prepends the tag.
 - `page.setBypassCSP(true)` runs on every page: a Content-Security-Policy in your HTML does not block local assets.

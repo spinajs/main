@@ -55,7 +55,7 @@ sequenceDiagram
 
 `renderHtmlToFile(html, filePath, options?)` skips the Pug step. It runs the same steps 4 and 6 to 8, with these differences:
 
-- The asset server serves `options.assetBasePath`, or the output file's directory when it is not set.
+- The asset server serves `options.assetBasePath`, or no file when it is not set.
 - `options.viewport` (`{ width, height, deviceScaleFactor? }`) is applied with `page.setViewport()` before the content loads.
 - A `<base href="http://127.0.0.1:<port>/">` is inserted into `<head>` so relative URLs (`logo.svg`, `css/card.css`) load from the asset server. HTML that already has a `<base>` tag is left as it is.
 

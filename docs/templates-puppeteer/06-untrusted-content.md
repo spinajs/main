@@ -54,7 +54,7 @@ export async function printUserLetter(html: string, output: string): Promise<voi
 
 ## Important behaviour
 
-- Always pass `assetBasePath` to `renderHtmlToFile()`. The default is the output file's directory, so a page could embed the documents already written there.
+- Without `assetBasePath`, `renderHtmlToFile()` gives the page no local file. When you pass it, name a directory that holds only what the page may show.
 - A blocked request does not fail the render: the image is missing, `resourcesFailed` in [render progress](02-render-progress.md) counts it and a log line names it.
 - HTML that redirects itself (`<meta http-equiv="refresh">`) can make the render fail; the target is not loaded.
 - Page scripts are off, so in-page progress (`__spinajs_progress__:`) and charts drawn by scripts do not work. `page.evaluate()` in your own hooks still does.

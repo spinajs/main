@@ -63,7 +63,7 @@ The renderer reads `templates.pdf`; see [Renderer configuration](02-renderer-con
 - A path that names the **output** format compiles the Pug file next to it: `invoice.pdf` reads `invoice.pug`. A path with the extension of a registered text engine is compiled as it is: `Templates.compileToFile('invoice.handlebars', 'pdf', ...)` reads `invoice.handlebars`. Any other extension gets `.pug` appended: `invoice.v2` reads `invoice.v2.pug`.
 - Through `Templates`, `PdfRenderer` has no constructor `PDFOptions`, so only `templates.pdf.options` applies; when it is empty Puppeteer defaults apply (Letter paper, no background colours or images). Set `templates.pdf.options` or resolve the renderer with options when the layout needs A4 or backgrounds; see [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md).
 - Template mode loads the HTML into `about:blank` without a `<base>`: relative URLs do not resolve. Reference assets with `#{__http_template_address__}/logo.png`.
-- HTML mode adds a `<base href>` unless the HTML already declares `<base ...>`. The asset base defaults to the output file's directory.
+- HTML mode adds a `<base href>` unless the HTML already declares `<base ...>`. Without `assetBasePath` the page gets no local file.
 - The asset server serves the whole asset directory to the page, on loopback only. Keep templates and their assets in a directory that holds nothing else.
 - The page runs scripts and may load from any address, and its Content-Security-Policy is bypassed (`page.setBypassCSP(true)`). For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - `render()` throws `NotSupported`, so `Templates.render('x.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` reject.
