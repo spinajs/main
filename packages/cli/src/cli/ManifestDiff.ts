@@ -1,9 +1,9 @@
-import { writeFile } from 'node:fs/promises';
 import { FAIL_LEVELS, diffManifest, failsOn, readManifest, renderMarkdown } from '@spinajs/manifest';
 import type { AuthzPermissionInput, FailLevel, Manifest, PermissionChangeRow } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
 import { loadVerifyModule } from '../verify-module.js';
 import type { VerifyDiffRow, VerifyModule } from '../verify-module.js';
+import { writeOutput } from '../write-output.js';
 
 interface ManifestDiffOptions {
   format?: 'markdown' | 'json';
@@ -47,7 +47,7 @@ export class ManifestDiff extends CliCommand {
     const diff = diffManifest(b, h, permissions === undefined ? {} : { permissions });
 
     const report = options.format === 'json' ? `${JSON.stringify(diff, null, 2)}\n` : renderMarkdown(diff);
-    if (options.out) await writeFile(options.out, report);
+    if (options.out) await writeOutput(options.out, report);
     else this.write(report);
     if (options.failOn !== undefined && failsOn(diff, options.failOn)) process.exitCode = 1;
   }
