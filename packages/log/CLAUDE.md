@@ -46,8 +46,6 @@ Suite: `npm test`.
 
 - **Browser entry:** `src/index.browser.ts` lists its exports by hand. Add a new target or filter there when it needs no
   `node:*` module. `log.ts` and `callsite.ts` are in both entries, so keep them free of `node:*` imports.
-- **`context.ts` and `context.browser.ts` each hold a copy** of `scalarContext()` and its `Principal` and `Tenant`
-  labels. Change both.
 - **`LogContext` reads the `AsyncLocalStorage` DI singleton that `@spinajs/http` runs each action in.** The keys
   `requestId`, `perf`, `Tenant` and `Principal` are written by other packages.
 - **Call shapes** (`wrapWrite`) are repeated in `createEntry()` of `packages/internal-logger/src/index.ts`.

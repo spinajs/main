@@ -4687,16 +4687,6 @@
       "count": 1
     }
   },
-  "packages/log/src/context.browser.ts": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
-  "packages/log/src/context.ts": {
-    "no-control-regex": {
-      "count": 1
-    }
-  },
   "packages/log/src/filters/RateLimitFilter.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
