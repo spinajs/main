@@ -1,4 +1,5 @@
 import { DI } from '@spinajs/di';
+import { errorMessage } from '@spinajs/exceptions';
 import { unlinkSync } from 'fs';
 import { renderPdfToProvider, activeTempFiles } from './render.js';
 import { IRenderRequest, WorkerMessage } from './protocol.js';
@@ -30,8 +31,8 @@ process.on('message', async (req: IRenderRequest) => {
     send({ type: 'done', result });
     await DI.dispose();
     process.exit(0);
-  } catch (err: any) {
-    send({ type: 'error', message: err?.message ?? String(err) });
+  } catch (err) {
+    send({ type: 'error', message: errorMessage(err) });
     try {
       await DI.dispose();
     } catch {

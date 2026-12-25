@@ -213,6 +213,15 @@ describe('decideDelivery', () => {
     expect(delayOf(Number.POSITIVE_INFINITY)).to.equal(2 ** 31 - 1);
   });
 
+  it('writes the text of what was thrown into x-error', () => {
+    const texts = [new Error('boom'), new RangeError(''), 'just text', undefined, null, 404].map((error) => {
+      const d = decideDelivery(job(), 0, error, policy());
+      return d.action === 'retry' && d.headers[QueueHeaders.Error];
+    });
+    expect(texts).to.deep.equal(['boom', 'RangeError', 'just text', 'undefined', 'null', '404']);
+    expect([new Error('bad json'), 'bad json'].map((cause) => new UnparseableMessageError(cause).message)).to.deep.equal(Array(2).fill('unparseable message body: bad json'));
+  });
+
   it('decides a rejection value that cannot be turned into text', () => {
     const throwingMessage = new Error('hidden');
     Object.defineProperty(throwingMessage, 'message', {
@@ -225,9 +234,13 @@ describe('decideDelivery', () => {
         throw new Error('toString');
       },
     };
-    for (const value of [Object.create(null) as unknown, throwingMessage, throwingText]) {
+    for (const [value, text] of [
+      [Object.create(null) as unknown, '[object Object]'],
+      [throwingText, '[object Object]'],
+      [throwingMessage, 'unprintable error'],
+    ]) {
       const d = decideDelivery(job(), 0, value, policy());
-      expect(d.action === 'retry' && d.headers[QueueHeaders.Error]).to.equal('unknown error');
+      expect(d.action === 'retry' && d.headers[QueueHeaders.Error]).to.equal(text);
     }
   });
 
