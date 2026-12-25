@@ -164,5 +164,5 @@ export function onShutdown(socket: FrameSource, schedule: (delayMs: number) => v
 - [Handshake](02-handshake.md): what the client sends before any frame.
 - [Frame guards and naming rules](03-frame-guards.md): how each frame is validated.
 - [Error codes and `SocketException`](04-error-codes.md): the `error` of `CommandErrorReply` and `StreamFail`.
-- [`@spinajs/http-socket`](../../packages/http-socket/README.md): the server side of this protocol.
-- [`@spinajs/http-socket-client`](../../packages/http-socket-client/README.md): the client side of this protocol.
+- [`@spinajs/http-socket`](../http-socket/README.md): the server side of this protocol.
+- [`@spinajs/http-socket-client`](../http-socket-client/README.md): the client side of this protocol.

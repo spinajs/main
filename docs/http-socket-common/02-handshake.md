@@ -97,5 +97,5 @@ const client = new SocketClient({ url, clientId: loadOrCreateClientId(), outbox 
 
 - [Wire protocol](01-wire-protocol.md): the frames sent after the handshake.
 - [Error codes and `SocketException`](04-error-codes.md): the `SocketError` a refused handshake carries.
-- [`@spinajs/http-socket`](../../packages/http-socket/README.md): principal sources that read the handshake.
-- [`@spinajs/http-socket-client`](../../packages/http-socket-client/README.md): the `auth` option and the `auth_required`, `incompatible` and `refused` events.
+- [`@spinajs/http-socket`](../http-socket/08-principal-sources.md): principal sources that read the handshake.
+- [`@spinajs/http-socket-client`](../http-socket-client/README.md): the `auth` option and the `auth_required`, `incompatible` and `refused` events.
