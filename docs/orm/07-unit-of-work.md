@@ -88,7 +88,7 @@ These decorators are described in [Models](02-models.md) and [Relations](06-rela
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@HasMany(target, options)` | Property | `orphan?: OrphanPolicy` | Decides what `save()` does with a child removed from the populated relation. |
-| `@HasManyToMany(junction, target, options)` | Property | `orphan?: OrphanPolicy` | Not read by `save()`. A removed member only loses its junction row; the target row is never touched. |
+| `@HasManyToMany(junction, target, options)` | Property | — | A removed member only loses its junction row; the target row is never touched. |
 | `@BelongsTo(target, foreignKey?, primaryKey?)` | Property | — | A set `Value` is always followed and inserted first if new. The foreign key is written from the target's `primaryKey` column. |
 | `@Primary({ generated })` | Property | `'auto'` (default), `'uuid'`, `'assigned'` | `auto`: key read back after insert. `uuid`: generated client-side before insert. `assigned`: insert throws when empty. |
 | `@SoftDelete()` | Property | — | Required by `OrphanPolicy.SoftDelete`. Turns `OrphanPolicy.Delete` into a soft delete. |
