@@ -172,7 +172,7 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 - **`emit()` is not atomic across connections.** A message routed to several connections is sent one connection at a time; a failure leaves the earlier connections with the message.
 - **`consume()` without a callback succeeds for an event**, but every delivery then throws `InvalidArgument`.
 - **A job's `callback` runs after `execute()`**, outside the tracking flow. When it throws, the job row already says `success`, so the retried copy is skipped as finished and the callback does not run again. The copy of a repeating job is not skipped: it runs `execute()` again. Put work that must succeed into `execute()`.
-- **The static `emit()` takes `options: IMessageOptions`, whose fields are all required.** Put single options such as `ScheduleDelay` into `values` instead.
+- **`options` of the static `emit()` win over `values`.** Every field of `IMessageOptions` is optional, but a field written out as `undefined` still counts: `SendInvoice.emit(values, { Persistent: undefined })` removes the job's default of `true`.
 - **`QueueMessage`'s constructor sets `Name` after `hydrate(data)`**, so `new MyEvent({ Name })` keeps the class name. A `CreatedAt` in `data` is kept; without one it is now.
 
 ## Best practices
@@ -183,16 +183,6 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 - Use `RetryCount` on the job, not a retry loop inside `execute()`: each failed run is recorded and the transport applies its backoff.
 - Use `onFailed()` with `ctx.isFinal` for alerts, so you get one alert per job, not one per attempt.
 - Report progress with `phase` and `message`; they are always persisted, while bare percentages are throttled.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: options must be a full IMessageOptions, so this does not compile without a cast
-await SendReminder.emit({ UserId: 7 }, { ScheduleDelay: 60_000 });
-
-// Do: message options are message fields
-await SendReminder.emit({ UserId: 7, ScheduleDelay: 60_000 });
-```
 
 ## Examples
 
