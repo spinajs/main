@@ -22,7 +22,7 @@ Two ways in:
    5. page `console`, `pageerror`, `response` and `requestfailed` events are logged to the `puppeteer-templates` logger.
 5. In the `preparing` phase the page gets `setBypassCSP(true)`, then `Templates.render()` compiles the source with `language` and the model plus two extra keys: `__http_template_port__` and `__http_template_address__` (`http://127.0.0.1:<port>`).
 6. In the `loading` phase `page.setContent()` loads the HTML and its images, styles and fonts.
-7. In the `rendering` phase `ImageRenderer.performRender()` calls `page.screenshot({ path: filePath, ...screenshotOptions })`.
+7. In the `rendering` phase `ImageRenderer.performRender()` calls `page.screenshot({ ...screenshotOptions, path: filePath })`; `path` is always the output file.
 8. The `done` phase is reported. In all cases the page and the asset server are closed; the browser stays in the pool. A render slower than `renderDurationWarning` logs a warning.
 
 Any error in steps 4 to 7 reports the `failed` phase with the error message, is logged and is rethrown.
@@ -46,7 +46,7 @@ sequenceDiagram
   T->>Pug: render(...)
   Pug-->>IR: HTML
   IR->>Page: setContent(HTML)
-  IR->>Page: screenshot({ path: 'out.png', ...screenshotOptions })
+  IR->>Page: screenshot({ ...screenshotOptions, path: 'out.png' })
   IR->>Page: close()
   IR->>AS: close(server)
 ```
@@ -92,7 +92,6 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - **Only `.png` goes through `Templates`.** The instance `Templates` holds is built without screenshot options, so its `Extension` is `.png`. `templates.renderToFile('card.jpeg', ...)` throws `InvalidOperation`. Resolve a JPEG renderer for JPEG.
 - **The image format follows the output path.** The `Templates` instance passes no `type` to `page.screenshot()`, so Puppeteer derives the format from the extension of `filePath`.
 - **An output path reads the `.pug` file next to it.** `card.png` and `card` (no extension) read `card.pug`, also in a JPEG renderer. `card.handlebars` is compiled as it is when that engine is registered. Any other extension gets `.pug` appended: `card.v2` reads `card.v2.pug`.
-- **Never pass `path` in the screenshot options.** It replaces the output file of every render of that instance.
 - **The output directory must exist.** `renderToFile()` and `renderHtmlToFile()` do not create it; the `render-image` command does.
 - **`render()` and `Templates.render()` throw** for `.png`: there is no string output.
 - **One Chromium per renderer instance.** It launches on the first render, relaunches when it crashes or disconnects, and closes only on `dispose()`. Concurrent renders share it, without a limit; each gets its own page and its own asset server ([Cap concurrent renders](../templates-puppeteer/recipes/02-cap-concurrent-renders.md)).
