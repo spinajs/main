@@ -19,26 +19,8 @@ export const MIGRATION_LOCK_STALE_AFTER = 600_000;
  */
 export const MIGRATION_LOCK_MAX_STEALS = 3;
 
-/**
- * How often a lock-table row written under an advisory lock is refreshed ( at most; `staleAfter / 3`
- * when shorter ). Another holder of that advisory lock takes such a row over once it has seen it go
- * two of these unrefreshed, which is how long the next run waits after a crash.
- */
-export const MIGRATION_LOCK_ADVISORY_HEARTBEAT = 5_000;
-
 /** The longest a lock session goes without a query while held, so no server or proxy idle limit ends it. */
 export const MIGRATION_LOCK_SESSION_KEEPALIVE = 30_000;
-
-/**
- * Ends the `Owner` of a lock-table row written under the advisory lock for `key`
- * ( `TableMigrationLock.acquireUnderAdvisory()` ): `:advisory:` and the first 8 hex chars of
- * sha256(key). The key is part of the mark because one physical table is reached under different
- * keys when two configs spell it differently ( `Schema` unset vs `'public'` ), and a row written
- * under another key's advisory lock may still be live.
- */
-export function migrationLockAdvisoryMark(key: string): string {
-  return `:advisory:${sha256(key).slice(0, 8)}`;
-}
 
 /** What one connection's migration lock is asked for. */
 export interface IMigrationLockRequest {
@@ -48,11 +30,7 @@ export interface IMigrationLockRequest {
   /** The lock-table name; read by `TableMigrationLock` only. */
   readonly lockTable: string;
 
-  /**
-   * Ms to wait for the lock before throwing. A row marked under the advisory lock the caller holds
-   * may keep it up to `2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT + MIGRATION_LOCK_POLL_INTERVAL` longer
-   * ( `TableMigrationLock.acquireUnderAdvisory()` ).
-   */
+  /** Ms to wait for the lock before throwing. */
   readonly timeout: number;
 
   /** Ms after which a table lock counts as abandoned. A session lock takes its keep-alive interval from it. */
@@ -134,32 +112,8 @@ export class TableMigrationLock extends MigrationLock {
   protected Log: Log;
 
   public async acquire(request: IMigrationLockRequest): Promise<IMigrationLockHandle> {
-    return await this.take(request, false);
-  }
-
-  /**
-   * Takes the row for a dialect lock that already holds the advisory lock for `request.key`, so
-   * processes that lock by the row alone ( older releases, `Lock.Mode: 'table'` ) are kept out too.
-   * The row is marked with `migrationLockAdvisoryMark(request.key)` and refreshed every
-   * `MIGRATION_LOCK_ADVISORY_HEARTBEAT`. A row with that mark is removed once this call has seen it go
-   * two heartbeats unrefreshed, whatever its age, any other row only once older than `staleAfter`.
-   * For a marked row found unrefreshed at `request.timeout`, the call goes on polling until it has
-   * watched that row for two heartbeats and a poll interval, so a timeout shorter than that still
-   * takes over a crashed run's row. `release()` drops the row only.
-   *
-   * Call it only while holding that advisory lock exclusively for this acquisition, on a session of
-   * its own: advisory locks are re-entrant per session ( postgres, mysql `GET_LOCK`, mssql
-   * `sp_getapplock` with `@LockOwner = 'Session'` ), so a second run on a shared session would
-   * remove the first run's live row.
-   */
-  public async acquireUnderAdvisory(request: IMigrationLockRequest): Promise<IMigrationLockHandle> {
-    return await this.take(request, true);
-  }
-
-  protected async take(request: IMigrationLockRequest, advisory: boolean): Promise<IMigrationLockHandle> {
-    const owner = advisory ? `${this.lockOwner()}${migrationLockAdvisoryMark(request.key)}` : this.lockOwner();
-    const every = Math.max(1, Math.floor(request.staleAfter / 3));
-    const heartbeat = new TableLockHeartbeat(this.driver, this.Log, request, owner, await this.claim(request, owner, advisory), advisory ? Math.min(every, MIGRATION_LOCK_ADVISORY_HEARTBEAT) : every);
+    const owner = this.lockOwner();
+    const heartbeat = new TableLockHeartbeat(this.driver, this.Log, request, owner, await this.claim(request, owner));
 
     return {
       holder: owner,
@@ -214,24 +168,13 @@ export class TableMigrationLock extends MigrationLock {
    * Staleness is judged against the *client* clock: `AcquiredAt` is written as `new Date()` and
    * compared to this host's `Date.now()`. On hosts whose clocks disagree the window is off by the
    * skew, which shows up as stealing too early or waiting too long.
-   *
-   * A row marked under the advisory lock this call holds is different: its writer lost that lock, by
-   * crashing or by the server ending its session while it may still be migrating. Only the first
-   * stops refreshing, so the row is taken over once it has stayed unchanged for two advisory
-   * heartbeats, timed here rather than by `AcquiredAt`, which no clock skew can shorten. Its age is
-   * not judged at all: a caller with a `staleAfter` below the heartbeat, or a clock running ahead,
-   * would read a refreshed row as stale.
    */
-  protected async claim(request: IMigrationLockRequest, owner: string, advisory = false): Promise<Date> {
-    // the wait is timed monotonically: a step of the wall clock must not shorten it into taking over a live holder's row
+  protected async claim(request: IMigrationLockRequest, owner: string): Promise<Date> {
+    // the wait is timed monotonically: a step of the wall clock must not shorten or lengthen it
     const start = performance.now();
-    const waited = () => Math.round(performance.now() - start);
-    const expired = () => waited() > request.timeout;
-    const stale = (holder: LockRow | undefined) => !!holder && Date.now() - holder.since.getTime() > request.staleAfter;
-    const watch = new MarkedRowWatch((holder) => advisory && holder.owner.endsWith(migrationLockAdvisoryMark(request.key)));
+    const expired = () => performance.now() - start > request.timeout;
     const stolen = new Set<string>();
     let steals = 0;
-    const stealsOf = (holder: LockRow | undefined) => (holder && stolen.has(lockRowVersion(holder)) ? steals : 0);
 
     // spinajs-orm-ignore ORM102: lock polling, retried until the lock is acquired or the timeout passes
     for (;;) {
@@ -245,26 +188,22 @@ export class TableMigrationLock extends MigrationLock {
         // has to surface as itself rather than as a lock timeout thirty seconds later
         const holder = await this.holder(request);
 
-        const watching = watch.see(holder);
-        const abandoned = watching ? watching.quiet() : stale(holder);
-
         // capped because a steal is not proof the row is gone: a DELETE can succeed and remove
         // nothing, and the read that follows then finds the same row
-        if (holder && abandoned && steals < MIGRATION_LOCK_MAX_STEALS) {
+        if (holder && Date.now() - holder.since.getTime() > request.staleAfter && steals < MIGRATION_LOCK_MAX_STEALS) {
           steals++;
           stolen.add(lockRowVersion(holder));
-          await this.steal(request, holder, advisory);
+          await this.steal(request, holder);
 
           // straight back to the INSERT: sleeping a poll interval for a lock nobody holds is
-          // pure latency. Only a deadline already passed falls through to the throw below, unless
-          // the row removed is a marked one: its wait is the one that may run past the deadline
-          if (!expired() || watching) {
+          // pure latency. Only a deadline already passed falls through to the throw below
+          if (!expired()) {
             continue;
           }
         }
 
-        if (expired() && !watching?.waitPastDeadline()) {
-          throw this.timedOut(request, holder, stealsOf(holder), err, waited(), watching);
+        if (expired()) {
+          throw this.timedOut(request, holder, holder && stolen.has(lockRowVersion(holder)) ? steals : 0, err);
         }
 
         await sleep(MIGRATION_LOCK_POLL_INTERVAL);
@@ -285,120 +224,41 @@ export class TableMigrationLock extends MigrationLock {
    * as read, because a parsed copy of a value in another text format ( SpinaJS 2.x wrote local time )
    * would match no row.
    */
-  protected async steal(request: IMigrationLockRequest, holder: { owner: string; since: Date; raw: Date | string }, advisory = false): Promise<void> {
-    if (advisory && holder.owner.endsWith(migrationLockAdvisoryMark(request.key))) {
-      this.Log.warn(
-        { connection: this.driver.Options.Name, owner: holder.owner, acquiredAt: holder.since },
-        'Removing the migration lock row of ${owner} on connection ${connection} ( last refreshed at ${acquiredAt} ): it was written under the advisory lock this run now holds and has stopped being refreshed, so its writer is gone.',
-      );
-    } else {
-      // loud, because the alternative reading is a live run that could not refresh its row
-      this.Log.warn(
-        { connection: this.driver.Options.Name, owner: holder.owner, acquiredAt: holder.since, staleAfter: request.staleAfter },
-        'Stealing stale migration lock on connection ${connection}, held by ${owner} since ${acquiredAt} ( older than ${staleAfter}ms ). If that process is still alive, two migration runs are now in flight - raise Migration.Lock.StaleAfter above the longest run.',
-      );
-    }
+  protected async steal(request: IMigrationLockRequest, holder: { owner: string; since: Date; raw: Date | string }): Promise<void> {
+    // loud, because the alternative reading is a live run that could not refresh its row
+    this.Log.warn(
+      { connection: this.driver.Options.Name, owner: holder.owner, acquiredAt: holder.since, staleAfter: request.staleAfter },
+      'Stealing stale migration lock on connection ${connection}, held by ${owner} since ${acquiredAt} ( older than ${staleAfter}ms ). If that process is still alive, two migration runs are now in flight - raise Migration.Lock.StaleAfter above the longest run.',
+    );
 
-    // an unreadable timestamp cannot be matched back; only the marked-row branch gets here with one
-    const where = Number.isNaN(holder.since.getTime()) ? { Id: 1, Owner: holder.owner } : { Id: 1, Owner: holder.owner, AcquiredAt: holder.raw };
-    await this.driver.del().from(request.lockTable).where(where);
+    await this.driver.del().from(request.lockTable).where({ Id: 1, Owner: holder.owner, AcquiredAt: holder.raw });
   }
 
-  /** `watched`: how long this call has seen a row marked with its own key unchanged, and whether its owner was seen refreshing it. */
-  protected timedOut(request: IMigrationLockRequest, holder: { owner: string; since: Date; raw: Date | string } | undefined, steals: number, err: unknown, waited: number, watched?: { watchedFor: () => number; refreshed: boolean }): OrmException {
+  protected timedOut(request: IMigrationLockRequest, holder: { owner: string; since: Date; raw: Date | string } | undefined, steals: number, err: unknown): OrmException {
     const { lockTable } = request;
-    // a marked row is watched past the timeout, so the wait can exceed it by more than a poll
-    const budget = waited > request.timeout + 2 * MIGRATION_LOCK_POLL_INTERVAL ? `${request.timeout}ms ( waited ${waited}ms )` : `${request.timeout}ms`;
     const name = this.driver.Options.Name;
 
     if (holder && Number.isNaN(holder.since.getTime())) {
-      return new OrmException(`Could not acquire migration lock on connection ${name} within ${budget} - held by ${holder.owner}, and its AcquiredAt in ${lockTable} ( ${JSON.stringify(holder.raw)} ) is not a date, so it cannot be judged stale - delete the row from ${lockTable} by hand`);
+      return new OrmException(`Could not acquire migration lock on connection ${name} within ${request.timeout}ms - held by ${holder.owner}, and its AcquiredAt in ${lockTable} ( ${JSON.stringify(holder.raw)} ) is not a date, so it cannot be judged stale - delete the row from ${lockTable} by hand`);
     }
 
     if (holder && steals > 0) {
-      return new OrmException(`Could not acquire migration lock on connection ${name} within ${budget} - held by ${holder.owner} since ${holder.since.toISOString()}, and ${steals} attempt(s) to remove it as stale left it in place - delete the row from ${lockTable} by hand`);
-    }
-
-    if (holder && watched?.refreshed) {
-      return new OrmException(
-        `Could not acquire migration lock on connection ${name} within ${budget} - held by ${holder.owner}, last refreshed at ${holder.since.toISOString()}: that run lost the advisory lock this run now holds but is still refreshing its row, so it may still be migrating. It stops before its next migration; the row is taken over once it goes ${2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT}ms unrefreshed`,
-      );
-    }
-
-    if (holder && watched) {
-      return new OrmException(
-        `Could not acquire migration lock on connection ${name} within ${budget} - held by ${holder.owner}, last refreshed at ${holder.since.toISOString()}: that run lost the advisory lock this run now holds, and this run watched for only ${watched.watchedFor()}ms without seeing its row refreshed, and the row of a different run replaced it after Lock.Timeout, too short to tell a crashed run from a live one. The next run takes the row over once it goes ${2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT}ms unrefreshed`,
-      );
+      return new OrmException(`Could not acquire migration lock on connection ${name} within ${request.timeout}ms - held by ${holder.owner} since ${holder.since.toISOString()}, and ${steals} attempt(s) to remove it as stale left it in place - delete the row from ${lockTable} by hand`);
     }
 
     if (holder) {
       const staleAt = new Date(holder.since.getTime() + request.staleAfter).toISOString();
-      return new OrmException(`Could not acquire migration lock on connection ${name} within ${budget} - held by ${holder.owner} since ${holder.since.toISOString()}. If that process is dead, the row goes stale at ${staleAt} ( Migration.Lock.StaleAfter ) and the next run takes it; to go on sooner, delete it from ${lockTable} by hand`);
+      return new OrmException(`Could not acquire migration lock on connection ${name} within ${request.timeout}ms - held by ${holder.owner} since ${holder.since.toISOString()}. If that process is dead, the row goes stale at ${staleAt} ( Migration.Lock.StaleAfter ) and the next run takes it; to go on sooner, delete it from ${lockTable} by hand`);
     }
 
     // no row to blame, so the insert is failing for its own reasons ( missing table, lost
     // connection ). Carrying that message is the only thing that makes this diagnosable
-    return new OrmException(`Could not acquire migration lock on connection ${name} within ${budget} - no lock row is present, the last insert failed with: ${(err as Error).message}`, undefined, undefined, undefined, err);
+    return new OrmException(`Could not acquire migration lock on connection ${name} within ${request.timeout}ms - no lock row is present, the last insert failed with: ${(err as Error).message}`, undefined, undefined, undefined, err);
   }
 
   /** Only our own row: after a steal the row belongs to the run that took it over. */
   protected async releaseRow(request: IMigrationLockRequest, owner: string): Promise<void> {
     await this.driver.del().from(request.lockTable).where({ Id: 1, Owner: owner });
-  }
-}
-
-/**
- * What one `claim()` has seen of a lock row marked with its own advisory key: since when the row is
- * unchanged, and whether its owner was seen refreshing it.
- */
-class MarkedRowWatch {
-  public since = 0;
-  public refreshed = false;
-  protected first: number | undefined;
-  protected row: string | undefined;
-  protected owner: string | undefined;
-  protected overtime: string | undefined;
-
-  constructor(protected marked: (holder: LockRow) => boolean) {}
-
-  /** Records the row as read now; undefined when there is none or it is not marked. */
-  public see(holder: LockRow | undefined): this | undefined {
-    if (!holder || !this.marked(holder)) {
-      return undefined;
-    }
-
-    if (lockRowVersion(holder) !== this.row) {
-      this.refreshed = holder.owner === this.owner;
-      this.row = lockRowVersion(holder);
-      this.owner = holder.owner;
-      this.since = performance.now();
-      this.first ??= this.since;
-    }
-
-    return this;
-  }
-
-  public quiet(): boolean {
-    return performance.now() - this.since >= 2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT;
-  }
-
-  /** How long since this call first saw a row marked with its key, whichever row it was since. */
-  public watchedFor(): number {
-    return Math.round(performance.now() - (this.first ?? performance.now()));
-  }
-
-  /**
-   * Whether to go on polling past the deadline. Each run watches from scratch, so with a timeout below
-   * the quiet window a crashed run's row would outlive every run until `staleAfter`. Only the row seen
-   * at the deadline is waited for, and only while it stays unchanged, which bounds the overrun.
-   */
-  public waitPastDeadline(): boolean {
-    this.overtime ??= this.row;
-    return this.inOvertime() && performance.now() - this.since < 2 * MIGRATION_LOCK_ADVISORY_HEARTBEAT + MIGRATION_LOCK_POLL_INTERVAL;
-  }
-
-  public inOvertime(): boolean {
-    return this.row === this.overtime;
   }
 }
 
@@ -410,10 +270,6 @@ class MarkedRowWatch {
  * that, nobody can have taken it, and `assertFresh()` needs no query. A refresh that returns more
  * than `staleAfter` after the previous one marks the lock lost for good, because a thief may have
  * read the row as stale before it landed; so does a refresh that matches no row.
- *
- * A row marked under an advisory lock is taken sooner, once it goes two advisory heartbeats
- * unrefreshed. By then its holder has lost that advisory lock, which the dialect lock's
- * `assertHeld()` checks before this one.
  */
 class TableLockHeartbeat {
   protected confirmedAt: number;
@@ -429,7 +285,6 @@ class TableLockHeartbeat {
     protected request: IMigrationLockRequest,
     protected owner: string,
     acquiredAt: Date,
-    protected every: number,
   ) {
     this.confirmedAt = acquiredAt.getTime();
     this.schedule();
@@ -470,7 +325,7 @@ class TableLockHeartbeat {
           this.schedule();
         }
       });
-    }, this.every);
+    }, Math.max(1, Math.floor(this.request.staleAfter / 3)));
 
     // a run in progress keeps the process alive through its own I/O; the refresh must not
     this.timer.unref();
