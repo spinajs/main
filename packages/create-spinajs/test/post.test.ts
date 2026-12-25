@@ -36,6 +36,10 @@ describe('post steps', () => {
     expect(initGit('/app', recording({ 'git rev-parse --is-inside-work-tree': 128, 'git commit -q -m Initial commit from create-spinajs': 128 }).run)).to.equal('initialized');
   });
 
+  it('tells a failed git init from a skipped one', () => {
+    expect(initGit('/app', recording({ 'git rev-parse --is-inside-work-tree': 128, 'git init -q': 128 }).run)).to.equal('failed');
+  });
+
   it('passes the arguments of a command that is not a package manager without a shell', () => {
     const script = 'process.exit(process.argv[1] === "a b & c" ? 0 : 1)';
     expect(spawnRunner(process.execPath, ['-e', script, 'a b & c'], { cwd: process.cwd(), quiet: true })).to.equal(0);

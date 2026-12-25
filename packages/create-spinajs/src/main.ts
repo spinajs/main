@@ -66,6 +66,7 @@ const GIT_NOTES = {
   committed: 'Created a git repository with an initial commit.\n',
   initialized: 'Created a git repository; commit the files yourself (git has no user identity here).\n',
   skipped: 'No git repository created: git is missing or the directory is inside another repository.\n',
+  failed: 'No git repository created: git init failed.\n',
 };
 
 export async function run(argv: string[], io: Io = processIo()): Promise<number> {

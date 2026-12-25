@@ -70,6 +70,7 @@ sequenceDiagram
 | `db.Connections[].SSH.Port` | `number` | | | SSH tunnel port. |
 | `db.Connections[].SSH.User` | `string` | | | SSH user. |
 | `db.Connections[].SSH.PrivateKey` | `string` | | file path | Path to the SSH private key. |
+| `db.Connections[].SSH.HostFingerprint` | `string` | unset | `SHA256:...` | The only host key of the SSH host to accept. Unset, every key is accepted with a warning. |
 | `db.Connections[].AliasSeparator` | `string` | `$` (`#` for MSSQL) | | Character that wraps auto-generated table aliases, eg. `` `$users$` ``. |
 | `db.Connections[].DefaultConnection` | `boolean` | `false` | | Not read by `Orm`. Use `db.DefaultConnection`. |
 | `db.Connections[].SharedServer` | `string` | unset | any name | Connections with the same value and the same `Driver` are databases on one server under one login. A `save()` rooted on one of them writes the rows of the others in its own transaction, with each table qualified by its `Database`. See [Unit of work](07-unit-of-work.md). |
@@ -275,7 +276,7 @@ The third argument is an `IRuntimeConnectionLifetime`:
 
 ## Important behaviour
 
-- Connections open one after another, in `db.Connections` order. The first failure aborts `Orm.resolve()`; connections opened before it stay open.
+- Connections open one after another, in `db.Connections` order. The first failure aborts `Orm.resolve()`. A boot that fails, here or in a later step, disconnects every connection it opened.
 - `Orm.resolve()` applies no migration and runs no `data()` seed. With `db.MigrationCheck` at `'fail'` (the default) it rejects with `PendingMigrationsException` until `npx spinajs migrate-up` has applied everything; the message names the migrations, their connections and the command.
 - A configuration that still sets `db.Connections[].Migration.OnStartup`, with any value, fails the boot with an `OrmException` naming the key and `npx spinajs migrate-up`.
 - `OrmMigrationGuard` is cached per container and keeps the options it was first resolved with. After `DI.uncache(Orm)`, uncache `OrmMigrationGuard` (and `OrmMigrator`) as well, or the next resolve reuses the old guard.
