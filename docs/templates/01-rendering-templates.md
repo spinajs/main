@@ -86,7 +86,7 @@ sequenceDiagram
 | `handlebars` | `{{ value }}` | `{{{ value }}}` | [Escape user input](../templates-handlebars/recipes/02-escape-user-input.md) |
 | `mjml` | `{{ value }}` | `{{{ value }}}` | Same as handlebars |
 | `pug` | `= value`, `#{value}`, attributes | `!= value`, `!{value}`, `&attributes(value)` | [Helpers and safe output](../templates-pug/recipes/02-helpers-and-safe-output.md) |
-| `csv` | quotes and separators | formulas (`=`, `+`, `-`, `@`) | [Make CSV exports open correctly in Excel](../templates-csv/recipes/02-make-csv-exports-open-correctly-in-excel.md) |
+| `csv` | quotes and separators | formulas (`=`, `+`, `-`, `@`), unless `templates.csv.escapeFormulas` is `true` | [Formula escaping](../templates-csv/02-csv-format-options.md#formula-escaping) |
 | `xlsx` | `## path` writes text as text | `#= formula` | [Rendering XLSX files](../templates-xlsx/01-rendering-xlsx-files.md#template-syntax) |
 
 HTML escaping protects element text and quoted attributes. It does not make a value safe as a URL, inside `<script>` or inside `<style>`; check such values before you put them in the model.

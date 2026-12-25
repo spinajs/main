@@ -75,7 +75,7 @@ Malformed JSON text rejects with `Data should be a JSON object or array`, an emp
 - The `language` argument and the `IRenderOptions` argument (`onProgress`) are ignored by `Csv`. `options.redact` still works: `Templates` redacts the listed secrets from any render error.
 - Header labels are the `fields` entries as written, so a path field gives a header like `"customer.name"`. Use `{ label, value }` field objects to rename columns.
 - Strings are quoted with `"` and inner quotes are doubled; numbers and booleans are bare; `null` and `undefined` become an empty cell; nested objects are written as quoted JSON.
-- Text is written as it is, also when it starts with `=`, `+`, `-` or `@`, which a spreadsheet reads as a formula. For files people open in Excel, set the `string` formatter from [Make CSV exports open correctly in Excel](recipes/02-make-csv-exports-open-correctly-in-excel.md).
+- Text is written as it is, also when it starts with `=`, `+`, `-` or `@`, which a spreadsheet reads as a formula. For files people open in Excel, set [`templates.csv.escapeFormulas`](02-csv-format-options.md#formula-escaping) to `true`.
 - When a `Readable` passed as `data` fails, the render rejects with its error; when it is destroyed before its end, with `Premature close`.
 - Lines end with `os.EOL` unless `templates.csv.eol` is set: `\r\n` on Windows, `\n` on Linux. The output has no trailing line break.
 - A row whose every cell is empty (all fields `null` or missing) is dropped unless `templates.csv.includeEmptyRows` is `true`.

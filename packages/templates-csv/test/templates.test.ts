@@ -1,5 +1,5 @@
 import { Templates } from '@spinajs/templates';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { Config, Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { join, normalize, resolve } from 'path';
 import _ from 'lodash';
 import * as chai from 'chai';
@@ -7,7 +7,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import * as fs from 'fs';
 import { Readable } from 'stream';
-import '../src/index.js';
+import { Csv, IJsonToCsvOptions } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -144,6 +144,74 @@ describe('templates-csv', () => {
       await expect(data.toArray()).to.be.rejectedWith('query failed');
 
       await expect(t.render('data.csv', { fields: ['a', 'b'], data })).to.be.rejectedWith('query failed');
+    });
+  });
+
+  describe('escapeFormulas', () => {
+    async function lines(options: Record<string, unknown>, model: IJsonToCsvOptions) {
+      const config = await DI.resolve(Configuration);
+      config.set('templates.csv', { eol: '|', ...options });
+      return (await (await tp()).render('data.csv', model)).split('|');
+    }
+
+    const cell = async (options: Record<string, unknown>, value: unknown) => (await lines(options, { fields: ['a'], data: [{ a: value }] }))[1];
+
+    it('should write text as it is when the option is off', async () => {
+      expect(await cell({}, '=1+1')).to.eq('"=1+1"');
+      expect(await cell({ escapeFormulas: false }, '=1+1')).to.eq('"=1+1"');
+    });
+
+    for (const start of ['=', '+', '-', '@', '\t', '\r', '\n', '\uFF1D', '\uFF0B', '\uFF0D', '\uFF20']) {
+      it(`should prefix text that starts with ${JSON.stringify(start)}`, async () => {
+        expect(await cell({ escapeFormulas: true }, `${start}1`)).to.eq(`"'${start}1"`);
+      });
+    }
+
+    it('should leave other text and negative numbers', async () => {
+      expect(await cell({ escapeFormulas: true }, 'a=1')).to.eq('"a=1"');
+      expect(await cell({ escapeFormulas: true }, '')).to.eq('""');
+      expect(await cell({ escapeFormulas: true }, -15)).to.eq('-15');
+    });
+
+    it('should double inner quotes', async () => {
+      expect(await cell({ escapeFormulas: true }, '=A("x")')).to.eq('"\'=A(""x"")"');
+    });
+
+    it('should escape header labels', async () => {
+      expect(await lines({ escapeFormulas: true }, { fields: [{ label: '=1+1', value: 'a' }], data: [{ a: 1 }] })).to.deep.eq(['"\'=1+1"', '1']);
+    });
+
+    it('should escape objects written as text', async () => {
+      expect(await cell({ escapeFormulas: true }, { toJSON: () => '=1+1' })).to.eq('"\'=1+1"');
+      expect(await cell({ escapeFormulas: true }, { b: '=1' })).to.eq('"{""b"":""=1""}"');
+    });
+
+    it('should pass the escaped text to the string formatter of the application', async () => {
+      const formatters = { string: (value: string) => `<${value}>`, number: (value: number) => `${value}`.replace('.', ',') };
+
+      expect(await cell({ escapeFormulas: true, formatters }, '=1+1')).to.eq("<'=1+1>");
+      expect(await cell({ escapeFormulas: true, formatters }, -1.5)).to.eq('-1,5');
+    });
+
+    it('should read the option from the section of a subclass', async () => {
+      const container = DI.child();
+
+      class SafeCsv extends Csv {
+        @Config('templates.safeCsv')
+        protected Options: Record<string, unknown>;
+      }
+
+      try {
+        const config = await DI.resolve(Configuration);
+        const renderer = await container.resolve(SafeCsv);
+        const model = { fields: ['a'], data: [{ a: '=1' }] };
+
+        expect(await renderer.render('data.csv', model)).to.contain('"=1"');
+        config.set('templates.safeCsv', { escapeFormulas: true });
+        expect(await renderer.render('data.csv', model)).to.contain('"\'=1"');
+      } finally {
+        await container.dispose();
+      }
     });
   });
 });

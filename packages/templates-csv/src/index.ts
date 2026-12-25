@@ -20,6 +20,9 @@ export interface IJsonToCsvOptions {
   data: unknown;
 }
 
+// the last four are the full-width forms of = + - @, which Excel can read the same way
+const FORMULA_START = /^[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]/;
+
 @Injectable(TemplateRenderer)
 export class Csv extends TemplateRenderer {
   @Config('templates.csv')
@@ -60,8 +63,18 @@ export class Csv extends TemplateRenderer {
       throw new InvalidArgument('csv render model requires { fields: Array<string | ICsvField>, data }');
     }
 
+    const { escapeFormulas, ...options } = this.Options ?? {};
+
+    if (escapeFormulas === true) {
+      const formatters = options.formatters as Record<string, (value: string) => string> | undefined;
+      const format = formatters?.string ?? ((value: string) => `"${value.replace(/"/g, '""')}"`);
+
+      // json2csv builds its header, object and symbol formatters from the string one
+      options.formatters = { ...formatters, string: (value: string) => format(FORMULA_START.test(value) ? `'${value}` : value) };
+    }
+
     const parser = new AsyncParser({
-      ...this.Options,
+      ...options,
       fields: model.fields,
     });
 
