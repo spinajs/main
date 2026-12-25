@@ -111,7 +111,7 @@ export class ManifestConfigurationSource extends ConfigurationSource {
    * imported without its `onConfigLoad` hook; the file sources import the same module again from the ESM cache.
    */
   protected async projectSection(appEnv: string): Promise<ManifestSection> {
-    const basePath = findBasePath(process.cwd()) ?? process.cwd();
+    const basePath = findBasePath(process.cwd());
     const absolute = projectConfigDirs(process.cwd(), this.RunApp, this.appBaseDir, this.CustomConfigPaths).map((d) => (path.isAbsolute(d) ? d : path.join(basePath, d)));
     const merged: ManifestSection = {};
 
