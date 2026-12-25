@@ -86,6 +86,20 @@ describe('lib-mjs-imports edge cases', () => {
   });
 });
 
+describe('lib-mjs-imports notes', () => {
+  it('keep CRLF line endings', () => {
+    const { text } = run('lib-mjs-imports', "import '@spinajs/orm/lib/mjs/config/orm.js';\r\nfoo();\r\n");
+    expect(text).to.contain('TODO(spinajs-4)');
+    expect(text).to.not.match(/[^\r]\n/);
+  });
+
+  it('go above the JSDoc of the statement', () => {
+    const { text } = run('lib-mjs-imports', "/** Loads the queue. */\nconst lazy = import('@spinajs/queue/lib/mjs/job.js');\n");
+    expect(text).to.match(/^\/\/ TODO\(spinajs-4\)[^\n]*\n\/\*\* Loads the queue\. \*\/\nconst lazy/);
+    expect(run('lib-mjs-imports', text).changed, 'idempotent').to.equal(false);
+  });
+});
+
 describe('http-middleware-hooks edge cases', () => {
   it('notes a class expression and leaves a one-context hook alone', () => {
     const source = 'export const M = class extends RouteMiddleware {\n  onBefore(ctx) {}\n  onAfter(req, res) {}\n};\n';
