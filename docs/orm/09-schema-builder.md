@@ -186,7 +186,7 @@ await connection.schema().alterTable('invoices', (table) => {
 | --- | --- |
 | MySQL | `CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'`; with `charset(name)`, `CHARACTER SET '<name>' COLLATE '<name>_bin'` |
 | PostgreSQL | `COLLATE "C"` |
-| MSSQL | `COLLATE Latin1_General_100_BIN2`, and a `string()` column is written `NVARCHAR(n)`: a binary collation on `VARCHAR` limits it to code page 1252 |
+| MSSQL | `COLLATE Latin1_General_100_BIN2` |
 | SQLite | none: `BINARY` is the default collation |
 
 MySQL's `_bin` collations and MSSQL's `=` still ignore trailing blanks. To compare byte for byte, trailing blanks included, use `whereExactly(column, value)` on a builder, or `SqlExpressions.equalsExactly()` in raw SQL; see [SQL helpers](17-sql-helpers.md#dialect-expressions).

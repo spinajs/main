@@ -99,7 +99,7 @@ export class CommandDispatcher {
 
   private transmit(command: PendingCommand): void {
     this.waiting.delete(command);
-    // relative, so client/server clock skew cannot expire it; the server ignores a deadline <= 0
+    // relative, so client/server clock skew cannot expire it; the server refuses a command with a deadline <= 0
     command.request.deadline = Math.max(1, command.deadlineAt - Date.now());
     command.sent = true;
     this.inFlight.add(command);
