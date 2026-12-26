@@ -3,7 +3,21 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike, InvalidConfiguration } from '@spinajs/configuration';
 import { PDF_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/schemas/pdf.configuration.js';
-import shipped from '../src/config/pdf.js';
+
+const shipped = {
+  templates: {
+    pdf: {
+      static: { portRange: [] },
+      args: { headless: true },
+      renderDurationWarning: 5000,
+      navigationTimeout: 30000,
+      renderTimeout: 30000,
+      blockedAddresses: [],
+      debug: { close: true },
+      options: {},
+    },
+  },
+};
 
 class NoSource extends ConfigurationSource {
   public get Order() {
@@ -49,11 +63,11 @@ describe('templates.pdf configuration', () => {
     }
   }
 
-  it('ships the schema defaults', async () => {
+  it('fills the defaults', async () => {
     expect((await boot({})).pdf).to.deep.equal(shipped.templates.pdf);
   });
 
-  it('passes the shipped section unchanged', async () => {
+  it('passes the defaults unchanged', async () => {
     expect(await boot({ templates: { pdf: shipped.templates.pdf } })).to.deep.equal({ violations: [], pdf: shipped.templates.pdf });
   });
 

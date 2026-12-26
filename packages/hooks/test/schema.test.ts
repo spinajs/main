@@ -4,7 +4,6 @@ import { expectTypeOf } from 'expect-type';
 import type { Configuration } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
 
-import shipped from '../src/config/hooks.js';
 import { HOOKS_CONFIGURATION_SCHEMA, HooksConfigBootstrapper } from '../src/index.js';
 import { boot, disposeChildren, rejectionOf } from './support.js';
 
@@ -42,14 +41,6 @@ describe('hooks configuration schema', function () {
       expect(String((e as Error).message)).to.contain(key);
     });
   }
-
-  it('ships the schema defaults in the package config', async () => {
-    const { child } = await boot({});
-    const { Configuration } = await import('@spinajs/configuration');
-    const configuration = await child.resolve(Configuration);
-
-    expect(shipped.hooks).to.deep.eq({ timeoutMs: configuration.get('hooks.timeoutMs'), maxDepth: configuration.get('hooks.maxDepth') });
-  });
 
   it('registers the schema again from its Bootstrapper, after DI.clearCache() dropped the import-time one', () => {
     const schemas = (): object[] => DI.get(Array.ofType<object>('__configurationSchema__')) ?? [];

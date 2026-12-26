@@ -60,7 +60,7 @@ It does not render to a string: `PdfRenderer.render()` throws `NotSupported`. It
 | Render hooks | Protected methods of `PuppeteerRenderer`: `performRender()`, `configurePageTimeouts()`, `addPageEventListeners()`, `injectBaseHref()`, `armRenderWatchdog()`, `warnIfSlow()` | Implemented in `PuppeteerRenderer` / `PdfRenderer` | [Extending the renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override) |
 | Renderer identity | `instanceOptions` getter and `__checkInstance__()` (`IInstanceCheck`) | `JSON.stringify(pdfOptions)` | [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md) |
 | Sibling renderers | Abstract `PuppeteerRenderer` from `@spinajs/templates-puppeteer`, registered under `TemplateRenderer` | `PdfRenderer`, `ImageRenderer` (`@spinajs/templates-image`) | [Writing a Puppeteer renderer](07-writing-a-puppeteer-renderer.md) |
-| Renderer options | Config key `templates.pdf` (`IPuppeteerRendererOptions`) | The package config file | [Renderer configuration](02-renderer-configuration.md) |
+| Renderer options | Config key `templates.pdf` (`IPuppeteerRendererOptions`) | The schema defaults | [Renderer configuration](02-renderer-configuration.md) |
 | Progress | `IRenderOptions.onProgress` callback and the page console protocol | none | [Render progress](04-render-progress.md) |
 | CLI command | `RenderPdfCommand`, found through `system.dirs.cli` | `render-pdf` | [`render-pdf` command](05-render-pdf-command.md) |
 

@@ -56,7 +56,7 @@ From `packages/http`, one file or one test:
 - New decorator that mounts a middleware: `FACTORY_MIDDLEWARES` in `packages/compiler/src/extractors/policies.ts`, and
   `documentation()` on the middleware for the API documents.
 - Path rules live in `packages/manifest/src/route-path.ts`, shared by the server, `compiler` and `openapi`.
-- New `http.*` key: type and default in `src/schemas/http.configuration.ts`, on each key of an object;
-  `src/config/http.ts` holds the same value.
+- New `http.*` key: type and default in `src/schemas/http.configuration.ts`, on each key of an object.
+  `src/config/http.ts` holds only what the schema cannot: a joined list, a path, a value read without the schema.
 - `src/index.ts` exports most modules with `export *`. A helper that drives request state stays out of the root:
   `test/public-exports.test.ts` lists the names.

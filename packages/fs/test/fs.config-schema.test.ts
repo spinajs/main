@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike, InvalidConfiguration } from '@spinajs/configuration';
 import { FS_CONFIGURATION_SCHEMA } from '../src/schemas/fs.configuration.js';
-import shipped from '../src/config/fs.js';
 
 class NoSource extends ConfigurationSource {
   public get Order() {
@@ -95,15 +94,5 @@ describe('fs configuration schema', () => {
 
   it('refuses a middleware timeout that is not above 0', async () => {
     expect(await violationsOf({ providers: [], middlewareTimeoutMs: 0 })).to.deep.equal(['fs.middlewareTimeoutMs']);
-  });
-
-  it('ships the schema defaults in the package config, fileInfo.args aside', async () => {
-    const configuration = await boot({ providers: [] });
-
-    expect(shipped.fs).to.deep.equal({
-      middlewareTimeoutMs: configuration.get('fs.middlewareTimeoutMs'),
-      hasher: configuration.get('fs.hasher'),
-      fileInfo: { timeout: configuration.get('fs.fileInfo.timeout') },
-    });
   });
 });

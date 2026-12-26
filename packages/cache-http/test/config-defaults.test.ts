@@ -2,8 +2,9 @@ import { expect } from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
-import shipped from '../src/config/cache-http.js';
 import { CACHE_HTTP_CONFIGURATION_SCHEMA } from '../src/schema.js';
+
+const shipped = { cache: { http: { timeout: 250, waitTimeout: 5000 } } };
 
 describe('cache-http config defaults', () => {
   it('ships the values the schema fills into an empty cache.http section', async () => {

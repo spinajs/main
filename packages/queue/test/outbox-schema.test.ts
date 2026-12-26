@@ -4,7 +4,6 @@ import chaiAsPromised from 'chai-as-promised';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { MigrationSource } from '@spinajs/orm';
-import shipped from '../src/config/queue.js';
 import { outboxConfig, outboxMigrationName, outboxRetry, QueueOutboxMigrationSource, type IQueueOutboxConfig } from '../src/index.js';
 import { bootOutbox, disposeOutbox, OrderPlaced, outboxRows } from './support/outbox-env.js';
 
@@ -39,7 +38,7 @@ describe('queue outbox: config, schema and table', function () {
   });
 
   it('refuses maxPublishMs at or above claimTtl on an enabled outbox only', () => {
-    const outbox: IQueueOutboxConfig = { ...shipped.queue.outbox, mode: 'always', backoff: { backoff: 'fixed', delay: 0, maxDelay: 0 }, connections: ['default'], claimTtl: 10_000, maxPublishMs: 10_000 };
+    const outbox: IQueueOutboxConfig = { enabled: false, relay: true, mode: 'always', tick: 1000, batchSize: 100, maxAge: '24h', retention: '7d', backoff: { backoff: 'fixed', delay: 0, maxDelay: 0 }, connections: ['default'], claimTtl: 10_000, maxPublishMs: 10_000 };
     expect(() => outboxConfig({ ...outbox, enabled: true })).to.throw(/maxPublishMs/);
     expect(outboxConfig(outbox).enabled).to.equal(false);
   });

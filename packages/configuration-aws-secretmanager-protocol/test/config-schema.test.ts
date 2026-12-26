@@ -4,7 +4,6 @@ import { FrameworkConfiguration } from '../../configuration/src/configuration.js
 import { InvalidConfiguration } from '../../configuration/src/exception.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { DI, IContainer } from '@spinajs/di';
-import shipped from '../src/config/configuration-aws-secretmanager-protocol.js';
 import { AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA, AWS_SECRETS_MANAGER_CONFIGURATION_SCHEMA } from '../src/index.js';
 
 const expect = chai.expect;
@@ -37,12 +36,6 @@ describe('aws protocol config schema', () => {
 
   afterEach(async () => {
     for (const c of booted.splice(0).reverse()) await c.dispose();
-  });
-
-  it('ships the schema defaults in the package config', () => {
-    expect(shipped.aws.secretsManager.cacheTtl).to.equal(AWS_SECRETS_MANAGER_CONFIGURATION_SCHEMA.properties.cacheTtl.default);
-    expect(shipped.aws.parameterStore.cacheTtl).to.equal(AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA.properties.cacheTtl.default);
-    expect(shipped.aws.secretsManager.cacheTtl).to.equal(300000);
   });
 
   it('defaults cacheTtl to 5 minutes and keeps the SDK client options', async () => {

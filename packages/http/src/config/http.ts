@@ -1,6 +1,5 @@
 import { HTTP_PUBLIC_COOKIE_SECRET } from '../cookie.js';
 import { defaultMiddlewares } from '../default-middlewares.js';
-import { DEFAULT_FATAL_TEMPLATE, DEFAULT_MAINTENANCE_MESSAGE } from '../default-texts.js';
 import { join } from 'path';
 import { packageLibDir, packageLibDirs } from '@spinajs/util';
 import os from 'os';
@@ -54,18 +53,9 @@ const http = {
      */
     cookie: {
       secret: HTTP_PUBLIC_COOKIE_SECRET,
-      options: {
-        maxAge: 900000,
-        httpOnly: true,
-      },
     },
-    upload: {
-      middlewares: ['FileInfoMiddleware'],
-    },
-    ssl: {
-      key: '',
-      cert: '',
-    },
+    // The empty prefix, the route middlewares, trustProxy, etag and throttle.ipv6Prefix equal the schema defaults. They stay
+    // because other packages read them without loading the schema of this one.
     controllers: {
       route: {
         prefix: '',
@@ -78,23 +68,8 @@ const http = {
     port: 1337,
     trustProxy: null,
 
-    // [{ path: '/auth', limit: '16kb' }]: first prefix match wins, other paths keep the http.bodyParsers limits
-    bodyLimits: [],
-    bodyParsers: {},
-
-    contractTesting: { enabled: false, mode: 'throw' },
-
-    errors: {
-      // The stack goes into an error body only outside production
-      includeStack: false,
-      // Own properties of an exception copied into its problem body; everything else is dropped
-      includeFields: [],
-      // { service: '<ErrorHandlerService class name>' } entries, see docs/http/11-error-handling.md
-      handlers: [],
-    },
     middlewares: defaultMiddlewares(),
 
-    static: { enabled: true, order: 4.5 },
     etag: 'express',
     Static: [
       {
@@ -103,22 +78,7 @@ const http = {
       },
     ],
 
-    csrf: { enabled: true, allowedOrigins: [], exempt: [], ambientCookies: [] },
-    throttle: { enabled: false, ipv6Prefix: 64, rules: [] },
-    maintenance: { enabled: false, retryAfter: 60, allow: [], message: DEFAULT_MAINTENANCE_MESSAGE },
-    concurrency: { enabled: false, max: 500, retryAfter: 1 },
-    deadline: { enabled: false, ms: 30000 },
-    compression: { enabled: true, threshold: 1024, level: -1 },
-    accessLog: { enabled: true },
-    perf: { enabled: true },
-    serverTiming: { enabled: true },
-    slowRequest: { enabled: true, thresholdMs: 1000 },
-    shutdownTimeout: 10000,
-    bot: { enabled: false, header: 'x-bot-token', verifierHeader: 'x-bot-verifier', verifiers: [], checks: {} },
-
-    // JSON and HTML ( HttpAcceptHeaders flags )
-    AcceptHeaders: 1 | 2,
-    FatalTemplate: DEFAULT_FATAL_TEMPLATE,
+    throttle: { ipv6Prefix: 64 },
   },
 };
 

@@ -44,7 +44,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `intl.defaultLocale` | `string` | `'en'` (package config file and code fallback) | A loaded locale | Returned by `defaultLanguage()` and by `guessLanguage()` when the store has no language |
+| `intl.defaultLocale` | `string` | `'en'` (schema default and code fallback) | A loaded locale | Returned by `defaultLanguage()` and by `guessLanguage()` when the store has no language |
 | `intl.queryParameter` | `string` | `'lang'` | Any name | Read by `@spinajs/intl-http`: query parameter, then cookie, then `x-<name>` header |
 
 ## Services and extension points
