@@ -1,9 +1,26 @@
 import { expect } from 'chai';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import 'mocha';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
 
-import shipped from '../src/config/privacy-cli.js';
 import { PRIVACY_CONFIGURATION_SCHEMA } from '../src/index.js';
+
+const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// The configuration has no files, so the value can only come from the schema.
+const VALUE_AFTER_IMPORT = `
+import { DI } from '@spinajs/di';
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { pathToFileURL } from 'node:url';
+await import(pathToFileURL(process.argv[1]).href);
+class NoFiles extends FrameworkConfiguration {
+  loadSources() { this.Sources = []; }
+}
+DI.register(NoFiles).as(Configuration);
+console.log(JSON.stringify((await DI.resolve(Configuration)).get(process.argv[2]) ?? null));
+`;
 
 const SCHEMAS = [PRIVACY_CONFIGURATION_SCHEMA];
 const violations = (privacy: unknown) => configurationViolations({ schemas: SCHEMAS, config: { privacy } });
@@ -11,13 +28,23 @@ const violations = (privacy: unknown) => configurationViolations({ schemas: SCHE
 describe('privacy configuration', function () {
   this.timeout(20000);
 
-  it('ships the schema defaults as the package config', async () => {
+  it('takes its defaults from the schema', async () => {
     const app = await createTestApp({ schemas: SCHEMAS, config: {}, scope: 'child', bootstrap: false });
     const defaults = app.config.get('privacy');
     await app.dispose();
-    expect(defaults).to.deep.eq(shipped.privacy);
-    expect(shipped.privacy).to.deep.eq({ audit: { keep: [], reads: false }, retention: { batch: 500 }, erase: { chunk: 500 } });
+    expect(defaults).to.deep.eq({ audit: { keep: [], reads: false }, retention: { batch: 500 }, erase: { chunk: 500 } });
   });
+
+  for (const [name, key] of [
+    ['service', 'privacy.erase.chunk'],
+    ['retention', 'privacy.retention.batch'],
+  ] as const) {
+    it(`has the default of ${key} when only the file that reads it is loaded`, () => {
+      const file = join(PKG_ROOT, 'lib', `${name}.js`);
+      const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', VALUE_AFTER_IMPORT, file, key], { cwd: PKG_ROOT, encoding: 'utf8' });
+      expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null')).to.equal(500);
+    });
+  }
 
   it('takes every documented key', async () => {
     expect(await violations({ audit: { keep: ['security'], reads: true }, retention: { batch: 200 }, erase: { chunk: 100 } })).to.deep.eq([]);

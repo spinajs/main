@@ -4,10 +4,11 @@ import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
 
-import shipped from '../src/config/audit-http.js';
 import { AUDIT_HTTP_CONFIGURATION_SCHEMA, DEFAULT_ABORT_WAIT_MS, DEFAULT_AUDIT_REDACT, DEFAULT_MAX_BODY_BYTES, AuditHttpConfigBootstrapper } from '../src/index.js';
 
 const expect = chai.expect;
+
+const DEFAULTS = { redact: ['password', 'token', 'secret', 'authorization', 'cookie', 'card'], includeBody: true, maxBodyBytes: 16384, trail: 'default', abortWaitMs: 30000, rules: [] };
 
 async function auditHttpOf(config: Record<string, unknown>): Promise<unknown> {
   const app = await createTestApp({ bootstrap: false, config });
@@ -18,12 +19,12 @@ async function auditHttpOf(config: Record<string, unknown>): Promise<unknown> {
   }
 }
 
-describe('audit-http shipped config', function () {
+describe('audit-http configuration defaults', function () {
   this.timeout(15000);
 
-  it('holds the schema defaults, and passes the schema unchanged', async () => {
-    expect(await auditHttpOf({})).to.deep.eq(shipped.audit.http);
-    expect(await auditHttpOf({ audit: shipped.audit })).to.deep.eq(shipped.audit.http);
+  it('come from the schema and pass it unchanged', async () => {
+    expect(await auditHttpOf({})).to.deep.eq(DEFAULTS);
+    expect(await auditHttpOf({ audit: { http: DEFAULTS } })).to.deep.eq(DEFAULTS);
   });
 
   it('refuses a rule whose match is not <METHOD or *> <path pattern>, whose action or trail is blank, or that sets neither', async () => {
@@ -35,8 +36,8 @@ describe('audit-http shipped config', function () {
     expect(await refused({ match: ' * /admin/** ', action: 'admin' })).to.deep.eq([]);
   });
 
-  it('holds the exported defaults', () => {
-    expect(shipped.audit.http).to.deep.include({ redact: DEFAULT_AUDIT_REDACT, maxBodyBytes: DEFAULT_MAX_BODY_BYTES, abortWaitMs: DEFAULT_ABORT_WAIT_MS });
+  it('are the exported ones', () => {
+    expect(DEFAULTS).to.deep.include({ redact: DEFAULT_AUDIT_REDACT, maxBodyBytes: DEFAULT_MAX_BODY_BYTES, abortWaitMs: DEFAULT_ABORT_WAIT_MS });
   });
 });
 
