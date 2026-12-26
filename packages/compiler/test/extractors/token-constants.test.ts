@@ -39,7 +39,7 @@ describe('token<T>() constants declared in a dependency build output', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/tokens/tsconfig.json');
   const ctx = createContext(loaded, 'tokens-fixture', 'test/fixtures/tokens');
 
-  it('reads the key through the declaration map of a workspace package', () => {
+  it('reads the key from the JavaScript next to the declaration file, also through an import of another package', () => {
     const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('foreign.ts'))!;
     const reader = extractServices(ctx, file).find((s) => s.className === 'ManifestReader')!;
     expect(reader.imperativeResolves?.map((r) => r.token)).to.deep.equal(['__manifest__.settings', '__log__', '__manifest__']);
@@ -54,8 +54,8 @@ describe('token<T>() keys that cannot be read', () => {
   const injects = (name: string) => services.find((s) => s.className === name)!.ctorInjects;
   const warnings = ctx.diagnostics.filter((d) => d.code === 'CMP005');
 
-  it('evaluates template and concatenated keys in the program and through declaration maps', () => {
-    expect(injects('Readable')).to.deep.equal(['mail.tpl', 'mail.cat', 'emb.key', 'local.tpl', 'local.cat', 'token:unresolved:src/consumer.ts#LOCAL_DYNAMIC']);
+  it('evaluates template and concatenated keys in the program and in the JavaScript of a dependency', () => {
+    expect(injects('Readable')).to.deep.equal(['mail.tpl', 'billing.cat', 'local.tpl', 'local.cat', 'token:unresolved:src/consumer.ts#LOCAL_DYNAMIC']);
   });
 
   it('does not read a let inside a key from its first initializer', () => {
@@ -66,18 +66,18 @@ describe('token<T>() keys that cannot be read', () => {
     expect(injects('LetToken')).to.deep.equal(['token:unresolved:src/consumer.ts#LET_TOKEN']);
   });
 
-  it('does not read a let in the original source of a dependency, in a key or as the token', () => {
-    expect(injects('LetInDependency')).to.deep.equal(['token:unresolved:dep/mapped.d.ts#LET_PREFIXED', 'token:unresolved:dep/mapped.d.ts#LET_DEP']);
+  it('does not read a let in the JavaScript of a dependency, in a key or as the token', () => {
+    expect(injects('LetInDependency')).to.deep.equal(['token:unresolved:dep/built.d.ts#LET_PREFIXED', 'token:unresolved:dep/built.d.ts#LET_DEP']);
   });
 
   it('never turns an unreadable key into the constant name', () => {
-    expect(injects('Unreadable')).to.deep.equal(['dep/nomap.d.ts', 'dep/malformed.d.ts', 'dep/missing.d.ts', 'dep/nonliteral.d.ts'].map((f) => `token:unresolved:${f}#Cache`));
+    expect(injects('Unreadable')).to.deep.equal(['dep/nojs.d.ts', 'dep/commonjs.d.ts', 'dep/nonliteral.d.ts'].map((f) => `token:unresolved:${f}#Cache`));
   });
 
-  it('warns with the step that failed, without throwing on a malformed map', () => {
+  it('warns with the step that failed', () => {
     expect(warnings.every((d) => d.severity === 'warning')).to.equal(true);
     const messages = warnings.map((d) => d.message);
-    for (const part of ['has no declaration map', 'declaration map is malformed', 'gone.txt, which is not on disk', 'is not a literal string']) {
+    for (const part of ['no JavaScript file next to its declaration file', 'is not a top-level token(...) constant', 'is not a literal string']) {
       expect(messages.some((m) => m.includes(part)), part).to.equal(true);
     }
   });
