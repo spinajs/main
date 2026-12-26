@@ -67,22 +67,7 @@ export interface ICidr {
 
 function toBigInt(address: string, version: 4 | 6): bigint {
   if (version === 4) return address.split('.').reduce((n, part) => (n << 8n) | BigInt(Number(part)), 0n);
-  let text = address;
-  let tail: bigint[] = [];
-  // The address passed isIP, so a dot can only be in an embedded IPv4 suffix after the last ':'.
-  const dotted = text.slice(text.lastIndexOf(':') + 1);
-  if (dotted.includes('.')) {
-    const v4 = toBigInt(dotted, 4);
-    tail = [v4 >> 16n, v4 & 0xffffn];
-    text = text.slice(0, -dotted.length) + 'x';
-  }
-  const [head, rest] = text.split('::');
-  const groups = (s: string | undefined) => (s ? s.split(':').filter((g) => g !== 'x') : []);
-  const left = groups(head).map((g) => BigInt(parseInt(g, 16)));
-  const right = rest === undefined ? [] : groups(rest).map((g) => BigInt(parseInt(g, 16)));
-  const fill = 8 - left.length - right.length - tail.length;
-  const all = [...left, ...(rest === undefined ? [] : Array<bigint>(fill).fill(0n)), ...right, ...tail];
-  return all.reduce((n, g) => (n << 16n) | g, 0n);
+  return groupsOf(address)!.reduce((n, group) => (n << 16n) | BigInt(group), 0n);
 }
 
 /**
