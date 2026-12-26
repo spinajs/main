@@ -11,7 +11,7 @@ function backoff(defaults?: BackoffParams) {
     propertyNames: { enum: ['free', 'baseDelayMs', 'maxDelayMs'] },
     properties: {
       free: { type: 'integer', minimum: 0 },
-      baseDelayMs: { type: 'integer', minimum: 0 },
+      baseDelayMs: { type: 'integer', minimum: 1 },
       maxDelayMs: { type: 'integer', minimum: 1 },
     },
     required: ['free', 'baseDelayMs', 'maxDelayMs'],
