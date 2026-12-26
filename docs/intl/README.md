@@ -60,7 +60,7 @@ It does not detect the request language: [`@spinajs/intl-http`](../intl-http/REA
 
 ## Related packages
 
-- [`@spinajs/configuration`](../configuration/README.md): supplies `intl.*` and `system.dirs.locales`; this package ships its own `config/locales` file with the `intl` defaults.
+- [`@spinajs/configuration`](../configuration/README.md): supplies `intl.*` and `system.dirs.locales`.
 - [`@spinajs/di`](../di/README.md): `Intl` is an `AsyncService` registered under the `Intl` key; sources are a [multi-implementation list](../di/06-multiple-implementations.md).
 - [`@spinajs/intl-http`](../intl-http/README.md): `IntlHttpMiddleware` sets `req.storage.language` from the `lang` query parameter, cookie or `x-lang` header; `@Lang()` injects it into an action.
 - [`@spinajs/intl-orm`](../intl-orm/README.md): `DbTranslationSource` adds phrases from the `IntlTranslation` model; `IntlQueryMiddleware` translates model queries to `guessLanguage()`.
