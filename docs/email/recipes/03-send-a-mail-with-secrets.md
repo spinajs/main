@@ -37,18 +37,19 @@ export async function sendMagicLink(address: string, token: string): Promise<voi
 }
 ```
 
-3. If your own code wraps the error, redact its message too. `redactText()` replaces each value, raw and URI-encoded. Leave out the original as `cause`: its stack and fields may hold the secret.
+3. If your own code wraps the error, redact its message too. `redactError()` replaces each value, raw and URI-encoded. Leave out the original as `cause`: its stack and fields may hold the secret.
 
 ```ts sample
-import { IOFail } from '@spinajs/exceptions';
-import { emailSend, redactText } from '@spinajs/email';
+import { errorMessage, IOFail } from '@spinajs/exceptions';
+import { emailSend } from '@spinajs/email';
+import { redactError } from '@spinajs/util';
 
 export async function sendApiKey(address: string, apiKey: string): Promise<void> {
   const secrets = [apiKey];
   try {
     await emailSend({ connection: 'main', to: [address], subject: 'Your new API key', text: `Key: ${apiKey}`, redact: secrets });
   } catch (err) {
-    throw new IOFail(`The API key mail was not sent: ${redactText(err instanceof Error ? err.message : String(err), secrets)}`);
+    throw new IOFail(`The API key mail was not sent: ${errorMessage(redactError(err, secrets))}`);
   }
 }
 ```

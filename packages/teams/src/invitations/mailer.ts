@@ -1,8 +1,9 @@
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
-import { EmailService, redactText } from '@spinajs/email';
+import { EmailService } from '@spinajs/email';
 import type { IEmail } from '@spinajs/email';
-import { IOFail, InvalidOperation } from '@spinajs/exceptions';
+import { errorMessage, IOFail, InvalidOperation } from '@spinajs/exceptions';
+import { redactError } from '@spinajs/util';
 
 import { InvitationMailer } from '../api.js';
 import type { InvitationMail } from '../api.js';
@@ -59,7 +60,7 @@ export class EmailInvitationMailer extends InvitationMailer {
       await service.send(this.compose(mail, options, connection, link, secrets));
     } catch (err) {
       // No cause: anything hanging off the original error may hold the token.
-      throw new IOFail(`The invitation mail was not sent: ${redactText(err instanceof Error ? err.message : String(err), secrets)}`);
+      throw new IOFail(`The invitation mail was not sent: ${errorMessage(redactError(err, secrets))}`);
     }
   }
 
