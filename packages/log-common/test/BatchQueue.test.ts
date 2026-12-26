@@ -255,6 +255,39 @@ describe("BatchQueue", () => {
     await queue.shutdown();
   });
 
+  it("survives a flush of the timer that rejects, and flushes again on a later tick", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    // mocha turns an unhandled rejection into a failure of whatever test runs; collect it here instead
+    const mochaListeners = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    process.on("unhandledRejection", onUnhandled);
+
+    const batches: number[][] = [];
+    const { queue } = makeQueue<number>({
+      maxBatch: 1000,
+      flushIntervalMs: 10,
+      onFlush: (items) => {
+        batches.push(items);
+        return batches.length === 1 ? Promise.reject(new Error("sink down")) : Promise.resolve();
+      },
+    });
+
+    try {
+      await queue.enqueue(1);
+      await sleep(40);
+      await queue.enqueue(2);
+      await sleep(40);
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      mochaListeners.forEach((l) => process.on("unhandledRejection", l));
+      await queue.shutdown();
+    }
+
+    expect(batches).to.deep.eq([[1], [2]]);
+    expect(unhandled).to.deep.eq([]);
+  });
+
   it("exportTimeoutMs: an onFlush that never settles causes flush() to reject after the timeout", async () => {
     const { queue } = makeQueue<number>({
       maxBatch: 1000,
