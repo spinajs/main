@@ -1,5 +1,6 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, LogTarget } from "@spinajs/log-common";
-import { DI, Injectable, Singleton } from "@spinajs/di";
+import { Injectable, Singleton } from "@spinajs/di";
+import { resolveTarget } from "../resolveTarget.js";
 
 /**
  * Options for {@link SplitGroupTarget}.
@@ -29,9 +30,7 @@ export class SplitGroupTarget extends LogTarget<ISplitGroupTargetOptions> {
   protected Inner: LogTarget<ICommonTargetOptions>[] = [];
 
   public resolve(): void {
-    // resolve each child via DI exactly like FrameworkLogger.resolveLogTargets
-    // does - the child's ITargetsOption is passed as the single ctor arg.
-    this.Inner = this.Options.options.targets.map((t) => DI.resolve<LogTarget<ICommonTargetOptions>>(t.type, [t]));
+    this.Inner = this.Options.options.targets.map((t) => resolveTarget(t));
 
     super.resolve();
   }
@@ -52,6 +51,6 @@ export class SplitGroupTarget extends LogTarget<ISplitGroupTargetOptions> {
   public async dispose(): Promise<void> {
     // the wrapper owns its children ( they are not in the logger's Targets list )
     // so it drives their teardown.
-    await Promise.allSettled(this.Inner.map((t) => (t as any).dispose?.()));
+    await Promise.allSettled(this.Inner.map((t) => t.dispose()));
   }
 }

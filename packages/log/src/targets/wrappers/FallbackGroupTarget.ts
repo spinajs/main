@@ -1,5 +1,6 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, Logger, Log, LogTarget } from "@spinajs/log-common";
-import { DI, Injectable, Singleton } from "@spinajs/di";
+import { Injectable, Singleton } from "@spinajs/di";
+import { resolveTarget } from "../resolveTarget.js";
 
 /**
  * Options for {@link FallbackGroupTarget}.
@@ -46,9 +47,7 @@ export class FallbackGroupTarget extends LogTarget<IFallbackGroupTargetOptions> 
   protected Inner: LogTarget<ICommonTargetOptions>[] = [];
 
   public resolve(): void {
-    // resolve each child via DI exactly like FrameworkLogger.resolveLogTargets
-    // does - the child's ITargetsOption is passed as the single ctor arg.
-    this.Inner = this.Options.options.targets.map((t) => DI.resolve<LogTarget<ICommonTargetOptions>>(t.type, [t]));
+    this.Inner = this.Options.options.targets.map((t) => resolveTarget(t));
 
     // mechanism D: wire the drop-hook chain. For each consecutive pair, entries
     // target[i] GIVES UP on flow to target[i+1].write. The last target has no

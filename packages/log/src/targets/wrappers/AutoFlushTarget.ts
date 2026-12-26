@@ -1,5 +1,6 @@
 import { ICommonTargetOptions, ILogEntry, ITargetsOption, LogTarget, StrToLogLevel } from "@spinajs/log-common";
-import { DI, Injectable, Singleton } from "@spinajs/di";
+import { Injectable, Singleton } from "@spinajs/di";
+import { resolveTarget } from "../resolveTarget.js";
 
 /**
  * Options for {@link AutoFlushTarget}.
@@ -38,7 +39,7 @@ export class AutoFlushTarget extends LogTarget<IAutoFlushTargetOptions> {
   protected Threshold: number;
 
   public resolve(): void {
-    this.Inner = DI.resolve<LogTarget<ICommonTargetOptions>>(this.Options.options.target.type, [this.Options.options.target]);
+    this.Inner = resolveTarget(this.Options.options.target);
     this.Threshold = StrToLogLevel[(this.Options.options.flushLevel ?? "error") as keyof typeof StrToLogLevel];
 
     super.resolve();
@@ -62,6 +63,6 @@ export class AutoFlushTarget extends LogTarget<IAutoFlushTargetOptions> {
   }
 
   public async dispose(): Promise<void> {
-    await (this.Inner as any).dispose?.();
+    await this.Inner.dispose();
   }
 }
