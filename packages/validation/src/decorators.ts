@@ -23,7 +23,8 @@ export function getRegisteredSchema(typeName: string): object | undefined {
 /** The schema `@Schema` attached to a class ( JSON Schema, schema id or Standard Schema ), or undefined. */
 export function schemaOfClass(type: unknown): unknown {
   if (typeof type !== 'function') return undefined;
-  return (Reflect.getMetadata(SCHEMA_SYMBOL, type) as unknown) ?? (Reflect.getMetadata(SCHEMA_SYMBOL, (type as { prototype: object }).prototype) as unknown);
+  const { prototype } = type as { prototype?: object };
+  return (Reflect.getMetadata(SCHEMA_SYMBOL, type) as unknown) ?? (prototype && (Reflect.getMetadata(SCHEMA_SYMBOL, prototype) as unknown));
 }
 
 /**
