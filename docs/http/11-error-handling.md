@@ -27,7 +27,7 @@ Refusals raised before routing reach the handler as mapped exceptions:
 3. It logs the error with method, URL and `status`: the path of the matched route (`/reset/:token`, not the token) and the query with every value replaced by `[redacted]`. The level follows the status of the answer the lookup (step 4) picks: 401 and 404 at `debug`, any other 4xx at `warn`, everything else at `error`; a `CodedHttpException` counts with the 4xx or 5xx status it carries.
 4. **Lookup.** It walks from the exception's class up its prototype chain and takes the first class **name** found in the map. No match: it logs a warning and uses `ServerError` (500).
 5. It runs `new ResponseClass(body).execute(req, res)`: JSON, HTML or XML by [content negotiation](10-responses.md#content-negotiation).
-6. **Last resort.** When that fails, it logs at `fatal`, answers 500 with `http.FatalTemplate` (HTML clients, when HTML is enabled) or the JSON error body.
+6. **Last resort.** When that fails, it logs at `fatal` with a random 7-character ticket, answers 500 with `http.FatalTemplate`, which shows that ticket (HTML clients, when HTML is enabled), or the JSON error body.
 
 ```mermaid
 sequenceDiagram

@@ -206,7 +206,8 @@ export function __handle_error__(container: IContainer = DI.RootContainer, reply
 
         sending.catch((sendError: Error) => {
             // last resort error handling
-            logger.fatal(sendError, `Cannot send error response`);
+            const ticket = randomstring.generate(7);
+            logger.fatal({ error: sendError, ticket }, 'Cannot send error response, ticket: ${ticket}');
             if (res.headersSent) {
                 if (!res.writableEnded) {
                     res.destroy();
@@ -217,8 +218,7 @@ export function __handle_error__(container: IContainer = DI.RootContainer, reply
 
             if (acceptHeaders && fatalTemplate && req.accepts('html') && (acceptHeaders & HttpAcceptHeaders.HTML) === HttpAcceptHeaders.HTML) {
                 // final fallback rendering error fails, we render embedded html error page
-                const ticketNo = randomstring.generate(7);
-                res.send(fatalTemplate.replace('{ticket}', ticketNo));
+                res.send(fatalTemplate.replace('{ticket}', ticket));
             } else {
                 // a reply function logs the error itself (ErrorHandlerMiddleware.reply does)
                 res.type(PROBLEM_CONTENT_TYPE).json((mapped ?? replyFor(err, req, true)).problem);
