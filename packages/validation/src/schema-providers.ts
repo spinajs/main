@@ -45,8 +45,7 @@ export class DtoSchemaProvider extends SchemaProvider {
   public getSchema(typeName: string): Record<string, unknown> | undefined {
 
     // The container copy first, so anything registered under `'__schemas__'` by hand still
-    // wins; `getRegisteredSchema` is the decorator's own map, which - unlike the container
-    // cache - survives a `DI.clearCache()`. See the comment on `REGISTERED_SCHEMAS` in decorators.ts.
+    // wins; `getRegisteredSchema` is the decorator's own map, which survives a `DI.clearRegistry()`.
     const schema = DI.get(SCHEMAS)?.get(typeName) ?? (getRegisteredSchema(typeName) as Record<string, unknown> | undefined);
     if (!schema) {
       return undefined;

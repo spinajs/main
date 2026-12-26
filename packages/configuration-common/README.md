@@ -60,10 +60,8 @@ See [examples/01-format-basics.ts](examples/01-format-basics.ts).
 | function | `${x:arg}` | called with `arg` (or `null`); the return value is inserted |
 | object | `${x:prop}` | reads `obj.prop`; if that property is itself a function it is called |
 
-Inserted values are literal: special replacement patterns like `$&` are never expanded.
-
-The special `message` field is **formatted recursively** before being
-interpolated, so it may contain its own `${...}` placeholders.
+Inserted values are literal: special replacement patterns like `$&` and
+placeholders like `${env:NAME}` in a value are never expanded.
 
 ### Conditional blocks
 
