@@ -1,6 +1,13 @@
 import { DateTime } from 'luxon';
 import { isHbOptions } from './options.js';
 
+const UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second'] as const;
+
+function unitOf(unit: unknown): (typeof UNITS)[number] {
+  const name = typeof unit === 'string' ? unit.toLowerCase() : '';
+  return UNITS.find((u) => name === u || name === `${u}s`) ?? 'day';
+}
+
 /**
  * Formats a date according to the specified format string
  * Usage: {{formatDate date "dd/MM/yyyy"}}
@@ -10,25 +17,9 @@ import { isHbOptions } from './options.js';
  * @returns Formatted date string
  */
 export function formatDate(date: unknown, format: string): string {
-  if (date instanceof Date) {
-    const dt = DateTime.fromJSDate(date);
-    return dt.toFormat(format);
-  }
-
-  if (date instanceof DateTime) {
-    return date.toFormat(format);
-  }
-
-  if (typeof date !== 'string') {
-    return '';
-  }
-
-  const dateString = date as string;
-  const dt = DateTime.fromISO(dateString);
-  if (!dt.isValid) {
-    return dateString;
-  }
-  return dt.toFormat(format);
+  const dt = toDateTime(date);
+  if (dt) return dt.toFormat(format);
+  return typeof date === 'string' ? date : '';
 }
 
 /**
@@ -60,25 +51,7 @@ export function dateAdd(date: unknown, amount: number, unit: string): string {
   const dt = toDateTime(date);
   if (!dt) return '';
 
-  const units: any = {
-    year: 'years',
-    years: 'years',
-    month: 'months',
-    months: 'months',
-    week: 'weeks',
-    weeks: 'weeks',
-    day: 'days',
-    days: 'days',
-    hour: 'hours',
-    hours: 'hours',
-    minute: 'minutes',
-    minutes: 'minutes',
-    second: 'seconds',
-    seconds: 'seconds',
-  };
-
-  const normalizedUnit = units[typeof unit === 'string' ? unit.toLowerCase() : ''] || 'days';
-  return dt.plus({ [normalizedUnit]: amount }).toISO()!;
+  return dt.plus({ [unitOf(unit)]: amount }).toISO()!;
 }
 
 /**
@@ -100,26 +73,8 @@ export function dateDiff(date1: unknown, date2: unknown, unit: string = 'days'):
   const dt2 = toDateTime(date2);
   if (!dt1 || !dt2) return 0;
 
-  const units: any = {
-    year: 'years',
-    years: 'years',
-    month: 'months',
-    months: 'months',
-    week: 'weeks',
-    weeks: 'weeks',
-    day: 'days',
-    days: 'days',
-    hour: 'hours',
-    hours: 'hours',
-    minute: 'minutes',
-    minutes: 'minutes',
-    second: 'seconds',
-    seconds: 'seconds',
-  };
-
-  const normalizedUnit = units[typeof unit === 'string' ? unit.toLowerCase() : ''] || 'days';
-  const diff = dt2.diff(dt1, normalizedUnit as any);
-  return Math.floor(diff.as(normalizedUnit));
+  const by = unitOf(unit);
+  return Math.floor(dt2.diff(dt1, by).as(by));
 }
 
 /**
@@ -171,18 +126,7 @@ export function dateStartOf(date: unknown, unit: string): string {
   const dt = toDateTime(date);
   if (!dt) return '';
 
-  const units: any = {
-    year: 'year',
-    month: 'month',
-    week: 'week',
-    day: 'day',
-    hour: 'hour',
-    minute: 'minute',
-    second: 'second',
-  };
-
-  const normalizedUnit = units[typeof unit === 'string' ? unit.toLowerCase() : ''] || 'day';
-  return dt.startOf(normalizedUnit as any).toISO()!;
+  return dt.startOf(unitOf(unit)).toISO()!;
 }
 
 /**
@@ -193,18 +137,7 @@ export function dateEndOf(date: unknown, unit: string): string {
   const dt = toDateTime(date);
   if (!dt) return '';
 
-  const units: any = {
-    year: 'year',
-    month: 'month',
-    week: 'week',
-    day: 'day',
-    hour: 'hour',
-    minute: 'minute',
-    second: 'second',
-  };
-
-  const normalizedUnit = units[typeof unit === 'string' ? unit.toLowerCase() : ''] || 'day';
-  return dt.endOf(normalizedUnit as any).toISO()!;
+  return dt.endOf(unitOf(unit)).toISO()!;
 }
 
 /**
@@ -212,17 +145,9 @@ export function dateEndOf(date: unknown, unit: string): string {
  * Usage: {{dateISO date}}
  */
 export function dateISO(date: unknown): string {
-  if (date instanceof Date) {
-    return DateTime.fromJSDate(date).toISO()!;
-  }
-  if (date instanceof DateTime) {
-    return date.toISO()!;
-  }
-  if (typeof date === 'string') {
-    const dt = DateTime.fromISO(date);
-    return dt.isValid ? dt.toISO() : date;
-  }
-  return '';
+  const dt = toDateTime(date);
+  if (dt) return dt.toISO()!;
+  return typeof date === 'string' ? date : '';
 }
 
 /**
@@ -232,18 +157,7 @@ export function dateISO(date: unknown): string {
 export function timestamp(date?: unknown): number {
   if (isHbOptions(date)) date = undefined;
   if (!date) return DateTime.now().toMillis();
-
-  if (date instanceof Date) {
-    return DateTime.fromJSDate(date).toMillis();
-  }
-  if (date instanceof DateTime) {
-    return date.toMillis();
-  }
-  if (typeof date === 'string') {
-    const dt = DateTime.fromISO(date);
-    return dt.isValid ? dt.toMillis() : 0;
-  }
-  return 0;
+  return toDateTime(date)?.toMillis() ?? 0;
 }
 
 /**

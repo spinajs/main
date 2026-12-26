@@ -7579,10 +7579,7 @@
   },
   "packages/templates-handlebars/src/helpers/date.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
+      "count": 1
     }
   },
   "packages/templates-handlebars/src/helpers/text.ts": {
