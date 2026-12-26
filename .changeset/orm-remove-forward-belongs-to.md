@@ -1,6 +1,7 @@
 ---
 "@spinajs/orm": major
 "@spinajs/compiler": major
+"@spinajs/tenancy-orm": patch
 ---
 
 `@ForwardBelongsTo`, `forwardRef` and `IForwardReference` are removed: `@BelongsTo` takes the name of the target class, which works for a class that is declared later too.
