@@ -3,6 +3,7 @@ import { DI } from '@spinajs/di';
 import type { Class, Constructor } from '@spinajs/di';
 import { createQuery, SelectQueryBuilder } from './builders.js';
 import { ORM_CONNECTION } from './tokens.js';
+import { hydratedValue } from './column-values.js';
 import { extractModelDescriptor } from './descriptor.js';
 import type { OrmDriver } from './driver.js';
 import { OptimisticLockError, OrmException } from './exceptions.js';
@@ -10,7 +11,7 @@ import { IdentityMap } from './identity-map.js';
 import { RelationType } from './interfaces.js';
 import type { IIdentityMap, IModelDescriptor, ISaveOptions, ISaveResult } from './interfaces.js';
 import type { ModelBase } from './model.js';
-import { pkKeyString, whereAnyPk } from './primary-keys.js';
+import { pkColumns, pkKeyString, whereAnyPk } from './primary-keys.js';
 import { snapshotEquals, snapshotFromRow } from './snapshot.js';
 import { SubjectBuilder } from './subject-builder.js';
 import { SubjectExecutor } from './subject-executor.js';
@@ -185,7 +186,9 @@ export class UnitOfWork {
       // Index by the flattened key so a composite key matches without a nested scan.
       const byKey = new Map<string, Record<string, unknown>>();
       for (const row of fresh) {
-        byKey.set(pkKeyString(row, descriptor), row);
+        // Keyed in the model's form: a converted key ( a binary uuid ) reads differently in the raw row.
+        const key = Object.fromEntries(pkColumns(descriptor).map((column) => [column, hydratedValue(descriptor, column, row)]));
+        byKey.set(pkKeyString(key, descriptor), row);
       }
 
       for (const model of group) {
