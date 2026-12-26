@@ -105,7 +105,7 @@ describe('PGlite insertOrUpdate() of a new model', function () {
     expect(await stored('pgl_iou_auto')).to.deep.equal([{ Id: 7, Name: 'x' }]);
 
     const loaded = await PglAuto.getOrFail(7);
-    await connection.del().from('pgl_iou_auto');
+    await connection.del().from('pgl_iou_auto').where(true);
     loaded.Name = 'y';
 
     expect(await loaded.insertOrUpdate()).to.deep.include({ RowsAffected: 0 });
