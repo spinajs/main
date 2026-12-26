@@ -21,10 +21,7 @@ const READ_REASON = 'tenancy-orm: the tenant of a foreign key target';
 
 function targetModelOf(relation: IRelationDescriptor): Class<unknown> | undefined {
   const target: unknown = relation.TargetModel;
-  if (isConstructor(target)) return target;
-  // a forward reference: `@ForwardBelongsTo(() => Model)`
-  const resolved: unknown = typeof target === 'function' ? Reflect.apply(target, undefined, []) : undefined;
-  return isConstructor(resolved) ? resolved : undefined;
+  return isConstructor(target) ? target : undefined;
 }
 
 function refuseRawValue(query: QueryBuilder, key: string, value: unknown): void {

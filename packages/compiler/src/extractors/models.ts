@@ -13,21 +13,13 @@ type Column = ModelEntry['columns'][number];
 
 const RELATIONS: Record<string, { kind: Relation['kind']; targetArg: number }> = {
   BelongsTo: { kind: 'belongsTo', targetArg: 0 },
-  ForwardBelongsTo: { kind: 'forwardBelongsTo', targetArg: 0 },
   HasMany: { kind: 'hasMany', targetArg: 0 },
   HasManyToMany: { kind: 'hasManyToMany', targetArg: 1 },
 };
 // the ORM leaves these empty until an update, a soft delete or an archive, so an insert writes NULL whatever the TS type says
 const FILLED_LATER = new Set(['UpdatedAt', 'SoftDelete', 'Archived']);
 
-function relationTarget(expr: ts.Expression | undefined, ctx: ExtractorContext): string {
-  if (expr && ts.isObjectLiteralExpression(expr)) {
-    const fwd = expr.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'forwardRef');
-    const body = fwd && ts.isArrowFunction(fwd.initializer) ? fwd.initializer.body : undefined;
-    return (body && ts.isExpression(body) ? identifierName(body) : undefined) ?? 'unknown';
-  }
-  return identifierName(expr) ?? stringArg(expr, ctx, 'unknown');
-}
+const relationTarget = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => identifierName(expr) ?? stringArg(expr, ctx, 'unknown');
 
 function stripNullable(type: ts.Type): ts.Type {
   if (!type.isUnion()) return type;

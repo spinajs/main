@@ -80,8 +80,7 @@ await OrderItem.where('Sku', 'B').orWhere('Order.Total', 10);
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@BelongsTo(targetModel, foreignKey?, primaryKey?)` | Property typed `SingleRelation<T>` | `targetModel`: class or class name string. `foreignKey`: column on this model. `primaryKey`: join column on the target. | One-to-one reference, `RelationType.One`. Eager populate is a `LEFT JOIN`. |
-| `@ForwardBelongsTo(forwardRef(() => T), foreignKey?, primaryKey?)` | Property typed `SingleRelation<T>` | Same as `@BelongsTo`, target given as an `IForwardReference`. | `@BelongsTo` for a target class declared later: `Orm` calls the reference when it starts. The class name does the same: `@BelongsTo('T', 'foreign_key')`. |
+| `@BelongsTo(targetModel, foreignKey?, primaryKey?)` | Property typed `SingleRelation<T>` | `targetModel`: class, or the class name as a string when the class is declared later or its file imports this one. `foreignKey`: column on this model. `primaryKey`: join column on the target. | One-to-one reference, `RelationType.One`. Eager populate is a `LEFT JOIN`. |
 | `@HasMany(targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyDecoratorOptions`: `foreignKey`, `primaryKey`, `orphan`, `factory`, `type` | One-to-many list, `RelationType.Many`. Loaded by a second query. |
 | `@HasManyToMany(junctionModel, targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyToManyDecoratorOptions`: `sourceModelPKey`, `targetModelPKey`, `junctionModelSourcePk`, `junctionModelTargetPk`, `joinMode`, `orphan`, `factory`, `type` | Many-to-many list through `junctionModel`, `RelationType.ManyToMany`. |
 | `@JunctionTable()` | Property of the many-to-many target model, typed as the junction model | none | Receives the junction row's columns as a junction model instance when the target is loaded through a many-to-many populate. |
@@ -131,7 +130,7 @@ Relation object classes:
 
 | Class | Holds | Created for |
 | --- | --- | --- |
-| `SingleRelation<R, O>` | `Value: R \| null \| undefined` | `@BelongsTo`, `@ForwardBelongsTo` |
+| `SingleRelation<R, O>` | `Value: R \| null \| undefined` | `@BelongsTo` |
 | `OneToManyRelationList<T, O>` | Array of `T` | `@HasMany` |
 | `ManyToManyRelationList<T, O>` | Array of `T` | `@HasManyToMany` |
 | `ManyQueryRelationList<R, O>` | Array of `R`, read-only | `@Query` when the mapper returns an array |
