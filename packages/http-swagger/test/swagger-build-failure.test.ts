@@ -46,6 +46,7 @@ describe('Swagger spec build failure', function () {
       },
       SwaggerConfig: { enabled: true, title: 'test', version: '1.0.0' },
       RoutePrefix: '',
+      Container: DI.RootContainer,
       Log: { info: () => undefined, warn: () => undefined, error: (fields: Record<string, unknown>, template: string) => errors.push(renderTemplate(template, fields)), trace: () => undefined },
     };
 
