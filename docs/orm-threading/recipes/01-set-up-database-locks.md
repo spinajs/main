@@ -5,7 +5,7 @@ The `mutex_*` helpers from `@spinajs/threading` need a backend, and nothing regi
 ## When to use
 
 - Your app runs on several servers or pods that share one database, and you want named locks across them.
-- You already call `mutex_acquire()` and it fails with `TypeError: DI.resolve(...).acquire is not a function`.
+- You already call `mutex_acquire()` and it fails with `Error: Type Mutex is not registered at container`.
 - You want lock expiry that does not depend on each server's clock.
 
 ## What you need

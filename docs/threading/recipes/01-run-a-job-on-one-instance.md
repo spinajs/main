@@ -124,7 +124,7 @@ sequenceDiagram
 - **No `ttl` and no config means no expiry.** A process that dies while holding the lock leaves it locked until someone releases or deletes the row; see [Release stale locks](../../orm-threading/03-mutex-table-and-migration.md#release-stale-locks).
 - **Ignoring `renew()` results.** A job that keeps running after `renew()` returned `false` may overlap the instance that took the lock over. Check the signal between steps.
 - **`mutex_acquire()` never waits.** It returns `Locked: false` at once; do not treat that as an error.
-- **No backend registered.** The helpers then throw `TypeError: DI.resolve(...).acquire is not a function`. Register `OrmMutex` before the first call.
+- **No backend registered.** The helpers then throw `Error: Type Mutex is not registered at container`. Register `OrmMutex` before the first call.
 - **Same holder on every replica.** Setting `threading.mutex.holder` to one value on all instances makes them share it, so they stop excluding each other. Leave it empty in a cluster.
 
 ## See also
