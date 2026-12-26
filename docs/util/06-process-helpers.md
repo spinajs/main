@@ -38,6 +38,7 @@ Process-level helpers: promise-based waiting, graceful shutdown handlers, typed 
 | `packageLibDirs(pkg, path)` | The two places `path` under the compiled `lib/` of `@spinajs/<pkg>` is looked for: in `node_modules` of the workspace root (`WORKSPACE_ROOT_PATH`, else the working directory), then in the one of its parent folder, for a process started from an app or build folder. Absolute, normalised |
 | `packageLibDir(pkg, path)` | The first of them |
 | `filePathOfUrl(url, windows?)` | The path of a `file:` URL in forward slashes, percent-decoded: `file:///C:/my%20app/x.js` gives `C:/my app/x.js`. `windows` picks whose path rules apply, default those of the running platform. A URL with another scheme throws `TypeError`; so does one with a host under POSIX rules |
+| `captureSourceFile(skip)` | The file of the nearest caller whose stack frame holds none of the texts in `skip`; frames of `tslib`, `reflect-metadata` and node are always skipped. A decorator passes the names of its own files and gets the file it is used in. `undefined` when no frame is left. In an ES module the path has forward slashes, except on Windows with `--enable-source-maps` |
 
 A package uses the first two to list its migration, model, command or schema folders in its `config/` file. Use `filePathOfUrl(import.meta.url)` where a path is compared with the result of a glob scan, which has forward slashes on Windows too.
 

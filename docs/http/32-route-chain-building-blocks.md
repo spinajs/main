@@ -34,7 +34,6 @@
 | `Route(callback)` | Makes a decorator for a class or a method. `callback(controller, route, target, propertyKey, index)` changes the descriptors; `route` is `null` on a class. |
 | `Parameter(type, schema?, options?)` | Makes the callback of a [route argument decorator](05-custom-route-arguments.md). |
 | `routeParamSchemaFor(type)` | The schema an argument of type `Number`, `String` or `Boolean` is checked with when it declares none; `null` for another type. |
-| `captureControllerSourceFile()` | The file the calling decorator is used in, read from the stack. The decorators store it as `IControllerDescriptor.SourceFile`. |
 
 A decorator that marks routes, for a policy or a middleware to read:
 
