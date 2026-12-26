@@ -7104,11 +7104,6 @@
       "count": 2
     }
   },
-  "packages/queue-templates-pdf/src/RenderPdfJob.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/queue-templates-pdf/src/render-worker.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1
