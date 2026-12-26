@@ -68,16 +68,6 @@ function answeredByServer(err: unknown): boolean {
 }
 
 /**
- * Rewrites every `?` in a statement into `$1..$n` positional parameters, unbounded — it does
- * not know how many bindings actually exist. `executeOnDb` never calls this directly; it goes
- * through `toDriverStatement`, which stops at the number of bindings instead.
- */
-export function toPositionalParameters(stmt: string): string {
-  let i = 0;
-  return stmt.replace(/\?/g, () => `$${++i}`);
-}
-
-/**
  * A statement without bindings cannot hold a placeholder: any `?` in it is text ( an inlined
  * literal ). With bindings, only the first `params.length` `?` occurrences are rewritten — a
  * `?` past that count is text too ( an inlined literal in the untouched remainder of the

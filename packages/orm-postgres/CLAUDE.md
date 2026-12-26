@@ -26,7 +26,7 @@ the whole suite to a file argument.
   PostgreSQL does without an error. A new path that runs statements in a transaction must set these fields.
 - **`isRetryableError()` stays false inside a transaction.** Outside, a write that was sent and got no answer is a
   `WriteOutcomeUnknown` and is refused too; a new retryable code must mean that the statement was not executed.
-- **Only `toDriverStatement()` skips quoted text, `?|` and `?&`.** `toPositionalParameters()` is no replacement.
+- **Only `toDriverStatement()` skips quoted text, `?|` and `?&`.**
 - **A policy compiler throws instead of writing a policy that protects nothing**, such as empty conditions. Policies are
   DDL: their values are inlined through `LiteralQuoter`, never bound.
 - **An unset or empty setting matches no row** in the column, list and record conditions of

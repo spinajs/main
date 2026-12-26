@@ -31,17 +31,6 @@ export function escapeIdentifier(name: string): string {
 }
 
 /**
- * Escapes a possibly schema-qualified table name, quoting each dot-separated part
- * on its own: `schema.table` becomes `` `schema`.`table` ``, not
- * `` `schema.table` `` — the latter is a single identifier and MySQL rejects it
- * with "Failed to open the referenced table".
- *
- * Needed because {@link TableQueryBuilder.references} takes the parent table as one
- * string, so cross-schema foreign keys arrive here already qualified. A dot is
- * therefore read as a qualifier separator; a table whose name genuinely contains a
- * dot cannot be expressed through that API (it never could).
- */
-/**
  * Backtick quoting — MySQL's rule, which SQLite also accepts.
  *
  * Registered by the MySQL and SQLite drivers, NOT by the shared `SqlDriver`: backticks
@@ -53,13 +42,6 @@ export class BacktickIdentifierQuoter extends IdentifierQuoter {
   public quote(name: string): string {
     return escapeIdentifier(name);
   }
-}
-
-export function escapeQualifiedIdentifier(name: string): string {
-  return String(name)
-    .split('.')
-    .map((part) => escapeIdentifier(part))
-    .join('.');
 }
 
 @NewInstance()
