@@ -286,7 +286,7 @@ describe('sqlite @BelongsTo key set to null while its relation holds nothing', f
 
     it('insert(InsertOrUpdate) writes the NULL on the insert and on a conflict', async () => {
       expect(await writesOf(() => new BnkDefault({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate))).to.deep.eq([
-        ['INSERT INTO `bnk_def` (`Id`,`Name`,`owner_id`) VALUES (?,?,NULL) ON CONFLICT(`Id`) DO UPDATE SET `Name` = excluded.`Name`,`owner_id` = excluded.`owner_id` RETURNING *;', [1, 'a']],
+        ['INSERT INTO `bnk_def` (`Id`,`Name`,`owner_id`) VALUES (?,?,NULL) ON CONFLICT (`Id`) DO UPDATE SET `Name` = EXCLUDED.`Name`,`owner_id` = EXCLUDED.`owner_id` RETURNING *', [1, 'a']],
       ]);
       await run('UPDATE bnk_def SET owner_id = 3 WHERE Id = 1');
       await new BnkDefault({ Id: 1, Name: 'b', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);

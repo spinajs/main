@@ -59,7 +59,7 @@ describe('sqlite insert into a database', function () {
       ['or ignore', (q) => q.values({ a: 1 }).orIgnore().toDB(), 'INSERT OR IGNORE INTO `s`.`t` (`a`) VALUES (?)'],
       ['or replace', (q) => q.values({ a: 1 }).orReplace().toDB(), 'INSERT OR REPLACE INTO `s`.`t` (`a`) VALUES (?)'],
       ['returning', (q) => q.values({ a: 1 }).returning(['id']).toDB(), 'INSERT INTO `s`.`t` (`a`) VALUES (?)  RETURNING `id`'],
-      ['upsert', (q) => q.values({ id: 1, a: 1 }).onDuplicate('id').update(['a']).toDB(), 'INSERT INTO `s`.`t` (`id`,`a`) VALUES (?,?) ON CONFLICT(`id`) DO UPDATE SET `a` = excluded.`a` RETURNING *;'],
+      ['upsert', (q) => q.values({ id: 1, a: 1 }).onDuplicate('id').update(['a']).toDB(), 'INSERT INTO `s`.`t` (`id`,`a`) VALUES (?,?) ON CONFLICT (`id`) DO UPDATE SET `a` = EXCLUDED.`a` RETURNING *'],
     ];
 
     for (const [name, build, expected] of forms) {

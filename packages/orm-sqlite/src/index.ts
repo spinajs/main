@@ -4,7 +4,7 @@ import { SqliteSqlExpressions } from './expressions.js';
 import { createTableParts, definedColumn, modifiedDefinition } from './rebuild.js';
 import { SqliteTableKeyOperations } from './table-key-operations.js';
 import { SqliteCatalogReader } from './catalog-reader.js';
-import { SqliteTableExistsCompiler, SqliteSchemaExistsCompiler, SqliteTablesInCompiler, SqliteColumnCompiler, SqliteTableQueryCompiler, SqliteOrderByCompiler, SqliteOnDuplicateQueryCompiler, SqliteInsertQueryCompiler, SqliteTruncateTableQueryCompiler, SqliteAlterColumnQueryCompiler, SqliteCreateDatabaseQueryCompiler, SqliteDropDatabaseQueryCompiler, SqliteCreateViewCompiler, SqliteLimitQueryCompiler, SqliteIndexQueryCompiler, SqliteTableCloneQueryCompiler } from './compilers.js';
+import { SqliteTableExistsCompiler, SqliteSchemaExistsCompiler, SqliteTablesInCompiler, SqliteColumnCompiler, SqliteTableQueryCompiler, SqliteOrderByCompiler, SqliteInsertQueryCompiler, SqliteTruncateTableQueryCompiler, SqliteAlterColumnQueryCompiler, SqliteCreateDatabaseQueryCompiler, SqliteDropDatabaseQueryCompiler, SqliteCreateViewCompiler, SqliteLimitQueryCompiler, SqliteIndexQueryCompiler, SqliteTableCloneQueryCompiler } from './compilers.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
@@ -35,7 +35,7 @@ import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 import sqlite3 from 'sqlite3';
-import { BacktickIdentifierQuoter, SqlAlterTableQueryCompiler, escapeIdentifier, SqlDriver, SqlLiteralQuoter, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
+import { BacktickIdentifierQuoter, SqlAlterTableQueryCompiler, escapeIdentifier, SqlDriver, SqlOnConflictQueryCompiler, SqlLiteralQuoter, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { SqlLiteJoinStatement, SqliteInSetStatement, SqliteInStatement, SqliteStartsWithStatement } from './statements.js';
 import { SqliteClockQueryCompiler } from './clock.js';
@@ -542,7 +542,7 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteTableQueryCompiler).as(TableQueryCompiler);
     this.Container.register(SqliteOrderByCompiler).as(OrderByQueryCompiler);
     this.Container.register(SqlLiteJoinStatement).as(JoinStatement);
-    this.Container.register(SqliteOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(SqlOnConflictQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(SqliteInsertQueryCompiler).as(InsertQueryCompiler);
     this.Container.register(SqliteTableExistsCompiler).as(TableExistsCompiler);
     this.Container.register(SqliteSchemaExistsCompiler).as(SchemaExistsCompiler);

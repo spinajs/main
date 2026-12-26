@@ -117,7 +117,7 @@ export async function rememberDevice(userId: number, fingerprint: string): Promi
 
 - `supportedFeatures().insertReturning` is `true` on this driver, so the model layer adds `RETURNING <primary key>` to every insert of a model with an `auto` key and reads one key per inserted row, in order.
 - `executeOnDb()` resolves an insert or upsert with `{ RowsAffected, LastInsertId: 0, Returning: rows }`. `LastInsertId` is always `0`.
-- `PostgresOnDuplicateQueryCompiler` writes each column to update as `"col" = EXCLUDED."col"`, which applies each row's own value in a multi-row upsert. A `RawQuery` entry is copied as is, with its bindings.
+- `SqlOnConflictQueryCompiler` of `@spinajs/orm-sql` writes each column to update as `"col" = EXCLUDED."col"`, which applies each row's own value in a multi-row upsert. A `RawQuery` entry is copied as is, with its bindings.
 - With `whenSame('owner_id')` each column becomes `"col" = CASE WHEN "t"."owner_id" = EXCLUDED."owner_id" THEN EXCLUDED."col" ELSE "t"."col" END` (`"t"` is the table or its alias), and `owner_id` itself is not assigned. A conflicting row of another owner keeps its values and still comes back from `RETURNING`. PGlite compiles the same. See [Guarded upserts](../../orm/29-insert-update-and-delete.md#guarded-upserts).
 - An upsert returns `RETURNING *` unless `returning()` was called before `onDuplicate()`, as in `receiveDelivery`.
 - Errors are mapped by SQLSTATE:

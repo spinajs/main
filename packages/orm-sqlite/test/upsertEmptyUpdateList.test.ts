@@ -62,7 +62,7 @@ describe('sqlite upsert with an empty update list', function () {
   it('on a conflicting row: DO NOTHING, no error, the stored row unchanged, no row returned', async () => {
     const out = await sent(() => connection().insert().into('uel_row').values({ Id: 1, Name: 'a' }).onDuplicate('Id').update([]));
 
-    expect(out.statements).to.deep.eq([['INSERT INTO `uel_row` (`Id`,`Name`) VALUES (?,?) ON CONFLICT(`Id`) DO NOTHING RETURNING *;', [1, 'a']]]);
+    expect(out.statements).to.deep.eq([['INSERT INTO `uel_row` (`Id`,`Name`) VALUES (?,?) ON CONFLICT (`Id`) DO NOTHING RETURNING *', [1, 'a']]]);
     expect(out.result).to.deep.eq([]);
     expect(await rows('uel_row')).to.deep.eq([{ Id: 1, Name: 'x' }]);
   });
@@ -80,7 +80,7 @@ describe('sqlite upsert with an empty update list', function () {
   it('insert(InsertOrUpdate) of a model with only a key column over a live row changes nothing', async () => {
     const out = await sent(() => new UelKey({ Id: 1 }).insert(InsertBehaviour.InsertOrUpdate));
 
-    expect(out.statements).to.deep.eq([['INSERT INTO `uel_key` (`Id`) VALUES (?) ON CONFLICT(`Id`) DO NOTHING RETURNING *;', [1]]]);
+    expect(out.statements).to.deep.eq([['INSERT INTO `uel_key` (`Id`) VALUES (?) ON CONFLICT (`Id`) DO NOTHING RETURNING *', [1]]]);
     expect(await rows('uel_key')).to.deep.eq([{ Id: 1 }]);
   });
 });

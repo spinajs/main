@@ -82,7 +82,7 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 
 | Token | Shared class | Note |
 | --- | --- | --- |
-| `OnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` (`ON DUPLICATE KEY UPDATE`) | Write your own for `ON CONFLICT` or `MERGE`. |
+| `OnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` (`ON DUPLICATE KEY UPDATE`) or `SqlOnConflictQueryCompiler` (`ON CONFLICT`) | Write your own for `MERGE`. |
 | `ColumnQueryCompiler` | `SqlColumnQueryCompiler` | Needed by `createTable` and `alterTable`. Subclass for identity and type names. |
 | `AlterTableQueryCompiler`, `AlterColumnQueryCompiler` | `SqlAlterTableQueryCompiler`, `SqlAlterColumnQueryCompiler` | Override `_add()` / `_modify()` / `_rename()` / `IsStandaloneStatement` on the column compiler and `_renameTable()` on the table compiler as needed; throw `NotSupported` for what the engine lacks. |
 | `SchemaExistsCompiler`, `TablesInCompiler` | none | Your own: `schema().schemaExists()` and `tablesIn()`. |
@@ -114,7 +114,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `MigrationLock` | (OrmDriver, lock table) | `MySqlMigrationLock` | `MsSqlMigrationLock` | `PostgresMigrationLock` |
 | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` | shared | `MsSqlLimitCompiler` (`OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`) | `PostgresLimitQueryCompiler` |
 | `InsertQueryCompiler` | `SqliteInsertQueryCompiler` | `MySqlInsertQueryCompiler` | `MsSqlInsertQueryCompiler` | `PostgresInsertQueryCompiler` |
-| `OnDuplicateQueryCompiler` | `SqliteOnDuplicateQueryCompiler` | shared | `MsSqlOnDuplicateQueryCompiler` (`MERGE`) | `PostgresOnDuplicateQueryCompiler` |
+| `OnDuplicateQueryCompiler` | shared (`SqlOnConflictQueryCompiler`) | shared (`SqlOnDuplicateQueryCompiler`) | `MsSqlOnDuplicateQueryCompiler` (`MERGE`) | shared (`SqlOnConflictQueryCompiler`) |
 | `ColumnQueryCompiler` | `SqliteColumnCompiler` | `MySqlColumnQueryCompiler` (`NULL` on a nullable `TIMESTAMP`) | `MsSqlColumnQueryCompiler` | `PostgresColumnQueryCompiler` |
 | `AlterColumnQueryCompiler` | `SqliteAlterColumnQueryCompiler` | shared | `MsSqlAlterColumnQueryCompiler` | `PostgresAlterColumnQueryCompiler` |
 | `AlterTableQueryCompiler` | shared | shared | `MsSqlAlterTableQueryCompiler` (`sp_rename`) | shared |
@@ -265,7 +265,7 @@ import {
   SqlInsertQueryCompiler,
   SqlLimitQueryCompiler,
   SqlLiteralQuoter,
-  SqlOnDuplicateQueryCompiler,
+  SqlOnConflictQueryCompiler,
   SqlTruncateTableQueryCompiler,
   UnsupportedDropEventQueryCompiler,
   UnsupportedEventQueryCompiler,
@@ -375,23 +375,6 @@ export class AnsiTableExistsCompiler extends TableExistsCompiler {
 export class AnsiLimitQueryCompiler extends SqlLimitQueryCompiler {
   protected offsetWithoutLimit(): string {
     return '';
-  }
-}
-
-@NewInstance()
-export class AnsiOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
-  public compile() {
-    const target = this._builder.getColumn().map((c: string) => this.Quoter.quote(c)).join(',');
-    const updates = this._builder.getColumnsToUpdate();
-
-    if (updates.length === 0) {
-      return { expression: `ON CONFLICT (${target}) DO NOTHING`, bindings: [] };
-    }
-
-    return {
-      expression: `ON CONFLICT (${target}) DO UPDATE SET ${updates.map((c: string | RawQuery) => (typeof c === 'string' ? `${this.Quoter.quote(c)} = EXCLUDED.${this.Quoter.quote(c)}` : c.Query)).join(',')}`,
-      bindings: updates.flatMap((c: string | RawQuery) => (typeof c === 'string' ? [] : c.Bindings ?? [])),
-    };
   }
 }
 
@@ -651,7 +634,7 @@ export class AnsiDbOrmDriver extends SqlDriver {
 
     // dialect spelling
     this.Container.register(AnsiInsertQueryCompiler).as(InsertQueryCompiler);
-    this.Container.register(AnsiOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(SqlOnConflictQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(AnsiColumnQueryCompiler).as(ColumnQueryCompiler);
 
     // shared SQL that is valid here, claimed explicitly

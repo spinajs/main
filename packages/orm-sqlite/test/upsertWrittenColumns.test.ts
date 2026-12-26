@@ -138,7 +138,7 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
 
       const sent = await writesOf(() => owned.insert(InsertBehaviour.InsertOrUpdate));
 
-      expect(sent).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`,`Note`) VALUES (?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `Name` = excluded.`Name`,`Note` = excluded.`Note` RETURNING *;', [1, 'a', 'z']]]);
+      expect(sent).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`,`Note`) VALUES (?,?,?) ON CONFLICT (`Id`) DO UPDATE SET `Name` = EXCLUDED.`Name`,`Note` = EXCLUDED.`Note` RETURNING *', [1, 'a', 'z']]]);
       expect(await rows('uwc_owned')).to.deep.eq([{ Id: 1, Name: 'a', Note: 'z', owner_id: 3 }]);
     });
 
@@ -154,7 +154,7 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
     it('S6: a static object insert with an undefined property keeps the stored value, and writes the null it was given', async () => {
       const sent = await writesOf(() => UwcUnique.insert({ Email: 'e', owner_id: null }, InsertBehaviour.InsertOrUpdate));
 
-      expect(sent).to.deep.eq([['INSERT INTO `uwc_uniq` (`Email`,`owner_id`) VALUES (?,NULL) ON CONFLICT(`Email`) DO UPDATE SET `Email` = excluded.`Email`,`owner_id` = excluded.`owner_id` RETURNING *;', ['e']]]);
+      expect(sent).to.deep.eq([['INSERT INTO `uwc_uniq` (`Email`,`owner_id`) VALUES (?,NULL) ON CONFLICT (`Email`) DO UPDATE SET `Email` = EXCLUDED.`Email`,`owner_id` = EXCLUDED.`owner_id` RETURNING *', ['e']]]);
       expect(await rows('uwc_uniq')).to.deep.eq([{ Id: 1, Email: 'e', Name: 'x', owner_id: null }]);
     });
 
@@ -164,7 +164,7 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
 
       const sent = await writesOf(() => keyed.insert(InsertBehaviour.InsertOrUpdate));
 
-      expect(sent).to.deep.eq([['INSERT INTO `uwc_keyfk` (`Id`) VALUES (?) ON CONFLICT(`Id`) DO NOTHING RETURNING *;', [1]]]);
+      expect(sent).to.deep.eq([['INSERT INTO `uwc_keyfk` (`Id`) VALUES (?) ON CONFLICT (`Id`) DO NOTHING RETURNING *', [1]]]);
       expect(await rows('uwc_keyfk')).to.deep.eq([{ Id: 1, owner_id: 3 }]);
     });
   });
@@ -175,7 +175,7 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
 
     const sent = await writesOf(() => email.insert(InsertBehaviour.InsertOrUpdate));
 
-    expect(sent).to.deep.eq([['INSERT INTO `uwc_email` (`Email`) VALUES (?) ON CONFLICT(`Email`) DO UPDATE SET `Email` = excluded.`Email` RETURNING *;', ['e']]]);
+    expect(sent).to.deep.eq([['INSERT INTO `uwc_email` (`Email`) VALUES (?) ON CONFLICT (`Email`) DO UPDATE SET `Email` = EXCLUDED.`Email` RETURNING *', ['e']]]);
     expect(email.Id).to.eq(5);
 
     email.owner_id = 2;
@@ -187,7 +187,7 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
     it('an instance that sets every column updates every column', async () => {
       const sent = await writesOf(() => new UwcOwned({ Id: 1, Name: 'a', Note: 'z', owner_id: 2 }).insert(InsertBehaviour.InsertOrUpdate));
 
-      expect(sent).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`,`Note`,`owner_id`) VALUES (?,?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `Name` = excluded.`Name`,`Note` = excluded.`Note`,`owner_id` = excluded.`owner_id` RETURNING *;', [1, 'a', 'z', 2]]]);
+      expect(sent).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`,`Note`,`owner_id`) VALUES (?,?,?,?) ON CONFLICT (`Id`) DO UPDATE SET `Name` = EXCLUDED.`Name`,`Note` = EXCLUDED.`Note`,`owner_id` = EXCLUDED.`owner_id` RETURNING *', [1, 'a', 'z', 2]]]);
       expect(await rows('uwc_owned')).to.deep.eq([{ Id: 1, Name: 'a', Note: 'z', owner_id: 2 }]);
     });
 
@@ -195,7 +195,7 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
       const query = connection().insert().into('uwc_owned').values({ Id: 1, Name: 'a' });
       query.onDuplicate('Id').update(['Name', 'Note']);
 
-      expect(await writesOf(() => query)).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`) VALUES (?,?) ON CONFLICT(`Id`) DO UPDATE SET `Name` = excluded.`Name`,`Note` = excluded.`Note` RETURNING *;', [1, 'a']]]);
+      expect(await writesOf(() => query)).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`) VALUES (?,?) ON CONFLICT (`Id`) DO UPDATE SET `Name` = EXCLUDED.`Name`,`Note` = EXCLUDED.`Note` RETURNING *', [1, 'a']]]);
     });
 
     it('insert(InsertOrIgnore) and a plain insert', async () => {

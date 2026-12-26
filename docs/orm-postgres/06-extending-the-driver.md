@@ -99,7 +99,7 @@ Overridable members:
 | `CatalogReader` | `PostgresCatalogReader`: `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#reflection-schematableinfoname-schema) |
 | `LimitQueryCompiler` | `PostgresLimitQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md) |
 | `InsertQueryCompiler` | `PostgresInsertQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md) |
-| `OnDuplicateQueryCompiler` | `PostgresOnDuplicateQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md#upsert) |
+| `OnDuplicateQueryCompiler` | `SqlOnConflictQueryCompiler` | `@spinajs/orm-sql` | [Queries and inserts](03-queries-and-inserts.md#upsert) |
 | `ColumnQueryCompiler` | `PostgresColumnQueryCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#column-types) |
 | `AlterColumnQueryCompiler` | `PostgresAlterColumnQueryCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#altering-a-table) |
 | `CreateDatabaseCompiler` | `PostgresCreateDatabaseQueryCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md) |
