@@ -1,11 +1,11 @@
 # Ship a container image that boots from the manifest
 
-Build the manifest in the image build, right after the compile, and start the container in `require` mode. The image then carries no compiler and no `typescript`, the boot skips the directory scans, and a manifest that does not match the code stops the container at start instead of serving a different app than the one you tested.
+Build the manifest in the image build, right after the compile, and start the container in `require` mode. The image then carries no compiler and no `typescript`, the boot skips the directory scans, and a container without its manifest, or with an edited one, stops at start. Building both in one stage keeps the manifest and the code in step: the boot does not compare them.
 
 ## When to use
 
 - You deploy a SpinaJS app as a container image, or to any machine other than the one that built it.
-- Production should fail fast on a missing or stale manifest.
+- Production should fail fast on a missing or edited manifest.
 - You want to prove which build a running instance serves.
 
 ## What you need
@@ -57,7 +57,7 @@ Manifest app.manifest.json loaded ( require, 47f752161232 )
 curl -s https://shop.example.com/telemetry/health | jq -r .manifest.hash
 ```
 
-The two must be equal. `null` means the app booted without a manifest: `off`, or `prefer` with a missing or stale file, which `require` never does.
+The two must be equal. `null` means the app booted without a manifest: `off`, or `prefer` with a missing or edited file. `require` never does that.
 
 ## How it works
 

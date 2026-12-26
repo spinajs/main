@@ -14,5 +14,5 @@ npm install @spinajs/templates-pdf
 - [Renderer instances and PDF options](../../docs/templates-pdf/03-renderer-instances-and-pdf-options.md)
 - [Render progress](../../docs/templates-pdf/04-render-progress.md)
 - [`render-pdf` command](../../docs/templates-pdf/05-render-pdf-command.md)
-- [Customizing the PDF renderer](../../docs/templates-pdf/06-customizing-the-pdf-renderer.md)
+- [Extending the renderer](../../docs/templates-pdf/06-customizing-the-pdf-renderer.md)
 - [Writing a Puppeteer renderer](../../docs/templates-pdf/07-writing-a-puppeteer-renderer.md)

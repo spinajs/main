@@ -32,7 +32,7 @@ The generated app, the child processes and the temp directory are removed on suc
 
 ## The CI gate
 
-The `cold-start` workflow (`.github/workflows/cold-start.yml`) runs `cold-start-gate.mjs` on every pull request, on every push to master and to `v4`, and on `workflow_dispatch`. It is a workflow of its own, so the release job of `build.yml` never waits for it.
+The `cold-start` workflow (`.github/workflows/cold-start.yml`) runs `cold-start-gate.mjs` on every pull request, on every push to master and to `v4`, and on `workflow_dispatch`.
 
 **The gate is report-only until the 4.x targets are met.** It prints the numbers and fails only when a target regresses against the baseline. A slow run against the 4.x limits does not block a merge or a release.
 

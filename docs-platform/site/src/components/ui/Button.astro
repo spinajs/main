@@ -1,0 +1,36 @@
+---
+interface Props {
+  /** Without it a `<button>`, for a script. */
+  href?: string;
+}
+
+const { href } = Astro.props;
+const Tag = href === undefined ? 'button' : 'a';
+---
+
+<Tag href={href} type={href === undefined ? 'button' : undefined} class="button not-content"><slot /></Tag>
+
+<style>
+  .button {
+    display: inline-flex;
+    align-items: center;
+    height: 2.25rem;
+    margin: 0;
+    padding-inline: 1rem;
+    border: 1px solid var(--docs-text);
+    border-radius: var(--docs-radius);
+    background: none;
+    color: var(--docs-text);
+    font: var(--docs-type-button);
+    letter-spacing: var(--docs-tracking-button);
+    text-decoration: none;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .button.button:hover {
+    background-color: var(--docs-selected);
+    color: var(--docs-text);
+  }
+</style>

@@ -1,4 +1,4 @@
-# Custom image renderers
+# Extending the renderer
 
 `ImageRenderer` is an open class: subclass it to change how the screenshot is taken, to serve a new file extension through `Templates`, or to replace the default `.png` renderer everywhere. Every step of the render is a protected method you can override.
 
@@ -16,7 +16,7 @@
 | --- | --- | --- | --- | --- |
 | Engine in the `Templates` list | `TemplateRenderer` list, each element `@PerInstanceCheck()`; resolved once, when `Templates` is first resolved | `ImageRenderer` (`.png`, `image`) | `PdfRenderer` (`@spinajs/templates-pdf`); your subclasses | Add: `@Injectable(TemplateRenderer)` on a subclass with a new `Extension`. Replace: `DI.unregister(ImageRenderer)` before the first `DI.resolve(Templates)`, plus the subclass |
 | Renderer resolved by class | `ImageRenderer` key, `@PerInstanceCheck()`; resolved on each `DI.resolve(ImageRenderer, [options])` | `ImageRenderer` | none | `DI.register(MySubclass).as(ImageRenderer)` before the first resolve; in a CLI, in your own entry point before `DI.resolve(Cli)` |
-| Screenshot step | `performRender(page, filePath)`, protected | `page.screenshot({ path: filePath, ...screenshotOptions })` | `PdfRenderer` calls `page.pdf()` | Override; call `super.performRender()` to keep the default capture |
+| Screenshot step | `performRender(page, filePath)`, protected | `page.screenshot({ ...screenshotOptions, path: filePath })` | `PdfRenderer` calls `page.pdf()` | Override; call `super.performRender()` to keep the default capture |
 | Instance identity | `instanceOptions` getter and `__checkInstance__(creationOptions)` | `instanceOptions` returns `screenshotOptions`; `__checkInstance__` compares its JSON with the JSON of the first resolve option | none | Override `instanceOptions` when your constructor changes the options it gets ([rule](#important-behaviour)) |
 | Options section | `Options`, a `@Config('templates.image')` getter typed `IPuppeteerRendererOptions` | `templates.image` | `templates.pdf` in `PdfRenderer` | Redeclare `Options` with another `@Config` path ([example](#give-a-renderer-its-own-config-section)) |
 | Page hooks | Protected methods inherited from `PuppeteerRenderer` | See the table below | none | Override, and call `super` to keep the default behaviour |

@@ -1,4 +1,4 @@
-# Customizing the PDF renderer
+# Extending the renderer
 
 Subclass `PdfRenderer` to change how a page becomes a PDF: wait for fonts, stamp a watermark, print the screen styles, fail on missing assets. Paper format, margins and other defaults for every PDF need no subclass: set [`templates.pdf.options`](02-renderer-configuration.md#configuration). Then register the subclass where its consumers look for it: under `TemplateRenderer` for `Templates`, under `PdfRenderer` for code that resolves the class.
 
@@ -50,8 +50,8 @@ Subclass `PdfRenderer` to change how a page becomes a PDF: wait for fonts, stamp
 
 Chromium prints with the `print` media type. This subclass prints the `screen` styles, for templates shared with a web page, and replaces `PdfRenderer` for both kinds of consumer.
 
-```ts sample
-// src/pdf/screen-pdf-renderer.ts, imported before the app resolves Templates
+```ts sample title="src/pdf/screen-pdf-renderer.ts"
+// Imported before the app resolves Templates
 import { DI, Injectable } from '@spinajs/di';
 import { TemplateRenderer } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
@@ -75,8 +75,8 @@ DI.register(ScreenPdfRenderer).as(PdfRenderer);
 
 Register a subclass under `PdfRenderer` only, and `Templates` keeps the stock renderer. Here every PDF made by the queue worker and by `render-pdf` carries a draft watermark on staging.
 
-```ts sample
-// src/pdf/draft-pdf-renderer.ts, imported by the worker entry / CLI module on staging
+```ts sample title="src/pdf/draft-pdf-renderer.ts"
+// Imported by the worker entry / CLI module on staging
 import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { Page } from 'puppeteer';

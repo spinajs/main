@@ -62,7 +62,7 @@ The `spinajs` bin runs steps 1 and 2, the second pass after it also imported the
 
 Bootstrappers typically register configuration schemas, process handlers or DI overrides. A bootstrapper that runs after `Configuration` and registers a schema has it checked at once: `registerConfigurationSchema()` validates it against the resolved `Configuration` and throws on a refused value.
 
-In a build without decorator metadata, a bootstrapper runs before anything can read the manifest, so an `@Autoinject()` property with no type on it throws `ResolveException`, as on any class resolved before `Configuration`. Pass the type to the decorator, `@Autoinject(Dep)`. That holds for a single class only: a list resolved here gets one instance, and the check after `Configuration` fails a `require` boot or logs a named error in `prefer`. State the list instead, `@Autoinject(Array.ofType(Dep))`. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
+In a build without decorator metadata, a bootstrapper runs before anything can read the manifest, so an `@Autoinject()` property with no type on it throws `ResolveException`, as on any class resolved before `Configuration`. Pass the type to the decorator, `@Autoinject(Dep)`. That holds for a single class only: a list resolved here gets one instance, and the check after `Configuration` fails a `require` boot or logs a named error in `prefer`. State the list instead, `@Autoinject(Array.ofType(Dep))`. See [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md).
 
 ### A custom bootstrapper and an async service
 
@@ -122,7 +122,8 @@ void start();
 - Dispose runs in reverse resolution order. An injected dependency is resolved before the service that uses it, so it is disposed after that service and the service can still use it in its `dispose()`. A service reached later, through `@LazyInject` or a `resolve()` at run time, may already be disposed by then.
 - A singleton reached through `Array.ofType(T)` is cached under `T` and under its own name; `dispose()` still calls its `dispose()` once.
 - `@NewInstance()` services and factory results are never cached, so `dispose()` never reaches them.
-- `dispose()` does not wait for a resolve in flight. The service is cached when it finishes, after the disposal, and nothing disposes it. Await every resolve you started before you dispose the container.
+- `dispose()` does not wait for a resolve in flight. A service that finishes after the disposal is disposed at once and never cached, and its caller gets a `ResolveException`. `clearCache()` and `clear()` do the same. Await every resolve you started before you dispose the container, or handle its rejection.
+- A service that finishes resolving, or that another `dispose()` resolves, while the disposal runs is disposed next, before the older ones. A `dispose()` that resolves a new cached instance each time therefore keeps the disposal running without end.
 - After `DI.dispose()` the root registry is intact; the next resolve builds fresh instances.
 
 ## Best practices

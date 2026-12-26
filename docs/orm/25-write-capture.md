@@ -257,6 +257,6 @@ A subclass without its own `@Model()` writes as its decorated parent, so observe
 ## Related
 
 - [Model hooks](26-model-hooks.md): refuse or change a write.
-- [Query builder](05-query-builder.md): query middleware and its order.
+- [Query middlewares](30-query-middlewares.md): the hooks and their order.
 - [Transactions](08-transactions.md): the transaction the capture joins.
 - [`@spinajs/orm-history`](../orm-history/README.md): row history built on the capture.

@@ -26,8 +26,7 @@ Keep the bucket private and give each browser a link that works until a set time
 
 2. Add the signer to the provider entries. Keep the CloudFront key out of the file: here `aws-secrets://` reads it from AWS Secrets Manager when the configuration loads ([Load secrets and settings from AWS](../../configuration-aws-secretmanager-protocol/recipes/01-load-secrets-and-settings.md)).
 
-```js
-// config/fs.js
+```js title="config/fs.js"
 export default {
   fs: {
     providers: [
@@ -140,4 +139,4 @@ See [Signed URLs](../04-signed-urls.md) for the signer contract and more custom 
 
 - [Signed URLs](../04-signed-urls.md)
 - [Share a file with a time-limited link](../../fs/recipes/07-signed-links.md)
-- [Custom S3 provider](../05-custom-s3-provider.md)
+- [Extending the S3 provider](../05-custom-s3-provider.md)

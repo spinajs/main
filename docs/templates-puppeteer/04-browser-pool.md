@@ -10,7 +10,7 @@
 4. Otherwise it drops the stale browser and calls `puppeteer.launch(options)`. Concurrent callers wait on the same launch promise.
 5. A failed launch rejects every waiting caller and clears the promise; the next `acquire()` tries again.
 6. Each render opens its own page on the shared browser and closes only that page.
-7. `PuppeteerRenderer.dispose()` calls `browserPool.dispose()`: it closes all pages, then the browser. If that fails it sends `SIGKILL` to the browser process.
+7. `PuppeteerRenderer.dispose()` calls `browserPool.dispose()`: it closes all pages, then the browser. A launch still in progress is awaited first. If closing fails it sends `SIGKILL` to the browser process.
 
 Launch options are `{ ...Options.args, executablePath: Options.executablePath }`; `executablePath` is added only when set. See [Configuration](01-rendering-to-files.md#configuration).
 
@@ -27,7 +27,7 @@ Launch options are `{ ...Options.args, executablePath: Options.executablePath }`
 | `constructor(log: Log, launchOptions: () => LaunchOptions)` | `launchOptions` is called at each launch |
 | `browser` | The pooled `Browser`, or `null` when none is live |
 | `acquire(): Promise<Browser>` | Returns a connected browser, launching or relaunching it |
-| `dispose(): Promise<void>` | Closes pages and browser; a no-op when none is live |
+| `dispose(): Promise<void>` | Closes pages and browser, also one that is still launching; a no-op when there is none |
 
 ### Render in a remote Chrome
 
@@ -108,7 +108,7 @@ Each render still opens a page and closes it; only the browser is shared. The as
 - The pool does not limit how many pages are open at once: every running render has one. See [Cap concurrent renders](recipes/02-cap-concurrent-renders.md).
 - Launch options are read once per launch. Changing `args` after the first render takes effect only after a crash or `dispose()`.
 - A crashed browser is detected on the next `acquire()` through `browser.connected`. Renders that are running when Chromium dies fail at once; the next one relaunches.
-- A crash of a single page leaves the browser connected. The render on that page ends only when `renderTimeout` closes it, so keep `renderTimeout` above `0`.
+- A crash of a single page leaves the browser connected. The page is closed, so its render fails at once with Puppeteer's error for a closed page. A crash while `page.screenshot()` runs is the exception: Puppeteer closes and opens no page until that call ends, at the latest after `args.protocolTimeout` (180 s by default).
 - `args.timeout` (30 s) limits a launch. `renderTimeout` does not: the watchdog starts when the page is open.
 - `dispose()` closes the browser even when other renders still use it. Dispose at shutdown, after the running renders settled, not between renders.
 - Puppeteer installs its own signal handlers when it launches: `SIGTERM` and `SIGHUP` close the browser under the running renders, `SIGINT` also ends the process. To finish running renders first, set `args.handleSIGTERM: false`, wait for them in your own handler and call `DI.dispose()` there.
@@ -138,8 +138,7 @@ process.once('SIGTERM', () => void DI.dispose().finally(() => process.exit(0)));
 
 ### Launch a system Chrome inside a container
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 export default {
   templates: {
     pdf: {
@@ -156,5 +155,5 @@ export default {
 ## Related
 
 - [Rendering to files](01-rendering-to-files.md): where the pool is used in the flow.
-- [Custom Puppeteer renderers](03-custom-renderers.md): registering the renderer that owns your pool.
+- [Extending the renderer](03-custom-renderers.md): registering the renderer that owns your pool.
 - [Local asset server](05-local-asset-server.md): the other per-render collaborator.

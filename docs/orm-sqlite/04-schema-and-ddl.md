@@ -22,7 +22,8 @@ The schema builder (`driver.schema()`, migrations) compiles through SQLite's own
 | --- | --- |
 | `binary`, `tinyblob`, `mediumblob`, `longblob`, `uuid` (binary 16) | `BLOB` |
 | `string`, `text`, `tinytext`, `mediumtext`, `longtext` | `TEXT` |
-| `date`, `dateTime`, `time`, `timestamp` | `TEXT` |
+| `dateTime`, `time`, `timestamp` | `TEXT` |
+| `date` | `DATE`, holding text such as `2026-10-19` |
 | `enum`, `set` | `TEXT` |
 | `float`, `double` | `REAL` |
 | `decimal` | `DECIMAL` |
@@ -31,6 +32,7 @@ The schema builder (`driver.schema()`, migrations) compiles through SQLite's own
 | `json`, `bit` | no declared type (the column name alone) |
 
 - `dateTime()` and `timestamp()` are SQLite's instant type: fixed-width ISO-8601 UTC text in a `TEXT` column. See [Value conversion](#value-conversion).
+- `date()` declares `DATE` so that the datetime converter writes a calendar day and not an instant. SQLite has no date type: the column holds text, which compares and sorts as dates do. A `date()` column of a table created by 3.x is declared `TEXT` and keeps taking instants until the table is rebuilt.
 - `enum` and `set` values are not constrained by the database. The set converter joins and splits on commas.
 - A column with no declared type gets no type affinity, and `tableInfo()` reports an empty `NativeType` for it.
 
@@ -42,16 +44,16 @@ The driver container resolves these converters for model columns, `where()` valu
 | --- | --- | --- | --- |
 | `DatetimeValueConverter` | `SqliteDatetimeValueConverter`, an `IsoDatetimeValueConverter` from `@spinajs/orm-sql` | `2026-10-19T12:00:00.123Z`: UTC, milliseconds, `Z`; Unix seconds into a numeric column, see below; milliseconds under `@DateTime({ unit: 'milliseconds' })` | any ISO or SQL text, `Date`, `DateTime` or a number in the declared unit, as a `DateTime` in UTC |
 | `BooleanValueConverter` | `SqlBooleanValueConverter` (shared) | `1` / `0` | `true` for `1`, `1n`, `true` and `'1'` |
-| `SetValueConverter` | `SqlSetConverter` (shared) | comma-joined text | split on `,` |
+| `SetValueConverter` | `SqlSetConverter` (shared) | comma-joined text | split on `,`; `''` gives `[]` |
 
-`SqliteDatetimeValueConverter` writes Unix seconds when the column is declared with a numeric type: `INT`, `INTEGER`, `TINYINT`, `SMALLINT`, `MEDIUMINT`, `BIGINT`, `UNSIGNED BIG INT`, `INT2`, `INT8`, `REAL`, `DOUBLE`, `DOUBLE PRECISION`, `FLOAT`, `NUMERIC` or `DECIMAL`. SQLite reports the type as declared, so the name is compared in any case, without a `(...)` size and without `unsigned`, `signed` and `zerofill`: `Integer`, `BIGINT(20)` and `INTEGER UNSIGNED` match. `DATETIME`, `TIMESTAMP`, `DATE` and `TEXT` columns receive ISO text. This holds for every decorator that attaches the converter: `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()`.
+`SqliteDatetimeValueConverter` writes Unix seconds when the column is declared with a numeric type: `INT`, `INTEGER`, `TINYINT`, `SMALLINT`, `MEDIUMINT`, `BIGINT`, `UNSIGNED BIG INT`, `INT2`, `INT8`, `REAL`, `DOUBLE`, `DOUBLE PRECISION`, `FLOAT`, `NUMERIC` or `DECIMAL`. SQLite reports the type as declared, so the name is compared in any case, without a `(...)` size and without `unsigned`, `signed` and `zerofill`: `Integer`, `BIGINT(20)` and `INTEGER UNSIGNED` match. `DATETIME`, `TIMESTAMP` and `TEXT` columns receive ISO text, and a column declared `DATE` the calendar day (`2026-10-19`). This holds for every decorator that attaches the converter: `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()`.
 
 `fromDB()` also reads ISO text found in a numeric column, but comparisons and `ORDER BY` need one form: SQLite sorts all text above all numbers.
 
 - The fixed width keeps text order equal to time order, so `orderBy('CreatedAt')` and `where('CreatedAt', '>', date)` compare instants correctly, whatever the process time zone.
 - `Date` and `DateTime` bindings of raw SQL (`executeOnDb()`, `RawQuery` bindings) are converted the same way by `SqlDriver.toDriverParams()`.
 - `toJSON()` writes datetimes as ISO 8601 in UTC and booleans as `true` / `false`.
-- Text written by hand in another format (`2026-10-19 12:00:00`) still reads back, but compares as text against the stored ISO form. Write instants through the converter or `driver.clock().now()`.
+- Text written by hand in another format (`2026-10-19 12:00:00`) still reads back, but compares as text against the stored ISO form, so a range or a sort places it wrongly. See [Datetimes that raw SQL wrote](#datetimes-that-raw-sql-wrote).
 - A `DATETIME`, `TIMESTAMP` or `DATE` column whose property has no `@DateTime()` gets no converter. SQLite then stores any text, number, `Infinity` or `[object Object]` it is given, and reads it back as stored; see [A datetime column without `@DateTime()`](../orm/04-converters-and-hydration.md#a-datetime-column-without-datetime).
 
 The converters themselves are described in [Value converters and default values](../orm-sql/05-value-converters-and-defaults.md).
@@ -140,11 +142,11 @@ A schema is an attached database here. `driver.schema().schemaExists(schema)` is
 
 ## Configuration
 
-`db.Connections[].ForeignKeys: true` enforces the foreign keys this DDL declares; see [Connection and driver](01-connection.md#configuration). Migrations that run this DDL are configured under `db.Connections[].Migration`; see [Migrations](../orm/10-migrations.md).
+`db.Connections[].ForeignKeys: true` enforces the foreign keys this DDL declares; see [Connection](01-connection.md#configuration). Migrations that run this DDL are configured under `db.Connections[].Migration`; see [Migrations](../orm/10-migrations.md).
 
 ## Schema
 
-The driver creates no tables. It reads SQLite's catalogue: `sqlite_master` for `tableExists()`, and `PRAGMA table_info`, `index_list`, `index_info`, `foreign_key_list` for `schema().tableInfo()`, `tableIndexes()` and `tableForeignKeys()` (see [Connection and driver](01-connection.md#table-reflection)).
+The driver creates no tables. It reads SQLite's catalogue: `sqlite_master` for `tableExists()`, and `PRAGMA table_info`, `index_list`, `index_info`, `foreign_key_list` for `schema().tableInfo()`, `tableIndexes()` and `tableForeignKeys()` (see [Connection](01-connection.md#table-reflection)).
 
 ## Services and extension points
 
@@ -364,7 +366,7 @@ export class ViewAwareSqliteDriver extends SqliteOrmDriver {
 - `.modify()` rebuilds the whole table: it copies every row and holds the database's write lock until the copy commits. Several modified columns in one `alterTable()` share one rebuild.
 - With foreign keys enforced, `.modify()` of a table that another table references throws `NotSupported`, and `dropTable()` of it deletes its rows first: referencing rows reject the drop with `ConstraintViolation` (`kind: 'foreign_key'`), or are deleted with it under `ON DELETE CASCADE`. To change such a table, switch the pragma off around the change, outside any transaction (see [Examples](#change-a-referenced-table-with-foreign-keys-enforced)).
 - `PRAGMA foreign_keys` cannot change inside a transaction: SQLite ignores it there. A migration runs outside one only under `Migration.Transaction.Mode` `None` (the default) or with `transaction = false` on the migration class; see [Migrations](../orm/10-migrations.md).
-- An `alterTable()` with several alterations compiles to several statements, which `SqlDriver.execute()` sends one after another: dropped columns, the table rename, then the column changes. A statement that fails stops the rest, and the ones before it stay applied. The column changes name the old table, so rename a table in an `alterTable()` of its own.
+- An `alterTable()` with several alterations compiles to several statements, which `SqlDriver.execute()` sends one after another: dropped columns, the column changes, then the table rename. A statement that fails stops the rest, and the ones before it stay applied.
 
 ## Best practices
 
@@ -481,6 +483,36 @@ export class CreateOrderLines_2026_08_01_09_00_00 extends OrmMigration {
 ```
 
 The key becomes ``PRIMARY KEY (`OrderId`,`LineNo`)`` at table level.
+
+### Datetimes that raw SQL wrote
+
+SQLite has no datetime type and compares the text. `CURRENT_TIMESTAMP`, `datetime('now')` and many imports write `2026-10-19 12:00:00`, which sorts before every ISO value of the same day, because a space sorts before `T`. So `where('CreatedAt', '>=', midnight)` misses that row, although it reads back correctly. The driver does not convert the column in a query: SQLite could then use no index on it.
+
+In raw SQL write the text the converter writes, as `.default().dateTime()` does:
+
+```sql
+INSERT INTO orders (Number, CreatedAt) VALUES ('A-1', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+```
+
+Convert stored rows once, in a migration, for each datetime column declared `TEXT`. Text without an offset is read as UTC; text that is not a datetime stays as it is.
+
+```ts sample
+import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
+
+@Migration('sqlite')
+export class NormalizeOrderDates_2026_12_26_09_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schema().raw(
+      `UPDATE orders SET CreatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', CreatedAt)
+        WHERE CreatedAt NOT GLOB '????-??-??T??:??:??.???Z' AND datetime(CreatedAt) IS NOT NULL`,
+    );
+  }
+
+  public async down(): Promise<void> {
+    // the converted text means the same instant, so there is nothing to undo
+  }
+}
+```
 
 ### Enforce foreign keys on every connection
 

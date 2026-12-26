@@ -13,7 +13,10 @@ the whole suite to a file argument.
 
 - These files connect to SQL Server on `localhost`: `*Server`, `mssql`, `captureRace`, `insertOrIgnore`, `likeLiteral`,
   `migrationLock`, `stream` and `stream-transaction` (`.test.ts`). Most `*Server` files skip without it, others fail.
-- `mssql.test.ts` is left out in CI: do not use it as a check. Put server cases in a `*Server.test.ts` file.
+- The server is `docker compose --profile test up -d mssql mssql-init` (repository root): port 1433, login `sa`, database
+  `test`. CI runs the folder on SQL Server 2022 (`.github/workflows/orm-mssql.yml`).
+- `mssql.test.ts` is left out in CI, because it truncates a table before it creates it: do not use it as a check. Put
+  server cases in a `*Server.test.ts` file.
 
 ## Invariants
 

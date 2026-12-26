@@ -38,8 +38,9 @@ The converter classes are exported from `@spinajs/orm-sql`. To change one, exten
 | with `dateTimeFormat` | `iso` `2026-10-17T09:30:00.000Z`, `sql` `2026-10-17 09:30:00.000`, `unix` seconds, all UTC |
 | from `dehydrate()` (a fifth argument) without `dateTimeFormat`, so `toJSON()` | `iso`, `2026-10-17T09:30:00.000Z` |
 | for a numeric column (`int`, `integer`, `float`, `double`, `decimal`, `bigint`, `smallint`, `tinyint`, `mediumint`) | Unix seconds, or whole milliseconds (`Math.floor(dt.toMillis())`) under `unit: 'milliseconds'`. This holds for every decorator that attaches the converter: `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()`, `@Archived()`. A dialect whose driver reports other type names overrides the protected `isNumericColumn(column)`: PostgreSQL adds `int2`, `int4`, `int8`, `numeric`, `float4` and `float8`, SQLite compares the declared type in any case |
+| for a `DATE` column | the calendar day of the value, `2026-10-17`: a `DateTime` in its own zone, a `Date` in the zone of the process, text and numbers in UTC. On MySQL with a `TimeZone` other than UTC it is the day in that zone. Override the protected `calendarDay(value)` to change it |
 | otherwise | `SqlDatetimeValueConverter`: `2026-10-17 09:30:00.000` (UTC); `IsoDatetimeValueConverter`: `2026-10-17T09:30:00.000Z` |
-| `fromDB(value)` | `instantFromDb()`: `null` for `null`, `undefined`, `''` and a value that is not a valid datetime (unparsable text, an invalid `Date`); `Date`, `DateTime`, ISO or SQL text, a number or numeric text in the options' unit (seconds by default; `0` is the epoch) to a `DateTime` in UTC |
+| `fromDB(value)` | `instantFromDb()`: `null` for `null`, `undefined`, `''` and a value that is not a valid datetime (unparsable text, an invalid `Date`); `Date`, ISO or SQL text, a number or numeric text in the options' unit (seconds by default; `0` is the epoch) to a `DateTime` in UTC. A valid `DateTime`, which only the application can have assigned, is kept with its zone |
 
 The column text comes from one protected method, `write(dt)`, which receives a valid `DateTime` in UTC. `SqlDatetimeValueConverter.write()` returns `yyyy-MM-dd HH:mm:ss.SSS`; `IsoDatetimeValueConverter` overrides only `write()` to return `dt.toISO()`. Override `write()` to change the stored text and keep the null, numeric-column and dehydrate rules.
 
@@ -60,13 +61,13 @@ The column text comes from one protected method, `write(dt)`, which receives a v
 ### `SqlSetConverter`
 
 - `toDB(array)` joins with `,`; anything else passes through.
-- `fromDB(string)` splits on `,`; a non-string returns `value ?? [value]`.
+- `fromDB(string)` splits on `,`: the empty text an empty array is stored as gives `[]`. `null` and `undefined` give `null`, an array passes through.
 
 ### `SqlDefaultValueBuilder`
 
 | Method | Stored | Rendered by `SqlColumnQueryCompiler` |
 | --- | --- | --- |
-| `date()` | `Query = RawQuery('(CURRENT_DATE())')` | `DEFAULT (CURRENT_DATE())`, the date in the session zone of the MySQL connection (`TimeZone`, see [MySQL driver](../orm-mysql/01-mysql-driver.md)) |
+| `date()` | `Query = RawQuery('(CURRENT_DATE())')` | `DEFAULT (CURRENT_DATE())`, the date in the session zone of the MySQL connection (`TimeZone`, see [MySQL connection](../orm-mysql/01-mysql-driver.md)) |
 | `dateTime()` | `Query = RawQuery('CURRENT_TIMESTAMP(3)')` | `DEFAULT CURRENT_TIMESTAMP(3)` (MySQL needs the precision of the `DATETIME(3)` column) |
 | `value('x')`, `value(5)` | `Value` | `DEFAULT 'x'` (escaped, trimmed), `DEFAULT 5` |
 | `raw(query)` | `Query` | `DEFAULT <query>` |
@@ -78,7 +79,7 @@ Each method returns the column builder, so the chain continues.
 - `SqlDriver` registers the converters for every SQL connection; a dialect that stores a value differently registers its own after `super.resolve()`, as every shipped driver does for datetimes.
 - `where()`, `whereIn()` and `where(column, 'between', [from, to])` pass the column's declared converter options to `toDB()`, so a binding for a `@DateTime({ unit: 'milliseconds' })` column is written in milliseconds, and a number bound there is read as milliseconds.
 - `SqlBooleanValueConverter` and the datetime converters decide by argument count, not by value: a caller that passes a fifth argument gets a boolean, or an ISO 8601 datetime unless it asks for another `dateTimeFormat`.
-- Datetimes are written as instants on every dialect. On MySQL the text is the wall clock of the session zone (`TimeZone`, see [MySQL driver](../orm-mysql/01-mysql-driver.md)), the zone SQL-side `NOW()` also reads, so the two agree; the other drivers run their sessions in UTC (see each driver's connection page).
+- Datetimes are written as instants on every dialect; a `DATE` column holds a calendar day, which reads back as that day at midnight UTC. On MySQL the text is the wall clock of the session zone (`TimeZone`, see [MySQL connection](../orm-mysql/01-mysql-driver.md)), the zone SQL-side `NOW()` also reads, so the two agree; the other drivers run their sessions in UTC (see each driver's connection page).
 - `SqlLiteralQuoter.quoteDate()` uses the connection's `DatetimeValueConverter`, so a replaced converter also changes dates inlined into view and event bodies.
 - Raw bindings use it too: `SqlDriver.toDriverParams()` converts a `Date` or `DateTime` passed to `RawQuery.create()` or straight to `executeOnDb()`, so raw SQL compares with model-written values.
 - `SqlDriver` does not register `DefaultValueBuilder`; every driver registers its own (MSSQL: `MsSqlDefaultValueBuilder`, `SYSDATETIMEOFFSET()`).

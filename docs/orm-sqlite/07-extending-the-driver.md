@@ -40,7 +40,7 @@ sequenceDiagram
 | `SchemaExistsCompiler`, `TablesInCompiler` | `SqliteSchemaExistsCompiler`, `SqliteTablesInCompiler` | yes, both | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `TableCloneQueryCompiler` | `SqliteTableCloneQueryCompiler` (throws `MethodNotImplemented`: no `CREATE TABLE ... LIKE`) | yes | [Schema and DDL](04-schema-and-ddl.md#other-ddl) |
 | `TableKeyOperations` | `SqliteTableKeyOperations` | yes | [Schema and DDL](04-schema-and-ddl.md#drop-a-unique-key) |
-| `CatalogReader` | `SqliteCatalogReader` | yes | [Connection and driver](01-connection.md#table-reflection) |
+| `CatalogReader` | `SqliteCatalogReader` | yes | [Connection](01-connection.md#table-reflection) |
 | `Transactions` | `SqliteTransactions` | yes | [Transactions](03-transactions.md) |
 | `DefaultValueBuilder` | `SqlLiteDefaultValueBuilder` | yes | [Schema and DDL](04-schema-and-ddl.md#default-values) |
 | `DatetimeValueConverter` | `SqliteDatetimeValueConverter`: ISO 8601 UTC text, Unix seconds for a numeric column | yes | [Schema and DDL](04-schema-and-ddl.md#value-conversion) |
@@ -93,7 +93,7 @@ export default {
 | --- | --- | --- | --- | --- |
 | Driver class | `'orm-driver-sqlite'` and `SqliteOrmDriver`, new instance per connection | `SqliteOrmDriver` | your subclasses | Own `@Injectable('<string>')` per subclass, or `DI.register(Sub).as('orm-driver-sqlite')` before `Orm` resolves. |
 | Any dialect token | the token in the table above, in `driver.Container`, new instance per resolve | the table above | the `Sql*` class from `@spinajs/orm-sql`, or your subclass | `this.Container.register(Mine).as(<token>)` after `super.resolve()`. |
-| Driver behaviour | protected / public members of `SqliteOrmDriver` | see [Connection and driver](01-connection.md#services-and-extension-points) | | Override in the subclass. |
+| Driver behaviour | protected / public members of `SqliteOrmDriver` | see [Connection](01-connection.md#services-and-extension-points) | | Override in the subclass. |
 
 What to extend for a replacement:
 
@@ -105,7 +105,7 @@ What to extend for a replacement:
 
 ### Driver class: custom implementation
 
-A reporting connection that waits longer for locks; registered under its own string and checked in a test. Enforce foreign keys with the connection option `ForeignKeys: true`, not with a pragma after `super.connect()`: a statement can reach the writer before it runs (see [Connection and driver](01-connection.md#configuration)).
+A reporting connection that waits longer for locks; registered under its own string and checked in a test. Enforce foreign keys with the connection option `ForeignKeys: true`, not with a pragma after `super.connect()`: a statement can reach the writer before it runs (see [Connection](01-connection.md#configuration)).
 
 ```ts sample
 import { DI, Injectable, NewInstance } from '@spinajs/di';

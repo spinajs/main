@@ -184,6 +184,18 @@ describe('queue core - dedup & persistence', function () {
     expect(InMemoryQueueClient.Last!.Persistent, 'event should not be persistent').to.not.eq(true);
   });
 
+  it('emits a job instance as persistent unless the caller says otherwise', async () => {
+    const queue = await q();
+
+    await queue.emit(new SampleJob());
+    expect(InMemoryQueueClient.Last!.Persistent).to.eq(true);
+
+    const optedOut = new SampleJob();
+    optedOut.hydrate({ Persistent: false });
+    await queue.emit(optedOut);
+    expect(InMemoryQueueClient.Last!.Persistent).to.eq(false);
+  });
+
   it('lets the caller override persistence for a job', async () => {
     await q();
     await SampleJob.emit({ Foo: 'x' }, { Persistent: false } as any);

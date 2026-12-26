@@ -44,12 +44,12 @@ await DI.resolve(Orm);
   level, so extra writer handles buy nothing and invite `SQLITE_BUSY`. The driver opens
   `Max - 1` read handles instead, skipped entirely for `:memory:` and anonymous temporary
   databases.
-- **The only driver with `RETURNING`** (`insertReturning: true`), so generated keys come back
-  exactly — including from multi-row inserts.
+- **Inserts use `RETURNING`** (`insertReturning: true`), as on PostgreSQL, so generated keys come
+  back exactly — including from multi-row inserts.
 - **`SERIALIZABLE` is the only isolation level**, because sqlite3 outside shared-cache mode
   serializes file access and that *is* SERIALIZABLE.
-- **No database events**, **no `TRUNCATE`** (a `DELETE` stands in, and the auto-increment counter
-  is not reset), and **multi-column `ORDER BY` is reduced to one column**.
+- **No database events** and **no `TRUNCATE`** (a `DELETE` stands in, and the auto-increment counter
+  is not reset).
 - **No auto-increment column inside a composite primary key** — the compiler throws rather than
   emit invalid SQL.
 
@@ -59,7 +59,7 @@ Full documentation lives in **[docs/orm-sqlite](../../docs/orm-sqlite/README.md)
 
 | | Page |
 | --- | --- |
-| 01 | [Connection and driver](../../docs/orm-sqlite/01-connection.md) |
+| 01 | [Connection](../../docs/orm-sqlite/01-connection.md) |
 | 02 | [Read handle pool](../../docs/orm-sqlite/02-read-pool.md) |
 | 03 | [Transactions](../../docs/orm-sqlite/03-transactions.md) |
 | 04 | [Schema and DDL](../../docs/orm-sqlite/04-schema-and-ddl.md) |

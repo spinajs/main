@@ -15,7 +15,7 @@ Template mode, started by `Templates.renderToFile('templates/invoice.pdf', model
 
 1. `Templates.renderToFile()` picks the renderer whose `Extension` is `.pdf` (`PdfRenderer`). No such renderer throws `InvalidOperation`. The call runs inside a `Perf.measure('template.render')` span labelled `engine: 'pdf'`.
 2. `PuppeteerRenderer.renderToFile()` takes the template's directory as the asset base and calls `renderContentToFile()`.
-3. Phase `starting`: `LocalAssetServer.serve()` starts an Express static server for the asset base on `127.0.0.1`, on a random port from `templates.pdf.static.portRange`.
+3. Phase `starting`: `LocalAssetServer.serve()` starts an Express static server for the asset base on `127.0.0.1`, on a port the OS assigns, or a random one from `templates.pdf.static.portRange`.
 4. `BrowserPool.acquire()` returns the pooled Chromium, launching it on first use; `browser.newPage()` opens a fresh page.
 5. `armRenderWatchdog()` and `configurePageTimeouts()` arm the timeouts; `addPageEventListeners()` logs the page's console, errors and responses.
 6. Phase `preparing`: `page.setBypassCSP(true)`, then `Templates.render()` compiles `templates/invoice.pug` with the model plus `__http_template_port__` and `__http_template_address__`.
@@ -54,7 +54,7 @@ The renderer reads `templates.pdf`; see [Renderer configuration](02-renderer-con
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `PdfRenderer` | `TemplateRenderer` (list) and `PdfRenderer` (self), `@PerInstanceCheck` | `PdfRenderer` | `ImageRenderer` (`@spinajs/templates-image`) for screenshots | [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md) |
+| `PdfRenderer` | `TemplateRenderer` (list) and `PdfRenderer` (self), `@PerInstanceCheck` | `PdfRenderer` | `ImageRenderer` (`@spinajs/templates-image`) for screenshots | [Extending the renderer](06-customizing-the-pdf-renderer.md) |
 | `Templates` | `Templates`, singleton, injected lazily into the renderer | `Templates` | none | Compiles the `.pug` source; see [`@spinajs/templates`](../templates/README.md) |
 | Template engine for the source | `TemplateRenderer` with the source path's extension; `.pug` for a `.pdf` path | Pug (`@spinajs/templates-pug`) | Any registered text engine | Pass a path with that engine's extension to `compileToFile()` or `PdfRenderer.renderToFile()` |
 
@@ -63,12 +63,12 @@ The renderer reads `templates.pdf`; see [Renderer configuration](02-renderer-con
 - A path that names the **output** format compiles the Pug file next to it: `invoice.pdf` reads `invoice.pug`. A path with the extension of a registered text engine is compiled as it is: `Templates.compileToFile('invoice.handlebars', 'pdf', ...)` reads `invoice.handlebars`. Any other extension gets `.pug` appended: `invoice.v2` reads `invoice.v2.pug`.
 - Through `Templates`, `PdfRenderer` has no constructor `PDFOptions`, so only `templates.pdf.options` applies; when it is empty Puppeteer defaults apply (Letter paper, no background colours or images). Set `templates.pdf.options` or resolve the renderer with options when the layout needs A4 or backgrounds; see [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md).
 - Template mode loads the HTML into `about:blank` without a `<base>`: relative URLs do not resolve. Reference assets with `#{__http_template_address__}/logo.png`.
-- HTML mode adds a `<base href>` unless the HTML already declares `<base ...>`. The asset base defaults to the output file's directory.
+- HTML mode adds a `<base href>` unless the HTML already declares `<base ...>`. Without `assetBasePath` the page gets no local file.
 - The asset server serves the whole asset directory to the page, on loopback only. Keep templates and their assets in a directory that holds nothing else.
-- The page runs scripts and may load from any address, and its Content-Security-Policy is bypassed (`page.setBypassCSP(true)`). For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
+- The page runs scripts and may load from any address that [`blockedAddresses`](../templates-puppeteer/06-untrusted-content.md#block-chosen-addresses) does not list, and its Content-Security-Policy is bypassed (`page.setBypassCSP(true)`). For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - `render()` throws `NotSupported`, so `Templates.render('x.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` reject.
 - `PdfRenderer` does not create the output directory; the `render-pdf` command does.
-- When the model carries a secret, compile first and print the HTML, as in [Print a document that carries a secret](#print-a-document-that-carries-a-secret). On `renderToFile()` and `compileToFile()` the `redact` list covers only the error the `Templates` call rejects with; a direct `PdfRenderer` call ignores it.
+- When the model carries a secret, pass its values in `redact`: a failed template compile then reports none of them, in the log lines and progress messages too. A later error, eg. from your own `performRender()`, is logged without the list; only the error a `Templates` call rejects with is redacted then.
 - Renders share one Chromium per renderer instance, each in its own page, so concurrent renders run in parallel. Nothing limits their number; see [Cap concurrent renders](../templates-puppeteer/recipes/02-cap-concurrent-renders.md).
 
 ## Best practices

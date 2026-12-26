@@ -87,7 +87,7 @@ curl localhost:3000/media/copies/9b2e...
 
 ## How it works
 
-1. `QueueJob.emit()` gives the job a UUID `JobId`, sends it and returns the id. It does not touch the database.
+1. `QueueJob.emit()` gives the job a UUID `JobId`, sends it and returns the id. It writes no job row.
 2. `FromFile.extract()` hands the action whatever `upload()` returns, so `Data.copyJobId` reaches the controller.
 3. The worker's consumer inserts the `queue_jobs` row when it first receives the job, then moves it through `executing` to `success`, or to `retrying` and `dead` on failures. `MaxAttempts` is the route's `maxRetries` plus one.
 4. `JobModel.query().byJobId()` is a query scope of `@spinajs/queue`; the row also has `Progress`, `ExecutedAt` and `FinishedAt`.

@@ -11,7 +11,7 @@
    - `AxiosInstance`: `baseURL` = `host`, `Content-Type: application/json`, a Basic `Authorization` header when `auth.username` is set, request `timeout`;
    - `RetryPipeline`: retry with exponential backoff, see [Delivery, retry and buffering](02-delivery-and-retry.md);
    - `Queue`: a `BatchQueue<ILogEntry>` that flushes every `interval` ms or when `bufferSize` entries are buffered.
-5. `write(entry)` returns at once when `enabled` is `false`. Otherwise it enqueues a copy of the entry, with `Variables.n_timestamp` set to the current time in nanoseconds, without awaiting.
+5. `write(entry)` returns at once when `enabled` is `false` or the entry comes from the target's own `LogLokiTarget` logger. Otherwise it enqueues a copy of the entry, with `Variables.n_timestamp` set to the current time in nanoseconds, without awaiting.
 6. On flush, `send(batch)` groups the batch into streams. Entries with the same `labels.app`, `logger`, `level` and label values share one stream. Each value is `[n_timestamp as string, format(entry.Variables, layout)]`.
 7. `send()` posts `{ streams }` to `/loki/api/v1/push` through `RetryPipeline`. Success clears `HasError`; a failure keeps or drops the batch, see [Delivery, retry and buffering](02-delivery-and-retry.md#how-it-works).
 
@@ -54,8 +54,7 @@ Target definitions live in `logger.targets`. The keys below can sit flat on the 
 | `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= 1`, at least `bufferSize` | Hard cap on buffered and retained entries; the oldest are dropped beyond it. |
 | `logger.targets[].options.timeout` | `number` (ms) | `1000` | `>= 0`; `0` waits without a limit | Timeout of each HTTP attempt. |
 
-```ts sample
-// config/logger.js
+```ts sample title="src/config/logger.ts"
 export default {
   logger: {
     targets: [
@@ -124,11 +123,11 @@ One flush sends one request. Its body for two `INFO` entries and one `WARN` entr
 - The Loki timestamp is the time `write()` ran, not the time the entry was created.
 - Each distinct label set is its own Loki stream. Keep `labels` static and low-cardinality; put request ids and user ids in the message, not in `labels`.
 - All loggers that route to one target `name` share one instance, with one buffer and one timer. Only `name` is compared: a second definition with the same `name` and another `host` gets the first instance and its `host`, so give every Loki target its own `name`. See [DI lifetimes](../di/04-lifetimes.md#important-behaviour).
-- The target logs its own failures through the logger named `LogLokiTarget`. A `*` rule that routes to Loki sends those messages back into the Loki buffer.
+- The target logs through its own logger named `LogLokiTarget`: a `trace` line after every push, `warn` on overflow, `error` on failed pushes. `write()` ignores entries from that logger, so a `*` rule never sends them to Loki.
 
 ## Best practices
 
-- Route the target's own logger away from Loki: add `{ name: 'LogLokiTarget', level: 'warn', target: 'Console', final: true }` before the `*` rule.
+- Route the target's own logger to another target, or you do not see a failing push: add `{ name: 'LogLokiTarget', level: 'warn', target: 'Console', final: true }` before the `*` rule.
 - Put secrets in `auth` through a config var protocol, not in a committed config file. See [Config var protocols](../configuration/05-config-var-protocols.md).
 - Set `layout` without `${datetime}` when Grafana shows the Loki timestamp anyway; it shortens every line.
 

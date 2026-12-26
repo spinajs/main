@@ -6,8 +6,7 @@ A branch is a named set of configuration values that a unit of work reads over t
 
 Any source returns them under the root key `$branches`, beside its normal keys:
 
-```json
-// config/tenants.json
+```json title="config/tenants.json"
 {
   "$branches": {
     "tenant:acme": { "mail": { "from": "hello@acme.test" } },
@@ -49,7 +48,7 @@ export class RegionBranchResolver extends ConfigurationBranchResolver {
 
 `@spinajs/tenancy` registers one for tenants: [configuration overrides per tenant](../tenancy/08-configuration-overrides.md).
 
-Return a valid branch name. Any other answer (`region:EU`) is ignored without a warning, and the read gets the shared values. So normalize the id, and refuse the request when it makes no valid name; `isBranchName(name)` checks one.
+Return a valid branch name, or `undefined` for no branch. Any other answer (`region:EU`) makes `activeBranches()` and every read of a root a branch sets throw `InvalidArgument`: the shared values would hide the mistake. So normalize the id, and refuse the request when it makes no valid name; `isBranchName(name)` checks one.
 
 Several resolvers can be registered; `Configuration.activeBranches()` lists their branches, the weakest first. A read:
 
@@ -110,3 +109,9 @@ export class CustomerBranchProvider extends ConfigurationBranchProvider {
 `FrameworkConfiguration.setBranch(branch, path, value)` checks one value and sets it in the branch's source values, removing the branch's paths below `path`; `InvalidConfiguration` (a refused value, or a key the schema does not declare) leaves the branch as it was. Setting the value the branch already holds does nothing. The database source's watch poll uses it.
 
 A name that is no branch name throws `InvalidArgument`. A value set in a branch that a load refused is kept, but reads of the roots the refused branch sets keep throwing until a reload accepts it.
+
+## Related
+
+- [Configuration branch contracts](../configuration-common/08-configuration-branches.md): the members of a resolver and a provider, and the pattern of a branch name.
+- [Serve region-specific values with branches](recipes/08-region-values-with-branches.md): a source, a resolver and a scope per request, step by step.
+- [Configuration overrides per tenant](../tenancy/08-configuration-overrides.md): the branches `@spinajs/tenancy` serves.

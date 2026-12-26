@@ -64,7 +64,7 @@ Switch it off with `{ name: 'idempotency.sweep', enabled: false }`: the schedule
 
 The schedule is one of the scheduler's, so its tools apply
 ([`@spinajs/scheduler`](../../packages/scheduler/README.md#cli),
-[`@spinajs/scheduler-http`](../../packages/scheduler-http/README.md#endpoints)):
+[`@spinajs/scheduler-http`](../scheduler-http/01-endpoints.md)):
 
 | To | CLI | HTTP (`@spinajs/scheduler-http`) |
 |---|---|---|

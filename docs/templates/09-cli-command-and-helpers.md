@@ -8,10 +8,10 @@ The package ships the `template-render` command for testing templates from a ter
 
 1. `@spinajs/cli` finds `RenderTemplateCommand` in `lib/cli/`, a directory this package adds to `system.dirs.cli`.
 2. `execute()` resolves `Templates`.
-3. With `-m` and an existing file, the file is parsed as JSON into the model; otherwise the model is `{}`.
+3. With `-m`, the file is parsed as JSON into the model; without it the model is `{}`.
 4. With `-f`, the parent directory is created and `Templates.renderToFile(template, model, file, lang)` writes the output. A `success` entry is logged.
 5. Without `-f`, `Templates.render(template, model, lang)` runs and the output is printed raw with `console.log`.
-6. Any error, including invalid JSON in the model file, is logged on the `templates` logger as `Cannot render template ...` and the process ends with exit code `1`.
+6. Any error, including a missing model file or invalid JSON in it, is logged on the `templates` logger as `Cannot render template ...` and the process ends with exit code `1`.
 
 | Argument / option | Required | Meaning |
 | --- | --- | --- |
@@ -34,14 +34,12 @@ spinajs template-render ./views/invoice.pdf -m ./fixtures/invoice.json -f ./out/
 
 The CLI does not import your application, so no engine is registered by default and the command answers `No renderer for file ...`. Import the engines in a module of your own and list its built file:
 
-```ts
-// src/templates.ts
+```ts title="src/templates.ts"
 import '@spinajs/templates-handlebars';
 import '@spinajs/templates-pdf';
 ```
 
-```ts
-// src/config/cli.ts
+```ts title="src/config/cli.ts"
 export default {
   system: {
     cli: {
@@ -57,7 +55,7 @@ See [Running the CLI](../cli/01-running-the-cli.md#configuration).
 
 | Export | Signature | Meaning |
 | --- | --- | --- |
-| `loadJsonModel(modelPath?)` | `Record<string, unknown>` | Parses the JSON file; `{}` when no path is given or the file does not exist |
+| `loadJsonModel(modelPath?)` | `Record<string, unknown>` | Parses the JSON file; `{}` when no path is given. Throws when the file cannot be read or parsed |
 | `resolveInputHtml(input, options)` | `Promise<string>` | `options.template` `true`: renders `input` with `Templates.render(input, loadJsonModel(options.model), options.lang)`. Otherwise reads `input` as raw HTML; a missing file throws `Input HTML file ... does not exist` |
 | `IResolveHtmlOptions` | `{ template?, model?, lang? }` | Options of `resolveInputHtml()`, shaped like CLI options |
 | `cliProgressReporter(write?, isTty?)` | `RenderProgressCallback` | Live progress line; see [Render progress](04-render-progress.md#api) |
@@ -72,7 +70,7 @@ See [Running the CLI](../cli/01-running-the-cli.md#configuration).
 
 ### Your own render command
 
-`template-render` shows no progress and renders with `{}` when the model file is missing. The sample command renders a report with a progress line and requires the output file.
+`template-render` shows no progress. The sample command renders a report with a progress line and requires the output file.
 
 ```ts sample
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
@@ -113,7 +111,6 @@ Put the file in a directory listed in `system.dirs.cli`; see [Command discovery]
 ## Important behaviour
 
 - `template-render` logs errors and sets `process.exitCode = 1` instead of rethrowing.
-- A `-m` path that does not exist is ignored silently; the template renders with `{}`.
 - Without `-f`, the output goes to stdout through `console.log`, after the CLI's own log lines.
 - File-only renderers (pdf, image, xlsx) need `-f`; without it their `render()` throws `NotSupported`, which is logged.
 
@@ -121,16 +118,6 @@ Put the file in a directory listed in `system.dirs.cli`; see [Command discovery]
 
 - Keep a JSON fixture per template (`fixtures/<template>.json`) and render it with `-m` while editing the template.
 - Use `-l` to check every language of a translated template before release.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: a mistyped -m path is ignored, so the check passes on a template rendered with {}
-// "check:templates": "spinajs template-render views/mail/welcome.handlebars -m fixture/welcome.json"
-
-// Do: fail when the fixture is missing, then render; a failed render exits with 1
-// "check:templates": "test -f fixtures/welcome.json && spinajs template-render views/mail/welcome.handlebars -m fixtures/welcome.json"
-```
 
 ## Examples
 

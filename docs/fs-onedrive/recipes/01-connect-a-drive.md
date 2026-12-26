@@ -126,7 +126,7 @@ The configuration keys, the boot flow and the members a subclass can use are in 
 - **Do not block the boot on Graph.** Catch the error in `resolve()` and log it with `this.Logger.error(...)`. The app starts while Graph is down, and the first file call fails instead.
 - **A national cloud.** The config section `fs.onedrive` (`aad_endpoint`, `graph_endpoint`) moves the sign-in host and the Graph host of every OneDrive provider in the app, but the token scope stays `https://graph.microsoft.com/.default` until your subclass redeclares `GRAPH_SCOPE`: see [Change the Graph cloud or token](../02-extending-the-provider.md#change-the-graph-cloud-or-token), which also shows how providers of one app use different clouds.
 - **Secrets from a vault.** Instead of environment variables, resolve `clientSecret` through a configuration protocol: see [Keep secrets out of config files](../../configuration/recipes/03-keep-secrets-out-of-files.md).
-- **Log Graph traffic.** `debug: true` on an entry makes the Graph client print the URL of every request of that provider to `console`, not to the logger. The URLs hold file names.
+- **Log Graph traffic.** `debug: true` on an entry logs the URL of every Graph request of that provider to the `fs-onedrive` logger at `debug`. The URLs hold file names.
 
 ## Pitfalls
 

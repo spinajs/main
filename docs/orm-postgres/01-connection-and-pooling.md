@@ -1,4 +1,4 @@
-# Connection and pooling
+# Connection
 
 `PostgresOrmDriver` opens one `pg.Pool` per configured connection, pins the connection's schema on every pooled client, and retries statements that failed on a dead transport. Use this page to configure a PostgreSQL connection and to read its health and pool state.
 
@@ -103,16 +103,18 @@ this.Config = _.merge(this.Config, {
 
 ## Retries
 
-`executeOnDb()` runs every statement, reads and writes alike, through `Lifecycle.withReconnect()`. It re-runs a statement when `isRetryableError()` says the connection failed.
+`executeOnDb()` runs every statement through `Lifecycle.withReconnect()`. It re-runs a statement when `isRetryableError()` says the connection failed: a read always, a write only while it has no client yet, so was not sent.
 
 > [!WARNING]
-> A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is sent twice. Put a write that must not run twice in `transaction()`, where nothing is retried, or make it safe to repeat with a unique key.
+> A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or put the write in `transaction()`.
+
+A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 
 A statement that carries [session settings](08-row-security-session-settings-and-locks.md#session-settings) runs in a transaction of its own, so it is not retried.
 
 `PostgresOrmDriver.isRetryableError(err)`:
 
-1. Returns `false` inside a transaction. The connection carried uncommitted state; replaying the statement on a new connection would apply it outside the transaction.
+1. Returns `false` inside a transaction. The connection carried uncommitted state; replaying the statement on a new connection would apply it outside the transaction. Returns `false` also for a write that was sent and got no answer.
 2. Returns `true` for the base transport codes (`ECONNRESET`, `ECONNREFUSED`, ...; see [Observability and resilience](../orm/13-observability-and-resilience.md#retry-on-transport-failure)).
 3. Returns `true` when the error, or one of up to 5 wrapped `inner` / `cause` errors, carries one of these SQLSTATE codes:
 
@@ -155,11 +157,13 @@ All three are `0` before `connect()` and after `disconnect()`. The health check 
 | `22xxx` (a value the type cannot take: out of range, too long, malformed) | `DataException` (extends `OrmException`) | `driver`, `query`, `bindings` |
 | anything else | `OrmException('Error executing orm command ', { Host, User, Name }, stmt, params, err)` | `driver`, `query`, `bindings` |
 
+A write outside a transaction that got no answer from the server is not mapped: the driver throws `WriteOutcomeUnknown` (extends `OrmException`) in its place, see [Retries](#retries).
+
 In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintViolation` keep its message.
 
 ## Migration lock
 
-The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/10-migrations.md#locking)).
+The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)).
 
 1. It takes `pg_try_advisory_lock(k1, k2)`, polled, where `(k1, k2)` is `advisoryKeyPair(migrationLockKey(driver, table))`. It runs on a `pg.Client` of its own from `openDedicatedClient()`, outside the pool, with the pool's settings and `search_path`, `application_name` `spinajs-migration-lock:<Name>`, and on postgres 14+ `idle_session_timeout = 0`, so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`.
 2. After the advisory lock it also takes the lock-table row, so a process that takes only the row is kept out.
@@ -182,7 +186,7 @@ WHERE l.locktype = 'advisory' AND l.objsubid = 2;
 - With a list as `Options.Schema`, a new client whose `SET search_path` fails is ended instead of used: on the server's default path a statement would read other schemas than the list names. 
 - A schema named in a list is not created and need not exist: PostgreSQL skips a missing schema of the path silently.
 - `ping()` takes a client from the pool. With every client checked out, a probe waits up to `Pool.AcquireTimeout` and then reports the connection unhealthy.
-- Every reconnect, from `Lifecycle.withReconnect()` or from a failed health probe, calls `connect()`, which first ends the previous pool and then creates a new `pg.Pool`. When the new pool cannot connect, `Pool` is `null` until the next successful reconnect; statements in that window fail with a retryable error (code `08003`), so `Lifecycle.withReconnect()` keeps trying. `transaction()` does not wait for it: without a pool it rejects with a `TypeError`.
+- Every reconnect, from `Lifecycle.withReconnect()` or from a failed health probe, calls `connect()`, which first ends the previous pool and then creates a new `pg.Pool`. When the new pool cannot connect, `Pool` is `null` until the next successful reconnect; statements in that window fail with a retryable error (code `08003`), so `Lifecycle.withReconnect()` keeps trying. `transaction()` does not wait for it: without a pool it rejects with an `OrmException` (`connection <Name> is not connected`).
 - `pg` returns `NUMERIC`, `DECIMAL` and `BIGINT` values, `COUNT(*)` included, as strings. `ResponseSchemaTypes` declares this for JSON Schema generation; see [Queries and inserts](03-queries-and-inserts.md#response-types).
 - Every pooled session runs with `TimeZone=UTC`, so `now()`, `date_trunc()` and the text of a `timestamptz` are UTC. The pool passes `pg` its own `options`, which makes `pg` ignore the `PGOPTIONS` environment variable, so the driver puts `PGOPTIONS` in front: `PGOPTIONS='-c statement_timeout=5000'` gives `options: '-c statement_timeout=5000 -c TimeZone=UTC'`. `-c TimeZone=UTC` comes last and wins over a `TimeZone` in `PGOPTIONS`.
 - Bound a statement's run time on the server: `PGOPTIONS='-c statement_timeout=5000'` or `ALTER ROLE <user> SET statement_timeout = '5s'`. `pg`'s `query_timeout` only stops waiting: the server goes on running the statement, and a write it makes still commits although the caller got an error. Outside a transaction the driver destroys a client whose statement got no answer from the server (such a timeout), so the next statement does not queue behind it, and sends the server a cancel request for that statement (PostgreSQL's CancelRequest with the backend's process id and secret key, on a short connection of its own, to the client's host and port), so its backend stops and a write it was making rolls back. The same holds for a stream whose read fails without a server answer. The cancel is best effort and not awaited: it waits at most `Pool.AcquireTimeout` for the server (5 s when that is 0), a failure is logged at `debug`, and the caller still gets the timeout. When the server sent no usable cancel key, the first statement abandoned on such a client logs one `warn` per process (`abandoned statements on <Name> will not be cancelled on the server: <reason>`) and nothing is sent. `Options.CancelAbandonedStatements: false` turns it off.

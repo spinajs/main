@@ -1,0 +1,95 @@
+---
+// Adds what Starlight's frame has no place for: the tabs in the phone menu, a menu on pages without a sidebar, and a footer
+// below both side columns.
+import Default from '@astrojs/starlight/components/PageFrame.astro';
+import MobileMenu from '../MobileMenu.astro';
+import SiteFooter from '../SiteFooter.astro';
+import MobileMenuToggle from './MobileMenuToggle.astro';
+
+const { hasSidebar } = Astro.locals.starlightRoute;
+---
+
+<Default>
+  <Fragment slot="header">
+    <slot name="header" />
+    {
+      !hasSidebar && (
+        <nav class="md:sl-hidden print:hidden" aria-label={Astro.locals.t('sidebarNav.accessibleLabel')}>
+          <MobileMenuToggle />
+          <div popover id="starlight__sidebar" class="menu-pane">
+            <MobileMenu />
+          </div>
+        </nav>
+      )
+    }
+  </Fragment>
+  <Fragment slot="sidebar">
+    <MobileMenu />
+    <slot name="sidebar" />
+  </Fragment>
+  <slot />
+</Default>
+<SiteFooter />
+
+<style>
+  .menu-pane {
+    inset: var(--sl-nav-height) 0 0;
+    width: 100%;
+    height: auto;
+    padding: 1rem var(--sl-sidebar-pad-x) 0;
+    border: 0;
+    background-color: var(--docs-bg);
+  }
+</style>
+
+<style is:global>
+  @media (max-width: 49.99rem) {
+    .page > .header {
+      /* Room for the menu button, which is not in the header's own row. */
+      padding-inline-end: calc(var(--sl-nav-pad-x) - 0.75rem + var(--sl-menu-button-size));
+    }
+
+    .sidebar-content :is(a, summary) {
+      display: flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+
+    body:has(#starlight__sidebar:popover-open) {
+      overflow: hidden;
+    }
+
+    /* The menu covers them. Hidden, they are no tab stops either, also without Starlight's script. */
+    body:has(#starlight__sidebar:popover-open) :is(.sl-skip-link, .main-frame, .site-footer) {
+      visibility: hidden;
+    }
+  }
+
+  /* Starlight fixes both side columns to the window, so they would cover a footer of full width. */
+  @media (min-width: 50rem) {
+    .page {
+      position: relative;
+    }
+
+    .page > .sidebar {
+      position: absolute;
+      inset-block: var(--sl-nav-height) 0;
+      inset-inline-start: 0;
+    }
+
+    .page > .sidebar > .sidebar-pane {
+      position: sticky;
+      top: var(--sl-nav-height);
+      height: calc(100vh - var(--sl-nav-height));
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .right-sidebar-container > .right-sidebar {
+      position: sticky;
+      top: var(--sl-nav-height);
+      height: calc(100vh - var(--sl-nav-height));
+      padding-top: 0;
+    }
+  }
+</style>

@@ -2,8 +2,6 @@
 
 The SMTP transport for `@spinajs/email`. `EmailSenderSmtp` sends each mail through a `nodemailer` SMTP transporter: it renders the template, attaches the files, and guards the send with a timeout and retries.
 
-It does **not** queue, redirect or count mail, and it emits no events. `EmailService` from `@spinajs/email` does that and calls this transport. It also has no provider-side templates: `IEmail.templateId` is ignored.
-
 ## Install
 
 ```sh
@@ -14,12 +12,11 @@ npm install @spinajs/email-smtp-transport
 
 | Feature | What it does |
 | --- | --- |
-| [SMTP connection](01-smtp-connection.md) | Connection config, how a connection selects `EmailSenderSmtp`, the connect-and-verify step at boot, raw `nodemailer` options |
-| [Sending mail](02-sending-mail.md) | `send()`: sender address, template rendering, attachments, the `IEmail` to `nodemailer` mapping, redaction and errors |
-| [Send resilience](03-send-resilience.md) | The timeout and retry pipeline around `sendMail`, its config, and the `buildSendPipeline()` hook |
-| [Extending the SMTP sender](04-extending-the-smtp-sender.md) | DI registration, subclassing `EmailSenderSmtp` (transporter, `send()`, pipeline), `nodemailer` plugins, and selecting the subclass per connection |
-
-Task-first guides: [Recipes](recipes/README.md).
+| [SMTP connection](01-smtp-connection.md) | Configure one server per connection; a wrong host or password fails at boot |
+| [Sending mail](02-sending-mail.md) | See how a mail gets its sender, HTML body and attachments, without secrets in errors |
+| [Send resilience](03-send-resilience.md) | Set the timeout and the retries that carry a send over a short outage |
+| [Extending the SMTP sender](04-extending-the-smtp-sender.md) | Write a subclass that changes the connection, the send or the retries |
+| [Recipes](recipes/README.md) | Step-by-step guides for providers with TLS, OAuth2 sign-in and bulk mail |
 
 ## Quick start
 
@@ -59,6 +56,10 @@ export async function sendWelcome(address: string) {
   });
 }
 ```
+
+## Not in this package
+
+It does not queue, redirect or count mail, and it emits no events: `EmailService` from `@spinajs/email` does that and calls this transport. It has no provider-side templates: `IEmail.templateId` is ignored.
 
 ## Related packages
 

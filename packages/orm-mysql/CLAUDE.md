@@ -12,6 +12,10 @@ From this directory, no server needed: `npx mocha test/errors.test.ts --grep "ER
 - **Never run `npm run test:integration` on the shared container**: `test/integration/infra.test.ts` runs
   `docker restart` on it and has no switch to skip that.
 - `npm test` needs a server too: `test/mysql.test.ts` connects to port 13306. Name the files instead.
+- The server is the container of `docker compose --profile test up -d mysql` (repository root). `ORM_TEST_MYSQL_PORT`
+  moves its port.
+- CI runs only the integration suites, on `mysql:8.0` (`.github/workflows/migrations-mysql.yml`), and skips the unit
+  tests (`scripts/coverage/local-only.json`): run them yourself.
 
 ## Invariants
 
@@ -22,13 +26,14 @@ From this directory, no server needed: `npx mocha test/errors.test.ts --grep "ER
   destroys the connection when either step is not confirmed.
 - **After a deadlock the whole transaction is gone.** `noteServerRollback()` sets `rolledBackBy`; every statement,
   savepoint and commit must ask `refusedByServer()` first, or later statements run in a new implicit transaction.
-- **`isRetryableError()` stays false inside a transaction.** Outside, a retry can repeat a write whose answer was lost,
-  so a new retryable code must mean that the statement was not executed.
+- **`isRetryableError()` stays false inside a transaction.** Outside, a write that was sent and got no answer is a
+  `WriteOutcomeUnknown` and is refused too; a new retryable code must mean that the statement was not executed.
 - **`insertedKeys()` returns `undefined` unless the OK packet proves the keys.** A batch needs one plain `INSERT` and a
   known `auto_increment_increment`, tracked per connection. `FOUND_ROWS`, the `mysql2` default, stays on: affected rows
   count matched rows, also unchanged ones.
 - **`mysql2` puts the bindings into the text itself, with backslash escapes.** Nothing is safe under
-  `NO_BACKSLASH_ESCAPES`. Inline a value with `MySqlLiteralQuoter`: doubled quotes alone leave the backslash active.
+  `NO_BACKSLASH_ESCAPES`, so `openPool()` refuses such a server. Inline a value with `MySqlLiteralQuoter`: doubled
+  quotes alone leave the backslash active.
 - **`mySqlLockName()` is fixed**: two application versions with different names migrate at the same time.
 
 ## Where a change reaches further

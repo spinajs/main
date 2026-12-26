@@ -60,15 +60,17 @@
 
 `@Option({ configKey })` reads any key you name; the package defines no option keys of its own. The value is read once, when `Cli.resolve()` builds the tree.
 
-```ts
-// config/app.ts
+```ts title="config/app.ts"
 export default {
   reports: {
     outputDir: '/var/reports',
   },
 };
+```
 
-// the command
+The command:
+
+```ts
 @Option({ flags: '-o, --out <dir>', configKey: 'reports.outputDir' })
 ```
 

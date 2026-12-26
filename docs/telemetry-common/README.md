@@ -1,8 +1,6 @@
 # `@spinajs/telemetry-common`
 
-The Prometheus metric layer every SpinaJS package can write to: one `Metrics` DI singleton over a private prom-client registry, a declarative `defineMetrics()` factory, and the metric types. It depends on `@spinajs/di` and `prom-client` only, so a library (`@spinajs/orm`, `@spinajs/http-socket`) can publish metrics without pulling in the HTTP stack.
-
-It does **not** serve an endpoint. `GET /metrics`, the HTTP request metrics, the perf bridge and the `telemetry.*` config live in [`@spinajs/telemetry`](../telemetry/README.md), which re-exports everything from this package and renders the same `Metrics` singleton. It reads no configuration and registers nothing in prom-client's global default registry.
+Prometheus metrics for apps and libraries: one shared `Metrics` service with its own registry, on which you declare counters, gauges, histograms and summaries. It depends on `@spinajs/di` and `prom-client` only, so a library can publish metrics without the HTTP stack.
 
 ## Install
 
@@ -16,23 +14,11 @@ Importing the package registers `Metrics` in the root DI container (`@Injectable
 
 | Feature | What it does |
 | --- | --- |
-| [Metrics service](01-metrics-service.md) | The `Metrics` singleton: its private registry, `render()`, `contentType()`, `collectDefault()`, and serving it without `@spinajs/telemetry` |
-| [Metric definitions](02-metric-definitions.md) | `defineMetrics(prefix, defs)`, `MetricDef`, `MetricType`, `MetricMap`, the re-exported prom-client types, and the "metric set" pattern libraries use |
-| [Custom metrics service](03-custom-metrics-service.md) | Replace or extend `Metrics`: subclass it, register it as `Metrics`, and when to register |
-| [Registry access](04-registry-access.md) | `getRegistry()`: the raw prom-client registry for metrics `MetricDef` cannot describe, default labels and merged output |
-
-## Recipes
-
-Step-by-step guides for common tasks, from a library's own metric set to scrape servers and Pushgateway pushes without the HTTP stack: [telemetry-common recipes](recipes/README.md).
-
-## Extension points at a glance
-
-| Extension point | How you plug in | Page |
-| --- | --- | --- |
-| `Metrics` service | `DI.register(MyMetrics).as(Metrics)` before the first resolve | [Custom metrics service](03-custom-metrics-service.md#metrics-custom-implementation) |
-| `Metrics` methods | Subclass, override `defineMetrics()`, `render()`, `contentType()` or `collectDefault()` | [Custom metrics service](03-custom-metrics-service.md#extending-instead-of-replacing) |
-| Your package's metric set | `defineMetrics(prefix, defs)` | [Metric definitions](02-metric-definitions.md#publish-metrics-from-a-library) |
-| prom-client registry | `getRegistry()`, then any prom-client API | [Registry access](04-registry-access.md#examples) |
+| [Metrics service](01-metrics-service.md) | Get the shared service, render its metrics as Prometheus text, add process metrics |
+| [Metric definitions](02-metric-definitions.md) | Declare counters, gauges, histograms and summaries for an app or a library |
+| [Custom metrics service](03-custom-metrics-service.md) | Write a subclass that adds default labels, checks metric names or changes the output |
+| [Registry access](04-registry-access.md) | Use prom-client directly: values read at scrape time, default labels, JSON output |
+| [Recipes](recipes/README.md) | Step-by-step guides: a library's own metrics, a scrape server, a Pushgateway push |
 
 ## Quick start
 
@@ -56,6 +42,19 @@ metrics.render().then((text) => console.log(text));
 // # TYPE billing_invoices_total counter
 // billing_invoices_total{outcome="paid"} 1
 ```
+
+## Not in this package
+
+It does not serve an endpoint. `GET /metrics`, the HTTP request metrics, the `Perf` metrics and the `telemetry.*` configuration are in [`@spinajs/telemetry`](../telemetry/README.md), which renders the same `Metrics` service and re-exports everything from this package.
+
+## Extension points at a glance
+
+| Extension point | How you plug in | Page |
+| --- | --- | --- |
+| `Metrics` service | `DI.register(MyMetrics).as(Metrics)` before the first resolve | [Custom metrics service](03-custom-metrics-service.md#metrics-custom-implementation) |
+| `Metrics` methods | Subclass, override `defineMetrics()`, `render()`, `contentType()` or `collectDefault()` | [Custom metrics service](03-custom-metrics-service.md#extending-instead-of-replacing) |
+| Your package's metric set | `defineMetrics(prefix, defs)` | [Metric definitions](02-metric-definitions.md#publish-metrics-from-a-library) |
+| prom-client registry | `getRegistry()`, then any prom-client API | [Registry access](04-registry-access.md#examples) |
 
 ## Who writes into `Metrics`
 

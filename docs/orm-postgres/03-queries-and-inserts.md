@@ -6,7 +6,7 @@ The SQL a select, insert or upsert compiles to on a PostgreSQL connection, and h
 
 1. **Build.** A query builder (`driver.select()`, `Model.insert()`, ...) resolves its compiler from the driver's container, for example `InsertQueryCompiler`, which on this driver is `PostgresInsertQueryCompiler`.
 2. **Compile.** `builder.toDB()` produces SQL with `?` placeholders and a bindings array. Identifiers are quoted by `DoubleQuoteIdentifierQuoter`; see [Quoting and parameters](05-quoting-and-parameters.md).
-3. **Send.** `PostgresOrmDriver.executeOnDb()` rewrites `?` to `$1..$n` and runs the statement; see [Connection and pooling](01-connection-and-pooling.md#how-it-works).
+3. **Send.** `PostgresOrmDriver.executeOnDb()` rewrites `?` to `$1..$n` and runs the statement; see [Connection](01-connection-and-pooling.md#how-it-works).
 4. **Read keys.** For an insert, `executeOnDb()` returns `{ RowsAffected, LastInsertId: 0, Returning: rows }`. The model layer passes it to `PostgresServerResponseMapper.read(data, pkNames)` and assigns primary keys from the `RETURNING` rows.
 
 ### Select
@@ -42,18 +42,18 @@ The SQL a select, insert or upsert compiles to on a PostgreSQL connection, and h
 | `.returning(['id'])` | `... RETURNING "id"` |
 | `.returning(['*'])` | `... RETURNING *` |
 | `.onDuplicate('id').update(['email'])` | `... ON CONFLICT ("id") DO UPDATE SET "email" = EXCLUDED."email" RETURNING *` |
-| `.onDuplicate('id').whenSame('owner_id').update(['email'])` | `... DO UPDATE SET "email" = CASE WHEN "users"."owner_id" = EXCLUDED."owner_id" THEN EXCLUDED."email" ELSE "users"."email" END RETURNING *`; see [Guarded upserts](../orm/05-query-builder.md#guarded-upserts) |
+| `.onDuplicate('id').whenSame('owner_id').update(['email'])` | `... DO UPDATE SET "email" = CASE WHEN "users"."owner_id" = EXCLUDED."owner_id" THEN EXCLUDED."email" ELSE "users"."email" END RETURNING *`; see [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts) |
 | `.onDuplicate('id').update([])` (or `insert(InsertBehaviour.InsertOrUpdate)` of a model with only key columns) | `... ON CONFLICT ("id") DO NOTHING RETURNING *`: a conflicting row is kept as it is and returns no row |
 
 `ON CONFLICT DO NOTHING` and the plain-insert `RETURNING` are skipped when an upsert clause is present, because the upsert compiler emits its own conflict handling and `RETURNING`.
 
 #### Large inserts
 
-PostgreSQL's Bind message counts parameters in an Int16, so the driver's `MaxBindings` is `65535` and `MaxInsertRows` is unlimited. A multi-row insert whose bindings exceed the limit is sent as several `INSERT` statements, each within it: 40 000 rows of two columns take two statements. When one statement fails, the rows of every statement roll back. `Model.insert(models)` assigns the keys of every model across all statements. The split is `InsertQueryBuilder.splitByDriverLimits()` in `@spinajs/orm`; see [Query builder](../orm/05-query-builder.md#insert-update-and-delete).
+PostgreSQL's Bind message counts parameters in an Int16, so the driver's `MaxBindings` is `65535` and `MaxInsertRows` is unlimited. A multi-row insert whose bindings exceed the limit is sent as several `INSERT` statements, each within it: 40 000 rows of two columns take two statements. When one statement fails, the rows of every statement roll back. `Model.insert(models)` assigns the keys of every model across all statements. The split is `InsertQueryBuilder.splitByDriverLimits()` in `@spinajs/orm`; see [Insert, update and delete](../orm/29-insert-update-and-delete.md).
 
 #### Datetime values
 
-The driver registers `PostgresDatetimeValueConverter`, an `IsoDatetimeValueConverter`, as `DatetimeValueConverter`. A `Date` or luxon `DateTime` written to a `dateTime` / `timestamp` column, bound in a `where()`, or passed as a raw binding to `executeOnDb()` is sent as ISO 8601 in UTC with `Z` (`2026-10-19T12:00:00.123Z`). PostgreSQL reads that text as the exact instant, whatever the zone of the Node process. A model property declared `@DateTime()` reads back as a luxon `DateTime` in the `UTC` zone. Two exceptions: an unset (`undefined`) value stays unset, so the insert writes `DEFAULT`, and a value for a `date` column is written as its calendar day in its own zone (`2026-10-15`).
+The driver registers `PostgresDatetimeValueConverter`, an `IsoDatetimeValueConverter`, as `DatetimeValueConverter`. A `Date` or luxon `DateTime` written to a `dateTime` / `timestamp` column, bound in a `where()`, or passed as a raw binding to `executeOnDb()` is sent as ISO 8601 in UTC with `Z` (`2026-10-19T12:00:00.123Z`). PostgreSQL reads that text as the exact instant, whatever the zone of the Node process. A model property declared `@DateTime()` reads back as a luxon `DateTime` in the `UTC` zone. A value for a `date` column is written as its calendar day in its own zone (`2026-10-15`), as on every dialect. One exception: an unset (`undefined`) value stays unset, so the insert writes `DEFAULT`.
 
 A numeric column (`int2`, `int4`, `int8`, `numeric`, `float4`, `float8`) takes Unix seconds instead, or milliseconds under `@DateTime({ unit: 'milliseconds' })`. `pg` returns `int8` and `numeric` values as text; the converter reads that text as a number in the same unit. See [Value converters and default values](../orm-sql/05-value-converters-and-defaults.md).
 
@@ -168,6 +168,7 @@ export class BigintKeysPostgresDriver extends PostgresOrmDriver {
 - A `BIGINT` primary key read back from `RETURNING` is a string, and the model receives it as a string.
 - A multi-row insert where only some rows supply an auto-increment key keeps the column and writes `DEFAULT` for the rows that do not. The identity column is `GENERATED BY DEFAULT`, so both are accepted.
 - `orIgnore()` without a conflict target skips a row that violates any unique constraint, primary key included.
+- `orReplace()` and `InsertBehaviour.InsertOrReplace` have no PostgreSQL form: they throw `NotSupported` when the statement compiles. Use `onDuplicate().update([...])` or `InsertBehaviour.InsertOrUpdate`.
 - `onDuplicate().update([...])` takes column names, `RawQuery` entries, or both. A `RawQuery` entry is copied into `DO UPDATE SET` verbatim; quote identifiers yourself.
 - A `RawQuery` in the column list of an insert is written as it is; quote its identifiers yourself.
 - Joins from a table name or model qualify both tables with `Options.Schema` when it is one name, and are unqualified otherwise. The `FROM` table is always unqualified and resolves through `search_path`, which every pooled client sets to the same schema. A join built from a raw query (`options.query`) is not prefixed.

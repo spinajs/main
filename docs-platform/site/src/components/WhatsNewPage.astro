@@ -1,0 +1,326 @@
+---
+/** A `whats-new-X.Y.md` page: the text above the first H2 is the hero, H3 topics are the rows of the tour, any other section is a band. */
+import TableOfContents from '@astrojs/starlight/components/TableOfContents.astro';
+import { routeOf } from '@docs-platform/model/content-rules';
+import { getCollection } from 'astro:content';
+import { readDocMeta } from '../content/doc-meta.ts';
+import { splitLead } from '../content/lead.ts';
+import { splitSections } from '../content/sections.ts';
+import { release, whatsNew } from '../navigation/shell.ts';
+import Chip from './ui/Chip.astro';
+import Hero from './ui/Hero.astro';
+import Section from './ui/Section.astro';
+
+interface Props {
+  html: string;
+  sourcePath: string;
+}
+
+const { html, sourcePath } = Astro.props;
+const { entry, headings } = Astro.locals.starlightRoute;
+const { intro, sections } = splitSections(html);
+const { lead, rest } = splitLead(intro);
+const bands = sections.map((section) => {
+  const [title, ...topics] = headings.filter(({ depth, slug }) => (depth === 2 || depth === 3) && section.includes(`<h${depth} id="${slug}"`));
+  return { title, topics, section };
+});
+
+const page = whatsNew.find((candidate) => candidate.sourcePath === sourcePath);
+const others = whatsNew.filter((candidate) => candidate !== page);
+// The numbers are those of the checkout, so an older page does not show them.
+const packages = sourcePath === release?.whatsNew ? (await getCollection('docs')).flatMap(({ data }) => readDocMeta(data)?.facts ?? []) : [];
+// scripts/check-engines.mjs keeps `engines.node` the same in all packages.
+const node = packages[0]?.node?.replace(/^>=(\d+)[.\d]*$/, '$1+');
+---
+
+<Hero label={`What's new · v${page?.version}${page?.released ? '' : ' (next)'}`} title={entry.data.title} art="release">
+  <Fragment slot="lead" set:html={lead.trim().replace(/^<p>|<\/p>$/g, '')} />
+  {
+    packages.length > 0 && (
+      <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
+        {node && (
+          <li>
+            <Chip>Node.js {node}</Chip>
+          </li>
+        )}
+        <li>
+          <Chip>{packages.length} packages</Chip>
+        </li>
+      </ul>
+    )
+  }
+  {rest.trim() && <div class="more" set:html={rest} />}
+  {
+    others.length > 0 && (
+      <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
+        <li>Other releases:</li>
+        {others.map((other) => (
+          <li>
+            <Chip href={routeOf(other.sourcePath).url}>{other.version}</Chip>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+</Hero>
+{
+  bands.map(({ title, topics, section }, index) => {
+    if (topics.length === 0) {
+      return (
+        <Section id={title?.slug} title={title?.text ?? ''} surface={index % 2 === 1}>
+          <div class="band" set:html={section.slice(section.indexOf('</div>') + '</div>'.length)} />
+        </Section>
+      );
+    }
+    const tour = splitSections(section, 3);
+    return (
+      <section class="tour">
+        <div class="index">
+          {/* In a box of its own: Starlight's script takes what stands beside a heading for its text, and the list would mark the first topic. */}
+          <div set:html={tour.intro} />
+          <starlight-toc data-min-h="3" data-max-h="3">
+            <nav aria-labelledby={title?.slug} data-pagefind-ignore>
+              <ol role="list">
+                {topics.map(({ slug, text }) => (
+                  <li>
+                    <a href={`#${slug}`}>{text}</a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          </starlight-toc>
+        </div>
+        <div>
+          {tour.sections.map((topic) => (
+            <div class="topic" set:html={topic} />
+          ))}
+        </div>
+      </section>
+    );
+  })
+}
+{/* Prints nothing on a landing page, but brings the script that marks the current link in <starlight-toc>. */}
+<TableOfContents />
+
+<style>
+  .more {
+    max-width: 46rem;
+  }
+
+  .tour {
+    padding-block: 0 1rem;
+    padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
+  }
+
+  .tour > *,
+  .topic {
+    margin-block: 0;
+  }
+
+  .index {
+    padding-top: 2rem;
+  }
+
+  .index :global(.level-h2) {
+    color: var(--docs-text-soft);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .index :global(h2),
+  .topic :global(h3) {
+    color: inherit;
+    font: inherit;
+  }
+
+  starlight-toc {
+    display: none;
+  }
+
+  .topic {
+    padding-block: 2rem;
+    counter-increment: topic;
+  }
+
+  .topic + .topic {
+    border-top: var(--docs-border);
+  }
+
+  .topic > :global(*) {
+    margin-block: 0.75rem 0;
+  }
+
+  .topic > :global(.level-h3) {
+    margin-top: 0;
+    color: var(--docs-text);
+    font: var(--docs-type-title-lg);
+    letter-spacing: var(--docs-tracking-title-lg);
+  }
+
+  /* Below the header stays room for the number. */
+  .topic :global(h3) {
+    scroll-margin-top: 3rem;
+  }
+
+  .topic > :global(.level-h3)::before,
+  a::before {
+    content: counter(topic, decimal-leading-zero) / '';
+    color: var(--docs-link);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+  }
+
+  .topic > :global(.level-h3)::before {
+    display: block;
+    margin-bottom: 0.75rem;
+  }
+
+  .topic > :global(p) {
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+  }
+
+  .topic > :global(p:last-child) {
+    font: var(--docs-type-small-link);
+  }
+
+  .band :global(ul) {
+    max-width: 59.625rem;
+    padding: 0;
+    border-bottom: var(--docs-border);
+  }
+
+  .band :global(li) {
+    margin: 0;
+    padding-block: 1.25rem;
+    border-top: var(--docs-border);
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+  }
+
+  .band :global(li)::before {
+    content: none;
+  }
+
+  .band :global(:is(li, li > p:first-child) > strong:first-child) {
+    display: block;
+    margin-bottom: 0.25rem;
+    font: var(--docs-type-item);
+  }
+
+  @media (min-width: 50rem) {
+    .topic {
+      padding-block: 2.5rem;
+    }
+
+    .band :global(li) {
+      display: flow-root;
+      padding-inline-start: 24.5rem;
+    }
+
+    .band :global(:is(li, li > p:first-child) > strong:first-child) {
+      float: inline-start;
+      width: 22.5rem;
+      margin: 0 0 0 -24.5rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    /* The first text of the hero has the same limit, which keeps it out of the pattern. */
+    .more {
+      max-width: min(46rem, 100% - 17rem);
+    }
+
+    .tour {
+      display: grid;
+      grid-template-columns: 22% minmax(0, 1fr);
+      padding-block: 1.5rem 5rem;
+    }
+
+    .index {
+      position: sticky;
+      top: var(--sl-nav-height);
+      align-self: start;
+      max-height: calc(100vh - var(--sl-nav-height));
+      padding-block: 2.5rem;
+      padding-inline-end: 2rem;
+      overflow-y: auto;
+    }
+
+    starlight-toc {
+      display: block;
+      margin-top: 1rem;
+    }
+
+    ol {
+      padding: 0;
+      border-inline-start: var(--docs-border);
+      list-style: none;
+    }
+
+    li {
+      margin: 0;
+      counter-increment: topic;
+    }
+
+    a {
+      display: flex;
+      align-items: baseline;
+      gap: 0.75rem;
+      margin-inline-start: -1px;
+      padding: 0.25rem 0 0.25rem 0.75rem;
+      border-inline-start: 2px solid transparent;
+      color: var(--docs-text-muted);
+      font: var(--docs-type-small);
+      text-decoration: none;
+    }
+
+    a::before {
+      flex: none;
+    }
+
+    a:not([aria-current])::before {
+      color: var(--docs-text-soft);
+    }
+
+    .index ol a:is(:hover, [aria-current]) {
+      color: var(--docs-text);
+    }
+
+    a[aria-current] {
+      border-color: var(--docs-accent-ui);
+    }
+
+    /* The last row takes the height of the code that the text does not need. */
+    .topic {
+      display: grid;
+      grid-template-columns: minmax(0, 17fr) minmax(0, 30.6fr);
+      grid-template-rows: repeat(7, auto) 1fr;
+      column-gap: 3rem;
+      align-items: start;
+    }
+
+    .topic > :global(*) {
+      grid-column: 1;
+    }
+
+    .topic > :global(.expressive-code) {
+      grid-area: 1 / 2 / -1;
+      margin-top: 0;
+    }
+
+    /* Without a sample the text goes where the code would be. */
+    .topic:not(:has(> :global(.expressive-code))) > :global(:not(.level-h3)) {
+      grid-column: 2;
+    }
+
+    .topic:not(:has(> :global(.expressive-code))) > :global(.level-h3) {
+      grid-row: 1 / -1;
+    }
+
+    .topic:not(:has(> :global(.expressive-code))) > :global(.level-h3 + *) {
+      margin-top: 1.75rem;
+    }
+  }
+</style>
