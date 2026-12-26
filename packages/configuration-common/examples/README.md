@@ -7,7 +7,7 @@ package.
 
 | File | Shows |
 | --- | --- |
-| [01-format-basics.ts](01-format-basics.ts) | `${name}` / `${name:option}` substitution, custom vars vs. built-ins, recursive `message`, unknown-var handling |
+| [01-format-basics.ts](01-format-basics.ts) | `${name}` / `${name:option}` substitution, custom vars vs. built-ins, values inserted as they are, unknown-var handling |
 | [02-builtin-variables.ts](02-builtin-variables.ts) | every built-in variable: `date`/`time`/`datetime`, UTC variants, `timestamp`, `env`, `path`, system info, `uuid` |
 | [03-conditional-blocks.ts](03-conditional-blocks.ts) | conditional blocks `${?var} ... ${/var}` and how they compose |
 | [04-custom-variable.ts](04-custom-variable.ts) | defining your own global `${...}` via `@Injectable(ConfigVariable)` |

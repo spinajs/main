@@ -23,6 +23,8 @@ export function remarkSteps() {
         else kept.push(node);
       }
       tree.children.splice(index + 2, last - index - 1, ...kept);
+      // The joined blocks need the step's own text in a paragraph, also when its list was written without blank lines.
+      list.spread = true;
       list.data = { ...list.data, hProperties: { className: ['dp-steps'] } };
     }
   };

@@ -10,19 +10,26 @@ export function remarkAlerts() {
     visit(tree, 'blockquote', (node) => {
       const alert = readAlert(node);
       if (!alert) return;
-      const title: Paragraph = {
-        type: 'paragraph',
-        data: { hName: 'p', hProperties: { className: ['starlight-aside__title'] } },
-        children: [
-          { type: 'emphasis', data: { hName: 'span', hProperties: { className: ['dp-callout-glyph'], ariaHidden: 'true' } }, children: [{ type: 'text', value: GLYPHS[alert.kind] }] },
-          { type: 'text', value: alert.label },
-        ],
-      };
-      const content: Blockquote = { type: 'blockquote', data: { hName: 'div', hProperties: { className: ['starlight-aside__content'] } }, children: alert.children };
-      node.data = { hName: 'aside', hProperties: { className: ['starlight-aside', `starlight-aside--${alert.kind}`], ariaLabel: alert.label } };
-      node.children = [title, content];
+      Object.assign(node, callout(alert.kind, alert.label, alert.children));
       // GitHub renders a marker inside an alert as text, so nested quotes are not read as alerts either.
       return SKIP;
     });
+  };
+}
+
+export function callout(kind: CalloutKind, label: string, children: Blockquote['children'], id?: string): Blockquote {
+  const title: Paragraph = {
+    type: 'paragraph',
+    data: { hName: 'p', hProperties: { className: ['starlight-aside__title'] } },
+    children: [
+      { type: 'emphasis', data: { hName: 'span', hProperties: { className: ['dp-callout-glyph'], ariaHidden: 'true' } }, children: [{ type: 'text', value: GLYPHS[kind] }] },
+      { type: 'text', value: label },
+    ],
+  };
+  const content: Blockquote = { type: 'blockquote', data: { hName: 'div', hProperties: { className: ['starlight-aside__content'] } }, children };
+  return {
+    type: 'blockquote',
+    data: { hName: 'aside', hProperties: { id, className: ['starlight-aside', `starlight-aside--${kind}`], ariaLabel: label } },
+    children: [title, content],
   };
 }

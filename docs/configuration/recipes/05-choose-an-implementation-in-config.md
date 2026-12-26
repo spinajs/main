@@ -18,8 +18,7 @@ Development should print text messages to the console, production should send th
 1. Define the contract and register every implementation under it. The config name of an implementation is its class name.
 2. Name the implementation in config. Leave it unset to use the default:
 
-```js
-// config/sms.prod.js
+```js title="config/sms.prod.js"
 export default {
   sms: { provider: 'GatewaySms', gatewayUrl: 'https://sms-gateway.example.com/send' },
 };

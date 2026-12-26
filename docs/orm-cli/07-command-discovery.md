@@ -29,8 +29,9 @@ The package ships a config file that adds its compiled `cli` directory to `syste
 | --- | --- |
 | `WORKSPACE_ROOT_PATH` | The directory holding `node_modules`, when the process starts elsewhere |
 
-```ts
-// lib/config/orm-cli.js, as shipped
+What the shipped config file adds:
+
+```ts title="lib/config/orm-cli.js"
 export default {
   system: {
     dirs: {

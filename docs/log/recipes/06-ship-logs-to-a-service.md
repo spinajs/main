@@ -52,8 +52,7 @@ export class WebhookAlertTarget extends LogTarget<IWebhookTargetOptions> {
 
 4. Compose it in config: `RetryingTarget` around the webhook, inside a `FallbackGroupTarget` whose last target is a `JsonFileTarget`. Route `error` and above to the group.
 
-```js
-// config/logger.prod.js
+```js title="config/logger.prod.js"
 export default {
   logger: {
     targets: [

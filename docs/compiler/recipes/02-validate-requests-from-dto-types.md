@@ -92,10 +92,9 @@ node -e "const m = require('./app.manifest.json'); console.log(JSON.stringify(m.
 }
 ```
 
-4. Run the app with its manifest. In development use `prefer`, which falls back to directory discovery when the file is missing; in production and CI use `require`. Set it in a config file of the app, or with `SPINAJS_MANIFEST_MODE`, which wins over the file.
+4. Run the app with its manifest. In development use `prefer`, which falls back to directory discovery when the file is missing; in production and CI use `require`. Set it in a config file (the app reads the compiled `lib/config/system.js`), or with `SPINAJS_MANIFEST_MODE`, which wins over the file.
 
-```ts
-// src/config/system.ts, compiled to lib/config/system.js
+```ts title="src/config/system.ts"
 export default {
   system: { manifest: { mode: 'prefer' } },
 };
@@ -141,5 +140,5 @@ At runtime `@spinajs/http` compiles each derived schema once, when the controlle
 - [Schema derivation](../05-schema-derivation.md)
 - [DTO constraints with JSDoc tags](../../validation/09-dto-constraints-jsdoc.md)
 - [Validation from the manifest](../../http/04-route-arguments.md#validation-from-the-manifest)
-- [Runtime modes](../../manifest/README.md#runtime-modes)
+- [Runtime modes](../../manifest/04-runtime-modes.md)
 - [Validate request bodies and query strings](../../validation/recipes/02-validate-request-input.md)

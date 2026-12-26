@@ -30,8 +30,7 @@ The package names its plugin module, a path inside the package, and lists `@spin
 
 The module's default export is the result of `defineCompilerPlugin()`. `name` must be the package's name.
 
-```ts sample
-// src/compiler/index.ts of @acme/audit
+```ts sample title="src/compiler/index.ts"
 import { configAt, declaredDecorator, defineCompilerPlugin, diagnostic, ts } from '@spinajs/compiler-api';
 
 export default defineCompilerPlugin({

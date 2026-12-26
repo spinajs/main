@@ -1,8 +1,6 @@
 # `@spinajs/orm-sqlite`
 
-The SQLite driver for [`@spinajs/orm`](../orm/README.md). `SqliteOrmDriver` opens a database file through the `sqlite3` Node package, sends the SQL that [`@spinajs/orm-sql`](../orm-sql/README.md) compiles, and registers the compilers and statements that spell it the SQLite way.
-
-It does **not** create databases or the directory a database file lives in, run scheduled events or clone tables (`CREATE TABLE ... LIKE`). Every SQLite connection has one writer handle, so writes never run in parallel.
+The SQLite driver for [`@spinajs/orm`](../orm/README.md). It runs your models, queries and migrations on a database file, or in memory for tests, through the `sqlite3` package. No server is needed. On a file, one handle writes and read-only handles run selects in parallel.
 
 ## Install
 
@@ -10,21 +8,20 @@ It does **not** create databases or the directory a database file lives in, run 
 npm install @spinajs/orm @spinajs/orm-sqlite
 ```
 
+Importing the package registers the driver as `orm-driver-sqlite`.
+
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [Connection and driver](01-connection.md) | `SqliteOrmDriver`: configuration, connect and disconnect, result shapes, `UniqueViolation` / `ConstraintViolation` mapping, table reflection, subclassing the driver |
-| [Read handle pool](02-read-pool.md) | `Pool.Max` opens read-only handles that run `SELECT`s in parallel; `handleFor()` picks the handle; `stream()` on a WAL file |
-| [Transactions](03-transactions.md) | `BEGIN` / `COMMIT` / savepoints on the writer handle, queued outermost transactions, the writer gate, `Transactions.lockTableShared()`, `SERIALIZABLE` only |
-| [Schema and DDL](04-schema-and-ddl.md) | Type mapping, ISO-8601 UTC datetimes and other value conversion, column defaults, composite keys, `ALTER TABLE` limits, column modify by table rebuild, truncate, views, refused `CREATE DATABASE` |
-| [Inserts, upserts and `RETURNING`](05-inserts-and-upserts.md) | `INSERT OR IGNORE` / `OR REPLACE`, `ON CONFLICT ... DO UPDATE`, generated keys through `RETURNING`, splitting at 32766 bound values, the response mapper and model serialization |
-| [Query dialect](06-query-dialect.md) | `ORDER BY`, joins, set membership with `instr`, `GLOB` prefixes, long `IN` lists, `driver.clock().now()`, `Wrapper.Text`, `LIMIT` / `OFFSET`, `explain()`, quoting |
-| [Extending the driver](07-extending-the-driver.md) | Every DI token the driver registers, how to replace one per connection or for all SQLite connections |
-
-## Recipes
-
-Step-by-step guides for common tasks, from a database file and in-memory test databases to parallel reads in WAL mode: [orm-sqlite recipes](recipes/README.md).
+| [Connection](01-connection.md) | Open a database file or an in-memory database; look up errors and table reflection |
+| [Read handle pool](02-read-pool.md) | Run selects in parallel on read-only handles; needs a file, not `:memory:` |
+| [Transactions](03-transactions.md) | Group writes in one transaction, nest with savepoints; one runs at a time |
+| [Schema and DDL](04-schema-and-ddl.md) | Look up column types and defaults, change a column by table rebuild, see what is refused |
+| [Inserts, upserts and `RETURNING`](05-inserts-and-upserts.md) | Insert, skip or replace rows, upsert with `ON CONFLICT`, read keys from `RETURNING` |
+| [Query dialect](06-query-dialect.md) | See how sorting, joins, prefix search, long lists and paging are written; read a plan |
+| [Extending the driver](07-extending-the-driver.md) | Write a driver subclass that replaces one class, for one connection or for all |
+| [Recipes](recipes/README.md) | Step-by-step guides: a database file, in-memory test databases, parallel reads with WAL |
 
 ## Quick start
 
@@ -71,7 +68,33 @@ export async function listCustomers() {
 }
 ```
 
-Importing `@spinajs/orm-sqlite` registers the driver under `orm-driver-sqlite`. `Pool.Max: 4` gives one writer and three read-only handles; see [Read handle pool](02-read-pool.md).
+`Pool.Max: 4` gives one writer and three read-only handles; see [Read handle pool](02-read-pool.md).
+
+## Not in this package
+
+It does not create databases or the directory a database file lives in, run scheduled events or clone tables (`CREATE TABLE ... LIKE`). Every SQLite connection has one writer handle, so writes never run in parallel.
+
+## At a glance
+
+| Behaviour | SQLite |
+| --- | --- |
+| Driver string | `orm-driver-sqlite` |
+| Identifier quoting | `` `backticks` `` |
+| `RETURNING` | Supported on inserts and upserts |
+| Keys of a batch insert | Every key, from the `RETURNING` rows |
+| Upsert | `ON CONFLICT(...) DO UPDATE SET c = excluded.c`, one or more rows |
+| Insert or ignore | `INSERT OR IGNORE`, one or more rows |
+| Isolation levels | `SERIALIZABLE` only |
+| Retries | `SQLITE_BUSY` only, without reopening the database, never inside a transaction |
+| DDL in a transaction | Rolls back with the transaction |
+| Datetime columns | `TEXT`, written as ISO 8601 in UTC |
+| `BIGINT` and `DECIMAL` read back | Both as numbers; a whole number is exact up to 2^53 - 1 |
+| `driver.clock().now()` | `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`, the text a datetime column holds |
+| Set membership, `whereInSet()` | `instr` |
+| Bound values per statement, `MaxBindings` | `32766`; a larger insert is split into several statements |
+| Errors | `UniqueViolation` or `ConstraintViolation` by the message, else `OrmException`; no `DataException` |
+| Scheduled events | Not supported: `createEvent()` and `dropEvent()` throw `MethodNotImplemented` |
+| Views | `TEMPORARY`, `IF NOT EXISTS`; no `OR REPLACE`, `ALGORITHM`, `SQL SECURITY` or `CHECK OPTION` |
 
 ## Related packages
 

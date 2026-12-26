@@ -74,7 +74,7 @@ Precedence on one route:
 3. A subclass's class declaration wins over its parent's for the inherited routes; a route the subclass overrides takes its own declaration.
 4. Without any declaration, the global `http.routes.middlewares` entry applies (`'required'`). Without that entry, the route has no `TenantMiddleware` and its scope is left as the store has it.
 
-The build records the reason of `@AllTenants(reason)` in the manifest's `tenancy` section when it is a string literal written in place (see [Tenancy facts](../manifest/README.md#tenancy-facts)).
+The build records the reason of `@AllTenants(reason)` in the manifest's `tenancy` section when it is a string literal written in place (see [Tenancy facts](../manifest/07-recorded-facts.md#tenancy-facts)).
 
 ## Configuration
 

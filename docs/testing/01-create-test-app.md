@@ -16,6 +16,8 @@ When a step fails, `createTestApp()` undoes the boot and rejects with the error,
 
 ## Options
 
+`TestAppOptions` is the type of the options of `createTestApp()` and `useTestApp()`.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `config` | `{}` | Plain object; it is the whole configuration, no files are read, every registered schema validates it. It is copied through JSON: a function, `undefined`, a class instance or a `Date` does not survive. |

@@ -40,6 +40,12 @@ describe('readAlert', () => {
     expect(alert?.children[0]).toMatchObject({ children: [{ type: 'text', value: 'First line.' }] });
   });
 
+  it('reads a marker line that ends with CRLF', () => {
+    const alert = readAlert(blockquote('> [!NOTE]\r\n> Body.\r\n'));
+    expect(alert?.kind).toBe('note');
+    expect(alert?.children).toMatchObject([{ children: [{ type: 'text', value: 'Body.' }] }]);
+  });
+
   it('leaves a plain quote and a marker followed by text alone', () => {
     expect(readAlert(blockquote('> Just a quote.\n'))).toBeUndefined();
     expect(readAlert(blockquote('> [!NOTE] inline title\n> Body.\n'))).toBeUndefined();

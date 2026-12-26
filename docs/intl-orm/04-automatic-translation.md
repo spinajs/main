@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. Importing `@spinajs/intl-orm` registers `IntlQueryMiddleware` with `@Injectable(QueryMiddleware, { when: forQueries({ models, methods: [QueryMethod.SELECT] }) })`, where `models` accepts a model with a `@Translate()` column or a relation (see [Registering for some queries](../orm/05-query-builder.md#registering-for-some-queries)). Only selects of such models hold it; inserts, updates, deletes, schema builders and queries without a model do not.
+1. Importing `@spinajs/intl-orm` registers `IntlQueryMiddleware` with `@Injectable(QueryMiddleware, { when: forQueries({ models, methods: [QueryMethod.SELECT] }) })`, where `models` accepts a model with a `@Translate()` column or a relation (see [Registering for some queries](../orm/30-query-middlewares.md#registering-for-some-queries)). Only selects of such models hold it; inserts, updates, deletes, schema builders and queries without a model do not.
 2. A builder sorts its middlewares by `order`. `IntlQueryMiddleware.order` is `1000`, so it runs after middlewares with a lower order, eg. the access guard of `@spinajs/authz-orm`.
 3. `beforeQueryExecution(builder)` stops at the first check that fails (checks 4 and 5 and the select test of 6 repeat the registration condition, for a subclass registered without it):
    1. `DI.has(Configuration)` is false: no default language can be read, skip.
@@ -186,6 +186,6 @@ export async function buildEnglishFeed(): Promise<string[]> {
 ## Related
 
 - [Query translation](02-query-translation.md): the `translate()` call this middleware makes.
-- [Query builder](../orm/05-query-builder.md#query-middleware-hooks): `QueryMiddleware` hooks and ordering.
+- [Query middlewares](../orm/30-query-middlewares.md#query-middleware-hooks): `QueryMiddleware` hooks and ordering.
 - [Multiple implementations](../di/06-multiple-implementations.md): `Array.ofType`, `DI.unregister()` and list resolution.
 - `@spinajs/intl-http`: `IntlHttpMiddleware` fills `language` in the request store.

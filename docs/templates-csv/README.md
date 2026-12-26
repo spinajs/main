@@ -1,8 +1,6 @@
 # `@spinajs/templates-csv`
 
-A CSV renderer for [`@spinajs/templates`](../templates/README.md). It registers `Csv`, a `TemplateRenderer` for the `.csv` extension and the `csv` type, which turns a list of field names and rows into CSV text with [`@json2csv/node`](https://www.npmjs.com/package/@json2csv/node).
-
-It does **not** read template files. The template name only selects the renderer; the columns and rows come from the model. It does **not** stream to the caller: the whole CSV is built in memory and returned as one string, or written to a file in one go.
+A CSV renderer for [`@spinajs/templates`](../templates/README.md). It turns a list of fields and rows into a CSV string or file with [`@json2csv/node`](https://www.npmjs.com/package/@json2csv/node). The `.csv` name you pass only selects the renderer; the columns and rows come from the model.
 
 ## Install
 
@@ -16,20 +14,10 @@ It needs `@spinajs/templates` and a resolved `Configuration`, which a normal Spi
 
 | Feature | What it does |
 | --- | --- |
-| [Rendering CSV](01-rendering-csv.md) | `Templates.render()`, `renderToFile()`, `compile()` and `compileToFile()` with a `.csv` name or the `csv` type; the `IJsonToCsvOptions` model, accepted data shapes, field paths, errors |
-| [CSV format options](02-csv-format-options.md) | The `templates.csv` config section: delimiter, line ending, header, BOM, default value, transforms and formatters for every render |
-| [Extending and replacing the CSV renderer](03-csv-renderer-service.md) | `Csv` in DI: add a renderer for another format or type (TSV, Excel CSV), pre-process rows, or replace the `.csv` renderer with your own `TemplateRenderer` |
-| [Recipes](recipes/README.md) | Task-first guides: a query result as a CSV download, exports that open correctly in Excel |
-
-## Extension points at a glance
-
-| Extension point | DI token and lifetime | Default | Page |
-| --- | --- | --- | --- |
-| The `.csv` / `csv` renderer | `TemplateRenderer` (and `Csv`), singleton, registered by `@Injectable(TemplateRenderer)` when the package is imported | `Csv` | [Extending and replacing](03-csv-renderer-service.md#replace-the-csv-renderer) |
-| Another delimited format | Your `Csv` subclass under `TemplateRenderer`, own `Type` and `Extension` | none | [Extending and replacing](03-csv-renderer-service.md#add-a-tsv-renderer) |
-| Row pre-processing | `Csv.render()` override in a subclass | rows passed as given | [Extending and replacing](03-csv-renderer-service.md#mask-personal-data-before-every-export) |
-| Format options | `Csv.Options`, read from `templates.csv` on every render | json2csv defaults | [CSV format options](02-csv-format-options.md) |
-| Cell and header formatting | `templates.csv.formatters`, `templates.csv.transforms` | json2csv formatters | [CSV format options](02-csv-format-options.md#formatters-and-transforms) |
+| [Rendering CSV](01-rendering-csv.md) | Turn fields and rows into a CSV string or file; rename columns, read nested values |
+| [CSV format options](02-csv-format-options.md) | Set the delimiter, line ending, header, BOM and cell formatters of every render |
+| [Extending the renderer](03-csv-renderer-service.md) | Write a subclass for TSV, mask rows before an export, or replace the `.csv` renderer |
+| [Recipes](recipes/README.md) | Step-by-step guides: a query result as a CSV download, exports that open in Excel |
 
 ## Quick start
 
@@ -61,6 +49,20 @@ void exportOrders([{ id: 1, customer: 'ACME', total: 120.5 }]).then((csv) => con
 // "id","customer","total"
 // 1,"ACME",120.5
 ```
+
+## Not in this package
+
+It does not read template files. It does not stream to the caller: the whole CSV is built in memory and returned as one string, or written to a file in one go.
+
+## Extension points at a glance
+
+| Extension point | DI token and lifetime | Default | Page |
+| --- | --- | --- | --- |
+| The `.csv` / `csv` renderer | `TemplateRenderer` (and `Csv`), singleton, registered by `@Injectable(TemplateRenderer)` when the package is imported | `Csv` | [Extending the renderer](03-csv-renderer-service.md#replace-the-csv-renderer) |
+| Another delimited format | Your `Csv` subclass under `TemplateRenderer`, own `Type` and `Extension` | none | [Extending the renderer](03-csv-renderer-service.md#add-a-tsv-renderer) |
+| Row pre-processing | `Csv.render()` override in a subclass | rows passed as given | [Extending the renderer](03-csv-renderer-service.md#mask-personal-data-before-every-export) |
+| Format options | `Csv.Options`, read from `templates.csv` on every render | json2csv defaults | [CSV format options](02-csv-format-options.md) |
+| Cell and header formatting | `templates.csv.formatters`, `templates.csv.transforms` | json2csv formatters | [CSV format options](02-csv-format-options.md#formatters-and-transforms) |
 
 ## Related packages
 

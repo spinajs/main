@@ -10,7 +10,7 @@
    - globs every `.ts` and `.js` file below each directory, recursively, except `.d.ts`;
    - imports each file (`import()`; a registered `'__module_loader__'` takes precedence);
    - returns one `ClassInfo { file, name, type }` per exported class or plain function of each file, **without** instantiating it. Constants, arrow functions and async functions are not listed. A class a barrel re-exports is listed once per file that exports it.
-3. **Filter.** `Cli.Commands` keeps the listed classes with `@Command` metadata, each once, in the order they were listed: helpers, undecorated base classes and the second listing of a re-exported class are dropped. When the app [boots from a manifest](../manifest/README.md#runtime-modes), the list comes from the manifest's `commands` section instead of the directories, so rebuild the manifest after adding a command. `Cli.resolve()` warns once about each `CliCommand` subclass it dropped for lacking the decorator (`... is not marked as command`); the skip is silent for helpers. Of a class listed twice, the entry under the class's own name is kept. Every kept class becomes one commander command, and `Found command ...` is logged at `info`.
+3. **Filter.** `Cli.Commands` keeps the listed classes with `@Command` metadata, each once, in the order they were listed: helpers, undecorated base classes and the second listing of a re-exported class are dropped. When the app [boots from a manifest](../manifest/04-runtime-modes.md), the list comes from the manifest's `commands` section instead of the directories, so rebuild the manifest after adding a command. `Cli.resolve()` warns once about each `CliCommand` subclass it dropped for lacking the decorator (`... is not marked as command`); the skip is silent for helpers. Of a class listed twice, the entry under the class's own name is kept. Every kept class becomes one commander command, and `Found command ...` is logged at `info`.
 4. **No commands.** An empty list logs `No registered commands found !`; the program is still built, so `--help` and `--version` work.
 
 ## Configuration
@@ -21,8 +21,9 @@
 
 `WORKSPACE_ROOT_PATH` is an environment variable. Set it when the process runs from a directory other than the one holding `node_modules`.
 
-```ts
-// config/cli.ts in your application
+In your application:
+
+```ts title="config/cli.ts"
 import { join, resolve } from 'path';
 
 export default {

@@ -2,8 +2,6 @@
 
 Renders templates and raw HTML to PDF files through headless Chromium (Puppeteer). It adds `PdfRenderer`, a `TemplateRenderer` for the `.pdf` extension, the `templates.pdf` configuration and the `render-pdf` CLI command.
 
-It does **not** render to a string: `PdfRenderer.render()` throws `NotSupported`. It does **not** compile templates itself: a registered text engine does, by default the Pug renderer of [`@spinajs/templates-pug`](../templates-pug/README.md). Background rendering in a worker process lives in [`@spinajs/queue-templates-pdf`](../queue-templates-pdf/README.md).
-
 ## Install
 
 ```sh
@@ -12,36 +10,20 @@ npm install @spinajs/templates-pdf
 
 Puppeteer downloads Chromium on install. Where it cannot, point `templates.pdf.executablePath` at an installed Chrome; see [Renderer configuration](02-renderer-configuration.md).
 
-Importing the package registers `PdfRenderer` in DI and, through `@spinajs/templates-puppeteer`, the Pug renderer. Its config file (`lib/config/pdf.js`) is picked up by `@spinajs/configuration` from `node_modules/@spinajs/*`.
+Importing the package registers `PdfRenderer` in DI and, through `@spinajs/templates-puppeteer`, the Pug renderer.
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [Rendering PDFs](01-rendering-pdfs.md) | `Templates.renderToFile()` with a `.pdf` path, `PdfRenderer.renderToFile()` and `renderHtmlToFile()`: the render flow, asset loading, errors |
-| [Renderer configuration](02-renderer-configuration.md) | The `templates.pdf` keys: Chromium launch options, asset server ports, timeouts, slow-render warning, debug mode |
-| [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md) | Puppeteer `PDFOptions` per renderer, one renderer and one browser per option set, `dispose()` |
-| [Render progress](04-render-progress.md) | `onProgress` snapshots, phases and percent bands, the in-page `__spinajs_progress__:` protocol |
-| [`render-pdf` command](05-render-pdf-command.md) | `spinajs render-pdf`: HTML or a template to PDF from the command line or CI |
-| [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md) | Subclass `PdfRenderer`, override its hooks and replace it under `TemplateRenderer` or `PdfRenderer` |
-| [Writing a Puppeteer renderer](07-writing-a-puppeteer-renderer.md) | Build a sibling renderer on the abstract `PuppeteerRenderer` base |
-
-## Recipes
-
-Step-by-step guides for common tasks, from an invoice with page numbers to fonts, images and PDF downloads: [templates-pdf recipes](recipes/README.md).
-
-## Extension points at a glance
-
-| Extension point | DI token and lifetime | Default | Page |
-| --- | --- | --- | --- |
-| The `.pdf` engine of `Templates` | `TemplateRenderer`, resolved as a list by `Templates`; `@PerInstanceCheck` | `PdfRenderer` | [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#replace-the-pdf-engine-of-templates) |
-| The renderer resolved by class | `PdfRenderer` (registered as self), resolved with `[PDFOptions]` by the CLI and by `@spinajs/queue-templates-pdf` | `PdfRenderer` | [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#replace-pdfrenderer-for-code-that-resolves-it-by-class) |
-| Render hooks | Protected methods of `PuppeteerRenderer`: `performRender()`, `configurePageTimeouts()`, `addPageEventListeners()`, `injectBaseHref()`, `armRenderWatchdog()`, `warnIfSlow()` | Implemented in `PuppeteerRenderer` / `PdfRenderer` | [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override) |
-| Renderer identity | `instanceOptions` getter and `__checkInstance__()` (`IInstanceCheck`) | `JSON.stringify(pdfOptions)` | [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md) |
-| Sibling renderers | Abstract `PuppeteerRenderer` from `@spinajs/templates-puppeteer`, registered under `TemplateRenderer` | `PdfRenderer`, `ImageRenderer` (`@spinajs/templates-image`) | [Writing a Puppeteer renderer](07-writing-a-puppeteer-renderer.md) |
-| Renderer options | Config key `templates.pdf` (`IPuppeteerRendererOptions`) | The package config file | [Renderer configuration](02-renderer-configuration.md) |
-| Progress | `IRenderOptions.onProgress` callback and the page console protocol | none | [Render progress](04-render-progress.md) |
-| CLI command | `RenderPdfCommand`, found through `system.dirs.cli` | `render-pdf` | [`render-pdf` command](05-render-pdf-command.md) |
+| [Rendering PDFs](01-rendering-pdfs.md) | Print a template or an HTML string to a PDF file, with images, fonts and styles |
+| [Renderer configuration](02-renderer-configuration.md) | Set Chromium launch options, asset server ports, timeouts and default PDF options |
+| [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md) | Choose paper, margins, header and footer; each option set has its own browser |
+| [Render progress](04-render-progress.md) | Show the phase and percent of a render; let the page report its own task counts |
+| [`render-pdf` command](05-render-pdf-command.md) | Turn an HTML file or a template into a PDF from the command line or CI |
+| [Extending the renderer](06-customizing-the-pdf-renderer.md) | Write a subclass to wait for fonts, stamp a watermark or fail on missing assets |
+| [Writing a Puppeteer renderer](07-writing-a-puppeteer-renderer.md) | Write a renderer for another Chromium-made format on the same base class |
+| [Recipes](recipes/README.md) | Step-by-step guides: an invoice with page numbers, fonts and images, PDF downloads |
 
 ## Quick start
 
@@ -64,6 +46,23 @@ async function printInvoice() {
 
 void printInvoice();
 ```
+
+## Not in this package
+
+It does not render to a string: `PdfRenderer.render()` throws `NotSupported`. It does not compile templates itself: a registered text engine does, by default the Pug renderer of [`@spinajs/templates-pug`](../templates-pug/README.md). Rendering in a worker process lives in [`@spinajs/queue-templates-pdf`](../queue-templates-pdf/README.md).
+
+## Extension points at a glance
+
+| Extension point | DI token and lifetime | Default | Page |
+| --- | --- | --- | --- |
+| The `.pdf` engine of `Templates` | `TemplateRenderer`, resolved as a list by `Templates`; `@PerInstanceCheck` | `PdfRenderer` | [Extending the renderer](06-customizing-the-pdf-renderer.md#replace-the-pdf-engine-of-templates) |
+| The renderer resolved by class | `PdfRenderer` (registered as self), resolved with `[PDFOptions]` by the CLI and by `@spinajs/queue-templates-pdf` | `PdfRenderer` | [Extending the renderer](06-customizing-the-pdf-renderer.md#replace-pdfrenderer-for-code-that-resolves-it-by-class) |
+| Render hooks | Protected methods of `PuppeteerRenderer`: `performRender()`, `configurePageTimeouts()`, `addPageEventListeners()`, `injectBaseHref()`, `armRenderWatchdog()`, `warnIfSlow()` | Implemented in `PuppeteerRenderer` / `PdfRenderer` | [Extending the renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override) |
+| Renderer identity | `instanceOptions` getter and `__checkInstance__()` (`IInstanceCheck`) | `JSON.stringify(pdfOptions)` | [Renderer instances and PDF options](03-renderer-instances-and-pdf-options.md) |
+| Sibling renderers | Abstract `PuppeteerRenderer` from `@spinajs/templates-puppeteer`, registered under `TemplateRenderer` | `PdfRenderer`, `ImageRenderer` (`@spinajs/templates-image`) | [Writing a Puppeteer renderer](07-writing-a-puppeteer-renderer.md) |
+| Renderer options | Config key `templates.pdf` (`IPuppeteerRendererOptions`) | The package config file | [Renderer configuration](02-renderer-configuration.md) |
+| Progress | `IRenderOptions.onProgress` callback and the page console protocol | none | [Render progress](04-render-progress.md) |
+| CLI command | `RenderPdfCommand`, found through `system.dirs.cli` | `render-pdf` | [`render-pdf` command](05-render-pdf-command.md) |
 
 ## Related packages
 

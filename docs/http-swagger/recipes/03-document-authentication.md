@@ -132,7 +132,7 @@ Details: [Security](../02-documenting-routes.md#security) and [Policies and acce
 - **Keep the token across page reloads.** Replace the page template and pass `persistAuthorization: true` to `SwaggerUIBundle` ([UI template: custom page](../01-spec-and-ui-endpoints.md#ui-template-custom-page)).
 - **A shorter tag of your own.** Add a JSDoc extractor so `@public` sets `security: []`, to `DefaultControllerCache.tagExtractors` ([JSDoc tags: custom extractor](../08-documentation-cache.md#jsdoc-tags-custom-extractor)).
 - **Session cookies.** Describe them as `{ type: 'apiKey', in: 'cookie', name: '<cookie name>' }`.
-- **Manifest document.** With `system.manifest.mode` `prefer` or `require`, `/docs/swagger.json` comes from `@spinajs/openapi`: there, the first scheme is the default when `security` is unset, and `@AllowAnonymous` and `@Public` routes get `security: []` by themselves ([Access](../../openapi/README.md#access-access-allowanonymous-and-public)).
+- **Manifest document.** With `system.manifest.mode` `prefer` or `require`, `/docs/swagger.json` comes from `@spinajs/openapi`: there, the first scheme is the default when `security` is unset, and `@AllowAnonymous` and `@Public` routes get `security: []` by themselves ([Access](../../openapi/02-how-the-manifest-maps.md#access-access-allowanonymous-and-public)).
 
 ## Pitfalls
 

@@ -90,8 +90,7 @@ export class WebhookSender {
 
 6. In the app, route the library's loggers and set a threshold for its metric. `@spinajs/log`'s `LogMetricSink` writes a `warn` line on the `perf` logger for each `webhooks.send` span at or over 2 s.
 
-```js
-// config/logger.js (in the app)
+```js title="config/logger.js"
 export default {
   logger: {
     targets: [{ name: 'Console', type: 'ConsoleTarget' }],
@@ -119,8 +118,7 @@ await DI.resolve(WebhookSender).send({ url: 'https://hooks.example.com/orders', 
 
 7. In the library's tests, import `@spinajs/log` so `@Logger` has a `Log` to resolve, boot a test app whose logger writes to a `BlackHoleTarget`, and register a recording `PerfSink` to assert on measurements. Call `Perf.refreshSinks()` after the registration: `Perf` caches the sink list on first use. The empty-logger setup is the one the SpinaJS packages use in their own tests.
 
-```ts
-// test/webhooks.test.ts (in the library)
+```ts title="test/webhooks.test.ts"
 import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';

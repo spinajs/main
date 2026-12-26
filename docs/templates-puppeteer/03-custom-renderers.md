@@ -1,4 +1,4 @@
-# Custom Puppeteer renderers
+# Extending the renderer
 
 `PuppeteerRenderer` is an abstract `TemplateRenderer`. Subclass it to produce a new output from a Chromium page (an HTML snapshot, a WebP thumbnail, a tagged PDF), or subclass a shipped renderer to change how it loads pages. The base class owns the asset server, the browser pool, timeouts, logging and progress; your class writes the file.
 
@@ -45,7 +45,7 @@
 | `renderContentToFile(filePath, opts, prepare)` | The whole flow; `prepare(page, port, markLoading)` fills the page | Wrap `prepare` to set up the page before content loads (request interception, cookies, emulation) |
 | `configurePageTimeouts(page)` | `setDefaultNavigationTimeout()` and `setDefaultTimeout()` from config | Set other per-page defaults |
 | `armRenderWatchdog(page)` | Closes the page after `renderTimeout` (never when it is `0`); returns a canceller | Change what happens on timeout, eg. a metric |
-| `addPageEventListeners(page)` | Logs console, page errors, responses, failed requests; returns a cleanup function | Add listeners; return a cleanup that also runs the base cleanup |
+| `addPageEventListeners(page)` | Logs console, page errors, responses, failed requests; closes a crashed page; returns a cleanup function | Add listeners; return a cleanup that also runs the base cleanup |
 | `injectBaseHref(html, baseUrl)` | Adds `<base href>` for raw HTML | Rewrite asset URLs differently |
 | `warnIfSlow(filePath, duration)` | Warns above `renderDurationWarning` | Report slow renders elsewhere |
 | `closePage(page)` | `page.close()`, errors downgraded to warnings | Keep pages for a page pool |

@@ -59,7 +59,7 @@ The runtime finds controllers, socket controllers, schedules, commands, migratio
 | `runAppRoot` | `<appBaseDir>/<app>`. The runtime adds a directory under it for every key, so [CMP008](diagnostics/CMP008.md) does not report those |
 | `requireAppDirs` | Throw `NoAppDirs`, before anything is written, when the app has such classes and no directory lies in the app. `spinajs build` turns it into [CMP007](diagnostics/CMP007.md) |
 
-See [The app's own classes](../manifest/README.md#the-apps-own-classes) for what the runtime does with the marks.
+See [The app's own classes](../manifest/05-the-apps-own-classes.md) for what the runtime does with the marks.
 
 ## Analyse one package
 
@@ -134,6 +134,6 @@ The manifest may list more than a production install holds, because of the `devD
 
 ## Related
 
-- [`spinajs build`](../cli/README.md#build)
+- [`spinajs build`](../cli/08-command-reference.md#build)
 - [`@spinajs/manifest`](../manifest/README.md): the shape of the result and `mergeFragments`
 - [Diagnostic codes](diagnostics/README.md)

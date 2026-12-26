@@ -182,7 +182,7 @@ for (const note of await notes.list()) {
 ## How it works
 
 1. Importing `@spinajs/electron` in main registers `ElectronPathVariables` as a config variable named `electron-path`. `SqliteOrmDriver.connect()` passes `Filename` through `format()`, which replaces `${electron-path:userData}` with `app.getPath('userData')`. See [Electron path variables](../06-electron-path-variables.md).
-2. `resolveMigrationTool()` boots the `Orm` with the migration check off and returns an `OrmMigrator`. `migrate()` applies the pending migrations under a run lock and runs their `data()` seeds. The `Orm` it booted is the one every later `DI.resolve(Orm)` and model call uses. See [Migrations](../../orm/10-migrations.md#deploying-migrations).
+2. `resolveMigrationTool()` boots the `Orm` with the migration check off and returns an `OrmMigrator`. `migrate()` applies the pending migrations under a run lock and runs their `data()` seeds. The `Orm` it booted is the one every later `DI.resolve(Orm)` and model call uses. See [Running migrations](../../orm/31-running-migrations.md#deploying-migrations).
 3. On every later launch `migrate()` finds nothing pending; a new version of the app ships a new migration class and the same call applies it.
 4. The renderer's `call('list', 'NotesService', [])` reaches `NotesService.list()` in main, as `SYSTEM` when the app boots authz. Model queries run only in main, where the real SQLite driver is. See [Main process IPC bridge](../01-main-process-bridge.md#async-service-call-call).
 

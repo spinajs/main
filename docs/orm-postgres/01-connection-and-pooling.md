@@ -1,4 +1,4 @@
-# Connection and pooling
+# Connection
 
 `PostgresOrmDriver` opens one `pg.Pool` per configured connection, pins the connection's schema on every pooled client, and retries statements that failed on a dead transport. Use this page to configure a PostgreSQL connection and to read its health and pool state.
 
@@ -103,16 +103,18 @@ this.Config = _.merge(this.Config, {
 
 ## Retries
 
-`executeOnDb()` runs every statement, reads and writes alike, through `Lifecycle.withReconnect()`. It re-runs a statement when `isRetryableError()` says the connection failed.
+`executeOnDb()` runs every statement through `Lifecycle.withReconnect()`. It re-runs a statement when `isRetryableError()` says the connection failed: a read always, a write only while it has no client yet, so was not sent.
 
 > [!WARNING]
-> A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is sent twice. Put a write that must not run twice in `transaction()`, where nothing is retried, or make it safe to repeat with a unique key.
+> A connection can die after the server ran the statement and before its answer arrived. The driver cannot tell the two cases apart, so such a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or put the write in `transaction()`.
+
+A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 
 A statement that carries [session settings](08-row-security-session-settings-and-locks.md#session-settings) runs in a transaction of its own, so it is not retried.
 
 `PostgresOrmDriver.isRetryableError(err)`:
 
-1. Returns `false` inside a transaction. The connection carried uncommitted state; replaying the statement on a new connection would apply it outside the transaction.
+1. Returns `false` inside a transaction. The connection carried uncommitted state; replaying the statement on a new connection would apply it outside the transaction. Returns `false` also for a write that was sent and got no answer.
 2. Returns `true` for the base transport codes (`ECONNRESET`, `ECONNREFUSED`, ...; see [Observability and resilience](../orm/13-observability-and-resilience.md#retry-on-transport-failure)).
 3. Returns `true` when the error, or one of up to 5 wrapped `inner` / `cause` errors, carries one of these SQLSTATE codes:
 
@@ -155,11 +157,13 @@ All three are `0` before `connect()` and after `disconnect()`. The health check 
 | `22xxx` (a value the type cannot take: out of range, too long, malformed) | `DataException` (extends `OrmException`) | `driver`, `query`, `bindings` |
 | anything else | `OrmException('Error executing orm command ', { Host, User, Name }, stmt, params, err)` | `driver`, `query`, `bindings` |
 
+A write outside a transaction that got no answer from the server is not mapped: the driver throws `WriteOutcomeUnknown` (extends `OrmException`) in its place, see [Retries](#retries).
+
 In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintViolation` keep its message.
 
 ## Migration lock
 
-The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/10-migrations.md#locking)).
+The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)).
 
 1. It takes `pg_try_advisory_lock(k1, k2)`, polled, where `(k1, k2)` is `advisoryKeyPair(migrationLockKey(driver, table))`. It runs on a `pg.Client` of its own from `openDedicatedClient()`, outside the pool, with the pool's settings and `search_path`, `application_name` `spinajs-migration-lock:<Name>`, and on postgres 14+ `idle_session_timeout = 0`, so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`.
 2. After the advisory lock it also takes the lock-table row, so a process that takes only the row is kept out.

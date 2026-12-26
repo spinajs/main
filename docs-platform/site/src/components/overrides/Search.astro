@@ -1,0 +1,380 @@
+---
+/**
+ * Replaces Starlight 0.43's search window, whose Pagefind interface has no arrow keys and no scope buttons. The field, the list and the
+ * count are elements of Pagefind's newer component UI, which each build writes to /pagefind/. Its own styles are not loaded.
+ */
+import { repoUrl, siteTabs } from '../../navigation/shell.ts';
+import { SEARCH_SCOPES, TAB_LABELS } from '../../navigation/tabs.ts';
+import FilterButton from '../ui/FilterButton.astro';
+import Icon from '../ui/Icon.astro';
+
+const label = 'Search the docs';
+// `excerpt` is the one raw value: Pagefind escapes the text of the page and adds only <mark>.
+const HIT = `<li>
+  <a href="{{ url | safeUrl }}"><span class="type">{{ meta.type }}</span> <span class="title">{{ meta.title }}</span> <span class="place">{{ meta.place }}</span></a>
+  <p>{{+ excerpt +}}</p>
+</li>`;
+---
+
+<site-search>
+  <button type="button" data-open-modal disabled aria-keyshortcuts="Control+K">
+    <Icon name="search" />
+    <span>{label}</span>
+    <kbd aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></kbd>
+  </button>
+
+  <dialog class="not-content" aria-label={label} data-state="empty">
+    {/* It has the focus until Pagefind's field is there; on the button a space would close the window. */}
+    <div class="field" tabindex="-1" autofocus>
+      <Icon name="search" />
+      <pagefind-input placeholder={label} debounce="150"></pagefind-input>
+      <button type="button" data-close-modal><span class="key dp-chip">Esc</span><span class="word">Cancel</span></button>
+    </div>
+    <div class="scopes" role="group" aria-label="Search in">
+      <FilterButton value="" pressed>All</FilterButton>
+      {SEARCH_SCOPES.map((id) => <FilterButton value={id}>{TAB_LABELS[id]}</FilterButton>)}
+    </div>
+    <div class="body">
+      <pagefind-results hide-sub-results>
+        <script is:inline type="text/pagefind-template" set:html={HIT} />
+        <script is:inline type="text/pagefind-template" data-template="placeholder"><li aria-hidden="true"></li></script>
+      </pagefind-results>
+      <p class="message" data-for="empty">Type a word, a package or a name from the code.</p>
+      <div class="message" data-for="none">
+        <p class="headline">No results</p>
+        <p>Check the spelling, or search in All. You can also start here:</p>
+        <ul role="list">{siteTabs.map(({ label: tab, url }) => <li><a href={url}>{tab}</a></li>)}</ul>
+      </div>
+      <div class="message" data-for="failed">
+        <p class="headline">Search is not available</p>
+        <p>The index did not load. Reload the page, or read the docs <a href={repoUrl}>on GitHub</a>.</p>
+      </div>
+    </div>
+    <div class="foot">
+      <p class="hints" aria-hidden="true"><kbd class="dp-chip"><Icon name="up-down" /></kbd> move <kbd class="dp-chip"><Icon name="enter" /></kbd> open</p>
+      {/* Pagefind has a live region too, but at the end of the page, where an open dialog hides it from screen readers. */}
+      <pagefind-summary role="status"></pagefind-summary>
+    </div>
+  </dialog>
+</site-search>
+
+<script is:inline>
+  // Inline, so that the wrong key never shows.
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+    const opener = document.querySelector('button[data-open-modal]');
+    opener.setAttribute('aria-keyshortcuts', 'Meta+K');
+    opener.querySelector('kbd kbd').textContent = '⌘';
+  }
+</script>
+
+<script>
+  import { initSearch } from '../../scripts/search.ts';
+
+  initSearch();
+</script>
+
+<style>
+  site-search {
+    display: contents;
+  }
+
+  button {
+    display: flex;
+    align-items: center;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  dialog {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background-color: var(--docs-surface);
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+  }
+
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  dialog::backdrop {
+    background-color: var(--docs-overlay);
+  }
+
+  :global(:root:has(site-search dialog[open])) {
+    overflow: hidden;
+  }
+
+  [data-open-modal] > kbd {
+    margin-inline-start: auto;
+  }
+
+  .field,
+  .scopes,
+  .foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding-inline: 1rem;
+  }
+
+  .field,
+  .scopes {
+    border-bottom: var(--docs-border);
+  }
+
+  .field {
+    gap: 0.75rem;
+    height: 3.5rem;
+    outline: 0;
+  }
+
+  pagefind-input {
+    flex: 1;
+  }
+
+  pagefind-input :global(input) {
+    width: 100%;
+    height: 3rem;
+    padding: 0;
+    border: 0;
+    /* The field is the first thing in the window and has the caret. */
+    outline: 0;
+    background: none;
+    color: var(--docs-text);
+    font: var(--docs-type-title-sm);
+  }
+
+  pagefind-input :global(input::placeholder) {
+    color: var(--docs-text-soft);
+    opacity: 1;
+  }
+
+  /* Chrome draws it blue. */
+  pagefind-input :global(input::-webkit-search-cancel-button) {
+    filter: grayscale(1);
+  }
+
+  pagefind-input :global(.pf-input-clear),
+  dialog :global(.pf-error) {
+    display: none;
+  }
+
+  /* Also the live regions that Pagefind adds to the end of the page. */
+  :global([data-pf-sr-hidden]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  [data-close-modal] {
+    height: 2.75rem;
+    padding: 0;
+    font: var(--docs-type-small);
+  }
+
+  .key,
+  .hints {
+    display: none;
+  }
+
+  .scopes {
+    gap: 0.5rem;
+    padding-block: 0.75rem;
+  }
+
+  .body {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .message {
+    display: none;
+    padding: 1.5rem 1rem;
+  }
+
+  [data-state='empty'] [data-for='empty'],
+  [data-state='none'] [data-for='none'],
+  [data-state='failed'] [data-for='failed'] {
+    display: block;
+  }
+
+  .headline {
+    color: var(--docs-text);
+    font: var(--docs-type-title);
+  }
+
+  .message a {
+    color: var(--docs-link);
+  }
+
+  .message ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    padding: 0.75rem 0 0;
+    list-style: none;
+  }
+
+  pagefind-results :global(ul) {
+    padding: 0;
+    list-style: none;
+  }
+
+  pagefind-results :global(li) {
+    position: relative;
+    min-height: 7.25rem;
+    padding: 0.75rem 1rem;
+  }
+
+  pagefind-results :global(li:hover),
+  pagefind-results :global(li:has(a:focus)) {
+    background-color: var(--docs-selected);
+  }
+
+  pagefind-results :global(li:has(a:focus)) {
+    box-shadow: inset 2px 0 var(--docs-accent-ui);
+  }
+
+  pagefind-results :global(a) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    column-gap: 0.625rem;
+    outline: 0;
+    text-decoration: none;
+  }
+
+  /* The whole row is the link. */
+  pagefind-results :global(a::after) {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  pagefind-results :global(.type) {
+    color: var(--docs-link);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  pagefind-results :global(.title) {
+    color: var(--docs-text);
+    font: var(--docs-type-small-link);
+    overflow-wrap: anywhere;
+  }
+
+  pagefind-results :global(.place) {
+    grid-column: 1 / -1;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+  }
+
+  pagefind-results :global(p) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+
+  pagefind-results :global(mark) {
+    background: none;
+    color: var(--docs-text);
+    font-weight: 500;
+  }
+
+  .foot {
+    justify-content: space-between;
+    min-height: 2.9375rem;
+    border-top: var(--docs-border);
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+  }
+
+  pagefind-summary {
+    margin-inline-start: auto;
+    overflow-wrap: anywhere;
+  }
+
+  @media (min-width: 50rem) {
+    dialog {
+      width: 42.5rem;
+      height: min(46.625rem, 100dvh - 9.5rem);
+      margin: 6.5rem auto auto;
+      border: var(--docs-border);
+      border-radius: var(--docs-radius);
+    }
+
+    /* With hits the height is fixed, or the window would jump with each letter. */
+    dialog:not([data-state='found']) {
+      height: fit-content;
+    }
+
+    .field {
+      height: 3.75rem;
+    }
+
+    .key {
+      display: block;
+    }
+
+    .word {
+      display: none;
+    }
+
+    .scopes {
+      padding-block: 0.5rem;
+    }
+
+    .body {
+      padding: 0.5rem;
+    }
+
+    .hints {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .hints kbd:not(:first-child) {
+      margin-inline-start: 0.75rem;
+    }
+
+    pagefind-results :global(li) {
+      min-height: 4rem;
+      padding: 0.625rem 0.75rem;
+    }
+
+    pagefind-results :global(a) {
+      grid-template-columns: 2.5rem auto minmax(0, 1fr);
+      column-gap: 0.75rem;
+    }
+
+    pagefind-results :global(.place) {
+      grid-column: auto;
+      overflow: hidden;
+      text-align: end;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    pagefind-results :global(p) {
+      padding-inline-start: 3.25rem;
+      -webkit-line-clamp: 1;
+    }
+  }
+</style>

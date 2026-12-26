@@ -109,10 +109,10 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 | (always) | `options: '<PGOPTIONS> -c TimeZone=UTC'`: every session runs in UTC |
 
 - The driver reads only `Schema` and `CancelAbandonedStatements` from `Options`, and passes none of `Options` to `pg`. Every other key is ignored.
-- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, or a connection SQLSTATE such as `08006` or `57P01`), never inside a transaction. A write whose answer was lost with the connection can run twice; see [Retries](../01-connection-and-pooling.md#retries).
+- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, or a connection SQLSTATE such as `08006` or `57P01`), never inside a transaction. A write whose answer was lost with the connection is not sent again: the error reaches the caller; see [Retries](../01-connection-and-pooling.md#retries).
 - Outside a transaction, a statement that got no answer from the server (a client-side timeout) is cancelled on the server and its client destroyed, so the next caller does not queue behind it. `Options.CancelAbandonedStatements: false` turns this off.
 
-The full key list and the cancel rules are in [Connection and pooling](../01-connection-and-pooling.md); the probe and retry loop in [Observability and resilience](../../orm/13-observability-and-resilience.md).
+The full key list and the cancel rules are in [Connection](../01-connection-and-pooling.md); the probe and retry loop in [Observability and resilience](../../orm/13-observability-and-resilience.md).
 
 ## Variations
 
@@ -134,7 +134,7 @@ The full key list and the cancel rules are in [Connection and pooling](../01-con
 
 ## See also
 
-- [Connection and pooling](../01-connection-and-pooling.md)
+- [Connection](../01-connection-and-pooling.md)
 - [Connections](../../orm/01-connections.md): every `db.Connections` key and `@Connection`
 - [Migrations](../../orm/10-migrations.md)
 - [Map a table to a model and query it](../../orm/recipes/01-model-a-table-and-query-it.md)

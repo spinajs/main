@@ -194,3 +194,9 @@ A mutation revalidates the generated infinite hooks under its `invalidate` prefi
 
 - **Your own `useSWRInfinite`.** A hook you write yourself with page keys under the same prefix gets only SWR's own refresh of an infinite entry: its first page (none with `revalidateFirstPage: false`), so its later pages can miss or repeat items. Revalidate it with its own bound `mutate()`, or give its page keys `'infinite'` at index 3, as the generated keys have, so the mutation drops its pages too.
 - **SWR versions.** The invalidation relies on two details of `swr/infinite`: each page is cached under its own key, and a page missing from the cache is fetched again when the infinite entry revalidates. Both hold in swr 2.2.0 and 2.5.1. After an upgrade of swr, check once that a mutation refreshes every loaded page.
+
+## Related
+
+- [Fetch and change data from React](recipes/04-fetch-data-in-react.md): a component that reads and writes, step by step.
+- [Server rendering and prefetching](ssr.md): fill the cache of these hooks on the server.
+- [Mocks](mocks.md): test components that use the hooks without a server.

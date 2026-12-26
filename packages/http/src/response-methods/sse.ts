@@ -4,6 +4,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { HTTP_STATUS_CODE, IResponseOptions, Response } from '../interfaces.js';
 // import from the defining module, not the package barrel ( see file.ts: the barrel re-forms an import cycle )
 import { _setCoockies, _setHeaders } from '../responses.js';
+import { errorReplyFactory } from '../error.js';
 
 export const SSE_DEFAULT_HEARTBEAT_MS = 15_000;
 
@@ -24,6 +25,9 @@ export type SseHandler = (stream: SseStream, req: express.Request) => Promise<vo
 
 const OPEN_STREAMS = new Set<SseStream>();
 const SERVER_CLOSING_EVENT = 'http.server.closing';
+
+// the event stream format also ends a line at a bare CR
+const LINE_BREAK = /\r\n?|\n/g;
 
 export function closeAllSseStreams(): void {
   for (const stream of [...OPEN_STREAMS]) {
@@ -95,7 +99,7 @@ export class SseStream {
     }
 
     const payload = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
-    for (const line of payload.split(/\r?\n/)) {
+    for (const line of payload.split(LINE_BREAK)) {
       frame += `data: ${line}\n`;
     }
 
@@ -104,7 +108,7 @@ export class SseStream {
 
   public comment(text: string): void {
     if (!this._closed) {
-      this.write(`: ${text}\n\n`);
+      this.write(`: ${text.replace(LINE_BREAK, '\n: ')}\n\n`);
     }
   }
 
@@ -176,8 +180,9 @@ export class SseResponse extends Response {
     try {
       await this.handler(stream, req);
     } catch (err) {
-      // headers are already sent, so the http error handler can no longer answer
-      stream.send({ event: 'stream-error', data: { message: (err as Error).message } });
+      // headers are already sent, so the http error handler can no longer answer: the event carries what its reply would
+      const { problem } = errorReplyFactory()(err, req);
+      stream.send({ event: 'stream-error', data: { message: problem.detail } });
       stream.close();
     }
   }

@@ -18,8 +18,7 @@ Bound how long a request may take, shed load before the process drowns, switch t
 
 1. Turn the guards on in a config file of the app:
 
-```ts
-// src/config/resilience.ts
+```ts title="src/config/resilience.ts"
 export default {
   http: {
     // 504 when nothing was sent after 10 s; keep it below the proxy's own timeout

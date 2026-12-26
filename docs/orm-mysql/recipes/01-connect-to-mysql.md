@@ -104,9 +104,9 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 
 - The keys with their own setting win over the same key in `Options`; `timezone` always comes from `TimeZone`.
 - With `TimeZone: 'UTC'` every new pooled connection runs `SET time_zone = '+00:00'` before it serves a statement, and `driver.clock().now()` compiles to `UTC_TIMESTAMP(3)`. A connection whose `SET` fails is destroyed and the statement that took it fails.
-- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`, a `fatal` `mysql2` error, ...), never inside a transaction, and never on a deadlock or lock wait timeout. A write whose answer was lost [can be applied twice](../01-mysql-driver.md#retries).
+- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`, a `fatal` `mysql2` error, ...), never inside a transaction, and never on a deadlock or lock wait timeout. A write whose answer was lost [is not sent again](../01-mysql-driver.md#retries): the error reaches the caller.
 
-The full key list is in [MySQL driver: Configuration](../01-mysql-driver.md#configuration); the probe and retry loop in [Observability and resilience](../../orm/13-observability-and-resilience.md).
+The full key list is in [Connection: Configuration](../01-mysql-driver.md#configuration); the probe and retry loop in [Observability and resilience](../../orm/13-observability-and-resilience.md).
 
 ## Variations
 
@@ -114,7 +114,7 @@ The full key list is in [MySQL driver: Configuration](../01-mysql-driver.md#conf
 - **Read replicas.** Add `Replicas: [{ Host: process.env.DB_REPLICA_HOST }]` to the entry; each replica is merged over the primary's options and opened as its own driver. See [Read replicas](../../orm/24-read-replicas.md).
 - **A `mysql2` option computed at runtime in the driver.** Subclass `MySqlOrmDriver`, override `poolConfig()` and register the class under a new driver string. See [Connection setup: custom implementation](../01-mysql-driver.md#connection-setup-custom-implementation).
 - **`DECIMAL` as numbers.** `Options: { decimalNumbers: true }` makes `mysql2` return numbers, which lose precision above 2^53. The generated response schema still says `string` until a driver subclass redeclares `ResponseSchemaTypes`; see [Response schema types: custom implementation](../05-table-reflection.md#response-schema-types-custom-implementation).
-- **A multi-primary cluster** (Galera, Percona XtraDB Cluster, Group Replication multi-primary). The migration lock uses `GET_LOCK`, which is local to one node. Set `Migration: { Lock: { Mode: 'table' } }` on the entry. See [Migration lock](../README.md#migration-lock).
+- **A multi-primary cluster** (Galera, Percona XtraDB Cluster, Group Replication multi-primary). The migration lock uses `GET_LOCK`, which is local to one node. Set `Migration: { Lock: { Mode: 'table' } }` on the entry. See [Migration lock](../01-mysql-driver.md#migration-lock).
 
 ## Pitfalls
 
@@ -128,7 +128,7 @@ The full key list is in [MySQL driver: Configuration](../01-mysql-driver.md#conf
 
 ## See also
 
-- [MySQL driver](../01-mysql-driver.md)
+- [Connection](../01-mysql-driver.md)
 - [Connections](../../orm/01-connections.md): every `db.Connections` key and `@Connection`
 - [Migrations](../../orm/10-migrations.md)
 - [Reach MySQL through an SSH bastion](02-connect-through-ssh-bastion.md)

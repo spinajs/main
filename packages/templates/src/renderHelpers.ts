@@ -3,9 +3,9 @@ import * as fs from 'fs';
 import { Templates } from './index.js';
 import { IRenderProgress, RenderPhase, RenderProgressCallback } from './progress.js';
 
-/** Load an optional JSON model file, returning an empty object when no readable file is given. */
+/** Load an optional JSON model file: an empty object without a path, an error when the file cannot be read. */
 export function loadJsonModel(modelPath?: string): Record<string, unknown> {
-  if (modelPath && fs.existsSync(modelPath)) {
+  if (modelPath) {
     return JSON.parse(fs.readFileSync(modelPath, { encoding: 'utf-8' }));
   }
 

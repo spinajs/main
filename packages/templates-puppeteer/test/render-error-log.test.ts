@@ -9,7 +9,7 @@ import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration, Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { ICommonTargetOptions, ILogEntry, ISerializedError, Log, Logger, LogTarget } from '@spinajs/log';
-import { IRenderProgress, RenderPhase } from '@spinajs/templates';
+import { IRenderProgress, RenderPhase, Templates } from '@spinajs/templates';
 import { Page } from 'puppeteer';
 
 import { PuppeteerRenderer, IPuppeteerRendererOptions, puppeteerRendererSchema } from '../src/index.js';
@@ -451,6 +451,27 @@ describe('PuppeteerRenderer render errors', function () {
     }
   });
 
+  it('ends the render at once when its page crashes', async () => {
+    const renderer = await DI.resolve(NavigatingRenderer);
+    captured.length = 0;
+
+    const render = renderer.renderWith(
+      join(sandbox, 'crash.render-error-test'),
+      () => undefined,
+      async (page) => {
+        const session = await page.createCDPSession();
+        // the crashed page never answers either call
+        session.send('Page.crash').catch(() => undefined);
+        await page.evaluate('new Promise(() => {})');
+      },
+    );
+    const outcome = await Promise.race([render.then(() => 'rendered', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still pending'), 10000))]);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(outcome).to.eq('rejected');
+    expect(captured.map((entry) => entry.Variables.message)).to.include('Page crashed - closing it');
+  });
+
   it('stops copying a cause chain after ten levels', () => {
     const run = runOf('long chain');
     expect(run.rejected === run.thrown, 'the render rejects with the thrown object').to.eq(true);
@@ -463,6 +484,31 @@ describe('PuppeteerRenderer render errors', function () {
     expect(failedMessages(runOf('userinfo'))).to.deep.eq([`net::ERR_CONNECTION_REFUSED at http://127.0.0.1:${refusedPort}/doc`]);
     expect(failedMessages(runOf('empty'))).to.deep.eq([`net::ERR_EMPTY_RESPONSE at http://127.0.0.1:${emptyPort}/report/***`]);
     expect(failedMessages(runOf('text'))).to.deep.eq([`net::ERR_CONNECTION_REFUSED at http://127.0.0.1:${refusedPort}/text`]);
+  });
+
+  it('keeps a value of `redact` out of the log and the progress when the template fails to compile', async () => {
+    const secret = 'planted reset token';
+    fs.writeFileSync(join(sandbox, 'reset.pug'), "- throw new Error('helper failed on ' + token)\n");
+    await DI.resolve(Templates);
+    const renderer = await DI.resolve(NavigatingRenderer);
+    const progress: IRenderProgress[] = [];
+    captured.length = 0;
+
+    let rejected: unknown;
+    try {
+      await renderer.renderToFile(join(sandbox, 'reset.pug'), { token: secret }, join(sandbox, 'reset.render-error-test'), undefined, {
+        redact: [secret],
+        onProgress: (p) => void progress.push(p),
+      });
+    } catch (err) {
+      rejected = err;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(asError(rejected).message).to.contain('helper failed on [redacted]');
+    expect(captured.filter((entry) => entry.Variables.error !== undefined)).to.not.be.empty;
+    expect(progress.map((p) => p.phase)).to.contain(RenderPhase.Failed);
+    expect(inspect([captured, progress], { depth: 20, showHidden: true, breakLength: Infinity })).to.not.contain(secret);
   });
 
   it('rejects with the navigation error unchanged: it belongs to the application', () => {

@@ -4,7 +4,7 @@ Ten checks before the first deploy. Each item links the page that explains why i
 
 ## Build
 
-- [ ] **Boot in `require` mode.** Set `SPINAJS_MANIFEST_MODE=require` in the runtime image, so the app loads only what the reviewed manifest lists, and a missing or stale manifest fails the boot. [Why](../whats-new-4.0.md#off-prefer-or-require)
+- [ ] **Boot in `require` mode.** Set `SPINAJS_MANIFEST_MODE=require` in the runtime image, so the app loads only what the reviewed manifest lists, and a missing or edited manifest fails the boot. It does not notice source changes made after the build: build the manifest in the same job as the image. [Why](../build-to-running-app.md#off-prefer-or-require)
 - [ ] **`spinajs doctor` is clean in CI.** Run `spinajs doctor --format github` on every pull request; it exits 1 on a rule of severity `error`. [Why](../compiler/doctor.md)
 - [ ] **The manifest diff gates the pull request.** `spinajs manifest:diff <base> <head> --fail-on breaking` fails the job on a breaking change to routes, schemas or permissions. [Why](diff-and-ci.md)
 

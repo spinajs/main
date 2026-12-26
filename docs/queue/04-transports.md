@@ -235,8 +235,7 @@ export class InProcessQueueClient extends QueueClient {
 
 Name the class in the connection entry:
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   queue: {
     default: 'in-process',
@@ -301,6 +300,8 @@ async function harness(): Promise<TransportHarness> {
 
 describeQueueTransportConformance('InProcessQueueClient', harness);
 ```
+
+The optional third argument is a `ConformanceOptions`: its `skip` maps the title of a case your broker cannot run to the reason. `ConformanceCase` is the type of one case: its title, the function that runs it on a harness, and the optional harness method it needs. [Testing a transport](11-delivery-contract.md#testing-a-transport) lists the cases.
 
 ### Transport: extend a shipped one
 

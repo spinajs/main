@@ -89,8 +89,7 @@ export async function authorsByIds(ids: number[]): Promise<Author[]> {
 
 3. Make the findings errors in packages where you want the build to fail on them. A package that opts into strict ORM column types gets `ORM101` and `ORM102` as errors, and `spinajs build` exits with `1` on an error. The opt-in is one declaration file in the package's `src/`, which also turns on [strict typed queries](../../orm/18-typed-queries.md#turn-on-strict-mode):
 
-```ts
-// src/orm-strict.d.ts
+```ts title="src/orm-strict.d.ts"
 export {};
 
 declare module '@spinajs/orm' {

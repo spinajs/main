@@ -144,5 +144,5 @@ export async function bundleInvoices(customerId: string, invoiceNos: string[]) {
 ## Related
 
 - [S3 file provider](01-s3-file-provider.md): the operations listed above.
-- [Custom S3 provider](05-custom-s3-provider.md): more `fsS3` subclass examples.
+- [Extending the S3 provider](05-custom-s3-provider.md): more `fsS3` subclass examples.
 - [`@spinajs/fs`](../fs/README.md): `fsTemp`, `fsNative` and temp cleanup strategies.

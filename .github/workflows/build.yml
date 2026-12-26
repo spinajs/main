@@ -6,21 +6,7 @@ name: build
 # edited in a package without regenerating the lock fails here instead of at
 # publish time.
 #
-# On a push to master a second job then releases the whole monorepo: it bumps
-# every workspace package one patch version in lockstep ( scripts/bump-all.mjs ),
-# commits the bump back to master with [skip ci], and publishes every package
-# with scripts/publish-all.mjs. The bump is committed BEFORE publishing on
-# purpose - publish-all skips versions already on the registry, so a re-run of a
-# half-failed release finishes the remaining packages instead of bumping again
-# and orphaning the half-published version.
-#
-# Requires two repository secrets:
-#   NPM_TOKEN     - npm automation / granular access token with publish rights;
-#                   without it the release job fails fast in publish-all's
-#                   authentication check.
-#   RELEASE_TOKEN - fine-grained PAT ( contents: read/write ) of an account on
-#                   the master ruleset's bypass list; the default GITHUB_TOKEN
-#                   cannot push to master ( PR-only rule, GH013 ).
+# Nothing is released from here: release.yml versions and publishes, by hand.
 
 on:
   push:
@@ -104,8 +90,8 @@ jobs:
       - name: tests of the repository scripts
         run: npm run test:scripts
 
-  # Every package suite must pass before a release. Suites that are red on master are tracked in
-  # scripts/known-failing.json ( warning only ); packages needing external services are skipped under --ci.
+  # Suites that are red on master are tracked in scripts/known-failing.json ( warning only ); packages
+  # needing external services are skipped under --ci.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -177,7 +163,7 @@ jobs:
 
       # Measured 2026-11-04 on a loaded dev host: 14-50 s (avg 25 s) per 200-step scheduler seed plus ~25 s startup,
       # so 8 seeds take ~4 min. The program plan wants 200 seeds per suite; raise --seeds once seeds get cheaper.
-      # One leg per suite; release waits for every leg. The workflow leg runs one seed (see the matrix).
+      # One leg per suite. The workflow leg runs one seed (see the matrix).
       - name: simulate ${{ matrix.suite }} ( ${{ matrix.seeds }} seeds )
         timeout-minutes: 10
         run: npm run sim -- --suite ${{ matrix.suite }} --seeds ${{ matrix.seeds }} --out sim-reports
@@ -189,96 +175,3 @@ jobs:
           name: sim-reports-${{ matrix.suite }}
           path: sim-reports/
           if-no-files-found: ignore
-
-  release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [build, analysis, test, simulation]
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: write
-
-    # Releases queue up and are never cancelled - killing a run halfway through
-    # publishing leaves the registry ahead of the repo.
-    concurrency:
-      group: release-master
-      cancel-in-progress: false
-
-    env:
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-    steps:
-      # The master ruleset only allows changes through pull requests, and the
-      # default GITHUB_TOKEN has no bypass - its push is rejected with GH013.
-      # RELEASE_TOKEN is a fine-grained PAT ( contents: read/write on this repo )
-      # of an account on the ruleset bypass list; checkout persists it as the
-      # push credential. A PAT push also re-triggers workflows ( GITHUB_TOKEN
-      # pushes do not ), so the [skip ci] marker on the bump commit matters.
-      - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.RELEASE_TOKEN || github.token }}
-
-      # registry-url writes an .npmrc that reads NODE_AUTH_TOKEN, which is what
-      # lets publish-all run unattended.
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.x
-          cache: npm
-          registry-url: https://registry.npmjs.org
-
-      - name: install
-        run: npm ci
-
-      # Build artifacts do not cross jobs, so the release compiles its own.
-      - name: build monorepo
-        run: npm run build
-
-      # A re-run of a failed release checks out a master whose HEAD already is
-      # the release commit. Bumping again would move to the NEXT version and
-      # orphan the half-published one ( its exact internal pins would point at
-      # versions that never reached the registry ) - so on a re-run the bump and
-      # the commit are skipped and publish-all just finishes the current version.
-      # A version not yet on the registry (one set by hand, e.g. a new major) is
-      # published as is instead of being bumped past.
-      - name: bump all packages ( lockstep patch )
-        run: |
-          VERSION=$(node -p "require('./packages/orm/package.json').version")
-          if git log -1 --format=%s | grep -qE '^release v[0-9]+\.[0-9]+\.[0-9]+ \[skip ci\]$'; then
-            echo "HEAD is already a release commit - finishing $VERSION without bumping"
-            echo "SKIP_BUMP=1" >> "$GITHUB_ENV"
-          elif [ -z "$(npm view @spinajs/orm@$VERSION version 2>/dev/null)" ]; then
-            echo "$VERSION is not on the registry yet - publishing it without bumping"
-            echo "SKIP_BUMP=1" >> "$GITHUB_ENV"
-          else
-            node scripts/bump-all.mjs
-          fi
-
-      # [skip ci] keeps this commit from triggering the workflow again. Pushing
-      # HEAD:master fails on a non-fast-forward if something landed on master in
-      # the meantime - re-run the job after the next build in that case.
-      - name: commit version bump
-        if: env.SKIP_BUMP != '1'
-        run: |
-          VERSION=$(node -p "require('./packages/orm/package.json').version")
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "release v${VERSION} [skip ci]"
-          git push origin HEAD:master
-
-      - name: publish to npm
-        run: node scripts/publish-all.mjs
-
-      # Last on purpose: a tag marks a version that is fully on the registry. Skipped when the
-      # tag already exists, so re-running a finished release is harmless.
-      - name: tag release
-        run: |
-          VERSION=$(node -p "require('./packages/orm/package.json').version")
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(git ls-remote --tags origin "refs/tags/v${VERSION}")" ]; then
-            echo "tag v${VERSION} already exists - nothing to do"
-          else
-            git tag -a "v${VERSION}" -m "release v${VERSION}"
-            git push origin "refs/tags/v${VERSION}"
-          fi
