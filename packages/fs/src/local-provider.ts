@@ -176,7 +176,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     return this.Options.name;
   }
 
-  // resolvePath leaves relative paths to the cwd when no basePath is set; WORKSPACE_ROOT_PATH only names the dir resolve() creates.
+  // resolvePath leaves relative paths to the cwd when no basePath is set.
   public get BasePath(): string | undefined {
     return pathResolve(this.Options.basePath ?? '');
   }
@@ -202,7 +202,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
       this.Options.basePath = pathResolve(this.Options.basePath);
     }
 
-    const basePath = this.Options.basePath ?? process.env.WORKSPACE_ROOT_PATH ?? process.cwd();
+    const basePath = this.Options.basePath ?? process.cwd();
 
     this.Logger.info({ provider: this.Options.name, basePath }, 'Initializing file provider ${provider} with base path ${basePath}');
 
@@ -213,8 +213,6 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
         'Base path ${basePath} for file provider ${provider} not exists, trying to create base folder',
       );
 
-      // use the computed base path - Options.basePath may be undefined when the
-      // env / cwd fallback was taken
       await mkdir(basePath, { recursive: true });
 
       this.Logger.success({ basePath }, 'Base path ${basePath} created');
