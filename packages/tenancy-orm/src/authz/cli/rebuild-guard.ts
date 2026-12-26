@@ -4,8 +4,7 @@ import { Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { tenantScope } from '@spinajs/tenancy';
 
-// authz-orm's commands that compute a whole authz table from the resource tables. Not exported: the Cli lists every
-// export of a file in system.dirs.cli.
+// authz-orm's commands that compute a whole authz table from the resource tables.
 const WHOLE_TABLE_COMMANDS: readonly string[] = ['authz:ancestors-rebuild', 'authz:ancestors-verify'];
 
 /**
