@@ -1015,7 +1015,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     settleVersion(lock, updateResult, this);
 
     this.writeBackRelationKeys();
-    settleUpdate(hooks, this, updateResult, kept !== undefined && changed.length !== 0);
+    settleUpdate(hooks, this, updateResult, kept !== undefined && changed.length !== 0, restoreStamp);
 
     return updateResult;
   }
@@ -1095,11 +1095,15 @@ export class ModelBase<M = unknown> implements IModelBase {
 
   /**
    * `update()` when every key column holds a key `insert()` would store as it is, otherwise `insert()`. `0` and `''`
-   * are keys, except where `insert()` generates or refuses them (see `storesKeyAsGiven()`).
+   * are keys, except where `insert()` generates or refuses them (see `storesKeyAsGiven()`). A new model whose UPDATE
+   * reached no row is inserted; a loaded one is not, its row was deleted.
    */
   public async insertOrUpdate() {
     if (storesKeyAsGiven(this)) {
-      return await this.update();
+      const result = await this.update();
+      if (!this.IsNew || result.RowsAffected !== 0) {
+        return result;
+      }
     }
     return await this.insert();
   }

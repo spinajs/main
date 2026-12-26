@@ -1051,8 +1051,7 @@ export interface IModelBase {
 
   /**
    *
-   * Shorthand for inserting model when no primary key exists, or update
-   * its value in db if primary key is set
+   * Updates the row with this model's key; inserts a new model without a key or without a row.
    */
   insertOrUpdate(): Promise<IUpdateResult>;
 
