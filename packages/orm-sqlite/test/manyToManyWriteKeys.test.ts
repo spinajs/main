@@ -214,6 +214,25 @@ describe('sqlite many-to-many writes on the key columns the relation names', fun
         ]);
         expect(await labels(relation)).to.deep.eq(['red']);
       });
+
+      for (const write of ['update', 'sync'] as const) {
+        it(`save() after ${write}() writes no link twice and deletes the one of a member removed later`, async () => {
+          await link(blue);
+          const order = await load(relation);
+          order[relation].push(await tag(7));
+          await order[relation][write]();
+
+          await order.save();
+          expect(await links()).to.deep.eq([
+            [owner, blue, 0],
+            [owner, red, null],
+          ]);
+
+          order[relation].remove((t) => t.Id === 7);
+          await order.save();
+          expect(await links()).to.deep.eq([[owner, blue, 0]]);
+        });
+      }
     });
   }
 
