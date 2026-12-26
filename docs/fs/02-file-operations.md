@@ -59,11 +59,11 @@ These calls answer differently per storage. Check them before you move code from
 | Call | `fsNative` | `fsFTP` | `fsS3` | `fsOneDrive` |
 | --- | --- | --- | --- | --- |
 | `exists()` of a folder | `true` | `false` | `false`: only an exact key exists | `true` |
-| `dirExists()` | `true` for a folder | `true` for a folder, `false` for the root | always `true` | `true` for a folder |
+| `dirExists()` | `true` for a folder | `true` for a folder | always `true` | `true` for a folder |
 | `list()` | names of files and folders | names of files and folders | full keys of the objects directly under the path (`reports/a.pdf`), no folders | names of files and folders |
 | `rm()` of a missing path | succeeds | rejects with the server's error, usually `550` | succeeds | succeeds |
 
-For a folder, `isDir()` answers like `dirExists()`, except on `fsS3`, where it is always `false`. To ask whether a folder holds something, call `hasEntries()`: it works on all four, except for the root of `fsFTP`, where it is `false`.
+For a folder, `isDir()` answers like `dirExists()`, except on `fsS3`, where it is always `false`. To ask whether a folder holds something, call `hasEntries()`: it works on all four.
 
 ## Write stream options
 

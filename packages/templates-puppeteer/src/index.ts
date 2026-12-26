@@ -468,6 +468,11 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
         const stack = error instanceof Error && error.stack !== undefined ? loggableText(error.stack) : undefined;
         this.Log.error({ reason, stack }, 'Page error: ${reason}');
       },
+      // a crashed page answers no call: closing it rejects the one that waits
+      error: () => {
+        this.Log.error('Page crashed - closing it');
+        page.close().catch(noop);
+      },
       response: (response: HTTPResponse) => this.Log.trace({ status: response.status(), url: loggableEndpoint(response.url()) }, '${status} ${url}'),
       requestfailed: (request: HTTPRequest) => {
         const failure = request.failure();
@@ -478,6 +483,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
     // Add listeners
     page.on('console', listeners.console);
     page.on('pageerror', listeners.pageerror);
+    page.on('error', listeners.error);
     page.on('response', listeners.response);
     page.on('requestfailed', listeners.requestfailed);
 
@@ -486,6 +492,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
       try {
         page.off('console', listeners.console);
         page.off('pageerror', listeners.pageerror);
+        page.off('error', listeners.error);
         page.off('response', listeners.response);
         page.off('requestfailed', listeners.requestfailed);
       } catch (err) {
