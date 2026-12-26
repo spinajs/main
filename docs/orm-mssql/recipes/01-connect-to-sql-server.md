@@ -9,7 +9,7 @@ Point a `db.Connections` entry at `orm-driver-mssql` and every model, query and 
 
 ## What you need
 
-- Packages: `@spinajs/orm`, `@spinajs/orm-mssql`, `@spinajs/configuration`, `@spinajs/di`
+- Packages: `@spinajs/orm`, `@spinajs/orm-mssql`, `@spinajs/log`, `@spinajs/configuration`, `@spinajs/di`
 - A database and a SQL login that may create tables in it (migrations run as this login).
 - Optional: the CA certificate that signed the server's certificate, when it is not a public CA.
 
@@ -18,7 +18,7 @@ Point a `db.Connections` entry at `orm-driver-mssql` and every model, query and 
 1. Install the driver next to the ORM:
 
 ```sh
-npm install @spinajs/orm @spinajs/orm-mssql
+npm install @spinajs/orm @spinajs/orm-mssql @spinajs/log
 ```
 
 2. Add the connection in your configuration class. Read the host, the login and the CA file path from environment variables; never put them in the file.
@@ -65,13 +65,14 @@ export class ShopDatabaseConfiguration extends FrameworkConfiguration {
 }
 ```
 
-3. Import `@spinajs/orm-mssql` once, before the ORM resolves. The import registers `MsSqlOrmDriver` in the container under `orm-driver-mssql`.
+3. Import `@spinajs/orm-mssql` once, before the ORM resolves. The import registers `MsSqlOrmDriver` in the container under `orm-driver-mssql`. Import `@spinajs/log` as well: `Orm` needs a registered logger to boot.
 4. Apply the migrations with `npx spinajs migrate-up`. `Orm` refuses to start while migrations are pending.
 5. Resolve `Orm` and check the connection. `ping()` runs `SELECT 1` and answers `false` instead of throwing.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { ConnectionState, Orm } from '@spinajs/orm';
+import '@spinajs/log';
 import '@spinajs/orm-mssql';
 
 export async function shopDatabaseStatus() {
