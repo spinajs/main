@@ -20,6 +20,7 @@ import { applyKeysetPredicate, assertKeysetNotNull, decodeCursor, keysetColumns,
 import type { KeysetColumn } from '../keyset.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { hasPk } from '../primary-keys.js';
+import { whereVisible } from '../visibility.js';
 import { executeRecorded, inMigrationRun } from '../schema-touches.js';
 import { ReplicaRouter, wroteInScope } from '../replica-router.js';
 import { QueryResultCache } from '../result-cache.js';
@@ -1131,12 +1132,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     if (this._database) {
       probe.database(this._database);
     }
-    // createQuery's visibility filters, which this module cannot import
     const descriptor = extractModelDescriptor(this._model);
-    for (const hidden of [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt]) {
-      if (hidden && descriptor?.Columns?.some((c) => c.Name === hidden)) {
-        probe.whereNull(hidden);
-      }
+    if (descriptor) {
+      whereVisible(probe, descriptor);
     }
     // not `*`: a column computed at read time can refuse its own row data, which says nothing about the cursor
     probe.select(columns[0].column);

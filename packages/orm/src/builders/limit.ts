@@ -64,18 +64,7 @@ export class LimitBuilder<T> implements ILimitBuilder<T> {
   }
 
   public async firstOrThrow(error: Error | ((output: ICompilerOutput) => Error)) {
-    const result = await this.first();
-    if (result === undefined) {
-
-      if (typeof error === 'function') {
-        throw error(
-          (this as unknown as SelectQueryBuilder).toDB()
-        );
-      } else
-        throw error;
-    }
-
-    return result;
+    return this.takeFirst().orThrow(error);
   }
 
   public getLimits() {
