@@ -103,7 +103,7 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 - `stat()` leaves `Version` and `AdditionalData` unset.
 - `list()` returns entry names from `readdir`, not full paths.
 - `read()` without `encoding` returns a `Buffer`.
-- `readStream()` throws `IOFail` for a missing file before it opens the stream. Later read errors arrive as stream `error` events.
+- `readStream()` throws `IOFail` for a missing file or a directory before it opens the stream. Later read errors arrive as stream `error` events.
 - `rm()` deletes recursively and ignores a missing path. A busy file is retried 3 times, after 1, 2 and 3 seconds. Other failures are wrapped in `IOFail`.
 - `download()` returns the resolved local path and copies nothing.
 - `upload(..., { exclusive: true })` copies with `COPYFILE_EXCL`, so the existence check and the copy are one atomic call.
