@@ -18,7 +18,7 @@ other files use fakes.
   `_findEntry()`.
 - **The working directory is shared state.** A task starts in the root, changes to the parent with `_setWorkingDir` or
   `_ensureDir`, then uses `path.basename`.
-- **`doStat` lists the parent directory** and returns `null` for a missing name: `LIST <dir>` answers with the content
+- **`_findEntry` lists the parent directory** and returns `undefined` for a missing name, `doStat` throws `IOFail` then: `LIST <dir>` answers with the content
   of a directory, not with its entry.
 - **`copy` and `move` with `dstFs` call `refuseSameFile` first.** Two entries for one server and one user name the same
   file, and the move would delete it.

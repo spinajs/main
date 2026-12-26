@@ -301,8 +301,8 @@ export class fsFTP extends fs {
    * @param path - path to check
    */
   protected async doExists(p: string): Promise<boolean> {
-    const result = await this.stat(p);
-    return result?.IsFile ?? false;
+    const entry = await this._atRoot(() => this._findEntry(p));
+    return entry?.isFile ?? false;
   }
 
   protected async doDirExists(p: string): Promise<boolean> {
@@ -384,17 +384,10 @@ export class fsFTP extends fs {
       return false;
     }
     // One after the other: a wrapper around this provider shares its connection.
-    const source = await this.stat(path);
-    const target = await dstFs.stat(dest);
+    const source = await this._atRoot(() => this._findEntry(path));
+    const { Size, AdditionalData: target } = await dstFs.stat(dest);
     // basic-ftp fills modifiedAt only from MLSD; rawModifiedAt is always set (to the minute under LIST)
-    const raw = (s: IStat) => (s.AdditionalData instanceof FileInfo ? s.AdditionalData.rawModifiedAt : undefined);
-    // doStat() answers null for a missing path
-    return (
-      source?.IsFile === true &&
-      source.Size === target.Size &&
-      source.ModifiedTime?.toISO() === target.ModifiedTime?.toISO() &&
-      raw(source) === raw(target)
-    );
+    return source?.isFile === true && target instanceof FileInfo && source.size === Size && source.rawModifiedAt === target.rawModifiedAt;
   }
 
   /**
@@ -439,8 +432,8 @@ export class fsFTP extends fs {
       return true;
     }
 
-    const stat = await this.stat(dir);
-    return stat?.IsDirectory ?? false;
+    const entry = await this._atRoot(() => this._findEntry(dir));
+    return entry?.isDirectory ?? false;
   }
 
   /** The entry of `file` in the listing of its folder, undefined when there is no such entry or folder. */
@@ -464,19 +457,19 @@ export class fsFTP extends fs {
    */
   protected async doStat(file: string): Promise<IStat> {
     const found = await this._atRoot(() => this._findEntry(file));
-    if (found) {
-      return {
-        IsDirectory: found.isDirectory,
-        IsFile: found.isFile,
-        Size: found.size,
-        AccessTime: undefined,
-        ModifiedTime: DateTime.fromJSDate(found.modifiedAt!),
-        CreationTime: undefined,
-        AdditionalData: found,
-      };
+    if (!found) {
+      throw new IOFail(`Cannot stat ${file}, its folder on ftp server ${this.Options.host} lists no such entry`);
     }
 
-    return null as any;
+    return {
+      IsDirectory: found.isDirectory,
+      IsFile: found.isFile,
+      Size: found.size,
+      AccessTime: undefined,
+      ModifiedTime: DateTime.fromJSDate(found.modifiedAt!),
+      CreationTime: undefined,
+      AdditionalData: found,
+    };
   }
 
   public tmppath(): string {
