@@ -55,6 +55,7 @@ describe('puppeteer renderer configuration schema', () => {
       renderDurationWarning: 5000,
       navigationTimeout: 30000,
       renderTimeout: 30000,
+      blockedAddresses: [],
       debug: { close: true },
     });
   });
@@ -72,6 +73,14 @@ describe('puppeteer renderer configuration schema', () => {
       'templates.shot.renderTimeout',
       'templates.shot.static.portRange.1',
     ]);
+  });
+
+  it('takes addresses and subnets as blockedAddresses and refuses anything else', async () => {
+    const blockedAddresses = ['10.0.0.0/8', '169.254.169.254', '::1', 'fc00::/7', '::ffff:10.0.0.1'];
+    expect((await boot({ templates: { shot: { blockedAddresses } } })).section).to.deep.include({ blockedAddresses });
+
+    const invalid = ['localhost', '*.example.org', '10.0.0.1-10.0.0.9', '10.0.0.0/', '10', ''];
+    expect((await boot({ templates: { shot: { blockedAddresses: invalid } } })).violations).to.deep.equal(invalid.map((_, i) => `templates.shot.blockedAddresses.${i}`));
   });
 
   it('adds the keys of a subclass', async () => {

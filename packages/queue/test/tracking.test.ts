@@ -310,6 +310,62 @@ describe('queue tracking (producer generates JobId, consumer find-or-create)', f
     expect(row.Status).to.equal('success');
   });
 
+  // a broker's scheduler hands out the same body, so the same JobId, on every repeat
+  for (const [kind, schedule] of [
+    ['cron', { ScheduleCron: '0 6 * * *' }],
+    ['period', { SchedulePeriod: 60_000, ScheduleRepeat: 3 }],
+  ] as const) {
+    it(`dedup ON: every repeat of a ${kind} job runs, on one row`, async () => {
+      const queue = await q();
+      const spy = sinon.spy(TrackedJob.prototype, 'execute');
+
+      await queue.consume(TrackedJob);
+      const jobId = await TrackedJob.emit({ ...schedule });
+
+      const c = await client();
+      await c.deliver(c.Emitted[0]);
+      await c.deliver(c.Emitted[0]);
+
+      expect(spy.callCount).to.equal(2);
+      const rows = await JobModel.all();
+      expect(rows.map((r) => [r.JobId, r.Status])).to.deep.equal([[jobId, 'success']]);
+    });
+  }
+
+  it('a repeat after a dead run starts with all its attempts', async () => {
+    const queue = await q();
+    hookCalls.length = 0;
+
+    await queue.consume(HookedJob);
+    const jobId = await HookedJob.emit({ ScheduleCron: '0 6 * * *' });
+
+    const c = await client();
+    for (let i = 0; i < 3; i++) await expect(c.deliver(c.Emitted[0])).to.be.rejectedWith('boom');
+
+    expect(hookCalls.map((x) => [x.attempt, x.isFinal])).to.deep.equal([
+      [1, false],
+      [2, true],
+      [1, false],
+    ]);
+    const row = await JobModel.where({ JobId: jobId }).firstOrFail();
+    expect(row.Status).to.equal('retrying');
+    expect(row.Attempt).to.equal(1);
+  });
+
+  it('dedup ON: a redelivery of a job with only a ScheduleDelay is skipped', async () => {
+    const queue = await q();
+    const spy = sinon.spy(TrackedJob.prototype, 'execute');
+
+    await queue.consume(TrackedJob);
+    await TrackedJob.emit({ ScheduleDelay: 1000 });
+
+    const c = await client();
+    await c.deliver(c.Emitted[0]);
+    await c.deliver(c.Emitted[0]);
+
+    expect(spy.callCount).to.equal(1);
+  });
+
   it('onFailed is called per failure with correct attempt / isFinal', async () => {
     const queue = await q();
     await queue.consume(HookedJob);

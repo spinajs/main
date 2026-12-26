@@ -2908,9 +2908,6 @@
   "packages/configuration-aws-secretmanager-protocol/src/utils.ts": {
     "prefer-const": {
       "count": 1
-    },
-    "preserve-caught-error": {
-      "count": 1
     }
   },
   "packages/configuration-aws-secretmanager-protocol/test/configuration-source.test.ts": {
@@ -2947,11 +2944,8 @@
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "no-useless-escape": {
-      "count": 20
+      "count": 2
     }
   },
   "packages/configuration-db-source/src/bootstrap.ts": {
@@ -4512,7 +4506,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 31
+      "count": 21
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -4757,15 +4751,6 @@
   },
   "packages/log/src/targets/wrappers/FallbackGroupTarget.ts": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
@@ -6262,17 +6247,8 @@
     }
   },
   "packages/orm/src/interfaces.ts": {
-    "@typescript-eslint/ban-ts-comment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 3
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     },
     "prettier/prettier": {
       "count": 1
@@ -6357,9 +6333,6 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3
     },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    },
     "no-useless-assignment": {
       "count": 1
     }
@@ -6397,7 +6370,7 @@
       "count": 13
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 3
+      "count": 2
     },
     "prettier/prettier": {
       "count": 1
@@ -7468,9 +7441,6 @@
   "packages/telemetry-common/src/metrics.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
     }
   },
   "packages/telemetry-common/test/metrics.test.ts": {
@@ -7608,17 +7578,6 @@
   "packages/telemetry/test/support/telemetry-harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 3
-    }
-  },
-  "packages/templates-csv/src/index.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/templates-handlebars/src/helpers/date.ts": {

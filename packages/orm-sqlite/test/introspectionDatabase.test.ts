@@ -60,13 +60,14 @@ const sqlite = () => db().Connections.get('sqlite') as SqliteOrmDriver;
 const run = (stmt: string, params: unknown[] = []) => sqlite().executeOnDb(stmt, params, QueryContext.Schema);
 const rowsOf = (stmt: string) => sqlite().executeOnDb(stmt, [], QueryContext.Select) as Promise<Array<Record<string, unknown>>>;
 
-/** The statements the driver ran during `fn`. */
+/** The statements the driver ran during `fn`; a catalog read as its pragma and arguments, eg. `table_info ["p_up","s"]`. */
 async function statementsDuring(fn: () => Promise<unknown>): Promise<string[]> {
   const driver = sqlite();
   const original = driver.executeOnDb.bind(driver);
   const seen: string[] = [];
   const stub = sinon.stub(driver, 'executeOnDb').callsFake((stmt: string, params: unknown[], context: QueryContext) => {
-    seen.push(stmt);
+    const pragma = /^SELECT \* FROM pragma_(\w+)\(\?, \?\)$/.exec(stmt);
+    seen.push(pragma ? `${pragma[1]} ${JSON.stringify(params)}` : stmt);
     return original(stmt, params, context);
   });
   try {
@@ -169,10 +170,10 @@ describe('sqlite introspection of a table in an attached database', function () 
     it('reads through the pragmas of that schema', async () => {
       expect(await statementsDuring(() => sqlite().schema().tableInfo('p_up', 's'))).to.deep.equal([
         "SELECT 1 AS found FROM (SELECT name FROM pragma_database_list UNION SELECT 'temp') WHERE name = ? COLLATE NOCASE",
-        'PRAGMA "s".table_info("p_up");',
-        'PRAGMA "s".index_list("p_up")',
-        'PRAGMA "s".index_info("sqlite_autoindex_p_up_1")',
-        'PRAGMA "s".foreign_key_list("p_up")',
+        'table_info ["p_up","s"]',
+        'index_list ["p_up","s"]',
+        'index_info ["sqlite_autoindex_p_up_1","s"]',
+        'foreign_key_list ["p_up","s"]',
       ]);
     });
 
@@ -258,7 +259,7 @@ describe('sqlite introspection of a table in an attached database', function () 
       let columns: Awaited<ReturnType<SqliteCatalogReader['tableInfo']>> = [];
       const statements = await statementsDuring(async () => (columns = await sqlite().schema().tableInfo('p_pin')));
 
-      expect(statements).to.deep.equal(['PRAGMA table_info("p_pin");', 'PRAGMA index_list("p_pin")', 'PRAGMA index_info("sqlite_autoindex_p_pin_1")', 'PRAGMA foreign_key_list("p_pin")']);
+      expect(statements).to.deep.equal(['table_info ["p_pin",null]', 'index_list ["p_pin",null]', 'index_info ["sqlite_autoindex_p_pin_1",null]', 'foreign_key_list ["p_pin",null]']);
       expect(columns.map((c) => [c.Name, c.Unique])).to.deep.equal([
         ['Id', false],
         ['Code', true],
@@ -271,7 +272,7 @@ describe('sqlite introspection of a table in an attached database', function () 
       let indexes: Awaited<ReturnType<SqliteCatalogReader['tableIndexes']>> = [];
       const statements = await statementsDuring(async () => (indexes = await sqlite().schema().tableIndexes('p_pin')));
 
-      expect(statements).to.deep.equal(['PRAGMA index_list("p_pin")', 'PRAGMA index_info("sqlite_autoindex_p_pin_1")', 'PRAGMA table_info("p_pin")']);
+      expect(statements).to.deep.equal(['index_list ["p_pin",null]', 'index_info ["sqlite_autoindex_p_pin_1",null]', 'table_info ["p_pin",null]']);
       expect(indexes.map((i) => i.columns)).to.deep.equal([['Id'], ['Code']]);
     });
 
@@ -279,7 +280,7 @@ describe('sqlite introspection of a table in an attached database', function () 
       let keys: Awaited<ReturnType<SqliteCatalogReader['tableForeignKeys']>> = [];
       const statements = await statementsDuring(async () => (keys = await sqlite().schema().tableForeignKeys('p_pin')));
 
-      expect(statements).to.deep.equal(['PRAGMA foreign_key_list("p_pin")']);
+      expect(statements).to.deep.equal(['foreign_key_list ["p_pin",null]']);
       expect(keys.map((k) => [k.column, k.table])).to.deep.equal([['ParentId', 'p_pin']]);
     });
 
