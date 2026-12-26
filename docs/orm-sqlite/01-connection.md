@@ -136,7 +136,7 @@ Overridable members of `SqliteOrmDriver`:
 | `executeOnDb(stmt, params, context)` | public | hold an outside writer statement while a transaction is open, then `runStatement()` | add tracing; call `super.executeOnDb()` |
 | `runStatement(stmt, params, context)` | protected | retry `SQLITE_BUSY` outside a transaction, convert `Date` bindings, send on `handleFor(context)`, shape the result, map errors with `mapSqliteError()`; never held | map more errors |
 | `usesWriter(context)` | protected | `true` for non-`Select`, inside transactions and when there are no read handles; side-effect free | route differently; both `handleFor()` and the writer gate in `executeOnDb()` follow it, so they stay in sync. See [Read handle pool](02-read-pool.md#services-and-extension-points) |
-| `isRetryableError(err)` | public | `SQLITE_BUSY` outside a transaction; always `false` inside one | retry more error codes; keep the refusal inside a transaction |
+| `isTransportError(err)` | protected | `SQLITE_BUSY` and the other codes of `RETRYABLE_ERROR_CODES`; `isRetryableError(err)` asks it outside a transaction only | retry more error codes |
 | `handleFor(context)` | protected | the writer when `usesWriter(context)`, else round-robin read handle | pick among read handles differently; to send a query to the writer, override `usesWriter()` instead, or the writer gate does not hold it |
 | `beginStatement(options?)` | protected | `BEGIN TRANSACTION` | `BEGIN IMMEDIATE TRANSACTION`; see [Transactions](03-transactions.md#transaction-primitives-custom-implementation) |
 | `SqliteTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `DELETE FROM <table> WHERE 0` inside the transaction: takes the `RESERVED` lock | leave as is |

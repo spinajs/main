@@ -233,15 +233,6 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
-  public isRetryableError(err: unknown): boolean {
-    // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    return super.isRetryableError(err);
-  }
-
   /** `sqlite3` binds a bigint as NULL. As text it takes the column's affinity, like the value of an `@Int64()` column. */
   protected toDriverParams(params: unknown[] | undefined): unknown[] {
     return super.toDriverParams(params).map((p) => (typeof p === 'bigint' ? p.toString() : p));

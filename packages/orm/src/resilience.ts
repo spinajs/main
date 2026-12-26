@@ -1,3 +1,5 @@
+import { someCause } from '@spinajs/exceptions';
+
 /**
  * Lifecycle state of a driver's connection to its database.
  */
@@ -62,24 +64,10 @@ export function backoffDelay(attempt: number, base: number, max: number): number
   return Math.min(base * Math.pow(2, attempt), max);
 }
 
-/**
- * Walks an error and its `inner` / `cause` chain looking for a retryable code. Driver errors are
- * frequently wrapped ( OrmException carries the original in `inner` ), so a shallow check misses
- * exactly the cases that matter.
- */
+/** Whether `err`, or an error it wraps, has a code of {@link RETRYABLE_ERROR_CODES}. */
 export function isRetryableErrorCode(err: unknown): boolean {
-  let current: any = err;
-  let depth = 0;
-
-  while (current && depth < 5) {
-    const code = current.code ?? current.errno;
-    if (typeof code === 'string' && RETRYABLE_ERROR_CODES.has(code)) {
-      return true;
-    }
-
-    current = current.inner ?? current.cause;
-    depth++;
-  }
-
-  return false;
+  return someCause(err, (e) => {
+    const code = e.code ?? e.errno;
+    return typeof code === 'string' && RETRYABLE_ERROR_CODES.has(code);
+  });
 }

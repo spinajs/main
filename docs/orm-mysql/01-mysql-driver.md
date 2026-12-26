@@ -176,7 +176,7 @@ export class ShopConfiguration extends FrameworkConfiguration {
 | Session zone | `pinSessionZone(pool)`, `acquire(done, pool?)` (protected) | `SET time_zone` per new connection unless `TimeZone` is `SYSTEM`; `acquire()` waits for it and destroys a connection on which it failed | | `openPool()` calls both. A pool built without `pinSessionZone()` hands out connections in the server's zone, whatever `TimeZone` says. |
 | Auto-increment step | `trackAutoIncrementStep(pool)` (protected) | one `SET` per new connection that turns on the session tracker for `auto_increment_increment`; a failure leaves the step unknown and the connection usable | | `openPool()` calls it. A pool built without it reports no keys for multi-row inserts. See [The step of a connection](04-inserts-and-generated-keys.md#the-step-of-a-connection). |
 | Error mapping | `mapMySqlError(err, driver, query, bindings)` (exported function) | the table in [Errors](#errors) | | Not a DI service. Catch the ORM errors instead; override `executeOnDb()` only to map more `errno` values. |
-| Retry policy | `isRetryableError(err)` (public engine hook) | shared codes, `fatal` errors, never inside a transaction or for a write that was sent and got no answer | | Override, call `super.isRetryableError(err)` first so the transaction guard stays. Set `Resilience.MaxRetries: 0` to turn retries off. |
+| Retry policy | `isTransportError(err)` (protected engine hook), asked by `isRetryableError(err)` | shared codes, `fatal` errors, never inside a transaction or for a write that was sent and got no answer | | Override, and call `super.isTransportError(err)` to keep the shipped codes. Set `Resilience.MaxRetries: 0` to turn retries off. |
 | Pool gauges | `poolMetrics()` (public) | reads `mysql2`'s internal `_allConnections`, `_freeConnections`, `_connectionQueue`; zeros when they are absent | | Override when you swap the pool implementation. Must never throw. |
 | Health probe | `ping()` (public) | `SELECT 1` once, no retry | | Override to probe something stronger, eg. a replica's lag. Must return `false`, not throw. |
 | Response schema types | `ResponseSchemaTypes` (public, readonly) | `decimal`, `newdecimal`, `numeric` as `{ type: 'string' }` | | Redeclare in a subclass. See [Table reflection](05-table-reflection.md). |
@@ -215,10 +215,11 @@ Use it from a connection entry:
 
 ### Retry policy: custom implementation
 
-Override `isRetryableError()` to retry more error codes. Return `true` only when the server did not apply the statement; a retried write that did apply runs twice.
+Override `isTransportError()` to retry more error codes. `isRetryableError()` asks it only outside a transaction, and never for a write that was sent and got no answer. Return `true` only when the server did not apply the statement; a retried write that did apply runs twice.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
+import { someCause } from '@spinajs/exceptions';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 /** After a writer failover the old writer turns read-only and rejects writes with code ER_OPTION_PREVENTS_STATEMENT. */
@@ -227,25 +228,8 @@ const FAILOVER_CODES = new Set(['ER_OPTION_PREVENTS_STATEMENT', 'ER_SERVER_SHUTD
 @Injectable('orm-driver-mysql')
 @NewInstance()
 export class FailoverAwareMySqlDriver extends MySqlOrmDriver {
-  public isRetryableError(err: unknown): boolean {
-    if (super.isRetryableError(err)) {
-      return true;
-    }
-
-    // super() already said no inside a transaction; keep that answer
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    let current: any = err;
-    for (let depth = 0; current && depth < 5; depth++) {
-      if (FAILOVER_CODES.has(current.code)) {
-        return true;
-      }
-      current = current.inner ?? current.cause;
-    }
-
-    return false;
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => FAILOVER_CODES.has(String(e.code)));
   }
 }
 ```

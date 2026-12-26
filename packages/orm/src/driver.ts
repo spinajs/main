@@ -8,7 +8,7 @@ import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryB
 import type { Builder } from './builders.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
-import { StreamNotSupported } from './exceptions.js';
+import { StreamNotSupported, WriteOutcomeUnknown } from './exceptions.js';
 import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
@@ -208,10 +208,19 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   /**
-   * True when the error means the transport died rather than the statement being wrong. Engine hook: drivers override
-   * it to add dialect-specific codes; `ConnectionLifecycle.withReconnect()` asks it.
+   * Whether `ConnectionLifecycle.withReconnect()` may run a statement again: the transport died, no transaction is open
+   * (the statement would be applied outside of it) and it is not a write that the server may have applied.
    */
   public isRetryableError(err: unknown): boolean {
+    if (this.Transactions.Current || err instanceof WriteOutcomeUnknown) {
+      return false;
+    }
+
+    return this.isTransportError(err);
+  }
+
+  /** Engine hook: whether the error means the transport died rather than the statement being wrong. Drivers add their own signs. */
+  protected isTransportError(err: unknown): boolean {
     return isRetryableErrorCode(err);
   }
 

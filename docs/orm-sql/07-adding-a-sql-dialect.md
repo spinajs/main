@@ -56,7 +56,7 @@ sequenceDiagram
 | `_begin`, `_commit`, `_rollback`, `_dispose` | Open, end and release a transaction. | MySQL / PostgreSQL carry a pooled connection on the context |
 | `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint` | Savepoints by name. | MSSQL: `SAVE TRANSACTION`, no-op release |
 | `poolMetrics()` | `{ Size, InUse, Waiting }`; must not throw. | `PostgresOrmDriver.poolMetrics()` |
-| `isRetryableError(err)` | Which errors `Lifecycle.withReconnect()` retries; `false` inside a transaction. | `MySqlOrmDriver`, `PostgresOrmDriver` |
+| `isTransportError(err)` | Optional: which errors mean a lost connection, beyond the codes of `RETRYABLE_ERROR_CODES`. `isRetryableError(err)` asks it, and refuses every retry inside a transaction. | `MySqlOrmDriver`, `PostgresOrmDriver` |
 | `executeStreamOnDb(stmt, params, { batchSize })` | Optional: rows from a cursor, with the `streaming` flag. See [Streaming](01-sql-driver.md#streaming). | MySQL and MSSQL (`RowQueue` over row events), PostgreSQL (`pg-cursor`), SQLite (a stepped statement) |
 | `explain(sql, bindings, rawSql?)` | Optional: the plan slow-query capture records, normalized to a `QueryPlan`. Send it with `this.runExplain('<EXPLAIN prefix>', sql, bindings, rawSql)`. | SQLite, MySQL, PostgreSQL |
 | `resolve()` | `super.resolve()`, then the dialect registrations. | all four |
@@ -170,7 +170,7 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 - Register after `super.resolve()`: the container returns the last registration of a token.
 - Registrations live in `this.Container`, the driver's child container; other connections are unaffected.
 - `executeOnDb()` must read `this.Transactions.Current`: inside `driver.transaction()` every statement, including those `driver.Transactions` sends for nested savepoints, must use the transaction's connection.
-- `Lifecycle.withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it. Return `false` also for `WriteOutcomeUnknown`, and throw it for a write that was sent (`!isRead(stmt, context)`) and got no answer, because the server may have run it.
+- `Lifecycle.withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. `isRetryableError()` refuses a retry inside a transaction, where the statement would be replayed outside it, and after `WriteOutcomeUnknown`. Throw that error for a write that was sent (`!isRead(stmt, context)`) and got no answer, because the server may have run it.
 - `ITransactionContext.depth` is owned by the base class. A single-handle driver (SQLite) returns `{ depth: 0 }` from `_begin()` and declares `concurrentTransactions: false`, so the core never opens a second transaction on its handle.
 - The reader's `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.
 - The reader's `tableInfo()` must return `null` for a missing table, and never throw for one: `Orm.reloadTableInfo()` and the migration service read a missing table from the `null`, and `db.StrictTableCheck` turns it into the boot error.
@@ -179,7 +179,7 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 
 ## Best practices
 
-- Copy the shape of `PostgresOrmDriver`: it uses `toDriverParams()`, `Lifecycle.withReconnect()`, `isRetryableError()`, `poolMetrics()`, `Lifecycle.observeAcquireSeconds()`, `Lifecycle.setState()` and maps every error with `mapPostgresError()`.
+- Copy the shape of `PostgresOrmDriver`: it uses `toDriverParams()`, `Lifecycle.withReconnect()`, `isTransportError()`, `poolMetrics()`, `Lifecycle.observeAcquireSeconds()`, `Lifecycle.setState()` and maps every error with `mapPostgresError()`.
 - Export your error mapper (`mapPostgresError`, `mapMySqlError`, `mapMsSqlError`, `mapSqliteError` are exported) so tools that run raw client calls can map the same way.
 - Claim a shared class explicitly (`register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler)`) when its SQL is valid for your engine, and say so in a comment. Nothing is inherited by accident.
 - Export your compilers and statements from the package entry so users can extend them. `@spinajs/orm-mssql` keeps most of its own internal, so those cannot be subclassed from outside.
@@ -583,7 +583,7 @@ export class AnsiDbOrmDriver extends SqlDriver {
       }
     } catch (err) {
       // the transport failed after the write was sent: the server may have run it
-      if (release && !this.isRead(stmt, context) && super.isRetryableError(err)) {
+      if (release && !this.isRead(stmt, context) && this.isTransportError(err)) {
         throw new WriteOutcomeUnknown(this.Options, stmt, params, err);
       }
       throw mapAnsiError(err, this.Options, stmt, params);
@@ -592,13 +592,6 @@ export class AnsiDbOrmDriver extends SqlDriver {
         connection?.release();
       }
     }
-  }
-
-  public isRetryableError(err: unknown): boolean {
-    if (this.Transactions.Current || err instanceof WriteOutcomeUnknown) {
-      return false;
-    }
-    return super.isRetryableError(err);
   }
 
   public async connect(): Promise<OrmDriver> {
