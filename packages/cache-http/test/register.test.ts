@@ -32,7 +32,6 @@ class Filtered extends BaseController {}
 const SHARED = { ttl: '1m', scope: 'shared', sharedBecause: 'the test reply is public' } as const;
 
 const route = (type: RouteType, middlewares: IMiddlewareDescriptor[], parameters: IRouteParameter[] = []): IRoute => ({
-  InternalType: type,
   Type: type,
   Method: 'list',
   Path: 'list',

@@ -36,7 +36,7 @@ function mounted(options: IRateLimitOptions, configured: unknown) {
   Object.defineProperty(mw, 'Validator', { value: validator });
   const set: string[] = [];
   const enabled = mw.isEnabled({} as IRoute, {} as IController);
-  if (enabled) mw.onRegister({ InternalType: 'get' } as unknown as IRoute, '/auth/oidc/:provider');
+  if (enabled) mw.onRegister({ Type: 'get' } as unknown as IRoute, '/auth/oidc/:provider');
   const call = () => mw.onBefore({ req: { socket: { remoteAddress: '192.0.2.9' } }, res: { set: (name: string) => set.push(name) }, storage: { realIp: '192.0.2.9' } } as unknown as IMiddlewareContext);
   return { mw, enabled, set, call };
 }

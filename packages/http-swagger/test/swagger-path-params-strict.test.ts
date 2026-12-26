@@ -37,7 +37,6 @@ describe('Swagger strict path parameter resolution', function () {
     const method = opts.method ?? 'handler';
     const route: IRoute = {
       Path: opts.path,
-      InternalType: RouteType.GET,
       Type: RouteType.GET,
       Method: method,
       Parameters: new Map(opts.params.map((p) => [p.Index, p])),

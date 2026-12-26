@@ -125,7 +125,7 @@ export default {
 | `@Req()` | parameter | none | The Express request. |
 | `@Res()` | parameter | none | The Express response. |
 | `@PKey(type = ParameterType.FromParams)` | parameter | the parameter source | Number with schema `{ type: 'number', minimum: 0 }`. |
-| `@Uuid(type = ParameterType.FromParams, version = UuidVersion.v4)` | parameter | the parameter source; version (recorded, not checked) | 36-character UUID string with lower-case hex digits. |
+| `@Uuid(type = ParameterType.FromParams)` | parameter | the parameter source | 36-character UUID string with lower-case hex digits, of any version. |
 | `@Type(type)` | parameter | a class or `Array.ofType(X)` | Overrides the runtime type, which TypeScript erases for arrays. Combine with another parameter decorator. |
 | `@HeadersField()` | parameter | none | All headers, `req.headers`. |
 | `@QueryField()` | parameter | none | The whole `req.query`. |

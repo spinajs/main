@@ -24,7 +24,7 @@ async function routesOf(dir: string): Promise<Mounted[]> {
       const descriptor = Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, value.prototype) as IControllerDescriptor | undefined;
       if (!descriptor?.Routes) continue;
       const base = descriptor.BasePath || value.name.toLowerCase();
-      for (const [, route] of descriptor.Routes) out.push({ controller: value.name, route: `${String(route.InternalType).toUpperCase()} ${buildRoutePath(base, route)}` });
+      for (const [, route] of descriptor.Routes) out.push({ controller: value.name, route: `${String(route.Type).toUpperCase()} ${buildRoutePath(base, route)}` });
     }
   }
   return out;

@@ -628,19 +628,7 @@ export enum RouteType {
    */
   HEAD = 'head',
 
-  /**
-   * FILE method - spine special route type. Internall its simple GET method, but informs that specified route returns binary file
-   */
-  FILE = 'file',
-
   UNKNOWN = 'unknown',
-}
-
-export enum UuidVersion {
-  v1,
-  v3,
-  v4,
-  v5,
 }
 
 /**
@@ -906,13 +894,7 @@ export interface IRoute {
   Path: string | undefined;
 
   /**
-   * HTTP request method, used internally. Not visible to others.
-   */
-  InternalType: RouteType;
-
-  /**
-   * SPINAJS API method type, mostly same as HTTP type, but can be non standard type eg. FILE
-   * This type is visible outside in api discovery.
+   * HTTP method of the route, `unknown` until a method decorator sets it
    */
   Type: RouteType;
 

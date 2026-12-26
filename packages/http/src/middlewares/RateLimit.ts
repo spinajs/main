@@ -283,7 +283,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
   public onRegister(route: IRoute, path: string): void {
     const settings = this.resolveSettings();
     this.perRequest = this.isBranched();
-    this.routeBase = `rate:${String(route.InternalType).toUpperCase()} ${path}`;
+    this.routeBase = `rate:${String(route.Type).toUpperCase()} ${path}`;
     if (settings !== false) this.route = `${this.routeBase}:${settings.limit}/${settings.windowSeconds}`;
   }
 

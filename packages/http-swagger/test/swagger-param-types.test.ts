@@ -25,7 +25,6 @@ describe('Swagger custom route-arg types (registerOpenApiParamType)', function (
     const route = {
       Path: opts.path ?? 'items',
       Type: opts.type ?? RouteType.PUT,
-      InternalType: opts.type ?? RouteType.PUT,
       Method: 'handler',
       Parameters: new Map(opts.params.map((p) => [p.Index, p])),
       Middlewares: [],

@@ -90,7 +90,7 @@ export class CacheControl extends RouteMiddleware {
   }
 
   public override isEnabled(route: IRoute, _controller: IController): boolean {
-    return route.Type === RouteType.GET || route.Type === RouteType.HEAD || route.Type === RouteType.FILE;
+    return route.Type === RouteType.GET || route.Type === RouteType.HEAD;
   }
 
   public onAfter({ req, res, response, error }: IReplyContext): void {
