@@ -7,7 +7,7 @@ import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@sp
 
 import { AuthenticationStrategy, StrategyRegistry, isCredentialSelector } from '../../src/index.js';
 import type { Credentials, StrategyOutcome, ThrottleKey } from '../../src/index.js';
-import { configuredChild, invalidOf, violationPaths } from '../behaviour/harness.js';
+import { UncheckedConfiguration, configuredChild, invalidOf, violationPaths } from '../behaviour/harness.js';
 
 const expect = chai.expect;
 
@@ -243,7 +243,19 @@ describe('StrategyRegistry', function () {
     });
 
     it('fails on an identical entry listed twice, also when the configuration skipped the schema', async () => {
-      await bootFails([LOCAL, LOCAL], 'authn.strategies lists name "local" twice');
+      const child = DI.RootContainer.child();
+      try {
+        child.register(UncheckedConfiguration).as(Configuration);
+        (await child.resolve(Configuration)).set('authn.strategies', [LOCAL, LOCAL]);
+        const error = await child.resolve(StrategyRegistry).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        expect(error).to.be.instanceOf(Error);
+        expect((error as Error).message).to.contain('authn.strategies lists name "local" twice');
+      } finally {
+        await child.dispose();
+      }
     });
 
     it('fails on a strategy whose interactive is not a boolean', async () => {

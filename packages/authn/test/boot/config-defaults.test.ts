@@ -4,7 +4,6 @@ import { createRequire } from 'node:module';
 import { DI } from '@spinajs/di';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 
-import shipped from '../../src/config/authn.js';
 import { AUTHN_CONFIGURATION_SCHEMA, AuthnConfigBootstrapper, DEFAULT_MEMORY_THROTTLE, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS } from '../../src/index.js';
 import { configuredChild, configurationOf, violationPaths } from '../behaviour/harness.js';
 
@@ -35,50 +34,44 @@ function check(config: Json): { ok: boolean; paths: string[]; config: Json } {
 
 const BACKOFF = { free: 5, baseDelayMs: 1000, maxDelayMs: 60000 };
 
-describe('authn shipped config', () => {
-  const authn = (shipped as Json).authn as Json;
-
-  it('ships only the keys whose 3.0 shape authn owns', () => {
-    expect(Object.keys(shipped)).to.deep.eq(['authn']);
-    expect(Object.keys(authn).sort()).to.deep.eq(['audit', 'freshAuth', 'impersonation', 'linking', 'login', 'mfa', 'strategies', 'throttle']);
-    expect(Object.keys(authn.mfa)).to.deep.eq(['policy']);
+describe('authn configuration defaults', () => {
+  it('come from the schema', () => {
+    const { token: _token, keys: _keys, ...authn } = check({}).config;
+    expect(authn).to.deep.eq({
+      strategies: [],
+      mfa: { policy: { service: 'DefaultMfaPolicy', force: false, forceForRoles: [], methods: ['password'] }, steps: [] },
+      throttle: {
+        login: { account: { free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }, ip: { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 } },
+        mfa: { account: { free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }, ip: { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 } },
+        reset: { account: { free: 1, baseDelayMs: 60000, maxDelayMs: 3600000 }, ip: { free: 5, baseDelayMs: 10000, maxDelayMs: 900000 } },
+        reauth: { account: { free: 3, baseDelayMs: 1000, maxDelayMs: 300000 } },
+        register: { account: { free: 3, baseDelayMs: 60000, maxDelayMs: 3600000 }, ip: { free: 10, baseDelayMs: 30000, maxDelayMs: 3600000 } },
+        resetAfterSeconds: 86400,
+        global: null,
+        maxRows: 1000000,
+        memory: { sweepBatch: 8, fullRetrySeconds: 60, holdOffMs: 1000 },
+      },
+      freshAuth: { maxAgeSeconds: 300 },
+      linking: { jit: false, byVerifiedEmail: false },
+      login: { requireVerifiedAddress: false },
+      impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 },
+      audit: { listenerTimeoutMs: 2000 },
+      http: {},
+      session: { expiration: { maxLifetime: 480 } },
+      webhooks: [],
+    });
   });
 
-  it('lists no strategy: config arrays concatenate, so the app lists each one itself', () => {
-    expect(authn.strategies).to.deep.eq([]);
-  });
-
-  it('names no throttle service: the core picks the one besides MemoryAuthnThrottle when unset (K6)', () => {
-    expect(authn.throttle).to.not.have.property('service');
-  });
-
-  it('keeps the throttle block equal to the schema defaults, maxRows aside', () => {
-    const { maxRows, memory, ipv6Prefix, ...limits } = check({}).config.throttle;
-    expect(maxRows).to.eq(DEFAULT_THROTTLE_MAX_ROWS);
-    // Unset on purpose: authn then takes http.throttle.ipv6Prefix.
-    expect(ipv6Prefix).to.eq(undefined);
-    expect(authn.throttle).to.deep.eq({ ...limits, memory });
+  it('are the values the throttle uses without a configuration', () => {
+    const { maxRows, memory, ...limits } = check({}).config.throttle;
     expect(limits).to.deep.eq(clone(DEFAULT_THROTTLE_PARAMS));
+    expect(maxRows).to.eq(DEFAULT_THROTTLE_MAX_ROWS);
     expect(memory).to.deep.eq(clone(DEFAULT_MEMORY_THROTTLE));
   });
 
-  it('keeps the other values equal to the code defaults', () => {
-    expect(authn.freshAuth).to.deep.eq(check({}).config.freshAuth);
-    expect(check({}).config.freshAuth).to.deep.eq({ maxAgeSeconds: 300 });
-    expect(authn.audit).to.deep.eq(check({}).config.audit);
-    expect(authn.impersonation).to.deep.eq({ requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 });
-    expect(authn.linking).to.deep.eq({ jit: false, byVerifiedEmail: false });
-    expect(authn.login).to.deep.eq(check({}).config.login);
-    expect(authn.login).to.deep.eq({ requireVerifiedAddress: false });
-    expect(authn.mfa.policy).to.deep.eq({ service: 'DefaultMfaPolicy', force: false });
-    expect((check({}).config.mfa as Json).policy).to.deep.include({ forceForRoles: [], methods: ['password'] });
-    expect(authn).to.not.have.property('config');
-  });
-
-  it('passes the schema unchanged', () => {
-    const r = check(authn);
-    expect(r.paths).to.deep.eq([]);
-    expect(r.config).to.deep.eq({ ...clone(authn), mfa: { ...clone(authn.mfa), policy: { ...clone((authn.mfa as Json).policy as Json), forceForRoles: [], methods: ['password'] }, steps: [] }, throttle: { ...clone(authn.throttle), maxRows: DEFAULT_THROTTLE_MAX_ROWS }, token: check({}).config.token, keys: check({}).config.keys, http: {}, session: { expiration: { maxLifetime: 480 } }, webhooks: [] });
+  // Unset, the core picks the throttle besides MemoryAuthnThrottle, and http.throttle.ipv6Prefix applies.
+  it('name no throttle service and no ipv6Prefix', () => {
+    expect(check({}).config.throttle).to.not.have.any.keys('service', 'ipv6Prefix');
   });
 });
 

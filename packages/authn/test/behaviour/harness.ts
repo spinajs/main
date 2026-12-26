@@ -121,7 +121,16 @@ export function configurationOf(values: Record<string, unknown>, env?: string, i
   } as unknown as Class<Configuration>;
 }
 
-/** Registers the authn schema in `child`, as the AuthnConfigBootstrapper does for the app. */
+/** A Configuration that loads nothing and checks no schema, for what reads a value that no schema filled or refused. */
+export class UncheckedConfiguration extends FrameworkConfiguration {
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
+  protected validate(): void {}
+}
+
+/** Registers the authn schema in `child`, as importing @spinajs/authn does for the app. */
 export function useAuthnSchema(child: IContainer): void {
   child.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
 }

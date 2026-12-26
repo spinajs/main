@@ -5,7 +5,6 @@ import { CONFIGURATION_SCHEMA } from '@spinajs/configuration';
 import type { IConfigurationSchema } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
-import shipped from '../src/config/authz-orm.js';
 import { AUTHZ_CHANGELOG_CONFIGURATION_SCHEMA, AUTHZ_ORM_CONFIGURATION_SCHEMA, AuthzOrmConfigBootstrapper } from '../src/index.js';
 import { AUTHZ_VERIFY_CONFIGURATION_SCHEMA } from '../src/verify/schema.js';
 
@@ -38,24 +37,17 @@ function check(schema: object, config: Json): { ok: boolean; paths: string[]; co
 }
 
 const SECTIONS = [
-  ['orm', AUTHZ_ORM_CONFIGURATION_SCHEMA],
-  ['changelog', AUTHZ_CHANGELOG_CONFIGURATION_SCHEMA],
-  ['verify', AUTHZ_VERIFY_CONFIGURATION_SCHEMA],
+  ['orm', AUTHZ_ORM_CONFIGURATION_SCHEMA, { domain: 'root', accessField: '$access', requireHistory: false, rls: { session: false } }],
+  ['changelog', AUTHZ_CHANGELOG_CONFIGURATION_SCHEMA, { retentionDays: 400, policyVersion: 'record' }],
+  ['verify', AUTHZ_VERIFY_CONFIGURATION_SCHEMA, { guardAdminWrites: false, assertions: 'authz.assertions.js', onUndecided: 'reject', bound: 3, timeoutMs: 10000 }],
 ] as const;
 
-describe('authz-orm shipped config', () => {
-  const authz = (shipped as { authz: Record<string, Json> }).authz;
-
-  it('ships exactly the sections whose schemas authz-orm registers', () => {
-    expect(Object.keys(shipped)).to.deep.eq(['authz']);
-    expect(Object.keys(authz)).to.deep.eq(SECTIONS.map(([name]) => name));
-    for (const [name, schema] of SECTIONS) expect(schema.$configurationModule).to.eq(`authz.${name}`);
-  });
-
-  for (const [name, schema] of SECTIONS) {
-    it(`keeps authz.${name} equal to its schema defaults`, () => {
-      expect(authz[name]).to.deep.eq(check(schema, {}).config);
-      expect(check(schema, authz[name]).paths).to.deep.eq([]);
+describe('authz-orm configuration defaults', () => {
+  for (const [name, schema, defaults] of SECTIONS) {
+    it(`authz.${name} takes them from its schema`, () => {
+      expect(schema.$configurationModule).to.eq(`authz.${name}`);
+      expect(check(schema, {}).config).to.deep.eq(defaults);
+      expect(check(schema, defaults).paths).to.deep.eq([]);
     });
   }
 

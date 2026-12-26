@@ -20,7 +20,7 @@ What happens on first use:
 
 ## Configuration
 
-`authn.mfa.totp` and `authn.mfa.encryptionKey` are part of the `@spinajs/authn` config schema. The package config file repeats the `authn.mfa.totp` defaults and adds its CLI folder to `system.dirs.cli`.
+`authn.mfa.totp` and `authn.mfa.encryptionKey` are part of the `@spinajs/authn` config schema. The package config file adds its CLI folder to `system.dirs.cli`.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
