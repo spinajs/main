@@ -90,9 +90,8 @@ export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: Extract
   const options = decorator && optionsArgOf(decorator, ctx);
   if (!decorator || !options) return {};
   if (decorator.name === 'SocketAccess') return socketOptionsOf(options, ctx);
-  if (!ts.isObjectLiteralExpression(options)) return {};
-  const resourceExpr = propertyInitializer(options, 'resource');
-  const resource = resourceExpr && extractorOf(resourceExpr, ctx);
+  const read = memberOf(options, 'resource', { checker: ctx.checker, info: () => undefined });
+  const resource = read.set && read.value ? extractorOf(read.value, ctx) : undefined;
   const anonymous = propertyInitializer(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
   return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}) };
 }
