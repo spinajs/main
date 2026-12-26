@@ -3,18 +3,11 @@ import { NewInstance } from '@spinajs/di';
 /**
  * Quotes identifiers — table, column and alias names — the way one dialect spells them.
  *
- * Resolved from the DRIVER's container like every other compiler and statement, so a
- * driver picks its quoting the same way it picks its SQL. This used to be a module-level
- * function in `@spinajs/orm-sql` that emitted backticks and was imported directly by
- * nearly every shared statement and compiler — including MSSQL's own, which therefore
- * produced `` `table` `` where SQL Server needs `[table]`. Shadowing a compiler cannot
- * shadow a function it calls internally, so quoting had to become a service before the
- * "each driver registers its own dialect" rule could hold for identifiers at all.
- *
- * There is deliberately NO default registration. Backticks are MySQL and SQLite;
- * brackets are MSSQL; the ANSI double quote is rejected by MySQL unless `ANSI_QUOTES` is
- * on. Nothing is portable here, so nothing is inherited: a driver that registers no
- * quoter fails loudly on its first query instead of emitting another dialect's SQL.
+ * Resolved from the driver's container like every other compiler and statement, so each connection quotes in its own
+ * dialect. A driver must register its own: backticks are MySQL and SQLite, brackets are MSSQL, and MySQL rejects the
+ * ANSI double quote unless `ANSI_QUOTES` is on, so nothing is portable enough for a default registration. Without
+ * one, the statements and compilers of `@spinajs/orm-sql` fail when the first query compiles; only the text
+ * {@link quoterOf} covers still gets backticks.
  */
 @NewInstance()
 export abstract class IdentifierQuoter {
@@ -43,8 +36,9 @@ export abstract class IdentifierQuoter {
 const LEGACY_BACKTICK_QUOTER = { quote: (name: string) => `\`${name}\``, quoteQualified: (name: string) => `\`${name}\`` };
 
 /**
- * The quoter of a builder's driver, for SQL the orm core writes as RawQuery text. A driver
- * without one (the core's own fake drivers) keeps the backticks this text always had.
+ * The quoter of a builder's driver, for the SQL the orm core writes itself as RawQuery text, such as relation
+ * conditions. The backticks without a registered quoter are for the core's own fake drivers, not a default a real
+ * driver can rely on.
  */
 export function quoterOf(builder: unknown): IdentifierQuoter {
   const container = (builder as { Driver?: { Container?: { hasRegistered(s: unknown): boolean; resolve<T>(s: unknown): T } } } | undefined)?.Driver?.Container;
