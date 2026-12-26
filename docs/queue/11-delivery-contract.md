@@ -24,7 +24,7 @@ Every `retry` and `dead-letter` decision carries these headers. The transport ad
 
 | Header | Value |
 | --- | --- |
-| `x-error` | the error's message, or its name when the message is empty, cut at 1024 characters (`DELIVERY_ERROR_MAX_LENGTH`); for an unparseable body it starts with `unparseable message body:`; `unknown error` for a rejection value that cannot be turned into text |
+| `x-error` | the error's message, or its class name when the message is empty, cut at 1024 characters (`DELIVERY_ERROR_MAX_LENGTH`); for an unparseable body it starts with `unparseable message body:`; a thrown object that is not an `Error` gives only its type, such as `[object Object]` |
 | `x-spinajs-message-id` | the message's `MessageId`, when it has one |
 | `x-retry-count` | the next attempt for a retry, the last attempt for a dead letter; absent for an unparseable body |
 | `x-forced-count` | on a forced retry, the received count plus one; `0` on any other decision of a copy that carried one; absent otherwise. `forcedCountOf(headers)` reads it, `0` without one |
