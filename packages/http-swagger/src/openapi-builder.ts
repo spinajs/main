@@ -684,7 +684,6 @@ ${line}` : line;
   private mapRouteType(type: RouteType): string | null {
     switch (type) {
       case RouteType.GET:
-      case RouteType.FILE:
         return 'get';
       case RouteType.POST:
         return 'post';

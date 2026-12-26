@@ -18,7 +18,7 @@ function mountedRoutes(controller: OidcController): RouteIndex {
   for (const [, route] of controller.Descriptor.Routes) {
     const path = buildRoutePath(controller.BasePath, route);
     const mounted = router.route(path);
-    (mounted as unknown as Record<string, (h: express.RequestHandler) => void>)[String(route.InternalType)]((_req, _res, next) => next());
+    (mounted as unknown as Record<string, (h: express.RequestHandler) => void>)[String(route.Type)]((_req, _res, next) => next());
     index.add(mounted, controller, route, path);
   }
   root.use(router);

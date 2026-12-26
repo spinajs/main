@@ -47,7 +47,7 @@ export function mountRoutes(index: RouteIndex, controllers: readonly BaseControl
     for (const [, route] of c.Descriptor.Routes) {
       const path = buildRoutePath(c.BasePath, route, prefix);
       const mounted = router.route(path);
-      (mounted as unknown as Record<string, (h: express.RequestHandler) => void>)[String(route.InternalType)](NEXT);
+      (mounted as unknown as Record<string, (h: express.RequestHandler) => void>)[String(route.Type)](NEXT);
       index.add(mounted, c, route, path);
     }
     root.use(router);

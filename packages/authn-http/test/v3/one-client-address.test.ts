@@ -174,7 +174,7 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
       const limit = bindConfigurationContainer(new RateLimitMiddleware(1, 60), container);
       Object.defineProperty(limit, 'Store', { value: new MemoryThrottleStore() });
       Object.defineProperty(limit, 'Validator', { value: await container.resolve(DataValidator) });
-      limit.onRegister({ InternalType: 'post' } as unknown as IRoute, '/auth/login');
+      limit.onRegister({ Type: 'post' } as unknown as IRoute, '/auth/login');
       const hit = async (client: string) => {
         const req = reqFrom(PROXY, client);
         run(req);

@@ -13,7 +13,6 @@ describe('Swagger parameters, bodies and paths', function () {
     const route = {
       Path: opts.path ?? 'items',
       Type: opts.type ?? RouteType.GET,
-      InternalType: opts.type ?? RouteType.GET,
       Method: 'handler',
       Parameters: new Map((opts.params ?? []).map((p) => [p.Index, p])),
       Middlewares: [],

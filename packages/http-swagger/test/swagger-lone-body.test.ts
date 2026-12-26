@@ -39,7 +39,6 @@ function documentOf(args: Arg[], params: Record<string, { name: string; descript
   const route: IRoute = {
     Path: 'orders',
     Type: RouteType.POST,
-    InternalType: RouteType.POST,
     Method: 'create',
     Parameters: new Map(args.map((arg, Index): [number, IRouteParameter] => [Index, { Index, ...arg }])),
     Middlewares: [],

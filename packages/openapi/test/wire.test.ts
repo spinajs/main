@@ -131,7 +131,7 @@ describe('manifestToOpenApi wire bindings', () => {
       expect(descriptor.Routes.size).to.equal(entry.routes.length);
       for (const [, route] of descriptor.Routes) {
         const served = openApiPath(servedPath(buildRoutePath(controllerMountPath(descriptor.BasePath, ctor.name), route)));
-        const op = doc.paths![served]?.[route.InternalType as 'get' | 'post'];
+        const op = doc.paths![served]?.[route.Type as 'get' | 'post'];
         expect(op?.operationId, `${String(route.Method)} at ${served}`).to.equal(`${ctor.name.replace(/Controller$/, '')}_${String(route.Method)}`);
         const kinds = [...route.Parameters.values()].sort((a, b) => a.Index - b.Index).map((p) => p.Type);
         expect(entry.routes.find((r) => r.handler === route.Method)!.params.map((p) => p.kind)).to.deep.equal(kinds);

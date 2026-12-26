@@ -26,7 +26,6 @@ function operation(params: IRouteParameter[], doc: Partial<IMethodDocumentation>
   const route: IRoute = {
     Path: path,
     Type: RouteType.POST,
-    InternalType: RouteType.POST,
     Method: 'create',
     Parameters: new Map(params.map((p) => [p.Index, p])),
     Middlewares: [],

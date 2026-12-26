@@ -93,7 +93,7 @@ function reportUntyped(route: IRoute, { controller, log }: ManifestRuntimeTypesO
 export async function routesWithRuntimeTypes(options: ManifestRuntimeTypesOptions): Promise<Routes> {
   const effective = effectiveManifestOf(options.container);
   // As in routesWithRequired(): an unknown route type must fail in resolve() before a configured mount path is read.
-  const unknownType = [...options.routes.values()].some((r) => r.InternalType === RouteType.UNKNOWN);
+  const unknownType = [...options.routes.values()].some((r) => r.Type === RouteType.UNKNOWN);
   const untyped = [...options.routes].filter(([, route]) => isUntyped(route) || (Boolean(effective?.manifest) && !unknownType && mayBeDateTime(route)));
   if (untyped.length === 0) return options.routes;
 
@@ -124,7 +124,7 @@ function parametersWithRequired(route: IRoute, entry: RouteEntry | undefined): I
 export function routesWithRequired(options: Pick<ManifestRuntimeTypesOptions, 'container' | 'lineage' | 'routes' | 'mountPath'>): Routes {
   const manifest = effectiveManifestOf(options.container)?.manifest;
   // An unknown route type must still fail in resolve() before a configured mount path is read.
-  if (!manifest || [...options.routes.values()].some((r) => r.InternalType === RouteType.UNKNOWN)) return options.routes;
+  if (!manifest || [...options.routes.values()].some((r) => r.Type === RouteType.UNKNOWN)) return options.routes;
 
   let mountPath: string | undefined;
   const marked: Routes = new Map();

@@ -137,7 +137,7 @@ export abstract class BaseController extends AsyncService implements IController
       // Fail fast: an unknown route type means the route decorator never set a
       // valid express method — mounting the rest of the controller while
       // silently dropping this route would hide the bug.
-      if (route.InternalType === RouteType.UNKNOWN) {
+      if (route.Type === RouteType.UNKNOWN) {
         throw new RouteRegistrationException(`Unknown route type for ${controller}::${String(route.Method)}`);
       }
 
@@ -170,7 +170,7 @@ export abstract class BaseController extends AsyncService implements IController
 
       // What router[method](path, ...) does, keeping the Express route the RouteIndex finds the route by.
       const mounted = this._router.route(path);
-      (mounted as any)[route.InternalType as string](handlers);
+      (mounted as any)[route.Type as string](handlers);
       this._routeIndex?.add(mounted, this, route, path);
     }
   }

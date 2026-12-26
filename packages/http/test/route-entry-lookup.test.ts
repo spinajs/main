@@ -8,7 +8,7 @@ import { RouteType, type IRoute } from '../src/interfaces.js';
 const CONTROLLERS = 50;
 
 function routeOf(method: string): IRoute {
-  return { InternalType: RouteType.GET, Method: method, Middlewares: [], Parameters: new Map(), Path: '', Policies: [], Type: RouteType.GET, Options: null, Schema: null };
+  return { Method: method, Middlewares: [], Parameters: new Map(), Path: '', Policies: [], Type: RouteType.GET, Options: null, Schema: null };
 }
 
 /** Each entry counts the reads of its class name, the key every lookup compares. */

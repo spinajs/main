@@ -12,7 +12,7 @@ A controller is a class that extends `BaseController`; each decorated method is 
 2. It keeps the first entry per class **name** and registers each class with `DI.register(type).as(BaseController)`.
 3. It resolves `Array.ofType(BaseController)`. A class registered as an override of another controller replaces it here (see [Overriding a controller](#overriding-a-package-controller)). An instance whose `@MountWhen` condition returned `false`, created because something else registered it as `BaseController`, builds its router in step 4 but is left out of step 5, so no route of it is mounted.
 4. For each instance, `BaseController.resolve()` builds the router. Per route it:
-   - throws `RouteRegistrationException` when no HTTP method decorator ran (`InternalType` is `unknown`);
+   - throws `RouteRegistrationException` when no HTTP method decorator ran (`Type` is `unknown`);
    - computes the path with `buildRoutePath()`;
    - resolves the route's [middlewares](14-route-middlewares.md) and [policies](13-policies.md) from DI and keeps the middlewares whose `isEnabled()` returns `true`;
    - mounts this handler chain: `beforePolicy` middlewares → policy gate → `outer` middlewares → `inner` middlewares (for each one `onAround`, then `onBefore`) → the action → [route error handlers](11-error-handling.md#route-error-handlers) (`@OnError` and `http.errors.handlers`) → response handler → error handler. The response and error handlers send their reply through the [reply pipeline](14-route-middlewares.md#how-it-works), which runs the middlewares' `onAfter` first.

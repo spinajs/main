@@ -30,7 +30,7 @@ interface IRun {
 // chai-http types the response headers as any.
 const header = (res: { header: unknown }, name: string) => (res.header as Record<string, string | undefined>)[name];
 
-const ROUTE = { InternalType: 'post', Method: 'login' } as unknown as IRoute;
+const ROUTE = { Type: 'post', Method: 'login' } as unknown as IRoute;
 
 const descriptorOf = (type: object) => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, (type as { prototype: object }).prototype) as IControllerDescriptor;
 const routeMiddlewaresOf = (type: object, method: string) => descriptorOf(type).Routes.get(method)!.Middlewares;
@@ -818,7 +818,7 @@ describe('RateLimitMiddleware', () => {
       const store = new MemoryThrottleStore();
       const login = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/login');
       const other = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/other');
-      const sameRouteGet = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/login', { InternalType: 'get' } as unknown as IRoute);
+      const sameRouteGet = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/login', { Type: 'get' } as unknown as IRoute);
       const hourly = await registered(await makeMiddleware({ limit: 1, windowSeconds: 3600 }, {}, store), '/auth/login');
 
       for (const mw of [login, other, sameRouteGet, hourly]) expect((await run(mw)).passed).to.eq(true);
