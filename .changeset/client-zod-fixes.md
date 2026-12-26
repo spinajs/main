@@ -8,4 +8,4 @@ A coerced declaration that has a `not`, `anyOf`, `oneOf`, `allOf` or `if` with a
 
 The output of a coerced `allOf` is the value Ajv leaves in its variable after every member, so `contains`, `uniqueItems` and `patternProperties` read what the server reads. `ajvUniqueItems` takes the primitive item types and, like Ajv, skips the items of another type.
 
-A replay that would build itself again through a recursive `$ref` is cut like one past the depth limit (`ZOD005`); `emitZod` no longer overflows the stack on a declaration whose `if` tests a `$ref` to itself. `contains` on an empty array follows Ajv inside a loop over items or keys (the first one is refused, a later one passes).
+A replay that would build itself again through a recursive `$ref` is cut like one past the depth limit (`ZOD005`); `emitZod` no longer overflows the stack on a declaration whose `if` tests a `$ref` to itself.

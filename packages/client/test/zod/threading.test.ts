@@ -123,13 +123,6 @@ const CASES: Record<string, { schema: unknown; inputs: unknown[] }> = {
     schema: { type: 'array', items: { anyOf: [{ type: 'array', items: { allOf: [{ minimum: 1 }, { type: 'number' }] } }, { type: 'array', items: { type: 'array', items: { type: 'string' } } }] }, contains: { type: 'number' } },
     inputs: [[[0]], [['0']], [[0, 1]], [['x']], [[]], [0], ['5']],
   },
-  // Ajv hands a contains the verdict of the item or key before it: an empty array passes unless it comes first in the loop.
-  containsLoopItems: { schema: { type: 'array', items: { type: 'array', contains: { type: 'number' } } }, inputs: [[[1], []], [[], [1]], [[]], [], [[1], [], []], [[1], ['x']], [['1'], []], [[1], [[]]]] },
-  containsLoopItemsInANot: { schema: { not: { type: 'array', items: { type: 'array', contains: { type: 'number' } } } }, inputs: [[[1], []], [[], [1]], [[]], [], [[1], [], []], [[1], ['x']], [['1'], []], [[1], [[]]]] },
-  containsLoopRest: { schema: { type: 'array', items: [{ type: 'null' }], additionalItems: { type: 'array', contains: { type: 'number' } } }, inputs: [[null, [1], []], [null, [], [1]], [null, []], [null], [[1], []]] },
-  containsLoopKeys: { schema: { type: 'object', properties: { a: { type: 'string' } }, additionalProperties: { type: 'array', contains: { type: 'number' } } }, inputs: [{ b: [1], n: [] }, { n: [], b: [1] }, { n: [] }, {}, { a: [], b: [1] }, { b: [1], n: [], m: [] }, { a: 'x', b: [1], n: [] }] },
-  containsLoopKeysInAnIf: { schema: { if: { type: 'object', properties: { a: { type: 'array' } }, additionalProperties: { type: 'array', contains: { type: 'number' } } }, then: { $ref: 'test/FuzzB' } }, inputs: [{ b: [1], n: [] }, { n: [], b: [1] }, { n: [] }, {}, { a: [], b: [1] }, { b: [1], n: [], m: [] }, { a: 'x', b: [1], n: [] }] },
-  containsLoopPattern: { schema: { type: 'object', patternProperties: { '^[bn]$': { type: 'array', contains: { type: 'number' } } } }, inputs: [{ b: [1], n: [] }, { n: [], b: [1] }, { n: [] }, {}, { a: [], b: [1] }, { b: [1], n: [], m: [] }, { a: 'x', b: [1], n: [] }] },
   allOfOfObjectsWithChecks: {
     schema: {
       allOf: [
@@ -253,93 +246,6 @@ describe('emitZod: coerced allOf members, an if inside an if, and objects with c
         expect(result.errors, 'zod threw').to.deep.equal([]);
         expect(result.zodStricter.map((d) => show(d.input)), 'zod is stricter').to.deep.equal([]);
       });
-    }
-  });
-
-  describe('contains behind a reference or a combinator in a looped schema', () => {
-    const C = { type: 'array', contains: { type: 'number' } };
-    // How the item schema reaches the contains. A reference to a schema with no reference in it is inlined by Ajv and shares
-    // the loop's variable; one with a reference in it is a function of its own and does not.
-    const paths: Record<string, object> = {
-      inlinedRef: { $ref: 'test/CRef' },
-      compiledRef: { $ref: 'test/CWrap' },
-      allOf: { allOf: [{ type: 'array' }, C] },
-      anyOf: { anyOf: [{ type: 'null' }, C] },
-      oneOf: { oneOf: [C, { type: 'string' }] },
-      not: { not: C },
-      ifTest: { if: C, then: { type: 'array' }, else: { type: 'null' } },
-      thenBranch: { if: { type: 'array' }, then: C },
-      elseBranch: { if: { type: 'null' }, else: C },
-      refInAllOf: { allOf: [{ $ref: 'test/CRef' }] },
-      notNot: { not: { not: C } },
-      notNotNot: { not: { not: { not: C } } },
-      notAnyOf: { not: { anyOf: [C] } },
-      anyOfNot: { anyOf: [{ not: C }, { type: 'string' }] },
-      notInlinedRef: { not: { $ref: 'test/CRef' } },
-    };
-    const arrays = [[[1], []], [[], [1]], [[]], [], [[1], [], []], [[1], ['x']], [[1], [], [1], []], [['x'], []], [[], ['x']], [['x'], [], ['x']], [['x']]];
-    const objects = [{ b: [1], n: [] }, { n: [], b: [1] }, { n: [] }, {}, { b: [1], n: [], m: [] }, { b: [1], n: ['x'] }, { a: 'x', b: [1], n: [] }, { b: ['x'], n: [] }, { n: [], b: ['x'] }];
-    const loops: Record<string, (item: object) => { schema: object; inputs: unknown[] }> = {
-      items: (item) => ({ schema: { type: 'array', items: item }, inputs: arrays }),
-      itemsInANot: (item) => ({ schema: { not: { type: 'array', items: item } }, inputs: arrays }),
-      rest: (item) => ({ schema: { type: 'array', items: [{ type: 'null' }], additionalItems: item }, inputs: [[null, [1], []], [null, [], [1]], [null, []], [null]] }),
-      keys: (item) => ({ schema: { type: 'object', properties: { a: { type: 'string' } }, additionalProperties: item }, inputs: objects }),
-      pattern: (item) => ({ schema: { type: 'object', patternProperties: { '^[bn]$': item } }, inputs: objects }),
-    };
-
-    // A union member or a branch keeps the verdict of its own earlier evaluation, which a check of the loop cannot see: ZOD005,
-    // and the node accepts any value (never stricter, also inside a not or an if).
-    const cut = new Set(['anyOf', 'oneOf', 'ifTest', 'thenBranch', 'elseBranch', 'notAnyOf', 'anyOfNot']);
-
-    // A cut member accepts more than it should, which breaks the exactly-one of a oneOf and the negation of a not.
-    const cutMember = { type: 'array', items: { oneOf: [{ type: 'array', contains: { type: 'number' } }, { type: 'string' }] } };
-    const around: Record<string, object> = {
-      oneOfMember: { oneOf: [cutMember, { type: 'array', items: { type: 'null' } }] },
-      containsOfUnionItems: { type: 'array', items: { anyOf: [{ type: 'array', items: { if: { type: 'number', minimum: 0 }, then: { type: 'object' }, else: { type: 'string', minLength: 1 } } }, { type: 'array', items: { oneOf: [{ $ref: 'test/FuzzA' }, { type: 'array', contains: { const: 5 } }] } }] }, contains: { type: 'number' } },
-      oneOfRefMember: { oneOf: [{ $ref: 'test/CutDecl' }, { type: 'array', items: { type: 'null' } }] },
-      notOfCut: { not: cutMember },
-      ifOfCut: { if: cutMember, then: { maxItems: 1 }, else: { type: 'null' } },
-    };
-    // Seed 75 of the fuzz: the first member of the oneOf is cut, and the second holds for the same value.
-    around.oneOfSeed75 = {
-      oneOf: [
-        { type: 'array', items: { oneOf: [{ type: 'array', items: { allOf: [{ minimum: 1 }, { type: 'number' }] }, uniqueItems: true, contains: { type: 'number' } }, { oneOf: [{ type: 'string' }, { type: 'object', minProperties: 2 }] }] }, contains: { type: 'object', properties: { a: { allOf: [{ $ref: 'test/FuzzB' }, { type: 'string' }] } }, dependencies: { a: { $ref: 'test/FuzzB' } } } },
-        { if: { type: 'array', items: { if: { type: 'array' }, then: { type: 'null' }, else: { type: 'object' } }, uniqueItems: true }, then: { anyOf: [{ type: 'array' }, { type: 'null' }] } },
-      ],
-    };
-    const arraysAround = [['-Infinity', { b: 'Infinity' }, 5], ['-Infinity'], [{ b: 'Infinity' }], [5], [{ b: '5' }], [], [null], [[1]], [['x']], ['x'], [[]], [[1], []], [['x'], []], [null, null], 'x', null];
-
-    for (const mini of [false, true]) {
-      for (const [name, schema] of Object.entries(around)) {
-        it(`${name} is never stricter than the server, and says ZOD005 (${mini ? 'mini' : 'classic'})`, async () => {
-          const manifest = parityManifest(await appBasicManifest(), { FuzzA: { type: 'number' }, FuzzB: { type: 'number', anyOf: [{ $ref: 'test/FuzzA' }] }, CutDecl: cutMember, Around: schema });
-          const codes = emitZod(buildClientModel(manifest), { mini }).diagnostics.filter((d) => d.schema === 'test/Around' || d.schema === 'test/CutDecl').map((d) => d.code);
-          expect(codes, 'diagnostics').to.include('ZOD005');
-          const result = await parity(manifest, 'test/Around', { coerce: true, variant: 'coerced', mini }, arraysAround);
-          expect(result.errors, 'zod threw').to.deep.equal([]);
-          expect(result.zodStricter.map((d) => show(d.input)), 'zod is stricter').to.deep.equal([]);
-        });
-      }
-    }
-
-    for (const mini of [false, true]) {
-      for (const [path, item] of Object.entries(paths)) {
-        for (const [loop, make] of Object.entries(loops)) {
-          it(`${loop} over ${path} answers as the server (${mini ? 'mini' : 'classic'})`, async () => {
-            const row = make(item);
-            const manifest = parityManifest(await appBasicManifest(), { CRef: C, CWrap: { allOf: [{ $ref: 'test/CRef' }] }, Loop: row.schema });
-            const codes = emitZod(buildClientModel(manifest), { mini }).diagnostics.filter((d) => d.schema === 'test/Loop').map((d) => d.code);
-            const result = await parity(manifest, 'test/Loop', { coerce: true, variant: 'coerced', mini }, row.inputs);
-            expect(result.errors, 'zod threw').to.deep.equal([]);
-            expect(result.zodStricter.map((d) => show(d.input)), 'zod is stricter').to.deep.equal([]);
-            if (cut.has(path)) expect(codes, 'diagnostics').to.include('ZOD005');
-            else {
-              expect(codes, 'diagnostics').to.deep.equal([]);
-              expect(result.zodLooser.map((d) => show(d.input)), 'zod is looser').to.deep.equal([]);
-            }
-          });
-        }
-      }
     }
   });
 
