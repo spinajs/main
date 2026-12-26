@@ -78,4 +78,17 @@ describe('Metrics ( telemetry-common )', () => {
     expect(out).to.not.contain('atomic_b');
     expect(out).to.contain('atomic_a 3');
   });
+
+  it('drops a histogram that prom-client registers before it refuses the label le', async () => {
+    const m = DI.resolve(Metrics);
+    m.defineMetrics('late', [{ name: 'a', help: 'old', type: 'histogram' }]);
+
+    const refused = { help: 'new', type: 'histogram' as const, labelNames: ['le'] };
+    expect(() => m.defineMetrics('late', [{ name: 'b', ...refused }])).to.throw('le is a reserved label keyword');
+    expect(() => m.defineMetrics('late', [{ name: 'a', ...refused }])).to.throw('le is a reserved label keyword');
+
+    const out = await m.render();
+    expect(out).to.not.contain('late_b');
+    expect(out).to.contain('# HELP late_a old');
+  });
 });

@@ -698,17 +698,19 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
   }
 
   /**
-   * Adds every source to the archive - a plain-path directory is added
-   * recursively, everything else as a single file stored under its entry name.
+   * Adds every source to the archive under its entry name. A directory is added
+   * recursively: under the name of its tuple, or at the archive root for a plain path.
    */
   protected async addZipEntries(archive: Archiver, paths: (string | string[])[]): Promise<void> {
     for (const p of paths) {
-      if (!Array.isArray(p) && (await this.isDir(p))) {
-        archive.directory(this.resolvePath(p), false);
+      const source = this.zipEntrySource(p);
+
+      if (await this.isDir(source)) {
+        archive.directory(this.resolvePath(source), Array.isArray(p) && this.zipEntryName(p));
         continue;
       }
 
-      archive.file(this.resolvePath(this.zipEntrySource(p)), { name: this.zipEntryName(p) });
+      archive.file(this.resolvePath(source), { name: this.zipEntryName(p) });
     }
   }
 
