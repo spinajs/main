@@ -89,7 +89,7 @@ void main();
 
 ## How it works
 
-- The decorator replaces the property with a getter. The first read starts the scan and caches its `Promise`; every later read returns the same `Promise`.
+- The decorator replaces the property with a getter. The first read starts the scan and caches its `Promise`; every later read returns the same `Promise`, unless the scan failed.
 - The scan reads the key from `DI.get(Configuration)`, drops duplicate and missing directories (a missing one is logged at `warn`, inside `node_modules` at `debug`), and globs each one with the filter. `SCAN_GLOB` is `'/**/!(*.d).{ts,js}'`: every `.ts` and `.js` file at any depth, without `.d.ts`.
 - Each file is imported through `DI.__spinajs_require__`, and every exported class becomes a `ClassInfo` with `file`, `name`, `type` and `instance`. Constants and arrow functions are skipped.
 - `@ResolveFromFiles` fills `instance` with `DI.resolve(type)` from the root container, and awaits it when the class extends `AsyncService`. A class that fails to resolve is logged at `error` and left out.

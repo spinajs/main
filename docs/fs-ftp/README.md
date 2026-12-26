@@ -14,7 +14,7 @@ npm install @spinajs/fs-ftp
 | --- | --- |
 | [FTP provider](01-ftp-provider.md) | Configure a server, login and TLS, and get it by name; needs a local `fs-temp` provider |
 | [File operations](02-file-operations.md) | See what each `fs` method does on FTP, what it returns and which ones throw |
-| [Extending the FTP provider](03-extending-the-ftp-provider.md) | Write a subclass that reconnects, streams uploads or queues concurrent calls |
+| [Extending the FTP provider](03-extending-the-ftp-provider.md) | Write a subclass with options of its own, shutdown work or streaming uploads |
 | [Middlewares on the FTP provider](04-middlewares-on-the-ftp-provider.md) | Write a read-only guard or an audit that runs around file calls, without a subclass |
 | [Recipes](recipes/README.md) | Connect over TLS with a check at boot, and exchange files with a partner |
 
@@ -55,7 +55,7 @@ export async function publishGreeting() {
 
 ## Not in this package
 
-It does not support SFTP (SSH). `writeStream()`, `signedUrl()`, `tmppath()` and `resolvePath()` throw `MethodNotImplemented`, and `zip()` and `unzip()` cannot write onto an FTP provider. It runs one call at a time over one connection and does not reconnect: the connection opens once, when the provider resolves, and a second call started before the first ends closes it.
+It does not support SFTP (SSH). `writeStream()`, `signedUrl()`, `tmppath()` and `resolvePath()` throw `MethodNotImplemented`, and `zip()` and `unzip()` cannot write onto an FTP provider. Calls on one provider share one connection and run one after another: `Promise.all()` works, but is not faster than a loop.
 
 ## Related packages
 
