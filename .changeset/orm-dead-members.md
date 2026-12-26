@@ -7,7 +7,7 @@ Members that nothing used are removed.
 Migration:
 
 - `_descriptor(model)` becomes `extractModelDescriptor(model)`.
-- `DefaultMigrationService.applied()` becomes `status(units)`, filtered by `applied`. It reports the registered migrations, not a row whose migration class is gone. `npx spinajs migrate-status` prints the same.
+- `DefaultMigrationService.applied()` becomes `status(units)`, filtered by `applied`; `(await resolveMigrationTool()).Runner.status()` needs no units. It reports the registered migrations, not a row whose migration class is gone. `npx spinajs migrate-status` prints the same.
 - The key `DefaultConnection` in an entry of `db.Connections` (`IDriverOptions`) had no effect; name the connection in `db.DefaultConnection`. A configuration that still has it boots, and the key is ignored.
 - `SelectQueryBuilderC` was an empty subclass; use `SelectQueryBuilder`.
 - `SingleRelation.Orm` (protected): inject or resolve `Orm`.

@@ -45,7 +45,7 @@ async function migrateTenant(migrator: OrmMigrator, base: OrmDriver, tenant: Ten
   const name = `${base.Options.Name}#${tenant.id}`;
 
   // the tenant's schema alone: the run then keeps its tracking and lock tables there
-  orm.addConnection(name, base.optionsForSchemas([schema], { ...base.Options, Name: name, Replicas: undefined, DefaultConnection: false }));
+  orm.addConnection(name, base.optionsForSchemas([schema], { ...base.Options, Name: name, Replicas: undefined }));
   try {
     const executed = await migrator.migrate({ connection: base.Options.Name, placement: name });
     return executed.map((migration) => migration.constructor.name);
