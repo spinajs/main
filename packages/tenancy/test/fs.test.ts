@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IOFail, InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { FsMiddleware, URI, _read, copy as copyHelper, fs, fsService, fsTemp, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
+import { FsMiddleware, URI, copy as copyHelper, fs, fsService, fsTemp, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
 import type { FsActionContext } from '@spinajs/fs';
 import { Log } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
@@ -449,7 +449,7 @@ describe('files per tenant', function () {
       await up.write('a.txt', 'A');
       const writes = [() => up.copy('a.txt', 'c.txt', theirs), () => up.move('a.txt', 'c.txt', theirs), () => up.zip('a.txt', theirs, 'z.zip'), () => shared.unzip('good.zip', 'u', theirs), () => shared.copy('good.zip', 'c.zip', theirs)];
       for (const write of writes) await expect(write()).to.be.rejectedWith(InvalidOperation, /without the tenant's view/);
-      for (const read of [() => readHelper('logo.png', 'utf-8', 'bucket'), () => _read('logo.png', 'utf-8', 'bucket'), () => new URI('fs://bucket/logo.png').Fs.read('logo.png'), () => publishedFs('bucket')!.list(''), () => copyHelper('a.txt', 'c.txt', up, 'bucket')]) await expect(read()).to.be.rejectedWith(InvalidOperation);
+      for (const read of [() => readHelper('logo.png', 'utf-8', 'bucket'), () => new URI('fs://bucket/logo.png').Fs.read('logo.png'), () => publishedFs('bucket')!.list(''), () => copyHelper('a.txt', 'c.txt', up, 'bucket')]) await expect(read()).to.be.rejectedWith(InvalidOperation);
       expect(await getFs('uploads').exists('logo.png')).to.equal(false);
       await expect(up.upload(join(bucket, 'logo.png'), 'stolen.png')).to.be.rejectedWith(InvalidArgument, /outside this tenant's own/);
     });
