@@ -13,8 +13,8 @@ From `packages/intl`, one file or one test:
 - **The first value of a phrase wins**, between sources and between files: `_.merge(new, loaded)` in
   `SpineJsInternationalizationFromJson.resolve()` and in both sources of `sources.ts`. Swapping the arguments in one
   place changes which text an application shows.
-- **`index.ts` is also the browser entry.** Code that reads files goes to `sources.ts`, which only `index.node.ts`
-  exports. Keep the `typeof AsyncLocalStorage` check in `guessLanguage()`: a bundle has no such class.
+- **`index.ts` is also the browser entry.** Code that reads files (`sources.ts`) and the configuration schema, which the
+  browser entry of `configuration` cannot register, are exported by `index.node.ts` only. Keep the `typeof AsyncLocalStorage` check in `guessLanguage()`: a bundle has no such class.
 - **`guessLanguage()` uses `DI.get(AsyncLocalStorage)`, not `resolve`**: it reads the store and never creates one.
 - **Only `guessLanguage()` reads the request language.** `__()` and `__n()` use `CurrentLocale` for a string phrase.
 - **`make-plural` keys regions as `pt_PT`** and has no `en-US`: a plural rule is looked up through `_pluralRule`.
