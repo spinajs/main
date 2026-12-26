@@ -41,8 +41,7 @@ describe('MemoryQueueClient', function () {
       await a.emit(message(QueueMessageType.Event));
 
       expect(heard).to.deep.equal(['a:MemoryPing', 'b:MemoryPing']);
-      expect(a.Emitted).to.have.length(1);
-      expect(a.published).to.equal(a.Emitted);
+      expect(a.published).to.have.length(1);
       MemoryBroker.drop(broker);
     });
 
@@ -55,7 +54,7 @@ describe('MemoryQueueClient', function () {
       await client.emit(message(QueueMessageType.Job));
       expect(heard).to.have.length(0);
 
-      await client.deliver(client.Emitted[0]);
+      await client.deliver(client.published[0]);
       expect(heard).to.have.length(1);
     });
   });

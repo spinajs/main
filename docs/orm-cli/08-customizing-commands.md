@@ -4,7 +4,7 @@ Each command is a `CliCommand` subclass that `Cli` resolves from DI by its own c
 
 ## How it works
 
-1. `@Command` on each class stores the command metadata and registers the class under `'__cli_command__'`.
+1. `@Command` on each class stores the command metadata.
 2. `Cli` builds the commander command from the metadata of the class it discovered, for example `MigrateUpCommand`.
 3. When the command is invoked, `Cli` calls `DI.resolve(MigrateUpCommand)`. A registration `DI.register(Sub).as(MigrateUpCommand)` makes DI return `Sub` instead.
 4. Commander calls `execute(options)` on that instance. Name, description and options stay those of the shipped command.
@@ -15,13 +15,13 @@ The replacement must be registered before `Cli` dispatches, in your own CLI entr
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateUpCommand` | Class token, singleton (no lifetime decorator); also `'__cli_command__'` | `MigrateUpCommand` | none shipped | `DI.register(Sub).as(MigrateUpCommand)`. Hooks: `execute(options)`, `requestedPlacements()`, `printPlan(migrator, options)`, `reportRun(migrator, executed, options)`, `explainEmptyNamedRun(migrator, name, connection?)`, `checkModelTables(orm, fake?)`, `migratePlacements(placements)`, `Log` |
-| `MigrateDownCommand` | Class token, singleton; also `'__cli_command__'` | `MigrateDownCommand` | none shipped | `DI.register(Sub).as(MigrateDownCommand)`. Hooks: `execute(options)`, `announce(options)` (runs before `down()`; throw to veto), `Log` |
-| `MigrateStatusCommand` | Class token, singleton; also `'__cli_command__'` | `MigrateStatusCommand` | none shipped | `DI.register(Sub).as(MigrateStatusCommand)`. Hooks: `execute(options)`, `collect(options)`, `printTable(entries, pendingInRunOrder)`, `toJson(entry)`, `iso(date)`, `state(entry)`, `explainFailed(failed)`, `explainInterrupted(interrupted)` |
-| `MigrateSeedCommand` | Class token, singleton; also `'__cli_command__'` | `MigrateSeedCommand` | none shipped | `DI.register(Sub).as(MigrateSeedCommand)`. Hooks: `execute(options)`, `Log` |
-| `MigrateResolveCommand` | Class token, singleton; also `'__cli_command__'` | `MigrateResolveCommand` | none shipped | `DI.register(Sub).as(MigrateResolveCommand)`. Hooks: `execute(options)`, `action(options)` (runs before the `Orm` is resolved), `Log` |
-| `MigrateCreateCommand` | Class token, singleton; also `'__cli_command__'` | `MigrateCreateCommand` | none shipped | `DI.register(Sub).as(MigrateCreateCommand)`. Hooks: `execute(options)`, `Log`. The template is not overridable on the class |
-| `MigrateDiffCommand` | Class token, singleton; also `'__cli_command__'` | `MigrateDiffCommand` | none shipped | `DI.register(Sub).as(MigrateDiffCommand)`. Hooks: `execute(name, options)`, `diff(connection, options, diagnostics)`, `write(prefix, connection, actionable, options)`. No `Log`: results go to stdout, diagnostics to stderr |
+| `MigrateUpCommand` | Class token, singleton (no lifetime decorator) | `MigrateUpCommand` | none shipped | `DI.register(Sub).as(MigrateUpCommand)`. Hooks: `execute(options)`, `requestedPlacements()`, `printPlan(migrator, options)`, `reportRun(migrator, executed, options)`, `explainEmptyNamedRun(migrator, name, connection?)`, `checkModelTables(orm, fake?)`, `migratePlacements(placements)`, `Log` |
+| `MigrateDownCommand` | Class token, singleton | `MigrateDownCommand` | none shipped | `DI.register(Sub).as(MigrateDownCommand)`. Hooks: `execute(options)`, `announce(options)` (runs before `down()`; throw to veto), `Log` |
+| `MigrateStatusCommand` | Class token, singleton | `MigrateStatusCommand` | none shipped | `DI.register(Sub).as(MigrateStatusCommand)`. Hooks: `execute(options)`, `collect(options)`, `printTable(entries, pendingInRunOrder)`, `toJson(entry)`, `iso(date)`, `state(entry)`, `explainFailed(failed)`, `explainInterrupted(interrupted)` |
+| `MigrateSeedCommand` | Class token, singleton | `MigrateSeedCommand` | none shipped | `DI.register(Sub).as(MigrateSeedCommand)`. Hooks: `execute(options)`, `Log` |
+| `MigrateResolveCommand` | Class token, singleton | `MigrateResolveCommand` | none shipped | `DI.register(Sub).as(MigrateResolveCommand)`. Hooks: `execute(options)`, `action(options)` (runs before the `Orm` is resolved), `Log` |
+| `MigrateCreateCommand` | Class token, singleton | `MigrateCreateCommand` | none shipped | `DI.register(Sub).as(MigrateCreateCommand)`. Hooks: `execute(options)`, `Log`. The template is not overridable on the class |
+| `MigrateDiffCommand` | Class token, singleton | `MigrateDiffCommand` | none shipped | `DI.register(Sub).as(MigrateDiffCommand)`. Hooks: `execute(name, options)`, `diff(connection, options, diagnostics)`, `write(prefix, connection, actionable, options)`. No `Log`: results go to stdout, diagnostics to stderr |
 | Your own command | Your class token; discovered from your `system.dirs.cli` | none | none | Extend `CliCommand`, call `resolveCliMigrator()`, reuse the exported constants and functions |
 
 `Log` is a `@Logger('ORM-CLI')` property on every command except `MigrateStatusCommand` and `MigrateDiffCommand`. Configure the `ORM-CLI` logger name in your log rules to route or silence command messages; the output of `migrate-status` and `migrate-diff`, the plan of `migrate-up --dry-run` and the `migrate-create` path go to stdout regardless.

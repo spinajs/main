@@ -43,7 +43,7 @@ Exactly one of `--applied` and `--rolled-back`. Neither the CLI nor the ORM can 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateResolveCommand` | Class token `MigrateResolveCommand`, singleton; also under `'__cli_command__'`. Resolved lazily by `Cli` when `migrate-resolve` runs | `MigrateResolveCommand` | none shipped | `DI.register(MySub).as(MigrateResolveCommand)`; override `action(options)` to change how the flags map to a `MigrationResolveAction`, or `execute()` to add steps around the resolve. See [Customizing commands](08-customizing-commands.md) |
+| `MigrateResolveCommand` | Class token `MigrateResolveCommand`, singleton. Resolved lazily by `Cli` when `migrate-resolve` runs | `MigrateResolveCommand` | none shipped | `DI.register(MySub).as(MigrateResolveCommand)`; override `action(options)` to change how the flags map to a `MigrationResolveAction`, or `execute()` to add steps around the resolve. See [Customizing commands](08-customizing-commands.md) |
 
 ### `MigrateResolveCommand`: keep an audit trail of manual resolutions
 

@@ -46,7 +46,7 @@ The runner throws, and the command fails with exit code `-1`, on an unknown `--n
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateDownCommand` | Class token `MigrateDownCommand`, singleton; also under `'__cli_command__'`. Resolved lazily by `Cli` when `migrate-down` runs | `MigrateDownCommand` | none shipped | `DI.register(MySub).as(MigrateDownCommand)`; override `announce(options)` to change or veto the scope before the rollback, or `execute()`. See [Customizing commands](08-customizing-commands.md) |
+| `MigrateDownCommand` | Class token `MigrateDownCommand`, singleton. Resolved lazily by `Cli` when `migrate-down` runs | `MigrateDownCommand` | none shipped | `DI.register(MySub).as(MigrateDownCommand)`; override `announce(options)` to change or veto the scope before the rollback, or `execute()`. See [Customizing commands](08-customizing-commands.md) |
 
 ### `MigrateDownCommand`: veto a full rollback in production
 

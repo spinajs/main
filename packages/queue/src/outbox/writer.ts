@@ -77,10 +77,6 @@ export class OutboxWriter {
     return target;
   }
 
-  public async enlist(message: IQueueMessage): Promise<boolean> {
-    return (await this.enlistOn(message)) !== undefined;
-  }
-
   protected targetOf({ targets, uncovered }: OutboxConnections): OutboxTarget | undefined {
     const open = targets.filter((t) => t.driver.Transactions.Current !== undefined);
     if (open.length > 1) throw new OutboxAmbiguousTransaction(open.map((t) => t.connection));
