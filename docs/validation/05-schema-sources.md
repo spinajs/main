@@ -29,14 +29,14 @@ sequenceDiagram
 
 ### `FileSystemSource.Load()`
 
-1. `LoadJSSchema()`: for each directory in `SchemaDirs` that exists, globs `**/*.+(js|cjs|mjs)`, imports each file with `import(pathToFileURL(file))` and takes its `default` export.
+1. `LoadJSSchema()`: lists the `.js`, `.cjs` and `.mjs` files of each directory in `SchemaDirs` that exists, subdirectories included, imports each with `import(pathToFileURL(file))` and takes its `default` export.
    - An import that fails: `error` log `Cannot load schema file <file>`, file skipped.
    - No `default` export: `warn` log `Schema file <file> has no default export, skipped`.
-2. `LoadJSONSchema()`: for each existing directory, globs `**/*.json` and parses each file.
+2. `LoadJSONSchema()`: lists the `.json` files the same way and parses each.
    - A parse error: `error` log `Cannot parse schema file <file>`, file skipped.
 3. Returns the JS schemas followed by the JSON schemas, each as `{ schema, file: <base name> }`.
 
-A bad file never stops the others.
+A bad file never stops the others. Files and folders whose name starts with a dot are skipped. The files of one directory are read in the order of their paths.
 
 ## Configuration
 
@@ -195,8 +195,6 @@ export class NamedSchemaFiles extends FileSystemSource {
 DI.unregister(FileSystemSource);
 DI.register(NamedSchemaFiles).as(SchemaSource);
 ```
-
-Files are listed with the `glob` package. A subclass that calls `LoadJSONSchema()` without `LoadJSSchema()` before it needs `glob` resolvable from `node_modules` at runtime, which a single-file bundle lacks: it throws `InvalidOperation` there.
 
 Removing every source makes `DataValidator` fail to resolve with `InvalidOperation`. A project with no schema files keeps `FileSystemSource`: without `system.dirs.schemas` it returns `[]`.
 
