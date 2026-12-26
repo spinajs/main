@@ -15,7 +15,7 @@ import { LocalPasswordService } from '../src/service.js';
 import { PasswordExpirationJob } from '../src/expiration.js';
 import { registeredSchemasAfter } from './support/registered-schemas.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { bindConfigurationContainer, InvalidConfiguration } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA];
 
@@ -205,6 +205,25 @@ describe('authn.local through the schema', function () {
       expect(await bad({ expiration: { enabled: true, maxAgeDays: 0.5 } })).to.deep.eq([]);
       expect(await bad({ pepper: { secret: 'x', version: 2, previous: [{ secret: 'y', version: 1 }] } })).to.deep.eq([]);
       expect(await bad({ policy: { minLength: 12, maxLength: 64 } })).to.deep.eq([]);
+    });
+
+    it('refuses a misspelt pepper key and names it, never its value', async () => {
+      const VALUE = 'a-real-pepper';
+      const cases: [Record<string, unknown>, string][] = [
+        [{ secret: null, secert: VALUE }, 'authn.local.pepper.secert'],
+        [{ secret: VALUE, verison: 2 }, 'authn.local.pepper.verison'],
+        [{ secret: VALUE, version: 2, previus: [{ secret: VALUE, version: 1 }] }, 'authn.local.pepper.previus'],
+        [{ secret: VALUE, version: 2, previous: [{ secret: VALUE, version: 1, secert: VALUE }] }, 'authn.local.pepper.previous.0.secert'],
+      ];
+      for (const [pepper, path] of cases) {
+        const refusal: unknown = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper } } } }).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        if (!(refusal instanceof InvalidConfiguration)) throw new Error(`${path} was accepted`);
+        expect(refusal.message).to.include(`${path} property name is invalid`);
+        expect(refusal.message + JSON.stringify([refusal.violations, refusal.validationExceptions]), path).to.not.include(VALUE);
+      }
     });
   });
 
