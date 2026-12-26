@@ -148,6 +148,21 @@ describe('authz-fs OrmFileAclStore: writes reach the ORM write capture', functio
     ]);
   });
 
+  it('deletes no more rows in one statement than db.WriteCapture.MaxRows allows', async () => {
+    for (const name of ['a', 'b', 'c', 'd', 'e']) await store.grant({ fs, path: `big/${name}.txt`, subject: ALICE, relation: 'viewer' });
+    seen.length = 0;
+
+    env?.config.set(['db', 'WriteCapture', 'MaxRows'], 2);
+    try {
+      await store.deleteTree(fs, 'big');
+    } finally {
+      env?.config.set(['db', 'WriteCapture', 'MaxRows'], 0);
+    }
+
+    expect(seen.map((w) => w.kind)).to.deep.equal(['delete', 'delete', 'delete']);
+    expect(seen.map((w) => w.rows.length)).to.deep.equal([2, 2, 1]);
+  });
+
   it('a read is no captured statement', async () => {
     await store.grant({ fs, path: 'r.txt', subject: ALICE, relation: 'owner' });
     seen.length = 0;

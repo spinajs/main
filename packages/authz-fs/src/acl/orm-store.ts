@@ -5,7 +5,7 @@ import type { PrincipalRef } from '@spinajs/authz';
 import { DI, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Orm, OrmConnectionMissing, instantFromDb, modelDriver } from '@spinajs/orm';
+import { Orm, OrmConnectionMissing, captureBatch, instantFromDb, modelDriver } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { chunk } from '@spinajs/util';
 import { DateTime } from 'luxon';
@@ -235,5 +235,5 @@ async function tree(driver: OrmDriver, fs: string, path: string): Promise<Row[]>
 }
 
 async function deleteIds(ids: readonly string[]): Promise<void> {
-  for (const part of chunk(ids, IN_CHUNK)) await FsAclRecord.destroy().whereIn('id', part);
+  for (const part of chunk(ids, captureBatch(IN_CHUNK))) await FsAclRecord.destroy().whereIn('id', part);
 }
