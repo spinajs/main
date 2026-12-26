@@ -40,8 +40,7 @@ rest.
 
 ## Steps that ship
 
-None is on by default. `authn.mfa.steps` is unset in the default config
-(under `authn.mfa`, `config/authn.ts` sets only `policy`), so
+None is on by default. `authn.mfa.steps` is empty by default, so
 `DefaultMfaPolicy`'s `steps()` returns an empty map, the policy returns `[]` and every password
 login gets an `aal1` session. A step takes part only when both hold:
 

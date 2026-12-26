@@ -168,7 +168,7 @@ Housekeeping behind `authn:token-delete-expired`. It is not part of the `TokenSe
 | `authn.token.cache.ttlSeconds` | `integer` | `10` | `0` to `300` | Seconds a successful validation is served from memory. `0` turns the [validation cache](#validation-cache) off. Read when the service first validates. |
 | `authn.token.cache.maxEntries` | `integer` | `10000` | `>= 1` | Cached validations held at most; the least recently used goes first. |
 
-The `authn.token` section comes from the `@spinajs/authn` schema and is filled in whole with its defaults; this package also ships the same values in its config file.
+The `authn.token` section comes from the `@spinajs/authn` schema and is filled in whole with its defaults; the package config file repeats only `authn.token.generation.service`.
 
 ```ts
 authn: {
