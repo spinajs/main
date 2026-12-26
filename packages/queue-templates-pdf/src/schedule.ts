@@ -1,21 +1,9 @@
 import { IMessageOptions } from '@spinajs/queue';
 import { RenderPdfJob } from './RenderPdfJob.js';
-import { IRenderOutput } from './protocol.js';
+import { IRenderRequest } from './protocol.js';
 
 /** Payload for a {@link RenderPdfJob} - the fields describing what to render and where. */
-export interface IRenderPdfJobPayload {
-  /** Template path (template mode) or raw HTML string. */
-  input: string;
-  /** When true, `input` is a template rendered by extension; otherwise raw HTML. */
-  template?: boolean;
-  model?: unknown;
-  lang?: string;
-  /** Destination @spinajs/fs provider + path. */
-  output: IRenderOutput;
-  pdfOptions?: Record<string, unknown>;
-  assetBasePath?: string;
-  /** Optional inline worker config; omit to re-bootstrap the ambient app config. */
-  config?: unknown;
+export interface IRenderPdfJobPayload extends IRenderRequest {
   /** Max render duration before the worker is killed (ms). */
   timeoutMs?: number;
 }
