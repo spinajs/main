@@ -114,7 +114,7 @@ With no `orphan` option, `resolveOrphanPolicy()` picks `Nullify`. It throws `Orm
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `ISaveOptions.reload` | `boolean` | `false` | `true`, `false` | Re-read every persisted model inside the transaction and diff against the current row instead of the hydration snapshot. |
-| `ISaveOptions.chunk` | `number` | `DEFAULT_SAVE_CHUNK` (`100`) | Positive integer; `0` or less falls back to `100` | Maximum rows per batched statement: junction inserts and deletes, orphan key lists. Model inserts are never batched. |
+| `ISaveOptions.chunk` | `number` | `DEFAULT_SAVE_CHUNK` (`100`) | Positive integer; below `1` falls back to `100` | Maximum rows per batched statement: junction inserts and deletes, orphan key lists. Model inserts are never batched. |
 
 ```ts
 await order.save({ reload: true, chunk: 500 });

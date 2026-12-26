@@ -63,6 +63,16 @@ describe('ModelBase.save', function () {
     expect(result.Inserted + result.Updated + result.Deleted).to.equal(0);
   });
 
+  it('writes the junction rows for a chunk below 1', async () => {
+    const order = new UowOrder({ Total: 1 });
+    order.Tags.push(new UowTag({ Name: 'a' }), new UowTag({ Name: 'b' }));
+
+    const result = await order.save({ chunk: 0.5 });
+
+    expect(result.JunctionInserted).to.equal(2);
+    expect(await rows('uow_order_tag')).to.have.length(2);
+  });
+
   it('is idempotent - saving twice does not insert twice', async () => {
     const order = new UowOrder({ Total: 120 });
     (order.Items as any).Populated = true;
