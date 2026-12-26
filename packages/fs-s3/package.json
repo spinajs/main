@@ -51,8 +51,7 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
-    "@spinajs/internal-logger": "3.0.23",
-    "@types/archiver": "^5.3.1"
+    "@spinajs/internal-logger": "3.0.23"
   },
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
@@ -62,9 +61,7 @@
     "@aws-sdk/client-s3": "^3.821.0",
     "@aws-sdk/cloudfront-signer": "^3.821.0",
     "@aws-sdk/lib-storage": "^3.821.0",
-    "@aws-sdk/util-utf8-browser": "^3.259.0",
     "@aws-sdk/s3-request-presigner": "^3.1035.0",
-    "lodash": "^4.17.21",
     "luxon": "^3.6.1"
   },
   "types": "./lib/index.d.ts",
