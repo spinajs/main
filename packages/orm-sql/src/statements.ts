@@ -738,7 +738,7 @@ export class SqlColumnMethodStatement extends ColumnMethodStatement {
     } else {
       const column = this.Quoter.quote(this._column as string);
       // a joined table may have the same column (a count through belongs-to joins)
-      _exprr = `${this._method}(${this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${column}` : column})`;
+      _exprr = `${this._method}(${this.argument(this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${column}` : column)})`;
     }
 
     if (this._alias) {
@@ -749,6 +749,11 @@ export class SqlColumnMethodStatement extends ColumnMethodStatement {
       Bindings: [] as any[],
       Statements: [_exprr],
     };
+  }
+
+  /** What the method is applied to, for the quoted `column`. */
+  protected argument(column: string): string {
+    return column;
   }
 }
 

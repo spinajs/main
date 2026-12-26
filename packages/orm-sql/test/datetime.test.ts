@@ -77,6 +77,34 @@ describe('IsoDatetimeValueConverter (PostgreSQL, SQLite, MSSQL)', () => {
   });
 });
 
+describe('datetime converters on a DATE column', () => {
+  const column = { Name: 'Day', Type: 'date' } as IColumnDescriptor;
+  const early = DateTime.fromISO('2026-06-01T00:30:00+14:00', { setZone: true });
+
+  for (const c of [new SqlDatetimeValueConverter(), new IsoDatetimeValueConverter()]) {
+    it(`${c.constructor.name}: writes the calendar day of the value in its own zone`, () => {
+      expect(c.toDB(early, undefined, column)).to.eq('2026-06-01');
+      expect(c.toDB(new Date(2026, 5, 1, 0, 30), undefined, column)).to.eq('2026-06-01');
+      expect(c.toDB('2026-06-01', undefined, column)).to.eq('2026-06-01');
+      expect(c.toDB(null, undefined, column)).to.eq(null);
+    });
+
+    it(`${c.constructor.name}: keeps the day of a value read back and saved again`, () => {
+      expect(c.toDB(c.fromDB(new Date('2026-06-01T00:00:00Z')), undefined, column)).to.eq('2026-06-01');
+      expect(c.toDB(c.fromDB('2026-06-01'), undefined, column)).to.eq('2026-06-01');
+    });
+
+    it(`${c.constructor.name}: keeps a DateTime the app assigned as it is, zone included`, () => {
+      expect(c.fromDB(early)!.toISO()).to.eq(early.toISO());
+    });
+
+    it(`${c.constructor.name}: dehydrates a DATE column as an instant and refuses text that is not a date`, () => {
+      expect(c.toDB(early, undefined, column, undefined, {})).to.eq('2026-05-31T10:30:00.000Z');
+      expect(() => c.toDB('soon', undefined, column)).to.throw(InvalidArgument, 'column Day');
+    });
+  }
+});
+
 describe('datetime converters on a numeric column', () => {
   const at = DateTime.fromMillis(1794612404654, { zone: 'utc' });
   const column = (Type: string) => ({ Name: 'At', Type }) as IColumnDescriptor;

@@ -1,7 +1,7 @@
 import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, IDriverOptions, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
-import { _columnWrap, SqlDateTimeWrapper, SqlDateWrapper, SqlInSetStatement, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
+import { ColumnMethods, IdentifierQuoter, IDriverOptions, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
+import { _columnWrap, SqlColumnMethodStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlInSetStatement, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
  * Membership test against a delimited `@Set()` column, MSSQL dialect.
@@ -131,6 +131,14 @@ export class MsSqlStartsWithStatement extends SqlStartsWithStatement {
 export class MsSqlWhereStatement extends SqlWhereStatement {
   protected escapeLike(text: string): string {
     return super.escapeLike(text).replace(/\[/g, `${LIKE_ESCAPE_CHARACTER}[`);
+  }
+}
+
+/** AVG of an integer column is an integer in T-SQL. Unlike a cast, `* 1.0` keeps decimal and float columns in their own type. */
+@NewInstance()
+export class MsSqlColumnMethodStatement extends SqlColumnMethodStatement {
+  protected argument(column: string): string {
+    return this._method === ColumnMethods.AVG ? `${column} * 1.0` : column;
   }
 }
 
