@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 
 import { EmailService, IEmail } from '../src/interfaces.js';
-import { _emailSend, _emailDeferred } from '../src/fp.js';
+import { emailSend, emailDeferred } from '../src/helpers.js';
 import { EmailSend } from '../src/jobs/EmailSend.js';
 
 const expect = chai.expect;
@@ -57,7 +57,7 @@ const email: IEmail = {
   subject: 'fp test',
 };
 
-describe('email fp', function () {
+describe('email helpers', function () {
   this.timeout(15000);
 
   beforeEach(async () => {
@@ -67,8 +67,8 @@ describe('email fp', function () {
     await DI.resolve(Configuration);
   });
 
-  it('_emailSend resolves the email service and sends immediately', async () => {
-    await _emailSend(email);
+  it('emailSend resolves the email service and sends immediately', async () => {
+    await emailSend(email);
 
     const svc = (await DI.resolve(EmailService)) as FakeEmailService;
     expect(svc.Sent.length).to.eq(1);
@@ -76,8 +76,8 @@ describe('email fp', function () {
     expect(svc.Deferred.length).to.eq(0);
   });
 
-  it('_emailDeferred resolves the email service and defers', async () => {
-    const result = await _emailDeferred(email);
+  it('emailDeferred resolves the email service and defers', async () => {
+    const result = await emailDeferred(email);
 
     const svc = (await DI.resolve(EmailService)) as FakeEmailService;
     expect(svc.Deferred.length).to.eq(1);

@@ -100,7 +100,7 @@ See [Replacing the configuration service](../09-replacing-the-configuration-serv
 
 - **One shared values object.** Returning the same object from every `onLoad()` leaks defaults that validation wrote into it from one test to the next. Return a fresh copy, as above.
 - **A root singleton reads the root.** A service with the default singleton lifetime, cached in the root, reads the root configuration even when resolved through the child. Make it `@PerChildInstance()` and register it in the child.
-- **`cfg()` and `service()`.** They always read the root configuration, never a child's. Code under test that uses them needs the values in the root.
+- **`cfg()`.** It always reads the root configuration, never a child's. Code under test that uses it needs the values in the root.
 - **Registering after the first resolve.** A resolved configuration stays cached in its container. Register the class before `resolve(Configuration)`, in a new child for each scenario.
 - **No source anywhere.** `resolve()` throws `InvalidOperation` when no `ConfigurationSource` is registered in the container or an ancestor. Importing `@spinajs/configuration` registers the file sources in the root, which is enough even when your subclass skips them.
 

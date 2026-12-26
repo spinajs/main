@@ -124,7 +124,7 @@ See [Schema validation](../06-schema-validation.md) and [Injecting config values
 
   `spinajs generate:config-types` writes these declarations from the schemas in `app.manifest.json`; see [Typed paths](../README.md#typed-paths).
 
-- **Read outside a class.** `cfg<string>('mailer.fromAddress')` reads the root configuration from a plain function, after it has resolved. It throws `InvalidArgument` when the value is `null` or `undefined`. `_cfg(path)` returns a function that reads it later.
+- **Read outside a class.** `cfg<string>('mailer.fromAddress')` reads the root configuration from a plain function, after it has resolved. It throws `InvalidArgument` when the value is `null` or `undefined`.
 - **Refuse unknown keys.** `additionalProperties: false` removes an unknown key and logs a warning with a "did you mean" hint. To fail instead, list the allowed keys with `propertyNames: { enum: ['fromAddress', 'retryCount', 'timeoutMs'] }`; see [Removed keys](../06-schema-validation.md#removed-keys).
 - **Derived values.** A section may carry a `configure()` function. It runs after validation with `this` bound to the configuration; see [Configure hooks](../01-configuration-service.md#configure-hooks).
 

@@ -11,7 +11,7 @@
 export * from '@spinajs/configuration-common';
 export * from './decorators.js';
 export * from './exception.js';
-export * from './fp.js';
+export * from './helpers.js';
 export * from './non-finite.js';
 export * from './configuration.browser.js';
 export { merge, mergeArrays, mergeConfig, isComposedConfigArray, COMPOSED_CONFIG_ARRAYS, type ArrayMerge } from './util-common.js';

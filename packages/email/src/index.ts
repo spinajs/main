@@ -20,7 +20,6 @@ export * from './jobs/EmailSend.js';
 export * from './events/EmailSent.js';
 export * from './events/EmailSendFailed.js';
 export * from './helpers.js';
-export * from './fp.js';
 export * from './redirect.js';
 export * from './redact.js';
 export * from './password-mailer.js';

@@ -6,6 +6,7 @@ import { DI } from '@spinajs/di';
 import { Configuration, ConfigurationSource, StaticConfigurationSource } from '@spinajs/configuration-common';
 
 import { BrowserFrameworkConfiguration } from '../src/configuration.browser.js';
+import * as browserEntry from '../src/index.browser.js';
 
 function cfg() {
   return DI.resolve<Configuration>(Configuration);
@@ -53,6 +54,17 @@ describe('Browser configuration tests', () => {
     expect(config.get('a')).to.eq(1);
     expect(config.get('nested.b')).to.eq(2);
     expect(config.get(['nested', 'b'])).to.eq(2);
+  });
+
+  it('Should read a value and a named service with functions of the browser entry', async () => {
+    class Sender {}
+    class SmtpSender extends Sender {}
+    DI.register(track(StaticConfigurationSource({ mail: { retries: 3, sender: 'SmtpSender' } }))).as(ConfigurationSource);
+    DI.register(track(SmtpSender)).as(Sender);
+
+    await cfg();
+    expect(browserEntry.cfg('mail.retries')).to.eq(3);
+    expect(await browserEntry.resolveNamedService(DI.RootContainer, 'mail.sender', Sender)).to.be.instanceOf(SmtpSender);
   });
 
   it('Should support set and merge at runtime', async () => {
