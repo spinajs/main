@@ -5,6 +5,7 @@ import { SortOrder } from '../enums.js';
 import { RelationType } from '../interfaces.js';
 import type { IOrderByBuilder, ISort } from '../interfaces.js';
 import { extractModelDescriptor } from '../descriptor.js';
+import { findRelation } from '../relation-registry.js';
 import type { IRelationSort } from './internal.js';
 import type { SelectQueryBuilder } from './select.js';
 
@@ -128,14 +129,7 @@ export class OrderByBuilder implements IOrderByBuilder {
    * `populate()`, which names them in its own error.
    */
   protected _assertOrderableRelation(relation: string, column: string) {
-    const descriptor = extractModelDescriptor((this as any as { _model: unknown })._model);
-    if (!descriptor) {
-      return;
-    }
-
-    // TODO: do not use toLowerCase for comparison, relations should be case sensitive
-    // leave it now for backward compatibility, as populate() matches this way
-    const [, rDescriptor] = [...descriptor.Relations].find(([name]) => name.toLowerCase() === relation.toLowerCase()) ?? [];
+    const rDescriptor = findRelation(extractModelDescriptor((this as any as { _model: unknown })._model), relation);
     if (rDescriptor && rDescriptor.Type !== RelationType.One) {
       throw new InvalidArgument(`Cannot order by ${column}, ${relation} is not a to-one relation - ordering it would leave this result set as it was`);
     }

@@ -18,6 +18,7 @@ import type { QueryBuilder } from './base.js';
 import { isSelectQuery } from './internal.js';
 import { bindScopes } from './scopes.js';
 import { extractModelDescriptor } from '../descriptor.js';
+import { findRelation } from '../relation-registry.js';
 
 const OPERATORS: readonly string[] = Object.values(SqlOperator);
 
@@ -34,12 +35,6 @@ const isAggregate = (statement: IQueryStatement): boolean => 'IsAggregate' in st
 /** The select a where call was made on directly, where a relation column can populate: not a group, an update or a delete. */
 function selectOf(builder: unknown): ISelectQueryBuilder | undefined {
   return isSelectQuery(builder) ? builder : undefined;
-}
-
-/** Looks a relation up the way `getRelationDescriptor()` does, ignoring letter case. */
-function findRelation(model: Constructor<ModelBase> | undefined, name: string): IRelationDescriptor | undefined {
-  const relations = model ? extractModelDescriptor(model)?.Relations : undefined;
-  return relations ? [...relations.values()].find((r) => r.Name.toLowerCase() === name.toLowerCase()) : undefined;
 }
 
 /**
@@ -368,6 +363,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this.addComparison(connector, column, rest);
   }
 
+  /** Decides whether a key is a relation or a column, so it matches the exact name, unlike `findRelation()`. */
   private relationNamed(name: string): IRelationDescriptor | undefined {
     return this._model ? extractModelDescriptor(this._model)?.Relations.get(name) : undefined;
   }
@@ -407,7 +403,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     const tables = new Set<string>();
     let model: Constructor<ModelBase> | undefined = this._model;
     hops.forEach((name, i) => {
-      const relation = findRelation(model, name);
+      const relation = findRelation(extractModelDescriptor(model), name);
       if (relation === undefined) {
         throw new InvalidArgument(`relation column ${column}: ${name} is not a relation of ${model?.name ?? 'the query'}`);
       }
