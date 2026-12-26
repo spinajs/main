@@ -115,7 +115,7 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 
 ## Best practices
 
-- Always set `basePath`. Without it the root is the process `cwd`, which is rarely the directory you mean, and `list()` of the root itself (`/`, `.`) rejects with `IOFail`.
+- Always set `basePath`. Without it the root is the process `cwd`, which is rarely the directory you mean. `rm('/')` then deletes nothing.
 - Pass user input as relative paths. An absolute path inside `basePath` is accepted, and a drive or UNC path outside it throws `InvalidArgument`.
 - Give each concern its own provider (`uploads`, `exports`) with its own `basePath`, so a bug in one cannot touch the other's files.
 

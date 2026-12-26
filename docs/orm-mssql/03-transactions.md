@@ -50,7 +50,7 @@ Register it with `Driver: 'orm-driver-mssql-tx-tagged'` on the connection, or wi
 
 ## Important behaviour
 
-- **One statement at a time.** Every statement of a transaction runs on its one connection, and `mssql` refuses a second one while the first still runs: the error has the code `EREQINPROG` on `err.inner`. Await each statement before you start the next; do not use `Promise.all` inside a transaction. Nested `transaction()` calls take turns, so those may start together.
+- **One statement at a time.** Every statement of a transaction runs on its one connection. Statements started together (`Promise.all`, a `populate()` of several relations) are sent one after another in call order, so they gain no time; after one failed the ones already started still run before the rollback. Nested `transaction()` calls take turns too. A request you take from `ctx.transaction.request()` yourself is outside this order: `mssql` refuses it with `EREQINPROG` while a statement runs.
 - **A deadlock ends the whole transaction.** SQL Server rolls back the transaction it picks as the victim (error 1205, `err.inner.number`), its savepoints included. Every later statement of it and the commit fail. Run the whole unit of work again, never the one statement.
 - **Row locks are table hints.** `forUpdate()` writes `WITH (UPDLOCK, ROWLOCK)` and `forShare()` writes `WITH (REPEATABLEREAD, ROWLOCK)`; both last until the transaction ends. `driver.Transactions.lockTableShared(table)` locks a whole table against writes ([Shared table lock](../orm/08-transactions.md#shared-table-lock)).
 - **DDL is transactional.** SQL Server rolls back `CREATE TABLE` and `ALTER TABLE` with the transaction, so `Migration.Transaction.Mode: MigrationTransactionMode.PerMigration` makes a migration atomic.
@@ -77,9 +77,6 @@ await driver.transaction(async () => {
   await driver.update().in('accounts').update({ Balance: 90 }).where('Id', 1);
   await driver.update().in('accounts').update({ Balance: 110 }).where('Id', 2);
 });
-
-// Don't: the second statement starts while the first runs, and fails with EREQINPROG
-await driver.transaction(() => Promise.all([first(), second()]));
 ```
 
 ## Examples
