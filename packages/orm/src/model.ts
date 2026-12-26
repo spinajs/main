@@ -1947,7 +1947,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     if (!entity) {
 
-      const toHydrate = data ?? {};
+      const toHydrate = { ...data };
       // Do not carry an auto-increment key into a brand new model; the engine assigns it.
       // Every key column is checked, not just the first, so a composite key with an
       // auto-increment member is stripped correctly.
