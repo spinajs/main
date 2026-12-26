@@ -171,6 +171,7 @@ Customer.where('Name', 'like', LikeLiteral.startsWith(term));
 ## Related
 
 - [Query builder](05-query-builder.md): columns, joins, sorting and limits of a select.
+- [Differences between databases](33-database-differences.md): where `=`, `like` and the sort order depend on the driver.
 - [Insert, update and delete](29-insert-update-and-delete.md): what an update or a delete without a condition does.
 - [Relations](06-relations.md#relation-columns-in-conditions): conditions on the columns of a related model.
 - [Session settings](34-session-settings.md): the provider behind the conditions on session settings.
