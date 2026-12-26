@@ -3,6 +3,7 @@ import type { TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log-common';
+import { Orm } from '@spinajs/orm';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { quote } from '@spinajs/util';
 
@@ -112,6 +113,8 @@ interface SealTarget {
  * connection that holds it. A buffer is never sealed, and a trail of any other store keeps no table to seal.
  */
 async function sealTargets(trail: TrailConfig): Promise<SealTarget[]> {
+  // As in TableAuditStore.reader(): without its connections a run would find nothing and report success.
+  await DI.resolve(Orm);
   if (trail.archiveConnection !== undefined) return [{ driver: archiveDriver(trail), table: trail.table }];
   // A shipping trail without an archive here is sealed by the service that holds its archive.
   if (trail.sink !== undefined) return [];

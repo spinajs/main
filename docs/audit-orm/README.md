@@ -72,7 +72,7 @@ export async function markPaid(invoiceId: string) {
 | `@spinajs/audit-orm/scheduler` | `@spinajs/scheduler` | Retention every 24 hours, shipping every 10 seconds, sealing every 60 seconds |
 | `@spinajs/audit-orm/queue` | `@spinajs/queue` | `QueueAuditSink` and `consumeAuditBatches()` |
 
-Nothing prunes, ships or seals on its own. Import `@spinajs/audit-orm/scheduler`, or call `pruneAudit()`, `shipAudit()` and `sealAudit()` from your own job.
+Nothing prunes, ships or seals on its own. Import `@spinajs/audit-orm/scheduler`, or call `pruneAudit()`, `shipAudit()` and `sealAudit()` from your own job. These functions and `auditBacklog()` start the ORM when nothing has started it, so a job can also be a command or a script.
 
 ## Related packages
 
