@@ -229,7 +229,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
    * @param path - file to download
    */
   protected async doDownload(path: string): Promise<string> {
-    const p = this.resolvePath(path);
+    const p = this.readPath(path);
     const exists = await this.exists(path);
     if (!exists) {
       throw new IOFail(`file ${p} does not exists`);
@@ -382,7 +382,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
    */
   protected async doExists(path: string) {
     try {
-      await access(this.resolvePath(path), constants.F_OK);
+      await access(this.readPath(path), constants.F_OK);
       return true;
     } catch {
       return false;
@@ -513,7 +513,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
    * Returns file statistics, not all fields may be accesible
    */
   protected async doStat(path: string): Promise<IStat> {
-    const p = this.resolvePath(path);
+    const p = this.readPath(path);
 
     try {
       return this.toStatEntry(await stat(p));
@@ -554,7 +554,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
    * @param path - path to directory
    */
   protected async doList(path: string) {
-    const p = this.resolvePath(path);
+    const p = this.readPath(path);
 
     try {
       return await readdir(p);
@@ -736,6 +736,12 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
       asBase64: () => readFileSync(zipPath, { encoding: 'base64' }),
       unlink: async () => await fs.rm(outFile),
     };
+  }
+
+  // Without basePath the root is '', which node does not take for the working directory. Only calls that read use this:
+  // rm() of the root must not empty the working directory.
+  private readPath(path: string): string {
+    return this.resolvePath(path) || '.';
   }
 
   public resolvePath(path: string) {
