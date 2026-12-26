@@ -4522,13 +4522,10 @@
   },
   "packages/intl/src/sources.ts": {
     "@typescript-eslint/no-empty-object-type": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/intl/test/localisation.test.ts": {
