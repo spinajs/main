@@ -91,10 +91,10 @@ const PARENT3 =
   'i.parent_id IS NOT NULL AND EXISTS (SELECT 1 FROM sa_item p WHERE p.DeletedAt IS NULL AND p.Id = i.parent_id AND p.parent_id IS NOT NULL AND EXISTS (SELECT 1 FROM sa_item g WHERE g.DeletedAt IS NULL AND g.Id = p.parent_id AND g.parent_id IS NOT NULL AND EXISTS (SELECT 1 FROM sa_item gg WHERE gg.DeletedAt IS NULL AND gg.Id = g.parent_id AND gg.a = 1)))';
 const CHILDREN2 = 'EXISTS (SELECT 1 FROM sa_item c WHERE c.DeletedAt IS NULL AND c.parent_id = i.Id AND EXISTS (SELECT 1 FROM sa_item cc WHERE cc.DeletedAt IS NULL AND cc.parent_id = c.Id AND cc.a = 1))';
 const LINKS2 =
-  'EXISTS (SELECT 1 FROM sa_link l WHERE l.item_id = i.Id AND EXISTS (SELECT 1 FROM sa_item t WHERE t.Id = l.linked_id AND EXISTS (SELECT 1 FROM sa_link ll WHERE ll.item_id = t.Id AND EXISTS (SELECT 1 FROM sa_item tt WHERE tt.Id = ll.linked_id AND tt.a = 1))))';
+  'EXISTS (SELECT 1 FROM sa_link l WHERE l.item_id = i.Id AND EXISTS (SELECT 1 FROM sa_item t WHERE t.DeletedAt IS NULL AND t.Id = l.linked_id AND EXISTS (SELECT 1 FROM sa_link ll WHERE ll.item_id = t.Id AND EXISTS (SELECT 1 FROM sa_item tt WHERE tt.DeletedAt IS NULL AND tt.Id = ll.linked_id AND tt.a = 1))))';
 
 const LINKS3 =
-  'EXISTS (SELECT 1 FROM sa_link l WHERE l.item_id = i.Id AND EXISTS (SELECT 1 FROM sa_item t WHERE t.Id = l.linked_id AND EXISTS (SELECT 1 FROM sa_link ll WHERE ll.item_id = t.Id AND EXISTS (SELECT 1 FROM sa_item tt WHERE tt.Id = ll.linked_id AND EXISTS (SELECT 1 FROM sa_link lll WHERE lll.item_id = tt.Id AND EXISTS (SELECT 1 FROM sa_item ttt WHERE ttt.Id = lll.linked_id AND ttt.a = 1))))))';
+  'EXISTS (SELECT 1 FROM sa_link l WHERE l.item_id = i.Id AND EXISTS (SELECT 1 FROM sa_item t WHERE t.DeletedAt IS NULL AND t.Id = l.linked_id AND EXISTS (SELECT 1 FROM sa_link ll WHERE ll.item_id = t.Id AND EXISTS (SELECT 1 FROM sa_item tt WHERE tt.DeletedAt IS NULL AND tt.Id = ll.linked_id AND EXISTS (SELECT 1 FROM sa_link lll WHERE lll.item_id = tt.Id AND EXISTS (SELECT 1 FROM sa_item ttt WHERE ttt.DeletedAt IS NULL AND ttt.Id = lll.linked_id AND ttt.a = 1))))))';
 
 describe('a self relation inside its own whereExist() sub-query', function () {
   this.timeout(60000);

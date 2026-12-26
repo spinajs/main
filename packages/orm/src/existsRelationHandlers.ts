@@ -9,6 +9,7 @@ import type { WhereBuilder } from './builders/where.js';
 import { extractModelDescriptor } from './descriptor.js';
 import type { WhereFunction } from './types.js';
 import { quoterOf } from './quoting.js';
+import { whereVisible } from './visibility.js';
 
 /**
  * Strategy that builds the EXISTS / NOT EXISTS clause for one relation type.
@@ -239,6 +240,10 @@ export class ManyToManyExistsRelationHandler extends ExistsRelationHandler {
         joinTableForeignKey: rel.PrimaryKey,
         sourceTablePrimaryKey: rel.JunctionModelTargetModelFKey_Name,
         callback: joinTableAlias === undefined ? callback : aliasedJoinCallback(joinTableAlias, callback),
+        // The target is joined, not read through a query of its own, so its soft-delete and archive filters are added here.
+        queryCallback: function (this: ISelectQueryBuilder) {
+          whereVisible(this, rel.TargetModel.getModelDescriptor());
+        },
         relation: rel,
         ...(joinTableAlias === undefined ? {} : { joinTableAlias }),
       });
