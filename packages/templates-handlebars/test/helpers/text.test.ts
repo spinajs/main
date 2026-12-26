@@ -125,6 +125,11 @@ describe('Text Helpers', () => {
       expect(String(textHelpers.escapeHtml('a & b'))).to.equal('a &amp; b');
     });
 
+    it('should escape the same characters as double braces', () => {
+      const text = '& < > " \' ` =';
+      expect(String(textHelpers.escapeHtml(text))).to.equal(Handlebars.compile('{{x}}')({ x: text }));
+    });
+
     it('should not escape twice inside double braces', () => {
       const hb = Handlebars.create();
       hb.registerHelper('escapeHtml', textHelpers.escapeHtml);

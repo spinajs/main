@@ -62,7 +62,7 @@ They translate with [`@spinajs/intl`](../intl/01-translating-text.md). `__` and 
 | `__textRight` | `{{__textRight label 20}}` | Right-aligned in 20 columns; cut when longer |
 | `__textCenter` | `{{__textCenter label 20}}` | Centered in 20 columns, extra space on the right; cut when longer |
 | `stripHtml` | `{{stripHtml description}}` | Tags removed; a `<` that starts no tag is removed too |
-| `escapeHtml` | `{{escapeHtml snippet}}` | `&`, `<`, `>`, `"`, `'` escaped once, as a `SafeString`, so `{{ }}` does not escape it again |
+| `escapeHtml` | `{{escapeHtml snippet}}` | Escaped as `{{ }}` does it, returned as a `SafeString`, so `{{ }}` does not escape it again |
 | `slugify` | `{{slugify "Hello World!"}}` | `hello-world`; ASCII letters and digits only |
 | `snakeCase`, `kebabCase` | `{{snakeCase "helloWorld"}}` | `hello_world`, `hello-world`; ASCII letters and digits only |
 | `camelCase` | `{{camelCase "hello world"}}` | `helloWorld`; splits on separators only, so `helloWorld` gives `helloworld`. ASCII letters and digits only |
