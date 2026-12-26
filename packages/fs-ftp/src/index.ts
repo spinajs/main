@@ -1,7 +1,7 @@
 import { OptionsSchema } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, FsTarget, FsTargetSpec, IFileInfo } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, FsTarget, FsTargetSpec, IFileInfo, withLocalCopies } from '@spinajs/fs';
 import { Client, FileInfo, FTPError } from 'basic-ftp';
 import path from 'path';
 import { errorMessage, InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
@@ -218,13 +218,7 @@ export class fsFTP extends fs {
    * read all content of file
    */
   protected async doRead(path: string, encoding?: BufferEncoding): Promise<string | Buffer> {
-    const tmpName = await this.download(path);
-
-    try {
-      return await this.TempFs.read(tmpName, encoding);
-    } finally {
-      await this.TempFs.rm(tmpName);
-    }
+    return withLocalCopies(this, this.TempFs, [path], ([local]) => this.TempFs.read(local, encoding));
   }
 
   /**
@@ -319,21 +313,9 @@ export class fsFTP extends fs {
    * @param dstFs - destination file system ( optional )
    */
   protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
-    await this.refuseSameFile(path, dest, dstFs ?? this);
-    let tmpFile = '';
-
-    try {
-      tmpFile = await this.download(path);
-      if (dstFs) {
-        await dstFs.upload(tmpFile, dest);
-      } else {
-        await this.upload(tmpFile, dest);
-      }
-    } finally {
-      if (tmpFile) {
-        await this.TempFs.rm(tmpFile);
-      }
-    }
+    const target = dstFs ?? this;
+    await this.refuseSameFile(path, dest, target);
+    await withLocalCopies(this, this.TempFs, [path], ([local]) => target.upload(local, dest));
   }
 
   /**
@@ -342,16 +324,10 @@ export class fsFTP extends fs {
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
     if (dstFs) {
       await this.refuseSameFile(oldPath, newPath, dstFs);
-      let tmpFile = '';
-      try {
-        tmpFile = await this.download(oldPath);
-        await dstFs.upload(tmpFile, newPath);
+      await withLocalCopies(this, this.TempFs, [oldPath], async ([local]) => {
+        await dstFs.upload(local, newPath);
         await this.rm(oldPath);
-      } finally {
-        if (tmpFile) {
-          await this.TempFs.rm(tmpFile);
-        }
-      }
+      });
     } else {
       // rename also can move file betwen directories
       await this.rename(oldPath, newPath);
@@ -502,17 +478,7 @@ export class fsFTP extends fs {
    * extracting directly onto the ftp server is not supported.
    */
   protected async doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
-    const local = await this.download(srcPath);
-
-    try {
-      return await this.TempFs.unzip(local, destPath, dstFs);
-    } finally {
-      try {
-        await this.TempFs.rm(local);
-      } catch {
-        /* best effort cleanup */
-      }
-    }
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
   }
 
   /**
@@ -521,27 +487,16 @@ export class fsFTP extends fs {
    * remote paths.
    */
   protected async doZip(sources: string | (string | string[])[], dstFs: fs, dstFile: string): Promise<IZipResult> {
-    const paths = Array.isArray(sources) ? sources : [sources];
-    const downloaded: [string, string][] = [];
+    const entries = (Array.isArray(sources) ? sources : [sources]).map((s) => (Array.isArray(s) ? s : [s, s]));
+    const paths = entries.map(([path]) => path);
 
-    try {
-      for (const entry of paths) {
-        const remote = Array.isArray(entry) ? entry[0] : entry;
-        const entryName = Array.isArray(entry) ? entry[1] : entry;
-        const local = await this.download(remote);
-        downloaded.push([local, entryName]);
-      }
-
-      return await this.TempFs.zip(downloaded, dstFs, dstFile);
-    } finally {
-      for (const [local] of downloaded) {
-        try {
-          await this.TempFs.rm(local);
-        } catch {
-          /* best effort cleanup */
-        }
-      }
-    }
+    return withLocalCopies(this, this.TempFs, paths, (locals) =>
+      this.TempFs.zip(
+        locals.map((local, i) => [local, entries[i][1]]),
+        dstFs,
+        dstFile,
+      ),
+    );
   }
 
   protected zipDestination(): fs {
@@ -553,23 +508,11 @@ export class fsFTP extends fs {
   }
 
   protected async doHash(p: string, algo?: string): Promise<string> {
-    const local = await this.download(p);
-
-    try {
-      return await DI.resolve<FileHasher>(FileHasher, [algo]).hash(local);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+    return withLocalCopies(this, this.TempFs, [p], ([local]) => DI.resolve<FileHasher>(FileHasher, [algo]).hash(local));
   }
 
   protected async doMetadata(p: string): Promise<IFileInfo> {
-    const local = await this.download(p);
-
-    try {
-      return await this.FileInfo.getInfo(local);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+    return withLocalCopies(this, this.TempFs, [p], ([local]) => this.FileInfo.getInfo(local));
   }
 
   public resolvePath(_path: string): string {
