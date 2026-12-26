@@ -17,13 +17,13 @@ Every pug template already gets the translation helpers `__` and `__n`. Add your
 ## Steps
 
 1. Subclass `PugRenderer` and override `buildContext()`. Keep `super.buildContext()`: it holds the model and the translation helpers. The `language` argument is the render language, so helpers can format for it.
-2. Decorate the subclass with `@Injectable(TemplateRenderer)` and call `DI.unregister(PugRenderer)`, both before the first `DI.resolve(Templates)`.
+2. Put the subclass in the place of the shipped one with `DI.register(AppPugRenderer).as(PugRenderer)`, before the first `DI.resolve(Templates)`.
 3. Render as usual. The caller passes only data; the helpers are there in every `.pug` template.
 
 ```ts sample
 import '@spinajs/templates-pug';
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { PugRenderer } from '@spinajs/templates-pug';
 
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -32,7 +32,6 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 }
 
-@Injectable(TemplateRenderer)
 class AppPugRenderer extends PugRenderer {
   protected buildContext(model: unknown, language: string): Record<string, unknown> {
     return {
@@ -44,7 +43,7 @@ class AppPugRenderer extends PugRenderer {
   }
 }
 
-DI.unregister(PugRenderer);
+DI.register(AppPugRenderer).as(PugRenderer);
 
 interface ITicket {
   number: string;
