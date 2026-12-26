@@ -29,7 +29,7 @@ It runs only with an effective manifest: `system.manifest.mode` `prefer` or `req
 | `manifestValidatorOf(manifest)` | The shared `ManifestValidator` of a manifest. Prefer it to `new ManifestValidator(manifest)`, which compiles everything again. |
 | `ManifestValidator.validator(id, options)` | The validator of one schema. Throws `Error` when the schema cannot be used; see [Schemas it refuses](#schemas-it-refuses). |
 | `ManifestValidator.closedRootProperties(id)` | The property names of a root that accepts no others, or `undefined` for an open, union, partial or `$ref` root. |
-| `manifestSchemaKey(id)` | The key a manifest schema is registered under, here and in `DataValidator`. |
+| `manifestSchemaKey(id)` | The absolute `$id` of a prepared manifest schema. |
 | `prepareManifestSchemas(manifest, unenforceable?)` | The prepared schemas, for your own Ajv instance. Fills the `unenforceable` map with id and reason of each schema it leaves out. |
 | `UnenforceableSchema` | The error class behind that reason, with `schemaId`. Thrown and caught inside the preparation; you see it only as the text in the map. |
 
@@ -89,4 +89,3 @@ export class MessageChecks {
 - [DTO constraints with JSDoc tags](09-dto-constraints-jsdoc.md): adding limits to a derived schema.
 - [Validation from the manifest in `@spinajs/http`](../http/04-route-arguments.md#validation-from-the-manifest): which arguments are checked, and how.
 - [Server-enforced contracts](../http-socket/02-controllers.md#server-enforced-contracts): the socket side.
-- [Schema sources](05-schema-sources.md#manifestschemasource-the-manifests-schemas): the same schemas in `DataValidator`.
