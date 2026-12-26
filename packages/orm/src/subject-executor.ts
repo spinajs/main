@@ -284,10 +284,8 @@ export class SubjectExecutor {
   /**
    * Writes a generated key onto the model.
    *
-   * Uses `setPkValue` — the primary-keys helper that assigns the key columns and nothing else —
-   * rather than the `PrimaryKeyValue` setter, whose `RelationType.One` branch also writes the
-   * new key onto the owner's `SingleRelation` wrapper, which persists nothing. The executor
-   * resolves foreign keys itself and does not want that side effect.
+   * Uses `setPkValue`, which assigns the key columns and nothing else, rather than the `PrimaryKeyValue` setter, which
+   * also writes the key onto the has-many members: the executor resolves foreign keys itself.
    *
    * A key the caller already supplied ( uuid / assigned strategies ) is never overwritten. A key the
    * database generated arrives in the driver's form and goes onto the model in the form a read gives.
