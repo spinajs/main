@@ -81,7 +81,7 @@ fs: {
 | `write(path, data, encoding?)` | `Upload` (multipart) | Stores `hash` (SHA-256) and `md5` metadata. A string `data` is stored as bytes in `encoding` (default `utf8`). |
 | `writeStream(path, options?)`, `writeStream(path, source, options?)` | `Upload` with a `PassThrough` body: one `PutObject` up to 5 MiB, a multipart upload above | Returns the `PassThrough`. `options.contentType` becomes `ContentType`, `options.metadata` becomes `Metadata` (stored as given; S3 lower-cases the keys; the 2 KB metadata limit applies), `options.exclusive` sends `IfNoneMatch: '*'`. The stream emits `close` once the object is stored, and `error` when the upload fails (`ResourceDuplicated` for a refused exclusive write, else `IOFail`), also after `finish`. A source that fails or closes before its end fails the stream; a destroyed stream stores nothing. Computes no `hash` metadata. See [Write stream options](../fs/02-file-operations.md#write-stream-options). |
 | `upload(srcPath, destPath?)` | `Upload` | `srcPath` must be an **absolute** local path. `destPath` defaults to `basename(srcPath)`. Sets `ContentType` to the detected `MimeType`. Stores file info and hashes; see [Object metadata](03-object-metadata.md). |
-| `read(path, encoding?)` | `GetObject` | Downloads to `fs-temp-s3`, reads, deletes the local copy. |
+| `read(path, encoding?)` | `GetObject` | Holds the whole object in memory; use `readStream()` for a large one. |
 | `readStream(path, encoding?)` | `GetObject` | Returns the response body. With `encoding`, returns it decoded by `iconv-lite`. A body that breaks off is an `error` event of the returned stream; destroying the returned stream closes the body. |
 | `download(path)` | `GetObject` | Writes to a `fs-temp-s3` temp path with the same extension and returns that local path. The caller deletes it. |
 | `append(path, data, encoding?)` | `GetObject` + `Upload` | Downloads, appends locally, uploads the whole file again. |
@@ -111,7 +111,7 @@ fs: {
 - **`rm` removes a prefix.** `rm('reports')` deletes `reports` and every key under `reports/`. There is no public single-key delete, so do not keep a key and keys under it (`a` next to `a/b`) when you mean to remove only one of them.
 - **A move onto itself is refused.** Two provider names can point to one bucket, and `fs.move(uri, uri)` passes the source provider as `dstFs`. A `copy` or `move` whose destination is the source object rejects with `IOFail` and changes nothing. Behind a wrapper (`fsTenant`, `fsReadOnly`, `fsTemp`) the object at the destination is compared by ETag, size and modification time, so a different object with all three equal is refused too.
 - **A move keeps a source that changed during the copy.** Without it, a version another writer puts at the source while `move` copies it is deleted with the source, and only the older version survives at the destination. So `move` reads the source ETag with `HeadObject` before the copy, one extra request per move, and deletes the source only if it still has that ETag (`DeleteObject` with `If-Match`, which AWS S3 supports on general purpose buckets). When the source changed meanwhile, S3 answers `412` (or `409` for a write that raced the delete), and `move` rejects with `IOFail`, the S3 error in `inner`: the newer version stays at the source and the destination holds the version that was read. A source someone else removed after the copy counts as moved. A store that refuses the `If-Match` header on `DeleteObject` fails every move with `IOFail` after the destination is written, the source kept and the store's error in `inner`: set `conditionalDelete: false` for it, and `move` deletes the source unconditionally, without the extra request and without this protection.
-- **Calls inside an action are unchecked.** `read()` calls `download()`, `copy()` calls `dstFs.upload()` and the `fs-temp-s3` calls run inside the action frame, so middlewares see only the outer call.
+- **Calls inside an action are unchecked.** `append()` calls `download()`, `copy()` calls `dstFs.upload()` and the `fs-temp-s3` calls run inside the action frame, so middlewares see only the outer call.
 - **`list()` is shallow.** Keys under deeper prefixes and the sub-prefixes themselves are not returned.
 - **`stat()` has no creation or access time.** `CreationTime` and `AccessTime` are `undefined`.
 - **`stat().Version` is the ETag.** For multipart uploads it is not the content MD5; compare it only for equality.
@@ -123,7 +123,7 @@ fs: {
 
 - Keep `fs.s3.config.credentials` out of committed config; load them from the environment, or omit `credentials` to use the AWS default provider chain (instance role, `AWS_PROFILE`).
 - Use `forcePathStyle: true` and `endpoint` for LocalStack or MinIO in tests.
-- Prefer `readStream()` over `read()` for large objects: `read()` writes the whole object to local disk first.
+- Prefer `readStream()` over `read()` for large objects: `read()` holds the whole object in memory.
 - Prefer `writeStream()` with a source stream for large uploads: it streams a multipart upload without a local copy.
 - Wait for `close` or `error` of the stream returned by `writeStream()` before reading the object back, not for `finish`; `stream/promises` `pipeline()` resolves on `finish`.
 - Call `dispose()` on S3 providers in test teardown, or Mocha keeps running on the open sockets.

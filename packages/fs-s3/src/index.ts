@@ -25,6 +25,7 @@ import { createReadStream, existsSync } from 'fs';
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
 import { finished, PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
+import { buffer } from 'stream/consumers';
 import { pipeline } from 'stream/promises';
 import iconv from 'iconv-lite';
 import { S3UrlSigner, IS3Config, IS3UrlSigner } from './interfaces.js';
@@ -277,12 +278,13 @@ export class fsS3 extends fs {
    * read all content of file
    */
   protected async doRead(path: string, encoding?: BufferEncoding): Promise<string | Buffer> {
-    const fLocal = await this.download(path);
-    const content = await this.TempFs.read(fLocal, encoding);
-
-    await this.TempFs.rm(fLocal);
-
-    return content;
+    const body = await this.doReadStream(path);
+    try {
+      const content = await buffer(body);
+      return encoding ? content.toString(encoding) : content;
+    } catch (err) {
+      throw new IOFail(`Cannot read file ${path}, bucket ${this.Options.bucket}`, err);
+    }
   }
 
   /**

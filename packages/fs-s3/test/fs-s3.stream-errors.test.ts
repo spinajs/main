@@ -87,6 +87,42 @@ describe('fs s3 stream errors (no server)', function () {
     });
   });
 
+  describe('read', () => {
+    const body = () => Readable.from([Buffer.from('zażó'), Buffer.from('łć')], { objectMode: false });
+
+    it('returns a Buffer, or text with an encoding', async () => {
+      expect(await provider(answers(body())).read('a.txt')).to.deep.equal(Buffer.from('zażółć'));
+      expect(await provider(answers(body())).read('a.txt', 'utf-8')).to.equal('zażółć');
+    });
+
+    it('writes no temp file', async () => {
+      const s3 = provider(answers(body()), join(sandbox, 'missing'));
+
+      expect(await s3.read('a.txt', 'utf-8')).to.equal('zażółć');
+      expect(readdirSync(sandbox)).to.deep.equal([]);
+    });
+
+    it('rejects with the error of a body that breaks off', async () => {
+      const err: unknown = await provider(answers(droppedBody())).read('a.txt').catch((e: unknown) => e);
+
+      expect(err).to.be.instanceOf(IOFail);
+      expect((err as IOFail).inner).to.equal(RESET);
+    });
+
+    it('rejects with an IOFail for an answer without a body', async () => {
+      await expect(provider(answers(undefined)).read('a.txt')).to.be.rejectedWith(IOFail);
+    });
+
+    it('passes the error of a refused request through', async () => {
+      const missing = new Error('NoSuchKey');
+      const s3 = provider(() => {
+        throw missing;
+      });
+
+      expect(await s3.read('a.txt').catch((e: unknown) => e)).to.equal(missing);
+    });
+  });
+
   describe('readStream with an encoding', () => {
     it('decodes the body', async () => {
       const stream = await provider(answers(Readable.from([Buffer.from('zażółć', 'utf16le')], { objectMode: false }))).readStream('a.txt', 'utf16le');
