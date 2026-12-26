@@ -41,6 +41,7 @@ What a subclass can override:
 | `doZip`, `doUnzip` | Change how archives are made and extracted |
 | `doSignedUrl` | Optional; return a sharing link. Without it `signedUrl()` throws `MethodNotImplemented` |
 | `driveRoot` | Address another drive root, such as `/users/{id}/drive`; `itemPath()` builds on it |
+| `graphHost` | Use another Graph host than `fs.onedrive.graph_endpoint` for this provider: it returns the client's `baseUrl` and the `customHosts` that get the token |
 | `requestLog` | Change what `debug: true` logs: it returns the Graph client middleware that writes one `debug` line per request |
 | `resolve` | Change how the Graph client or credential is built |
 
