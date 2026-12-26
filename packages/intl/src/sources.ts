@@ -12,12 +12,12 @@ abstract class FileTranslationSource extends TranslationSource {
 
   public async load(): Promise<{}> {
     const translations = {};
-    const dirs = this.Configuration.get<string[]>('system.dirs.locales').filter((d) => fs.existsSync(d));
+    const dirs = this.Configuration.get<string[]>('system.dirs.locales').filter((d) => fs.existsSync(d) && fs.statSync(d).isDirectory());
     if (dirs.length === 0) return translations;
 
     // imported here: a start without locale folders does not load glob
     const { default: glob } = await import('glob');
-    const files = dirs.flatMap((d) => glob.sync(`${d}/**/${this.Pattern}`.replace(/\\/g, '/'))).map((f) => normalize(resolve(f)));
+    const files = dirs.flatMap((d) => glob.sync(`**/${this.Pattern}`, { cwd: d, absolute: true })).map((f) => normalize(resolve(f)));
 
     for (const file of files) {
       const lang = parse(file).name;
