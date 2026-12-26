@@ -831,10 +831,11 @@ export class Orm extends AsyncService {
 
       driver.Lifecycle.startHealthCheck();
       replicas.push(driver);
+      // in the loop: when a later replica fails the boot, dispose() closes the ones listed here
+      this.Replicas.set(primaryOptions.Name, replicas);
     }
 
     if (replicas.length > 0) {
-      this.Replicas.set(primaryOptions.Name, replicas);
       this.Container.resolve(ReplicaRouter).register(primary, replicas);
     }
   }
