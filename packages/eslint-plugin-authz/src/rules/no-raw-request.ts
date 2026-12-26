@@ -1,7 +1,7 @@
-import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES } from '@typescript-eslint/utils';
 import type { TSESTree } from '@typescript-eslint/utils';
 
-import { className, decoratorName, memberKeyName } from './decorators.js';
+import { className, createRule, decoratorName, memberKeyName, nameOf } from './decorators.js';
 import { ROUTE_DECORATORS } from './require-access.js';
 
 /** Route-arg decorators of `@spinajs/http` that hand an action the raw express request or response. */
@@ -19,21 +19,11 @@ export interface NoRawRequestOptions {
 
 export type NoRawRequestMessageIds = 'rawRequestArg' | 'rawBodyRead';
 
-const createRule = ESLintUtils.RuleCreator<{ recommended: boolean; requiresTypeChecking: boolean }>((name) => `https://github.com/spinajs/main/blob/master/packages/eslint-plugin-authz/README.md#${name}`);
-
 type ClassNode = TSESTree.ClassDeclaration | TSESTree.ClassExpression;
-
-function calleeName(callee: TSESTree.Expression): string | undefined {
-  if (callee.type === AST_NODE_TYPES.Identifier) return callee.name;
-  if (callee.type === AST_NODE_TYPES.MemberExpression && !callee.computed && callee.property.type === AST_NODE_TYPES.Identifier) return callee.property.name;
-  return undefined;
-}
 
 /** A controller extends a class named `…Controller` (`BaseController` and its subclasses) or declares a route method. */
 function isController(node: ClassNode): boolean {
-  const base = node.superClass;
-  const baseName = base?.type === AST_NODE_TYPES.Identifier ? base.name : base?.type === AST_NODE_TYPES.MemberExpression && !base.computed && base.property.type === AST_NODE_TYPES.Identifier ? base.property.name : undefined;
-  if (baseName?.endsWith('Controller')) return true;
+  if (nameOf(node.superClass)?.endsWith('Controller')) return true;
   return node.body.body.some((m) => m.type === AST_NODE_TYPES.MethodDefinition && m.decorators.some((d) => ROUTE_DECORATORS.has(decoratorName(d) ?? '')));
 }
 
@@ -92,7 +82,7 @@ export const noRawRequest = createRule<[NoRawRequestOptions], NoRawRequestMessag
         }
       },
       CallExpression(node): void {
-        const name = calleeName(node.callee);
+        const name = nameOf(node.callee);
         if (name === undefined || !functions.has(name)) return;
         const owner = enclosingClass(node);
         if (owner && controller(owner)) context.report({ node, messageId: 'rawBodyRead', data: { controller: className(owner), name } });
