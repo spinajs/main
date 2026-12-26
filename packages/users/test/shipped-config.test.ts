@@ -33,6 +33,12 @@ function expectNoForeignRoots(config: Record<string, unknown>, file: string) {
   expect(config, file).to.not.have.any.keys('rbac', 'authn');
 }
 
+describe('the mail templates users ships', () => {
+  it('are in the built package, where the docs tell an application to copy them from', () => {
+    expect(readdirSync(join(process.cwd(), 'lib', 'templates'))).to.deep.eq(readdirSync(join(process.cwd(), 'src', 'templates')));
+  });
+});
+
 describe('the configuration users ships', function () {
   this.timeout(30000);
 
