@@ -312,8 +312,9 @@ export class StandardObjectToSqlConverter extends ObjectToSqlConverter {
     relArr
       .filter((r) => r.Type === RelationType.One)
       .forEach((r) => {
-        if ((model as any)[r.Name] instanceof ModelBase) {
-          (obj as any)[r.ForeignKey] = columnToDb(descriptor, r.ForeignKey, (model as any)[r.Name].PrimaryKeyValue);
+        const target: unknown = (model as any)[r.Name];
+        if (target instanceof ModelBase) {
+          (obj as any)[r.ForeignKey] = columnToDb(descriptor, r.ForeignKey, Reflect.get(target, r.PrimaryKey));
         }
       });
 

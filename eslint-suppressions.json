@@ -6133,7 +6133,7 @@
   },
   "packages/orm/src/converters.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
+      "count": 8
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 5

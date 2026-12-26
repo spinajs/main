@@ -253,7 +253,7 @@ describe('Orm converters', () => {
     it('passes the key of a model under a @BelongsTo property of a plain object through the FK column converter', () => {
       const key = '0db8f7f5-56cd-4801-ac23-ad6d78bfec3f';
       const tag = Object.create(ModelBase.prototype) as ModelBase;
-      Object.defineProperty(tag, 'PrimaryKeyValue', { value: key });
+      Object.defineProperty(tag, 'Id', { value: key });
       const descriptor = {
         Columns: [column('Text'), column('tag_id', { IsForeignKey: true, Converter: new UuidConverter() })],
         Relations: new Map([['Tag', { Name: 'Tag', ForeignKey: 'tag_id', Type: RelationType.One, PrimaryKey: 'Id', Recursive: false }]]),
