@@ -12,7 +12,7 @@
    - `pug.compileFile(path, options)` compiles the file with the `templates.pug` options. A missing file or a pug syntax error throws pug's own error.
 5. `resolveLanguage()` picks the language: the `language` argument, else the language in the async context, else `intl.defaultLocale`. See [Translation helpers](02-translation-helpers.md).
 6. `PugRenderer.buildContext()` merges the model and the translation helpers into a new object; the delegate renders it to a string.
-7. `renderToFile()` creates the parent folder of `filePath` when missing and writes the result with `fs.writeFileSync`, overwriting an existing file.
+7. `renderToFile()` creates the parent folder of `filePath` when missing and writes the result, overwriting an existing file.
 8. `Templates` measures every call as a `template.render` (`render`, `renderToFile`) or `template.compile` (`compile`, `compileToFile`) perf span labelled `engine: pug`. With `options.redact`, a failed render rethrows an error whose message has those values replaced by `[redacted]`.
 
 ```mermaid
@@ -84,7 +84,6 @@ export default {
 - **The model is copied, not mutated.** `buildContext()` merges it into a fresh object with lodash `merge`. Top-level getters and prototype methods of a class instance are lost. Nested plain objects and arrays are copied too, nested class instances are passed by reference. Wrap a class instance: `{ invoice }`, not `invoice`.
 - **Helper names win.** A model key named `__`, `__n`, `__l` or `__h` is overwritten by the translation helper.
 - **`IRenderOptions.onProgress` is ignored.** `PugRenderer` never reports progress; `redact` still works because `Templates` applies it.
-- **Output is written synchronously.** `renderToFile()` uses `fs.writeFileSync`, which blocks the event loop for large files.
 - **Remote templates in `always` mode** are downloaded again on every render.
 
 ## Best practices

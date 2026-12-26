@@ -4,8 +4,6 @@ import { Injectable } from '@spinajs/di';
 import { Renderer } from 'xlsx-renderer';
 import * as fs from 'fs';
 
-let renderId = 0;
-
 @Injectable(TemplateRenderer)
 export class XlsxRenderer extends TemplateRenderer {
   public get Type() {
@@ -24,23 +22,11 @@ export class XlsxRenderer extends TemplateRenderer {
 
     this.Log.trace({ template }, 'Rendering xlsx template ${template}');
 
-    // unique per call: concurrent renders of one template must not share a timer
-    const label = `XlsxTemplate.render.start.${template}.${++renderId}`;
-    this.Log.timeStart(label);
+    const renderer = new Renderer();
+    const result = await renderer.renderFromFile(localTemplate, model);
 
-    try {
-      const renderer = new Renderer();
-      const result = await renderer.renderFromFile(localTemplate, model);
-
-      ensureParentDir(filePath);
-      await result.xlsx.writeFile(filePath);
-    } catch (err) {
-      this.Log.timeEnd(label);
-      throw err;
-    }
-
-    const time = this.Log.timeEnd(label);
-    this.Log.trace({ template, time }, 'Rendering xlsx template ${template} ended, (${time} ms)');
+    ensureParentDir(filePath);
+    await result.xlsx.writeFile(filePath);
   }
 
   public async render(_templateName: string, _model: unknown, _language?: string): Promise<string> {

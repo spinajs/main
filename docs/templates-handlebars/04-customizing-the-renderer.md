@@ -31,7 +31,7 @@
 | `resolveLanguage(language?)` | `CompiledTemplateRenderer` | Argument, else `guessLanguage()`, else `defaultLanguage()` | Pick the language another way, eg. from the model |
 | `resolveContent(template)` | `TemplateRenderer` | Local `readFile()`, or `@spinajs/fs` for `fs://` | Read sources from elsewhere |
 | `CacheMode`, `changeToken(template)` | `TemplateRenderer` | `templates.cache.mode`; `mtime` and size, or the provider's `Version` | Force a mode for this engine, or change what counts as an edit |
-| `render()`, `renderToFile()` | `CompiledTemplateRenderer` | Validate, cache, compile, build context, run | Rarely; prefer the hooks above |
+| `render()`, `renderToFile()` | `CompiledTemplateRenderer`, `TemplateRenderer` | Validate, cache, compile, build context, run; write the file | Rarely; prefer the hooks above |
 
 ### `buildContext`: add globals to every template
 

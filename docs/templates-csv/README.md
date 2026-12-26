@@ -69,4 +69,4 @@ It does not read template files. It does not stream to the caller: the whole CSV
 - [`@spinajs/templates`](../templates/README.md): `Templates`, `TemplateRenderer` and renderer selection by extension or type.
 - [`@spinajs/configuration`](../configuration/README.md): where the `templates.csv` section comes from.
 - [`@spinajs/di`](../di/README.md): `@Injectable(Base)`, list injection and `DI.unregister()`, used to add or replace renderers.
-- [`@spinajs/log`](../log/README.md): the `csv-templates` logger and the `template.render` / `template.compile` perf spans.
+- [`@spinajs/log`](../log/README.md): the `template.render` / `template.compile` perf spans.

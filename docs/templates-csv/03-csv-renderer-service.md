@@ -25,9 +25,9 @@
 | `Type` | public getter | `'csv'` | name the renderer for `compile(template, type, ...)` |
 | `Extension` | public getter | `'.csv'` | match another file extension in `render(template, ...)`; also the `ServiceName` |
 | `Options` | protected, `@Config('templates.csv')` | the config section | read another section or add defaults |
-| `Log` | protected, `@Logger('csv-templates')` | logger `csv-templates` | redeclare with `@Logger('<name>')` for a separate log channel |
+| `Log` | protected, from `TemplateRenderer` | logger `renderer` | redeclare with `@Logger('<name>')` for a separate log channel |
 | `render(template, model, language?)` | public | validate, build `AsyncParser`, return the CSV | shape `model.data` before `super.render()`, post-process the string |
-| `renderToFile(template, model, filePath, language?)` | public | `render()`, create parent dirs, write UTF-8 | write elsewhere (fs provider, stream) |
+| `renderToFile(template, model, filePath, language?)` | public, from `TemplateRenderer` | `render()`, create parent dirs, write UTF-8 | write elsewhere (fs provider, stream) |
 
 `renderToFile()` calls `this.render()`, so a `render()` override applies to both.
 
@@ -247,7 +247,7 @@ void nightlyLedger([{ date: '2026-10-16', account: '700-01', amount: -120 }]);
 - With two renderers for one extension or type, `Templates` takes the first registered, which is `Csv`. Unregister the one you replace.
 - `DI.unregister(Csv)` removes `Csv` from every key it is registered under, `TemplateRenderer` and `Csv`. It does not drop an instance already built, nor the list `Templates` already holds: do it before `Templates` is first resolved.
 - Give a replacement class another name. Registering a different class named `Csv` while the original is registered throws `BindException`.
-- A subclass inherits the `@Config` and `@Logger` getters of `Csv`. Redeclaring `Options` with a new `@Config` path gives the subclass its own section; `Csv` keeps `templates.csv`.
+- A subclass inherits the `@Config` getter of `Csv`. Redeclaring `Options` with a new `@Config` path gives the subclass its own section; `Csv` keeps `templates.csv`.
 - `Extension` doubles as `ServiceName` (`IMappableService`); keep it unique among renderers.
 - A subclass decorated with `@Injectable(TemplateRenderer)` adds a renderer; it does not replace `Csv`. Only `DI.unregister(Csv)` removes the original.
 

@@ -3,8 +3,9 @@ import { AsyncService } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
 import { fs, IStat, URI } from '@spinajs/fs';
-import { readFile, stat as localStat } from 'fs/promises';
+import { readFile, stat as localStat, writeFile } from 'fs/promises';
 import { normalize } from 'path';
+import { ensureParentDir } from './io.js';
 import { IRenderOptions } from './progress.js';
 
 /**
@@ -50,7 +51,13 @@ export abstract class TemplateRenderer extends AsyncService implements IMappable
   }
 
   public abstract render(templatePath: string, model: unknown, language?: string, options?: IRenderOptions): Promise<string>;
-  public abstract renderToFile(templatePath: string, model: unknown, filePath: string, language?: string, options?: IRenderOptions): Promise<void>;
+
+  /** Writes the text `render()` returns. An engine with binary output overrides it. */
+  public async renderToFile(templatePath: string, model: unknown, filePath: string, language?: string, options?: IRenderOptions): Promise<void> {
+    const content = await this.render(templatePath, model, language, options);
+    ensureParentDir(filePath);
+    await writeFile(filePath, content);
+  }
 
   /**
    * Explicit config wins; otherwise dev mode implies always-recompile.

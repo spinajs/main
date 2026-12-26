@@ -16,4 +16,3 @@ From `packages/templates-xlsx` (the tests build paths from the working directory
   the check gives `IOFail` instead of an error from `exceljs`.
 - **`render()` rejects with `NotSupported`.** The result of `render()` is a string; a workbook is binary. The documented
   way to get it in memory is a subclass that returns base64.
-- **The timer name has a counter.** Renders of one template overlap, and a shared name ends the wrong timer.
