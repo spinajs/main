@@ -863,7 +863,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     assertUpdateKey(this.ModelDescriptor!, this);
 
-    const driver = modelDriver(this.constructor as typeof ModelBase);
+    const driver = modelDriver(this.constructor);
     const hooks = rowHooks('archive', 'instance', driver, [this]);
     return await withRowHooks(hooks, driver, () => this.archiveRow(hooks));
   }
@@ -936,7 +936,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     assertUpdateKey(this.ModelDescriptor!, this);
 
-    const driver = modelDriver(this.constructor as typeof ModelBase);
+    const driver = modelDriver(this.constructor);
     const hooks = rowHooks('update', 'instance', driver, [this]);
     return await withRowHooks(hooks, driver, () => this.updateRow(hooks));
   }
@@ -1013,7 +1013,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   public async insert(insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
     refuseWriteOfMissingTable(this.ModelDescriptor!);
     refuseReplace(this.ModelDescriptor!, insertBehaviour);
-    const driver = modelDriver(this.constructor as typeof ModelBase);
+    const driver = modelDriver(this.constructor);
     const hooks = rowHooks('insert', 'instance', driver, [this], insertBehaviour);
     return await withRowHooks(hooks, driver, () => this.insertRow(insertBehaviour, hooks));
   }
