@@ -35,7 +35,7 @@ let sequence = 0;
 const exportFile = format(
   {
     customer: { id: 'C-1042', country: () => 'PL' },
-    seq: (width: string | null) => String(++sequence).padStart(Number(width ?? 1), '0'),
+    seq: (width = '1') => String(++sequence).padStart(Number(width), '0'),
   },
   'export-${customer:id}-${customer:country}-${seq:4}.csv',
 );

@@ -15,7 +15,7 @@ type ConfVariables = { message?: string } & { [key: string]: unknown };
 2. Conditional blocks `${?name}...${/name}` are evaluated against `customVars` only. A block is kept when the value is not `undefined`, `null`, `''` or `false`; otherwise the block and everything in it is removed.
 3. Every remaining `${name}` and `${name:option}` of the layout is replaced, in one pass:
    - `name` found in `customVars` with a value other than `undefined` or `null`: the custom value is used (rules below).
-   - otherwise the global variable named `name` is used: `variable.Value(option ?? null)`.
+   - otherwise the global variable named `name` is used: `variable.Value(option)`.
    - otherwise the placeholder becomes `''`.
 4. The result is returned. `format()` never throws for unknown names; a throwing `ConfigVariable.Value()` or custom function propagates.
 
@@ -104,7 +104,7 @@ let sequence = 0;
 
 const vars = {
   // `${seq:6}` pads the counter to six digits
-  seq: (width: string | null) => String(++sequence).padStart(Number(width ?? 1), '0'),
+  seq: (width = '1') => String(++sequence).padStart(Number(width), '0'),
   tenant: { id: 'acme', region: () => process.env.REGION ?? 'eu-central-1' },
 };
 
