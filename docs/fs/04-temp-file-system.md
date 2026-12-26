@@ -9,7 +9,7 @@
 1. `fsService` creates the backend first: the temp entry's `provider` key makes it a dependency, whatever the config order.
 2. It [checks the entry](01-providers-and-configuration.md#provider-options) and fills the defaults below. An entry without `provider` fails with `InvalidConfiguration`.
 3. It takes the backend with `getFs(provider)`. This is the backend provider itself.
-4. It finds the class registered under `TempCleanupStrategy` whose name equals `cleanupStrategy`, or throws `ResolveException`.
+4. It finds the class registered under `TempCleanupStrategy` whose name equals `cleanupStrategy`, or throws `ServiceNotFound`.
 5. It resolves a new strategy instance. With `cleanup: false` it logs that cleanup is off and stops here.
 6. Otherwise it calls `strategy.start(backend, options)`. A strategy may throw here, eg. `CronTempCleanupStrategy` without `cleanupCronExpression`, which fails the boot.
 7. Every file call (`read`, `write`, `zip`, ...) runs the backend's public method from the temp provider's `doX` hook. That call happens inside the action frame, so [middlewares](07-middlewares.md#important-behaviour) check it once, as the temp fs; `upload` options are forwarded. `zip()` and `unzip()` default their destination to the temp provider, not the backend.
