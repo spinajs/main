@@ -27,6 +27,8 @@ interface CapturedError {
   table?: string;
   columns?: string[];
   inner: { code?: string };
+  driver?: object;
+  bindings?: unknown;
 }
 
 async function failure(work: PromiseLike<unknown>): Promise<CapturedError> {
@@ -109,11 +111,13 @@ describe('sqlite constraint errors', function () {
   });
 
   it('keeps other failures as OrmException with the sqlite3 error as inner', async () => {
-    const err = await failure(driver().insert().into('gap_missing').values({ Id: 1 }));
+    const err = await failure(driver().insert().into('gap_missing').values({ Id: 1, Email: 'a,b' }));
 
     expect(err).to.be.instanceOf(OrmException);
     expect(err).to.not.be.instanceOf(ConstraintViolation);
     expect(err.inner.code).to.eq('SQLITE_ERROR');
+    expect(err.bindings).to.deep.eq([1, 'a,b']);
+    expect(err.driver).to.have.all.keys('Host', 'User', 'Name');
   });
 
   it('keeps the sqlite3 error of a failed schema statement', async () => {
