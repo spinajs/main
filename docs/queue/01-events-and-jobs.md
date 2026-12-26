@@ -58,7 +58,6 @@ sequenceDiagram
 | `QueueMessageType` | enum | `Job = 'JOB'`, `Event = 'EVENT'` |
 | `isJob(message)` | function | `true` when `message.Type` is `QueueMessageType.Job` |
 | `ev(message)` | function | Resolves `QueueService` and emits a plain message or a message instance. Returns the `JobId` for jobs |
-| `_ev(message)` | function | Returns `() => ev(message)`, for function pipelines. Nothing is emitted until the thunk is called |
 | `JobProgressCallback` | type | `(percent: number, meta?: IJobProgressMeta) => Promise<void>` |
 | `IJobProgressMeta` | interface | `phase?: string`, `message?: string` |
 | `IJobFailureContext` | interface | `attempt`, `maxAttempts`, `isFinal`, `jobId`, passed to `onFailed()` |
@@ -224,10 +223,10 @@ export async function stopBillingListener() {
 }
 ```
 
-### Send a reminder in one hour, in a function pipeline
+### Send a reminder in one hour
 
 ```ts sample
-import { Job, QueueJob, _ev, ev } from '@spinajs/queue';
+import { Job, QueueJob, ev } from '@spinajs/queue';
 
 const ONE_HOUR = 60 * 60 * 1000;
 
@@ -247,11 +246,6 @@ export async function scheduleReminder(cartId: string) {
 
 export async function scheduleReminderFromInstance(cartId: string) {
   return ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR }));
-}
-
-// a thunk for a pipeline: nothing is emitted until it is called
-export function reminderStep(cartId: string): () => Promise<string | undefined> {
-  return _ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR }));
 }
 ```
 

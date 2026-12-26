@@ -36,7 +36,6 @@ export * from './models/JobModel.js';
 export * from './services/JobRetentionService.js';
 export * from './migrations/index.js';
 export * from './helpers.js';
-export * from './fp.js';
 
 /** Lengths of the queue_jobs text columns, so a long value cannot fail the row write on a strict-mode DB. */
 const LAST_ERROR_MAX_LENGTH = 1024;
