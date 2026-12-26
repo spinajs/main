@@ -20,7 +20,7 @@
   "scripts": {
     "build": "npm run clean && npm run compile",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "clean": "rimraf lib/",
     "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json test/*.test.ts --- ts-mocha -p tsconfig.json --config .mocharc.authz.json --",
     "test:e2e": "ts-mocha -p tsconfig.json test/durable-e2e.test.ts",
     "coverage": "c8 npm run test",

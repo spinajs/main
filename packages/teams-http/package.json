@@ -24,7 +24,7 @@
   "scripts": {
     "build": "npm run clean && npm run compile",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json \"test/*.test.ts\" --- ts-mocha -p tsconfig.json --config test/tenancy/mocharc.json --",
     "coverage": "c8 npm run test",
