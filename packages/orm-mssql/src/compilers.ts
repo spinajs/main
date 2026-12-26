@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, TableCloneQueryCompiler, CloneTableQueryBuilder, SelectQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder } from '@spinajs/orm';
+import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, SelectQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
@@ -464,21 +464,6 @@ export class MsSqlTableAliasCompiler implements TableAliasCompiler {
 /** The table is named in the connection's `Options.Schema`, the schema every other statement of the driver reads it from. */
 @NewInstance()
 export class MsSqlIndexQueryCompiler extends SqlIndexQueryCompiler {
-  public compile(): ICompilerOutput {
-    if (this._builder.Drop) {
-      return { bindings: [], expression: this._drop() };
-    }
-
-    return {
-      bindings: [],
-      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this._table()} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
-    };
-  }
-
-  protected _drop(): string {
-    return `DROP INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this._table()}`;
-  }
-
   protected _table(): string {
     return msSqlTableName(this.Quoter, this._builder.Table, undefined, connectionSchema(this._builder.Driver.Options));
   }
@@ -600,17 +585,5 @@ export class MsSqlAlterColumnQueryCompiler extends SqlAlterColumnQueryCompiler {
 
   protected _rename(): string | null {
     throw new NotSupported('mssql renames a column with sp_rename, which only MsSqlAlterTableQueryCompiler can write');
-  }
-}
-
-/** T-SQL has no `CREATE TABLE ... LIKE`; `SELECT ... INTO` would drop keys, constraints and defaults, so a clone is refused rather than copied lossily. */
-@NewInstance()
-export class MsSqlTableCloneQueryCompiler extends TableCloneQueryCompiler {
-  constructor(protected builder: CloneTableQueryBuilder) {
-    super();
-  }
-
-  public compile(): ICompilerOutput[] {
-    throw new MethodNotImplemented('table clone is not supported on mssql');
   }
 }

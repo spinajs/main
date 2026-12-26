@@ -82,7 +82,7 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 | `ForeignKeyQueryCompiler` | the table compiler | `SqlForeignKeyQueryCompiler` | SqlDriver | one |
 | `AlterTableQueryCompiler` | `AlterTableQueryBuilder.toDB()` | `SqlAlterTableQueryCompiler` | driver; SQLite, MySQL and PostgreSQL use the shared class | array |
 | `AlterColumnQueryCompiler` | the alter-table compiler | `SqlAlterColumnQueryCompiler` | driver | one |
-| `TableCloneQueryCompiler` | `CloneTableQueryBuilder.toDB()` | `SqlTableCloneQueryCompiler` | driver; the class of every driver but MySQL throws `MethodNotImplemented` | array |
+| `TableCloneQueryCompiler` | `CloneTableQueryBuilder.toDB()` | `SqlTableCloneQueryCompiler`, `UnsupportedTableCloneCompiler` | SqlDriver, the class that throws; MySQL overrides | array |
 | `TruncateTableQueryCompiler` | `TruncateTableQueryBuilder.toDB()` | `SqlTruncateTableQueryCompiler` | driver | one |
 | `IndexQueryCompiler` | `IndexQueryBuilder.toDB()` | `SqlIndexQueryCompiler` | SqlDriver; SQLite, MSSQL, PostgreSQL override | one |
 | `DropTableCompiler` | `DropTableQueryBuilder.toDB()` | `SqlDropTableQueryCompiler` | SqlDriver | one |
@@ -90,8 +90,8 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 | `CreateViewCompiler` | `CreateViewQueryBuilder.toDB()` | `SqlCreateViewQueryCompiler` (base only) | driver, always a subclass; see [View compiler hooks](06-view-compiler-hooks.md) | one |
 | `CreateDatabaseCompiler` | `CreateDatabaseQueryBuilder.toDB()` | `SqlCreateDatabaseQueryCompiler` | SqlDriver; SQLite, MSSQL, PostgreSQL override | one |
 | `DropDatabaseCompiler` | `DropDatabaseQueryBuilder.toDB()` | `SqlDropDatabaseQueryCompiler` | SqlDriver; SQLite overrides | one |
-| `EventQueryCompiler` | `EventQueryBuilder.toDB()` | `SqlEventQueryCompiler`, `UnsupportedEventQueryCompiler` | driver | one |
-| `DropEventQueryCompiler` | `DropEventQueryBuilder.toDB()` | `SqlDropEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | driver | one |
+| `EventQueryCompiler` | `EventQueryBuilder.toDB()` | `SqlEventQueryCompiler`, `UnsupportedEventQueryCompiler` | SqlDriver, the class that throws; MySQL overrides | one |
+| `DropEventQueryCompiler` | `DropEventQueryBuilder.toDB()` | `SqlDropEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | SqlDriver, the class that throws; MySQL overrides | one |
 | `RawSchemaQueryCompiler` | `RawSchemaQueryBuilder.toDB()` (`schema().raw()`) | `SqlRawSchemaQueryCompiler` | SqlDriver | one |
 | `TableExistsCompiler`, `SchemaExistsCompiler`, `TablesInCompiler` | `schema().tableExists()`, `schemaExists()`, `tablesIn()` | none | driver, always its own class | one |
 | `ClockQueryCompiler` | `driver.clock()`: `now()`, `ago()`, `epochMillis()` | none | driver, always its own class | one |
@@ -137,7 +137,7 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 | `SqlTableQueryCompiler` | `CREATE [TEMPORARY] TABLE [IF NOT EXISTS] <t> (<cols> ,PRIMARY KEY (...) ,<fks>)` | Columns via `ColumnQueryCompiler`, keys via `ForeignKeyQueryCompiler`. Returns an array of one statement. |
 | `SqlColumnQueryCompiler` | `` `name` TYPE [UNSIGNED] [CHARACTER SET '...'] [COLLATE '...'] [NOT NULL \| <explicitNull()>] [DEFAULT ...] [AUTO_INCREMENT] [COMMENT '...'] [UNIQUE] `` | See the type table below. The character set and collation come from the protected `charsetName()` and `collationName()`: `charset()` / `collation()`, else for an `exact()` column `utf8mb4` and `<charset>_bin`. A column without `notNull()` gets the text of the protected `explicitNull()`: `''` here, which leaves nullability to the database; `MySqlColumnQueryCompiler` answers `NULL` for a `TIMESTAMP`. String literals come from the protected `stringLiteral()`, which doubles quotes; `MySqlColumnQueryCompiler` writes them with its `LiteralQuoter`, because MySQL also reads backslashes. Dialects override the four hooks. |
 | `SqlForeignKeyQueryCompiler` | `FOREIGN KEY (`c`) REFERENCES `schema`.`t`(`pk`) ON DELETE <a> ON UPDATE <a>` | The referenced table goes through `quoteQualified()`, so `schema.table` works. Throws `Error('foreign key query builder cannot be null')`. |
-| `SqlIndexQueryCompiler` | `` CREATE [UNIQUE] INDEX `name` ON `t` (`a`,`b`); ``, or `` DROP INDEX `name` ON `t` `` after `drop()` | The create ends with `;`. The drop comes from the protected `_drop()`; SQLite and PostgreSQL override it to name no table. `nullsNotDistinct()` goes to the protected `_nullsNotDistinct()`, which throws `NotSupported` here; PostgreSQL returns `NULLS NOT DISTINCT`. |
+| `SqlIndexQueryCompiler` | `` CREATE [UNIQUE] INDEX `name` ON `t` (`a`,`b`); ``, or `` DROP INDEX `name` ON `t` `` after `drop()` | The create ends with `;`. The protected `_table()` names the table; MSSQL overrides it to add the schema. The drop comes from the protected `_drop()`; SQLite and PostgreSQL override it to name no table. `nullsNotDistinct()` goes to the protected `_nullsNotDistinct()`, which throws `NotSupported` here; PostgreSQL returns `NULLS NOT DISTINCT`. |
 | `SqlAlterTableQueryCompiler` | one `ALTER TABLE <t> ...` per change | `DROP COLUMN <c>` (quoted with `IdentifierQuoter`), each column via `AlterColumnQueryCompiler`, then the table rename from the protected `_renameTable()` (`RENAME TO <t>`). A column that compiles to an empty string is skipped; one whose compiler reports `IsStandaloneStatement` is emitted without the `ALTER TABLE` prefix. MSSQL overrides `compile()` instead, to write renames with `sp_rename`. |
 | `SqlAlterColumnQueryCompiler` | `ADD <def> [AFTER `c`]`, `MODIFY <def>`, `` RENAME COLUMN `old` TO `new` `` | Hooks `_add()`, `_modify()`, `_rename()` return `null` to emit nothing. `_columnDefinition()` resolves `ColumnQueryCompiler`, so the dialect's column syntax is used. |
 | `SqlTableCloneQueryCompiler` | `CREATE [TEMPORARY] TABLE <t> LIKE <src>`, then `INSERT INTO <t> <filter or SELECT * FROM src>` | A shallow clone emits only the first statement. |
@@ -147,6 +147,7 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 | `SqlDropDatabaseQueryCompiler` | `` DROP DATABASE [IF EXISTS] `db` `` | |
 | `SqlEventQueryCompiler` | `CREATE EVENT [IF NOT EXISTS] <n>` / `ON SCHEDULE ...` / `ON COMPLETION [NOT] PRESERVE` / `ENABLE\|DISABLE` / `[COMMENT '...']` / `DO <body>` | Body statements are compiled and their bindings inlined with `inlineBindings()`; several statements are wrapped in `BEGIN ... END`. Throws `InvalidOperation` for no schedule, no body, or `starts()`/`ends()` without `every()`. |
 | `SqlDropEventQueryCompiler` | `DROP EVENT [IF EXISTS] <n>` | |
+| `UnsupportedTableCloneCompiler` | none | `compile()` throws `MethodNotImplemented('<Driver> has no table clone')`. |
 | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | none | `compile()` throws `MethodNotImplemented('<Driver> has no native scheduled events')`. |
 | `UnsupportedSessionSettingsCompiler`, `UnsupportedCreatePolicyCompiler`, `UnsupportedDropPolicyCompiler`, `UnsupportedRowSecurityCompiler` | none | `compile()` throws `NotSupported` with the driver name and the settings, policy or table asked for. |
 | `SqlRawSchemaQueryCompiler` | the raw query | Passes `Query` and `Bindings` through. |

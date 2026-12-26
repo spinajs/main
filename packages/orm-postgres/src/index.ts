@@ -3,14 +3,14 @@ import { PostgresSqlExpressions } from './expressions.js';
 import { PostgresClockQueryCompiler } from './clock.js';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, ClockQueryCompiler, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, OrmException, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CatalogReader, WriteOutcomeUnknown } from '@spinajs/orm';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, DatetimeValueConverter, ClockQueryCompiler, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, OrmException, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CatalogReader, WriteOutcomeUnknown } from '@spinajs/orm';
 import { PostgresTransactions } from './transactions.js';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
-import { SqlDriver, SqlOnConflictQueryCompiler, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
+import { SqlDriver, SqlOnConflictQueryCompiler, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler } from '@spinajs/orm-sql';
 import pg from 'pg';
 import Cursor from 'pg-cursor';
-import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresCreatePolicyCompiler, PostgresDropPolicyCompiler, PostgresRowSecurityCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
+import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresCreatePolicyCompiler, PostgresDropPolicyCompiler, PostgresRowSecurityCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler } from './compilers.js';
 import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresSessionSettingStatement, PostgresRoleMembershipStatement, PostgresPolicyExistsStatement, PostgresLiteralQuoter, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
 import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
@@ -492,11 +492,6 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Container.register(SqlDropDatabaseQueryCompiler).as(DropDatabaseCompiler);
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqlAlterTableQueryCompiler).as(AlterTableQueryCompiler);
-    this.Container.register(PostgresTableCloneQueryCompiler).as(TableCloneQueryCompiler);
-
-    // No native scheduler in this engine, and nothing is simulated in its place.
-    this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
-    this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
 
     this.Container.register(PostgresMigrationLock).as(MigrationLock);
     this.Container.register(PostgresSchemaOperations).as(SchemaOperations);

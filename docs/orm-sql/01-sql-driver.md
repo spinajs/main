@@ -142,15 +142,16 @@ All in the driver's own `this.Container`, after `OrmDriver.resolve()` registered
 | `DatetimeValueConverter`, `TimeValueConverter`, `BooleanValueConverter`, `SetValueConverter` | `SqlDatetimeValueConverter`, `SqlTimeValueConverter`, `SqlBooleanValueConverter`, `SqlSetConverter` |
 | `ClockQueryBuilder` | `SqlClockQueryBuilder` |
 | `SessionSettingsQueryCompiler`, `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler` | `UnsupportedSessionSettingsCompiler`, `UnsupportedCreatePolicyCompiler`, `UnsupportedDropPolicyCompiler`, `UnsupportedRowSecurityCompiler` |
+| `TableCloneQueryCompiler`, `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedTableCloneCompiler`, `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` |
 | `SessionSettingStatement`, `RoleMembershipStatement`, `PolicyExistsStatement` | `UnsupportedSessionSettingStatement`, `UnsupportedRoleMembershipStatement`, `UnsupportedPolicyExistsStatement` |
 
-The `Unsupported*` classes throw `NotSupported` with the driver's name when they compile, so a tenant policy or setting is never dropped silently. The PostgreSQL driver replaces all seven.
+The `Unsupported*` classes throw with the driver's name when they compile, so a tenant policy or setting is never dropped silently. The three for table clones and events throw `MethodNotImplemented`, and the MySQL driver replaces them; the other seven throw `NotSupported`, and the PostgreSQL driver replaces them.
 
 **Not** registered, because no spelling is portable. Every driver registers these itself:
 
 - `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper`, `CreateViewCompiler`.
 - `CatalogReader`, `TableExistsCompiler`, `SchemaExistsCompiler`, `TablesInCompiler`, `TableKeyOperations`, `SchemaOperations`, and a `Transactions` subclass for table locks.
-- `LimitQueryCompiler`, `OnDuplicateQueryCompiler`, `ColumnQueryCompiler`, `AlterColumnQueryCompiler`, `AlterTableQueryCompiler`, `TruncateTableQueryCompiler`, `TableCloneQueryCompiler`, `EventQueryCompiler`, `DropEventQueryCompiler`, `DefaultValueBuilder`.
+- `LimitQueryCompiler`, `OnDuplicateQueryCompiler`, `ColumnQueryCompiler`, `AlterColumnQueryCompiler`, `AlterTableQueryCompiler`, `TruncateTableQueryCompiler`, `DefaultValueBuilder`.
 - `ClockQueryCompiler`: each engine reads its clock differently (`UTC_TIMESTAMP(3)` on MySQL, `SYSDATETIMEOFFSET()` on MSSQL), so each registers a compiler that returns the SQL of `now()`, `ago()` and the epoch read. `driver.clock()` builds the `SqlClockQueryBuilder` that `SqlDriver` registers; it validates the arguments and runs the compiled epoch read as one statement.
 
 A driver that leaves one of these out makes that feature fail on first use rather than emit another dialect's SQL. The per-driver matrix is in [Adding a new SQL dialect](07-adding-a-sql-dialect.md#what-each-shipped-driver-registers).

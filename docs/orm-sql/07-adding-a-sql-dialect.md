@@ -74,7 +74,6 @@ Mandatory, because `SqlDriver` has no portable implementation:
 | `TableExistsCompiler` | Migrations and `createTableIfAbsent` ask it. | one per driver |
 | `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler`, or a subclass that overrides `offsetWithoutLimit()` |
 | `CreateViewCompiler` | `SqlCreateViewQueryCompiler` refuses every optional clause. | a subclass per driver; see [View compiler hooks](06-view-compiler-hooks.md) |
-| `EventQueryCompiler`, `DropEventQueryCompiler` | Scheduled events. | `SqlEventQueryCompiler` (MySQL) or `UnsupportedEventQueryCompiler` / `UnsupportedDropEventQueryCompiler` |
 | `ClockQueryCompiler` | The SQL of `driver.clock()`. Subclass it and return the engine's SQL from `now()`, `ago(amount, unit)` and `epochMillis()` (a statement that reads the column `ms`); the base refuses with `NotSupported`. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
 | `CatalogReader` | `driver.schema().tableInfo()` and the other catalog reads resolve it with `[driver]`; the base class refuses every read with `NotSupported`, so the boot table read fails without it. | `SqliteCatalogReader`, `MySqlCatalogReader`, `MsSqlCatalogReader`, `PostgresCatalogReader` |
 
@@ -92,7 +91,8 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 | `SessionSettingsQueryCompiler`, `SessionSettingStatement`, `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler`, `RoleMembershipStatement`, `PolicyExistsStatement` | the `Unsupported*` classes, registered by `SqlDriver` | Replace them when the engine has transaction-local settings and row level security. |
 | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | SQLite uses `DELETE FROM`. |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `CURRENT_DATE()` is MySQL. |
-| `TableCloneQueryCompiler` | `SqlTableCloneQueryCompiler` | MySQL syntax (`CREATE TABLE ... LIKE`). |
+| `TableCloneQueryCompiler` | `UnsupportedTableCloneCompiler`, registered by `SqlDriver` | Register `SqlTableCloneQueryCompiler` when the engine has MySQL's `CREATE TABLE ... LIKE`, else your own. |
+| `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler`, registered by `SqlDriver` | Replace them when the engine has a scheduler; `SqlEventQueryCompiler` and `SqlDropEventQueryCompiler` write MySQL syntax. |
 
 Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target), `DateWrapper` and `DateTimeWrapper` (when the engine has no `DATE()` or `DATETIME()` function).
 
@@ -125,8 +125,8 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `DeleteQueryCompiler` | (SqlDriver) | (SqlDriver) | `MsSqlDeleteQueryCompiler` | (SqlDriver) |
 | `TableAliasCompiler` | (SqlDriver) | (SqlDriver) | `MsSqlTableAliasCompiler` | `PostgresTableAliasCompiler` |
 | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | shared | shared | shared |
-| `TableCloneQueryCompiler` | `SqliteTableCloneQueryCompiler` (throws) | shared | `MsSqlTableCloneQueryCompiler` (throws) | `PostgresTableCloneQueryCompiler` (throws) |
-| `EventQueryCompiler`, `DropEventQueryCompiler` | `Unsupported*` | shared | `Unsupported*` | `Unsupported*` |
+| `TableCloneQueryCompiler` | (SqlDriver, throws) | shared | (SqlDriver, throws) | (SqlDriver, throws) |
+| `EventQueryCompiler`, `DropEventQueryCompiler` | (SqlDriver, throws) | shared | (SqlDriver, throws) | (SqlDriver, throws) |
 | `CreateViewCompiler` | `SqliteCreateViewCompiler` | `MySqlCreateViewCompiler` | `MsSqlCreateViewCompiler` | `PostgresCreateViewCompiler` |
 | `CreateDatabaseCompiler` | `SqliteCreateDatabaseQueryCompiler` (throws) | (SqlDriver) | `MsSqlCreateDatabaseQueryCompiler` | `PostgresCreateDatabaseQueryCompiler` |
 | `DropDatabaseCompiler` | `SqliteDropDatabaseQueryCompiler` (throws) | (SqlDriver) | (SqlDriver) | shared |
@@ -228,8 +228,6 @@ import {
   ClockQueryCompiler,
   CreateViewCompiler,
   DbServerResponse,
-  DropEventQueryCompiler,
-  EventQueryCompiler,
   IColumnDescriptor,
   ICompilerOutput,
   IdentifierQuoter,
@@ -266,8 +264,6 @@ import {
   SqlLiteralQuoter,
   SqlOnConflictQueryCompiler,
   SqlTruncateTableQueryCompiler,
-  UnsupportedDropEventQueryCompiler,
-  UnsupportedEventQueryCompiler,
 } from '@spinajs/orm-sql';
 
 // ---- stand-in for the database's Node client ----------------------------------------------
@@ -638,10 +634,6 @@ export class AnsiDbOrmDriver extends SqlDriver {
 
     // shared SQL that is valid here, claimed explicitly
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
-
-    // no scheduler in this engine
-    this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
-    this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
 
     // the base Transactions throws NotSupported from lockTableShared()
     this.Container.register(AnsiTransactions).as(Transactions);

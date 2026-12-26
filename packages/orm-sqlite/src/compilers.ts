@@ -2,8 +2,8 @@
 /* eslint-disable prettier/prettier */
 
 import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
-import { ICompilerOutput, RawQuery, ColumnStatement, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, IdentifierQuoter, TableCloneQueryCompiler, CloneTableQueryBuilder, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
-import { InvalidArgument, NotSupported, MethodNotImplemented } from '@spinajs/exceptions';
+import { ICompilerOutput, RawQuery, ColumnStatement, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, IdentifierQuoter, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 import { NewInstance, Inject, Container, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 
@@ -92,21 +92,6 @@ export class SqliteDropDatabaseQueryCompiler extends DropDatabaseCompiler {
 
   public compile(): ICompilerOutput {
     throw new NotSupported('sqlite does not support DROP DATABASE, delete the database file instead');
-  }
-}
-
-/**
- * SQLite has no `CREATE TABLE ... LIKE`. `CREATE TABLE ... AS SELECT` would drop keys,
- * constraints and defaults, so a clone is refused rather than copied lossily.
- */
-@NewInstance()
-export class SqliteTableCloneQueryCompiler extends TableCloneQueryCompiler {
-  constructor(protected builder: CloneTableQueryBuilder) {
-    super();
-  }
-
-  public compile(): ICompilerOutput[] {
-    throw new MethodNotImplemented('table clone is not supported on sqlite');
   }
 }
 

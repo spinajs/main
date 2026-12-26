@@ -894,7 +894,7 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
 
     return {
       bindings: [],
-      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
+      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this._table()} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
     };
   }
 
@@ -906,9 +906,14 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
     return '';
   }
 
+  /** The table as the statement names it. */
+  protected _table(): string {
+    return this.Quoter.quote(this._builder.Table);
+  }
+
   /** MySQL and MSSQL name the table; dialects with schema-wide index names override. */
   protected _drop(): string {
-    return `DROP INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)}`;
+    return `DROP INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this._table()}`;
   }
 }
 
@@ -1746,10 +1751,19 @@ export class SqlDropEventQueryCompiler extends DropEventQueryCompiler {
   }
 }
 
-/**
- * For engines with no native scheduler. Registered explicitly by those drivers, so asking for
- * an event says what is missing instead of failing inside the container.
- */
+/** The SQL default: a clone through `CREATE TABLE ... AS SELECT` would lose the keys, constraints and defaults of the source. */
+@NewInstance()
+export class UnsupportedTableCloneCompiler extends TableCloneQueryCompiler {
+  constructor(protected builder: CloneTableQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput[] {
+    throw new MethodNotImplemented(`${this.builder.Driver.Options.Driver} has no table clone`);
+  }
+}
+
+/** The SQL default, for engines with no native scheduler. */
 @NewInstance()
 @Inject(Container)
 export class UnsupportedEventQueryCompiler extends EventQueryCompiler {
