@@ -239,7 +239,8 @@ describe("authz-orm guard: a relation list's sync()", function () {
       before: ['c1', 'c2', 'c3'],
       synced: ['c1', 'c9'],
       syncedKeepingRed: ['c1', 'c3', 'c9'],
-      statements: ['insert', 'insert', 'select', 'delete'],
+      // The select before each insert asks whether the new member's key belongs to a row of another owner.
+      statements: ['select', 'insert', 'select', 'insert', 'select', 'delete'],
       lateRow: { id: 'c5', post_id: 'p1', flag: 'red' },
     },
     {
@@ -289,8 +290,8 @@ describe("authz-orm guard: a relation list's sync()", function () {
       before: ['d1', 'd2', 'd3'],
       synced: ['d1', 'd9', '~d2', '~d3'],
       syncedKeepingRed: ['d1', 'd3', 'd9', '~d2'],
-      // The select is the write capture's read of the rows the soft delete reaches: hiding a resource publishes an authz change.
-      statements: ['insert', 'insert', 'select', 'update'],
+      // The last select is the write capture's read of the rows the soft delete reaches: hiding a resource publishes an authz change.
+      statements: ['select', 'insert', 'select', 'insert', 'select', 'update'],
       lateRow: { id: 'd5', post_id: 'p1', flag: 'red' },
     },
   ];

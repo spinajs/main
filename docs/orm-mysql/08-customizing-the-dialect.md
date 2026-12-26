@@ -49,7 +49,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `InsertQueryCompiler` | `MySqlInsertQueryCompiler` | yes | [Inserts](04-inserts-and-generated-keys.md) |
 | `OnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` | | [Inserts](04-inserts-and-generated-keys.md) |
 | `CreateViewCompiler` | `MySqlCreateViewCompiler` | yes | [Schema](06-schema-views-and-events.md) |
-| `ColumnQueryCompiler` | `MySqlColumnQueryCompiler`: `SqlColumnQueryCompiler` that writes `NULL` on a nullable `TIMESTAMP` | yes | [Schema](06-schema-views-and-events.md#nullable-timestamp-columns) |
+| `ColumnQueryCompiler` | `MySqlColumnQueryCompiler`: `SqlColumnQueryCompiler` that writes `NULL` on a nullable `TIMESTAMP` and its string literals with the `LiteralQuoter` | yes | [Schema](06-schema-views-and-events.md#nullable-timestamp-columns) |
 | `AlterColumnQueryCompiler`, `AlterTableQueryCompiler` | `SqlAlterColumnQueryCompiler`, `SqlAlterTableQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `TableCloneQueryCompiler`, `TruncateTableQueryCompiler` | `SqlTableCloneQueryCompiler`, `SqlTruncateTableQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
@@ -57,6 +57,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `SqlExpressions` | `MySqlSqlExpressions`: `castText()`, `datetimeText()`, `contains()`, `equalsExactly()`, `readableDatetime()`, `concat()`, `rowLock()` | yes | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `ClockQueryCompiler` | `MySqlClockQueryCompiler`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionClockQueryCompiler`: `NOW(3)`. The SQL of `driver.clock()` | yes | [Connection](01-mysql-driver.md#dates-and-time-zone) |
 | `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [Connection](01-mysql-driver.md#dates-and-time-zone) |
+| `DateTimeWrapper` | `MySqlDateTimeWrapper`: `CAST(col AS DATETIME(6))`, because MySQL has no `DATETIME()` function | yes | [Statements](../orm-sql/03-statements.md) |
 | `TextWrapper` | `MySqlTextWrapper`: extends `SqlTextWrapper` and casts to `CHAR`, because `TEXT` is no `CAST` target in MySQL | yes | [Statements](../orm-sql/03-statements.md) |
 | `LimitQueryCompiler` | `SqlLimitQueryCompiler` | | [Query compilers](../orm-sql/02-query-compilers.md) |
 | `SelectQueryCompiler` | `MySqlSelectQueryCompiler`: `SqlSelectQueryCompiler` that refuses `distinct()` on a recursive query | yes | [Query compilers](../orm-sql/02-query-compilers.md) |

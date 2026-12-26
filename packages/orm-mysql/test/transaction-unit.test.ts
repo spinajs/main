@@ -181,6 +181,14 @@ describe('MySQL transaction primitives', () => {
     expect(driver.LastConnection.statements[0]).to.equal('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
   });
 
+  it('destroys the connection when the isolation level cannot be set, so no waiting caller gets a dead one', async () => {
+    const driver = new TestableMySqlDriver();
+    driver.FakePool.failing.add('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+
+    await expect(driver.transaction(async () => 'ok', { isolation: 'SERIALIZABLE' })).to.be.rejectedWith('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE failed');
+    expect(driver.LastConnection.events).to.deep.equal(['destroy']);
+  });
+
   it('declares support for all four standard isolation levels', () => {
     const driver = new TestableMySqlDriver();
 
@@ -292,11 +300,11 @@ describe('MySQL statement retry outside a transaction', () => {
     ['a lost connection', serverError('Connection lost: The server closed the connection.', { code: 'PROTOCOL_CONNECTION_LOST', fatal: true })],
     ['a reset socket', serverError('read ECONNRESET', { code: 'ECONNRESET', errno: -4077 })],
   ] as const) {
-    it(`retries ${name} on a new pool`, async () => {
+    it(`retries a read after ${name} on a new pool`, async () => {
       const driver = new ReconnectingMySqlDriver();
       driver.FakePool.failWith = failure;
 
-      await expect(driver.executeOnDb('UPDATE t SET a = 1 WHERE id = 1', [], QueryContext.Update)).to.be.rejectedWith(OrmException);
+      await expect(driver.executeOnDb('SELECT a FROM t WHERE id = 1', [], QueryContext.Select)).to.be.rejectedWith(OrmException);
 
       expect(driver.FakePool.handedOut).to.have.length(3);
       expect(driver.poolsOpened).to.equal(2);
