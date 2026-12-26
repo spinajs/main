@@ -52,14 +52,6 @@ const ORM_METRIC_DEFS: MetricDef[] = [
 ];
 
 /**
- * `defineMetrics` REBUILDS the metric objects on every call — a second call would silently reset
- * every value — so each `Metrics` service gets its metric set built exactly once. Keyed by the
- * service instance rather than a module-level flag so that `DI.clearCache()` ( tests, or a second
- * SpinaJS app in one process ) starts from a fresh registry without leaking metrics across it.
- */
-const DEFINED = new WeakMap<Metrics, MetricMap>();
-
-/**
  * The ORM's metric set, built against the shared `Metrics` service from
  * `@spinajs/telemetry-common`.
  *
@@ -74,15 +66,7 @@ const DEFINED = new WeakMap<Metrics, MetricMap>();
  */
 export function ormMetrics(): MetricMap | null {
   try {
-    const service = DI.get(Metrics) ?? DI.resolve(Metrics);
-    let map = DEFINED.get(service);
-
-    if (!map) {
-      map = service.defineMetrics(ORM_METRIC_PREFIX, ORM_METRIC_DEFS);
-      DEFINED.set(service, map);
-    }
-
-    return map;
+    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics(ORM_METRIC_PREFIX, ORM_METRIC_DEFS);
   } catch {
     return null;
   }

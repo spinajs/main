@@ -31,14 +31,14 @@ What you can do through the registry:
 ## Important behaviour
 
 - **`collect` runs on every scrape.** A slow or throwing `collect` slows or fails the whole `render()`. Keep it to an in-memory read.
-- **Names still collide.** A metric you register with a name `defineMetrics()` later builds is removed by that call. A metric you register over an existing name throws `A metric with the name <name> has already been registered.`
+- **Names still collide.** When you register a metric with a name that `defineMetrics()` is called with later, that call throws. A metric you register over an existing name throws `A metric with the name <name> has already been registered.`
 - **Default labels apply to every metric of the registry,** including the `orm_*`, `socket_*`, `http_*` and `process_*` sets, from the next render on.
 - **`resetMetrics()` zeroes values but keeps definitions,** so maps returned by `defineMetrics()` stay valid.
 - **The registry dies with the singleton.** After `DI.clearCache()`, metrics you registered on the old registry are gone; register them again on the new one.
 
 ## Best practices
 
-- Register scrape-time metrics once per `Metrics` instance, with the same `WeakMap<Metrics, ...>` guard libraries use for `defineMetrics()`.
+- Register scrape-time metrics once per `Metrics` instance, with a `WeakSet<Metrics>` as in the first example below: prom-client throws on a second registration.
 - Prefer `defineMetrics()` when a `MetricDef` can describe the metric; use the registry for the rest.
 - Put the same prefix on registry-built metrics as on your declared set, so one package owns one prefix.
 

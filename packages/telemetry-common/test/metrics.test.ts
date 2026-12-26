@@ -7,6 +7,7 @@ import { DI } from '@spinajs/di';
 // as its only dependencies. A test that reached through `@spinajs/telemetry` would prove nothing
 // about that, because it would drag in http / log / validation / configuration.
 import { Metrics } from '../src/index.js';
+import type { Counter, MetricDef } from '../src/index.js';
 
 describe('Metrics ( telemetry-common )', () => {
   afterEach(() => DI.clearCache());
@@ -48,11 +49,60 @@ describe('Metrics ( telemetry-common )', () => {
     expect(() => b.defineMetrics('iso', [{ name: 'only_here', help: 'h', type: 'counter' }])).to.not.throw();
   });
 
-  it('rebuilds rather than throwing when a metric name is defined twice', () => {
+  it('returns the existing metrics, with their values, when a set is defined twice', async () => {
     const m = DI.resolve(Metrics);
-    m.defineMetrics('dup', [{ name: 'x', help: 'h', type: 'gauge' }]);
+    const defs = (): MetricDef[] => [
+      { name: 'orders_total', help: 'h', type: 'counter', labelNames: [] },
+      { name: 'seconds', help: 'h', type: 'histogram', buckets: [1, 2] },
+    ];
+    const first = m.defineMetrics('dup', defs());
+    (first['orders_total'] as Counter<string>).inc();
 
-    expect(() => m.defineMetrics('dup', [{ name: 'x', help: 'h', type: 'gauge' }])).to.not.throw();
+    const second = m.defineMetrics('dup', defs());
+
+    expect(second['orders_total']).to.equal(first['orders_total']);
+    expect(second['seconds']).to.equal(first['seconds']);
+    expect(await m.render()).to.contain('dup_orders_total 1');
+  });
+
+  it('refuses a taken name with another type, labels, buckets or percentiles and keeps the first metric', () => {
+    const m = DI.resolve(Metrics);
+    const histogram: MetricDef = { name: 'h', help: 'h', type: 'histogram', buckets: [1, 2] };
+    const summary: MetricDef = { name: 's', help: 'h', type: 'summary', percentiles: [0.5] };
+    const first = m.defineMetrics('taken', [histogram, summary]);
+
+    for (const other of [{ ...histogram, type: 'gauge' as const }, { ...histogram, labelNames: ['country'] }, { ...histogram, buckets: [1, 3] }, { ...summary, percentiles: [0.9] }]) {
+      expect(() => m.defineMetrics('taken', [{ name: 'new', help: 'h', type: 'gauge' }, other])).to.throw(/already registered with another definition/);
+    }
+
+    expect(m.getRegistry().getSingleMetric('taken_h')).to.equal(first['h']);
+    expect(m.getRegistry().getSingleMetric('taken_s')).to.equal(first['s']);
+    expect(m.getRegistry().getSingleMetric('taken_new')).to.equal(undefined);
+  });
+
+  it('builds the set again after the registry was cleared', () => {
+    const m = DI.resolve(Metrics);
+    const def: MetricDef = { name: 'x', help: 'h', type: 'gauge' };
+    const first = m.defineMetrics('cleared', [def]);
+    m.getRegistry().clear();
+
+    const second = m.defineMetrics('cleared', [def]);
+
+    expect(second['x']).to.not.equal(first['x']);
+    expect(m.getRegistry().getSingleMetric('cleared_x')).to.equal(second['x']);
+  });
+
+  it('finds the metrics of an earlier instance that shares its registry', () => {
+    const shared = DI.resolve(Metrics).getRegistry();
+    class SharedRegistryMetrics extends Metrics {
+      constructor() {
+        super();
+        this.registry = shared;
+      }
+    }
+    const def: MetricDef = { name: 'x', help: 'h', type: 'gauge' };
+
+    expect(new SharedRegistryMetrics().defineMetrics('shared', [def])['x']).to.equal(new SharedRegistryMetrics().defineMetrics('shared', [def])['x']);
   });
 
   it('collectDefault can be called twice', () => {
@@ -81,14 +131,9 @@ describe('Metrics ( telemetry-common )', () => {
 
   it('drops a histogram that prom-client registers before it refuses the label le', async () => {
     const m = DI.resolve(Metrics);
-    m.defineMetrics('late', [{ name: 'a', help: 'old', type: 'histogram' }]);
 
-    const refused = { help: 'new', type: 'histogram' as const, labelNames: ['le'] };
-    expect(() => m.defineMetrics('late', [{ name: 'b', ...refused }])).to.throw('le is a reserved label keyword');
-    expect(() => m.defineMetrics('late', [{ name: 'a', ...refused }])).to.throw('le is a reserved label keyword');
+    expect(() => m.defineMetrics('late', [{ name: 'a', help: 'a', type: 'histogram', labelNames: ['le'] }])).to.throw('le is a reserved label keyword');
 
-    const out = await m.render();
-    expect(out).to.not.contain('late_b');
-    expect(out).to.contain('# HELP late_a old');
+    expect(await m.render()).to.not.contain('late_a');
   });
 });

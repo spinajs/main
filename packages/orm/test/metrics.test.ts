@@ -43,8 +43,7 @@ function stub<T extends OrmDriver>(d: T): T {
 
 /**
  * `Metrics` is a `@Singleton()`, so this is the very instance the driver publishes into. Every
- * test gets a fresh one because the app is restored after it — the ORM keys its one-time
- * `defineMetrics` call on the service instance, so a new service means a clean registry.
+ * test gets a fresh one, with a clean registry, because the app is restored after it.
  */
 function metrics(): Metrics {
   return DI.get(Metrics) ?? DI.resolve(Metrics);

@@ -43,13 +43,12 @@ describe('Metrics — declarative registry', () => {
     expect(text).to.contain('test_dur_count');
   });
 
-  it('duplicate defineMetrics call does not throw ( remove + recreate )', () => {
+  it('a duplicate defineMetrics call returns the existing metric', () => {
     const m = new Metrics();
     const defs = [{ name: 'hits', help: 'hits', type: 'counter' as const }];
-    m.defineMetrics('test', defs);
-    expect(() => m.defineMetrics('test', defs)).to.not.throw();
-    // still exactly one registered
-    expect(m.getRegistry().getSingleMetric('test_hits')).to.not.be.undefined;
+    const first = m.defineMetrics('test', defs);
+    expect(m.defineMetrics('test', defs)['hits']).to.equal(first['hits']);
+    expect(m.getRegistry().getSingleMetric('test_hits')).to.equal(first['hits']);
   });
 
   it('contentType() is the prometheus exposition content type', () => {
