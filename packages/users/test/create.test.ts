@@ -162,7 +162,7 @@ describe('create(user, roles?)', function () {
       const { User: u } = await create({ Email: 'pw@spinajs.pl', Login: 'pw', Password: 'passw0rd123' });
 
       expect(passwordCalls).to.have.lengthOf(1);
-      expect(passwordCalls[0]).to.deep.include({ method: 'set', id: { type: 'user', id: u.Uuid }, password: 'passw0rd123', actor: { type: SYSTEM.type, id: SYSTEM.id } });
+      expect(passwordCalls[0]).to.deep.include({ method: 'set', id: { type: 'user', id: u.Uuid }, password: 'passw0rd123', actor: { type: SYSTEM.type, id: SYSTEM.id }, newIdentity: true });
       expect(await testHasher.verify((await User.query().whereLogin('pw').firstOrFail()).Password, 'passw0rd123')).to.eq(true);
     });
 

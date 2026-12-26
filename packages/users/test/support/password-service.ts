@@ -14,6 +14,7 @@ export interface PasswordCall {
   readonly expiry?: PasswordExpiry;
   readonly ctx: AuthnContext;
   readonly actor?: PrincipalRef;
+  readonly newIdentity?: boolean;
 }
 
 /** Every call since the last {@link resetPasswordCalls}. */
@@ -34,8 +35,8 @@ export class TestPasswordService extends PasswordService {
     return /^(?=.*\d).{8,}$/.test(password) ? [] : ['rule'];
   }
 
-  public async set(id: IdentityRef, newPassword: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<PasswordSetResult> {
-    passwordCalls.push({ method: 'set', id, password: newPassword, ctx, ...(opts?.actor ? { actor: opts.actor } : {}) });
+  public async set(id: IdentityRef, newPassword: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly newIdentity?: boolean }): Promise<PasswordSetResult> {
+    passwordCalls.push({ method: 'set', id, password: newPassword, ctx, ...opts });
     const violations = await this.check(newPassword);
     if (violations.length > 0) {
       return { status: 'rejected', violations };
