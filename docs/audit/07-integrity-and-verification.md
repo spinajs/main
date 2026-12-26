@@ -119,7 +119,7 @@ The sealing window is twice `settleSeconds` rounded up to the seal period, plus 
 
 ### Erasure records
 
-An `erasure` event explains a blanked payload of its subject at or before its `at` only where it can be vouched for: inside a seal that verified (and that covers it), or in the unsealed tail while it is younger than the sealing window. A forged erasure record that got sealed proves nothing against someone who can write the trail table: they can append the record and let the sealer seal it, a keyed sealer included. Against such a writer only the head hash shipped out of the database helps, pinned before the blanking.
+An `erasure` event explains a blanked payload of its subject at or before its `at` only where it can be vouched for: inside a seal that verified (and that covers it), or in the unsealed tail while it is younger than the sealing window. A forged erasure record that got sealed proves nothing against someone who can write the trail table: they can append the record and let the sealer seal it, a keyed sealer included. A pinned head does not show it, whenever it was pinned: blanking a payload changes no seal, and the forged record is sealed like any new event. Only a log of the erasures kept outside the database does.
 
 The erasure record of `forgetDataSubject` (subject type `data_subject`, [Data subjects](11-data-subjects.md#forgetting-a-person)) explains, on the same terms, every blanked payload whose `data_subject` equals its own, byte for byte, at or before its `at`. It explains no other person's rows, and a row without a data subject only through an erasure record of its subject.
 
