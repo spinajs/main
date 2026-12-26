@@ -262,6 +262,15 @@ class ServerHooksController extends BaseController {
   }
 }
 
+/** Takes its time before the timing middlewares (Order 2) are reached. */
+class SlowStart extends ServerMiddleware {
+  public Order = 0.75;
+
+  public async onBefore({ req: request }: IMiddlewareContext): Promise<void> {
+    if (request.headers['x-slow-start']) await sleep(60);
+  }
+}
+
 class ServerHooksConfiguration extends TestConfiguration {
   public async load(): Promise<void> {
     await super.load();
@@ -301,7 +310,7 @@ describe('Server middleware hooks', function () {
       configuration: ServerHooksConfiguration,
       register: (c) => {
         c.register(ServerHooksController).as(BaseController);
-        for (const type of [EarlyRec, SrvA, SrvThrowAfter, TieFirst, TieSecond, SrvB, SrvHandler, SrvDisabled, SrvAnswer, SrvThrow, SrvAround]) {
+        for (const type of [EarlyRec, SrvA, SrvThrowAfter, TieFirst, TieSecond, SrvB, SrvHandler, SrvDisabled, SrvAnswer, SrvThrow, SrvAround, SlowStart]) {
           c.register(type).as(ServerMiddleware);
         }
         c.register(CustomNotFound).as(NotFoundMiddleware);
@@ -496,6 +505,14 @@ describe('Server middleware hooks', function () {
     expect(header(res, 'x-response-time')).to.match(/^\d+$/);
   });
 
+  it('counts the middlewares below Order 2 in the reported times', async () => {
+    const res = await req().get('srv/ok').set('Accept', 'application/json').set('x-slow-start', '1');
+
+    // a timer may fire a little early
+    expect(Number(header(res, 'x-response-time'))).to.be.at.least(50);
+    expect(Number(/total;dur=(\d+)/.exec(header(res, 'server-timing') ?? '')?.[1])).to.be.at.least(50);
+  });
+
   it('does not compress with http.compression.enabled false and the shipped http.middlewares', async () => {
     const res = await rawGet('/srv/big', { Accept: 'application/json', 'Accept-Encoding': 'gzip' });
 
@@ -596,7 +613,7 @@ describe('Server middleware hooks: aborted requests', () => {
   }
 
   const ctxOf = () => {
-    const req = { method: 'GET', originalUrl: '/slow', headers: {}, storage: { requestId: 'r1' } } as unknown as Request;
+    const req = { method: 'GET', originalUrl: '/slow', headers: {}, storage: { requestId: 'r1', responseStart: new Date() } } as unknown as Request;
     return { req, res: { statusCode: 200, locals: {} } as unknown as express.Response, storage: req.storage };
   };
 
@@ -604,7 +621,6 @@ describe('Server middleware hooks: aborted requests', () => {
     const mw = new AccessLog();
     const lines = recording(mw, { Enabled: true });
     const ctx = ctxOf();
-    mw.onBefore(ctx);
     mw.onFinish({ ...ctx, aborted: true, settled: Promise.resolve({}) });
 
     expect(lines).to.have.length(1);
@@ -617,7 +633,6 @@ describe('Server middleware hooks: aborted requests', () => {
     const lines = recording(mw, { Enabled: true });
     const ctx = ctxOf();
     Object.defineProperty(ctx.res, 'headersSent', { value: true });
-    mw.onBefore(ctx);
     mw.onFinish({ ...ctx, aborted: true, settled: Promise.resolve({}) });
 
     expect(lines).to.have.length(1);
@@ -629,7 +644,6 @@ describe('Server middleware hooks: aborted requests', () => {
     const mw = new SlowRequestWarning();
     const lines = recording(mw, { Enabled: true, ThresholdMs: 0 });
     const ctx = ctxOf();
-    mw.onBefore(ctx);
     mw.onFinish({ ...ctx, aborted: true, settled: Promise.resolve({}) });
     mw.onFinish({ ...ctx, aborted: false, settled: Promise.resolve({}) });
 

@@ -167,7 +167,7 @@ export class HttpServer extends AsyncService {
     // first, so a failure of an http.middlewares handler is answered with the request storage in place
     const routes = this.Routes;
     this.use((req: Express.Request, res: Express.Response, next: Express.NextFunction) => {
-      (req as Request).storage = {} as IActionLocalStoregeContext;
+      (req as Request).storage = { responseStart: new Date() } as IActionLocalStoregeContext;
       lookUpRoutesIn(res, routes);
       next();
     });
