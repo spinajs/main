@@ -425,8 +425,8 @@ describe('mssql statements', function () {
 
     expect(out).to.deep.eq([
       'ALTER TABLE [users] DROP COLUMN [Gone]',
-      'ALTER TABLE [users] ADD [Email] VARCHAR(64) NOT NULL',
-      'ALTER TABLE [users] ALTER COLUMN [SessionId] VARCHAR(64) NOT NULL',
+      'ALTER TABLE [users] ADD [Email] NVARCHAR(64) NOT NULL',
+      'ALTER TABLE [users] ALTER COLUMN [SessionId] NVARCHAR(64) NOT NULL',
       'ALTER TABLE [users] ALTER COLUMN [UserId] INT NULL',
       "EXEC sp_rename N'[users].[Old]', N'N''ew', N'COLUMN'",
       "EXEC sp_rename N'[users]', N'people'",
