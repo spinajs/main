@@ -2895,11 +2895,6 @@
       "count": 2
     }
   },
-  "packages/configuration-aws-secretmanager-protocol/src/awsParameterStoreProtocol.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/configuration-aws-secretmanager-protocol/src/index.ts": {
     "complexity": {
       "count": 1
