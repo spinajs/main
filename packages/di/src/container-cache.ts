@@ -220,30 +220,12 @@ export class ContainerCache {
       const pending = this.resolutionPromises.get(keyName)!;
 
       // The creation may have been started by a single resolve, which caches it under its own type only.
-      if (isTypedArray(sourceType)) {
-        const epoch = this.epoch;
-        return pending.then((resolved: T) => {
-          if (epoch === this.epoch && getTypeName(targetType) !== sourceTypeKey) {
-            const isNew = !(this.get(sourceTypeKey) as unknown[]).includes(resolved);
-            this.addToCollection(sourceTypeKey, resolved, slot);
-            // di.resolved.<target> was already emitted by the resolve that started the creation.
-            if (isNew) {
-              this.container.emit(`di.resolved.${sourceTypeKey}`, this.container, resolved);
-            }
-          }
-          return resolved;
-        });
-      }
-      return pending;
+      return isTypedArray(sourceType) && keyName !== sourceTypeKey ? this.joinCollection(sourceTypeKey, pending, slot) : pending;
     }
 
     // Check if creation is already in progress (sync)
     if (this.creatingKeys.has(keyName)) {
       // This indicates a potential circular dependency or re-entrant call
-      if (this.has(targetType)) {
-        const cached = this.get(targetType);
-        return Array.isArray(cached) ? cached[0] : cached;
-      }
       throw new Error(`Circular dependency detected for ${keyName}`);
     }
 
