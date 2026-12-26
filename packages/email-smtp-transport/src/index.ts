@@ -358,7 +358,7 @@ export class EmailSenderSmtp extends EmailSender {
       );
     }
 
-    let message: nodemailer.SentMessageInfo;
+    let message: { messageId?: string; response?: string; accepted?: unknown[]; rejected?: unknown[] } | undefined;
     try {
       // guard only the SMTP send with the resilience pipeline ( timeout + retry )
       message = await this.SendPipeline.execute(() => this.Transporter.sendMail(options));
@@ -372,9 +372,17 @@ export class EmailSenderSmtp extends EmailSender {
       throw failure;
     }
 
+    // nodemailer resolves as soon as the server took one recipient
+    if (message?.rejected?.length) {
+      this.Log.warn(
+        { connection: this.Options.name, messageId: message.messageId, refused: message.rejected.length, accepted: message.accepted?.length },
+        'Smtp server of connection ${connection} refused ${refused} recipient(s) of message ${messageId} and accepted ${accepted}',
+      );
+    }
+
     this.Log.trace(
-      { email: _.pick(email, ['from', 'to', 'cc', 'bcc', 'replyTo', 'subject']), messageId: message?.messageId, response: message?.response },
-      'Sent email with data: ${email}, messageId: ${messageId}, response: ${response}',
+      { email: _.pick(email, ['from', 'to', 'cc', 'bcc', 'replyTo', 'subject']), messageId: message?.messageId, response: message?.response, refused: message?.rejected },
+      'Sent email with data: ${email}, messageId: ${messageId}, response: ${response}, refused: ${refused}',
     );
   }
 }
