@@ -6374,9 +6374,6 @@
     }
   },
   "packages/orm/src/relations.ts": {
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    },
     "prettier/prettier": {
       "count": 1
     }
