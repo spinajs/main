@@ -38,9 +38,8 @@ export class ErpClient {
     this.spacingMs = spacingMs;
   }
 
-  public async post(path: string, body: unknown): Promise<ApiResponse> {
-    // rateLimit() types an async callback's result as a nested promise; await flattens it.
-    return await rateLimit('erp-api', () => this.send(path, body), this.spacingMs);
+  public post(path: string, body: unknown): Promise<ApiResponse> {
+    return rateLimit('erp-api', () => this.send(path, body), this.spacingMs);
   }
 
   public async postWithRetry(path: string, body: unknown, attempts = 4): Promise<ApiResponse> {
@@ -72,7 +71,7 @@ export async function pushOrders(client: ErpClient, orders: { id: number }[]): P
 1. `rateLimit(name, callback, ms)` is `criticalSection(name, () => delay(ms, callback))`.
 2. Calls under one name queue in call order. Each one, when its turn comes, waits `ms`, then runs the callback.
 3. The next call starts its wait only after the previous callback settled. The gap is `ms` after the previous call finished, not after it started.
-4. `delay(duration, callback)` runs the callback on a `setTimeout`. A returned promise is followed; a throw rejects.
+4. `delay(duration, callback)` waits, then runs the callback. A returned promise is followed; a throw rejects.
 
 See [Critical section and rate limit](../03-critical-section-and-rate-limit.md) and [Delay and sleep](../04-delay-and-sleep.md).
 

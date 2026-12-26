@@ -7664,11 +7664,6 @@
       "count": 1
     }
   },
-  "packages/threading/src/index.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
   "packages/users-http/src/admin/controllers/Users/Security.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2

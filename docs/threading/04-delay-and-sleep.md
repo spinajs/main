@@ -6,10 +6,10 @@ Both use `setTimeout`, so they hold no thread and no lock. They are timers, not 
 
 ## How it works
 
-`delay<T>(duration: number, callback: () => T): Promise<T>`:
+`delay<T>(duration: number, callback: () => T | Promise<T>): Promise<T>`:
 
-1. Starts `setTimeout(..., duration)`.
-2. When the timer fires, calls `callback()`.
+1. Waits with `sleep(duration)`.
+2. Then calls `callback()`.
 3. A plain value resolves the promise with it. A returned promise is followed: it resolves or rejects the result.
 4. A synchronous throw rejects the promise.
 
