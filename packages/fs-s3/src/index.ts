@@ -69,6 +69,9 @@ const FILE_INFO_FIELDS: [string, (v: string) => unknown][] = [
   ['ModificationDate', toDate],
 ];
 
+/** An SDK log entry without the content of files: the SDK does not mask `Body`, and the output of a read holds its stream. */
+const withoutContent = (entry: { input?: object }) => ({ ...entry, input: { ...entry.input, Body: undefined }, output: undefined });
+
 /**
  * Abstract layer for file operations.
  * Basic implementation is just wrapper for native node fs functions
@@ -196,9 +199,9 @@ export class fsS3 extends fs {
         logger: {
           trace: (msg: any) => this.Logger.trace(msg),
           debug: (msg: any) => this.Logger.debug(msg),
-          info: (msg: any) => this.Logger.info(msg),
+          info: (entry: object) => this.Logger.info(withoutContent(entry)),
           warn: (msg: any) => this.Logger.warn(msg),
-          error: (msg: any) => this.Logger.error(msg),
+          error: (entry: object) => this.Logger.error(withoutContent(entry)),
         },
       }),
     );
