@@ -1,3 +1,4 @@
+import { InvalidArgument } from '@spinajs/exceptions';
 import { OrmDriver, OrmException, QueryContext, WriteOutcomeUnknown } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -75,10 +76,12 @@ describe('MySQL statement whose connection is lost (unit)', () => {
   }
 
   it('does not send a raw write again that runs as a select', async () => {
-    const driver = new StandInDriver({ statement: [LOST] });
+    for (const write of [UPDATE, `EXPLAIN ANALYZE ${UPDATE}`, `EXPLAIN FORMAT=JSON SELECT 1; ${UPDATE}`]) {
+      const driver = new StandInDriver({ statement: [LOST] });
 
-    await expect(driver.executeOnDb(UPDATE, [], QueryContext.Select)).to.be.rejectedWith(WriteOutcomeUnknown);
-    expect(driver.sent).to.deep.equal([UPDATE]);
+      await expect(driver.executeOnDb(write, [], QueryContext.Select)).to.be.rejectedWith(WriteOutcomeUnknown);
+      expect(driver.sent).to.deep.equal([write]);
+    }
   });
 
   it('sends a read again', async () => {
@@ -86,6 +89,14 @@ describe('MySQL statement whose connection is lost (unit)', () => {
 
     await driver.executeOnDb('SELECT 1', [], QueryContext.Select);
     expect(driver.sent).to.deep.equal(['SELECT 1', 'SELECT 1', 'SELECT 1']);
+  });
+
+  it('sends an explain again', async () => {
+    const driver = new StandInDriver({ statement: [LOST] });
+
+    // the fake connection answers without a plan
+    await expect(driver.explain('SELECT 1', [])).to.be.rejectedWith(InvalidArgument);
+    expect(driver.sent).to.deep.equal(['EXPLAIN FORMAT=JSON SELECT 1', 'EXPLAIN FORMAT=JSON SELECT 1']);
   });
 
   it('retries a write that got no connection, so was never sent', async () => {
