@@ -64,12 +64,6 @@ export function defaultReplicaId(): string {
   return processReplicaId;
 }
 
-function leaseFree(now: number) {
-  return function (this: IWhereBuilder<unknown>) {
-    this.whereNull('ClaimedBy').orWhere('ClaimedUntil', '<', now);
-  };
-}
-
 function registeredVersions(defs: RegisteredWorkflow[]) {
   return function (this: IWhereBuilder<unknown>) {
     defs.forEach((d, i) => {
@@ -243,7 +237,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   protected async dueInstances(now: number, defs: RegisteredWorkflow[], limit: number): Promise<WorkflowInstanceModel[]> {
     const signalled = await this.signalledInstances(now, defs, Math.max(1, Math.floor(limit / 4)));
     const seen = new Set(signalled.map((r) => r.Id));
-    const timed = WorkflowInstanceModel.query().onPrimary().whereIn('Status', DUE_STATUSES).where(leaseFree(now)).where(registeredVersions(defs)).where(dueNow(now));
+    const timed = WorkflowInstanceModel.query().onPrimary().whereIn('Status', DUE_STATUSES).where(this.store.lease.free(now)).where(registeredVersions(defs)).where(dueNow(now));
     // in SQL, not skipped after the read: due instances of a tenant would otherwise take every slot of the limit
     if (!this.entersTenants()) timed.whereNull('Tenant');
     const rows = await timed.orderBy('UpdatedAt').take(limit);
@@ -270,7 +264,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const query = WorkflowInstanceModel.query()
       .onPrimary()
       .where('Status', 'waiting')
-      .where(leaseFree(now))
+      .where(this.store.lease.free(now))
       .where(registeredVersions(defs))
       .where(function () {
         this.whereExist(named).orWhere(function () {

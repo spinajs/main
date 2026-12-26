@@ -47,14 +47,14 @@ export class CreateExportJobs_2026_12_13_09_00_00 extends OrmMigration {
 }
 ```
 
-2. Scan for free rows and claim one. The scan already read each row's epoch, so `claimObserved()` skips the extra read that `claim()` does. `extraWhere` re-checks the status inside the same `UPDATE`, so a row another replica finished between the scan and the claim is not taken.
+2. Scan for free rows and claim one. `free(now)` is the condition the claim itself checks. The scan already read each row's epoch, so `claimObserved()` skips the extra read that `claim()` does. `extraWhere` re-checks the status inside the same `UPDATE`, so a row another replica finished between the scan and the claim is not taken.
 3. Write the result with `fenced()` in the `WHERE`, check the affected-row count, then `release()` the row.
 
 ```ts sample
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { DbClock, RowLease } from '@spinajs/durable';
-import { Orm, rowsAffected, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
+import { Orm, rowsAffected, type OrmDriver } from '@spinajs/orm';
 
 export const REPLICA_ID = `exporter-${randomUUID()}`;
 export const LEASE_MS = 60_000;
@@ -80,9 +80,7 @@ export async function claimNextExport(): Promise<ClaimedJob | null> {
     .columns(['Id', 'ClaimEpoch'])
     .where('Status', 'pending')
     .where('DueAt', '<=', now)
-    .where(function (this: IWhereBuilder<unknown>) {
-      this.whereNull('ClaimedBy').orWhere('ClaimedUntil', '<', now);
-    })
+    .where(lease.free(now))
     .take(20)) as Array<{ Id: string; ClaimEpoch: number }>;
 
   for (const row of free) {

@@ -69,9 +69,9 @@ that no mutant spans; the cuts below were chosen that way and balance the mutant
 | `workflow-context-2` | `context.ts:366-544` | 266 | ~86 |
 | `workflow-context-3` | `context.ts:545-745` | 257 | ~83 |
 | `workflow-context-4` | `context.ts:746-926` | 242 | ~78 |
-| `workflow-engine-1` | `engine.ts:1-306` | 249 | ~80 |
-| `workflow-engine-2` | `engine.ts:307-487` | 247 | ~80 |
-| `workflow-engine-3` | `engine.ts:488-650` | 252 | ~82 |
+| `workflow-engine-1` | `engine.ts:1-300` | 249 | ~80 |
+| `workflow-engine-2` | `engine.ts:301-481` | 247 | ~80 |
+| `workflow-engine-3` | `engine.ts:482-644` | 252 | ~82 |
 | `workflow-gate` | `gate.ts`, `policy.ts` | 208 | ~67 |
 | `workflow-lineage` | `lineage.ts`, `journal.ts` | 222 | ~71 |
 

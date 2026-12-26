@@ -52,9 +52,7 @@ export class OutboxStore {
       .from(OUTBOX_TABLE)
       .where('Status', 'pending')
       .where('AvailableAt', '<=', now)
-      .where(function (this: IWhereBuilder<unknown>) {
-        this.whereNull('ClaimedBy').orWhere('ClaimedUntil', '<', now);
-      })
+      .where(this.lease.free(now))
       .orderBy('Id')
       .take(limit)
       .onPrimary();
