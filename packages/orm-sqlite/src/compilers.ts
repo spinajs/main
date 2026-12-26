@@ -356,33 +356,11 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
   }
 }
 
-/**
- * sqlite rejects the shared compiler's offset-only `LIMIT 18446744073709551615` ( it does not fit
- * a signed 64-bit integer ) with SQLITE_MISMATCH; `LIMIT -1` is its spelling of "no limit".
- */
 @NewInstance()
 export class SqliteLimitQueryCompiler extends SqlLimitQueryCompiler {
-  public compile(): ICompilerOutput {
-    const limits = this._builder.getLimits();
-    const bindings = [];
-    let stmt = '';
-
-    if ((limits.limit ?? 0) > 0) {
-      stmt += ` LIMIT ?`;
-      bindings.push(limits.limit);
-    } else if ((limits.offset ?? 0) > 0) {
-      stmt += ` LIMIT -1`;
-    }
-
-    if ((limits.offset ?? 0) > 0) {
-      stmt += ` OFFSET ?`;
-      bindings.push(limits.offset);
-    }
-
-    return {
-      bindings,
-      expression: stmt,
-    };
+  /** The shared number does not fit a signed 64-bit integer: sqlite answers SQLITE_MISMATCH. */
+  protected offsetWithoutLimit(): string {
+    return ' LIMIT -1';
   }
 }
 

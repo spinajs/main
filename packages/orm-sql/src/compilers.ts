@@ -211,7 +211,7 @@ export class SqlLimitQueryCompiler extends LimitQueryCompiler {
       bindings.push(limits.limit);
     } else {
       if ((limits.offset ?? 0) > 0) {
-        stmt += ` LIMIT 18446744073709551615`;
+        stmt += this.offsetWithoutLimit();
       }
     }
 
@@ -224,6 +224,11 @@ export class SqlLimitQueryCompiler extends LimitQueryCompiler {
       bindings,
       expression: stmt,
     };
+  }
+
+  /** What stands before `OFFSET` when there is no limit. MySQL has no bare `OFFSET`. */
+  protected offsetWithoutLimit(): string {
+    return ' LIMIT 18446744073709551615';
   }
 }
 

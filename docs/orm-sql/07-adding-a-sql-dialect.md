@@ -72,7 +72,7 @@ Mandatory, because `SqlDriver` has no portable implementation:
 | `SqlExpressions` | Stores and migrations that write raw SQL resolve it; the base `OrmDriver.resolve()` registers throws `NotSupported` from every method. | `SqliteSqlExpressions`, `MySqlSqlExpressions`, `MsSqlSqlExpressions`, `PostgresSqlExpressions`; see [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `ServerResponseMapper` | Turns your insert result into `DbServerResponse`. The base `read()` throws `MethodNotImplemented`. `insertedKeys(response, insert)` reports the keys of the inserted rows; the default reads your `RETURNING` rows and nothing else. Override it when your dialect knows the keys another way; without `RETURNING` you must (see [Keys of inserted rows without RETURNING](#keys-of-inserted-rows-without-returning)). | one per driver |
 | `TableExistsCompiler` | Migrations and `createTableIfAbsent` ask it. | one per driver |
-| `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler` or your own |
+| `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler`, or a subclass that overrides `offsetWithoutLimit()` |
 | `CreateViewCompiler` | `SqlCreateViewQueryCompiler` refuses every optional clause. | a subclass per driver; see [View compiler hooks](06-view-compiler-hooks.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | Scheduled events. | `SqlEventQueryCompiler` (MySQL) or `UnsupportedEventQueryCompiler` / `UnsupportedDropEventQueryCompiler` |
 | `ClockQueryCompiler` | The SQL of `driver.clock()`. Subclass it and return the engine's SQL from `now()`, `ago(amount, unit)` and `epochMillis()` (a statement that reads the column `ms`); the base refuses with `NotSupported`. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
@@ -240,7 +240,6 @@ import {
   IsolationLevel,
   ITransactionContext,
   ITransactionOptions,
-  LimitBuilder,
   LimitQueryCompiler,
   LiteralQuoter,
   OnDuplicateQueryCompiler,
@@ -264,6 +263,7 @@ import {
   SqlCreateViewQueryCompiler,
   SqlDriver,
   SqlInsertQueryCompiler,
+  SqlLimitQueryCompiler,
   SqlLiteralQuoter,
   SqlOnDuplicateQueryCompiler,
   SqlTruncateTableQueryCompiler,
@@ -372,26 +372,9 @@ export class AnsiTableExistsCompiler extends TableExistsCompiler {
 
 /** Bare OFFSET is valid here, so no stand-in LIMIT is needed. */
 @NewInstance()
-export class AnsiLimitQueryCompiler extends LimitQueryCompiler {
-  constructor(protected builder: LimitBuilder<unknown>) {
-    super();
-  }
-
-  public compile(): ICompilerOutput {
-    const { limit, offset } = this.builder.getLimits();
-    const bindings: unknown[] = [];
-    let expression = '';
-
-    if ((limit ?? 0) > 0) {
-      expression += ' LIMIT ?';
-      bindings.push(limit);
-    }
-    if ((offset ?? 0) > 0) {
-      expression += ' OFFSET ?';
-      bindings.push(offset);
-    }
-
-    return { expression, bindings };
+export class AnsiLimitQueryCompiler extends SqlLimitQueryCompiler {
+  protected offsetWithoutLimit(): string {
+    return '';
   }
 }
 
