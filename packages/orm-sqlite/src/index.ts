@@ -1,3 +1,5 @@
+// Registers the Log implementation: orm and di know only the abstract class, and a CLI command may load nothing else that brings it.
+import '@spinajs/log';
 import { NotSupported } from '@spinajs/exceptions';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SqliteSqlExpressions } from './expressions.js';
