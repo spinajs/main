@@ -260,6 +260,7 @@ export abstract class QueueJob extends QueueMessage implements IQueueJob {
     super();
 
     this.Type = QueueMessageType.Job;
+    this.Persistent = true;
   }
 
   public abstract execute(progress: JobProgressCallback): Promise<unknown>;
