@@ -11,7 +11,7 @@ The Loki target never blocks or throws into the code that logs. It buffers entri
 3. A flush starts when the buffer reaches `bufferSize`, on every `interval` tick, on `forceFlush()` and on `dispose()`. Only one flush runs at a time; a second call returns the running flush. Entries written during a flush wait for the next one.
 4. The flush hands the whole buffer to `send(batch)`, which posts it through `RetryPipeline`. The pipeline retries transient failures (table below), up to 5 retries.
 5. Success: `HasError` becomes `false`, `Error` becomes `null`, the overflow warning re-arms, and a trace message reports the count.
-6. Transient failure after the last retry: `HasError` becomes `true`, `Error` holds an `Error` with the failure's `name`, `message`, `code` and HTTP `status` (not the axios error, whose request carries the host and the `Authorization` header), the same is logged, and `Queue.requeueFront(batch)` puts the batch back at the front. The cap applies again, so a long outage drops the oldest entries.
+6. Transient failure after the last retry: `HasError` becomes `true`, `Error` holds an `Error` with the failure's `name`, `message`, `code` and HTTP `status` (not the axios error, whose request carries the host and the `Authorization` header), the same is logged, and `Queue.requeueFront(batch)` puts the batch back at the front. The cap applies again, so a long outage drops the oldest entries. After `dispose()` the batch is dropped as in step 7 instead.
 7. Permanent failure: `HasError` becomes `true`, `Error` and the logged error are as in step 6, every entry of the batch goes to `OnDropped(entry)`, and the batch is dropped. It is **not** retried.
 
 ```mermaid
@@ -79,7 +79,7 @@ The retry schedule is fixed in `resolve()`. Change it by subclassing, see [Custo
 
 ### Drop hook: custom implementation
 
-Set `OnDropped` when you want the entries Loki gave up on, without a second target. The hook receives each entry dropped by overflow and each entry of a batch that failed permanently. Set it after the target is resolved; `FallbackGroupTarget` overwrites it when it wraps the target.
+Set `OnDropped` when you want the entries Loki gave up on, without a second target. The hook receives each entry dropped by overflow and each entry of a batch that failed permanently or after `dispose()`. Set it after the target is resolved; `FallbackGroupTarget` overwrites it when it wraps the target.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -128,7 +128,7 @@ export function attachPaymentsLoki() {
 - The overflow warning fires once per episode and re-arms after the next successful push.
 - `HasError` and `Error` describe the last flush only; one successful push clears them.
 - The flush timer is `unref()`'d. Entries still buffered when the process ends are lost unless something flushes: the `beforeExit` hook of `@spinajs/log` runs `Log.flushAll()` on a clean exit only.
-- `dispose()` stops the timer, waits for a running flush and flushes once more, so with Loki down it can take two times the retry budget. Later `write()` calls are ignored by the stopped queue. Entries whose last push fails with a transient error are lost, and `OnDropped` is not called for them, so a fallback target does not get them either.
+- `dispose()` stops the timer, waits for a running flush and flushes once more, so with Loki down it can take two times the retry budget. Later `write()` calls are ignored by the stopped queue. A batch that fails from then on, even with a transient error, is not put back into the stopped queue: every entry goes to `OnDropped`, so a fallback target gets it.
 
 ## Best practices
 
@@ -178,7 +178,7 @@ export default {
 };
 ```
 
-`FallbackGroupTarget` sets the Loki target's `OnDropped` to `Spill.write()`. Overflowed entries and batches rejected with a permanent error land in the file. Batches that only failed transiently stay in the Loki buffer and are not written to the file.
+`FallbackGroupTarget` sets the Loki target's `OnDropped` to `Spill.write()`. Overflowed entries and batches rejected with a permanent error land in the file. Batches that only failed transiently stay in the Loki buffer and are written to the file only when the container is disposed before Loki is back.
 
 ### Drain Loki before a worker exits
 

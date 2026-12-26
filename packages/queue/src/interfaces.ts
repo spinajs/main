@@ -169,6 +169,12 @@ export abstract class QueueMessage implements IQueueMessage {
   public hydrate(payload: any) {
     Object.assign(this, payload);
 
+    // a message that travelled as JSON brings an ISO string
+    const createdAt: unknown = this.CreatedAt;
+    if (typeof createdAt === 'string') {
+      this.CreatedAt = DateTime.fromISO(createdAt);
+    }
+
     if (this.Headers) {
       this.Headers = { ...this.Headers };
     }
@@ -471,7 +477,8 @@ export interface IQueueConfiguration {
   /**
    * Skip re-executing a job whose {@link JobModel} is already in a terminal state
    * ( `success` or `dead` ). Messaging is at-least-once, so duplicates happen on
-   * consumer crash and on broker failover - dedup keeps jobs idempotent.
+   * consumer crash and on broker failover - dedup keeps jobs idempotent. A repeating job
+   * ( `ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat` ) is never skipped: its repeats share one JobId.
    *
    * Defaults to `true`.
    */
