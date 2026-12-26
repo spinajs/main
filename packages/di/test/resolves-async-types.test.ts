@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
+import { isPromise } from '@spinajs/util';
 
-import { AsyncService, Autoinject, DI, isPromise, ResolvesAsync } from '../src/index.js';
+import { AsyncService, Autoinject, DI, ResolvesAsync } from '../src/index.js';
 
 // Compile-level checks: ts-node type-checks this file, so a wrong resolve type fails the suite.
 const expectType = <T>(_value: T) => undefined;

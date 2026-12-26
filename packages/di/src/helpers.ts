@@ -3,8 +3,6 @@ import { ResolveException } from './exceptions.js';
 import { AsyncService, SyncService } from './interfaces.js';
 import { Factory, Class } from './types.js';
 import { isToken } from './token.js';
-// re-exported from @spinajs/util to keep a single implementation across the framework
-export { isPromise } from '@spinajs/util';
 
 const constructable = new WeakMap<object, boolean>();
 

@@ -53,7 +53,6 @@ console.log(ordered.map((p) => p.name));
 | `isChainArray(value)` | `value` is an `Array.chainOf` marker |
 | `isContextual(value)` | `value` is a list marker made with [`.for(context)`](06-multiple-implementations.md#registrations-for-a-context) |
 | `isMap(value)` | `value` is a plain `Map` |
-| `isPromise(value)` | Re-exported from `@spinajs/util` |
 
 | Function | Result |
 | --- | --- |
