@@ -13,7 +13,7 @@ Two rules hold for every section:
 | --- | --- |
 | `services` | `@Injectable()` classes; `DI.register(X).as(…)`, `.asSelf()`, `.singleInstance()` chains |
 | `values` | `.asValue(…)` and `.asMapValue(…)` on such a chain; `registerConfigurationSchema` calls |
-| `controllers`, `controllerBases` | Classes that extend `BaseController`, their routes and arguments, see [Controllers and routes](#controllers-and-routes) |
+| `controllers`, `controllerBases` | Classes with a route decorator and classes that extend `BaseController`, their routes and arguments, see [Controllers and routes](#controllers-and-routes) |
 | `socketControllers`, `socketControllerBases` | `@SocketController` classes, see [Socket controllers](#socket-controllers) |
 | `socketContracts` | `const X = defineContract<T>()` of `@spinajs/http-socket-common` |
 | `configModules` | `registerConfigurationSchema` with a literal schema that has `$id` and `$configurationModule` |
@@ -46,7 +46,7 @@ A service, value or controller that is registered conditionally carries a `condi
 
 | Registration | `condition` |
 | --- | --- |
-| Behind a `@Config` property or a `config.get(…)` check | `{ kind: 'config', path, expected? }` |
+| Behind a `@Config` property or a `config.get(…)` check | `{ kind: 'config', path }` |
 | Directly in `bootstrap()` of a `Bootstrapper` | none: every boot runs it |
 | Anything the compiler cannot decide: a loop, an arbitrary expression, code after a `return`, a callback, another function | `{ kind: 'dynamic', reason }` and [CMP003](diagnostics/CMP003.md) |
 
@@ -94,7 +94,7 @@ A base in a dependency is read from the dependency's manifest fragment, because 
 An entry records commands, events and `@FromDI()` arguments, with `@SocketPolicy`, `@SocketPolicyGroup`, `@SocketAccess` and `@UseSocketMiddleware` of the class and of each handler.
 
 - `idempotent`, `ordered` and `timeoutMs` of a command are recorded when literal.
-- `@Payload(schema)` records the schema under its own `$id` as `payloadSchema`; the runtime validates with it instead of the derived one.
+- `@Payload(schema)` records the schema as `payloadSchema`, under the name `spinajs/<package>/<Class>.<method>.payload` and not under its own `$id`; the runtime validates with it instead of the derived one.
 - `@SocketAccess` is recorded as the policy group the server mounts, with the scope `class` or `handler`. Its options `allowAnonymous`, `resource` and `unfilteredInput` are in `authz.entryPoints`.
 - An option of `@SocketAccess` that the build cannot read is recorded in its less strict form, so that no rule takes the entry for safer than it is: `allowAnonymous` as open, `unfilteredInput` as skipping the filter, `fields` as `'filter'`. A CMP001 note names it.
 - `@Access` and `@Policy` do nothing on a socket controller, see [AUTHZ013](diagnostics/AUTHZ013.md).

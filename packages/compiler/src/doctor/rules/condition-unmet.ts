@@ -28,12 +28,9 @@ export const conditionUnmet: DoctorRule = {
         continue;
       }
       if (!ctx.config) continue;
-      const { path, expected } = e.condition;
-      const value = configAt(ctx.config, path);
-      const unmet = expected === undefined ? !value : value !== expected;
-      if (!unmet) continue;
-      const why = expected === undefined ? 'falsy' : `not ${JSON.stringify(expected)}`;
-      out.push(diagnostic('CFG003', 'info', `${e.name} will not register: config '${path}' is ${why}`, e.source));
+      const { path } = e.condition;
+      if (configAt(ctx.config, path)) continue;
+      out.push(diagnostic('CFG003', 'info', `${e.name} will not register: config '${path}' is falsy`, e.source));
     }
     return out;
   },
