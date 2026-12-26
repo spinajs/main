@@ -24,14 +24,3 @@ export class HeadCapture extends Transform {
     done(null, chunk);
   }
 }
-
-/**
- * Resolves on 'close'. fs holds that event back until its after-middlewares ran (fs/src/actions.ts:188-215), and fs-s3
- * emits it after upload.done() (fs-s3/src/index.ts:500-531); 'finish' would report an object not yet committed.
- */
-export function closed(stream: NodeJS.WritableStream): Promise<void> {
-  return new Promise((resolve, reject) => {
-    stream.once('error', reject);
-    stream.once('close', () => resolve());
-  });
-}

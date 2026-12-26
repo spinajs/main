@@ -17,16 +17,14 @@ Move video recordings, backups or large CSV exports through S3 without holding t
 
 1. Open a write stream with the object's content type and any metadata you already know. On S3 it is a `PassThrough` whose data `@aws-sdk/lib-storage` uploads: one `PutObject` up to 5 MiB, a multipart upload above.
 2. Pipe the source through a `DigestStream` into it, so the checksum is computed on the way.
-3. Wait for `'close'` on the write stream. `pipeline()` resolves on `'finish'`, when the last bytes were handed over, not when S3 has the object.
+3. Pipe with `pipeToClose()`, which resolves on `'close'`, when S3 has the object. `pipeline()` resolves on `'finish'`, when the last bytes were handed over.
 4. Store the checksum as the `hash` metadata entry. Merge it with what is there: `setMetadata()` replaces all user metadata.
 
 ```ts sample
 import '@spinajs/fs-s3';
-import { DigestStream, getFs } from '@spinajs/fs';
+import { DigestStream, getFs, pipeToClose } from '@spinajs/fs';
 import { fsS3 } from '@spinajs/fs-s3';
-import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
-import { pipeline } from 'node:stream/promises';
 
 export async function uploadRecording(localFile: string, cameraId: string, startedAt: string) {
   const recordings = getFs('recordings') as fsS3;
@@ -34,11 +32,8 @@ export async function uploadRecording(localFile: string, cameraId: string, start
 
   const digest = new DigestStream('sha256');
   const out = await recordings.writeStream(key, { contentType: 'video/mp4', metadata: { camera: cameraId } });
-  const done = once(out, 'close'); // rejects on 'error'
-  done.catch(() => undefined);
 
-  await pipeline(createReadStream(localFile), digest, out);
-  await done;
+  await pipeToClose([createReadStream(localFile), digest], out);
 
   const sha256 = digest.digest('hex');
   const current = (await recordings.getMetadata(key)) ?? {};
@@ -90,7 +85,7 @@ sequenceDiagram
   participant Out as PassThrough
   participant Upload as lib-storage Upload
   participant S3
-  App->>Digest: pipeline(source, digest, out)
+  App->>Digest: pipeToClose([source, digest], out)
   Digest->>Out: chunks, hashed on the way
   Out->>Upload: body
   Upload->>S3: PutObject, or CreateMultipartUpload and UploadPart
