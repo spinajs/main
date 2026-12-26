@@ -1,15 +1,11 @@
 import { RouteArgs } from './RouteArgs.js';
-import { IRouteParameter, ParameterType, IRouteCall, IRoute, HttpAcceptHeaders } from '../interfaces.js';
+import { IRouteParameter, IRouteCall, IRoute, HttpAcceptHeaders } from '../interfaces.js';
 import * as express from 'express';
 import { Injectable } from '@spinajs/di';
 import _ from 'lodash';
 
 @Injectable()
 export class BodyFieldRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType {
-    return ParameterType.BodyField;
-  }
-
   public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     return {
       CallData: callData,
@@ -34,10 +30,6 @@ const ACCEPT_TYPES: [string[], HttpAcceptHeaders][] = [
  */
 @Injectable()
 export class RequestTypeRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType {
-    return ParameterType.Other;
-  }
-
   public async extract(callData: IRouteCall,_args : unknown [],  _param: IRouteParameter, req: express.Request, _res: express.Response, _route: IRoute) {
     let acceptHeader = 0;
 
@@ -56,10 +48,6 @@ export class RequestTypeRouteArgs extends RouteArgs {
 
 @Injectable()
 export class QueryFieldRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType {
-    return ParameterType.QueryField;
-  }
-
   public async extract(callData: IRouteCall, _args : unknown [], param: IRouteParameter, req: express.Request, _res: express.Response, _route: IRoute) {
     return {
       CallData: callData,
@@ -70,10 +58,6 @@ export class QueryFieldRouteArgs extends RouteArgs {
 
 @Injectable()
 export class HeadersFieldRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType {
-    return ParameterType.Headers;
-  }
-
   public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, _route: IRoute) {
     return {
       CallData: callData,
@@ -84,10 +68,6 @@ export class HeadersFieldRouteArgs extends RouteArgs {
 
 @Injectable()
 export class ParamFieldRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType {
-    return ParameterType.ParamField;
-  }
-
   public async extract(callData: IRouteCall, _args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, _route: IRoute) {
     return {
       CallData: callData,

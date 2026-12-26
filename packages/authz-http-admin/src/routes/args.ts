@@ -33,10 +33,6 @@ function typedQuery(schema: Schema | undefined, query: Readonly<Record<string, u
 /** Route arg of `@AdminQuery()`: the whole query string as the parameter's DTO class, validated against its `@Schema`; a failure is 400 invalid_query. */
 @Injectable()
 export class AuthzAdminQueryArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'AuthzAdminQueryArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: express.Request) {
     const Dto = param.RuntimeType as new (data: unknown) => object;
     const schema = this.Validator.extractSchema(Dto) as Schema & object;
@@ -50,10 +46,6 @@ export class AuthzAdminQueryArg extends RouteArgs {
 /** Route arg of `@AdminBody()`: the whole body as the parameter's DTO class. Unlike `@Body()`, a body key named as the parameter is not taken for the body. */
 @Injectable()
 export class AuthzAdminBodyArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'AuthzAdminBodyArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     return { CallData: callData, Args: await this.tryHydrateParam(req.body ?? null, param, route) };
   }
@@ -72,10 +64,6 @@ export class AuthzAdminBatchArg extends RouteArgs {
 
   // Ajv caches every schema object it compiled for good, so the copies are keyed by content: sources may build fresh objects per call.
   private strictCopies = new Map<string, object>();
-
-  public get SupportedType(): string {
-    return 'AuthzAdminBatchArg';
-  }
 
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: express.Request) {
     const body: unknown = req.body;
@@ -114,10 +102,6 @@ export class AuthzAdminDomainArg extends RouteArgs {
 
   @Config('authz.http.admin.domain')
   protected FallbackDomain: string;
-
-  public get SupportedType(): string {
-    return 'AuthzAdminDomainArg';
-  }
 
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: express.Request) {
     return { CallData: callData, Args: await resolveAuthzDomain(req as Request, this.FallbackDomain) };

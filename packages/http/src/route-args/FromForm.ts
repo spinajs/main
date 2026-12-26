@@ -1,5 +1,5 @@
 import { IRouteArgsResult, RouteArgs } from './RouteArgs.js';
-import { IRouteParameter, ParameterType, IRouteCall, Request, IRoute, IUploadOptions, FormFileUploader, IUploadedFile, FileUploadMiddleware, UploadFileMiddlewareDescriptor } from '../interfaces.js';
+import { IRouteParameter, IRouteCall, Request, IRoute, IUploadOptions, FormFileUploader, IUploadedFile, FileUploadMiddleware, UploadFileMiddlewareDescriptor } from '../interfaces.js';
 import * as express from 'express';
 import type formidable from 'formidable';
 import type { Fields, Files } from 'formidable';
@@ -180,10 +180,6 @@ export class FromFile extends FromFormBase {
   @Config(UPLOAD_MIDDLEWARES_KEY)
   protected DefaultFileMiddlewares: UploadFileMiddlewareDescriptor[];
 
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromFile;
-  }
-
   constructor(public FormData: FormData) {
     super();
   }
@@ -309,10 +305,6 @@ export class FromFile extends FromFormBase {
 @Injectable()
 @NewInstance()
 export class FromJSONFile extends FromFile {
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromJSONFile;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: Request, res: express.Response, route?: IRoute) {
     const data = await super.extract(callData, _args, param, req, res, route);
     const files = this.FormData.Files[param.Name];
@@ -377,10 +369,6 @@ export interface ICsvOptions {
 export class FromCSV extends FromFormBase {
   @Autoinject()
   protected Validator!: DataValidator;
-
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromCSV;
-  }
 
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<ICsvOptions>, req: Request, res: express.Response, route?: IRoute) {
     const data = await super.extract(callData, _args, param, req, res, route);
@@ -470,10 +458,6 @@ export class FromCSV extends FromFormBase {
 @Injectable()
 @NewInstance()
 export class FromFormField extends FromFormBase {
-  public get SupportedType(): ParameterType {
-    return ParameterType.FormField;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: Request, res: express.Response, route?: IRoute) {
     const data = await super.extract(callData, _args, param, req, res, route);
     const field = this.FormData.Fields[param.Name];
@@ -501,10 +485,6 @@ export class FromFormField extends FromFormBase {
 @Injectable()
 @NewInstance()
 export class FromForm extends FromFormBase {
-  public get SupportedType(): ParameterType {
-    return ParameterType.FromForm;
-  }
-
   constructor(data: any) {
     super();
     this.FormData = data;

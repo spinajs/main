@@ -1,5 +1,5 @@
 import { Constructor, Injectable, isConstructor } from '@spinajs/di';
-import { IRoute, IRouteCall, IRouteParameter, ParameterType, RouteArgs } from '@spinajs/http';
+import { IRoute, IRouteCall, IRouteParameter, RouteArgs } from '@spinajs/http';
 import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { isObjectLike } from '@spinajs/util';
@@ -43,10 +43,6 @@ function aggregateSchemaOf(options: Constructor<ModelBase> | IAggregateColumns):
 export class AggregateModelRouteArg extends RouteArgs {
   async resolve(): Promise<void> {}
 
-  public get SupportedType(): ParameterType | string {
-    return 'AggregateModelRouteArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<Constructor<ModelBase> | IAggregateColumns>, req: express.Request, _res: express.Response, route: IRoute) {
     const raw = requestValue(req, param.Name);
     if (raw === undefined || raw === null || raw === '') {
@@ -66,10 +62,6 @@ export class AggregateModelRouteArg extends RouteArgs {
 @Injectable()
 export class IncludeModelRouteArg extends RouteArgs {
   async resolve(): Promise<void> {}
-
-  public get SupportedType(): ParameterType | string {
-    return 'IncludeModelRouteArg';
-  }
 
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<Constructor<ModelBase>>, req: express.Request) {
     const includable = [...(extractModelDescriptor(param.Options)?.IncludableRelations ?? [])];

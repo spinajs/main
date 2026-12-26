@@ -106,10 +106,6 @@ import type { Response as ExpressResponse } from 'express';
 
 @Injectable()
 export class OptionalFromDbModel extends FromDbModel {
-  public get SupportedType(): string {
-    return 'OptionalFromDbModel';
-  }
-
   public async extract(callData: IRouteCall, args: unknown[], param: IRouteParameter, req: Request, res?: ExpressResponse, route?: IRoute) {
     try {
       return await super.extract(callData, args, param, req, res, route);

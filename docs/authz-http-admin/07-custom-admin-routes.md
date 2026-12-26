@@ -52,7 +52,7 @@ The DTOs check the types and caps (see [Input validation](01-admin-routes.md#inp
 | `BATCH_ENVELOPE_SCHEMA` | The batch body without the per-kind schemas: `commands` (objects with a `kind` of 1 to 128 characters), `reason`, `idempotencyKey`, `dryRun`; closed. |
 | `AuthzAdminCommandBatch` | `{ commands, options }`, what `@AdminBatch()` hands the route. |
 | `commandFields(kind)` | The properties of a built-in command schema without `kind`: the body of a route that runs that one command. |
-| `AuthzAdminQueryArg`, `AuthzAdminBodyArg`, `AuthzAdminBatchArg`, `AuthzAdminDomainArg` | The `RouteArgs` behind the four decorators (`SupportedType` is the class name). Not meant to be replaced. |
+| `AuthzAdminQueryArg`, `AuthzAdminBodyArg`, `AuthzAdminBatchArg`, `AuthzAdminDomainArg` | The `RouteArgs` behind the four decorators, registered under their class names. Not meant to be replaced. |
 
 ## Services and extension points
 

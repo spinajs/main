@@ -158,10 +158,6 @@ export function TenantId(header = 'x-tenant-id') {
 
 @Injectable()
 export class TenantIdArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'TenantIdArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<{ header: string }>, req: Request, _res: express.Response, route?: IRoute): Promise<IRouteArgsResult> {
     const header = param.Options?.header ?? 'x-tenant-id';
     const tenant = await this.tryHydrateParam(req.headers[header], { ...param, Options: { required: true } }, route!);

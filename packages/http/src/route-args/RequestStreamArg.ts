@@ -22,10 +22,6 @@ function isBodyTaken(req: Readable): boolean {
 /** Route arg of `@RequestStream()`: the raw request body as a stream. */
 @Injectable()
 export class RequestStreamArg extends RouteArgs {
-  public get SupportedType(): string {
-    return 'RequestStreamArg';
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: express.Request) {
     if (isBodyTaken(req)) {
       throw new UnsupportedMediaTypeException('this route reads a raw request body, send it as application/octet-stream');

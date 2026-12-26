@@ -1,4 +1,4 @@
-import { Parameter, ParameterType, Route, RouteArgs } from '@spinajs/http';
+import { Parameter, Route, RouteArgs } from '@spinajs/http';
 import type { IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
 import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 
@@ -13,10 +13,6 @@ import { clientOf } from '../v3/client.js';
  * Like Authenticated, it counts a principal only when `authenticated` is true.
  */
 export class AuthnIdentityArg extends RouteArgs {
-  public get SupportedType(): string {
-    return ParameterType.Other;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     const principal = req.storage.AuthnPrincipal;
     const identity: AuthnIdentity | null = principal?.authenticated === true && principal.authn ? { identity: { type: principal.type, id: principal.id }, facts: principal.authn } : null;
@@ -26,10 +22,6 @@ export class AuthnIdentityArg extends RouteArgs {
 
 /** Resolves to the SessionHandle of req.storage.AuthnSession, pending included, or null. Not authentication: check handle.state. */
 export class AuthnSessionArg extends RouteArgs {
-  public get SupportedType(): string {
-    return ParameterType.Other;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: req.storage.AuthnSession?.handle ?? null };
   }
@@ -37,10 +29,6 @@ export class AuthnSessionArg extends RouteArgs {
 
 /** Resolves to the raw id of the restored session (pending included, so not authentication), or null. Never log or return it. */
 export class AuthnSessionIdArg extends RouteArgs {
-  public get SupportedType(): string {
-    return ParameterType.Other;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: req.storage.AuthnSession?.handle.id ?? null };
   }
@@ -48,10 +36,6 @@ export class AuthnSessionIdArg extends RouteArgs {
 
 /** Resolves to the value under the parameter's `key` in the restored session's data, or undefined. Pending sessions included. */
 export class AuthnSessionDataArg extends RouteArgs {
-  public get SupportedType(): string {
-    return ParameterType.Other;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     const key = (param.Options as { key?: unknown } | undefined)?.key;
     return { CallData: callData, Args: typeof key === 'string' ? req.storage.AuthnSession?.data.get(key) : undefined };
@@ -60,10 +44,6 @@ export class AuthnSessionDataArg extends RouteArgs {
 
 /** Resolves to the AuthnClientContext of the request: its ClientIp, user agent, restored session and principal. */
 export class AuthnClientContextArg extends RouteArgs {
-  public get SupportedType(): string {
-    return ParameterType.Other;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
     return { CallData: callData, Args: clientOf(req) };
   }
