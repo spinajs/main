@@ -29,7 +29,6 @@ import { WhereStatement } from '../src/statements.js';
 import { SqlOperator } from '../src/enums.js';
 import { DateTime } from 'luxon';
 import { UuidConverter } from '../src/converters.js';
-import { _update } from '../src/fp.js';
 import { OrmException } from '../src/exceptions.js';
 
 chai.use(chaiAsPromised);
@@ -1457,7 +1456,7 @@ describe('General model tests', () => {
     expect(() => (RawModel as any).destroy(null)).to.throw(/null primary key/);
   });
 
-  it('_update fp helper should resolve a clean ( no-op ) model instead of rejecting ( B11 )', async () => {
+  it('update of a clean ( no-op ) model should resolve with no affected rows ( B11 )', async () => {
     // @ts-ignore
     await db();
 
@@ -1465,8 +1464,8 @@ describe('General model tests', () => {
     model.PrimaryKeyValue = 1;
     model.takeSnapshot();
 
-    const result = await _update()(model as any);
-    expect(result).to.eq(model);
+    const result = await model.update();
+    expect(result.RowsAffected).to.eq(0);
   });
 
   /** True when the builder carries the default `ArchivedAt IS NULL` statement. */

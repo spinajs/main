@@ -39,7 +39,7 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `restoreUser(identifier, actor = SYSTEM)` | Finds the user among the deleted ones too; refuse with `InvalidArgument` when `DeletedAt` is not set; clear `DeletedAt`. `IsActive` stays as it was, and the sessions and tokens the deletion ended stay ended | `UserChanged`, `UserRestored`; mail `restored` |
 | `expirePassword(identifier, actor = SYSTEM)` | `PasswordService.expire(user:<Uuid>, { cause: 'admin', actor })`: stores `'!expired'`, ends authn sessions and, under `authn.local.reset.revokeTokens`, API tokens. The account stays active. | `UserPasswordExpired` (through [`QueueAuthnEventListener`](08-authn-event-sinks.md)); mail `passwordExpired` |
 | `notifyPasswordWillExpire(identifier, expiresAt?)` | Nothing changes | mail `passwordWillExpire` with `ExpiresAt` in the model |
-| `updateUser(user, data?)` | `updateModel(user, data)`; a `Login` or `Email` a hook changed must be free. A new `Email` first voids the verify, reset and invite links and the email code mailed to the old address, and clears `EmailVerifiedAt` unless `data` sets it | `UserChanged`; mail `emailChanged` to the old address when `Email` changed |
+| `updateUser(user, data?)` | `user.update(data)`; a `Login` or `Email` a hook changed must be free. A new `Email` first voids the verify, reset and invite links and the email code mailed to the old address, and clears `EmailVerifiedAt` unless `data` sets it | `UserChanged`; mail `emailChanged` to the old address when `Email` changed |
 | `requestEmailChange(identifier, email, actor = SYSTEM)` | Keeps `email` in `user:email:pending` and calls `PasswordService.requestAddressChange()`, which mails a link there. `Email` changes when the link is redeemed. Answers `{ status: 'pending', email }` or `{ status: 'throttled', retryAfterSeconds }` | mail `emailChangeRequested` to the current address |
 
 `actor` of `deactivate`, `ban`, `deleteUser` and `restoreUser` is who runs the action, and its hooks see it as an `ActorView`. users-http's admin routes pass the caller, so its `AccountDisableHook` applies the account guard. The CLI, and any caller that names no actor, runs as SYSTEM, which that hook does not judge.
@@ -68,8 +68,6 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `assertNoProtectedMetadata(metadata?)` | Throws `InvalidArgument` for a reserved key or a key containing `*` or `?`. |
 | `assertUserUnique(login?, email?, exceptUserId?)` | Throws `UserAlreadyExists` with `data.fields` (`['Login']`, `['Email']` or both) when another account, soft-deleted ones included, holds the value in any case or width variant. Also refuses reserved logins. |
 | `assertLoginNotReserved(login)` | Throws `InvalidArgument` on field `login` for a `__name__` login. |
-
-Function-pipeline forms return a thunk or a chain step: `_user`, `_get_users_by_role`, `_set_user_meta`, `_get_user_meta`, `_user_email`, `_user_ev(EventClass, ...args)`, `_user_update`.
 
 ### Types
 

@@ -178,7 +178,7 @@ For a baseline outside a model, `createSnapshot()` returns an empty one and `sna
 - **Self-referencing trees insert in one call.** A category and its new parent category insert parent first; when two new rows of one table point at each other, one foreign key is written by a follow-up `UPDATE`. A cycle across two tables throws `OrmCycleException`.
 - **`reload` is last-write-wins, not conflict detection.** A column you edited keeps your value; a column you did not touch adopts the current database value and is not written. Two callers editing the same column still race. A row deleted meanwhile is re-inserted (its snapshot is cleared). A `@Version()` model is the exception: it keeps the version it was read at, so a changed or deleted row throws `OptimisticLockError`.
 - **Model inserts are one statement per row.** `chunk` does not batch them, because each generated key is needed by the next statement.
-- **`save()` does not throw on affected-row counts.** An `UPDATE` that matches no row (deleted by another process, outside the caller's tenant) is not counted in `Updated`, and the model keeps its changes; `NoRowsAffected` is never thrown. A connection without a count (MSSQL with `SET NOCOUNT ON`) counts the row. `NoRowsAffected` comes from the `insertModel()` and `deleteModel()` helpers; see [Model API](03-model-api.md).
+- **`save()` does not throw on affected-row counts.** An `UPDATE` that matches no row (deleted by another process, outside the caller's tenant) is not counted in `Updated`, and the model keeps its changes; `NoRowsAffected` is never thrown. A connection without a count (MSSQL with `SET NOCOUNT ON`) counts the row. `NoRowsAffected` comes from the `insertModel()` helper; see [Model API](03-model-api.md).
 - **The `UPDATE` payload excludes primary key columns.** Changing a key value on a loaded model is not written by `save()`.
 
 ## Best practices
@@ -342,7 +342,7 @@ export function describeSave(root: ModelBase): string[] {
 
 - [Transactions](08-transactions.md): `save()` runs in `OrmDriver.transaction()` and becomes a savepoint inside yours.
 - [Models](02-models.md): `@Primary` key generation, `@SoftDelete`, `@UpdatedAt` used by the executor.
-- [Model API](03-model-api.md): `insert()`, `update()`, `destroy()` and the `NoRowsAffected` helpers, which bypass the unit of work.
+- [Model API](03-model-api.md): `insert()`, `update()`, `destroy()` and the `insertModel()` helper, which bypass the unit of work.
 - [Converters and hydration](04-converters-and-hydration.md): `snapshotValue` / `snapshotEquals` converter hooks; hydration that takes the first snapshot.
 - [Relations](06-relations.md): relation objects, `populate()`, and `sync()` / `update()`, which write one relation without `save()`.
 - [Discrimination maps](14-discrimination-maps.md): why the identity map keys on table name.

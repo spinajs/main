@@ -1,5 +1,5 @@
 
-import { _update, Primary, Connection, Model, ModelBase, HasMany, Relation } from '@spinajs/orm';
+import { Primary, Connection, Model, ModelBase, HasMany, Relation } from '@spinajs/orm';
 import _ from 'lodash';
 import { _cfg } from '@spinajs/configuration';
 import { UserMetadata } from './UserMetadata.js';

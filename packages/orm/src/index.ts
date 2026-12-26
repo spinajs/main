@@ -66,7 +66,6 @@ export * from './model-driver.js';
 export * from './sql-helpers.js';
 export * from './execute-sql.js';
 export * from './expressions.js';
-export * from './fp.js';
 export * from './bootstrap.js';
 export * from './configuration-schema.js';
 export * from './metadata.js';
