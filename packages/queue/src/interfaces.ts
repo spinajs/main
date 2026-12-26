@@ -361,33 +361,12 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
    * @returns the dead-letter channel, or undefined if none is configured
    */
   public getDeadLetterChannelForMessage(event: IQueueMessage | Constructor<QueueMessage>): string | undefined {
-    const eName = this.messageName(event);
-    const rOption = this.Routing?.[eName];
-
-    // a single route option may carry its own dead-letter channel
-    if (rOption && !_.isString(rOption) && !_.isArray(rOption) && rOption.deadLetterChannel) {
-      return rOption.deadLetterChannel;
-    }
-
-    // multiple routes - use the first one of this connection that declares a dead-letter channel
-    if (_.isArray(rOption)) {
-      const withDlq = this.ownRouteItems(rOption).find((x) => !_.isString(x) && x.deadLetterChannel) as IMessageRoutingOption | undefined;
-      if (withDlq) {
-        return withDlq.deadLetterChannel;
-      }
-    }
-
-    return this.Options.defaultQueueDeadLetterChannel;
+    return this.getRouteOption(event, 'deadLetterChannel') || this.Options.defaultQueueDeadLetterChannel;
   }
 
   /** Routing-level default retry count for a job, or undefined when none is configured. */
   public getMaxRetriesForMessage(event: IQueueMessage | Constructor<QueueMessage>): number | undefined {
-    const eName = this.messageName(event);
-    const rOption = this.Routing?.[eName];
-    const entries: (string | IMessageRoutingOption | undefined)[] = _.isArray(rOption) ? this.ownRouteItems(rOption) : [rOption];
-
-    const declared = entries.find((x) => x && !_.isString(x) && x.maxRetries !== undefined) as IMessageRoutingOption | undefined;
-    return declared?.maxRetries;
+    return this.getRouteOption(event, 'maxRetries');
   }
 
   /** The first own routing entry of the message that declares `key`. */
@@ -410,11 +389,12 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     const options = Reflect.getMetadata('queue:options', event);
     const eName = this.messageName(event);
     const isJob = (event as IQueueMessage).Type ? (event as IQueueMessage).Type === QueueMessageType.Job : options ? options.type === 'job' : false;
+    const defaultChannel = (isJob ? this.Options.defaultQueueChannel : this.Options.defaultTopicChannel)!;
     const rOption = this.Routing?.[eName];
 
     if (!rOption) {
       this.Log.warn({ eventName: eName }, 'No routing for event ${eventName} found, using default channel');
-      return [isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!];
+      return [defaultChannel];
     }
 
     if (_.isString(rOption)) {
@@ -422,18 +402,10 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     }
 
     if (_.isArray(rOption)) {
-      return _.uniq(
-        this.ownRouteItems(rOption).map((x): string => {
-          if (_.isString(x)) {
-            return x;
-          }
-
-          return x.channel ?? (isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!);
-        }),
-      );
+      return _.uniq(this.ownRouteItems(rOption).map((x) => (_.isString(x) ? x : x.channel ?? defaultChannel)));
     }
 
-    return [rOption.channel ?? (isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!)];
+    return [rOption.channel ?? defaultChannel];
   }
 
   /**
