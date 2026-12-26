@@ -101,7 +101,7 @@ export async function main(): Promise<void> {
 
 ## Run the CLI from your own entry point
 
-The `spinajs` bin registers its argv provider, runs bootstrappers, resolves `Configuration`, imports the [`system.cli.imports`](01-running-the-cli.md#configuration) modules, runs the bootstrappers registered meanwhile ([Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers)), registers all configuration schemas again and then resolves `Cli`, in that order. The second registration stops the run on a value that a module loaded after `Configuration` refuses; without it [the value is only logged](../configuration/06-schema-validation.md#schemas-stop-on-a-value-a-late-module-refuses). Your own bin does the same and decides the exit codes and the output of errors. It needs no argv provider: without one, `Cli` filters `process.argv` as the stock bin does. The import of `system.cli.imports` is part of the stock bin only; import your modules directly instead.
+The `spinajs` bin registers its argv provider, runs bootstrappers, resolves `Configuration`, imports the [`system.cli.imports`](01-running-the-cli.md#configuration) modules, runs the bootstrappers registered meanwhile ([Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers)), registers all configuration schemas again, imports the command files, runs the bootstrappers they registered and then resolves `Cli`, in that order. The second registration stops the run on a value that a module loaded after `Configuration` refuses; without it [the value is only logged](../configuration/06-schema-validation.md#schemas-stop-on-a-value-a-late-module-refuses). Your own bin does the same and decides the exit codes and the output of errors. It needs no argv provider: without one, `Cli` filters `process.argv` as the stock bin does. The import of `system.cli.imports` is part of the stock bin only; import your modules directly instead.
 
 Write one when the tool needs its own name or exit codes. To replace `Cli` or a shipped command, a `system.cli.imports` module is enough.
 
@@ -114,7 +114,7 @@ import '@spinajs/log';
 
 /** Bin of an app that ships as `acme`: same flow as `spinajs`, a different exit code policy. */
 async function acme(): Promise<void> {
-  // Twice, as the spinajs bin does: modules imported by config files register bootstrappers too.
+  // Three times, as the spinajs bin does: modules imported by config files and by command files register bootstrappers too.
   const ran = new Set<object>();
   const runPendingBootstrappers = async () => {
     for (let found = true; found; ) {
@@ -134,6 +134,9 @@ async function acme(): Promise<void> {
     await runPendingBootstrappers();
     // Throws on a value refused by a module that a config file imports.
     for (const schema of DI.get(Array.ofType<IConfigurationSchema>(CONFIGURATION_SCHEMA.key)) ?? []) registerConfigurationSchema(schema);
+    // Imports the command files, which register bootstrappers too.
+    await Cli.prototype.Commands;
+    await runPendingBootstrappers();
     await DI.resolve(Cli);
     process.exit(process.exitCode ?? 0);
   } catch (err) {
@@ -150,14 +153,14 @@ void acme();
 ## Important behaviour
 
 - `Cli` is a singleton: one `DI.resolve(Cli)` per container runs the CLI once. Clear the DI cache to run it again in the same process.
-- `DI.register(X).as(Cli)` must happen before the first `DI.resolve(Cli)`. Under the `spinajs` bin, a `system.cli.imports` module and the bootstrappers it registers run early enough. A command file does not: `Cli` imports it while it is already resolving.
+- `DI.register(X).as(Cli)` must happen before the first `DI.resolve(Cli)`. Under the `spinajs` bin, a `system.cli.imports` module, a command file and the bootstrappers they register all run early enough. In your own entry point a command file does so only when the entry reads `Cli.prototype.Commands` first, as the sample above does; otherwise `Cli` imports it while it is already resolving.
 - Errors reach the caller of `DI.resolve(Cli)` as rejections; `Cli` never calls `process.exit()`.
 - Commander's messages are logged through `Log.error()` of the `CLI` logger. With a log configuration that filters `error` for `CLI`, parse errors are silent. With no `Log` registered they go to stderr.
 - `Commands` lists the files once per process for each manifest and manifest setting (`system.manifest` mode and path), not once per `Cli` instance: the cached promise is shared by every `Cli`, also after `DI.clearCache()` or with another `Configuration`. A second boot in the same process with other `system.dirs.cli` gets the first listing unless it registers a manifest of its own, see [Scan services](../reflection/03-scan-services.md#best-practices).
 
 ## Best practices
 
-- Copy the bin's sequence (bootstrappers, configuration, bootstrappers again, schemas again, `Cli`) in your own entry point, and add registrations before `DI.resolve(Cli)`.
+- Copy the bin's sequence (bootstrappers, configuration, bootstrappers again, schemas again, command files, bootstrappers a third time, `Cli`) in your own entry point, and add registrations before `DI.resolve(Cli)`.
 - Override `translate()` and call `super.translate()` first, so `@spinajs/intl` still applies when it is configured.
 
 ## Related

@@ -17,7 +17,7 @@ You do not need one to replace `Cli` or a shipped command. Register the replacem
 ## Steps
 
 1. Subclass `Cli` when you need to change it: override `translate()` for help text and wrap `resolve()`, which builds and runs the whole CLI.
-2. Write the entry: run the bootstrappers, resolve `Configuration`, run the bootstrappers that the config files registered, register the configuration schemas again, register your replacements, then resolve `Cli`. Resolving `Cli` runs the command.
+2. Write the entry: run the bootstrappers, resolve `Configuration`, run the bootstrappers that the config files registered, register the configuration schemas again, import the command files and run the bootstrappers they registered, register your replacements, then resolve `Cli`. Resolving `Cli` runs the command.
 3. Map the outcome to an exit code. Errors arrive as rejections; `Cli` never calls `process.exit()` itself.
 
 ```ts sample
@@ -70,6 +70,9 @@ async function main(): Promise<void> {
     await runPendingBootstrappers();
     // Throws on a value refused by a module that a config file imports.
     for (const schema of DI.get(Array.ofType<IConfigurationSchema>(CONFIGURATION_SCHEMA.key)) ?? []) registerConfigurationSchema(schema);
+    // Imports the command files, which register bootstrappers too.
+    await Cli.prototype.Commands;
+    await runPendingBootstrappers();
 
     DI.register(AcmeCli).as(Cli);
     await DI.resolve(Cli);
@@ -131,7 +134,7 @@ npx acme users:invite ann@example.com --env production
 
 ## Pitfalls
 
-- **Registering a `Cli` subclass from a command file.** `Cli` imports the command files while it is already resolving, so the registration comes too late. Register it in the entry, or in a `system.cli.imports` module for the stock bin.
+- **Resolving `Cli` before the command files are imported.** `Cli` then imports them while it is already resolving: a bootstrapper or a `Cli` subclass that a command file registers comes too late. Read `Cli.prototype.Commands` first, as above and as the stock bin does.
 - **Registering after `DI.resolve(Cli)`.** `Cli` is a singleton and the command has already run. Every registration goes before it.
 - **Skipping the bootstrappers.** Packages register services in them; a command may then fail on a missing service.
 - **Skipping the second schema registration.** A wrong value in the section of a module that a config file imports is then only logged, and the command starts.

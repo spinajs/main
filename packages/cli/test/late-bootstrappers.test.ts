@@ -202,3 +202,74 @@ export default { fixture: { port: process.env.FIXTURE_PORT === 'invalid' ? 'not-
     expect(result.stdout).to.not.contain('config-imported bootstrapper ran');
   });
 });
+
+/** An application whose config imports nothing and which lists no `system.cli.imports`: only the command files load packages. */
+describe('spinajs bin and bootstrappers registered by command files', function () {
+  this.timeout(180000);
+
+  const lib = (pkg: string, file = 'index.js') => pathToFileURL(fs.realpathSync(resolve('..', pkg, 'lib', file))).href;
+  let dir: string;
+
+  before(() => {
+    dir = fs.mkdtempSync(join(os.tmpdir(), 'spinajs-cli-command-bootstrappers-'));
+    for (const folder of ['config', 'commands', 'modules', 'files']) fs.mkdirSync(join(dir, folder));
+    fs.writeFileSync(join(dir, 'package.json'), '{ "type": "module" }');
+    fs.writeFileSync(join(dir, 'files', 'invoice.txt'), 'paid');
+
+    fs.writeFileSync(
+      join(dir, 'modules', 'late.js'),
+      `import { Bootstrapper, DI } from '${lib('di')}';
+class CommandImportedBootstrapper extends Bootstrapper {
+  bootstrap() { console.log('command-imported bootstrapper ran'); }
+}
+DI.register(CommandImportedBootstrapper).as(Bootstrapper);
+`,
+    );
+
+    fs.writeFileSync(
+      join(dir, 'commands', 'probe.js'),
+      `import '${lib('log')}';
+import '../modules/late.js';
+import { CliCommand, Command } from '${lib('cli')}';
+export class ProbeCommand extends CliCommand {
+  async execute() { console.log('probe ran'); }
+}
+Command({ nameAndArgs: 'probe', description: 'Prints a line' })(ProbeCommand);
+`,
+    );
+
+    fs.writeFileSync(
+      join(dir, 'config', 'app.js'),
+      `export default {
+  system: { dirs: { cli: ${JSON.stringify([join(dir, 'commands'), resolve('..', 'fs', 'lib', 'cli')])} } },
+  fs: { defaultProvider: 'documents', providers: [{ service: 'fsNative', name: 'documents', basePath: ${JSON.stringify(join(dir, 'files'))} }] },
+};
+`,
+    );
+  });
+
+  after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function run(...args: string[]) {
+    const env = { ...process.env };
+    delete env.WORKSPACE_ROOT_PATH;
+    return spawnSync(process.execPath, [resolve('lib/cli.js'), ...args], { cwd: dir, env, encoding: 'utf-8', timeout: 150000 });
+  }
+
+  it('runs the bootstrapper once, before the command', () => {
+    const result = run('probe');
+    const lines = result.stdout.split(/\r?\n/).filter((l) => l.endsWith(' ran'));
+
+    expect(result.status, result.stderr).to.equal(0);
+    expect(lines).to.eql(['command-imported bootstrapper ran', 'probe ran']);
+  });
+
+  it('finds a configured file system in the fs commands', () => {
+    const result = run('fs-ls', 'documents');
+
+    expect(result.status, result.stdout + result.stderr).to.equal(0);
+    expect(result.stdout).to.contain('invoice.txt');
+  });
+});

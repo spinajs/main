@@ -10,8 +10,9 @@ The `spinajs` bin boots the framework, builds the command tree from every discov
 4. **Configuration.** `await DI.resolve(Configuration)` loads every config file, including each `@spinajs/*` package's `system.dirs.cli` entry, and reads `--app`, `--env`, `--apppath` and `--config-path` from `process.argv`.
 5. **App modules.** The bin imports each module `system.cli.imports` lists, one after another, in list order (see [Configuration](#configuration)). This is how a command sees what the application registers at import: an ORM driver, its models, migrations a package exports. It is also the place for a replacement the stock bin should use, such as a [`Cli` subclass](07-cli-service.md#cli-custom-implementation) or a [replaced command](02-commands.md#clicommand-replace-a-shipped-commands-behaviour). A module that fails to import stops the run. Then the bin resolves the list again and runs the bootstrappers that have not run yet: those registered by these modules and by the modules the config files imported, and those they register in turn; each bootstrapper runs once. See [Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers). Their configuration schemas apply; they run after the configuration loaded, so one that must act before it (eg. one adding a config source) has no effect under the bin.
 6. **Logger.** `resolveCliLog()` returns the framework `Log` named `CLI` when an implementation is registered, else `InternalLoggerProxy`. It logs `Welcome to spinajs cli...` at `success` level.
-7. **Run.** `await DI.resolve(Cli)` runs [`Cli.resolve()`](07-cli-service.md): it lists the command files, builds the commander tree and parses argv. The chosen command's `execute()` runs inside this call.
-8. **Exit.** On success the bin calls `process.exit(process.exitCode ?? 0)`. On an error in any of steps 3 to 7 it writes the message to stderr, unless it is a `CommanderError`, which is already reported. When a `Log` implementation is registered, the message also goes to the `CLI` logger and the log targets get up to 2 seconds to flush. Then it calls `process.exit(-1)`.
+7. **Command files.** The bin imports the files of `system.dirs.cli` and runs the bootstrappers they and their imports registered. A bootstrapper that ran in step 3 or 5 does not run again.
+8. **Run.** `await DI.resolve(Cli)` runs [`Cli.resolve()`](07-cli-service.md): it builds the commander tree from the imported command files and parses argv. The chosen command's `execute()` runs inside this call.
+9. **Exit.** On success the bin calls `process.exit(process.exitCode ?? 0)`. On an error in any of steps 3 to 8 it writes the message to stderr, unless it is a `CommanderError`, which is already reported. When a `Log` implementation is registered, the message also goes to the `CLI` logger and the log targets get up to 2 seconds to flush. Then it calls `process.exit(-1)`.
 
 ```mermaid
 sequenceDiagram
@@ -25,9 +26,11 @@ sequenceDiagram
   DI->>Conf: load config files, read --app/--env/--apppath/--config-path
   Bin->>Bin: import each system.cli.imports entry, in order
   Bin->>DI: resolve(Array.ofType(Bootstrapper)), bootstrap() those not run yet
+  Bin->>Cli: import the files in system.dirs.cli
+  Bin->>DI: resolve(Array.ofType(Bootstrapper)), bootstrap() those not run yet
   Bin->>DI: resolve(Cli)
   DI->>Cli: resolve()
-  Cli->>Cli: list files in system.dirs.cli, build commander tree
+  Cli->>Cli: build commander tree
   Cli->>DI: resolve(CLI_ARGV_PROVIDER)
   Cli->>DI: resolve(command class) (invoked command only)
   Cli->>Cmd: onCreation, onPreAction, execute, onPostAction
@@ -123,7 +126,7 @@ It is not exported from `@spinajs/cli`.
 - `process.exit()` runs right after the command resolves. Work the command started but did not await (timers, open sockets, unflushed streams) is cut off.
 - `configuration:dump` prints every configuration value, including secrets. Mind where a CI job stores its output.
 - `system.cli.imports` runs code: every entry is imported. Set it in the app's config files, not from a remote or user-editable config source.
-- A bootstrapper registered by a module that only a command file imports never runs: the commands are scanned after the last bootstrapper pass. Import that module from a config file or list it in `system.cli.imports` instead.
+- A bootstrapper that a command file loads, your own or a package's, runs for every command, also for `build` and `--version`. When it throws, the command fails, for example because it calls `registerConfigurationSchema()` and the schema refuses a value that is absent in a build stage. Register such a schema [at import](../configuration/06-schema-validation.md#schemas-register-for-a-module) instead: a value it refuses is then only logged, and a read of that section throws.
 
 ## Best practices
 
