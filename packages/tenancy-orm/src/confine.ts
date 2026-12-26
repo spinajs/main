@@ -4,7 +4,7 @@ import type { IQueryStatement, IWhereBuilder, QueryBuilder } from '@spinajs/orm'
 type Where = IWhereBuilder<unknown>;
 type Model = QueryBuilder['Model'];
 
-const isHaving = (statement: IQueryStatement): boolean => statement instanceof WhereStatement && statement.IsAggregate;
+const isHaving = (statement: IQueryStatement): boolean => statement.IsAggregate === true;
 
 /**
  * The recursive member of a CTE keeps these only at the top level (orm-sql's rule for a recursive query): in the
