@@ -749,13 +749,6 @@ export interface IHasManyToManyDecoratorOptions extends IRelationDecoratorOption
    * Sometimes right side of junction relation not exists and we want to filter it out
    */
   joinMode?: 'LeftJoin' | 'RightJoin';
-
-  /**
-   * What `save()` does with a member removed from this relation. For many-to-many this
-   * governs the *target* row: the junction row is always deleted. Defaults to `nullify`,
-   * which for a junction relation means "unlink only, leave the target row alone".
-   */
-  orphan?: OrphanPolicy;
 }
 
 export interface IHasManyDecoratorOptions extends IRelationDecoratorOptions {
@@ -806,7 +799,6 @@ export function HasManyToMany(junctionModel: Constructor<ModelBase>, targetModel
     const descriptor: IRelationDescriptor = {
       Name: propertyKey,
       Recursive: false,
-      Orphan: options?.orphan,
       Type: RelationType.ManyToMany,
       SourceModel: target,
       TargetModelType: targetModel,
