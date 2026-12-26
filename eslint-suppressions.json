@@ -3207,7 +3207,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 7
+      "count": 6
     },
     "@typescript-eslint/prefer-promise-reject-errors": {
       "count": 1

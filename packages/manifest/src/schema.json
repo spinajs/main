@@ -350,7 +350,6 @@
         "singleton",
         "new-instance",
         "per-child",
-        "per-instance",
         "per-instance-check"
       ]
     },

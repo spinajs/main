@@ -863,7 +863,7 @@ export class Container extends EventEmitter implements IContainer {
 
     const target = this.followRegistered(registered);
     const resolver = resolverOf(target);
-    if (resolver !== ResolveType.Singleton && resolver !== ResolveType.PerInstance && resolver !== ResolveType.PerChildContainer) {
+    if (resolver !== ResolveType.Singleton && resolver !== ResolveType.PerChildContainer) {
       return undefined;
     }
 
@@ -899,7 +899,7 @@ export class Container extends EventEmitter implements IContainer {
 
     const kept = entries.map((e) => type.HasContext || (e.resolver !== null && e.resolver !== ResolveType.NewInstance));
     const resolved = resolveEach(entries, ({ target, resolver }) => {
-      const inOwner = resolver === ResolveType.Singleton || resolver === ResolveType.PerInstance || resolver === ResolveType.PerInstanceCheck;
+      const inOwner = resolver === ResolveType.Singleton || resolver === ResolveType.PerInstanceCheck;
       return (inOwner ? owner : this).resolveType(type.Type, target, options, true);
     });
 
@@ -930,7 +930,8 @@ export class Container extends EventEmitter implements IContainer {
     // resolving strategy per container is treatead as singleton
     // in this particular container
     const isSingletonInChild = descriptor.resolver === ResolveType.PerChildContainer;
-    const isSingleton = descriptor.resolver === ResolveType.Singleton || descriptor.resolver === ResolveType.PerInstanceCheck || descriptor.resolver === ResolveType.PerInstance;
+    // Any other value is a singleton: a 3.x copy of this package still writes the 3 of its `@PerInstance()`.
+    const isSingleton = !isSingletonInChild && descriptor.resolver !== ResolveType.NewInstance;
 
     // A private instance of the class that this container already holds wins over the owner's.
     if (isSingleton && owner !== this && !this.Cache.has(tType)) {
