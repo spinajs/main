@@ -53,7 +53,7 @@ The driver container resolves these converters for model columns, `where()` valu
 - The fixed width keeps text order equal to time order, so `orderBy('CreatedAt')` and `where('CreatedAt', '>', date)` compare instants correctly, whatever the process time zone.
 - `Date` and `DateTime` bindings of raw SQL (`executeOnDb()`, `RawQuery` bindings) are converted the same way by `SqlDriver.toDriverParams()`.
 - `toJSON()` writes datetimes as ISO 8601 in UTC and booleans as `true` / `false`.
-- Text written by hand in another format (`2026-10-19 12:00:00`) still reads back, but compares as text against the stored ISO form. Write instants through the converter or `driver.clock().now()`.
+- Text written by hand in another format (`2026-10-19 12:00:00`) still reads back, but compares as text against the stored ISO form, so a range or a sort places it wrongly. See [Datetimes that raw SQL wrote](#datetimes-that-raw-sql-wrote).
 - A `DATETIME`, `TIMESTAMP` or `DATE` column whose property has no `@DateTime()` gets no converter. SQLite then stores any text, number, `Infinity` or `[object Object]` it is given, and reads it back as stored; see [A datetime column without `@DateTime()`](../orm/04-converters-and-hydration.md#a-datetime-column-without-datetime).
 
 The converters themselves are described in [Value converters and default values](../orm-sql/05-value-converters-and-defaults.md).
@@ -483,6 +483,36 @@ export class CreateOrderLines_2026_08_01_09_00_00 extends OrmMigration {
 ```
 
 The key becomes ``PRIMARY KEY (`OrderId`,`LineNo`)`` at table level.
+
+### Datetimes that raw SQL wrote
+
+SQLite has no datetime type and compares the text. `CURRENT_TIMESTAMP`, `datetime('now')` and many imports write `2026-10-19 12:00:00`, which sorts before every ISO value of the same day, because a space sorts before `T`. So `where('CreatedAt', '>=', midnight)` misses that row, although it reads back correctly. The driver does not convert the column in a query: SQLite could then use no index on it.
+
+In raw SQL write the text the converter writes, as `.default().dateTime()` does:
+
+```sql
+INSERT INTO orders (Number, CreatedAt) VALUES ('A-1', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+```
+
+Convert stored rows once, in a migration, for each datetime column declared `TEXT`. Text without an offset is read as UTC; text that is not a datetime stays as it is.
+
+```ts sample
+import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
+
+@Migration('sqlite')
+export class NormalizeOrderDates_2026_12_26_09_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schema().raw(
+      `UPDATE orders SET CreatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', CreatedAt)
+        WHERE CreatedAt NOT GLOB '????-??-??T??:??:??.???Z' AND datetime(CreatedAt) IS NOT NULL`,
+    );
+  }
+
+  public async down(): Promise<void> {
+    // the converted text means the same instant, so there is nothing to undo
+  }
+}
+```
 
 ### Enforce foreign keys on every connection
 
