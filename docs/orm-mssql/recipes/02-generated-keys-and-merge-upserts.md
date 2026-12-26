@@ -135,7 +135,7 @@ The full rules, including the cases where a one-row key stays unknown, are in [I
 ## Pitfalls
 
 - **`Subscriber.insert([...])` leaves every `Id` empty.** Use the per-row loop above when the next step needs the ids.
-- **An upsert takes one row.** Several rows with `onDuplicate()` or `InsertOrUpdate` throw `NotSupported` before anything is sent. Upsert row by row inside one `transaction()`, one after another: never start them together with `Promise.all`.
+- **An upsert takes one row.** Several rows with `onDuplicate()` or `InsertOrUpdate` throw `NotSupported` before anything is sent. Upsert row by row inside one `transaction()`; starting them together with `Promise.all` gains no time, they run one after another.
 - **`orIgnore()` takes one row.** Several rows throw `OrmException`: a duplicate would refuse every row of the statement.
 - **`InsertBehaviour.InsertOrReplace` and `orReplace()` throw** `OrmException('mssql insert or replace is not supported')`. Use `InsertOrUpdate`.
 - **`returning()` throws** `NotSupported`. Let the model layer fill the key, or read `LastInsertId` of a one-row builder insert.

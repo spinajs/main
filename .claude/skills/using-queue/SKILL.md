@@ -31,8 +31,8 @@ loop: one of these exists.
 - Failed events are dropped by default. Set `onEventFailure: 'retry'` on the route when one must not be lost.
 - Send ids, not entities: fields travel as JSON, so a `DateTime` or a model arrives as plain data unless `hydrate()`
   restores it. Load the current row in the handler.
-- Emit a job with the static `MyJob.emit({ ... })`. A job instance passed to `QueueService.emit()` has no `Persistent`
-  flag unless you set it, and a broker restart can lose it.
+- Emit a job with the static `MyJob.emit({ ... })`. A job is persistent by default; an event is lost at a broker restart
+  unless you set `Persistent: true`.
 - Create a new message for each emit. A reused instance keeps its `MessageId` and `JobId`, so it can be
   skipped as a duplicate.
 - Without the outbox, `emit()` inside a transaction publishes before the commit, also when it rolls back.
