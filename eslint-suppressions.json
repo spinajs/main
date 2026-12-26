@@ -3132,9 +3132,6 @@
   "packages/configuration/src/util-common.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 4
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     }
   },
   "packages/configuration/test/autoinject-named-service.test.ts": {

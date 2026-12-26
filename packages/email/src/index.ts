@@ -15,7 +15,6 @@ import '@spinajs/templates-mjml';
 
 export * from './interfaces.js';
 export * from './attachments.js';
-export * from './transports.js';
 export * from './jobs/EmailSend.js';
 export * from './events/EmailSent.js';
 export * from './events/EmailSendFailed.js';

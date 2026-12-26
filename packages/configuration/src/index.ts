@@ -19,5 +19,5 @@ export * from './lib-dirs.js';
 export * from './ajv-plugins.js';
 export * from './non-finite.js';
 export { OptionsSchema, checkOptions } from './options-schema.js';
-export { merge, mergeArrays, mergeConfig, isComposedConfigArray, COMPOSED_CONFIG_ARRAYS, type ArrayMerge } from './util-common.js';
+export { mergeConfig, isComposedConfigArray, COMPOSED_CONFIG_ARRAYS, type ArrayMerge } from './util-common.js';
 export { chooseEnvironment, type ChosenEnvironment } from './util.js';

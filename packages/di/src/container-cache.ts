@@ -98,20 +98,6 @@ export class ContainerCache {
     }
   }
 
-  /**
-   * Add instance to cache only if it doesn't already exist (atomic operation for singletons)
-   */
-  public addIfNotExists(key: string | Class<any> | object, instance: any): boolean {
-    const tName = getTypeName(key);
-
-    if (this.has(key)) {
-      return false;
-    }
-
-    this.cache.set(tName, [instance]);
-    return true;
-  }
-
   public has(key: string | Class<any> | object | TypedArray<any>, parent?: boolean): boolean {
     const name = getTypeName(key);
     if (this.cache.has(name) || this.container.Registry.hasValue(name)) {
@@ -163,7 +149,6 @@ export class ContainerCache {
     sourceType: string | Class<any> | TypedArray<any> | object,
     targetType: string | Class<any> | TypedArray<any>,
     factory: () => Promise<T> | T,
-    isSingleton: boolean = true,
     descriptor: IInjectDescriptor<unknown>,
     options?: unknown[],
     lookupParents = true,
@@ -208,11 +193,6 @@ export class ContainerCache {
         this.addToCollection(sourceTypeKey, instance, slot);
       }
       return instance;
-    }
-
-    // For non-singletons, always create new instance
-    if (!isSingleton) {
-      return factory();
     }
 
     // Check if creation is already in progress (async)
