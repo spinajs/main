@@ -55,8 +55,9 @@ export abstract class S3UrlSigner {
      * 
      * @param path url path to access / sign
      * @param until link valid until ? if null valid for 15 minutes
+     * @param disposition `Content-Disposition` the download answers with; CloudFront signers ignore it
      */
-    public abstract sign(path: string, until?: DateTime): Promise<string>;
+    public abstract sign(path: string, until?: DateTime, disposition?: string): Promise<string>;
 }
 
 export abstract class CloudFrontUrlSigner {

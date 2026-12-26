@@ -76,6 +76,16 @@ describe('URL signing – unit tests', function () {
       expect(url).to.include('X-Amz-Expires');
     });
 
+    it('should ask S3 for the content disposition only when one is given', async () => {
+      const disposition = 'attachment; filename="invoice 7.pdf"';
+
+      const url = new URL(await signer.sign('2026/7.pdf', undefined, disposition));
+      const plain = new URL(await signer.sign('2026/7.pdf'));
+
+      expect(url.searchParams.get('response-content-disposition')).to.equal(disposition);
+      expect(plain.searchParams.has('response-content-disposition')).to.be.false;
+    });
+
     it('should sign for the bucket of each provider that resolves it', async () => {
       const first = await DI.resolve<S3BucketSigner>('S3UrlSigner', [{ bucket: 'bucket-one', s3Client }]);
       const second = await DI.resolve<S3BucketSigner>('S3UrlSigner', [{ bucket: 'bucket-two', s3Client }]);
