@@ -26,5 +26,6 @@ Without `--no-config` the whole suite runs. The transforms are in `test/transfor
 ## Where a change reaches further
 
 - `packages/cli/src/cli/upgrade.ts` reads every member of `RunResult`.
-- The note texts name docs pages and anchors in `docs/http/`; they are in users' files, so keep those anchors.
+- The note texts name docs pages and anchors in `docs/http/`, and `docs/codemods/04-removed-names.md`; they are in
+  users' files, so keep those pages and anchors.
 - `README.md` here and `docs/codemods/02-v4-transforms.md` describe each transform.
