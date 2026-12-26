@@ -77,6 +77,23 @@ class UnrevokableTokens extends DbTokenService {
   }
 }
 
+/** A rotation generates its secret between its read and its write, so here neither of two rotations writes before both have read. */
+class RacingTokens extends DbTokenService {
+  public writeAfterBothRead(): void {
+    const inner = this.Generator;
+    const bothRead = Promise.withResolvers<void>();
+    let reads = 0;
+    this.Generator = {
+      generate: async () => {
+        if (++reads === 2) bothRead.resolve();
+        await bothRead.promise;
+        return inner.generate();
+      },
+      hash: (plaintext) => inner.hash(plaintext),
+    };
+  }
+}
+
 class ViewerRoleSource extends RoleSource {
   public static readonly asked: Principal[] = [];
 
@@ -1030,7 +1047,9 @@ describe('DbTokenService', function () {
     it('of two rotations racing for one token only one wins, and its plaintext is the token', async () => {
       const a = await owner();
       const t = await pat(a);
-      const answers = await Promise.all([tokens.rotate(a, t.record.id, ctx()), tokens.rotate(a, t.record.id, ctx())]);
+      const racing = await tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([sink]), type: RacingTokens });
+      racing.writeAfterBothRead();
+      const answers = await Promise.all([racing.rotate(a, t.record.id, ctx()), racing.rotate(a, t.record.id, ctx())]);
 
       const won = answers.filter((r) => r.ok);
       expect(won).to.have.length(1);
