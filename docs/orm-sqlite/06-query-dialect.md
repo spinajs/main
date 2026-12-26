@@ -62,10 +62,10 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Sort clause | `OrderByQueryCompiler`, constructor `(builder: OrderByBuilder)` | `SqliteOrderByCompiler` (exported) | `SqlOrderByQueryCompiler` from `@spinajs/orm-sql` (direction copied as given) | Subclass `SqliteOrderByCompiler`; override `compile()`. |
-| Join | `JoinStatement`, constructor `(options: IJoinStatementOptions)` | `SqlLiteJoinStatement` (exported) | `SqlJoinStatement` | Subclass `SqlLiteJoinStatement`; override `clone()` in a subclass. |
-| Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement`, or extend `InSetStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
+| Join | `JoinStatement`, constructor `(options: IJoinStatementOptions)` | `SqlLiteJoinStatement` (exported) | `SqlJoinStatement` | Subclass `SqlLiteJoinStatement`; override `build()`. |
+| Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement` or `SqlInSetStatement`; override `membership(column, value)`. |
 | Value list | `InStatement`, constructor `(column, values, not, builder)` | `SqliteInStatement` (exported) | `SqlInStatement` (always `IN (?,...)`) | Subclass `SqliteInStatement` or `SqlInStatement`; override `listExpression(column)`, `listBinding(values)` or the `listThreshold` field. |
-| Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
+| Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()`. |
 | Database clock | `ClockQueryCompiler` | `SqliteClockQueryCompiler` (exported) | | Subclass it and override `now()`, `ago()` or `epochMillis()`; register it `.as(ClockQueryCompiler)` in `resolve()`. Keep `now()` in the converter's text format. |
 | Text cast | `TextWrapper` | `SqlTextWrapper` (shared) | | Subclass `SqlTextWrapper`; override `textType()`. |
 | Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()`. |
@@ -103,36 +103,17 @@ export class NullsLastSqliteDriver extends SqliteOrmDriver {
 
 ### Set membership: custom implementation
 
-Match set members case-insensitively, so `Admin` in the column matches `admin` in the query. The whole expression changes, so this extends `InSetStatement` rather than `SqliteInSetStatement`.
+Match set members case-insensitively, so `Admin` in the column matches `admin` in the query. `membership()` is the test of one value; the checks of the values, `OR` and `NOT` stay shared.
 
 ```ts sample
-import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult, SET_DELIMITER } from '@spinajs/orm';
-import { _columnWrap } from '@spinajs/orm-sql';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { Injectable, NewInstance } from '@spinajs/di';
+import { InSetStatement } from '@spinajs/orm';
+import { SqliteInSetStatement, SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 @NewInstance()
-export class NoCaseInSetStatement extends InSetStatement {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
-    const bindings: string[] = [];
-
-    const expressions = this.values().map((value) => {
-      bindings.push(`${SET_DELIMITER}${value.toLowerCase()}${SET_DELIMITER}`);
-      return `(instr(lower('${SET_DELIMITER}' || IFNULL(${column}, '') || '${SET_DELIMITER}'), ?) > 0)`;
-    });
-
-    return { Bindings: bindings, Statements: [this.combine(expressions)] };
-  }
-
-  public clone(): IQueryStatement {
-    const copy = new NoCaseInSetStatement(this._column, this._val, this._not, this._tableAlias!);
-    // a clone is built with `new`, so the injected quoter has to be carried over
-    copy.Quoter = this.Quoter;
-    return copy;
+export class NoCaseInSetStatement extends SqliteInSetStatement {
+  protected membership(column: string, value: string) {
+    return super.membership(`lower(${column})`, value.toLowerCase());
   }
 }
 

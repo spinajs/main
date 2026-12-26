@@ -609,35 +609,33 @@ function isListScalar(value: unknown): boolean {
  * Plain equality plus three LIKE patterns — value alone, first, last, in the middle —
  * so it needs no dialect function and no string concatenation operator ( `||` on
  * SQLite, `+` on MSSQL, `CONCAT()` on MySQL: there is no spelling all three accept ).
- * Every driver that ships with spinajs replaces this with its native form; this is
- * what an unknown driver gets, and it is correct rather than fast.
- *
- * This used to emit `FIND_IN_SET`, which exists only in MySQL — on SQLite and MSSQL
- * every `whereInSet` ( and therefore every `withRole` ) died with "no such function"
- * at query time.
+ * The MySQL, SQLite and MSSQL drivers override {@link membership} with their native function;
+ * PostgreSQL, and a driver that overrides nothing, uses this form.
  */
 @NewInstance()
 export class SqlInSetStatement extends InSetStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  build(): IQueryStatementResult {
+  public build(): IQueryStatementResult {
     const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
-    const bindings: string[] = [];
-
-    const expressions = this.values().map((value) => {
-      const pattern = escapeLikeValue(value);
-
-      // exact ( the column holds this value alone ), first, last, middle
-      bindings.push(value, `${pattern}${SET_DELIMITER}%`, `%${SET_DELIMITER}${pattern}`, `%${SET_DELIMITER}${pattern}${SET_DELIMITER}%`);
-
-      const like = `${column} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`;
-      return `(${column} = ? OR ${like} OR ${like} OR ${like})`;
-    });
+    const tests = this.values().map((value) => this.membership(column, value));
 
     return {
-      Bindings: bindings,
-      Statements: [this.combine(expressions)],
+      Bindings: tests.flatMap((test) => test.bindings),
+      Statements: [this.combine(tests.map((test) => test.sql))],
+    };
+  }
+
+  /** The test that the set in the quoted `column` holds `value`. */
+  protected membership(column: string, value: string): { sql: string; bindings: string[] } {
+    const pattern = escapeLikeValue(value);
+    const like = `${column} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`;
+
+    return {
+      sql: `(${column} = ? OR ${like} OR ${like} OR ${like})`,
+      // exact ( the column holds this value alone ), first, last, middle
+      bindings: [value, `${pattern}${SET_DELIMITER}%`, `%${SET_DELIMITER}${pattern}`, `%${SET_DELIMITER}${pattern}${SET_DELIMITER}%`],
     };
   }
 }
