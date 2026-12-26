@@ -5,15 +5,25 @@ import 'mocha';
 // Registers the concrete logger. Without it every `@Logger` field resolves the abstract
 // `Log` from log-common and the first `Log.trace()` in Orm.resolve() throws.
 import '@spinajs/log';
-import { SelectQueryBuilder, Orm, WhereBuilder, WhereQueryStatement } from '@spinajs/orm';
-import type { IWhereBuilder } from '@spinajs/orm';
+import { BetweenStatement, SelectQueryBuilder, Orm, WhereBuilder, WhereQueryStatement } from '@spinajs/orm';
+import type { IQueryStatementResult, IWhereBuilder } from '@spinajs/orm';
 import { Lazy } from '@spinajs/util';
-import { DI } from '@spinajs/di';
+import { DI, NewInstance } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
+import { SqlBetweenStatement } from '../src/statements.js';
 import { ConnectionConf, FakeSqliteDriver } from './fixture.js';
 import { RelationModel } from './Models/RelationModel.js';
 import { RelationModel3 } from './Models/RelationModel3.js';
 import { User } from './Models/User.js';
+
+/** What an application registers for one connection: it has no clone() of its own. */
+@NewInstance()
+class SymmetricBetweenStatement extends SqlBetweenStatement {
+  public build(): IQueryStatementResult {
+    const { Bindings, Statements } = super.build();
+    return { Bindings, Statements: Statements.map((s) => s.replace('BETWEEN', 'BETWEEN SYMMETRIC')) };
+  }
+}
 
 function sqb() {
   const connection = db()!.Connections.get('sqlite')!;
@@ -90,6 +100,14 @@ describe('Query builder clone() statement rebinding', () => {
 
     expect(sql(query)).to.equal('SELECT `$RelationModel$`.* FROM `RelationTable` as `$RelationModel$` LEFT JOIN `RelationTable3` as `$Group$` ON `$RelationModel$`.`group_id` = `$Group$`.`Id` WHERE `$RelationModel$`.`Id` = ?');
     expect(sql(cloned)).to.equal('SELECT * FROM `RelationTable` WHERE `Id` = ?');
+  });
+
+  it('a statement class registered for the connection keeps its class and its quoter', () => {
+    db()!.Connections.get('sqlite')!.Container.register(SymmetricBetweenStatement).as(BetweenStatement);
+    const query = sqb().select('*').from('users').whereBetween('age', [30, 20]);
+
+    expect(sql(query)).to.equal('SELECT * FROM `users` WHERE `age` BETWEEN SYMMETRIC ? AND ?');
+    expect(sql(query.clone().setAlias('$u$'))).to.equal('SELECT `$u$`.* FROM `users` as `$u$` WHERE `$u$`.`age` BETWEEN SYMMETRIC ? AND ?');
   });
 
   it('nested where callbacks rebind too', () => {

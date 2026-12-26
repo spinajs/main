@@ -1,4 +1,4 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
@@ -21,53 +21,8 @@ export function _columnWrap(quoter: IdentifierQuoter, column: string, tableAlias
   return quoter.quote(column);
 }
 
-
-/**
- * Copies the injected quoter onto a hand-constructed clone.
- *
- * `clone()` builds statements with `new`, which bypasses the container — so property
- * injection never runs on a clone and `this.Quoter` would be undefined the moment the
- * cloned statement compiled. Every clone of a statement that quotes anything goes
- * through here.
- */
-function _carryQuoter<T extends { Quoter: IdentifierQuoter }>(clone: T, source: { Quoter: IdentifierQuoter }): T {
-  clone.Quoter = source.Quoter;
-  return clone;
-}
-
-/**
- * The `clone(parent?)` contract, and which statements below participate in it.
- *
- * A statement that holds a live reference to a BUILDER must rebind that reference to the
- * builder it is handed. `SelectQueryBuilder.clone()` and `WhereBuilder.clone()` pass the new
- * builder to every statement they copy, precisely so the copies stop pointing at the original.
- * `SelectQueryBuilder.clone()` passes none to a statement merged in from another builder ( a
- * nested relation query ), which keeps reading that builder's alias.
- * Anything that reads `builder.TableAlias` at BUILD time and kept the original produced SQL
- * naming an alias the cloned query never declares.
- *
- * Rebinding statements: {@link SqlWhereStatement} (`_builder`), {@link SqlInStatement}
- * (`_builder`), {@link SqlJoinStatement} (`_options.builder`), {@link SqlWhereQueryStatement}
- * (nested where-builder), {@link SqlExistsQueryStatement} (sub-select correlation),
- * {@link SqlInQueryStatement} (sub-select correlation and `_ownerBuilder`), {@link SqlColumnCompareStatement} (`_builder`), {@link SqlColumnConditionStatement} (nested where-builder),
- * {@link SqlLazyQueryStatement} (deferred evaluation context) and
- * {@link SqlWithRecursiveStatement} (`_query`, the owning query).
- *
- * Statements that deliberately do NOT rebind — {@link SqlBetweenStatement},
- * {@link SqlGroupByStatement}, {@link SqlColumnStatement}, {@link SqlColumnMethodStatement},
- * {@link SqlInSetStatement} (and its per-driver subclasses), {@link SqlRawStatement},
- * {@link SqlColumnRawStatement} — hold no builder at all. They carry the table alias as a
- * VALUE, snapshotted when they were created; `SelectQueryBuilder.setAlias()` re-stamps that
- * value on every statement of the builder that owns them, so a clone follows its own builder's
- * alias without needing a reference to it.
- */
-
 @NewInstance()
 export class SqlRawStatement extends RawQueryStatement {
-  public clone(): SqlRawStatement {
-    return new SqlRawStatement(this._query, this._bindings);
-  }
-
   public build(): IQueryStatementResult {
     return {
       Bindings: this._bindings,
@@ -78,16 +33,6 @@ export class SqlRawStatement extends RawQueryStatement {
 
 @NewInstance()
 export class SqlLazyQueryStatement extends LazyQueryStatement {
-
-  /**
-   * REBINDS to the builder it is handed — the deferred callback is evaluated against
-   * `this.context`, so a clone that kept the source builder would resolve its aliases (and,
-   * for a correlated EXISTS, its whole correlation) against the query it was cloned from.
-   */
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): SqlLazyQueryStatement {
-    return new SqlLazyQueryStatement(this.callback, parent ?? this.context);
-  }
-
   build(): IQueryStatementResult {
     // A hook that groups the conditions of a query moves this statement into a where group, and a clone of the query
     // then binds it to the copy of that group: the callback still belongs to the query the group is part of.
@@ -122,7 +67,7 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
 
     this.callback?.call(context);
 
-    if (context.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+    if (context.Statements.some((s) => s.IsAggregate === true)) {
       throw new InvalidArgument('a Lazy where callback cannot add an aggregate column condition: HAVING takes only conditions written on the query itself');
     }
 
@@ -146,7 +91,7 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     this.callback?.call(group);
 
     // An update or a delete has no HAVING, and a callback that adds nothing would leave it with fewer conditions than it was written with.
-    if (group.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+    if (group.Statements.some((s) => s.IsAggregate === true)) {
       throw new InvalidArgument('a Lazy where callback of an update or a delete cannot add an aggregate column condition');
     }
 
@@ -184,15 +129,6 @@ class CompiledJoinText extends RawQuery {
 export class SqlWithRecursiveStatement extends WithRecursiveStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  /**
-   * REBINDS to the builder it is handed. `_query` is the OWNING query — `withRecursive()`
-   * passes `this` — and `build()` compiles it. A clone that kept the source query compiled the
-   * CTE of the query it was cloned from.
-   */
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): SqlWithRecursiveStatement {
-    return _carryQuoter(new SqlWithRecursiveStatement(this.container, this._name, (parent as SelectQueryBuilder) ?? this._query, this._rcKeyName, this._pkName), this);
-  }
 
   public build(): IQueryStatementResult {
     // `clearRecursive()` on both clones is what stops this from recursing forever. `clone()`
@@ -246,10 +182,6 @@ export class SqlBetweenStatement extends BetweenStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  public clone(): SqlBetweenStatement {
-    return _carryQuoter(new SqlBetweenStatement(this._column, this._val, this._not, this._tableAlias!, this._conversion), this);
-  }
-
   public build(): IQueryStatementResult {
     const exprr = this._not ? 'NOT BETWEEN' : 'BETWEEN';
     // As buildRange() of where(column, 'between', ...): the declared converter of a model column, else the value's class.
@@ -266,10 +198,6 @@ export class SqlBetweenStatement extends BetweenStatement {
 export class SqlGroupByStatement extends GroupByStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  public clone(): SqlGroupByStatement {
-    return _carryQuoter(new SqlGroupByStatement(this._expr, this.TableAlias), this);
-  }
 
   build(): IQueryStatementResult {
     if (this._expr instanceof RawQuery) {
@@ -290,23 +218,6 @@ export class SqlGroupByStatement extends GroupByStatement {
 export class SqlWhereStatement extends WhereStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-
-  /**
-   * REBINDS to the builder it is handed.
-   *
-   * `build()` reads `this._builder.TableAlias`, and a query's alias is usually assigned AFTER
-   * the query was cloned ( `populate()` calls `setAlias()` ). Keeping the source builder here
-   * therefore made the clone emit the alias of the query it was cloned from — an alias the
-   * clone's own FROM never declares — and the database answered "Unknown column
-   * '$Model$.column' in 'where clause'".
-   */
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(_builder?: T): SqlWhereStatement {
-    return _carryQuoter(
-      new (this.constructor as new (column: string | Wrap, operator: SqlOperator, value: any, builder: WhereBuilder<unknown>) => SqlWhereStatement)(this._column, this._operator, this._value, (_builder ?? this._builder) as WhereBuilder<unknown>),
-      this,
-    );
-  }
 
   /** The text of a {@link LikeLiteral} with every wildcard of this dialect's LIKE escaped. */
   protected escapeLike(text: string): string {
@@ -422,10 +333,6 @@ export class SqlColumnCompareStatement extends ColumnCompareStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): SqlColumnCompareStatement {
-    return _carryQuoter(new SqlColumnCompareStatement(this._left, this._operator, this._right, (parent ?? this._builder) as WhereBuilder<any>), this);
-  }
-
   public build(): IQueryStatementResult {
     const right = this._right instanceof ConcatExpression ? this.concatenation(this._right) : { sql: this.operand(this._right), bindings: [] };
 
@@ -468,22 +375,6 @@ export class SqlJoinStatement extends JoinStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    // `this.constructor`, so a dialect subclass clones as itself, not as the MySQL spelling
-    const ctor = this.constructor as new (options: IJoinStatementOptions) => SqlJoinStatement;
-    // The callbacks ran and merged when the join was made; the copy takes a copy of the builder they filled instead.
-    const copy = new ctor({
-      ...this._options,
-      builder: (parent as SelectQueryBuilder) ?? this._options.builder,
-      callback: undefined,
-      queryCallback: undefined,
-    });
-    if (this._whereBuilder !== undefined) {
-      copy._whereBuilder = this._whereBuilder.clone();
-    }
-    return _carryQuoter(copy, this);
-  }
-
   /**
    * Conditions appended to ON keep their own AND/OR connectors and are bracketed, so an OR
    * among them cannot escape the key match: `pk = fk AND ( a ) OR b`. A query callback adds
@@ -498,7 +389,7 @@ export class SqlJoinStatement extends JoinStatement {
 
     bindings.push(...compiled.bindings);
 
-    const conditions = (statements as WhereStatement[]).filter((x) => !x.IsAggregate);
+    const conditions = statements.filter((s) => s.IsAggregate !== true);
     const selfBracketed = conditions.length === 1 && WhereQueryStatement.isGroup(conditions[0]);
     return selfBracketed ? ` AND ${compiled.expression}` : ` AND ( ${compiled.expression} )`;
   }
@@ -660,11 +551,6 @@ export class SqlInStatement extends InStatement {
   /** Lists longer than this are bound as one parameter by a dialect that overrides {@link listExpression}. */
   protected listThreshold = 1000;
 
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    const Statement = this.constructor as typeof SqlInStatement;
-    return _carryQuoter(new Statement(this._column, this._val, this._not, (parent ?? this._builder) as SelectQueryBuilder), this);
-  }
-
   public build(): IQueryStatementResult {
     const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias, this.IsAggregate);
 
@@ -754,10 +640,6 @@ export class SqlInSetStatement extends InSetStatement {
       Statements: [this.combine(expressions)],
     };
   }
-
-  public clone(): IQueryStatement {
-    return _carryQuoter(new SqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model), this);
-  }
 }
 
 /** `col LIKE 'prefix%' ESCAPE '~'`; the dialect's LIKE decides whether case variants match. */
@@ -776,10 +658,6 @@ export class SqlStartsWithStatement extends StartsWithStatement {
   /** The prefix with every wildcard of this dialect's LIKE escaped. */
   protected pattern(): string {
     return escapeLikeValue(this.prefix());
-  }
-
-  public clone(): IQueryStatement {
-    return _carryQuoter(new (this.constructor as new (column: string, prefix: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlStartsWithStatement)(this._column, this._prefix, this._tableAlias!, this._model), this);
   }
 }
 
@@ -802,12 +680,6 @@ export class SqlExactlyStatement extends ExactlyStatement {
       Statements: [`(${column} = ? AND ${exact.sql})`],
     };
   }
-
-  public clone(): IQueryStatement {
-    const clone = _carryQuoter(new (this.constructor as new (column: string, value: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlExactlyStatement)(this._column, this._value, this._tableAlias!, this._model), this);
-    clone.Expressions = this.Expressions;
-    return clone;
-  }
 }
 
 @NewInstance()
@@ -824,22 +696,12 @@ export class SqlReadableDatetimeStatement extends ReadableDatetimeStatement {
       Statements: [this.Expressions.readableDatetime(_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate))],
     };
   }
-
-  public clone(): IQueryStatement {
-    const clone = _carryQuoter(new SqlReadableDatetimeStatement(this._column, this._tableAlias!, this._model), this);
-    clone.Expressions = this.Expressions;
-    return clone;
-  }
 }
 
 @NewInstance()
 export class SqlColumnStatement extends ColumnStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  public clone(): SqlColumnStatement {
-    return _carryQuoter(new SqlColumnStatement(this._column, this._alias, this._tableAlias!, this.Descriptor), this);
-  }
 
   public build(): IQueryStatementResult {
     let exprr = '';
@@ -869,10 +731,6 @@ export class SqlColumnStatement extends ColumnStatement {
 export class SqlColumnMethodStatement extends ColumnMethodStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  public clone(): SqlColumnMethodStatement {
-    return _carryQuoter(new (this.constructor as typeof SqlColumnMethodStatement)(this._column, this._method, this._alias, this._tableAlias!), this);
-  }
 
   public build(): IQueryStatementResult {
     let _exprr = '';
@@ -945,10 +803,6 @@ export class SqlTextWrapper extends TextWrapper {
 
 @NewInstance()
 export class SqlColumnRawStatement extends ColumnRawStatement {
-  public clone(): SqlColumnRawStatement {
-    return new SqlColumnRawStatement(this.RawQuery);
-  }
-
   public build(): IQueryStatementResult {
     return {
       Bindings: this.RawQuery.Bindings,
@@ -962,10 +816,6 @@ export class SqlColumnRawStatement extends ColumnRawStatement {
 export class SqlColumnConditionStatement extends ColumnConditionStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
-
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): SqlColumnConditionStatement {
-    return _carryQuoter(new SqlColumnConditionStatement(this._builder.clone((parent ?? this._builder.Parent ?? this._builder) as any), this._alias), this);
-  }
 
   public build(): IQueryStatementResult {
     const condition = new SqlWhereCompiler().where(this._builder);
@@ -981,18 +831,8 @@ export class SqlColumnConditionStatement extends ColumnConditionStatement {
 
 @NewInstance()
 export class SqlWhereQueryStatement extends WhereQueryStatement {
-  /**
-   * REBINDS the nested where-builder to the builder it is handed, falling back to the parent
-   * the nested builder already has so a clone taken without one stays attached to something
-   * ( `WhereBuilder`'s constructor dereferences its parent ).
-   */
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(_parent?: T): IQueryStatement {
-    // TODO: fix this any cast !
-    return new SqlWhereQueryStatement(this._builder.clone((_parent ?? this._builder.Parent ?? this._builder) as any), this._not);
-  }
-
   public build() {
-    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+    if (this._builder.Statements.some((s) => s.IsAggregate === true)) {
       throw new InvalidArgument('a where group cannot hold an aggregate column condition: HAVING takes only conditions written on the query itself, so it would be dropped');
     }
 
@@ -1017,28 +857,6 @@ export class SqlWhereQueryStatement extends WhereQueryStatement {
 
 @NewInstance()
 export class SqlExistsQueryStatement extends ExistsQueryStatement {
-  /**
-   * The sub-select is cloned ( it is owned by this statement, not shared with the outer query )
-   * and then RE-CORRELATED to the builder this statement was handed.
-   *
-   * Re-correlating is the whole point: the sub-select's correlation predicate names the OUTER
-   * query's alias, and it is emitted lazily at compile time because that alias is usually
-   * assigned after the sub-query is built. Leaving the clone pointing at the source query meant
-   * a cloned query's EXISTS either referenced an alias the clone never declared or — because
-   * the lazy predicate was appended to the source's sub-builder rather than the clone's — was
-   * dropped altogether, leaving an UNCORRELATED `EXISTS (SELECT ...)` that is true for every
-   * row. That is how a cloned count query escaped an rbac `readOwn` constraint.
-   */
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(_parent?: T): IQueryStatement {
-    const builder = this._builder.clone();
-
-    if (_parent) {
-      builder.correlateWith(_parent as unknown as WhereBuilder<any>);
-    }
-
-    return new SqlExistsQueryStatement(builder, this._not);
-  }
-
   public build(): IQueryStatementResult {
     let exprr = '';
     const compiled = this._builder.toDB();
@@ -1061,21 +879,6 @@ export class SqlInQueryStatement extends InQueryStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
 
-  /**
-   * Clone re-correlates the owned sub-select exactly as {@link SqlExistsQueryStatement} does,
-   * and additionally rebinds `_ownerBuilder` ( the OUTER query, used to qualify `_column` ) the
-   * same way {@link SqlWhereStatement} rebinds its `_builder`.
-   */
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(_parent?: T): IQueryStatement {
-    const builder = this._builder.clone();
-
-    if (_parent) {
-      builder.correlateWith(_parent as unknown as WhereBuilder<any>);
-    }
-
-    return _carryQuoter(new SqlInQueryStatement(builder, this._column, this._not, (_parent ?? this._ownerBuilder) as WhereBuilder<any>), this);
-  }
-
   public build(): IQueryStatementResult {
     const compiled = this._builder.toDB();
     const column = _columnWrap(this.Quoter, this._column, this._ownerBuilder.TableAlias, this.IsAggregate);
@@ -1094,10 +897,6 @@ export class UnsupportedSessionSettingStatement extends SessionSettingStatement 
   public build(): IQueryStatementResult {
     throw new NotSupported(`driver ${queryOf(this._builder).Driver.Options.Driver} cannot read the session setting ${this.Setting} in SQL`);
   }
-
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    return new UnsupportedSessionSettingStatement(this.Setting, this.Match, (parent ?? this._builder) as WhereBuilder<any>);
-  }
 }
 
 @NewInstance()
@@ -1105,19 +904,11 @@ export class UnsupportedRoleMembershipStatement extends RoleMembershipStatement 
   public build(): IQueryStatementResult {
     throw new NotSupported(`driver ${queryOf(this._builder).Driver.Options.Driver} cannot test membership of the database role ${this.Role} in SQL`);
   }
-
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    return new UnsupportedRoleMembershipStatement(this.Role, (parent ?? this._builder) as WhereBuilder<any>);
-  }
 }
 
 @NewInstance()
 export class UnsupportedPolicyExistsStatement extends PolicyExistsStatement {
   public build(): IQueryStatementResult {
     throw new NotSupported(`driver ${queryOf(this._builder).Driver.Options.Driver} has no row level security policies to read (${this.Table})`);
-  }
-
-  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
-    return new UnsupportedPolicyExistsStatement(this.Table, this.Filter, (parent ?? this._builder) as WhereBuilder<any>);
   }
 }

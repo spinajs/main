@@ -74,8 +74,8 @@ All are registered in the driver's child container; subclass one and register it
 | Drop policy | `DropPolicyCompiler`, same lifetime | `PostgresDropPolicyCompiler` | Override `compile()`. |
 | Row security switches | `RowSecurityCompiler`, same lifetime | `PostgresRowSecurityCompiler` | Override `compile()`. |
 | Sending the settings | `SessionSettingsQueryCompiler`, `@NewInstance()`, resolved with `[builder]` | `PostgresSessionSettingsCompiler` | Override `compile()`; `this.builder.Settings` holds the names and values. |
-| Session conditions | `SessionSettingStatement`, `@NewInstance()` | `PostgresSessionSettingStatement` | Override `build()`; `this.Match` holds the kind of the condition. Override `clone()` too: it constructs `PostgresSessionSettingStatement` by name and copies `Quoter`. |
-| Role and policy conditions | `RoleMembershipStatement`, `PolicyExistsStatement`, `@NewInstance()` | `PostgresRoleMembershipStatement`, `PostgresPolicyExistsStatement` | Override `build()` and `clone()`. |
+| Session conditions | `SessionSettingStatement`, `@NewInstance()` | `PostgresSessionSettingStatement` | Override `build()`; `this.Match` holds the kind of the condition. |
+| Role and policy conditions | `RoleMembershipStatement`, `PolicyExistsStatement`, `@NewInstance()` | `PostgresRoleMembershipStatement`, `PostgresPolicyExistsStatement` | Override `build()`. |
 | Table lock | `Transactions`, one per driver | `PostgresTransactions` | Extend it and override `lockTableShared(table)`. |
 
 ### Table lock: custom implementation
