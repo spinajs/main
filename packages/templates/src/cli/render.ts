@@ -1,8 +1,6 @@
-import { loadJsonModel, Templates } from './../index.js';
+import { ensureParentDir, loadJsonModel, Templates } from './../index.js';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
-import * as path from 'path';
-import * as fs from 'fs';
 import { Logger, Log } from '@spinajs/log-common';
 
 interface RenderOptions {
@@ -30,14 +28,7 @@ export class RenderTemplateCommand extends CliCommand {
       if (options && options.file) {
         this.Log.trace({ file: options.file }, 'Rendering template to file ${file} ...');
 
-        const dir = path.dirname(options.file);
-
-        if (!fs.existsSync(dir)) {
-          this.Log.trace({ dir }, 'Directory ${dir} not exits, creating ...');
-
-          fs.mkdirSync(dir, { recursive: true });
-        }
-
+        ensureParentDir(options.file);
         await templates.renderToFile(template, model, options.file, options.lang);
 
         this.Log.success({ template, file: options.file }, 'Rendering template ${template} to file ${file} succeded !');
