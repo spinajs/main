@@ -35,6 +35,25 @@ arguments. A deletion that stopped at the drain (see [A deletion that stops](08-
 goes on when you run the same `tenant:delete` again after the time its message names. `tenant:list` stops at a row of
 the tenant table it cannot read and names it (exit code 1).
 
+## Files left by an earlier deletion
+
+Earlier versions of `tenant:delete` reported `deleted` and left the tenant's files on the disk or in the bucket.
+Running the command again does nothing for a tenant that is already `deleted`. Look for its folder on the backend of
+each tenant provider (the `provider` of the `fsTenant` entry, here `uploads-shared`), and remove it by hand:
+
+```bash
+spinajs tenant:list --state deleted
+spinajs fs-ls uploads-shared tenants/acme
+spinajs fs-rm uploads-shared tenants/acme
+```
+
+- The folder is the `prefix` of the tenant provider, `tenants/<id>` by default. Check the
+  path with `fs-ls` first: `fs-rm` asks nothing and cannot be undone, and `tenants/` without an id removes every tenant.
+- An export kept with `--keep-export` lies in the same folder when it was written through the tenant provider. Remove
+  the other entries one by one then.
+- A tenant with a `dedicated` provider has its files at the root of that provider: list it with `fs-ls <provider>` and
+  remove each entry, only when no other tenant uses this provider now.
+
 ## Bridges in the CLI
 
 A `spinajs` run loads the configuration and the command files, not the imports of the application's entry. The
@@ -47,6 +66,10 @@ them too: from a file of the application's own `system.dirs.cli`.
 // the same bridge imports as the application's entry
 import '@spinajs/tenancy-orm/teams';
 ```
+
+With `@spinajs/tenancy/fs` among the bridges, the same file imports the package of every provider in `fs.providers`,
+such as `@spinajs/fs-s3`, also when no tenant uses that provider. Otherwise `tenant:delete` stops at the files with
+`Type fsS3 not registered`, and the tenant stays `deleting`. Add the import and run the same command again to finish.
 
 With a manifest (`system.manifest.mode` `prefer` or `require`) the CLI imports the files the manifest lists. The
 build lists a file of `system.dirs.cli` that holds no command as a scan file, so the CLI imports it, **if the manifest
