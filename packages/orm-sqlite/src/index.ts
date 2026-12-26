@@ -30,7 +30,7 @@ export { SqliteClockQueryCompiler } from './clock.js';
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
+import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
 import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
@@ -680,7 +680,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * the rest of the table, its rows, indexes and triggers are kept.
    */
   public execute(builder: Builder<any>) {
-    if (builder instanceof AlterTableQueryBuilder && builder.Columns.some((c) => (c as AlterColumnQueryBuilder).AlterType === ColumnAlterationType.Modify)) {
+    if (builder instanceof AlterTableQueryBuilder && builder.Columns.some((c) => c.AlterType === ColumnAlterationType.Modify)) {
       return this.modifyByRebuild(builder);
     }
     if (builder instanceof TableExistsQueryBuilder) {
@@ -695,7 +695,7 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   protected async modifyByRebuild(builder: AlterTableQueryBuilder): Promise<void> {
-    const columns = builder.Columns as AlterColumnQueryBuilder[];
+    const columns = builder.Columns;
     if (builder.DroppedColumns.length > 0 || builder.NewTableName || columns.some((c) => c.AlterType !== ColumnAlterationType.Modify)) {
       throw new NotSupported(`sqlite modifies columns of ${builder.Table} by rebuilding it: alter them in an alterTable() of their own`);
     }
