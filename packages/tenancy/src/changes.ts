@@ -1,6 +1,7 @@
 import { AsyncService, DI, Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
+import { ListenerSet } from '@spinajs/util';
 import { tenantRef } from './scope.js';
 
 /** A tenant whose record changed (state, slug, domains, placement, settings); without `tenant`, every tenant. */
@@ -26,7 +27,7 @@ export class InProcessTenantChangeBus extends TenantChangeBus {
   @Logger('tenancy')
   protected Log!: Log;
 
-  private readonly listeners = new Set<(change: TenantChange) => void>();
+  private readonly listeners = new ListenerSet<TenantChange>((error) => this.warn(error, 'A tenant change listener failed'));
 
   public publish(change: TenantChange): Promise<void> {
     this.deliver(change);
@@ -34,23 +35,12 @@ export class InProcessTenantChangeBus extends TenantChangeBus {
   }
 
   public subscribe(listener: (change: TenantChange) => void): () => void {
-    // Wrapped, so the same function subscribed twice holds two subscriptions.
-    const entry = (change: TenantChange): void => listener(change);
-    this.listeners.add(entry);
-    return () => {
-      this.listeners.delete(entry);
-    };
+    return this.listeners.add(listener);
   }
 
   /** A failing listener must not stop the others, nor the change that published. */
   protected deliver(change: TenantChange): void {
-    for (const listener of [...this.listeners]) {
-      try {
-        listener(change);
-      } catch (error) {
-        this.warn(error, 'A tenant change listener failed');
-      }
-    }
+    this.listeners.emit(change);
   }
 
   protected warn(error: unknown, message: string): void {

@@ -5,6 +5,7 @@ import type { TagBump } from '@spinajs/cache';
 import { Injectable, Singleton } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
+import { ListenerSet } from '@spinajs/util';
 import { cacheOrmSettings } from './config.js';
 import { declaredLogDrivers, logDrivers, tagLogDriver } from './connections.js';
 import { LogCursor } from './cursor.js';
@@ -37,7 +38,7 @@ export class DbTagBus extends TransactionalTagBus {
   /** Written into every row this instance appends; its own tail skips them. */
   public readonly origin = randomBytes(8).toString('hex');
 
-  protected readonly subscribers = new Set<(bumps: readonly TagBump[]) => void>();
+  protected readonly subscribers = new ListenerSet<readonly TagBump[]>((error) => cacheWarn({ error }, 'cache-orm: a tag bus subscriber failed'));
 
   private readonly readiness = new Map<OrmDriver, Readiness>();
 
@@ -84,12 +85,10 @@ export class DbTagBus extends TransactionalTagBus {
 
   /** The first subscriber starts the tail, the last one to leave stops it. */
   public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
-    // A wrapper keeps two subscriptions of one function apart.
-    const entry = (bumps: readonly TagBump[]): void => fn(bumps);
-    this.subscribers.add(entry);
+    const remove = this.subscribers.add(fn);
     this.start();
     return () => {
-      this.subscribers.delete(entry);
+      remove();
       if (this.subscribers.size === 0) this.stop();
     };
   }
@@ -107,13 +106,7 @@ export class DbTagBus extends TransactionalTagBus {
   protected deliver(bumps: readonly TagBump[]): void {
     if (bumps.length === 0) return;
     recentBumps.record(bumps);
-    for (const fn of [...this.subscribers]) {
-      try {
-        fn(bumps);
-      } catch (error) {
-        cacheWarn({ error }, 'cache-orm: a tag bus subscriber failed');
-      }
-    }
+    this.subscribers.emit(bumps);
   }
 
   /**

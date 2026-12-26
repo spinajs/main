@@ -80,7 +80,7 @@ A map holding at most `max` entries (an integer `>= 1`). A new key set when full
 
 ## `ListenerSet<T>`
 
-`add(fn)` subscribes and returns the unsubscribe function; adding one function twice makes two subscriptions. `emit(value)` calls the listeners present when it started, in the order they were added, without awaiting them. A listener's throw or rejected promise goes to the `onError` passed to the constructor (default `console.error`) and never stops the others. `size` counts the subscriptions and `clear()` drops them all.
+`add(fn)` subscribes and returns the unsubscribe function; adding one function twice makes two subscriptions. `emit(value)` calls the listeners present when it started, in the order they were added, without awaiting them. A listener's throw or rejected promise goes to the `onError(err, value)` passed to the constructor (default `console.error`) and never stops the others. `onError` itself must not throw. `size` counts the subscriptions and `clear()` drops them all.
 
 ## Graphs
 

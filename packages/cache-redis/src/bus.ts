@@ -2,13 +2,12 @@ import { TagBus } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { Autoinject, Container, Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { ListenerSet } from '@spinajs/util';
 import { ReplyError } from 'ioredis';
 import type { Redis } from 'ioredis';
 import { RedisCacheConnection } from './connection.js';
 import { bumpChannel } from './keys.js';
 import { warnCache } from './log.js';
-
-type Delivery = (bumps: readonly TagBump[]) => void;
 
 export function encodeBumps(bumps: readonly TagBump[]): string {
   return JSON.stringify(bumps.map(({ tag, version }) => [tag, version]));
@@ -45,8 +44,8 @@ export class RedisTagBus extends TagBus {
   protected Container: IContainer;
 
   private connecting: Promise<RedisCacheConnection> | undefined;
-  private readonly deliveries = new Set<Delivery>();
-  private readonly gapListeners = new Set<() => void>();
+  private readonly deliveries = new ListenerSet<readonly TagBump[]>((error) => warnCache({ error }, 'cache-redis: a tag bus subscriber failed'));
+  private readonly gapListeners = new ListenerSet<void>((error) => warnCache({ error }, 'cache-redis: a gap listener failed'));
   private subscriptions = 0;
   private refusedDelay = 0;
   private refusedRetry: ReturnType<typeof setTimeout> | undefined;
@@ -63,22 +62,14 @@ export class RedisTagBus extends TagBus {
     await connection.client.publish(bumpChannel(connection.keyPrefix), encodeBumps(bumps));
   }
 
-  public subscribe(fn: Delivery): () => void {
-    // A wrapper keeps two subscriptions of one function apart.
-    const entry: Delivery = (bumps) => fn(bumps);
-    this.deliveries.add(entry);
+  public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
+    const remove = this.deliveries.add(fn);
     this.connection().catch((error: unknown) => warnCache({ error }, 'cache-redis: the tag bus cannot reach its connection'));
-    return () => {
-      this.deliveries.delete(entry);
-    };
+    return remove;
   }
 
   public onGap(fn: () => void): () => void {
-    const entry = (): void => fn();
-    this.gapListeners.add(entry);
-    return () => {
-      this.gapListeners.delete(entry);
-    };
+    return this.gapListeners.add(fn);
   }
 
   // TagBus is not a DI service, so the bus cannot resolve its connection when it is created. The container answers a
@@ -130,13 +121,7 @@ export class RedisTagBus extends TagBus {
     this.refusedDelay = 0;
     this.subscriptions += 1;
     if (this.subscriptions > 1) warnCache({ channel }, `cache-redis: subscribed to ${channel} again; bumps published meanwhile are lost, so this process drops what it holds in memory`);
-    for (const fn of [...this.gapListeners]) {
-      try {
-        fn();
-      } catch (error) {
-        warnCache({ error }, 'cache-redis: a gap listener failed');
-      }
-    }
+    this.gapListeners.emit();
   }
 
   private deliver(message: string): void {
@@ -145,12 +130,6 @@ export class RedisTagBus extends TagBus {
       warnCache({ message: message.slice(0, 200) }, 'cache-redis: a message on the bump channel is not a list of bumps; ignored');
       return;
     }
-    for (const fn of [...this.deliveries]) {
-      try {
-        fn(bumps);
-      } catch (error) {
-        warnCache({ error }, 'cache-redis: a tag bus subscriber failed');
-      }
-    }
+    this.deliveries.emit(bumps);
   }
 }
