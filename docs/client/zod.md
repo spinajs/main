@@ -61,7 +61,7 @@ Form fields, files and raw or XML bodies have no entry in `routeSchemas`. For th
 
 ## What cannot be mapped
 
-Each fallback accepts more than the server ([exceptions](#hand-written-schemas-that-differ)) and is reported as a diagnostic: `{ code, severity, schema, pointer, message }` on the file (`generateClientFiles`) and on stderr (`spinajs generate:client`, see the [CLI reference](../cli/08-command-reference.md#generateclient)). `--zod-unsupported error` makes them errors.
+Each fallback accepts more than the server, never less, and is reported as a diagnostic: `{ code, severity, schema, pointer, message }` on the file (`generateClientFiles`) and on stderr (`spinajs generate:client`, see the [CLI reference](../cli/08-command-reference.md#generateclient)). `--zod-unsupported error` makes them errors.
 
 | Code | When | The schema at that node |
 | --- | --- | --- |
