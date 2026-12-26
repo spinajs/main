@@ -260,6 +260,7 @@ export abstract class QueueJob extends QueueMessage implements IQueueJob {
     super();
 
     this.Type = QueueMessageType.Job;
+    this.Persistent = true;
   }
 
   public abstract execute(progress: JobProgressCallback): Promise<unknown>;
@@ -486,7 +487,7 @@ export interface IQueueConfiguration {
 
   /**
    * Suppress duplicate deliveries of an event per named subscription ( `subscriptionId` ), keyed by MessageId, through
-   * `@spinajs/idempotency`. Off by default in 4.x; `deduplicate: false` turns it off too. Handling stays at-least-once:
+   * `@spinajs/idempotency`. Off by default; `deduplicate: false` turns it off too. Handling stays at-least-once:
    * see docs/queue/12-event-deduplication.md.
    */
   deduplicateEvents: boolean;
@@ -500,7 +501,7 @@ export interface IQueueConfiguration {
    */
   retention: IQueueRetentionOptions;
 
-  /** Transactional outbox; off by default in 4.x. See docs/queue/10-outbox.md. */
+  /** Transactional outbox; off by default. See docs/queue/10-outbox.md. */
   outbox: IQueueOutboxConfig;
 
   /**

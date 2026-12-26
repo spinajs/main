@@ -17,7 +17,7 @@ The schema builder writes T-SQL on SQL Server, but a few builder types and chang
 ## Steps
 
 1. Create the table with types that are valid T-SQL. Pick the text type by what the column holds:
-   - `string(name, n)` is `VARCHAR(n)`: one byte per character in the database's code page. Give it a UTF-8 collation (SQL Server 2019 and later) to store any character, or use `text()` (`NVARCHAR(MAX)`).
+   - `string(name, n)` is `NVARCHAR(n)` and stores any character. Above 4000 characters, and with `text()`, the column is `NVARCHAR(MAX)`.
    - `string(name, n).exact()` is `NVARCHAR(n) COLLATE Latin1_General_100_BIN2`: compared byte for byte, for codes and tokens.
    - `dateTime()` is `DATETIMEOFFSET(3)`, and `default().dateTime()` is `DEFAULT SYSDATETIMEOFFSET()`.
 
@@ -30,7 +30,7 @@ export class CreateCustomers_2026_12_13_09_00_00 extends OrmMigration {
     await connection.schema().createTable('customers', (table) => {
       table.increments('Id');
       table.string('Email', 255).notNull().unique();
-      table.string('Name', 200).collation('Latin1_General_100_CI_AS_SC_UTF8').notNull();
+      table.string('Name', 200).notNull();
       table.string('ReferralCode', 16).exact();
       table.text('Notes');
       table.decimal('CreditLimit', 12, 2).notNull();
@@ -91,7 +91,7 @@ export class ExtendCustomers_2026_12_20_09_00_00 extends OrmMigration {
     await connection.schema().alterTable('customers', (table) => {
       table.string('Phone', 32);
       // ALTER COLUMN restates the whole type and nullability: without notNull() the column becomes nullable
-      table.string('Name', 300).collation('Latin1_General_100_CI_AS_SC_UTF8').notNull().modify();
+      table.string('Name', 300).notNull().modify();
       table.string('ReferralCode').rename('InviteCode');
     });
   }
@@ -99,7 +99,7 @@ export class ExtendCustomers_2026_12_20_09_00_00 extends OrmMigration {
   public async down(connection: OrmDriver): Promise<void> {
     await connection.schema().alterTable('customers', (table) => {
       table.string('InviteCode').rename('ReferralCode');
-      table.string('Name', 200).collation('Latin1_General_100_CI_AS_SC_UTF8').notNull().modify();
+      table.string('Name', 200).notNull().modify();
       table.dropColumn('Phone');
     });
   }
@@ -115,13 +115,13 @@ export class ExtendCustomers_2026_12_20_09_00_00 extends OrmMigration {
 | Builder call | T-SQL |
 | --- | --- |
 | `increments('Id')` | `[Id] INT NOT NULL IDENTITY(1,1) PRIMARY KEY` |
-| `string(name, n)` | `VARCHAR(n)`; `NVARCHAR(n)` with `exact()` |
+| `string(name, n)` | `NVARCHAR(n)` |
 | `text()`, `json()` | `NVARCHAR(MAX)` |
 | `boolean()`, `bit()` | `BIT` |
 | `dateTime()`, `timestamp()` | `DATETIMEOFFSET(3)` |
 | `default().dateTime()`, `default().date()` | `DEFAULT SYSDATETIMEOFFSET()`, `DEFAULT CAST(SYSUTCDATETIME() AS DATE)` |
 | `collation(name)` | `COLLATE name` |
-| `t.string(c, n).modify()` | `ALTER TABLE ... ALTER COLUMN [c] VARCHAR(n) NULL`, `NOT NULL` with `notNull()` |
+| `t.string(c, n).modify()` | `ALTER TABLE ... ALTER COLUMN [c] NVARCHAR(n) NULL`, `NOT NULL` with `notNull()` |
 | `t.string(old).rename(new)`, `t.rename(new)` | `EXEC sp_rename ...`, the table rename last |
 
 - Values are written as ISO 8601 in UTC by `IsoDatetimeValueConverter`, and the pool runs with `useUTC: true`. A `DATETIMEOFFSET` column keeps the instant; a model reads it back as a luxon `DateTime` in UTC.
@@ -132,13 +132,13 @@ The full mapping is in [Schema dialect](../06-schema-dialect.md#column-types); d
 ## Variations
 
 - **One transaction for several migrations.** `Migration: { Transaction: { Mode: MigrationTransactionMode.PerRun } }` wraps consecutive migrations of the connection in one transaction: one failure rolls them all back.
-- **A whole database in UTF-8.** Create it with `schema().createDatabase(name, (db) => db.ifNotExists().collation('Latin1_General_100_CI_AS_SC_UTF8'))`; then every `VARCHAR` column stores any character without a column collation. See [Create a tenant database](../06-schema-dialect.md#create-a-tenant-database-with-a-utf-8-collation).
+- **A whole database in UTF-8.** Create it with `schema().createDatabase(name, (db) => db.ifNotExists().collation('Latin1_General_100_CI_AS_SC_UTF8'))`; then a `VARCHAR` column you create with `raw()` stores any character too. See [Create a tenant database](../06-schema-dialect.md#create-a-tenant-database-with-a-utf-8-collation).
 - **Views you redeploy.** `createView(name, (v) => v.orReplace().as(...))` compiles to `CREATE OR ALTER VIEW`.
 - **A T-SQL feature the builder has no call for**, such as a filtered unique index. Run it with `raw()` inside `up()`: `await connection.schema().raw('CREATE UNIQUE INDEX [UX_customers_phone] ON [dbo].[customers] ([Phone]) WHERE [Phone] IS NOT NULL')`.
 
 ## Pitfalls
 
-- **`string()` is not Unicode.** A plain `VARCHAR` column in a non-UTF-8 collation turns characters outside its code page into `?`. Use a UTF-8 collation, `text()` or `exact()` for user-entered text.
+- **A `VARCHAR` column is not Unicode.** `string()` wrote one before 4.0. In a non-UTF-8 collation it turns characters outside its code page into `?`. Change it with `string(name, n).modify()`.
 - **An unset `NOT NULL` column with only an expression default is refused by the model.** `DEFAULT SYSDATETIMEOFFSET()` does not help a model insert: the model throws `Field CreatedAt cannot be null` before it sends anything. Set the value in the model, as `@CreatedAt()` does, or make the column nullable.
 - **Types that are not T-SQL.** `mediumint`, `double`, `float(p, s)`, `tinyblob`, `mediumblob` and `longblob` keep their MySQL spelling and fail on the server. Use `int`, `decimal`, `binary`.
 - **`modify()` changes only type, collation and nullability.** `default()`, `autoIncrement()`, `primaryKey()` or `unique()` in a `modify()` throw `NotSupported`; change those constraints with `schema().raw()`.

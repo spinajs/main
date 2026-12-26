@@ -8,11 +8,11 @@
 2. **Resolve.** `Orm.createConnections()` reads `db.Connections` and resolves each entry's `Driver` string with the entry as the constructor argument. A string with no registration throws `OrmException('ORM connection driver <Driver> not registered')`.
 3. **Constructor.** `MsSqlOrmDriver` merges `{ AliasSeparator: '#' }` under the entry, so a configured `AliasSeparator` still wins. `OrmDriver` then merges the result over its defaults.
 4. **`resolve()`.** `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and the driver's child container `this.Container`. `SqlDriver.resolve()` registers the shared SQL classes. `MsSqlOrmDriver.resolve()` registers the T-SQL classes listed in [Extending the driver](08-extending-the-driver.md#what-the-driver-registers).
-5. **`connect()`.** Opens a new `mssql.ConnectionPool` for this connection with the object `connectionConfig()` builds: `Host`, `Port`, `User`, `Password`, `Database`, the TLS and timeout options, `useUTC: true` and the pool settings. It connects the pool, then runs `USE [<Database>]`. On failure it closes the pool, sets it to `null` and re-throws; `Orm` wraps the error in `OrmException('Failed to connect to database for connection <Name> ...')`.
+5. **`connect()`.** Opens a new `mssql.ConnectionPool` for this connection with the object `connectionConfig()` builds: `Host`, `Port`, `User`, `Password`, `Database`, the TLS and timeout options, `useUTC: true` and the pool settings. It connects the pool, then runs `USE [<Database>]`. On failure it closes that pool, keeps the one the driver already had and re-throws; `Orm` wraps the error in `OrmException('Failed to connect to database for connection <Name> ...')`.
 6. **Health check.** `Orm` starts the health check, which calls `ping()`. `ping()` runs `SELECT 1` and returns `true`, or `false` on any error.
 7. **`disconnect()`.** Closes the pool and clears it.
 
-A connection without a pool (before `connect()`, after `disconnect()` or after a failed `connect()`) rejects every statement and `transaction()` with a `TypeError`, not an `OrmException`; `ping()` answers `false`.
+A connection without a pool (before the first successful `connect()` or after `disconnect()`) rejects every statement and `transaction()` with an `OrmException` that names the connection, `ENOTOPEN` on `err.inner.code`; `ping()` answers `false`.
 
 ```mermaid
 sequenceDiagram
@@ -153,7 +153,7 @@ WHERE l.resource_type = 'APPLICATION';
 
 ## Important behaviour
 
-- **One pool per connection.** `connect()` opens a new `ConnectionPool`, and `disconnect()` closes only that connection's pool. Calling `connect()` again without `disconnect()` leaves the previous pool open, and the health check calls it after a failed `ping()`; the [retry example](02-executing-statements.md#retry-statements-after-a-dropped-connection) shows a `connect()` that closes the previous pool.
+- **One pool per connection.** `connect()` opens a new `ConnectionPool`, and `disconnect()` closes only that connection's pool. Calling `connect()` again, as the health check does after a failed `ping()`, replaces the pool once the new one is open; the previous pool closes when the statements and transactions running on it are done.
 - **No pool metrics.** The driver does not override `poolMetrics()`, so the pool gauges stay at zero.
 - **`Options.InstanceName` wins over `Port`.** With an instance name, `mssql` drops the port and asks SQL Server Browser for it.
 - **The server certificate is validated.** `TrustServerCertificate` defaults to `false`, as in `mssql`: `connect()` fails on a self-signed certificate, on one of a CA Node does not know and on one for another host name. Pass a private CA in `Options.CryptoCredentialsDetails`; set `TrustServerCertificate: true` only for a local server.
