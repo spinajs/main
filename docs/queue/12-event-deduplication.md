@@ -43,6 +43,8 @@ export async function startLedger(book: (paymentId: string) => Promise<void>) {
 
 The record of a handled event is kept per subscription: namespace `queue:<subscriptionId>`, key `MessageId`, in `__idempotency`. Two subscriptions of one event (a ledger and a mailer) each handle it once. A subscription without a `subscriptionId` has no stable name across restarts and replicas, so it is never deduplicated; neither is an event that arrives without a `MessageId`.
 
+A repeating event (`ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat`) is not deduplicated either: every repeat is the same message with the same `MessageId`, so each delivery runs the handler, a duplicate included, also while an earlier one still runs. An event with only a `ScheduleDelay` is deduplicated.
+
 What one subscription is depends on the transport:
 
 | Transport | One subscription |
@@ -76,6 +78,7 @@ A connection that acks a failed event instead of redelivering it would drop an i
 
 Handling is at least once, with duplicates suppressed:
 
+- A [repeating event](#why-a-subscriptionid-is-required) is outside this guarantee: every delivery runs the handler.
 - A delivery whose `MessageId` already has a stored reply in this subscription is acked without running the handler, for `deduplicateTtl`.
 - A delivery that arrives while another copy holds the key is redelivered, never acked and never run concurrently, as long as the holder keeps its lease (`idempotency.lease`, renewed while the handler runs).
 - The handler runs a second time in exactly these cases: the consumer dies (or loses its lease for longer than `idempotency.lease`) after the handler's own work is committed and before the reply is stored; the duplicate arrives after `deduplicateTtl`; storing the reply fails.

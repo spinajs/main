@@ -6,7 +6,7 @@ A layout is the line format of a text target (`ConsoleTarget`, `FileTarget`). It
 
 1. `LogTarget`'s constructor merges the target definition over `{ enabled: true, layout: <default> }`.
 2. On write, the target calls `format(entry.Variables, this.Options.layout)` from `@spinajs/configuration`.
-3. `format()` first renders the entry's `message` against the same variables, then the layout.
+3. `format()` expands the placeholders of the layout only. A `${...}` inside the message or another value is printed as it stands.
 4. Conditional blocks `${?name} ... ${/name}` are kept only when the variable `name` is set and is not `''` or `false`; `0` keeps the body.
 5. Each `${name}` or `${name:option}` is filled:
    1. from the entry variable `name` when it is not `null` or `undefined` (`0`, `false` and `''` count): a function is called with `option`; with an `option`, the property `option` of the value is taken (or called when it is a function); otherwise the value is inserted;

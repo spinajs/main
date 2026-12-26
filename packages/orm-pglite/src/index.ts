@@ -93,6 +93,11 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
     return this;
   }
 
+  /** Never waits for the session: a busy one is alive, and a health check that calls it dead replaces the database under its transaction. */
+  public ping(): Promise<boolean> {
+    return Promise.resolve(this.Pool !== undefined && !this.Pool.ended);
+  }
+
   public async disconnect(): Promise<OrmDriver> {
     this.Lifecycle.stopHealthCheck();
     this.Lifecycle.setState(ConnectionState.Disconnected);

@@ -1,6 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { Log, Logger } from '@spinajs/log-common';
 import { CliCommand, Command, Option } from '../index.js';
 
 interface AuthzExportOptions {
@@ -16,9 +15,6 @@ interface AuthzExportOptions {
 @Option({ flags: '-o, --out <path>', description: 'write the model to this file instead of stdout' })
 @Option({ flags: '--strict', description: 'fail when a part of the policy has no exact OpenFGA form' })
 export class AuthzExport extends CliCommand {
-  @Logger('cli')
-  protected Log: Log;
-
   protected write(text: string): void {
     process.stdout.write(text);
   }
@@ -26,12 +22,12 @@ export class AuthzExport extends CliCommand {
   public async execute(options: AuthzExportOptions): Promise<void> {
     const ir = await loadIr();
     const { dsl, warnings } = ir.writeOpenFga(JSON.parse(await readFile(options.ir, 'utf8')) as unknown, { strict: options.strict === true });
-    for (const w of warnings) this.Log.warn(`authz:export: ${w}`);
+    for (const w of warnings) console.error(`authz:export: ${w}`);
     if (options.out === undefined) return this.write(dsl);
     const out = resolve(options.out);
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, dsl);
-    this.Log.info(`OpenFGA model written to ${out}`);
+    console.log(`OpenFGA model written to ${out}`);
   }
 }
 
