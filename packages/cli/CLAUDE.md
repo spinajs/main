@@ -21,8 +21,9 @@ From `packages/cli`, one file:
 - **Every file in `src/cli/` is imported on every `spinajs` run**, whatever the command. An optional package
   (`compiler`, `openapi`, `asyncapi`, `client`, `codemods`, `authz-ir`, `authz-verify`) is loaded with `import()` inside
   `execute()`, and `ERR_MODULE_NOT_FOUND` becomes an "install" message. At the top of the file only `import type`.
-- **A file in `src/cli/` exports command classes only.** The scan lists every exported class or plain function as a
-  command (`test/commands-dir.test.ts`). Helpers live in `src/`, like `verify-module.ts`.
+- **A file in `src/cli/` exports command classes only.** `Cli.Commands` skips an export without
+  `@Command`, but an undecorated `CliCommand` base class there logs a warning on every run. Helpers live in `src/`, like
+  `verify-module.ts`.
 - **Commands are found by the scan of `system.dirs.cli` or in the manifest**, not by the `@Command` registration in DI.
 - **Commands are listed without being created.** An instance is resolved only for the command that runs and its
   parents. A service that must start before it goes in the `dependencies` of `@Command`.
