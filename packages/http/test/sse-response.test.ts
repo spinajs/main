@@ -90,6 +90,16 @@ describe('SseStream', () => {
     expect(res.body).to.eq('data: first\ndata: second\n\n');
   });
 
+  it('keeps every kind of line break in data and in a comment inside its own field', () => {
+    const stream = new SseStream(asRes(res), 0);
+    stream.open();
+
+    stream.send({ data: 'a\revent: b\r\nc\n\rd' });
+    stream.comment('x\rdata: y\ndata: z');
+
+    expect(res.body).to.eq('data: a\ndata: event: b\ndata: c\ndata: \ndata: d\n\n: x\n: data: y\n: data: z\n\n');
+  });
+
   it('sends a ping comment on every heartbeat interval', () => {
     new SseStream(asRes(res), 15000).open();
 
