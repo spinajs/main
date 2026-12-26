@@ -242,6 +242,8 @@ export class ManifestValidator {
     try {
       validate = options.openRoot && schema.additionalProperties === false ? ajv.compile(opened(schema)) : ajv.getSchema(schema.$id);
     } catch (error) {
+      // Of a `$ref` cycle Ajv keeps the schemas compiled before the failure, and they call the one that was not.
+      this.instances.delete(options.coerce);
       throw this.compileFailure(id, error);
     }
     if (!validate) {
