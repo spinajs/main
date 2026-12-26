@@ -3283,9 +3283,6 @@
     }
   },
   "packages/email-smtp-transport/src/index.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    },
     "complexity": {
       "count": 1
     }

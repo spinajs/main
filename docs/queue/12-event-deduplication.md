@@ -1,6 +1,6 @@
 # Event deduplication
 
-Brokers deliver at least once: a consumer that dies before its ack, a broker failover or the [outbox](10-outbox.md) relay can hand the same event to a subscription twice. With `queue.deduplicateEvents` on, a named subscription runs its handler once per `MessageId`, and a repeat is acked without running it. Off by default in 4.x.
+Brokers deliver at least once: a consumer that dies before its ack, a broker failover or the [outbox](10-outbox.md) relay can hand the same event to a subscription twice. With `queue.deduplicateEvents` on, a named subscription runs its handler once per `MessageId`, and a repeat is acked without running it. Off by default.
 
 Handling stays **at least once, with duplicates suppressed** ([The guarantee](#the-guarantee)). Jobs are not affected: they keep their own deduplication by `JobId` (`queue.deduplicate`, see [Job tracking](03-job-tracking.md)).
 
