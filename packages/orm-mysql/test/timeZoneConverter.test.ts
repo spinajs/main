@@ -67,6 +67,25 @@ describe('mysql datetimes in the connection time zone', function () {
     expect((converter.fromDB('2026-09-30T22:00:00Z') as DateTime).toMillis()).to.eq(AT.getTime());
   });
 
+  describe('a DATE column', () => {
+    const DAY = { Name: 'Day', Type: 'date' } as any;
+    const early = DateTime.fromISO('2026-06-01T00:30:00+14:00', { setZone: true });
+
+    it('takes the calendar day of the value in its own zone in a UTC connection', async () => {
+      const { converter } = await converterOf();
+
+      expect(converter.toDB(early, null as any, DAY)).to.eq('2026-06-01');
+    });
+
+    it('takes the day in the connection zone outside UTC, and keeps a day mysql2 read back', async () => {
+      const { converter } = await converterOf('+02:00');
+      const midnightThere = new Date('2026-05-31T22:00:00Z');
+
+      expect(converter.toDB(early, null as any, DAY)).to.eq('2026-05-31');
+      expect(converter.toDB(converter.fromDB(midnightThere), null as any, DAY)).to.eq('2026-06-01');
+    });
+  });
+
   it('binds a raw statement Date in the connection zone', async () => {
     const { driver } = await converterOf('+02:00');
 
