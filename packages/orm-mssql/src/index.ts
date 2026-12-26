@@ -1,6 +1,6 @@
 import { MsSqlSqlExpressions } from './expressions.js';
 import { MsSqlClockQueryCompiler } from './clock.js';
-import { DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, OrmException, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
+import { ColumnMethodStatement, DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, OrmException, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
 import { MsSqlTransactions } from './transactions.js';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -9,7 +9,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler, RowQueue } from '@spinajs/orm-sql';
 import mssql from 'mssql';
 import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlTableCloneQueryCompiler, MsSqlSchemaExistsCompiler, MsSqlTablesInCompiler, MsSqlIndexQueryCompiler } from './compilers.js';
-import { BracketIdentifierQuoter, MsSqlDateTimeWrapper, MsSqlDateWrapper, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, connectionSchema, firstRowValue } from './statements.js';
+import { BracketIdentifierQuoter, MsSqlColumnMethodStatement, MsSqlDateTimeWrapper, MsSqlDateWrapper, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, connectionSchema, firstRowValue } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
 import { MsSqlMigrationService } from './migration-service.js';
@@ -336,6 +336,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlTransactions).as(Transactions);
     this.Container.register(MsSqlInSetStatement).as(InSetStatement);
     this.Container.register(MsSqlInStatement).as(InStatement);
+    this.Container.register(MsSqlColumnMethodStatement).as(ColumnMethodStatement);
     this.Container.register(MsSqlTextWrapper).as(TextWrapper);
     this.Container.register(MsSqlDateTimeWrapper).as(DateTimeWrapper);
     this.Container.register(MsSqlDateWrapper).as(DateWrapper);
