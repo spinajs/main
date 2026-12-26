@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import 'mocha';
 import { diffAuthz, diffManifest, failsOn, isOpenAccess, renderMarkdown } from '../src/index.js';
 import type { AuthzPermissionInput, AuthzSection, Manifest, ManifestDiff, PermissionChangeRow, PolicyRef } from '../src/index.js';
-import { manifestWith, src } from './support.js';
+import { controllerEntry, manifestWith, routeEntry, src } from './support.js';
 
 type Entry = AuthzSection['entryPoints'][number];
 
@@ -10,6 +10,7 @@ const access = (...options: unknown[]): PolicyRef[][] => [[{ type: 'AccessPolicy
 const section = (over: Partial<AuthzSection> = {}): AuthzSection => ({ flow: { entryPoints: 0, unresolvedRoots: 0, opaqueCalls: 0, externalCalls: 0, foreignModelQueries: 0 }, resources: [], permissions: [], entryPoints: [], findings: [], ignores: [], ...over });
 const withAuthz = (over: Partial<AuthzSection>): Manifest => manifestWith({ authz: section(over) });
 const entry = (kind: Entry['kind'], id: string, groups: PolicyRef[][]): Entry => ({ kind, id, access: groups, source: src() });
+const socketAccess = (...options: unknown[]): PolicyRef[][] => [[{ type: 'SocketAccessPolicy', options }]];
 const command = (groups: PolicyRef[][]): Manifest => withAuthz({ entryPoints: [entry('socket-command', 'notes.add', groups)] });
 const route = (groups: PolicyRef[][]): Manifest => withAuthz({ entryPoints: [entry('route', 'GET /notes', groups)] });
 const summary = (base: Manifest, head: Manifest) => diffAuthz(base, head).map((c) => [c.kind, c.id, c.breaking, c.widening ?? false, c.detail]);
@@ -40,7 +41,7 @@ describe('isOpenAccess', () => {
 
 describe('diffAuthz', () => {
   it('keeps the OR/AND structure of entry access and flags newly guarded entries as breaking', () => {
-    expect(summary(command([]), command(access('note:create', 'note:write')))).to.deep.equal([['changed', 'socket-command notes.add', true, false, 'access none -> (note:create AND note:write)']]);
+    expect(summary(command([]), command(access('note:create', 'note:write')))).to.deep.equal([['changed', 'socket-command notes.add', true, false, 'access none -> (note:create OR note:write)']]);
   });
 
   it('shows the options object of an access policy, and anonymous access as a widening', () => {
@@ -57,7 +58,7 @@ describe('diffAuthz', () => {
   });
 
   it('leaves a route to the permissions and routes sections unless the change widens or lies in the options', () => {
-    expect(summary(route(access('note:read')), route(access('note:read', 'note:write')))).to.deep.equal([]);
+    expect(summary(route(access('note:read', 'note:write')), route(access('note:read')))).to.deep.equal([]);
     expect(summary(withAuthz({}), route(access('note:read')))).to.deep.equal([]);
     expect(summary(route(access('note:read')), route(access('note:read', { resource: { type: 'note' } })))).to.deep.equal([
       ['changed', 'route GET /notes', false, false, 'access (note:read) -> (note:read {"resource":{"type":"note"}})'],
@@ -68,7 +69,6 @@ describe('diffAuthz', () => {
   it('a change that is not a pure strengthening is a widening: a requirement dropped or swapped, an alternative added', () => {
     const either: PolicyRef[][] = [...access('note:read'), ...access('note:audit')];
     expect(summary(command(access('note:admin')), command(access('note:read')))).to.deep.equal([['changed', 'socket-command notes.add', false, true, 'access (note:admin) -> (note:read)']]);
-    expect(summary(command(access('note:read', 'note:write')), command(access('note:read'))).map((c) => c[3])).to.deep.equal([true]);
     expect(summary(command(access('note:read')), command(either))).to.deep.equal([['changed', 'socket-command notes.add', false, true, 'access (note:read) -> (note:read) OR (note:audit)']]);
     expect(summary(command(access('note:read', { resource: { type: 'note' } })), command(access('note:read', { resource: { type: 'doc' } }))).map((c) => c[3])).to.deep.equal([true]);
     expect(summary(route(access('note:admin')), route(access('note:read')))).to.deep.equal([['changed', 'route GET /notes', false, true, 'access (note:admin) -> (note:read)']]);
@@ -84,9 +84,27 @@ describe('diffAuthz', () => {
     expect(summary(command(access('note:read')), command([...access('note:read'), []]))).to.deep.equal([['changed', 'socket-command notes.add', false, false, 'access (note:read) -> (note:read) OR ()']]);
   });
 
+  it('reads the permissions of one access policy as alternatives: one added is a widening, one dropped is not', () => {
+    const wider = 'access (note:write) -> (note:write OR note:read)';
+    expect(summary(route(access('note:write')), route(access('note:write', 'note:read')))).to.deep.equal([['changed', 'route GET /notes', false, true, wider]]);
+    expect(summary(command(socketAccess('note:write')), command(socketAccess('note:write', 'note:read')))).to.deep.equal([['changed', 'socket-command notes.add', false, true, wider]]);
+    expect(summary(command(socketAccess('note:write', 'note:read')), command(socketAccess('note:write')))).to.deep.equal([['changed', 'socket-command notes.add', false, false, 'access (note:write OR note:read) -> (note:write)']]);
+    expect(summary(route(access('note:write', 'note:read')), route(access('note:write', 'note:audit'))).map((c) => c[3])).to.deep.equal([true]);
+  });
+
+  it('reads several policies of one group as all required', () => {
+    const both = (...groups: PolicyRef[][][]): PolicyRef[][] => [groups.flatMap((g) => g[0])];
+    const classAndHandler = both(socketAccess('note:read', 'note:write'), socketAccess('note:admin'));
+    expect(summary(command(socketAccess('note:read', 'note:write')), command(classAndHandler))).to.deep.equal([
+      ['changed', 'socket-command notes.add', false, false, 'access (note:read OR note:write) -> ((note:read OR note:write) AND note:admin)'],
+    ]);
+    expect(summary(command(classAndHandler), command(socketAccess('note:admin'))).map((c) => c[3])).to.deep.equal([true]);
+    expect(summary(command(classAndHandler), command(both(socketAccess('note:read'), socketAccess('note:admin')))).map((c) => c[3])).to.deep.equal([false]);
+  });
+
   it('a pure strengthening is not: a requirement added, an alternative removed', () => {
     const either: PolicyRef[][] = [...access('note:read'), ...access('note:audit')];
-    expect(summary(command(access('note:read')), command(access('note:read', 'note:write'))).map((c) => c[3])).to.deep.equal([false]);
+    expect(summary(command(access('note:read')), command([[...access('note:read')[0], { type: 'OwnerPolicy', options: [] }]])).map((c) => c[3])).to.deep.equal([false]);
     expect(summary(command(either), command(access('note:audit'))).map((c) => c[3])).to.deep.equal([false]);
   });
 
@@ -115,6 +133,14 @@ describe('diffManifest with permission rows', () => {
       { holder: 'invoice#owner', permission: 'invoice:approve', before: 'always', after: 'never', widening: false },
     ],
   };
+
+  it('says in the permissions section that a list of permissions is one requirement', () => {
+    const app = (...permissions: string[]): Manifest => manifestWith({ controllers: [controllerEntry({ className: 'NotesController', routes: [routeEntry('get', '/notes', { access: permissions })] })] });
+    expect(diffManifest(app('note:write'), app('note:write', 'note:read')).changes.map((c) => [c.section, c.breaking, c.detail])).to.deep.equal([
+      ['permissions', false, 'note:read OR note:write now required on GET /notes; note:write no longer required on GET /notes'],
+    ]);
+    expect(diffManifest(app('note:write', 'note:read'), app('note:read', 'note:write')).changes).to.deep.equal([]);
+  });
 
   it('carries the rows; a narrowing is breaking and a widening is flagged', () => {
     const diff = diffManifest(manifestWith(), manifestWith(), { permissions: rows });
