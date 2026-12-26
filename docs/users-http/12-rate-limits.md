@@ -18,7 +18,7 @@ The account administration writes, the user list and the metadata writes carry a
 
 ## Configuration
 
-The package config ships the defaults of the table above; an app sets only what it changes.
+The schema holds the defaults of the table above; an app sets only what it changes.
 
 ```ts sample
 const config = {

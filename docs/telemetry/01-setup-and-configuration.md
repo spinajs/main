@@ -11,7 +11,7 @@ Loading `@spinajs/telemetry` registers its services, and two bootstrappers wire 
    - `PublicPolicy` joins the `BasePolicy` list.
    - `TelemetryAccessContributor` joins the `AuthzContributor` list.
    - `schema.ts` calls `registerConfigurationSchemaAtImport(TELEMETRY_CONFIGURATION_SCHEMA)`.
-2. `@spinajs/configuration` merges the package config file (`lib/config/telemetry.js`). It adds `system.dirs.controllers`, the `telemetry.*` defaults, the permission `telemetry:read`, and the RBAC role `telemetry`.
+2. `@spinajs/configuration` merges the package config file (`lib/config/telemetry.js`). It adds `system.dirs.controllers`, the permission `telemetry:read`, and the RBAC role `telemetry`.
 3. The app runs every `Bootstrapper`. `TelemetryBootstrapper.bootstrap()`:
    1. registers `TELEMETRY_CONFIGURATION_SCHEMA` again with `registerConfigurationSchema()`;
    2. resolves `Configuration` and the `Metrics` singleton;
@@ -86,7 +86,7 @@ export default {
 
 ### Configuration schema
 
-`TELEMETRY_CONFIGURATION_SCHEMA` (`$id: 'spinajs/telemetry.configuration.schema.json'`, module `telemetry`) validates every `telemetry.*` key of the table above and fills a missing one with the default the table names; the package config file ships the same values. A bad value fails the boot with `InvalidConfiguration`. Rules beyond the types:
+`TELEMETRY_CONFIGURATION_SCHEMA` (`$id: 'spinajs/telemetry.configuration.schema.json'`, module `telemetry`) validates every `telemetry.*` key of the table above and fills a missing one with the default the table names. A bad value fails the boot with `InvalidConfiguration`. Rules beyond the types:
 
 | Property | Rule |
 | --- | --- |

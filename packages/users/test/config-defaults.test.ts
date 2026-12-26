@@ -1,20 +1,47 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import usersConfig from '../src/config/users.js';
 import { USERS_CONFIGURATION_SCHEMA, USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA, USERS_EMAIL_DOMAINS_CONFIGURATION_SCHEMA } from '../src/index.js';
 import { bootChild, disposeChildren, violationPaths } from './support/child-config.js';
+
+const DEFAULTS = {
+  users: {
+    email: {
+      connection: 'rbac-email-connection',
+      created: { enabled: true, template: './user-creation-email-template.pug', subject: 'Please confirm your email' },
+      banned: { enabled: true, template: './user-banned-email-template.pug', subject: 'Account banned' },
+      unbanned: { enabled: true, template: './user-unbanned-email-template.pug', subject: 'Account unbanned' },
+      deleted: { enabled: true, template: './user-deleted-email-template.pug', subject: 'Account deleted' },
+      restored: { enabled: true, template: './user-restored-email-template.pug', subject: 'Account restored' },
+      deactivated: { enabled: true, template: './user-deactivated-email-template.pug', subject: 'Account deactivated' },
+      passwordExpired: { enabled: true, template: './user-password-expired-template.pug', subject: 'Password expired' },
+      passwordWillExpire: {
+        enabled: true,
+        template: './user-password-will-expire-soon.pug',
+        subject: 'Your password will expire soon',
+      },
+      emailChanged: { enabled: true, template: './user-email-changed-template.pug', subject: 'Your email address was changed' },
+      emailChangeRequested: { enabled: true, template: './user-email-change-requested-template.pug', subject: 'Email change requested' },
+      activated: { enabled: true, template: './user-activated-email-template.pug', subject: 'Account activated' },
+      confirm: { enabled: true, template: './user-confirmation-email-template.pug', subject: 'Account created' },
+    },
+    user: { profile: 'BasicProfileProvider' },
+    registration: { enabled: false, activate: true },
+    emailDomains: { apply: { registration: true, usersCreate: true, emailChange: true } },
+  },
+  authz: { credentials: { permission: 'users:credentials' } },
+};
 
 const SCHEMAS = [USERS_CONFIGURATION_SCHEMA, USERS_EMAIL_DOMAINS_CONFIGURATION_SCHEMA, USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA];
 
 describe('users configuration schema', () => {
   afterEach(disposeChildren);
 
-  it('gives an unconfigured app the values the shipped config file holds', async () => {
+  it('has defaults for an app that sets nothing', async () => {
     const { config } = await bootChild({}, ...SCHEMAS);
 
-    expect(config.get('users')).to.deep.equal(usersConfig.users);
-    expect(config.get('authz.credentials')).to.deep.equal(usersConfig.authz.credentials);
+    expect(config.get('users')).to.deep.equal(DEFAULTS.users);
+    expect(config.get('authz.credentials')).to.deep.equal(DEFAULTS.authz.credentials);
   });
 
   it("keeps an application's own mail entry", async () => {

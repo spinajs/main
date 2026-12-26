@@ -1,9 +1,6 @@
 import { packageLibDirs } from '@spinajs/util';
 
-/**
- * Identity keys only (`users.*`) and the roles over users' own resource types. Authentication keys (`authn.*`) come with
- * the authn packages; users ships none.
- */
+/** Authentication keys (`authn.*`) come with the authn packages; users ships none. */
 const usersConfig = {
   system: {
     dirs: {
@@ -36,108 +33,7 @@ const usersConfig = {
       },
     ],
   },
-  users: {
-    email: {
-      connection: 'rbac-email-connection',
-
-      // when user is created & activated should he receive email
-      created: {
-        enabled: true,
-        template: './user-creation-email-template.pug',
-        subject: 'Please confirm your email',
-      },
-
-      banned: {
-        enabled: true,
-        template: './user-banned-email-template.pug',
-        subject: 'Account banned',
-      },
-
-      unbanned: {
-        enabled: true,
-        template: './user-unbanned-email-template.pug',
-        subject: 'Account unbanned',
-      },
-
-      deleted: {
-        enabled: true,
-        template: './user-deleted-email-template.pug',
-        subject: 'Account deleted',
-      },
-
-      restored: {
-        enabled: true,
-        template: './user-restored-email-template.pug',
-        subject: 'Account restored',
-      },
-
-      deactivated: {
-        enabled: true,
-        template: './user-deactivated-email-template.pug',
-        subject: 'Account deactivated',
-      },
-
-      passwordExpired: {
-        enabled: true,
-        template: './user-password-expired-template.pug',
-        subject: 'Password expired',
-      },
-
-      passwordWillExpire: {
-        enabled: true,
-        template: './user-password-will-expire-soon.pug',
-        subject: 'Your password will expire soon',
-      },
-
-      // sent to the old address
-      emailChanged: {
-        enabled: true,
-        template: './user-email-changed-template.pug',
-        subject: 'Your email address was changed',
-      },
-
-      // sent to the current address
-      emailChangeRequested: {
-        enabled: true,
-        template: './user-email-change-requested-template.pug',
-        subject: 'Email change requested',
-      },
-
-      activated: {
-        enabled: true,
-        template: './user-activated-email-template.pug',
-        subject: 'Account activated',
-      },
-
-      // when user is created, should he confirm email
-      // if false, user is acvite at creation,
-      // when true, first, user will be sent confirmation email
-      confirm: {
-        enabled: true,
-        template: './user-confirmation-email-template.pug',
-        subject: 'Account created',
-      },
-    },
-
-    user: {
-      profile: 'BasicProfileProvider',
-    },
-
-    // Self-service registration (POST /auth/register): off unless enabled. activate: false leaves the new account inactive
-    // until an administrator activates it.
-    registration: {
-      enabled: false,
-      activate: true,
-    },
-
-    emailDomains: {
-      apply: { registration: true, usersCreate: true, emailChange: true },
-    },
-  },
   authz: {
-    credentials: {
-      permission: 'users:credentials',
-    },
     rbac: {
       // No defaultRoles or anonymousRoles here: create() gives new users authz.rbac.defaultRoles, none unless the application sets it.
       //

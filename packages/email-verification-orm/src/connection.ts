@@ -1,5 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import '@spinajs/email-verification/register-schema';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 export const DEFAULT_ORM_CONNECTION = 'email-verification-connection';

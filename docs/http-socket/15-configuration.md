@@ -1,6 +1,6 @@
 # Configuration
 
-Everything the socket server reads lives under `http.socket`, plus `system.dirs.socketControllers` for controller discovery. The package ships a JSON schema that holds the defaults below and refuses a bad value when the configuration loads; the package config file ships the same values.
+Everything the socket server reads lives under `http.socket`, plus `system.dirs.socketControllers` for controller discovery. The package ships a JSON schema that holds the defaults below and refuses a bad value when the configuration loads.
 
 ## How it works
 

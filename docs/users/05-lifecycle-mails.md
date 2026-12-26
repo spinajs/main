@@ -7,7 +7,7 @@ Reset and invite mails are **not** sent here. They carry a secret, so authn-loca
 ## How it works
 
 1. After an action succeeded, `UserLifecycleMailHook` reloads the user as the action left it (`userModel()`, as `SYSTEM`, metadata populated, a deleted row included; a row that is gone is logged and gets no mail) and calls `sendUserEmail(user, '<name>')`. `notifyPasswordWillExpire()` calls `sendUserEmail()` itself.
-2. `sendUserEmail()` reads `users.email.connection` and `users.email.<name>`. The configuration schema fills both with the shipped values and refuses at boot a `template` or `subject` that is not a non-empty string of at most 128 characters (`InvalidConfiguration`). An entry removed past the schema throws `EmailTemplateNotConfigured`.
+2. `sendUserEmail()` reads `users.email.connection` and `users.email.<name>`. The configuration schema holds the defaults of both and refuses at boot a `template` or `subject` that is not a non-empty string of at most 128 characters (`InvalidConfiguration`). An entry removed past the schema throws `EmailTemplateNotConfigured`.
 3. With `enabled: true`, it calls `emailDeferred()` (`@spinajs/email`) with:
    - `to`: the user's `Email` (for `emailChanged`: the old address), or the address given as the fourth argument;
    - `connection`, `template`, `subject` from config;

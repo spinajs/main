@@ -1,6 +1,7 @@
 import { CliCommand, Command, Option } from '@spinajs/cli';
 import { AutoinjectService } from '@spinajs/configuration';
 import { EmailVerificationStore } from '../contracts.js';
+import '../register-schema.js';
 import { kindArg } from './common.js';
 
 /** Prints `<kind> <source> <domain>` per entry to stdout: a report, not log output. */

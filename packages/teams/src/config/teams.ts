@@ -8,12 +8,6 @@ const group = (description: string, extra: Record<string, unknown> = {}) => ({ t
  * keepHolders) are concatenated by the configuration merge.
  */
 const teamsConfig = {
-  // No invitations.secret: it has no default, the application sets it.
-  teams: {
-    membership: { subTeamsInParent: true },
-    deletion: { graceDays: 30 },
-    invitations: { defaultTtlHours: 168, subject: 'You are invited to join a team' },
-  },
   authz: {
     permissions: {
       'team:read': team('Read a team', { list: true }),

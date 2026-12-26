@@ -17,7 +17,6 @@ import { hostHarness, testHost } from '@spinajs/authz-testing';
 import type { BehaviourHarness, HarnessSession, OrmModelSpec, OrmQuery, SocketHandle, World } from '@spinajs/authz-testing';
 import { PROTOCOL_VERSION, SocketException, WIRE_EVENTS } from '@spinajs/http-socket-common';
 import type { CommandReply, CommandRequest, SocketError } from '@spinajs/http-socket-common';
-import socketConfig from '../../src/config/http-socket.js';
 import { BaseSocketController } from '../../src/controller.js';
 import { Command, SocketController } from '../../src/decorators.js';
 import { ISocketCallStorage, ISocketHandshake, SocketHttpHost, SocketPrincipalSource } from '../../src/interfaces.js';
@@ -26,6 +25,7 @@ import { SocketHub } from '../../src/hub.js';
 import { SocketPrincipalGuard } from '../../src/principal-guard.js';
 import { SocketHandlerRegistry } from '../../src/registry.js';
 import { SocketServer } from '../../src/server.js';
+import { SOCKET_DEFAULTS } from '../socket-defaults.js';
 
 const fail = (what: string): never => {
   throw new Error(`socketHarness: ${what}`);
@@ -298,7 +298,7 @@ export function socketHarness(opts: SocketHarnessOptions = {}): BehaviourHarness
       cfg.set('logger', { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] });
       cfg.set('db', { DefaultConnection: 'sqlite', Aliases: { authz: 'sqlite' }, StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }] });
       // the B09 cases decide inside their handlers; the commands carry no socket policy
-      cfg.set('http', { shutdownTimeout: 10_000, socket: structuredClone({ ...socketConfig.http.socket, transports: ['websocket'], access: { default: 'allow' } }) });
+      cfg.set('http', { shutdownTimeout: 10_000, socket: structuredClone({ ...SOCKET_DEFAULTS, transports: ['websocket'], access: { default: 'allow' } }) });
 
       const undo = [testHost.registerInRoot(SocketHttpHost, BehaviourHttpHost), testHost.registerInRoot(SocketPrincipalSource, BehaviourSocketSource)];
       const orm = new SocketOrm((await migrateTestDatabase()).orm);
@@ -306,7 +306,7 @@ export function socketHarness(opts: SocketHarnessOptions = {}): BehaviourHarness
       const server = (await DI.resolve(SocketServer)) as SocketServer;
       await new Promise<void>((resolve) => host.Http.listen(0, '127.0.0.1', () => resolve()));
       const { port } = host.Http.address() as AddressInfo;
-      running = { server, host, url: `http://127.0.0.1:${port}`, path: socketConfig.http.socket.path, orm, undo, restoreConfig };
+      running = { server, host, url: `http://127.0.0.1:${port}`, path: SOCKET_DEFAULTS.path, orm, undo, restoreConfig };
     },
     async afterAll() {
       const r = running;

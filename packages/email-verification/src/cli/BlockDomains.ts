@@ -2,6 +2,7 @@ import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { AutoinjectService } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
 import { ADMIN_SOURCE, EmailVerificationStore } from '../contracts.js';
+import '../register-schema.js';
 import { domainsArg } from './common.js';
 
 @Command('email-verification:block', 'Adds domains to the admin block list')
