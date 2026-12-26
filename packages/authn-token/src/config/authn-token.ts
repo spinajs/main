@@ -11,6 +11,12 @@ const authnToken = {
       // migrations carry `@Migration` and are found in the DI registry instead.
     },
   },
+  authn: {
+    token: {
+      // Repeats the schema default: read in an app that has this package installed and does not import it.
+      generation: { service: 'SecureRandomTokenProvider' },
+    },
+  },
 };
 
 export default authnToken;
