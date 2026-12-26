@@ -60,7 +60,4 @@ jspm_packages/
 # build info from compilation
 tsconfig.tsbuildinfo
 
-# doc
-api-docs
-
 lib

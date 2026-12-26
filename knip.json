@@ -14,7 +14,6 @@
     "packages/create-spinajs/templates/**",
     "scripts/doc-samples/integrations/**"
   ],
-  "typedoc": false,
   "rules": {
     "dependencies": "warn",
     "devDependencies": "warn",
