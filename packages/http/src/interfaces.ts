@@ -899,17 +899,6 @@ export interface IRouteCall {
   Payload: any;
 }
 
-export interface ICookieOptions {
-  maxAge?: number | undefined;
-  signed?: boolean | undefined;
-  expires?: Date | undefined;
-  httpOnly?: boolean | undefined;
-  path?: string | undefined;
-  domain?: string | undefined;
-  secure?: boolean | undefined;
-  sameSite?: boolean | 'lax' | 'strict' | 'none' | undefined;
-}
-
 export interface IRoute {
   /**
    * url path eg. /foo/bar/:id
@@ -1357,8 +1346,6 @@ export abstract class DataTransformer<T = any, U = any> {
 
   public abstract get Type(): string;
 }
-
-export type RouteCallback = (req: express.Request, res: express.Response, next: express.NextFunction) => (req: express.Request, res: express.Response) => void;
 
 export interface IFileResponseOptions {
   /**

@@ -85,12 +85,14 @@ interface Stream {
   values: unknown[];
 }
 
+const LOKI_TARGET_LOGGER = "LogLokiTarget";
+
 // we mark per instance check becouse we can have multiple file targes
 // for different files/paths/logs but we dont want to create every time writer for same.
 @PerInstanceCheck()
 @Injectable("GraphanaLogTarget")
 export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implements IInstanceCheck {
-  @Logger("LogLokiTarget")
+  @Logger(LOKI_TARGET_LOGGER)
   protected Log: Log;
 
   /**
@@ -105,6 +107,12 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
    * emitted ONCE per overflow episode and reset when a flush succeeds.
    */
   protected Overflowed = false;
+
+  /**
+   * Set by dispose(): the queue is stopped, so a failed final push must go to
+   * OnDropped instead of being requeued.
+   */
+  protected Disposed = false;
 
   protected AxiosInstance: AxiosInstance;
 
@@ -205,6 +213,12 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
       return;
     }
 
+    // the target's own diagnostics would feed back into it: every push logs a
+    // trace line, which is pushed on the next tick, forever
+    if (data.Variables?.logger === LOKI_TARGET_LOGGER) {
+      return;
+    }
+
     // the entry object is shared with other targets, so stamp a copy
     const entry: ILogEntry = { ...data, Variables: { ...data.Variables, n_timestamp: new Date().getTime() * 1000000 } };
 
@@ -218,6 +232,7 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
   }
 
   public async dispose() {
+    this.Disposed = true;
     // stop the flush timer and perform a final best-effort flush.
     await this.Queue?.shutdown();
   }
@@ -226,8 +241,9 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
    * Push a single batch to Loki. Wired as the queue's `onFlush`.
    *
    * MUST resolve ( never reject ) so shutdown()/forceFlush() cannot reject: on a
-   * retryable-exhausted failure the batch is requeued at the front, on a
-   * non-retryable error it is dropped and surfaced via HasError/Error.
+   * retryable-exhausted failure the batch is requeued at the front ( or, after
+   * dispose(), dropped ), on a non-retryable error it is dropped and surfaced
+   * via HasError/Error.
    */
   protected async send(batch: ILogEntry[]): Promise<void> {
     const streams: Map<string, Stream> = new Map<string, Stream>();
@@ -276,7 +292,7 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
       this.HasError = true;
       this.Error = failure;
 
-      if (isRetryableLokiError(err)) {
+      if (isRetryableLokiError(err) && !this.Disposed) {
         // retryable but exhausted: put the batch back at the front so the next
         // flush retries it. The queue enforces the maxQueue cap ( dropping the
         // oldest + onOverflow ) so the retry buffer never grows without bound.
@@ -285,15 +301,16 @@ export class GraphanaLokiLogTarget extends LogTarget<IGraphanaOptions> implement
         return;
       }
 
-      // permanent error ( eg. 400 malformed, 401 bad auth ): retrying forever
-      // would only hide a config problem. Drop the batch and surface it, but
-      // first spill each undelivered entry to the fallback ( if a wrapper wired
-      // one ) so a durable target catches exactly what was not delivered.
+      // permanent error ( eg. 400 malformed, 401 bad auth ) or a failed final
+      // flush during dispose(): requeueing would only hide a config problem or
+      // lose the entries. Drop the batch and surface it, but first spill each
+      // undelivered entry to the fallback ( if a wrapper wired one ) so a
+      // durable target catches exactly what was not delivered.
       for (const entry of batch) {
         this.OnDropped?.(entry);
       }
 
-      this.Log.error({ error: failure, entries: batch.length }, "Cannot write log messages to graphana target - dropping ${entries} entries because the error is non-retryable.");
+      this.Log.error({ error: failure, entries: batch.length }, "Cannot write log messages to graphana target - dropping ${entries} entries because the error is non-retryable or the target is disposed.");
     }
   }
 }

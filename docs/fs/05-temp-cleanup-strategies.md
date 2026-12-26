@@ -136,7 +136,7 @@ export class SweepOnStartTempCleanupStrategy extends MaxAgeTempCleanupStrategy {
 - A strategy registered without `@NewInstance()` is a singleton: two temp providers would share one schedule, and the second `start()` would stop the first.
 - `start()` runs inside `fsTemp.resolve()`, so an exception there fails the whole `fsService` boot.
 - Both shipped strategies sweep the backend root only, not subdirectories.
-- Give an `fsNative` backend a `basePath`. Without one, listing its root fails, so every sweep only logs a warning and deletes nothing.
+- Give an `fsNative` backend a `basePath`. The shipped strategies do not sweep the working directory, which is the root without one: every sweep only logs a warning and deletes nothing.
 - The timers of both shipped strategies do not keep the process alive, so a CLI command or a script can still end while cleanup is on.
 - `CronTempCleanupStrategy` ignores `cleanupInterval`, and logs a warning when it is set to anything but the default.
 - A fallback in a strategy for a missing `cleanupInterval` or `maxFileAge` never applies: the schema of `fsTemp` filled the default before. Set another default on a subclass of `fsTemp`.
