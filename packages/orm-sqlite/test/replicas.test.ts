@@ -570,7 +570,7 @@ describe('read replicas on sqlite', function () {
   });
 
   it('reads another healthy replica, not the primary, when the driver gave one replica up', async () => {
-    const other = await container.resolve<OrmDriver>('orm-driver-sqlite', [{ ...primary.Options, Name: 'routed:other', Filename: OTHER_REPLICA_FILE, Replicas: undefined, Migration: undefined, DefaultConnection: false }]);
+    const other = await container.resolve<OrmDriver>('orm-driver-sqlite', [{ ...primary.Options, Name: 'routed:other', Filename: OTHER_REPLICA_FILE, Replicas: undefined, Migration: undefined }]);
     await other.connect();
     await other.schema().createTable('routed_item', (t) => {
       t.int('Id').primaryKey();

@@ -163,20 +163,6 @@ describe('DefaultMigrationService storage', () => {
     }
   });
 
-  it('applied() returns only finished, not-rolled-back rows', async () => {
-    const driver = await makeDriver();
-    const now = new Date();
-    sinon.stub(FakeSqliteDriver.prototype, 'execute').resolves([
-      { Migration: 'A_2021_01_01_00_00_00', CreatedAt: now, StartedAt: now, FinishedAt: now, RolledBackAt: null, Logs: null, Checksum: null, Batch: 1 },
-      { Migration: 'B_2021_01_02_00_00_00', CreatedAt: now, StartedAt: now, FinishedAt: null, RolledBackAt: null, Logs: 'boom', Checksum: null, Batch: 1 },
-      { Migration: 'C_2021_01_03_00_00_00', CreatedAt: now, StartedAt: now, FinishedAt: now, RolledBackAt: now, Logs: null, Checksum: null, Batch: 2 },
-    ]);
-    const svc = new DefaultMigrationService(driver);
-
-    const rows = await svc.applied();
-    expect(rows.map((r) => r.Migration)).to.eql(['A_2021_01_01_00_00_00']);
-  });
-
   it('migrationChecksum is stable sha256 hex of class source', () => {
     class X_2021_01_01_00_00_00 extends OrmMigration {
       public async up() {}

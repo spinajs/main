@@ -337,7 +337,7 @@ await startHttpServer();
 ```
 
 ```ts
-// Don't: Orm never reads the per-connection flag, so no `default` entry exists
+// Don't: an entry of `Connections` has no such key; it is ignored, so no `default` connection exists
 db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', DefaultConnection: true }] }
 
 // Do

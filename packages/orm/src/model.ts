@@ -6,7 +6,7 @@ import { RelationType, InsertBehaviour, ModelToSqlConverter, ObjectToSqlConverte
 import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, IFillOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
 import type { WhereFunction } from './types.js';
 import type { LiteralColumn, OrmStrict, WhereCatchAllColumn, WhereColumn, WhereOperator, WhereValue } from './typing.js';
-import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery, _descriptor } from './builders.js';
+import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery } from './builders.js';
 import type { QueryBuilder } from './builders.js';
 import type { Op, SqlOperator } from './enums.js';
 import { ModelHydrator, ModelInputHydrator } from './hydrators.js';
@@ -1551,7 +1551,7 @@ const staticMixins = <M>(mixins: M & ThisType<typeof ModelBase>): M => mixins;
 
 export const MODEL_STATIC_MIXINS = staticMixins({
   getModelDescriptor(): IModelDescriptor {
-    const dsc = _descriptor(this);
+    const dsc = extractModelDescriptor(this);
 
     if (!dsc) {
       throw new OrmException(`Model ${this.constructor.name} has no descriptor`);
@@ -1849,7 +1849,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   },
 
   destroy<T extends typeof ModelBase>(pks?: any | any[]): DeleteQueryBuilder<InstanceType<T>> | UpdateQueryBuilder<InstanceType<T>> {
-    const description = _descriptor(this)!;
+    const description = extractModelDescriptor(this)!;
 
     // `undefined` is "no keys given"; a null key or an empty list is a caller bug, not "every row".
     if (pks === null) {

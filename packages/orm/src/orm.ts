@@ -819,7 +819,7 @@ export class Orm extends AsyncService {
     const replicas: OrmDriver[] = [];
 
     for (const [index, replica] of (primaryOptions.Replicas ?? []).entries()) {
-      const options: IDriverOptions = { ...primaryOptions, ...replica, Name: `${primaryOptions.Name}:replica:${index}`, Replicas: undefined, Migration: undefined, DefaultConnection: false };
+      const options: IDriverOptions = { ...primaryOptions, ...replica, Name: `${primaryOptions.Name}:replica:${index}`, Replicas: undefined, Migration: undefined };
       const driver = await this.Container.resolve<OrmDriver>(options.Driver, [options]);
 
       try {

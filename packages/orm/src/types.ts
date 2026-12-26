@@ -28,10 +28,7 @@ export type PickRelationsWithModelDataSearchable<T> = {
 export type PickRelationsWithModelData<T> = {
   [P in keyof T as T[P] extends Relation<any, any, any> | SingleRelation<any> ? P : never]: UnboxRelationWithModelData<T[P]>;
 };
-
-export type PartialModel<T> = { [P in keyof T]?: T[P] extends SingleRelation<infer W> ? W : T[P] | undefined };
 export type NonFunctionAndRelationPropertyNames<T> = { [K in keyof T]: T[K] extends Function | Relation<any, any, any> | SingleRelation<any> ? never : K }[keyof T];
-export type NonFunctionPropertyNames<T> = { [K in keyof T]: T[K] extends Function ? never : K }[keyof T];
 
 export type ExcludedModelProperties = 'PrimaryKeyValue' | 'PrimaryKeyName' | 'ModelDescriptor' | 'Container' | 'JunctionModelProps';
 export type ModelData<T> = Omit<Pick<T, NonFunctionAndRelationPropertyNames<T>>, ExcludedModelProperties>;

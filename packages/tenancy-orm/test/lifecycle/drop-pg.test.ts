@@ -36,7 +36,7 @@ describe('dropping a tenant schema on PostgreSQL: what depends on it from outsid
   dropCases(() => pg, [...DEPENDENTS, ...EXTENSION_DEPENDENTS]);
 
   it('answers busy and drops nothing while another backend holds a table of the schema past the lock timeout', async () => {
-    pg.orm.addConnection('holder', { ...pg.base.Options, Name: 'holder', DefaultConnection: false, Replicas: undefined, Options: { Schema: ['t_acme', 'public'] } });
+    pg.orm.addConnection('holder', { ...pg.base.Options, Name: 'holder', Replicas: undefined, Options: { Schema: ['t_acme', 'public'] } });
     const holder = pg.orm.Connections.get('holder');
     if (!(holder instanceof PostgresOrmDriver)) throw new Error('no holder connection');
     try {
@@ -55,7 +55,7 @@ describe('dropping a tenant schema on PostgreSQL: what depends on it from outsid
   // LOCK TABLE cannot take a sequence, so this holder passes the LOCK and makes the DROP itself wait.
   it('answers busy and drops nothing while another backend holds only a sequence of the schema', async () => {
     await sql('CREATE SEQUENCE t_acme.counter');
-    pg.orm.addConnection('holder', { ...pg.base.Options, Name: 'holder', DefaultConnection: false, Replicas: undefined, Options: { Schema: ['t_acme', 'public'] } });
+    pg.orm.addConnection('holder', { ...pg.base.Options, Name: 'holder', Replicas: undefined, Options: { Schema: ['t_acme', 'public'] } });
     const holder = pg.orm.Connections.get('holder');
     if (!(holder instanceof PostgresOrmDriver)) throw new Error('no holder connection');
     try {

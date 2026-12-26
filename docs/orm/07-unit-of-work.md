@@ -130,14 +130,14 @@ None of these are resolved through DI: `UnitOfWork.save()` constructs them with 
 | `SubjectBuilder` | Graph walk and diff into a `SubjectSet` | `new SubjectBuilder(identityMap)` | Subclass and call `build(root)` yourself. |
 | `SubjectSorter` | Orders a `SubjectSet` into an `ISortedPlan`; throws `OrmCycleException` | `new SubjectSorter()` | Subclass and call `sort(set)` yourself. |
 | `SubjectExecutor` | Runs an `ISortedPlan`; does **not** open a transaction | `new SubjectExecutor(options)` | Subclass; wrap `execute(plan)` in `driver.transaction()`. |
-| `IIdentityMap` | `(table, primary key) -> instance` for one save or one transaction | `IdentityMap`, which keys rows by `identityKey(pk)` | Implement `get`, `has`, `add`, `Size`, `clear`; pass it to `SubjectBuilder`. |
+| `IIdentityMap` | `(table, primary key) -> instance` for one save or one transaction | `IdentityMap`, which keys rows by `identityKey(pk)` | Implement `get` and `add`; pass it to `SubjectBuilder`. |
 | Value converter snapshot hooks | Copy and compare a mutable column value for the diff | Built-in copy rules in `snapshotValue()` / `snapshotEquals()` | Implement `snapshotValue` and `snapshotEquals` on the column's converter. See [Converters and hydration](04-converters-and-hydration.md). |
 
 What a plan holds:
 
 | Type | Members |
 | --- | --- |
-| `SubjectSet` | `Subjects`, `Junctions`, `Orphans`; `find(model)`; `IsEmpty`, `true` when the save would send no statement. |
+| `SubjectSet` | `Subjects`, `Junctions`, `Orphans`; `find(model)`. |
 | `Subject` | `Model`, `Descriptor`, `Operation`, `ChangedColumns`; `PendingForeignKeys`, the keys read from another model right before the statement; `DeferredForeignKeys`, the ones a follow-up `UPDATE` writes; `RelationDeltas`, the changed has-many memberships; `Identity`, a label such as `Order#5` for messages. |
 | `ISortedPlan` | `Inserts`, `Updates`, `Junctions`, `Orphans`, in the order they run. |
 

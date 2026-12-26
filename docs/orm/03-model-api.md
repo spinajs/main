@@ -168,7 +168,6 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
 | `ModelData<T>` | Data properties of `T`: no functions, no relations, no `PrimaryKeyValue`, `PrimaryKeyName`, `ModelDescriptor`, `Container`. The return type of `dehydrate()`. |
 | `ModelDataWithRelationData<T>` | `ModelData<T>` plus each relation as its target's data. The return type of `dehydrateWithRelations()`. |
 | `ModelDataWithRelationDataSearchable<T>` | As above, a single relation may also be a key number. Used by object-form `where()`. |
-| `PartialModel<T>` | Every property optional; a `SingleRelation<X>` property typed as `X`. |
 | `PartialArray<T>` | Every property as a value or an array of values. |
 | `PickRelations<T>` | Only the relation properties, each unboxed to its target type. |
 | `WhereFunction<T>` | `(this: IWhereBuilder<T>) => void`, a grouped condition. |

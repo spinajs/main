@@ -6472,7 +6472,7 @@
   },
   "packages/orm/src/types.ts": {
     "@typescript-eslint/no-unsafe-function-type": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/orm/src/unit-of-work.ts": {

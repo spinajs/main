@@ -150,9 +150,4 @@ export class SubjectSet {
   public find(model: ModelBase): Subject | undefined {
     return this._byModel.get(model);
   }
-
-  /** True when this set would emit no statements at all. */
-  public get IsEmpty(): boolean {
-    return this.Junctions.length === 0 && this.Orphans.length === 0 && this.Subjects.every((s) => s.Operation === SubjectOperation.None);
-  }
 }

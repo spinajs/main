@@ -281,7 +281,6 @@ Exported metadata symbols:
 | `MODEL_DESCTRIPTION_SYMBOL` | `Symbol.for('MODEL_DESCRIPTOR')`. Key of the model descriptor in `Reflect` metadata. The misspelling is part of the name. |
 | `MIGRATION_DESCRIPTION_SYMBOL` | `Symbol.for('MIGRATION_DESCRIPTOR')`. See [Migrations](10-migrations.md). |
 | `MIGRATION_FILE_REGEXP` | Matches `Name_yyyy_MM_dd_HH_mm_ss` migration class names. See [Migrations](10-migrations.md). |
-| `SCHEMA_SYMBOL` | `Symbol.for('ORM_SCHEMA_SYMBOL')`. The ORM core does not read it. |
 
 A custom model decorator writes into the descriptor through `extractDecoratorPropertyDescriptor()`,
 the same way the built-in ones do:

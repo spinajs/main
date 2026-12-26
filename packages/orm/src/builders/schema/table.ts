@@ -258,10 +258,6 @@ export class TableQueryBuilder extends QueryBuilder {
 
   protected _foreignKeys: ForeignKeyBuilder[];
 
-  protected _comment: string;
-
-  protected _charset: string;
-
   protected _checkExists!: boolean;
 
   protected _temporary: boolean;
@@ -277,8 +273,6 @@ export class TableQueryBuilder extends QueryBuilder {
   constructor(container: Container, driver: OrmDriver, name: string) {
     super(container, driver, undefined);
 
-    this._charset = '';
-    this._comment = '';
     this._columns = [];
     this._foreignKeys = [];
     this._temporary = false;
@@ -290,14 +284,6 @@ export class TableQueryBuilder extends QueryBuilder {
 
   public increments(name: string) {
     return this.int(name).autoIncrement().notNull().primaryKey();
-  }
-
-  public comment(comment: string) {
-    this._comment = comment;
-  }
-
-  public charset(charset: string) {
-    this._charset = charset;
   }
 
   public foreignKey(foreignKey: string) {

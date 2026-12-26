@@ -10,7 +10,6 @@ import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, QueryBuilder, Sele
 import { autoKeyColumns, constructedJunctionColumns, junctionRow, setJunctionProperties, settleJunction } from './junction-rows.js';
 import type { IJunctionColumns, IJunctionLink } from './junction-rows.js';
 import type { ModelBase } from './model.js';
-import type { Orm } from './orm.js';
 import _ from 'lodash';
 import type { OrmDriver } from './driver.js';
 import { extractModelDescriptor } from './descriptor.js';
@@ -390,16 +389,12 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
 export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase> {
   public TargetModelDescriptor: IModelDescriptor | null;
 
-  protected Orm: Orm;
-
   public Value: R | null | undefined;
 
   public Populated: boolean = false;
 
   constructor(protected _owner: O, protected model: Constructor<R> | ForwardRefFunction | null, protected Relation: IRelationDescriptor | null, object?: R) {
     this.TargetModelDescriptor = model ? extractModelDescriptor(model) : null;
-    this.Orm = DI.get<Orm>('Orm')!;
-
     this.Value = object;
   }
 

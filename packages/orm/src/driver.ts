@@ -37,7 +37,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     AliasSeparator: '$',
     Driver: 'unknown',
     Name: 'orm-driver',
-    DefaultConnection: false,
   } as T;
 
   public Container: IContainer;
