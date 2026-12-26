@@ -401,10 +401,9 @@ export class AnsiInsertQueryCompiler extends SqlInsertQueryCompiler {
   public compile() {
     const values = this.values();
     const upsert = this.upsort();
-    const returning = this._builder.Returning.length > 0 && !this._builder.Update ? ` RETURNING ${this._builder.Returning.map((c: string) => (c === '*' ? '*' : this.Quoter.quote(c))).join(',')}` : '';
 
     return {
-      expression: `${this.into()} ${this.columns()} ${values.data} ${upsert.expression}${returning}`.trim(),
+      expression: `${this.into()} ${this.columns()} ${values.data} ${upsert.expression}${this.returning()}`.trim(),
       bindings: values.bindings.concat(upsert.bindings),
     };
   }

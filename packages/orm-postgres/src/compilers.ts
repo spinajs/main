@@ -164,19 +164,6 @@ export class PostgresInsertQueryCompiler extends SqlInsertQueryCompiler {
     return this._builder.Ignore && !this._builder.Update ? ' ON CONFLICT DO NOTHING' : '';
   }
 
-  /**
-   * RETURNING on a plain INSERT. Skipped when an upsert clause is present — the ON CONFLICT
-   * compiler emits its own RETURNING and two would be invalid SQL.
-   */
-  protected returning() {
-    if (this._builder.Update || this._builder.Returning.length === 0) {
-      return '';
-    }
-
-    const cols = this._builder.Returning[0] === '*' ? ['*'] : this._builder.Returning.map((c: string) => this.Quoter.quote(c));
-    return ` RETURNING ${cols.join(',')}`;
-  }
-
   protected into() {
     // no INSERT IGNORE here — see ignore() above
     return `INSERT INTO ${this._container.resolve(TableAliasCompiler).compile(this._builder)}`;
