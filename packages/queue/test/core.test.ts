@@ -198,7 +198,7 @@ describe('queue core - dedup & persistence', function () {
 
   it('lets the caller override persistence for a job', async () => {
     await q();
-    await SampleJob.emit({ Foo: 'x' }, { Persistent: false } as any);
+    await SampleJob.emit({ Foo: 'x' }, { Persistent: false });
     expect(InMemoryQueueClient.Last!.Persistent).to.eq(false);
   });
 

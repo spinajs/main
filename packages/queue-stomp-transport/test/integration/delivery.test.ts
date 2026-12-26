@@ -77,7 +77,7 @@ describe('ActiveMQ integration - job delivery', function () {
     });
 
     const sentAt = Date.now();
-    await ItEchoJob.emit({ Value: 'delayed' }, { ScheduleDelay: 3000 } as any);
+    await ItEchoJob.emit({ Value: 'delayed' }, { ScheduleDelay: 3000 });
 
     await waitFor(() => deliveredAt.length === 1, 15000, 'delayed delivery');
     expect(deliveredAt[0] - sentAt, 'scheduler must hold the job').to.be.at.least(2900);

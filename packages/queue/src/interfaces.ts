@@ -697,28 +697,29 @@ export interface IQueueCredentialsProvider {
   getCredentials(options: IQueueConnectionOptions): Promise<{ login?: string; passcode?: string }>;
 }
 
+/** Options of the static `emit()`, copied over the message: a field written out as `undefined` replaces its value too. */
 export interface IMessageOptions {
-  Persistent: boolean;
+  Persistent?: boolean;
 
-  Priority: number;
+  Priority?: number;
 
   /**
    * The time in milliseconds that a message will wait before being scheduled to be delivered by the broker
    */
-  ScheduleDelay: number;
+  ScheduleDelay?: number;
 
   /**
    * The time in milliseconds to wait after the start time to wait before scheduling the message again
    */
-  SchedulePeriod: number;
+  SchedulePeriod?: number;
 
   /**
    * The number of times to repeat scheduling a message for delivery
    */
-  ScheduleRepeat: number;
+  ScheduleRepeat?: number;
 
   /**
    * Use a Cron entry to set the schedule
    */
-  ScheduleCron: string;
+  ScheduleCron?: string;
 }

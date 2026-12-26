@@ -1,4 +1,3 @@
-import { IMessageOptions } from '@spinajs/queue';
 import { RenderPdfJob } from './RenderPdfJob.js';
 import { IRenderOutput } from './protocol.js';
 
@@ -50,14 +49,10 @@ export interface IScheduleRenderPdfOptions {
  * await scheduleRenderPdf({ input: 'report.pug', template: true, output: { provider: 'local', path: 'daily.pdf' } }, { cron: '0 6 * * *' });
  */
 export async function scheduleRenderPdf(payload: IRenderPdfJobPayload, options?: IScheduleRenderPdfOptions): Promise<string | undefined> {
-  // Only include schedule fields that are set. IMessageOptions declares all fields
-  // required, but emit() spreads options into the message, so absent fields behave
-  // exactly like calling emit with no options.
-  const scheduleOptions: Partial<IMessageOptions> = {};
-  if (options?.delay !== undefined) scheduleOptions.ScheduleDelay = options.delay;
-  if (options?.cron !== undefined) scheduleOptions.ScheduleCron = options.cron;
-  if (options?.period !== undefined) scheduleOptions.SchedulePeriod = options.period;
-  if (options?.repeat !== undefined) scheduleOptions.ScheduleRepeat = options.repeat;
-
-  return RenderPdfJob.emit(payload, scheduleOptions as IMessageOptions);
+  return RenderPdfJob.emit(payload, {
+    ScheduleDelay: options?.delay,
+    ScheduleCron: options?.cron,
+    SchedulePeriod: options?.period,
+    ScheduleRepeat: options?.repeat,
+  });
 }
