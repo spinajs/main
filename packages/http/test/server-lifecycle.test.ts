@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import http from 'http';
+import type { AddressInfo } from 'net';
 import { DI } from '@spinajs/di';
 import { HttpServer } from '../src/server.js';
 import { LifecycleState } from '../src/interfaces.js';
@@ -206,6 +207,30 @@ describe('HttpServer lifecycle', () => {
       }
     });
 
+    it('emits http.server.listening once when start() succeeds after a busy port', async () => {
+      const other = http.createServer();
+      await new Promise<void>((resolve) => other.listen(0, resolve));
+      server['HttpConfig'].port = (other.address() as AddressInfo).port;
+
+      const refused = await server.start().then(
+        () => undefined,
+        (err: NodeJS.ErrnoException) => err.code,
+      );
+      await new Promise((resolve) => other.close(resolve));
+
+      const onListening = sinon.spy();
+      DI.on('http.server.listening', onListening);
+      try {
+        await server.start();
+      } finally {
+        DI.off('http.server.listening', onListening);
+      }
+
+      expect(refused).to.eq('EADDRINUSE');
+      expect(server.State).to.eq(LifecycleState.Listening);
+      expect(onListening.callCount).to.eq(1);
+    });
+
     it('a server-level error after listening is handled ( logged ), not an unhandled crash', async () => {
       await server.start();
       // start()'s per-start .once('error') is removed on listen success; the
@@ -222,8 +247,7 @@ describe('HttpServer lifecycle', () => {
       };
       DI.on('http.server.listening', thrower);
       try {
-        // emit runs inside start()'s listen callback; if it were not guarded the
-        // throw would pre-empt res() and start() would never resolve ( hang ).
+        // Without the guard in _emit() start() would reject although the server listens.
         await server.start();
         expect(server.State).to.eq(LifecycleState.Listening);
       } finally {

@@ -5,6 +5,7 @@ import { fsNative, getFs, IFsLocalOptions } from '@spinajs/fs';
 import { Templates } from '@spinajs/templates';
 import '@spinajs/templates-pug';
 
+import { once } from 'events';
 import { Server as Http, createServer as HttpCreateServer } from 'http';
 import { Server as Https, createServer as HttpsCreateServer } from 'https';
 import Express, { ErrorRequestHandler, RequestHandler } from 'express';
@@ -318,28 +319,23 @@ export class HttpServer extends AsyncService {
     const path = this._listenPath();
     const where = path !== undefined ? '${port}' : host ? '${host}:${port}' : 'port ${port} on all interfaces';
 
-    await new Promise<void>((res, rej) => {
-      // .once, removed on success, so repeated start()/restart never accumulates
-      // 'error' listeners on the reused server object.
-      const onError = (err: any) => {
-        if (err.code === 'EADDRINUSE') {
-          this.Log.error({ port, host }, `----- ${where} is busy -----`);
-        }
-        rej(err);
-      };
-      this.Server.once('error', onError);
+    try {
+      this.Server.listen(path !== undefined ? { path } : { port, host });
+      // once() takes its listeners off on success and on error: the server object is reused by the next start().
+      await once(this.Server, 'listening');
+    } catch (err: any) {
+      if (err.code === 'EADDRINUSE') {
+        this.Log.error({ port, host }, `----- ${where} is busy -----`);
+      }
+      throw err;
+    }
 
-      this.Server.listen(path !== undefined ? { path } : { port, host }, () => {
-        this.Server.removeListener('error', onError);
-        this._state = LifecycleState.Listening;
-        this._emit('http.server.listening');
-        if (this.Routes.unmounted) {
-          this.Log.warn('Controllers registered routes but no controllers router was mounted in the RouteIndex: server middlewares get no ctx.route before routing, @Cors routes keep the global CORS policy and @CsrfExempt() exempts nothing.');
-        }
-        this.Log.info({ port, host }, `Server started at ${where}`);
-        res();
-      });
-    });
+    this._state = LifecycleState.Listening;
+    this._emit('http.server.listening');
+    if (this.Routes.unmounted) {
+      this.Log.warn('Controllers registered routes but no controllers router was mounted in the RouteIndex: server middlewares get no ctx.route before routing, @Cors routes keep the global CORS policy and @CsrfExempt() exempts nothing.');
+    }
+    this.Log.info({ port, host }, `Server started at ${where}`);
   }
 
   /**
@@ -355,7 +351,7 @@ export class HttpServer extends AsyncService {
    * Emit a lifecycle event on the DI bus, isolating the state machine from a
    * throwing subscriber. Container.emit is synchronous, so without this guard a
    * listener that throws would pre-empt the caller - eg. a throwing
-   * `http.server.listening` listener runs before res() and would hang start(),
+   * `http.server.listening` listener would reject start() of a server that listens,
    * and a throwing `http.server.closing` listener would escape stop().
    */
   protected _emit(event: string): void {
