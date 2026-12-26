@@ -282,8 +282,8 @@ describe('authn.* configuration schema', () => {
       refused({ throttle: { resetAfterSeconds: -5 } }, '/throttle/resetAfterSeconds');
     });
 
-    it('refuses a backoff key missing a parameter', () => {
-      refused({ throttle: { login: { account: { free: 5, baseDelayMs: 1000 } } } }, '/throttle/login/account');
+    it('refuses a backoff key without defaults that misses a parameter', () => {
+      refused({ throttle: { global: { free: 5, baseDelayMs: 1000 } } }, '/throttle/global');
     });
 
     it('refuses an unknown throttle flow, key kind or lock key', () => {

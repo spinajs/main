@@ -13,12 +13,11 @@ export const TRACING_CONFIGURATION_SCHEMA = {
     resourceAttributes: { type: 'object', additionalProperties: { type: 'string' }, default: {} },
     sampler: {
       type: 'object',
-      default: structuredClone(DEFAULT_TRACING_OPTIONS.sampler),
+      default: {},
       properties: {
-        type: { enum: ['always', 'never', 'ratio', 'parent-ratio'] },
-        ratio: { type: 'number', minimum: 0, maximum: 1, default: 1 },
+        type: { enum: ['always', 'never', 'ratio', 'parent-ratio'], default: DEFAULT_TRACING_OPTIONS.sampler.type },
+        ratio: { type: 'number', minimum: 0, maximum: 1, default: DEFAULT_TRACING_OPTIONS.sampler.ratio },
       },
-      required: ['type'],
       additionalProperties: false,
     },
   },

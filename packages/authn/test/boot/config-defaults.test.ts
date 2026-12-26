@@ -119,9 +119,17 @@ describe('authn schema (task 8 edits)', () => {
     expect(check({}).config.audit, 'an unset authn.audit').to.deep.eq({ listenerTimeoutMs: 2000 });
   });
 
-  it('refuses a backoff key missing a field, as the throttle reader does', () => {
-    expect(check({ throttle: { login: { account: { free: 2 } } } }).paths).to.include('/throttle/login/account');
-    expect(check({ throttle: { login: { account: BACKOFF } } }).ok).to.eq(true);
+  it('fills the fields a throttle key leaves out from its own defaults, and refuses a misspelt one', () => {
+    const { ok, config } = check({ throttle: { login: { ip: { free: 5 } } } });
+    expect(ok).to.eq(true);
+    expect(config.throttle).to.deep.include({ login: { account: { free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }, ip: { free: 5, baseDelayMs: 1000, maxDelayMs: 300000 } } });
+    expect(check({ throttle: { login: { ip: { fre: 5 } } } }).ok).to.eq(false);
+  });
+
+  it('refuses a missing field on the keys without defaults, as the throttle reader does', () => {
+    expect(check({ throttle: { global: { free: 2 } } }).paths).to.include('/throttle/global');
+    expect(check({ throttle: { reauth: { ip: { free: 2 } } } }).paths).to.include('/throttle/reauth/ip');
+    expect(check({ throttle: { global: BACKOFF } }).ok).to.eq(true);
   });
 
   it('accepts the session lifetime the impersonation service reads (minutes)', () => {

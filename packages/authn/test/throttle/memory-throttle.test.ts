@@ -777,22 +777,15 @@ describe('MemoryAuthnThrottle', function () {
     }
 
     // A boot merges the shipped config first, so this rule bites on a key the shipped config does not hold, or without it.
-    const partial: [string, unknown, string][] = [
-      ['a partial backoff key', { login: { account: { free: 2 } } }, 'authn.throttle.login.account.baseDelayMs'],
-      ['a partial ip key', { mfa: { ip: { free: 20, baseDelayMs: 1000 } } }, 'authn.throttle.mfa.ip.maxDelayMs'],
-    ];
-    for (const [what, bad, path] of partial) {
-      it(`the schema alone refuses ${what}, naming ${path}`, async () => {
-        const paths = await violationPaths(configuredChild({ authn: { throttle: bad } }, undefined, true));
-        assert.ok(paths.includes(path), paths.join(', '));
+    for (const [where, withoutFiles] of [['over the shipped config', false], ['with the schema alone', true]] as const) {
+      it(`a partial key ${where} keeps the defaults of its other fields`, async () => {
+        const child = await configuredChild({ authn: { throttle: { login: { account: { free: 2 } }, mfa: { ip: { maxDelayMs: 60000 } } } } }, undefined, withoutFiles);
+        kids.push(child);
+        const throttle = child.get(Configuration)!.get<ThrottleParams>('authn.throttle');
+        assert.deepStrictEqual(throttle.login.account, { ...DEFAULT_THROTTLE_PARAMS.login.account, free: 2 });
+        assert.deepStrictEqual(throttle.mfa.ip, { ...DEFAULT_THROTTLE_PARAMS.mfa.ip, maxDelayMs: 60000 });
       });
     }
-
-    it('a partial key over the shipped config keeps the shipped values of its other fields', async () => {
-      const child = await configuredChild({ authn: { throttle: { login: { account: { free: 2 } } } } });
-      kids.push(child);
-      assert.deepStrictEqual(child.get(Configuration)!.get('authn.throttle.login.account'), { ...DEFAULT_THROTTLE_PARAMS.login.account, free: 2 });
-    });
   });
 
   describe('limiters', () => {

@@ -56,6 +56,11 @@ describe("logger shipped config and schema defaults", () => {
     expect(config.get("logger.perf")).to.deep.eq(shipped.logger.perf);
   });
 
+  it("keeps the shipped slow thresholds when an app adds one of its own", async () => {
+    const config = await boot({ perf: { thresholds: { "report.build": 5000 } } });
+    expect(config.get("logger.perf.thresholds")).to.deep.eq({ "orm.query": 200, "http.request": 1000, default: 0, "report.build": 5000 });
+  });
+
   it("defaults targets, rules and filters in the schema only, as config files concatenate arrays", async () => {
     expect(shipped.logger).to.not.have.any.keys("targets", "rules", "filters");
 
@@ -85,9 +90,9 @@ describe("logger shipped config and schema defaults", () => {
     expect(child.resolve(RoutedLogger, ["config-defaults"]).routes()).to.deep.eq([{ rule: "*", target: "Console" }]);
   });
 
-  it("fills the default threshold when the app lists only its own", async () => {
+  it("fills the other thresholds when the app lists one of the shipped names", async () => {
     const config = await boot({ perf: { thresholds: { "orm.query": 50 } } });
-    expect(config.get("logger.perf.thresholds")).to.deep.eq({ "orm.query": 50, default: 0 });
+    expect(config.get("logger.perf.thresholds")).to.deep.eq({ "orm.query": 50, "http.request": 1000, default: 0 });
   });
 
   it("takes a list of metric names for logUnderThreshold", async () => {

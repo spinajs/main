@@ -175,12 +175,11 @@ describe('authn.local through the schema', function () {
       for (const [local, path] of cases) expect(await bad(local), JSON.stringify(local)).to.include(path);
     });
 
-    it('refuses argon2 cost keys under hasher (H30), a maxConcurrent that is no number, a pepper without secret and short lengths', async () => {
+    it('refuses argon2 cost keys under hasher (H30), a maxConcurrent that is no number and short lengths', async () => {
       for (const key of ['memoryCost', 'timeCost', 'parallelism', 'hashLength', 'saltLength', 'type']) {
         expect(await bad({ hasher: { service: 'Argon2PasswordHasher', [key]: 1 } }), key).to.include(`authn.local.hasher.${key}`);
       }
       for (const maxConcurrent of ['eight', { n: 8 }]) expect(await bad({ hasher: { maxConcurrent } }), JSON.stringify(maxConcurrent)).to.include('authn.local.hasher.maxConcurrent');
-      expect(await bad({ pepper: { version: 1 } })).to.include('authn.local.pepper.secret');
       expect(await bad({ policy: { minLength: 0 } })).to.include('authn.local.policy.minLength');
       expect(await bad({ policy: { maxLength: 7 } })).to.include('authn.local.policy.maxLength');
     });
@@ -193,6 +192,11 @@ describe('authn.local through the schema', function () {
       expect(await bad({ pepper: { secret: 'x', previous: [{ secret: 'y', version: 0 }] } })).to.include('authn.local.pepper.previous.0.version');
       expect(await bad({ pepper: { secret: 'x', version: 2, previous: [{ secret: 'y', version: 2 }] } })).to.include('authn.local.pepper.previous.0.version');
       expect(await bad({ pepper: { secret: 'x', previous: [{ secret: 'y', version: 1 }] } })).to.include('authn.local.pepper.previous.0.version');
+    });
+
+    it('reads a pepper without a secret as no pepper', async () => {
+      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper: { version: 2 } } } } });
+      expect(configuration.get('authn.local.pepper')).to.deep.eq({ secret: null, version: 2, previous: [] });
     });
 
     it('coerces a numeric string, as the app validator does', async () => {

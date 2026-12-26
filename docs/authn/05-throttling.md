@@ -70,6 +70,8 @@ A login to your own account cannot clear failures spent on other accounts.
 | `authn.throttle.memory.fullRetrySeconds` | `integer` | `60` | 1 to 3600 | `Retry-After` of a full table with no delay to wait for |
 | `authn.throttle.memory.holdOffMs` | `integer` | `1000` | 0 to 60000 | Pause before the next scan of a nearly full table |
 
+A field you leave out of a key keeps its default: `login: { ip: { free: 50 } }` changes `free` alone. `authn.throttle.global` and `authn.throttle.reauth.ip` have no defaults: set all three fields.
+
 ```ts
 authn: {
   throttle: {
