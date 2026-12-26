@@ -211,7 +211,6 @@ Some arrays collect entries from several packages and the app, so they concatena
 | `authz.admin.guard.keepHolders` | role holders the admin guard keeps |
 | `authz.fields.neverRead` | fields no response may carry |
 | `validation.strict.idPrefixes` | schema ids validated without type coercion; a list that replaced the shipped one would put `authn.` and `authz.` input back on coercion |
-| `*.__file__` | a key the merge and the strict-keys check tolerate on a section that carries it; the file sources do not write it |
 
 ```js
 // @spinajs/http-socket ships  http: { socket: { transports: ['websocket', 'polling'] } }

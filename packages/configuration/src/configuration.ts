@@ -148,9 +148,6 @@ const MAX_PARSED_PATHS = 10_000;
 
 const MAX_STACKED = 10_000;
 
-// The file sources no longer tag root sections with their files, but a tree built by hand may still carry the tag; it is never a section.
-const FILE_TAG = '__file__';
-
 // A branch is never part of the shared tree: it is taken out before the tree is checked or wrapped.
 function takeBranchesOf(tree: Record<string, unknown>): Map<string, unknown> {
   const raw: unknown = tree[BRANCHES_KEY];
@@ -161,7 +158,6 @@ function takeBranchesOf(tree: Record<string, unknown>): Map<string, unknown> {
     throw new InvalidConfiguration(`${BRANCHES_KEY} holds configuration branches by name (<kind>:<id>), and a source gave a value that is no object`);
   }
   for (const [name, values] of Object.entries(raw as Record<string, unknown>)) {
-    if (name === FILE_TAG) continue;
     if (!isBranchName(name)) {
       throw new InvalidConfiguration(`Configuration branch ${JSON.stringify(name)} is not named <kind>:<id> in lower case (${BRANCH_NAME_PATTERN})`);
     }
@@ -181,7 +177,7 @@ function touches(path: string, module: readonly string[]): boolean {
 
 // The roots a branch tree sets, also when it cannot be flattened (a dotted root key names its first segment).
 const rootsOfTree = (tree: unknown): Set<string> =>
-  new Set(_.isPlainObject(tree) ? Object.keys(tree as Record<string, unknown>).filter((key) => key !== FILE_TAG).map(rootOf) : []);
+  new Set(_.isPlainObject(tree) ? Object.keys(tree as Record<string, unknown>).map(rootOf) : []);
 
 /** A configuration branch that was refused when it was checked. Exported: it types a protected member. */
 export interface RefusedBranch {
@@ -1174,7 +1170,7 @@ export class FrameworkConfiguration extends Configuration {
       const segments = [...module, ...relative];
       const path = segments.join('.');
       const seen = JSON.stringify([schema, path]);
-      if ((segments.length === 2 && segments[1] === FILE_TAG) || this.ReportedDrops.has(seen)) continue;
+      if (this.ReportedDrops.has(seen)) continue;
       this.ReportedDrops.add(seen);
       const parent = relative.slice(0, -1);
       const suggestion = nearestKey(relative[relative.length - 1], [...declaredKeysAt(s, parent), ...keysAt(validated, parent, unwrapLazy)]);

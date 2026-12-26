@@ -130,15 +130,6 @@ const DIRECTORY = {
   },
 };
 
-// Closed at the root, as emailVerification is; a tree built by hand may still tag a root section with __file__.
-const CLOSED_ROOT = {
-  $id: 'test-dropped-keys-closed-root',
-  $configurationModule: 'closedRoot',
-  type: 'object',
-  additionalProperties: false,
-  properties: { enabled: { type: 'boolean', default: false } },
-};
-
 const OPEN = {
   $id: 'test-dropped-keys-open',
   $configurationModule: 'openSection',
@@ -216,12 +207,6 @@ describe('FrameworkConfiguration: keys a closed schema removes', () => {
     );
     expect(config.get('openSection.other')).to.equal(2);
     expect(dropWarnings()).to.deep.equal([]);
-  });
-
-  it('does not report the __file__ tag of a root section', async () => {
-    const { config } = await boot({ closedRoot: { enabled: true, __file__: ['/app/config/app.js'], enabld: false } }, CLOSED_ROOT);
-    expect(config.get('closedRoot')).to.deep.equal({ enabled: true });
-    expect(dropWarnings()).to.deep.equal([{ path: 'closedRoot.enabld', schema: 'test-dropped-keys-closed-root', suggestion: 'enabled' }]);
   });
 
   it('reports a key that set() or merge() brings in at run time, once per key', async () => {

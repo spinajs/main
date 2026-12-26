@@ -320,7 +320,6 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 - It covers every way a value arrives: config files, other sources such as `@spinajs/configuration-db-source`, `set()`, `merge()`, `mergeSource()`, `load()` and a schema registered after boot.
 - It reports removed keys only. A key under a section no schema declares, or under a schema that does not set `additionalProperties: false` there, is kept and not reported.
 - One warning per schema and key for the life of the configuration: a reload, a repeated `set()` or a polled database row does not repeat it.
-- A `__file__` key at the root of a section is not reported.
 - A key inside a `oneOf` or `anyOf` of closed objects is removed by every branch that does not declare it, also when another branch does, and is reported like any other removed key. Describe such a value with one object and `propertyNames`, or with `if` / `then`.
 - The path names every object above the key, map keys included: do not use a secret as a map key.
 - To refuse an unknown key instead, list the allowed keys with `propertyNames: { enum: [...] }` (see [Schemas: refuse unknown keys](#schemas-refuse-unknown-keys)).

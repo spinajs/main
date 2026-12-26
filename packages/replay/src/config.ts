@@ -47,14 +47,14 @@ function limitSchemas(defaults?: ReplayLimits): Record<keyof ReplayLimits, Integ
 }
 
 // propertyNames, not additionalProperties: false: the configuration's removeAdditional would drop a misspelt key silently.
-const closed = (properties: Record<string, unknown>, extra: readonly string[] = []): Record<string, unknown> => ({ type: 'object', propertyNames: { enum: [...Object.keys(properties), ...extra] }, properties });
+const closed = (properties: Record<string, unknown>): Record<string, unknown> => ({ type: 'object', propertyNames: { enum: Object.keys(properties) }, properties });
 
 export const REPLAY_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/replay.configuration.schema.json',
   $configurationModule: 'replay',
   description: 'Replay limits (replay.*), overridden per domain (replay.domains.<domain>.*)',
-  // No defaults under domains: there they would hide replay.*. A tree built by hand may still tag the section with __file__.
-  ...closed({ ...limitSchemas(REPLAY_DEFAULTS), domains: { type: 'object', propertyNames: { pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' }, additionalProperties: closed(limitSchemas()) } }, ['__file__']),
+  // No defaults under domains: there they would hide replay.*.
+  ...closed({ ...limitSchemas(REPLAY_DEFAULTS), domains: { type: 'object', propertyNames: { pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' }, additionalProperties: closed(limitSchemas()) } }),
 };
 
 // At import as well: a CLI process resolves its Configuration before it imports a command that loads this package.

@@ -16,7 +16,7 @@ const withSchemas = (schemas: Record<string, unknown>, modules: { module: string
 
 describe('generateConfigDeclarations', () => {
   it('flattens schemas into leaf and node paths', () => {
-    const paths = leafPaths({ type: 'object', properties: { timeoutMs: { type: 'integer' }, nested: { type: 'object', properties: { a: { type: 'string' } } }, __file__: { type: 'string' } } }, 'hooks');
+    const paths = leafPaths({ type: 'object', properties: { timeoutMs: { type: 'integer' }, nested: { type: 'object', properties: { a: { type: 'string' } } } } }, 'hooks');
     expect(paths.map((p) => p.path)).to.deep.equal(['hooks.timeoutMs', 'hooks.nested', 'hooks.nested.a']);
   });
 
