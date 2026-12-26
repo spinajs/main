@@ -26,7 +26,10 @@ const publishedBefore = (before: number) =>
     this.where('Status', 'published').where('PublishedAt', '<', before);
   };
 
-/** Every statement on queue_outbox. Every write after the insert is fenced by the RowLease columns. */
+/**
+ * Every statement on queue_outbox except those of deleteOutboxMessages(). What the relay writes under a claim is fenced
+ * by the RowLease columns; purgePublished() is not.
+ */
 export class OutboxStore {
   protected readonly lease: RowLease;
 

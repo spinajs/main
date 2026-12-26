@@ -1,6 +1,6 @@
 # Outbox table and classes
 
-The [transactional outbox](10-outbox.md) keeps its messages in the `queue_outbox` table and works through three classes: `OutboxWriter` writes a row, `OutboxRelay` publishes it, `OutboxStore` holds every statement on the table. An app that only emits needs none of them. Use this page to write an admin tool for dead rows, to drive the relay in a test or a separate process, or to read the table with SQL.
+The [transactional outbox](10-outbox.md) keeps its messages in the `queue_outbox` table and works through three classes: `OutboxWriter` writes a row, `OutboxRelay` publishes it, `OutboxStore` holds the statements on the table, except those of `deleteOutboxMessages()`. An app that only emits needs none of them. Use this page to write an admin tool for dead rows, to drive the relay in a test or a separate process, or to read the table with SQL.
 
 ## Schema
 
