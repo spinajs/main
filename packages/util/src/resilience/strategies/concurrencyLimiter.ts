@@ -27,13 +27,6 @@ export interface ConcurrencyLimiterStats {
 
 export type ConcurrencyLimiterStrategy<T> = ResilienceStrategy<T> & { readonly stats: ConcurrencyLimiterStats };
 
-interface Waiter {
-  resolve: () => void;
-  reject: (e: unknown) => void;
-  onAbort?: () => void;
-  signal?: AbortSignal;
-}
-
 /**
  * Bounds the number of concurrent executions ( bulkhead isolation ). Extra calls either queue
  * ( up to `QueueLimit` ) or are rejected with {@link RateLimiterRejectedException}. The returned strategy's
@@ -46,7 +39,8 @@ export function concurrencyLimiterStrategy<T>(options: ConcurrencyLimiterStrateg
   let active = 0;
   let peak = 0;
   let runs = 0;
-  const queue: Waiter[] = [];
+  /** One function per waiting execution; calling it hands over a permit. */
+  const queue: (() => void)[] = [];
 
   const acquire = (signal: AbortSignal): Promise<void> => {
     if (active < permitLimit) {
@@ -59,34 +53,30 @@ export function concurrencyLimiterStrategy<T>(options: ConcurrencyLimiterStrateg
     }
 
     return new Promise<void>((resolve, reject) => {
-      const waiter: Waiter = { resolve, reject, signal };
-
-      waiter.onAbort = () => {
-        const idx = queue.indexOf(waiter);
-        if (idx >= 0) {
-          queue.splice(idx, 1);
-        }
-        reject(_abortReason(signal));
-      };
-
       if (signal.aborted) {
         reject(_abortReason(signal));
         return;
       }
 
-      signal.addEventListener('abort', waiter.onAbort);
-      queue.push(waiter);
+      const onAbort = () => {
+        queue.splice(queue.indexOf(grant), 1);
+        reject(_abortReason(signal));
+      };
+      const grant = () => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      };
+
+      signal.addEventListener('abort', onAbort);
+      queue.push(grant);
     });
   };
 
   const release = () => {
-    const waiter = queue.shift();
-    if (waiter) {
+    const grant = queue.shift();
+    if (grant) {
       // hand the permit directly to the next waiter ( active stays the same )
-      if (waiter.onAbort && waiter.signal) {
-        waiter.signal.removeEventListener('abort', waiter.onAbort);
-      }
-      waiter.resolve();
+      grant();
     } else {
       active--;
     }

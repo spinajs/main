@@ -575,6 +575,33 @@ describe('resilience - edge cases', () => {
       expect(limiter.stats.runs).to.eq(1);
       expect(limiter.stats.peak).to.eq(1);
     });
+
+    it('drops only the aborted execution from the queue', async () => {
+      const limiter = concurrencyLimiterStrategy<string>({ PermitLimit: 1, QueueLimit: 3 });
+      const pipeline = new ResiliencePipelineBuilder<string>().addStrategy(limiter).build();
+      const release: Record<string, () => void> = {};
+      const start = (name: string, signal?: AbortSignal) => pipeline.execute(() => new Promise<string>((r) => (release[name] = () => r(name))), { Signal: signal });
+      const [granted, waiting] = [new AbortController(), new AbortController()];
+
+      const a = start('a');
+      const b = start('b', granted.signal);
+      const c = start('c', waiting.signal);
+      const d = start('d');
+      waiting.abort(new Error('c gave up'));
+      await expect(c).to.be.rejectedWith('c gave up');
+      expect(limiter.stats.queued).to.eq(2);
+
+      release.a();
+      expect(await a).to.eq('a');
+      granted.abort();
+      expect(limiter.stats.queued).to.eq(1);
+
+      release.b();
+      expect(await b).to.eq('b');
+      release.d();
+      expect(await d).to.eq('d');
+      expect(limiter.stats).to.include({ active: 0, queued: 0, runs: 3 });
+    });
   });
 
   describe('fallback', () => {
