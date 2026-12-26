@@ -99,7 +99,7 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - **`DI.dispose()` closes every renderer.** Call it at the end of a script or at shutdown; until then the browser keeps the Node process alive. `dispose()` on one renderer fails the renders others still run with the same options.
 - **Everything in the served directory is reachable** from the page while it renders. The server listens on `127.0.0.1` only and closes after each render. Keep secrets out of template and asset directories.
 - **CSP is bypassed** on every page (`setBypassCSP(true)`), so inline scripts and styles in templates run. For HTML that users write, see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
-- **Timeouts close the page, not the browser.** When `renderTimeout` passes, the watchdog closes the page and the pending Puppeteer call rejects. Other renders on the same browser continue.
+- **Timeouts close the page, not the browser.** When `renderTimeout` passes, the watchdog closes the page and the pending Puppeteer call rejects. Other renders on the same browser continue. A page that hangs during `page.screenshot()` is the exception: Puppeteer closes and opens no page until that call ends, at the latest after `args.protocolTimeout` (180 s by default), so other renders wait too.
 - **Progress callbacks are fire-and-forget.** `onProgress` is never awaited and its errors are swallowed. Phases: `starting`, `preparing`, `loading`, `rendering`, `done` or `failed`. See [Render progress](../templates-puppeteer/02-render-progress.md) for the counters and the `__spinajs_progress__:` console protocol.
 
 ## Best practices
