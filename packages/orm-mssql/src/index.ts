@@ -1,6 +1,6 @@
 import { MsSqlSqlExpressions } from './expressions.js';
 import { MsSqlClockQueryCompiler } from './clock.js';
-import { DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
+import { DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, OrmException, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
 import { MsSqlTransactions } from './transactions.js';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -129,7 +129,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     // The context comes from the base driver; only this driver's `_begin` populates it, so
     // it must be narrowed from ITransactionContext to read `request`.
     const txContext = this.Transactions.Ambient as IMsSqlTransactionContext | undefined;
-    const req = txContext ? txContext.transaction.request() : this._connectionPool.request();
+    const req = txContext ? txContext.transaction.request() : this.connectedPool().request();
 
     finalQuery = toNamedParameters(finalQuery, params?.length ?? 0);
     this.toDriverParams(params).forEach((value, index) => req.input(`p${index}`, value));
@@ -159,7 +159,7 @@ export class MsSqlOrmDriver extends SqlDriver {
 
   /** The rows of one statement in tedious's stream mode, with the request paused while a batch waits. Leaving early cancels the request. */
   public async *executeStreamOnDb(stmt: string, params: unknown[], options: { batchSize: number }): AsyncGenerator<unknown> {
-    const request = this._connectionPool.request();
+    const request = this.connectedPool().request();
     request.stream = true;
     this.toDriverParams(params).forEach((value, index) => request.input(`p${index}`, value));
 
@@ -180,6 +180,15 @@ export class MsSqlOrmDriver extends SqlDriver {
         await queue.discard();
       }
     }
+  }
+
+  /** Refuses with the code `mssql` gives a pool that is not open, before `connect()` and after `disconnect()`. */
+  private connectedPool(): mssql.ConnectionPool {
+    if (!this._connectionPool) {
+      throw new OrmException(`connection ${this.Options.Name} is not open: connect() did not run, failed, or disconnect() closed it`, undefined, undefined, undefined, new mssql.ConnectionError('Connection not yet open.', 'ENOTOPEN'));
+    }
+
+    return this._connectionPool;
   }
 
   public supportedFeatures(): ISupportedFeature {
@@ -378,7 +387,7 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
-    const transaction = this._connectionPool.transaction();
+    const transaction = this.connectedPool().transaction();
 
     await transaction.begin(options?.isolation ? MSSQL_ISOLATION_LEVELS[options.isolation] : undefined);
 
