@@ -344,9 +344,6 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
         await this.performRender(page, filePath);
 
         progress.phase(RenderPhase.Done);
-      } catch (renderError) {
-        this.Log.error({ error: loggableError(renderError), filePath }, 'Error during rendering for ${filePath}');
-        throw renderError;
       } finally {
         cancelWatchdog();
         removeListeners();
