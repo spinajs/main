@@ -7,7 +7,7 @@ import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBui
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 import { escapeStringLiteral, inlineBindings } from './literals.js';
-import { JoinStatement, quoterOf } from '@spinajs/orm';
+import { generatedKeyColumn, JoinStatement, quoterOf } from '@spinajs/orm';
 import type { IColumnDescriptor, JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 
@@ -789,16 +789,12 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
   protected reportKey(): string | undefined {
     const model = this._builder.getParent().Model;
     const descriptor = model === undefined ? undefined : extractModelDescriptor(model);
-    if (!descriptor) {
+    const column = descriptor ? generatedKeyColumn(descriptor) : undefined;
+    if (!column) {
       return undefined;
     }
 
-    const keys = pkColumns(descriptor);
-    if (keys.length !== 1 || pkGeneration(descriptor, keys[0]) !== 'auto' || descriptor.Columns.find((c) => c.Name === keys[0])?.AutoIncrement !== true) {
-      return undefined;
-    }
-
-    const key = this.Quoter.quote(keys[0]);
+    const key = this.Quoter.quote(column.Name);
     return `${key} = LAST_INSERT_ID(${key})`;
   }
 

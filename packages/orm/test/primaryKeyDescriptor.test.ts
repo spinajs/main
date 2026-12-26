@@ -4,7 +4,8 @@ import { BelongsTo, Connection, HasMany, Primary } from '../src/decorators.js';
 import { ModelBase } from '../src/model.js';
 import { extractModelDescriptor } from '../src/descriptor.js';
 import { SingleRelation } from '../src/relation-objects.js';
-import { pkGeneration, generateClientSideKeys, assertAssignedKeys } from '../src/primary-keys.js';
+import type { IColumnDescriptor, IModelDescriptor } from '../src/interfaces.js';
+import { pkGeneration, generateClientSideKeys, generatedKeyColumn, assertAssignedKeys } from '../src/primary-keys.js';
 
 @Connection('sqlite')
 class SinglePkModel extends ModelBase {
@@ -107,6 +108,16 @@ describe('@Primary generation strategies', () => {
 
   it('records assigned', () => {
     expect(pkGeneration(extractModelDescriptor(GenAssignedKeyModel)!, 'Code')).to.equal('assigned');
+  });
+
+  it('generatedKeyColumn returns only a lone auto key the database numbers', () => {
+    const withColumns = (model: typeof ModelBase, columns: Array<Partial<IColumnDescriptor>>): IModelDescriptor => ({ ...extractModelDescriptor(model)!, Columns: columns as IColumnDescriptor[] });
+
+    expect(generatedKeyColumn(withColumns(GenAutoKeyModel, [{ Name: 'Id', AutoIncrement: true }]))?.Name).to.equal('Id');
+    expect(generatedKeyColumn(withColumns(GenAutoKeyModel, [{ Name: 'Id', AutoIncrement: false }]))).to.equal(undefined);
+    expect(generatedKeyColumn(withColumns(GenUuidKeyModel, [{ Name: 'Id', AutoIncrement: true }]))).to.equal(undefined);
+    expect(generatedKeyColumn(withColumns(CompositePkModel, [{ Name: 'TenantId', AutoIncrement: true }, { Name: 'Code' }]))).to.equal(undefined);
+    expect(generatedKeyColumn(withColumns(NoPkModel, [{ Name: 'Name' }]))).to.equal(undefined);
   });
 
   it('generateClientSideKeys fills an unset uuid key with a canonical v4 uuid', () => {
