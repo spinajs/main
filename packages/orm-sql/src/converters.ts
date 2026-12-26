@@ -13,11 +13,11 @@ export class SqlSetConverter extends SetValueConverter {
     return value;
   }
 
-  public fromDB(value: string | string[]): string[] | null {
+  public fromDB(value: string | string[] | null): string[] | null {
     if (typeof value === 'string') {
-      return value.split(',');
+      return value === '' ? [] : value.split(',');
     }
-    return value ?? [value];
+    return value ?? null;
   }
 }
 
