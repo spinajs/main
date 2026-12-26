@@ -7,5 +7,5 @@
 row now also puts `@UpdatedAt` back.
 
 Migration: code that calls `insertOrUpdate()` on a model built with `new` and relies on `RowsAffected: 0` when the row does
-not exist calls `update()` instead. A model with only key columns now gets `UniqueViolation` when its row exists; call
+not exist calls `update()` instead. A model with no column besides its key and its version now gets `UniqueViolation` when its row exists; call
 `insert(InsertBehaviour.InsertOrIgnore)` for it.

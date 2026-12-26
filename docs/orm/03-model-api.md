@@ -214,7 +214,7 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
   - A loaded model whose row was deleted since is not inserted again: `RowsAffected: 0`.
   - The `beforeUpdate` hooks run first, then the insert hooks; `afterUpdate` runs only when a row was updated.
   - Two callers that insert the same key at once: one gets `UniqueViolation`.
-  - `UniqueViolation` is also the answer when a row with the key exists and the UPDATE could not reach it: a row of another tenant (as with `insert()`), or a model with only key columns, which has nothing to update. Use `insert(InsertBehaviour.InsertOrIgnore)` for the latter. On MySQL a connection that turns off mysql2's default `FOUND_ROWS` flag also gets it for a row that already holds the same values.
+  - `UniqueViolation` is also the answer when a row with the key exists and the UPDATE could not reach it: a row of another tenant (as with `insert()`), or a model with no column besides its key and its version, which has nothing to update. Use `insert(InsertBehaviour.InsertOrIgnore)` for the latter. On MySQL a connection that turns off mysql2's default `FOUND_ROWS` flag also gets it for a row that already holds the same values.
   - A new tenant model must carry its tenant column and run inside that tenant: the UPDATE is refused otherwise.
   - A new `@Version()` model whose UPDATE reaches no row throws `OptimisticLockError` and is not inserted.
 - `getOrCreate(pk, data)` uses `pk` only for the lookup. The new model gets its key from `data` or from the database.
