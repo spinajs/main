@@ -500,7 +500,7 @@ export class Orm extends AsyncService {
           return;
         }
 
-        const type = _.isString(declared) ? declared : (extractModelDescriptor(declared)?.Name ?? declared.name);
+        const type = _.isString(declared) ? declared : declared.name;
         const found = this.Models.find((y) => y.name === type);
 
         if (!found) {

@@ -88,7 +88,7 @@ export function relationKeys(rel: DecoratorInfo, member: string, owner: string, 
       },
     });
   }
-  // BelongsTo and ForwardBelongsTo take (target, foreignKey?, primaryKey?).
+  // BelongsTo takes (target, foreignKey?, primaryKey?).
   return omitUndefined({ foreignKey: stringValue(rel.args[1], ctx) ?? `${member.toLowerCase()}_id`, primaryKey: stringValue(rel.args[2], ctx) });
 }
 

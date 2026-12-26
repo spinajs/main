@@ -1,4 +1,4 @@
-import { ModelBase, Model, Connection, Primary, BelongsTo, HasMany, HasManyToMany, ForwardBelongsTo, Relation, SingleRelation } from '@spinajs/orm';
+import { ModelBase, Model, Connection, Primary, BelongsTo, HasMany, HasManyToMany, Relation, SingleRelation } from '@spinajs/orm';
 import { AccessResource } from '@spinajs/authz-orm';
 
 @Model('tags') export class Tag extends ModelBase<Tag> { @Primary() public Id: number; public Name: string }
@@ -13,7 +13,7 @@ export class Post extends ModelBase<Post> {
   public Body?: string;
   public PublishedAt: Date | null;
   @BelongsTo('User') public Owner: SingleRelation<ModelBase>;
-  @ForwardBelongsTo({ forwardRef: () => Tag }) public MainTag: SingleRelation<Tag>;
+  @BelongsTo('Tag') public MainTag: SingleRelation<Tag>;
   @HasMany(Tag) public Tags: Relation<Tag, Post>;
   @HasManyToMany(PostTag, Tag) public AllTags: Relation<Tag, Post>;
 }
