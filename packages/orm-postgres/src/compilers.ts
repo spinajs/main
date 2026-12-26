@@ -2,7 +2,7 @@
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
 import { SqlLimitQueryCompiler, SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { POSTGRES_NOW_SQL } from './clock.js';
@@ -10,11 +10,7 @@ import { policiesExist } from './catalog.js';
 
 @NewInstance()
 export class PostgresTableExistsCompiler implements TableExistsCompiler {
-  constructor(protected builder: TableExistsQueryBuilder) {
-    if (builder === null) {
-      throw new Error('table exists query builder cannot be null');
-    }
-  }
+  constructor(protected builder: TableExistsQueryBuilder) {}
 
   public compile(): ICompilerOutput {
     // `Database` on this builder plays the role a schema plays in postgres: one server
@@ -71,12 +67,7 @@ export class PostgresLimitQueryCompiler extends SqlLimitQueryCompiler {
 }
 
 @NewInstance()
-@Inject(Container)
 export class PostgresInsertQueryCompiler extends SqlInsertQueryCompiler {
-  constructor(container: IContainer, builder: InsertQueryBuilder) {
-    super(container, builder);
-  }
-
   public compile() {
     if (this._builder.Replace) {
       throw new NotSupported(`insert into ${this._builder.Table} with orReplace() is not supported on PostgreSQL, which has no statement that replaces a row: use onDuplicate().update() (InsertBehaviour.InsertOrUpdate)`);
@@ -264,10 +255,6 @@ export class PostgresAlterColumnQueryCompiler extends SqlAlterColumnQueryCompile
   @Logger('ORM')
   protected Log: Log;
 
-  protected _columnDefinition(): ICompilerOutput {
-    return this.container.resolve<ColumnQueryCompiler>(ColumnQueryCompiler, [this.builder]).compile();
-  }
-
   protected _add(definition: string): string | null {
     if (this.builder.AfterColumn) {
       // AFTER is MySQL-only; postgres appends columns at the end and offers no placement
@@ -380,13 +367,8 @@ export class PostgresTableAliasCompiler implements TableAliasCompiler {
 }
 
 @NewInstance()
-@Inject(Container)
 export class PostgresCreateViewCompiler extends SqlCreateViewQueryCompiler {
   protected Engine = 'postgres';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
 
   protected _replace(): string {
     return this.builder.Replace ? 'OR REPLACE' : '';

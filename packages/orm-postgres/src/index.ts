@@ -3,7 +3,7 @@ import { PostgresSqlExpressions } from './expressions.js';
 import { PostgresClockQueryCompiler } from './clock.js';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, ClockQueryCompiler, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, OrmException, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CatalogReader, WriteOutcomeUnknown } from '@spinajs/orm';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, ClockQueryCompiler, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, OrmException, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CatalogReader, WriteOutcomeUnknown } from '@spinajs/orm';
 import { PostgresTransactions } from './transactions.js';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
@@ -14,7 +14,7 @@ import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTabl
 import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresSessionSettingStatement, PostgresRoleMembershipStatement, PostgresPolicyExistsStatement, PostgresLiteralQuoter, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
 import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
-import { PostgresDatetimeValueConverter, PostgresJsonValueConverter } from './converters.js';
+import { PostgresDatetimeValueConverter } from './converters.js';
 import { normalizePostgresPlan } from './explain.js';
 import type { IDriverOptions, QueryPlan } from '@spinajs/orm';
 import { PostgresMigrationLock } from './migration-lock.js';
@@ -482,7 +482,6 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Container.register(PostgresSessionSettingsCompiler).as(SessionSettingsQueryCompiler);
     this.Container.register(PostgresLiteralQuoter).as(LiteralQuoter);
     this.Container.register(PostgresDatetimeValueConverter).as(DatetimeValueConverter);
-    this.Container.register(PostgresJsonValueConverter).as(JsonValueConverter);
     this.Container.register(PostgresClockQueryCompiler).as(ClockQueryCompiler);
     this.Container.register(PostgresJoinStatement).as(JoinStatement);
     this.Container.register(PostgresDateTimeWrapper).as(DateTimeWrapper);

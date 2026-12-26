@@ -1,10 +1,12 @@
+// Registers the Log implementation: orm and di know only the abstract class, and a CLI command may load nothing else that brings it.
+import '@spinajs/log';
 import { NotSupported } from '@spinajs/exceptions';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SqliteSqlExpressions } from './expressions.js';
 import { createTableParts, definedColumn, modifiedDefinition } from './rebuild.js';
 import { SqliteTableKeyOperations } from './table-key-operations.js';
 import { SqliteCatalogReader } from './catalog-reader.js';
-import { SqliteTableExistsCompiler, SqliteSchemaExistsCompiler, SqliteTablesInCompiler, SqliteColumnCompiler, SqliteTableQueryCompiler, SqliteOrderByCompiler, SqliteInsertQueryCompiler, SqliteTruncateTableQueryCompiler, SqliteAlterColumnQueryCompiler, SqliteCreateDatabaseQueryCompiler, SqliteDropDatabaseQueryCompiler, SqliteCreateViewCompiler, SqliteLimitQueryCompiler, SqliteIndexQueryCompiler, SqliteTableCloneQueryCompiler } from './compilers.js';
+import { SqliteTableExistsCompiler, SqliteSchemaExistsCompiler, SqliteTablesInCompiler, SqliteColumnCompiler, SqliteTableQueryCompiler, SqliteInsertQueryCompiler, SqliteTruncateTableQueryCompiler, SqliteAlterColumnQueryCompiler, SqliteCreateDatabaseQueryCompiler, SqliteDropDatabaseQueryCompiler, SqliteCreateViewCompiler, SqliteLimitQueryCompiler, SqliteIndexQueryCompiler, SqliteTableCloneQueryCompiler } from './compilers.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
@@ -30,7 +32,7 @@ export { SqliteClockQueryCompiler } from './clock.js';
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
+import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
 import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
@@ -540,7 +542,6 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteColumnCompiler).as(ColumnQueryCompiler);
     this.Container.register(SqliteAlterColumnQueryCompiler).as(AlterColumnQueryCompiler);
     this.Container.register(SqliteTableQueryCompiler).as(TableQueryCompiler);
-    this.Container.register(SqliteOrderByCompiler).as(OrderByQueryCompiler);
     this.Container.register(SqlLiteJoinStatement).as(JoinStatement);
     this.Container.register(SqlOnConflictQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(SqliteInsertQueryCompiler).as(InsertQueryCompiler);

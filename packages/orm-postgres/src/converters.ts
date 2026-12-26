@@ -1,4 +1,4 @@
-import { IColumnDescriptor, IDateTimeConverterOptions, IDehydrateOptions, JsonValueConverter, ModelBase } from '@spinajs/orm';
+import { IColumnDescriptor, IDateTimeConverterOptions, IDehydrateOptions, ModelBase } from '@spinajs/orm';
 import { IsoDatetimeValueConverter } from '@spinajs/orm-sql';
 
 const PG_NUMERIC_TYPES = ['int2', 'int4', 'int8', 'numeric', 'float4', 'float8'];
@@ -21,6 +21,3 @@ export class PostgresDatetimeValueConverter extends IsoDatetimeValueConverter {
     return PG_NUMERIC_TYPES.includes(column.Type) || super.isNumericColumn(column);
   }
 }
-
-/** {@link JsonValueConverter} already reads what node-postgres parsed from json / jsonb; kept as the driver's registered name. */
-export class PostgresJsonValueConverter extends JsonValueConverter {}

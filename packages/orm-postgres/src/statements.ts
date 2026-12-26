@@ -1,4 +1,4 @@
-import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { Autoinject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IdentifierQuoter, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
 import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder, WrapStatement } from '@spinajs/orm';
@@ -36,12 +36,7 @@ export class DoubleQuoteIdentifierQuoter extends IdentifierQuoter {
 }
 
 @NewInstance()
-@Inject(Container)
 export class PostgresLiteralQuoter extends SqlLiteralQuoter {
-  constructor(container: IContainer) {
-    super(container);
-  }
-
   /**
    * An array becomes an untyped array literal (`'{"a","b"}'`), not `ARRAY['a', 'b']`: postgres
    * takes its element type from the column, as for a bound array, where `ARRAY[...]` is text[].

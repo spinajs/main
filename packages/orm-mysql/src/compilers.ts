@@ -1,15 +1,11 @@
-import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { Autoinject, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, ICompilerOutput, InsertQueryBuilder, IWithRecursiveBuilder, LiteralQuoter, TableAliasCompiler } from '@spinajs/orm';
+import { ColumnType, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, ICompilerOutput, IWithRecursiveBuilder, LiteralQuoter, TableAliasCompiler } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlInsertQueryCompiler, SqlSelectQueryCompiler } from '@spinajs/orm-sql';
 
 @NewInstance()
 export class MySqlTableExistsCompiler implements TableExistsCompiler {
-  constructor(protected builder: TableExistsQueryBuilder) {
-    if (builder === null) {
-      throw new Error('table exists query builder cannot be null');
-    }
-  }
+  constructor(protected builder: TableExistsQueryBuilder) {}
 
   public compile(): ICompilerOutput {
     if (this.builder.Database) {
@@ -61,13 +57,8 @@ export class MySqlTablesInCompiler implements TablesInCompiler {
 }
 
 @NewInstance()
-@Inject(Container)
 export class MySqlCreateViewCompiler extends SqlCreateViewQueryCompiler {
   protected Engine = 'mysql';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
 
   protected _replace(): string {
     return this.builder.Replace ? 'OR REPLACE' : '';
@@ -105,12 +96,7 @@ export class MySqlSelectQueryCompiler extends SqlSelectQueryCompiler {
 
 /** MySQL spells an insert-or-replace as its own statement, not as a modifier of INSERT. */
 @NewInstance()
-@Inject(Container)
 export class MySqlInsertQueryCompiler extends SqlInsertQueryCompiler {
-  constructor(container: IContainer, builder: InsertQueryBuilder) {
-    super(container, builder);
-  }
-
   protected into() {
     const table = this._container.resolve(TableAliasCompiler).compile(this._builder);
 

@@ -1,8 +1,8 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, TableCloneQueryCompiler, CloneTableQueryBuilder, SelectQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder } from '@spinajs/orm';
+import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, TableCloneQueryCompiler, CloneTableQueryBuilder, SelectQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
-import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
+import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { MSSQL_NOW_SQL } from './clock.js';
 import { connectionSchema, msSqlTableName, otherCatalog, schemaPredicate } from './statements.js';
@@ -166,11 +166,7 @@ export class MsSqlInsertQueryCompiler extends SqlInsertQueryCompiler {
 
 @NewInstance()
 export class MsSqlTableExistsCompiler implements TableExistsCompiler {
-  constructor(protected builder: TableExistsQueryBuilder) {
-    if (builder === null) {
-      throw new Error('table exists query builder cannot be null');
-    }
-  }
+  constructor(protected builder: TableExistsQueryBuilder) {}
 
   public compile(): ICompilerOutput {
     const catalog = otherCatalog(this.builder.Database, this.builder.Driver.Options.Database);
@@ -260,25 +256,6 @@ export class MsSqlCreateDatabaseQueryCompiler extends CreateDatabaseCompiler {
 }
 
 @NewInstance()
-export class MsSqlDropDatabaseQueryCompiler extends DropDatabaseCompiler {
-  @Autoinject(IdentifierQuoter)
-  public Quoter: IdentifierQuoter;
-
-  constructor(protected builder: DropDatabaseQueryBuilder) {
-    super();
-  }
-
-  public compile(): ICompilerOutput {
-    const exists = this.builder.Exists ? ' IF EXISTS' : '';
-
-    return {
-      bindings: [],
-      expression: `DROP DATABASE${exists} ${this.Quoter.quote(this.builder.Name)}`,
-    };
-  }
-}
-
-@NewInstance()
 export class MsSqlLimitCompiler extends SqlLimitQueryCompiler {
 
   public compile(): ICompilerOutput {
@@ -312,24 +289,6 @@ export class MsSqlLimitCompiler extends SqlLimitQueryCompiler {
 }
 
 @NewInstance()
-export class MsSqlOrderByCompiler extends SqlOrderByQueryCompiler {
-  public compile(): ICompilerOutput {
-    const sorts = this._builder.getSorts();
-    let stmt = '';
-    const bindings = [] as unknown[];
-
-    if (sorts.length > 0) {
-      stmt = ` ORDER BY ${sorts.map((sort) => `${sort.tableAlias ? `${this.Quoter.quote(sort.tableAlias)}.` : ''}${this.Quoter.quote(sort.column)} ${sort.order.toLowerCase() === 'asc' ? 'ASC' : 'DESC'}`).join(', ')}`;
-    }
-
-    return {
-      bindings,
-      expression: stmt,
-    };
-  }
-}
-
-@NewInstance()
 export class MsSqlTableQueryCompiler extends SqlTableQueryCompiler {
   public compile(): ICompilerOutput[] {
     const _table = this._table();
@@ -353,12 +312,6 @@ export class MsSqlTableQueryCompiler extends SqlTableQueryCompiler {
       }
 
       return expr;
-    }).join(',');
-  }
-
-  protected _foreignKeys() {
-    return this.builder.ForeignKeys.map((f) => {
-      return this.container.resolve(ForeignKeyQueryCompiler, [f]).compile().expression;
     }).join(',');
   }
 
@@ -479,19 +432,9 @@ export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
 
 @NewInstance()
 export class MsSqlDeleteQueryCompiler extends SqlDeleteQueryCompiler {
-  public compile() {
-    this.refuseAggregateConditions();
-    const _bindings = [];
-    const _from = this.from();
-    const _where = this.where(this._builder);
-    const _expression = _from + (_where.expression ? ` WHERE ${_where.expression}` : '');
-
-    _bindings.push(...(_where.bindings ?? []));
-
-    return {
-      bindings: _bindings,
-      expression: _expression.trim(),
-    };
+  /** `from()` writes the limit, as `DELETE TOP (n)`. */
+  protected limit(): ICompilerOutput {
+    return { bindings: [], expression: '' };
   }
 
   protected from() {
@@ -542,13 +485,8 @@ export class MsSqlIndexQueryCompiler extends SqlIndexQueryCompiler {
 }
 
 @NewInstance()
-@Inject(Container)
 export class MsSqlCreateViewCompiler extends SqlCreateViewQueryCompiler {
   protected Engine = 'mssql';
-
-  constructor(container: Container, builder: CreateViewQueryBuilder) {
-    super(container, builder);
-  }
 
   protected _replace(): string {
     return this.builder.Replace ? 'OR ALTER' : '';

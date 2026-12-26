@@ -1,4 +1,4 @@
-import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { Autoinject, NewInstance } from '@spinajs/di';
 import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult } from '@spinajs/orm';
 import { _columnWrap, SqlDateTimeWrapper, SqlLiteralQuoter, SqlTextWrapper } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
@@ -43,12 +43,7 @@ export class MySqlInSetStatement extends InSetStatement {
 }
 
 @NewInstance()
-@Inject(Container)
 export class MySqlLiteralQuoter extends SqlLiteralQuoter {
-  constructor(container: IContainer) {
-    super(container);
-  }
-
   // mysql reads a backslash inside a literal as an escape, so doubling quotes alone is not enough
   protected quoteString(value: string): string {
     return mysql.escape(value);
