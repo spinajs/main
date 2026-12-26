@@ -236,7 +236,12 @@ export class StompQueueClient extends StompConnection {
       const handlers: ISubscriptionDescriptor['handlers'] = new Map([[channelOrMessage, callback]]);
       const desc: ISubscriptionDescriptor = {
         channel: c,
-        callback: (e) => Promise.all([...handlers.values()].map((h) => h(e))).then(() => undefined),
+        // in turn: the first failure settles the message, which must not happen while another handler still works on it
+        callback: async (e) => {
+          for (const h of [...handlers.values()]) {
+            await h(e);
+          }
+        },
         handlers,
         subscriptionId,
         durable,
