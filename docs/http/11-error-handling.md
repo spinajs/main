@@ -80,6 +80,8 @@ The building blocks of the route error handlers are exported for custom route ch
 | `runErrorHandlers(descriptors, err, ctx, log)` | Runs the handlers without Express and resolves to an `IHandledError`: the `response` when a handler answered, and the `error` that is left or that the response answers. |
 | `answeredAsServerError(err)` | `true` when the error handler answers `err` with the generic 500: no response is mapped for its class chain, or the mapped one is `ServerError` or a subclass. Outside production such a body carries the error's message, which can reveal internals; in production its `detail` is `Internal server error`. A body-parser failure that answers 400 gives `false`. Use it in an `@OnError` handler to replace the body of an unexpected error. |
 
+`createPolicyGate()`, `createActionHandler()` and the chain of `buildRouteHandlers()` record the stage on `res`. For an error of your own Express handler, `createOnErrorHandler()` sees the stage recorded last, or `action` when there is none. To pass another stage, call `runErrorHandlers()` with `stage` in its context.
+
 ### Error map: custom implementation
 
 Two ways to give an exception a status:
