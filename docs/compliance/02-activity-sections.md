@@ -20,7 +20,7 @@ Outside any tenant scope, `'current'` reads every tenant's records too: the read
 
 ## Which trails are read
 
-Every trail `trailNames()` lists (the built-in `default`, `history` and `security`, then the configured ones), each read with `AuditTrail.sinceEach()` in pages of 1000 until the window ends. A section counts page by page and keeps no more than the events it lists, so a long window does not fill memory. A trail this application cannot read (a `LogAuditStore` trail, a store that is not registered) is listed under `unreadable` with the reason, never counted as empty.
+Every trail `trailNames()` lists (the built-in `default`, `history` and `security`, then the configured ones), each read with `AuditTrail.sinceEach()` in pages of 1000 until the window ends. A section counts page by page and keeps no more than the events it lists, so a long window does not fill memory. A trail this application cannot read (a `LogAuditStore` trail, a store that is not registered, a table that no connection has, such as the one of the built-in `history` without `@spinajs/orm-history`) is listed under `unreadable` with the reason, never counted as empty.
 
 A table trail is read on every connection that holds its table: the trail's own, then each other one, where a transaction wrote events beside the audited rows. An event read on another connection names it in its reference (`connection`), because its `seq` is a position on that connection. A connection whose catalog cannot be read fails the bundle instead of being left out. A shipping trail is read from its archive, and only for the trail's own source until #2605 (`v4-fix-audit-orm-archive-about-every-source`) lands: until then, events it buffered on another connection are in the archive but not in the bundle.
 
