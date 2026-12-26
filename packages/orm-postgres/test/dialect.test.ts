@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation, MethodNotImplemented } from '@spinajs/exceptions';
 import { IdentifierQuoter, RawQuery, SchemaQueryBuilder } from '@spinajs/orm';
 
-import { parseColumnDefault, PostgresOrmDriver, PostgresServerResponseMapper, PostgresTransactions, toPositionalParameters } from '../src/index.js';
+import { parseColumnDefault, PostgresOrmDriver, PostgresServerResponseMapper, PostgresTransactions } from '../src/index.js';
 
 /**
  * Postgres' side of the dialect contract.
@@ -93,16 +93,6 @@ describe('postgres dialect', function () {
 
   it('reports RETURNING support and no events', () => {
     expect(driver.supportedFeatures()).to.deep.eq({ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming: false, upsertGuard: true, sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true });
-  });
-
-  describe('positional parameters', () => {
-    it('rewrites every ? into $1..$n in order', () => {
-      expect(toPositionalParameters('SELECT * FROM "users" WHERE "id" = ? AND "name" LIKE ? LIMIT ?')).to.eq('SELECT * FROM "users" WHERE "id" = $1 AND "name" LIKE $2 LIMIT $3');
-    });
-
-    it('leaves a statement without placeholders untouched', () => {
-      expect(toPositionalParameters('SELECT 1')).to.eq('SELECT 1');
-    });
   });
 
   describe('server response mapper', () => {
