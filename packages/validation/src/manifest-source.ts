@@ -181,9 +181,6 @@ export interface ManifestValidationOptions {
 /** Throws `ValidationFailed` for invalid data; may coerce `data` in place. */
 export type ManifestDataValidator = (data: unknown) => void;
 
-// The CJS plugin is callable at runtime, while its types describe the module namespace.
-const withFormats = addFormats as unknown as (ajv: Ajv) => Ajv;
-
 const invalidSchema = (id: string): Error => new Error(`schema ${id} is not a valid JSON Schema`);
 
 /** Validators for one manifest's schemas; each schema compiles once per option set. */
@@ -290,7 +287,7 @@ export class ManifestValidator {
       // `$data` and the keyword plugins as in DataValidator: the closure of a derived argument holds the published body
       // of an explicit `@Schema` class, whose `prohibited`, `range` or `$merge` would otherwise be skipped, and whose
       // `$data` limit would make Ajv refuse the whole argument. `verbose` lets `sanitizeError` find a `$data` rule.
-      ajv = addSpinajsFormats(withFormats(new Ajv({ strict: false, strictNumbers: true, allErrors: true, messages: false, $data: true, verbose: true, coerceTypes: coerce ? 'array' : false })));
+      ajv = addSpinajsFormats(addFormats.default(new Ajv({ strict: false, strictNumbers: true, allErrors: true, messages: false, $data: true, verbose: true, coerceTypes: coerce ? 'array' : false })));
       // Before the plugin hook, as in DataValidator.createAjv(): a code keyword added after it installs every plugin.
       addSafeKeywords(ajv, { uniqueItemProperties: true });
       addKeywordPluginsOnUse(ajv);
