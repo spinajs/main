@@ -1,6 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import '@spinajs/log';
 import { expect } from 'chai';
 import { join } from 'path';
 import { Intl, TranslationSource } from '../src/index.node.js';

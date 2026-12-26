@@ -174,7 +174,6 @@ DI.resolve(Intl).then((intl) => console.log(Object.keys(intl.Locales)));
 - **Load once.** `Intl` reads the sources during its own `resolve()`. Changing a file or a database row afterwards has no effect until the process restarts or your `Intl` subclass reloads (see [Custom `Intl` service](05-custom-intl-service.md#reload-phrases-without-a-restart)).
 - **Locale from the file name.** `pl-PL.json` creates a `pl-PL` table; `__n()` uses the `pl` plural rule for it (see [Plural forms](02-plural-forms.md#important-behaviour)).
 - **Plural objects merge per category.** A later file can add a missing category (`many`) to a plural phrase defined earlier. The categories it leaves out keep the earlier text, so an override lists every category of the language.
-- **Logger required.** Both file sources log every file they find with `this.Log.trace`; without `@spinajs/log` imported, the first found file throws.
 - **Broken files are skipped.** A `.json` file that fails to parse or a `.js` file that throws on load gives a warning and a missing locale; the boot goes on.
 
 ## Best practices
