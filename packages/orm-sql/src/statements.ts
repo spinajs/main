@@ -868,7 +868,7 @@ export class SqlColumnMethodStatement extends ColumnMethodStatement {
   public Quoter: IdentifierQuoter;
 
   public clone(): SqlColumnMethodStatement {
-    return _carryQuoter(new SqlColumnMethodStatement(this._column, this._method, this._alias, this._tableAlias!), this);
+    return _carryQuoter(new (this.constructor as typeof SqlColumnMethodStatement)(this._column, this._method, this._alias, this._tableAlias!), this);
   }
 
   public build(): IQueryStatementResult {
@@ -878,7 +878,7 @@ export class SqlColumnMethodStatement extends ColumnMethodStatement {
       _exprr = `${this._method}(${this._column})`;
     } else {
       // a joined table may have the same column (a count through belongs-to joins)
-      _exprr = `${this._method}(${_columnWrap(this.Quoter, this._column as string, this._tableAlias)})`;
+      _exprr = `${this._method}(${this.argument(_columnWrap(this.Quoter, this._column as string, this._tableAlias))})`;
     }
 
     if (this._alias) {
@@ -889,6 +889,11 @@ export class SqlColumnMethodStatement extends ColumnMethodStatement {
       Bindings: [] as any[],
       Statements: [_exprr],
     };
+  }
+
+  /** What the method is applied to, for the quoted `column`. */
+  protected argument(column: string): string {
+    return column;
   }
 }
 

@@ -1,5 +1,6 @@
 import { Browser, default as puppeteer, LaunchOptions } from 'puppeteer';
 import { Log } from '@spinajs/log';
+import { noop } from '@spinajs/util';
 
 /**
  * Lazily launches and pools a single Chromium browser, reused across renders and
@@ -47,6 +48,9 @@ export class BrowserPool {
 
   /** Close and drop the pooled browser. Best-effort: force-kills if a graceful close fails. */
   public async dispose(): Promise<void> {
+    // a launch in flight sets `pooled` only when it ends; its failure belongs to the callers of acquire()
+    await this.launchPromise?.catch(noop);
+
     if (!this.pooled) {
       return;
     }
