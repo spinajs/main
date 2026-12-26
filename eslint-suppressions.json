@@ -3283,9 +3283,6 @@
     }
   },
   "packages/email-smtp-transport/src/index.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    },
     "complexity": {
       "count": 1
     }
@@ -3385,9 +3382,6 @@
   },
   "packages/fs-ftp/src/index.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
