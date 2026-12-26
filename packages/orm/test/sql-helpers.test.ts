@@ -2,28 +2,9 @@ import * as chai from 'chai';
 import 'mocha';
 import { InvalidArgument } from '@spinajs/exceptions';
 
-import { OrmDriver } from '../src/driver.js';
-import { everyNthCall, insertChunked, isSqlFragment, rowsAffected, sql } from '../src/sql-helpers.js';
+import { everyNthCall, isSqlFragment, rowsAffected, sql } from '../src/sql-helpers.js';
 
 const expect = chai.expect;
-
-const recordingDriver = (limits: { MaxBindings?: number; MaxInsertRows?: number }) => {
-  const statements: object[][] = [];
-  const driver = {
-    MaxBindings: Number.POSITIVE_INFINITY,
-    MaxInsertRows: Number.POSITIVE_INFINITY,
-    ...limits,
-    insert: () => ({
-      into: () => ({
-        values: (rows: object[]) => {
-          statements.push(rows);
-          return Promise.resolve({ RowsAffected: rows.length });
-        },
-      }),
-    }),
-  };
-  return { driver: driver as unknown as OrmDriver, statements };
-};
 
 describe('sql helpers', () => {
   describe('rowsAffected', () => {
@@ -36,28 +17,6 @@ describe('sql helpers', () => {
       for (const r of [undefined, null, [], {}, { RowsAffected: '1' }, { RowsAffected: NaN }]) {
         expect(rowsAffected(r)).to.equal(0);
       }
-    });
-  });
-
-  describe('insertChunked', () => {
-    const rows = Array.from({ length: 10 }, (_, i) => ({ a: i, b: i, c: i }));
-
-    it('splits rows by the driver binding limit', async () => {
-      const { driver, statements } = recordingDriver({ MaxBindings: 9 });
-      expect(await insertChunked(driver, 't', rows)).to.equal(10);
-      expect(statements.map((s) => s.length)).to.deep.equal([3, 3, 3, 1]);
-    });
-
-    it('splits rows by the driver row limit', async () => {
-      const { driver, statements } = recordingDriver({ MaxInsertRows: 4 });
-      await insertChunked(driver, 't', rows);
-      expect(statements.map((s) => s.length)).to.deep.equal([4, 4, 2]);
-    });
-
-    it('sends one statement when the driver sets no limit', async () => {
-      const { driver, statements } = recordingDriver({});
-      await insertChunked(driver, 't', rows);
-      expect(statements.map((s) => s.length)).to.deep.equal([10]);
     });
   });
 

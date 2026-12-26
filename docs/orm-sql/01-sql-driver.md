@@ -48,7 +48,7 @@ The SQL is the log message; bindings go to the structured `bindings` field only,
 | `SupportedIsolationLevels` | `OrmDriver` | when transactions take an isolation level | Empty by default: every explicit level is rejected. |
 | `poolMetrics()`, `isRetryableError()` | `OrmDriver` | optional | Pool gauges; which errors `Lifecycle.withReconnect()` retries. |
 | `lockTableShared(table)` | a `Transactions` subclass, registered `.as(Transactions)` in `resolve()` | optional | Keeps other writers off a table until the transaction ends. Call `this.assertInTransaction('lockTableShared')` first. The base `Transactions` throws `NotSupported`. |
-| `MaxBindings`, `MaxInsertRows` | `OrmDriver` | when the server has limits | Parameters per statement and rows per `VALUES` list; `InsertQueryBuilder`, `insertChunked()` and `deleteChunked()` stay under them. Default `Infinity`. |
+| `MaxBindings`, `MaxInsertRows` | `OrmDriver` | when the server has limits | Parameters per statement and rows per `VALUES` list; `InsertQueryBuilder` splits its rows to stay under them. Default `Infinity`. |
 | `SqlExpressions` registration | `OrmDriver` registers the base | always | Register your subclass `.as(SqlExpressions)` in `resolve()`; the base throws `NotSupported` from every method. See [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions). |
 | `executeStreamOnDb(stmt, params, { batchSize })` | `SqlDriver` | when `streaming` is `true` | The rows of one statement as an async iterable, read from a cursor. The base throws `StreamNotSupported`. See [Streaming](#streaming). |
 | `execute(builder)` | `SqlDriver` | no | Compile, log, measure, send. |
