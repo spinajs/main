@@ -319,17 +319,15 @@ export class HttpServer extends AsyncService {
     const where = path !== undefined ? '${port}' : host ? '${host}:${port}' : 'port ${port} on all interfaces';
 
     await new Promise<void>((res, rej) => {
-      // .once, removed on success, so repeated start()/restart never accumulates
-      // 'error' listeners on the reused server object.
+      // Each removes the other: the server object is reused, so a listener left behind would run again on the next start().
       const onError = (err: any) => {
+        this.Server.removeListener('listening', onListening);
         if (err.code === 'EADDRINUSE') {
           this.Log.error({ port, host }, `----- ${where} is busy -----`);
         }
         rej(err);
       };
-      this.Server.once('error', onError);
-
-      this.Server.listen(path !== undefined ? { path } : { port, host }, () => {
+      const onListening = () => {
         this.Server.removeListener('error', onError);
         this._state = LifecycleState.Listening;
         this._emit('http.server.listening');
@@ -338,7 +336,10 @@ export class HttpServer extends AsyncService {
         }
         this.Log.info({ port, host }, `Server started at ${where}`);
         res();
-      });
+      };
+
+      this.Server.once('error', onError);
+      this.Server.listen(path !== undefined ? { path } : { port, host }, onListening);
     });
   }
 
