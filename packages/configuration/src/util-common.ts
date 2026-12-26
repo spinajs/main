@@ -7,12 +7,6 @@ import _ from 'lodash';
  * browser entry can use them without pulling in fs / path / process.
  */
 
-function mergeArrays(target: unknown[], source: unknown[]): unknown {
-  if (_.isArray(target)) {
-    return target.concat(source);
-  }
-}
-
 /**
  * Config arrays that every merge adds to, because several packages and the app each contribute entries to them.
  * Any other array is a value: a later source replaces it. `*` matches one key.
@@ -91,7 +85,7 @@ export function mergeInto(stored: unknown, value: unknown): void {
   if (Array.isArray(stored)) {
     stored.push(...(Array.isArray(value) ? value : [value]));
   } else {
-    _.mergeWith(stored, value, mergeArrays);
+    mergeConfig(stored, value, 'concat');
   }
 }
 
