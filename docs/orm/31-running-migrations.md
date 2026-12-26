@@ -130,10 +130,10 @@ The CLI commands of other packages that open the database (`@spinajs/authn-keys`
    - It groups units by driver, so two names aliased to one connection run once.
 2. The runner takes the run lock of every connection in the plan, in connection-name order, and holds it until the call ends (see [Locking](#locking)).
 3. `MigrationRunner.stretches()` asks each connection's service for `status()`, keeps pending and failed units, sorts them globally by `(timestamp, name)`, and cuts them into runs of consecutive same-connection migrations. A connection with nothing pending still gets an empty run at the end, so its failed-row guard still applies.
-4. For each run, `MigrationRunner` resolves the connection's `OrmMigrationService` (the `Migration.Service` token, or `DefaultMigrationService`), checks the run lock and calls `service.up(units, { fake, continueBatch, locked, lock })`. Returning to a connection continues the batch it opened earlier in the same call.
+4. For each run, `MigrationRunner` resolves the connection's `OrmMigrationService` (the `Migration.Service` token, or `DefaultMigrationService`), checks the run lock and calls `service.up(units, { fake, continueBatch, lock })`. Returning to a connection continues the batch it opened earlier in the same call.
 5. `DefaultMigrationService.up()`:
    1. `ensureStorage()` creates or upgrades the tracking table and the lock table.
-   2. With `locked`, it takes no lock of its own; otherwise `withLock()` takes the connection's lock for this call.
+   2. With `lock`, it takes no lock of its own; otherwise `withLock()` takes the connection's lock for this call.
    3. It reads the tracking rows and throws `OrmException` when any row is in the failed state.
    4. It filters out applied units and warns about [interrupted](#migration-states) ones it is about to re-run.
    5. It resolves every pending migration from the connection's container with the driver as constructor argument.
@@ -158,7 +158,7 @@ sequenceDiagram
   S->>T: ensureStorage()
   S->>L: INSERT Id=1 (wait, steal if stale), refresh every StaleAfter / 3
   R->>R: stretches()
-  R->>S: up(units, { fake, continueBatch, locked, lock })
+  R->>S: up(units, { fake, continueBatch, lock })
   S->>T: read rows, refuse if a row failed
   loop each pending migration
     S->>S: lock.assertHeld()
@@ -193,7 +193,7 @@ sequenceDiagram
 | `constructor(Orm: Orm)` | Builds `Runner` over `Orm`. `resolveMigrationTool()` resolves it as `container.resolve(OrmMigrator, [orm])`. |
 | `Orm` | Read-only: the `Orm` the migrator runs over. |
 | `Runner` | The `MigrationRunner` over the `Orm`'s migrations and connections. |
-| `migrate(options?: IOrmMigrateOptions)` | `IMigrationUpOptions` plus `name` and `skipSeed`. Under one run lock per connection: applies, re-reads the touched models, runs `data()` (not with `fake` or `skipSeed`). Resolves with the applied migrations. With `name`, it locks only that migration's connection, and an unknown name throws before any lock is taken or storage created. Once the run locks are released it emits `orm.migrated` on the `Orm`'s container with `(container, orm, applied)`, so a listener of `di.resolved.Orm` that found no tables can look again. A run that applied nothing and a `fake` run emit too; a run that threw does not. A listener that throws is logged and does not change what `migrate()` resolves with; the container stops at that listener, so the ones registered after it do not receive the event. |
+| `migrate(options?: IOrmMigrateOptions)` | `IMigrationUpOptions` plus `name` and `skipSeed`. Under one run lock per connection: applies, re-reads the touched models, runs `data()` (not with `fake` or `skipSeed`). Resolves with the applied migrations. With `name`, it locks only that migration's connection, with `placement` that placement and not its base connection, and an unknown name throws before any lock is taken or storage created. Once the run locks are released it emits `orm.migrated` on the `Orm`'s container with `(container, orm, applied)`, so a listener of `di.resolved.Orm` that found no tables can look again. A run that applied nothing and a `fake` run emit too; a run that threw does not. A listener that throws is logged and does not change what `migrate()` resolves with; the container stops at that listener, so the ones registered after it do not receive the event. |
 | `seed(options?: IOrmSeedOptions)` | `name`, `connection`. Under the run lock (with `name`, only of the connection it runs on): runs `data()` of every applied migration (or only `name`, or only one connection's) in `(timestamp, name)` order; every hook runs and the failures are reported in one `OrmException`. It reads the tracking table without DDL. When no connection in scope has anything applied, it takes no lock and creates no table; otherwise taking the run locks creates any missing tracking and lock table of each connection it locks, also of one with nothing applied. A `name` that is registered but not applied throws `Migration <name> is not applied on any configured connection - nothing to seed` (`on connection <connection>` with `connection`). Resolves with the seeded migrations. What `migrate-seed` runs. |
 | `plan(options?: { name?, connection? })` | `Promise<IMigrationPlanEntry[]>`: what `migrate()` with the same options would apply, in order, as `{ name, connection, batch }`, then the FAILED migrations that stop it, with `failed: true`. Read-only: no tracking table is created, no lock taken, nothing applied. What `migrate-up --dry-run` prints. |
 
@@ -214,12 +214,12 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 
 | Method | Options | Result |
 | --- | --- | --- |
-| `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `placement`, `locked` | `Promise<IMigrationUpResult>`: `executed` and `touched.models` (`IMigrationTouched`). Re-reads the table info of `touched.models`; runs no `data()`, use `OrmMigrator.migrate()` for that. |
-| `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `placement`, `locked`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back. |
+| `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `placement` | `Promise<IMigrationUpResult>`: `executed` and `touched.models` (`IMigrationTouched`). Re-reads the table info of `touched.models`; runs no `data()`, use `OrmMigrator.migrate()` for that. |
+| `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `placement`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back. |
 | `status(options?: IMigrationRunnerStatusOptions)` | `readOnly`, `connection`, `placement` | `Promise<IMigrationStatusEntry[]>`, see [Status and resolve](#status-and-resolve) |
 | `pending(name?, connection?, placement?)` | as `up()` | `Promise<IMigrationPlanEntry[]>`: what `up()` would apply, in run order; `batch` is one past the connection's highest applied batch. The FAILED migrations of every connection the run would touch follow, with `failed: true`, whatever `name` is: `up()` throws at the first stretch of such a connection, so nothing from there on, on any connection, is listed as applied. `batch` counts registered migrations only, so an applied row whose class is gone, in a higher batch, makes it lower than the one the run records. Read-only. |
 | `resolve(name, action: MigrationResolveAction, options?)` | `'applied'` or `'rolled-back'`; `connection`, `placement` | `Promise<void>` |
-| `withRunLock(connection, fn, name?)` | connection name, or `undefined` for all; migration name | Holds the run lock of every connection with registered migrations (or only `connection`, or only the connection `name` runs on) while `fn` runs, and resolves with its result. Locks an enclosing call already holds are reused. An unknown `name` throws before any lock is taken. |
+| `withRunLock(connection, fn, name?, placement?)` | connection name, or `undefined` for all; migration name; placement connection name | Holds the run lock of every connection with registered migrations (or only `connection`, or only the connection `name` runs on, or only the `placement` of `connection`) while `fn` runs, and resolves with its result. The runner calls inside `fn` reuse the locks it holds. An unknown `name` throws before any lock is taken. |
 | `assertRunLocksHeld()` | none | Rejects with `MigrationLockLostException` when a lock of the enclosing `withRunLock()` was lost. |
 
 | Option | Meaning |
@@ -227,7 +227,6 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 | `fake` | Record the outcome without calling `up()` / `down()`. |
 | `connection` | Limit the run to one connection, by name or alias. |
 | `placement` | Run the `PerPlacement` migrations of `connection` on this connection instead; needs `connection`. See [Migrations per placement](10-migrations.md#migrations-per-placement). |
-| `locked` | The caller holds `withRunLock()`; the call takes no lock of its own. |
 | `all` | `down()` only: roll back every batch instead of the last one. |
 
 `compareMigrationNames(a, b)` compares two migration names the way a run orders them: by timestamp, then by name.
@@ -260,9 +259,9 @@ The entry also carries `name`, `connection`, `batch`, `startedAt` and `finishedA
 One migration run per connection at a time, across processes. `up()`, `down()` and `resolve()` of `MigrationRunner` each hold the run lock of every connection in their plan for the whole call. `OrmMigrator.migrate()` (`migrate-up`) holds it across the migrations and their `data()` seeds, so a second run waits for the seeds too. `status()` never takes it.
 
 1. The runner takes the locks before it reads anything, in connection-name order (code-unit order), so two runs cannot deadlock each other, and releases them in reverse. A failed release is logged, not thrown.
-2. Each lock comes from `service.acquireRunLock()`. `DefaultMigrationService` runs `ensureStorage()`, then takes the `MigrationLock` registered in the driver's container. The runner passes `{ locked: true, lock }` to the service, which then takes no lock of its own.
+2. Each lock comes from `service.acquireRunLock()`. `DefaultMigrationService` runs `ensureStorage()`, then takes the `MigrationLock` registered in the driver's container. The runner passes the held lock as `lock` to the service, which then takes no lock of its own.
 3. The lock is checked before each migration: the runner checks it before each stretch, `DefaultMigrationService` before each migration, and `migrate()` before the seeds. A lost lock throws `MigrationLockLostException`, the run stops, and no failure is recorded, because the next migration never started.
-4. A custom `OrmMigrationService` without `acquireRunLock()` gets no run lock and no `locked` option, and keeps locking inside its own calls. One that implements it should honour `locked` and call `lock.assertHeld()` before each migration.
+4. A custom `OrmMigrationService` without `acquireRunLock()` gets no run lock and no `lock` option, and keeps locking inside its own calls. One that implements it must take no lock of its own when `lock` is given (it would wait for the runner's until `Lock.Timeout`), and should call `lock.assertHeld()` before each migration.
 5. `Lock.Enabled: false` takes no lock at all.
 
 ### The lock-table row, `TableMigrationLock`

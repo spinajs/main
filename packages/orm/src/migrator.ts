@@ -52,7 +52,7 @@ export class OrmMigrator extends AsyncService {
   public async migrate(options: IOrmMigrateOptions = {}): Promise<OrmMigration[]> {
     const applied = await this.Runner.withRunLock(options.connection, async () => {
       // Runner.up() re-reads the table info of the models it touched
-      const { executed } = await this.Runner.up(options.name, { ...options, locked: true });
+      const { executed } = await this.Runner.up(options.name, options);
 
       if (!options.fake && !options.skipSeed) {
         await this.Runner.assertRunLocksHeld();
@@ -60,7 +60,7 @@ export class OrmMigrator extends AsyncService {
       }
 
       return executed;
-    }, options.name);
+    }, options.name, options.placement);
 
     // the Orm resolves before a migration tool migrates, so listeners of di.resolved.Orm found no tables yet
     try {

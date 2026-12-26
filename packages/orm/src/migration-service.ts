@@ -54,10 +54,7 @@ export interface IMigrationRunOptions {
    */
   continueBatch?: boolean;
 
-  /** Set by a caller already holding the run lock ( `MigrationRunner.withRunLock()` ); the service then takes no lock of its own. */
-  locked?: boolean;
-
-  /** The run lock the caller holds. Checked before each migration, so a run that lost it stops. */
+  /** The run lock the caller holds; the service then takes none of its own. Checked before each migration, so a run that lost it stops. */
   lock?: IMigrationLockHandle;
 }
 
@@ -141,7 +138,7 @@ export abstract class OrmMigrationService {
 
   /**
    * Takes this connection's migration lock for a whole run. Optional, so a service written before
-   * run locks existed stays valid: the runner then passes no `locked` and the service locks itself.
+   * run locks existed stays valid: the runner then passes no `lock` and the service locks itself.
    */
   public acquireRunLock?(): Promise<IMigrationLockHandle>;
 }
@@ -504,7 +501,7 @@ export class DefaultMigrationService extends OrmMigrationService {
    * leave the connection locked.
    */
   protected async withLock<R>(fn: (lock: IMigrationLockHandle | undefined) => Promise<R>, options?: IMigrationRunOptions): Promise<R> {
-    if (options?.locked || !this.lockOptions().enabled) {
+    if (options?.lock || !this.lockOptions().enabled) {
       return fn(options?.lock);
     }
 
