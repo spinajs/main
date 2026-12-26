@@ -865,13 +865,13 @@ export class Orm extends AsyncService {
       this._idleSweep = null;
     }
 
-    // by name: a driver stored under `default` or an alias too is closed, and may fail, more than once
+    // first error per name: a driver stored under `default` or an alias too is closed again, and that error hides the cause
     const failed = new Map<string, unknown>();
     const close = async (driver: OrmDriver, closing: () => Promise<unknown>) => {
       try {
         await closing();
       } catch (err) {
-        failed.set(driver.Options.Name, err);
+        if (!failed.has(driver.Options.Name)) failed.set(driver.Options.Name, err);
       }
     };
 

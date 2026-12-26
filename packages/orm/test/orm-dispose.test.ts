@@ -14,7 +14,7 @@ const failing = new Set<string>();
 class FailingCloseDriver extends LazyDriver {
   public async disconnect(): Promise<OrmDriver> {
     await super.disconnect();
-    if (failing.has(this.Options.Name)) throw new Error(`cannot close ${this.Options.Name}`);
+    if (failing.has(this.Options.Name)) throw new Error(this.events.filter((e) => e === 'disconnect').length > 1 ? 'already closed' : `cannot close ${this.Options.Name}`);
     return this;
   }
 }
