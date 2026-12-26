@@ -78,7 +78,7 @@ It has no `RETURNING`: generated keys come from `LAST_INSERT_ID()`, and some ins
 | Upsert | `ON DUPLICATE KEY UPDATE c = VALUES(c)`, one or more rows |
 | Insert or ignore | `INSERT IGNORE`, one or more rows |
 | Isolation levels | All four |
-| Retries | Connection failures only, never inside a transaction; a write whose answer was lost [can run twice](01-mysql-driver.md#retries) |
+| Retries | Connection failures only, never inside a transaction; a write whose answer was lost [is not sent again](01-mysql-driver.md#retries) |
 | DDL in a transaction | Does not roll back: MySQL commits before and after it |
 | Datetime columns | `DATETIME(3)` and `TIMESTAMP(3)`, written in the zone of `TimeZone` (`UTC` by default) |
 | `BIGINT` and `DECIMAL` read back | `BIGINT` as a number, exact up to 2^53 - 1; `DECIMAL` as a string |
