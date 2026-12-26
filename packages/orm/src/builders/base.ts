@@ -17,6 +17,7 @@ import type { BuilderExecution, BuilderState } from '../extensions.js';
 import type { BuilderContext } from '../builder-context.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import type { IQueryTarget } from '../query-target.js';
+import type { ExecutedStatement } from '../explain/execution.js';
 import { hasExecutionHooks } from './execution-hooks.js';
 
 const OWN: BuilderExecution = Object.freeze({ kind: 'own' });
@@ -58,6 +59,13 @@ export class Builder<T = any> implements IBuilder<T> {
 
   /** What packages keep on this builder, one member each; see `BuilderContext`. */
   public Context: BuilderContext = {};
+
+  /**
+   * The statements the driver ran for this builder, added by the driver while `statementRecording()` is on. A query
+   * middleware sees the builder, not what the driver compiled from it, and a second compile registers relation
+   * middlewares again.
+   */
+  public Executed?: ExecutedStatement[];
 
   /** The execution that ran this builder's before hooks; any other execution, of the same statement too, runs them again. */
   protected _preparedFor: object | undefined;
