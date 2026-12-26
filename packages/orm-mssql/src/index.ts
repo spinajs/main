@@ -1,6 +1,6 @@
 import { MsSqlSqlExpressions } from './expressions.js';
 import { MsSqlClockQueryCompiler } from './clock.js';
-import { DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, CreateViewCompiler, LiteralQuoter, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
+import { ColumnMethodStatement, DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, OrmException, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, CreateViewCompiler, LiteralQuoter, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
 import { MsSqlTransactions } from './transactions.js';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -9,7 +9,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, RowQueue } from '@spinajs/orm-sql';
 import mssql from 'mssql';
 import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlSchemaExistsCompiler, MsSqlTablesInCompiler, MsSqlIndexQueryCompiler } from './compilers.js';
-import { BracketIdentifierQuoter, MsSqlDateTimeWrapper, MsSqlDateWrapper, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, connectionSchema, firstRowValue } from './statements.js';
+import { BracketIdentifierQuoter, MsSqlColumnMethodStatement, MsSqlDateTimeWrapper, MsSqlDateWrapper, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, connectionSchema, firstRowValue } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
 import { MsSqlMigrationService } from './migration-service.js';
@@ -34,6 +34,8 @@ export interface IMsSqlTransactionContext extends ITransactionContext {
   transaction: mssql.Transaction;
   /** Runs the savepoint statements only. A request keeps its declared parameters, so each statement gets a fresh one. */
   request: mssql.Request;
+  /** Settles once the statement sent last is done. `mssql` refuses a request of a transaction while another one runs. */
+  lastStatement?: Promise<unknown>;
 }
 
 const MSSQL_ISOLATION_LEVELS: Record<IsolationLevel, mssql.IIsolationLevel> = {
@@ -127,12 +129,16 @@ export class MsSqlOrmDriver extends SqlDriver {
     // The context comes from the base driver; only this driver's `_begin` populates it, so
     // it must be narrowed from ITransactionContext to read `request`.
     const txContext = this.Transactions.Ambient as IMsSqlTransactionContext | undefined;
-    const req = txContext ? txContext.transaction.request() : this._connectionPool.request();
+    const req = txContext ? txContext.transaction.request() : this.connectedPool().request();
 
     finalQuery = toNamedParameters(finalQuery, params?.length ?? 0);
     this.toDriverParams(params).forEach((value, index) => req.input(`p${index}`, value));
 
-    const result = await req.query(finalQuery).catch((err: unknown) => {
+    const send = () => req.query(finalQuery);
+    const sending = txContext ? (txContext.lastStatement ?? Promise.resolve()).then(send) : send();
+    if (txContext) txContext.lastStatement = sending.catch(() => undefined);
+
+    const result = await sending.catch((err: unknown) => {
       throw mapMsSqlError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params);
     });
 
@@ -153,7 +159,7 @@ export class MsSqlOrmDriver extends SqlDriver {
 
   /** The rows of one statement in tedious's stream mode, with the request paused while a batch waits. Leaving early cancels the request. */
   public async *executeStreamOnDb(stmt: string, params: unknown[], options: { batchSize: number }): AsyncGenerator<unknown> {
-    const request = this._connectionPool.request();
+    const request = this.connectedPool().request();
     request.stream = true;
     this.toDriverParams(params).forEach((value, index) => request.input(`p${index}`, value));
 
@@ -174,6 +180,15 @@ export class MsSqlOrmDriver extends SqlDriver {
         await queue.discard();
       }
     }
+  }
+
+  /** Refuses with the code `mssql` gives a pool that is not open, before `connect()` and after `disconnect()`. */
+  private connectedPool(): mssql.ConnectionPool {
+    if (!this._connectionPool) {
+      throw new OrmException(`connection ${this.Options.Name} is not open: connect() did not run, failed, or disconnect() closed it`, undefined, undefined, undefined, new mssql.ConnectionError('Connection not yet open.', 'ENOTOPEN'));
+    }
+
+    return this._connectionPool;
   }
 
   public supportedFeatures(): ISupportedFeature {
@@ -314,6 +329,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlTransactions).as(Transactions);
     this.Container.register(MsSqlInSetStatement).as(InSetStatement);
     this.Container.register(MsSqlInStatement).as(InStatement);
+    this.Container.register(MsSqlColumnMethodStatement).as(ColumnMethodStatement);
     this.Container.register(MsSqlTextWrapper).as(TextWrapper);
     this.Container.register(MsSqlDateTimeWrapper).as(DateTimeWrapper);
     this.Container.register(MsSqlDateWrapper).as(DateWrapper);
@@ -359,7 +375,7 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
-    const transaction = this._connectionPool.transaction();
+    const transaction = this.connectedPool().transaction();
 
     await transaction.begin(options?.isolation ? MSSQL_ISOLATION_LEVELS[options.isolation] : undefined);
 
