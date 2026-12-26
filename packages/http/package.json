@@ -25,7 +25,7 @@
   "scripts": {
     "watch": "tsc -b tsconfig.build.json -w",
     "build": "npm run clean && npm run compile && npm run copy",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "copy": "cpx \"src/views/**/*.{pug,js}\" lib/views/ && cpx \"src/static/**/*\" lib/static/ && cpx \"src/locales/**/*.json\" lib/locales/",
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
