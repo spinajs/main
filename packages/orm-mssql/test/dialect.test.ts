@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { InvalidArgument, InvalidOperation, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { DatetimeValueConverter, ICompilerOutput, IDriverOptions, IdentifierQuoter, InSetStatement, OrmException, QueryContext, RawQuery, SchemaQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
+import { DatetimeValueConverter, ICompilerOutput, IDriverOptions, ISelectQueryBuilder, IdentifierQuoter, InSetStatement, OrmException, QueryContext, RawQuery, SchemaQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import mssql from 'mssql';
 
@@ -112,6 +112,22 @@ describe('mssql dialect', function () {
     expect(driver.supportedFeatures().events).to.eq(false);
     expect(() => schema.createEvent('e', (event) => event.every(1, 'DAY').do(new RawQuery('SELECT 1'))).toDB()).to.throw(MethodNotImplemented, 'orm-driver-mssql has no native scheduled events');
     expect(() => schema.dropEvent('e').toDB()).to.throw(MethodNotImplemented, 'orm-driver-mssql has no native scheduled events');
+  });
+
+  describe('avg()', () => {
+    const sql = (query: ISelectQueryBuilder) => (query.toDB() as ICompilerOutput).expression;
+
+    it('averages an integer column with its fraction, on an aliased query and on a clone too', () => {
+      const plain = driver.select().from('users').avg('Age', 'average');
+
+      expect(sql(plain)).to.contain('AVG([Age] * 1.0) as [average]');
+      expect(sql(plain.clone())).to.equal(sql(plain));
+      expect(sql(driver.select().from('users', 'u').avg('Age'))).to.contain('AVG([u].[Age] * 1.0)');
+    });
+
+    it('leaves the other aggregates as they are', () => {
+      expect(sql(driver.select().from('users').sum('Age', 'total'))).to.contain('SUM([Age]) as [total]');
+    });
   });
 
   describe('set membership', () => {
@@ -409,8 +425,8 @@ describe('mssql statements', function () {
 
     expect(out).to.deep.eq([
       'ALTER TABLE [users] DROP COLUMN [Gone]',
-      'ALTER TABLE [users] ADD [Email] VARCHAR(64) NOT NULL',
-      'ALTER TABLE [users] ALTER COLUMN [SessionId] VARCHAR(64) NOT NULL',
+      'ALTER TABLE [users] ADD [Email] NVARCHAR(64) NOT NULL',
+      'ALTER TABLE [users] ALTER COLUMN [SessionId] NVARCHAR(64) NOT NULL',
       'ALTER TABLE [users] ALTER COLUMN [UserId] INT NULL',
       "EXEC sp_rename N'[users].[Old]', N'N''ew', N'COLUMN'",
       "EXEC sp_rename N'[users]', N'people'",
