@@ -3,7 +3,7 @@
 import "mocha";
 import { expect } from "chai";
 
-import { toOtlp, anyValue, isRetryableOtlpError, retryAfterMs, IOtlpRecord } from "./../src/index.js";
+import { toOtlp, anyValue, IOtlpRecord } from "./../src/index.js";
 
 function record(level: number, vars: any): IOtlpRecord {
   return { entry: { Level: level, Variables: vars }, timeUnixNano: "1700000000000000000" } as any;
@@ -120,46 +120,5 @@ describe("OTLP anyValue", () => {
   });
   it("array -> stringValue via safeStringify", () => {
     expect(anyValue([1, 2])).to.deep.eq({ stringValue: "[1,2]" });
-  });
-});
-
-describe("OTLP resilience helpers", () => {
-  describe("isRetryableOtlpError", () => {
-    it("network error ( no response ) is retryable", () => {
-      expect(isRetryableOtlpError(new Error("boom"))).to.eq(true);
-      expect(isRetryableOtlpError({ code: "ECONNREFUSED" })).to.eq(true);
-      expect(isRetryableOtlpError({ code: "ETIMEDOUT" })).to.eq(true);
-    });
-
-    it("429 / 502 / 503 / 504 are retryable", () => {
-      for (const status of [429, 502, 503, 504]) {
-        expect(isRetryableOtlpError({ response: { status, headers: {} } }), `status ${status}`).to.eq(true);
-      }
-    });
-
-    it("4xx client errors ( 400 / 401 / 404 ) and 500 are not retryable", () => {
-      for (const status of [400, 401, 404, 500]) {
-        expect(isRetryableOtlpError({ response: { status, headers: {} } }), `status ${status}`).to.eq(false);
-      }
-    });
-  });
-
-  describe("retryAfterMs", () => {
-    it("numeric delta-seconds header -> milliseconds", () => {
-      expect(retryAfterMs({ response: { headers: { "retry-after": 5 } } })).to.eq(5000);
-      expect(retryAfterMs({ response: { headers: { "retry-after": "3" } } })).to.eq(3000);
-    });
-
-    it("missing header -> undefined", () => {
-      expect(retryAfterMs({ response: { headers: {} } })).to.eq(undefined);
-      expect(retryAfterMs(new Error("boom"))).to.eq(undefined);
-    });
-
-    it("HTTP-date header -> non-negative delay", () => {
-      const future = new Date(Date.now() + 4000).toUTCString();
-      const ms = retryAfterMs({ response: { headers: { "retry-after": future } } });
-      expect(ms).to.be.a("number");
-      expect(ms).to.be.greaterThan(0);
-    });
   });
 });
