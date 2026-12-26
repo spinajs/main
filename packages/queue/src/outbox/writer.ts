@@ -10,7 +10,7 @@ import { OutboxAmbiguousTransaction, OutboxConnectionNotCovered, OutboxMessageId
 import { inRootContext } from './root-context.js';
 import { newOutboxRow, OUTBOX_MESSAGE_ID_MAX } from './row.js';
 import { OutboxStore } from './store.js';
-import { assertInsertOrIgnore, outboxTargets, type OutboxTarget } from './targets.js';
+import { outboxTargets, type OutboxTarget } from './targets.js';
 
 /** How old the database time offset may get before an emit has it read again; a process without a relay has nothing else that reads it. */
 const RESYNC_AFTER_MS = 60_000;
@@ -44,10 +44,10 @@ export class OutboxWriter {
     return (this.config ??= outboxConfig(this.Raw));
   }
 
-  /** The check QueueOutboxMigrationSource makes in the Orm's boot, again: an Orm that resolved before this package was imported never asked that source. */
+  /** Checks that every outbox connection exists, as QueueOutboxMigrationSource does in the Orm's boot: an Orm that resolved before this package was imported never asked that source. */
   public async ready(): Promise<void> {
     if (!this.Config.enabled) return;
-    for (const target of (await this.allConnections()).targets) assertInsertOrIgnore(target);
+    await this.allConnections();
     try {
       await this.syncTime();
     } catch (error) {

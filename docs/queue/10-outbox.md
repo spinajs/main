@@ -168,14 +168,14 @@ UPDATE queue_outbox SET Status = 'pending', AvailableAt = 0, CreatedAt = <now in
 
 With `queue.outbox.enabled` set to `true`:
 
-- **The Orm boot checks every outbox connection.** While `Orm.resolve()` collects its migrations, the outbox's migration source takes the driver of each connection in `connections` and compiles the outbox insert on it. A connection that does not exist, or a driver that cannot compile an insert with `orIgnore()`, fails `Orm.resolve()` with `InvalidConfiguration`, which names the connection. This happens before any service exists and before anything emits.
+- **The Orm boot checks every outbox connection.** While `Orm.resolve()` collects its migrations, the outbox's migration source looks up each connection in `connections`. One that does not exist fails `Orm.resolve()` with `InvalidConfiguration`, which names the connection. This happens before any service exists and before anything emits.
 - **The queue service is resolved when the Orm is.** A Bootstrapper of `@spinajs/queue` resolves `QueueService` as soon as the Orm is resolved, without waiting for a first emit. This opens the app's queue connections (one broker connection per `queue.connections` entry) even if the app never emits, and with `relay: true` it starts the relay loop. A failure there is logged on the `queue` logger and met again by the first `DI.resolve(QueueService)`.
 
 A process that runs no Bootstrappers (a script that resolves the Orm by hand) resolves the queue service on first use instead, and the service repeats the connection check then. With the outbox disabled, neither happens.
 
 ## Supported databases
 
-SQLite, Postgres, MySQL and SQL Server. The relay's statements on SQL Server are not run by any CI job of this repository. One test runs a relay pass there (claim, publish, mark published, a recorded failure with its backoff), only on a developer machine: `packages/queue/test/integration/outbox.pg-mysql.test.ts` with `SPINAJS_TEST_MSSQL_HOST` set. Releasing a row and deleting purged rows are not run on SQL Server anywhere. Run that test against your server version before you rely on the outbox there.
+SQLite, Postgres, MySQL and SQL Server. An ORM driver of your own must support `insert().orIgnore()`: nothing checks it at boot, and without it every `emit()` that writes a row throws. The relay's statements on SQL Server are not run by any CI job of this repository. One test runs a relay pass there (claim, publish, mark published, a recorded failure with its backoff), only on a developer machine: `packages/queue/test/integration/outbox.pg-mysql.test.ts` with `SPINAJS_TEST_MSSQL_HOST` set. Releasing a row and deleting purged rows are not run on SQL Server anywhere. Run that test against your server version before you rely on the outbox there.
 
 ## Operating it
 
