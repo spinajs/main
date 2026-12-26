@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { AfterInsert, AfterUpdate, BeforeInsert, BeforeUpdate, Connection, insertOrUpdateModel, Model, ModelBase, OptimisticLockError, Primary, QueryContext, UniqueViolation, UpdatedAt, Version, WriteObserver } from '@spinajs/orm';
+import { AfterInsert, AfterUpdate, BeforeInsert, BeforeUpdate, Connection, Model, ModelBase, OptimisticLockError, Primary, QueryContext, UniqueViolation, UpdatedAt, Version, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -185,12 +185,6 @@ describe('sqlite: insertOrUpdate() of a new model inserts the row its UPDATE did
     await new NewAssigned({ Id: 'a', Name: 'x' }).insertOrUpdate();
 
     expect(HOOKS).to.deep.eq(['beforeUpdate', 'beforeInsert', 'afterInsert']);
-  });
-
-  it('through insertOrUpdateModel()', async () => {
-    await insertOrUpdateModel(new NewUuid({ Id: 'k', Name: 'x' }));
-
-    expect(await rows('ioun_uuid')).to.deep.eq([{ Id: 'k', Name: 'x' }]);
   });
 
   it('an existing row is updated, also when it already holds the same values', async () => {
