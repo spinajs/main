@@ -132,4 +132,28 @@ describe('MySQL over an SSH tunnel that drops', function () {
 
     expect(received.filter((sql) => sql === HELD)).to.have.length(2);
   });
+
+  it('leaves a dedicated connection open when a reconnect replaces the tunnel of the pool', async () => {
+    const dedicated = await driver.openDedicatedConnection();
+    const replaced = new Promise((resolve) => tunnels[0].once('close', resolve));
+
+    await driver.connect();
+    await replaced;
+
+    await dedicated.query('SELECT dedicated');
+    expect(received).to.include('SELECT dedicated');
+    await dedicated.end();
+  });
+
+  it('ends the tunnel of a dedicated connection with the connection', async () => {
+    const ended = await driver.openDedicatedConnection();
+    const destroyed = await driver.openDedicatedConnection();
+    const closed = tunnels.slice(1).map((tunnel) => new Promise((resolve) => tunnel.once('close', resolve)));
+    expect(closed).to.have.length(2);
+
+    await ended.end();
+    destroyed.destroy();
+
+    await Promise.all(closed);
+  });
 });

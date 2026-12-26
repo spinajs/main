@@ -87,32 +87,31 @@ export class ReportingTunnelConfiguration extends FrameworkConfiguration {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Tunnelled MySQL driver | `'orm-driver-mysql-ssh'` and `MySqlSSHOrmDriver`; `@NewInstance()`, one per connection entry | `MySqlSSHOrmDriver` | `MySqlOrmDriver` for direct connections | Subclass and register under `'orm-driver-mysql-ssh'` (all tunnelled connections) or a new string. Override `connect()` to change how the tunnel or pool is built, `resolve()` to change validation. |
-| SSH client | `SshClient` (protected `ssh2` `Client`) | created in `connect()`, replaced on every successful reconnect | | Read it in a subclass, eg. to listen for `close`. |
+| Tunnelled MySQL driver | `'orm-driver-mysql-ssh'` and `MySqlSSHOrmDriver`; `@NewInstance()`, one per connection entry | `MySqlSSHOrmDriver` | `MySqlOrmDriver` for direct connections | Subclass and register under `'orm-driver-mysql-ssh'` (all tunnelled connections) or a new string. Override `openSshClient()` to change how a tunnel is opened, `connect()` to change how the pool is built, `resolve()` to change validation. |
+| SSH client | `SshClient` (protected `ssh2` `Client`) | the tunnel of the pool: created in `connect()`, replaced on every successful reconnect | | Read it in a subclass, eg. to listen for `close`. |
 
 ### Tunnelled MySQL driver: custom implementation
 
-Override `connect()` to accept an encrypted private key. The override opens its own `ssh2` client, so it checks the host key itself. Keep the shape of the stock method: a pool whose `stream` opens a channel per connection, proven with one connection, then `replacePool()` and `Connected`.
+Override `openSshClient()` to accept an encrypted private key. The driver calls it for the tunnel of the pool and for each dedicated connection. The override checks the host key itself.
 
 ```ts sample
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { ConnectionState, OrmDriver } from '@spinajs/orm';
 import { MySqlSSHOrmDriver } from '@spinajs/orm-mysql';
-import { PoolOptions } from 'mysql2';
 import { Client as SSHClient } from 'ssh2';
 
 /** SSH_KEY_PASSPHRASE holds the passphrase of the private key. */
 @Injectable('orm-driver-mysql-ssh')
 @NewInstance()
 export class EncryptedKeySshMySqlDriver extends MySqlSSHOrmDriver {
-  public async connect(): Promise<OrmDriver> {
+  protected openSshClient(): Promise<SSHClient> {
     const ssh = this.Options.SSH!;
-    const client = new SSHClient();
 
-    await new Promise<void>((resolve, reject) => {
-      client.on('ready', () => resolve());
+    return new Promise((resolve, reject) => {
+      const client = new SSHClient();
+      client.on('ready', () => resolve(client));
+      // stays attached after `ready`: an 'error' without a listener ends the process
       client.on('error', reject);
       client.connect({
         host: ssh.Host,
@@ -123,18 +122,6 @@ export class EncryptedKeySshMySqlDriver extends MySqlSSHOrmDriver {
         hostVerifier: (key: Buffer) => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}` === ssh.HostFingerprint,
       });
     });
-
-    const pool = await this.openPool({ ...this.poolConfig(), stream: () => this.forwardedStream(client) } as PoolOptions).catch((err) => {
-      client.end();
-      throw err;
-    });
-    const previous = this.SshClient;
-
-    this.SshClient = client;
-    this.replacePool(pool, () => previous?.end());
-    this.Lifecycle.setState(ConnectionState.Connected);
-
-    return this;
   }
 }
 ```
@@ -143,6 +130,7 @@ export class EncryptedKeySshMySqlDriver extends MySqlSSHOrmDriver {
 
 - Every pooled connection has its own SSH channel, so `Pool.Max` works as on a direct connection.
 - A reconnect (`Lifecycle.withReconnect()` or the health probe) opens a new SSH client and pool; the previous client is ended once the previous pool has ended.
+- `openDedicatedConnection()`, which holds the migration lock, logs in to the bastion a second time: its tunnel is its own, so a reconnect does not cut it, and it ends with the connection.
 - When the SSH connection closes, the statements that ran over it fail as on a lost direct connection, and the next statement opens a new tunnel; the [retry rules](01-mysql-driver.md#retries) are the same. A bastion that vanishes without closing the connection is noticed only by the operating system's TCP timeout.
 - `resolve()` checks the key file at boot. A missing key fails `Orm` startup, not the first query.
 - Only key authentication is wired: no password, passphrase or SSH agent.
