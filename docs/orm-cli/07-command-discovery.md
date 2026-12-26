@@ -59,7 +59,7 @@ Every command is a DI class with an `execute(options)` method. Resolve `Configur
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { MigrateCreateCommand, MigrateStatusCommand } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** A `db` script: `node db.js new CreateInvoices` or `node db.js status`. */
 async function main(): Promise<void> {
@@ -72,6 +72,7 @@ async function main(): Promise<void> {
     await (await DI.resolve(MigrateStatusCommand)).execute();
   }
 
+  await Log.flushAll();
   process.exit(process.exitCode ?? 0);
 }
 

@@ -58,7 +58,7 @@ The program name, description and version are set inside `resolve()` and are not
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Cli, CommanderError } from '@spinajs/cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** Polish help texts for an internal operations tool, and one audit line per run. */
 const PL: Record<string, string> = {
@@ -89,11 +89,13 @@ export async function main(): Promise<void> {
 
   try {
     await DI.resolve(Cli); // resolves OpsCli
+    await Log.flushAll();
     process.exit(process.exitCode ?? 0);
   } catch (err) {
     if (!(err instanceof CommanderError)) {
       console.error((err as Error).message);
     }
+    await Log.flushAll();
     process.exit(1);
   }
 }
@@ -110,7 +112,7 @@ Write one when the tool needs its own name or exit codes. To replace `Cli` or a 
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Cli, CommanderError } from '@spinajs/cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** Bin of an app that ships as `acme`: same flow as `spinajs`, a different exit code policy. */
 async function acme(): Promise<void> {
@@ -133,11 +135,14 @@ async function acme(): Promise<void> {
     await DI.resolve(Configuration);
     await runPendingBootstrappers();
     await DI.resolve(Cli);
+    // process.exit() drops what a log target still buffers
+    await Log.flushAll();
     process.exit(process.exitCode ?? 0);
   } catch (err) {
     if (!(err instanceof CommanderError)) {
       console.error(err);
     }
+    await Log.flushAll();
     process.exit(err instanceof CommanderError ? 2 : 1);
   }
 }

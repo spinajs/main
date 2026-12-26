@@ -23,6 +23,11 @@ export function resolveCliLog(isRegistered: () => boolean = () => DI.check(Log))
   return isRegistered() ? DI.resolve(Log, ['CLI']) : DI.resolve(InternalLoggerProxy, ['CLI']);
 }
 
+/** Writes out what the log targets buffer, since `process.exit` drops it. A target that does not answer delays the exit by the limit only. */
+export async function flushLogs(): Promise<void> {
+  await Promise.race([Log.flushAll(), new Promise((resolve) => setTimeout(resolve, FLUSH_LIMIT_MS))]);
+}
+
 /**
  * Tells why the process is about to exit. Stderr always gets the message, because the configured targets may be a
  * file or nothing a terminal shows; they get it too, and are flushed, since `process.exit` would drop what they hold.
@@ -39,7 +44,7 @@ export async function reportFatal(err: unknown, write: (line: string) => void = 
     if (!(err instanceof CommanderError)) {
       resolveCliLog().error(errorMessage(err));
     }
-    await Promise.race([Log.flushAll(), new Promise((resolve) => setTimeout(resolve, FLUSH_LIMIT_MS))]);
+    await flushLogs();
   } catch {
     // The failure may be the logger's own configuration; stderr has the message.
   }

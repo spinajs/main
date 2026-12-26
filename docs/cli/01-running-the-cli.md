@@ -31,7 +31,7 @@ sequenceDiagram
   Cli->>DI: resolve(CLI_ARGV_PROVIDER)
   Cli->>DI: resolve(command class) (invoked command only)
   Cli->>Cmd: onCreation, onPreAction, execute, onPostAction
-  Bin->>Bin: process.exit(process.exitCode ?? 0)
+  Bin->>Bin: flush the log targets, process.exit(process.exitCode ?? 0)
 ```
 
 ## Command line
@@ -120,7 +120,8 @@ It is not exported from `@spinajs/cli`.
 - `--version` reads `@spinajs/cli/package.json` through `createRequire` anchored at `process.cwd()`. Run outside a project that has `@spinajs/cli` installed, it prints `0.0.0`.
 - The welcome line is logged before every run, also before `--version` output. Pipe-friendly commands should write their result to stdout with `console.log`, as `@spinajs/orm-cli`'s `migrate-status` does, and not rely on being the only output.
 - Only the invoked command and the commands on its dispatch path (its parents) are resolved from DI. A command whose dependencies are unavailable, eg. a database, does not break other commands. See [Commands](02-commands.md#how-it-works).
-- `process.exit()` runs right after the command resolves. Work the command started but did not await (timers, open sockets, unflushed streams) is cut off.
+- When the command resolves, the bin flushes the log targets, for at most 2 seconds, and calls `process.exit()`. Work the command started but did not await (timers, open sockets, unflushed streams) is cut off. A command that calls `process.exit()` itself loses the log lines still in a buffer: set `process.exitCode` and return instead.
+- A [`FileTarget`](../log/05-file-target.md) writes only once `fsService` is started, and the bin does not start it. When the command does not use it either, no line of that run reaches the file. Start it in a module of `system.cli.imports`, with `await DI.resolve(fsService)`.
 - `configuration:dump` prints every configuration value, including secrets. Mind where a CI job stores its output.
 - `system.cli.imports` runs code: every entry is imported. Set it in the app's config files, not from a remote or user-editable config source.
 - A bootstrapper registered by a module that only a command file imports never runs: the commands are scanned after the last bootstrapper pass. Import that module from a config file or list it in `system.cli.imports` instead.
