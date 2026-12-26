@@ -1,5 +1,4 @@
-import type { Class, Constructor, IContainer } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import type { Constructor, IContainer } from '@spinajs/di';
 import type { QueryBuilder } from './builders/base.js';
 import type { OrmDriver } from './driver.js';
 import type { IRelationDescriptor } from './interfaces.js';
@@ -54,47 +53,3 @@ export abstract class InsertQueryExtension extends QueryExtension {}
 export abstract class UpdateQueryExtension extends QueryExtension {}
 /** Methods for `DeleteQueryBuilder`. */
 export abstract class DeleteQueryExtension extends QueryExtension {}
-
-/** The builder a `defineQueryExtension` definition targets; the classes above carry this in their type instead. */
-export type QueryTarget = 'select' | 'update' | 'delete' | 'insert';
-
-export interface QueryExtensionDefinition {
-  name: string;
-  target: QueryTarget;
-  methods: QueryExtension['methods'];
-  onClone?(source: QueryBuilder, clone: QueryBuilder): void;
-  onMerge?(source: QueryBuilder, target: QueryBuilder): void;
-}
-
-const BASES: Record<QueryTarget, abstract new () => QueryExtension> = {
-  select: SelectQueryExtension,
-  update: UpdateQueryExtension,
-  delete: DeleteQueryExtension,
-  insert: InsertQueryExtension,
-};
-
-/** A class extending the base `def.target` names, from a plain definition; register it with `DI.register(X).as(SelectQueryExtension)` (or the matching base). */
-export function defineQueryExtension(def: QueryExtensionDefinition): Class<QueryExtension> {
-  if (!Object.prototype.hasOwnProperty.call(BASES, def.target)) {
-    throw new InvalidArgument(`query extension ${def.name} targets ${String(def.target)}; expected one of ${Object.keys(BASES).join(', ')}`);
-  }
-  const Base = BASES[def.target];
-
-  class DefinedQueryExtension extends Base {
-    public readonly name = def.name;
-    public readonly methods = def.methods;
-
-    public onClone(source: QueryBuilder, clone: QueryBuilder): void {
-      def.onClone?.(source, clone);
-    }
-
-    public onMerge(source: QueryBuilder, target: QueryBuilder): void {
-      def.onMerge?.(source, target);
-    }
-  }
-
-  // DI caches instances by class name: two anonymous classes, or a select and an update definition
-  // sharing one name, would share one instance.
-  Object.defineProperty(DefinedQueryExtension, 'name', { value: `${Base.name}:${def.name}` });
-  return DefinedQueryExtension;
-}

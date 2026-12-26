@@ -1,4 +1,3 @@
-import type { Class } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { useTestApp } from '@spinajs/testing';
 import * as chai from 'chai';
@@ -7,8 +6,7 @@ import 'mocha';
 import { ormApp, registerRelationHydrators } from './misc.js';
 import { Orm } from '../src/orm.js';
 import { ExtensionMethodCollision } from '../src/exceptions.js';
-import { QueryExtension, SelectQueryExtension, UpdateQueryExtension, defineQueryExtension } from '../src/extensions.js';
-import type { QueryTarget } from '../src/extensions.js';
+import { QueryExtension, SelectQueryExtension, UpdateQueryExtension } from '../src/extensions.js';
 import { installQueryExtensions } from '../src/extension-install.js';
 import { DeleteQueryBuilder, InsertQueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, createQuery } from '../src/builders.js';
 import type { QueryBuilder } from '../src/builders.js';
@@ -32,33 +30,51 @@ const taggingMethods: QueryExtension['methods'] = {
   },
 };
 
-const TaggingSelect = defineQueryExtension({
-  name: 'test.tagging',
-  target: 'select',
-  methods: taggingMethods,
-  onClone(source, clone) {
+class TaggingSelect extends SelectQueryExtension {
+  public readonly name = 'test.tagging';
+  public readonly methods = taggingMethods;
+
+  public onClone(source: QueryBuilder, clone: QueryBuilder): void {
     clones.push([source, clone]);
     const tag = tags.get(source);
     if (tag !== undefined) tags.set(clone, tag);
-  },
-  onMerge(source, target) {
+  }
+
+  public onMerge(source: QueryBuilder, target: QueryBuilder): void {
     if (refuseMerge) throw new InvalidArgument('merge refused');
     merges.push([source, target]);
+  }
+}
+
+class TaggingUpdate extends UpdateQueryExtension {
+  public readonly name = 'test.tagging';
+  public readonly methods = taggingMethods;
+}
+
+const translateMethods: QueryExtension['methods'] = {
+  translate(this: QueryBuilder) {
+    return this;
   },
-});
+};
 
-const TaggingUpdate = defineQueryExtension({ name: 'test.tagging', target: 'update', methods: taggingMethods });
+class FirstTranslate extends SelectQueryExtension {
+  public readonly name = 'test.first';
+  public readonly methods = translateMethods;
+}
 
-const addsTranslate = (name: string) =>
-  defineQueryExtension({
-    name,
-    target: 'select',
-    methods: {
-      translate(this: QueryBuilder) {
-        return this;
-      },
+class SecondTranslate extends SelectQueryExtension {
+  public readonly name = 'test.second';
+  public readonly methods = translateMethods;
+}
+
+class ShadowingWhere extends SelectQueryExtension {
+  public readonly name = 'test.shadow';
+  public readonly methods: QueryExtension['methods'] = {
+    where(this: QueryBuilder) {
+      return this;
     },
-  });
+  };
+}
 
 class Greeting extends SelectQueryExtension {
   public readonly name = 'test.greeting';
@@ -81,19 +97,6 @@ const mergedIntoJoin = () => {
   const plain = RawModel.query() as unknown as SelectQueryBuilder;
   return new SelectQueryBuilder(plain.Container, plain.Driver, RawModel, undefined, true, { kind: 'merged', into: 'join' });
 };
-const make = (type: Class<QueryExtension>) => new (type as new () => QueryExtension)();
-const shadowingWhere = () =>
-  make(
-    defineQueryExtension({
-      name: 'test.shadow',
-      target: 'select',
-      methods: {
-        where(this: QueryBuilder) {
-          return this;
-        },
-      },
-    }),
-  );
 
 describe('Query extensions', () => {
   describe('installed by Orm.resolve()', () => {
@@ -210,8 +213,8 @@ describe('Query extensions', () => {
       ormApp({
         register: (c) => {
           registerRelationHydrators(c);
-          c.register(addsTranslate('test.first')).as(SelectQueryExtension);
-          c.register(addsTranslate('test.second')).as(SelectQueryExtension);
+          c.register(FirstTranslate).as(SelectQueryExtension);
+          c.register(SecondTranslate).as(SelectQueryExtension);
         },
       }),
     );
@@ -226,17 +229,11 @@ describe('Query extensions', () => {
     afterEach(() => installQueryExtensions([]));
 
     it('refuses a method the builder already has', () => {
-      expect(() => installQueryExtensions([shadowingWhere()])).to.throw(ExtensionMethodCollision, 'query extension test.shadow adds where to the select builder, which already has it');
+      expect(() => installQueryExtensions([new ShadowingWhere()])).to.throw(ExtensionMethodCollision, 'query extension test.shadow adds where to the select builder, which already has it');
     });
 
     it('refuses an extension that extends QueryExtension without one of the four bases', () => {
       expect(() => installQueryExtensions([new Rootless()])).to.throw(InvalidArgument, 'query extension test.rootless extends QueryExtension directly; extend SelectQueryExtension, UpdateQueryExtension, DeleteQueryExtension or InsertQueryExtension');
-    });
-
-    it('defineQueryExtension() picks the base from target and refuses an unknown one', () => {
-      expect(make(TaggingSelect)).to.be.instanceOf(SelectQueryExtension);
-      expect(make(TaggingUpdate)).to.be.instanceOf(UpdateQueryExtension);
-      expect(() => defineQueryExtension({ name: 'test.odd', target: 'merge' as QueryTarget, methods: {} })).to.throw(InvalidArgument, 'query extension test.odd targets merge; expected one of select, update, delete, insert');
     });
 
     it('lets an extension whose class extends another registered extension replace it', () => {
@@ -246,13 +243,8 @@ describe('Query extensions', () => {
 
     it('leaves no method of the previous install behind when an install fails', () => {
       installQueryExtensions([new Greeting()]);
-      expect(() => installQueryExtensions([shadowingWhere()])).to.throw(ExtensionMethodCollision);
+      expect(() => installQueryExtensions([new ShadowingWhere()])).to.throw(ExtensionMethodCollision);
       expect(has(SelectQueryBuilder.prototype, 'greet')).to.equal(false);
-    });
-
-    it('names a defined extension class after its base and the extension, so DI caches each one apart', () => {
-      expect(defineQueryExtension({ name: 'test.named', target: 'select', methods: {} }).name).to.equal('SelectQueryExtension:test.named');
-      expect(TaggingUpdate.name).to.equal('UpdateQueryExtension:test.tagging');
     });
   });
 });
