@@ -144,7 +144,7 @@ export class TableAuditReader extends AuditReader {
     }
     const own = this.driver(trail, undefined);
     const others = await this.otherConnections(trail, own, 'read');
-    if (others.length === 0 && (await this.tableOn(own, trail, 'read')) === 'none') throw new AuditConfigError(`audit: trail ${JSON.stringify(trail.name)} has no table ${this.table(trail)} on any connection; is it migrated?`);
+    if (others.length === 0 && (await this.tableOn(own, trail, 'read')) === 'none') throw new AuditConfigError(`audit: trail ${JSON.stringify(trail.name)} has no table ${this.table(trail)} on any connection, or no right to read it; is it migrated?`);
     yield* super.listEach(trail, filter);
     for (const driver of others) {
       for await (const page of super.listEach(trail, { ...filter, source: driver.Options.Name })) yield page;

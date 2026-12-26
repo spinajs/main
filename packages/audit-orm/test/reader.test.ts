@@ -317,7 +317,7 @@ describe('TableAuditReader', function () {
     const trail = trailOf('sqlite');
     const table = tableOf('sqlite');
     const read = async (): Promise<unknown> => (await audit().trail(trail).sinceEach(0).next()).value;
-    await expect(read()).to.be.rejectedWith(AuditConfigError, `audit: trail "${trail}" has no table ${table} on any connection`);
+    await expect(read()).to.be.rejectedWith(AuditConfigError, `audit: trail "${trail}" has no table ${table} on any connection, or no right to read it; is it migrated?`);
 
     await db.migrate('pglite', table);
     try {
