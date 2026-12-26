@@ -451,26 +451,32 @@ describe('PuppeteerRenderer render errors', function () {
     }
   });
 
-  it('ends the render at once when its page crashes', async () => {
-    const renderer = await DI.resolve(NavigatingRenderer);
-    captured.length = 0;
+  const pendingCalls: [string, (page: Page) => Promise<unknown>][] = [
+    ['a script runs', (page) => page.evaluate('new Promise(() => {})')],
+    ['a screenshot is taken', (page) => page.screenshot()],
+  ];
+  for (const [name, call] of pendingCalls) {
+    it(`ends the render at once when its page crashes while ${name}`, async () => {
+      const renderer = await DI.resolve(NavigatingRenderer);
+      captured.length = 0;
 
-    const render = renderer.renderWith(
-      join(sandbox, 'crash.render-error-test'),
-      () => undefined,
-      async (page) => {
-        const session = await page.createCDPSession();
-        // the crashed page never answers either call
-        session.send('Page.crash').catch(() => undefined);
-        await page.evaluate('new Promise(() => {})');
-      },
-    );
-    const outcome = await Promise.race([render.then(() => 'rendered', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still pending'), 10000))]);
-    await new Promise((resolve) => setImmediate(resolve));
+      const render = renderer.renderWith(
+        join(sandbox, 'crash.render-error-test'),
+        () => undefined,
+        async (page) => {
+          const session = await page.createCDPSession();
+          // the crashed page never answers either call
+          session.send('Page.crash').catch(() => undefined);
+          await call(page);
+        },
+      );
+      const outcome = await Promise.race([render.then(() => 'rendered', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still pending'), 10000))]);
+      await new Promise((resolve) => setImmediate(resolve));
 
-    expect(outcome).to.eq('rejected');
-    expect(captured.map((entry) => entry.Variables.message)).to.include('Page crashed - closing it');
-  });
+      expect(captured.map((entry) => entry.Variables.message)).to.include('Page crashed - closing it');
+      expect(outcome).to.eq('rejected');
+    });
+  }
 
   it('stops copying a cause chain after ten levels', () => {
     const run = runOf('long chain');
