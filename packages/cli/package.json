@@ -53,13 +53,11 @@
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/internal-logger": "3.0.23",
-    "@spinajs/log": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@spinajs/manifest": "3.0.23",
     "@spinajs/reflection": "3.0.23",
     "@spinajs/util": "3.0.23",
-    "commander": "10.0.0",
-    "reflect-metadata": "^0.1.13"
+    "commander": "10.0.0"
   },
   "devDependencies": {
     "@types/node": "^18.11.18",
@@ -69,6 +67,7 @@
     "@spinajs/compiler": "3.0.23",
     "@spinajs/codemods": "3.0.23",
     "@spinajs/client": "3.0.23",
+    "@spinajs/log": "3.0.23",
     "@spinajs/openapi": "3.0.23",
     "@spinajs/testing": "3.0.23"
   },
