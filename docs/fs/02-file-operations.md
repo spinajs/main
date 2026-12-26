@@ -46,7 +46,6 @@ You reach the API in four ways:
 | `tmpname(ext?)` | `string` | A UUID, with `ext` appended (`ext` includes the dot: `.pdf`). |
 | `tmppath(ext?)` | `string` | `tmpname(ext)` inside the provider's root. |
 | `signedUrl(path, { until?, disposition? })` | `Promise<string>` | Time-limited public URL. Throws `MethodNotImplemented` on a provider without signed URLs, such as `fsNative`; a wrapper such as `fsTemp` asks its backend. |
-| `getSignedUrl(path, until?)` | `Promise<string>` | Alias of `signedUrl(path, { until })`. |
 | `hasEntries(path)` | `Promise<boolean>` | Something lives under `path`: a non-empty directory, or on a key store such as S3 any key with that prefix. |
 | `BasePath` | `string \| undefined` | The root that absolute paths are made relative to. `undefined` when the provider has none. |
 | `ReadOnly` / `ScopedPaths` | `boolean` | What the provider allows: see [Capabilities](13-wrapping-providers.md#capabilities-readonly-and-scopedpaths). |
@@ -95,7 +94,7 @@ await new Promise<void>((resolve, reject) => {
 
 ## Static API on `fs`
 
-Static methods take `URI` objects and call the instance method on `uri.Fs` with `uri.Path`. They exist for every instance method except `metadata`, `hasEntries`, `tmpname`, `signedUrl` and `getSignedUrl`.
+Static methods take `URI` objects and call the instance method on `uri.Fs` with `uri.Path`. They exist for every instance method except `metadata`, `hasEntries`, `tmpname` and `signedUrl`.
 
 | Method | Note |
 | --- | --- |

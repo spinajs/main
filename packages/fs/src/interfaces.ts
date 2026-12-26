@@ -234,7 +234,7 @@ function writeStreamArgs(
 const FS_ACTION_METHODS = [
   'download', 'upload', 'hash', 'metadata', 'read', 'readStream', 'write', 'writeStream', 'append',
   'exists', 'dirExists', 'stat', 'isDir', 'list', 'hasEntries', 'mkdir', 'rm', 'copy', 'move', 'rename', 'zip', 'unzip',
-  'signedUrl', 'getSignedUrl',
+  'signedUrl',
 ] as const;
 
 const checkedClasses = new WeakSet<object>();
@@ -489,10 +489,6 @@ export abstract class fs extends AsyncService implements IMappableService, IInst
       if (!this.doSignedUrl) throw new MethodNotImplemented(`${this.Name} does not create signed URLs`);
       return this.doSignedUrl(t.path, (o ?? {}) as { until?: DateTime; disposition?: string });
     });
-  }
-
-  public getSignedUrl(path: string, until?: DateTime): Promise<string> {
-    return this.signedUrl(path, until ? { until } : {});
   }
 
   public abstract tmppath(ext?: string): string;

@@ -16,7 +16,7 @@ On each call to `signedUrl(path, { until?, disposition? })`:
 2. Calls `exists(path)` (one `HeadObject`). Throws `IOFail` (`does not exists`) when the object is missing.
 3. Returns `Signer.sign(path, until)`.
 
-`signedUrl(path, { until?, disposition? })` and `getSignedUrl(path, until?)` are base methods of `fs` checked as `share`: [middlewares](../fs/07-middlewares.md) run first, and `fsS3` implements the protected `doSignedUrl` through the configured signer. `getSignedUrl(path, until?)` is `signedUrl(path, { until })`.
+`signedUrl(path, { until?, disposition? })` is a base method of `fs` checked as `share`: [middlewares](../fs/07-middlewares.md) run first, and `fsS3` implements the protected `doSignedUrl` through the configured signer.
 
 ```mermaid
 sequenceDiagram

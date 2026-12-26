@@ -42,7 +42,7 @@ Every `fsFTP` instance owns one `basic-ftp` `Client` and one control connection.
 | `tmppath()` | none | Throws `MethodNotImplemented` |
 | `resolvePath(path)` | none | Throws `MethodNotImplemented` |
 | `hash(path, algo?)`, `metadata(path)` | `download()`, `FileHasher.hash()` / `FileInfo.getInfo()` on the temp copy, `TempFs.rm(temp)` | Hash or `IFileInfo` of the remote file |
-| `signedUrl(path, opts?)`, `getSignedUrl(path, until?)` | none | Throw `MethodNotImplemented`: `fsFTP` has no `doSignedUrl` |
+| `signedUrl(path, opts?)` | none | Throws `MethodNotImplemented`: `fsFTP` has no `doSignedUrl` |
 
 The static `fs.*(uri)` methods and the `@spinajs/fs` helpers (`read()`, `copy()`, `zip()` ...) delegate to these instance methods, so the same rules apply to `fs://ftp/...` URIs.
 

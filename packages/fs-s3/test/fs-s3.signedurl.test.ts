@@ -67,25 +67,4 @@ describe('fsS3 signedUrl – unit tests', function () {
     expect((p.exists as sinon.SinonStub).calledOnceWithExactly('dir/a.txt')).to.be.true;
     expect(sign.firstCall.args[0]).to.equal('dir/a.txt');
   });
-
-  it('getSignedUrl delegates to signedUrl with until', async () => {
-    const sign = sinon.stub().resolves('https://signed');
-    const until = DateTime.now().plus({ minutes: 5 });
-    const p = provider({ sign });
-    const signedUrl = sinon.spy(p, 'signedUrl');
-
-    expect(await p.getSignedUrl('a.txt', until)).to.equal('https://signed');
-    expect(signedUrl.calledOnceWithExactly('a.txt', { until })).to.be.true;
-    expect(sign.firstCall.args[1]).to.equal(until);
-  });
-
-  it('getSignedUrl without until keeps the signer default', async () => {
-    const sign = sinon.stub().resolves('https://signed');
-    const p = provider({ sign });
-
-    await p.getSignedUrl('a.txt');
-
-    expect(sign.calledOnce).to.be.true;
-    expect(sign.firstCall.args[1]).to.be.undefined;
-  });
 });

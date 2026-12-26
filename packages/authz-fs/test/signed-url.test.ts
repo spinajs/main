@@ -115,14 +115,6 @@ describe('authz-fs AuthzFsMiddleware: signed URLs (D9)', function () {
     expect(s.warnings.some((w) => w.includes('lacks fs:share'))).to.equal(true);
   });
 
-  it('getSignedUrl is checked and narrowed the same way', async () => {
-    const f = signing('mw-ttl');
-    await f.getSignedUrl('docs/a.txt', at(3600));
-    await f.getSignedUrl('docs/a.txt');
-    expect(s.authz.keys()).to.deep.equal(['fs:share file:mw-ttl:docs/a.txt', 'fs:share file:mw-ttl:docs/a.txt']);
-    expect(lifetimes(f)).to.deep.equal([60_000, 60_000]);
-  });
-
   it('a provider without doSignedUrl answers MethodNotImplemented after the check', async () => {
     await expect(s.local('mw-sign', { 'docs/a.txt': 'A' }).signedUrl('docs/a.txt')).to.be.rejectedWith(MethodNotImplemented);
     expect(s.authz.keys()).to.deep.equal(['fs:share file:mw-sign:docs/a.txt']);

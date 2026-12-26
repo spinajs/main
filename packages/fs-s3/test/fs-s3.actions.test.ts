@@ -15,7 +15,7 @@ const quiet = new Proxy({}, { get: (_t, key) => (key === 'then' ? undefined : ()
 const PUBLIC_FILE_METHODS = [
   'download', 'upload', 'hash', 'metadata', 'read', 'readStream', 'write', 'writeStream', 'append',
   'exists', 'stat', 'dirExists', 'isDir', 'list', 'hasEntries', 'mkdir', 'rm', 'copy', 'move', 'rename',
-  'zip', 'unzip', 'signedUrl', 'getSignedUrl',
+  'zip', 'unzip', 'signedUrl',
 ];
 
 const HOOKS = [

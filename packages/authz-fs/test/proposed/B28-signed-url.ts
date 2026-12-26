@@ -41,24 +41,23 @@ function lifetimeSeconds(url: string, now: Date): number {
 }
 
 /** `signedUrl(A)` without an asked until; the URL lives between `min` and `max` seconds. */
-const lives = (method: 'signedUrl' | 'getSignedUrl', min: number, max: number): DoStep => ({
-  note: `uploads.${method}(${A}) lives ${min}-${max} s`,
+const lives = (min: number, max: number): DoStep => ({
+  note: `uploads.signedUrl(${A}) lives ${min}-${max} s`,
   do: async (ctx) => {
-    const url = await laneHandle(ctx, 'fs').call('uploads', method, [A]);
-    assert.equal(typeof url, 'string', `${method} result`);
+    const url = await laneHandle(ctx, 'fs').call('uploads', 'signedUrl', [A]);
+    assert.equal(typeof url, 'string', 'signedUrl result');
     const seconds = lifetimeSeconds(url as string, ctx.session.clock!.now());
-    assert.ok(seconds >= min && seconds <= max, `${method}(${A}) lives ${seconds} s, expected ${min}-${max}`);
+    assert.ok(seconds >= min && seconds <= max, `signedUrl(${A}) lives ${seconds} s, expected ${min}-${max}`);
   },
 });
 
 const cases: Case[] = [
   { name: 'enforce: signedUrl needs fs:share on the file', world: signedWorld(['fs:share']), steps: [as('alice', fsCall('uploads', 'signedUrl', [A], 'resolves'))] },
   { name: 'enforce: signedUrl without fs:share is AccessDenied, fs:read is not enough', world: signedWorld(['fs:read', 'fs:stat']), steps: [as('alice', fsCall('uploads', 'signedUrl', [A], DENIED))] },
-  { name: 'enforce: getSignedUrl needs fs:share too', world: signedWorld(['fs:read']), steps: [as('alice', fsCall('uploads', 'getSignedUrl', [A], DENIED))] },
-  { name: 'without an asked until the URL lives signedUrl.defaultTtlSeconds, 900 by default', world: signedWorld(['fs:share']), steps: [as('alice', lives('signedUrl', 890, 900), lives('getSignedUrl', 890, 900))] },
-  { name: 'signedUrl.defaultTtlSeconds sets that lifetime', world: signedWorld(['fs:share'], { signedUrl: { defaultTtlSeconds: 300 } }), steps: [as('alice', lives('signedUrl', 290, 300))] },
-  { name: 'signedUrl.maxTtlSeconds caps the URL below the default', world: signedWorld(['fs:share'], { signedUrl: { maxTtlSeconds: 60 } }), steps: [as('alice', lives('signedUrl', 50, 60), lives('getSignedUrl', 50, 60))] },
-  { name: "the permit's validUntil caps the URL", world: signedWorld(['fs:share'], {}, 120), steps: [as('alice', lives('signedUrl', 110, 121))] },
+  { name: 'without an asked until the URL lives signedUrl.defaultTtlSeconds, 900 by default', world: signedWorld(['fs:share']), steps: [as('alice', lives(890, 900))] },
+  { name: 'signedUrl.defaultTtlSeconds sets that lifetime', world: signedWorld(['fs:share'], { signedUrl: { defaultTtlSeconds: 300 } }), steps: [as('alice', lives(290, 300))] },
+  { name: 'signedUrl.maxTtlSeconds caps the URL below the default', world: signedWorld(['fs:share'], { signedUrl: { maxTtlSeconds: 60 } }), steps: [as('alice', lives(50, 60))] },
+  { name: "the permit's validUntil caps the URL", world: signedWorld(['fs:share'], {}, 120), steps: [as('alice', lives(110, 121))] },
 ];
 
 export const B28SignedUrl = extension('B28', [
@@ -66,7 +65,7 @@ export const B28SignedUrl = extension('B28', [
     name: 'signedUrl',
     facets: ['engine', 'host', 'fs'],
     lanes: ['L7'],
-    note: 'Proposed by RFC L7-1: signedUrl and getSignedUrl check fs:share, and the guard narrows the lifetime (design §13, D9). The provider spec flag `signedUrl` gives the provider a signer.',
+    note: 'Proposed by RFC L7-1: signedUrl checks fs:share, and the guard narrows the lifetime (design §13, D9). The provider spec flag `signedUrl` gives the provider a signer.',
     cases,
   },
 ]);
