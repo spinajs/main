@@ -98,7 +98,7 @@ An **object section** is written key by key, and only one plugin may write a key
 | `authz` | `resources`, `permissions`, `entryPoints`, `findings`, `ignores`, `flow` |
 | `tenancy` | `models`, `entryPoints`, `escapes`, `ignores`, `reaches` |
 
-The compiler's own steps write all of these keys, so a plugin can read them but not write them ([PLG008](diagnostics/PLG008.md)). A step appears in messages as `engine:<name>`. `ENGINE_STEPS` lists them (`EngineStep`) in their default order, with the packages that own each one in `owners`.
+The compiler's own steps write all of these keys, so a plugin can read them but not write them ([PLG008](diagnostics/PLG008.md)). A step appears in messages as `engine:<name>`.
 
 ### Order
 
