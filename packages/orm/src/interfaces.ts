@@ -445,6 +445,9 @@ export interface IDriverOptions {
     // path to private key for ssh connection
     PrivateKey: string;
     User: string;
+
+    /** The only host key to accept, as `ssh-keygen -lf` prints it: `SHA256:…`. Unset, every key is accepted with a warning. */
+    HostFingerprint?: string;
   };
 
   Migration?: {
@@ -1556,12 +1559,6 @@ export interface ITypedColumnsBuilder<T> extends IColumnsBuilder, IOrderByBuilde
   groupBy(expression: RawQuery | DeclaredColumn<Unbox<T>>): this;
   groupBy<C extends ColumnRef<Unbox<T>>>(expression: RawQuery | LiteralColumn<Unbox<T>, C>): this;
 }
-
-/**
- * Dummy abstract class for allowing to add extensions for builder via declaration merging & mixins
- */
-//@ts-ignore
-export interface ISelectBuilderExtensions<T> { }
 
 export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];

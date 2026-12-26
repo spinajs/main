@@ -1,5 +1,5 @@
-import { writeFile } from 'node:fs/promises';
-import { Log, Logger } from '@spinajs/log-common';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { CliCommand, Command, Option } from '../index.js';
 
 interface GenerateAsyncApiOptions {
@@ -17,9 +17,6 @@ interface GenerateAsyncApiOptions {
 @Option('--doc-version <version>', false, 'document version', '1.0.0')
 @Option('--server-url <url>', false, 'server url, e.g. ws://localhost:4557')
 export class GenerateAsyncApi extends CliCommand {
-  @Logger('cli')
-  protected Log: Log;
-
   public async execute(options: GenerateAsyncApiOptions): Promise<void> {
     // Loaded lazily: @spinajs/asyncapi is an optional peer, command discovery must not need it.
     const { readManifest } = await import('@spinajs/manifest');
@@ -35,7 +32,9 @@ export class GenerateAsyncApi extends CliCommand {
       serverUrl: options.serverUrl,
     });
 
-    await writeFile(options.out, JSON.stringify(doc, null, 2));
-    this.Log.info(`AsyncAPI document written to ${options.out}`);
+    const out = resolve(options.out);
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, JSON.stringify(doc, null, 2));
+    console.log(`AsyncAPI document written to ${out}`);
   }
 }
