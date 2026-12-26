@@ -88,7 +88,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.throttle.service` | `string` | unset | class name of a registered `AuthnThrottle` | Unset: the only throttle besides `MemoryAuthnThrottle`. Read by `DefaultAuthnService`. |
-| `authn.throttle.login.account` | `BackoffParams` | `{ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }` | `free` integer ≥ 0, `baseDelayMs` integer ≥ 0, `maxDelayMs` integer ≥ 1 | Backoff of the account key in the `login` flow. |
+| `authn.throttle.login.account` | `BackoffParams` | `{ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }` | `free` integer ≥ 0, `baseDelayMs` integer ≥ 1, `maxDelayMs` integer ≥ 1 | Backoff of the account key in the `login` flow. |
 | `authn.throttle.login.ip` | `BackoffParams` | `{ free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | Backoff of the IP key in the `login` flow. |
 | `authn.throttle.mfa.account` | `BackoffParams` | `{ free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | `mfa` flow, account key. |
 | `authn.throttle.mfa.ip` | `BackoffParams` | `{ free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | `mfa` flow, IP key. |
