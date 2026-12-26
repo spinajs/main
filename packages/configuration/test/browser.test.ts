@@ -67,6 +67,39 @@ describe('Browser configuration tests', () => {
     expect(config.get('obj.y')).to.eq(2);
   });
 
+  // Every object of the process reads from Object.prototype, so a write there leaks into all of them.
+  describe('a change never reaches Object.prototype', () => {
+    const inherited = () => ({}) as Record<string, unknown>;
+    const parsed = (json: string): unknown => JSON.parse(json);
+
+    afterEach(() => {
+      delete (Object.prototype as Record<string, unknown>).polluted;
+    });
+
+    const changes: [string, (config: Configuration) => void][] = [
+      ["merge('__proto__')", (c) => c.merge('__proto__', { polluted: true })],
+      ["merge(['__proto__'])", (c) => c.merge(['__proto__'], { polluted: true })],
+      ['merge() below an existing key', (c) => c.merge('obj.nested.__proto__', { polluted: true })],
+      ['merge() through a constructor', (c) => c.merge('obj.constructor.prototype', { polluted: true })],
+      ['merge() of a value that holds the key', (c) => c.merge('obj', parsed('{"nested":{"__proto__":{"polluted":true}}}'))],
+      ['merge() of a value that holds a constructor', (c) => c.merge('obj', parsed('{"nested":{"constructor":{"prototype":{"polluted":true}}}}'))],
+      ["set('__proto__.polluted')", (c) => c.set('__proto__.polluted', true)],
+      ['set() below an existing key', (c) => c.set('obj.nested.__proto__.polluted', true)],
+    ];
+
+    for (const [name, change] of changes) {
+      it(name, async () => {
+        DI.register(track(StaticConfigurationSource({ obj: { nested: { x: 1 } } }))).as(ConfigurationSource);
+        const config = await cfg();
+
+        change(config);
+
+        expect(inherited().polluted).to.eq(undefined);
+        expect(config.get('obj.nested.x')).to.eq(1);
+      });
+    }
+  });
+
   it('Should merge from the __configuration__ DI seam', async () => {
     DI.register(track(StaticConfigurationSource({ a: 1 }))).as(ConfigurationSource);
     DI.register(track({ seam: { value: 99 } })).asValue('__configuration__');
