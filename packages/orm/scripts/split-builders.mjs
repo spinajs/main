@@ -31,7 +31,7 @@ export const PLACEMENT = [
   ['group-by', ['GroupByBuilder']],
   ['join', ['JoinBuilder']],
   ['with-recursive', ['WithRecursiveBuilder']],
-  ['select', ['BooleanColumnMiddleware', 'SelectQueryBuilder', 'SelectQueryBuilderC']],
+  ['select', ['BooleanColumnMiddleware', 'SelectQueryBuilder']],
   ['where', ['isWhereOperator', 'WhereBuilder', 'queryOf', 'qualifierOf', 'outerBuilder']],
   ['delete', ['DeleteQueryBuilder']],
   ['on-duplicate', ['OnDuplicateQueryBuilder']],

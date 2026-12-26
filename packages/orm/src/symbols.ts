@@ -3,7 +3,6 @@
  */
 export const MODEL_DESCTRIPTION_SYMBOL = Symbol.for('MODEL_DESCRIPTOR');
 export const MIGRATION_DESCRIPTION_SYMBOL = Symbol.for('MIGRATION_DESCRIPTOR');
-export const SCHEMA_SYMBOL = Symbol.for('ORM_SCHEMA_SYMBOL');
 
 /**
  * A migration class name carries its own creation timestamp - `SomeName_yyyy_MM_dd_HH_mm_ss` -

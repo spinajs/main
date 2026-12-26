@@ -68,7 +68,6 @@ The optional `schema` argument of `dropTable`, `dropView` and `tableExists` qual
 | `foreignKey(column)` | Adds a `ForeignKeyBuilder` for `column` and returns it. |
 | `ifExists()` | The SQL compilers emit `CREATE TABLE IF NOT EXISTS`. |
 | `temporary()` | `CREATE TEMPORARY TABLE`. |
-| `comment(text)`, `charset(name)` | Store the value only. No shipped compiler emits a table comment or charset, and both return `void`. |
 
 Several columns marked `primaryKey()` form a composite key: the SQL compiler emits one table-level `PRIMARY KEY (a, b)`.
 

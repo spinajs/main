@@ -27,7 +27,7 @@
 | Export | Type | Meaning |
 | --- | --- | --- |
 | `Schema(schema)` | class decorator factory | See above. |
-| `SCHEMA_SYMBOL` | `symbol` | The metadata key. Read it with `Reflect.getMetadata(SCHEMA_SYMBOL, ctor.prototype)`. It is not the ORM's `SCHEMA_SYMBOL` (`Symbol.for('ORM_SCHEMA_SYMBOL')`). |
+| `SCHEMA_SYMBOL` | `symbol` | The metadata key. Read it with `Reflect.getMetadata(SCHEMA_SYMBOL, ctor.prototype)`. |
 | `getRegisteredSchema(typeName)` | `(string) => object \| undefined` | The registered form for a class name: the schema object, or `{ $ref }` for the string form. |
 | `schemaOfClass(type)` | `(unknown) => unknown` | What `@Schema` was given on that class (or a base class): JSON schema, id string or Standard Schema. `undefined` for an undecorated class and for anything that is not a class, an instance included. Needs no `DataValidator`; use it to ask "does this class have an explicit schema". |
 | `SCHEMAS` | `Token<Map<string, Record<string, unknown>>>` | The typed token of the `'__schemas__'` map: `DI.get(SCHEMAS)?.get('InvoiceDto')`. |
