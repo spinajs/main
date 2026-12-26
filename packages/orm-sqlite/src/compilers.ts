@@ -320,13 +320,16 @@ export class SqliteColumnCompiler extends SqlColumnQueryCompiler {
       case 'mediumtext':
       case 'tinytext':
       case 'longtext':
-      case 'date':
       case 'dateTime':
       case 'time':
       case 'set':
       case 'timestamp':
       case 'enum':
         _stmt.push(`TEXT`);
+        break;
+      // the declared name tells the datetime converter to write a day instead of an instant
+      case 'date':
+        _stmt.push('DATE');
         break;
       case 'float':
       case 'double':

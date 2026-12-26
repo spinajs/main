@@ -389,8 +389,11 @@ export class MsSqlColumnQueryCompiler extends SqlColumnQueryCompiler {
     // no unsigned integers and no inline column comments; the empty string is dropped from the definition
     this._statementsMappings.unsigned = () => '';
     this._statementsMappings.comment = () => '';
-    // A binary collation on VARCHAR limits it to code page 1252; NVARCHAR keeps every character.
-    this._statementsMappings.string = (column: ColumnQueryBuilder) => `${column.Exact ? 'N' : ''}VARCHAR(${column.Args[0] ? column.Args[0] : 255})`;
+    // VARCHAR turns every character outside the code page of its collation into `?`. NVARCHAR(n) ends at 4000.
+    this._statementsMappings.string = (column: ColumnQueryBuilder) => {
+      const length = Number(column.Args[0] || 255);
+      return `NVARCHAR(${length > 4000 ? 'MAX' : length})`;
+    };
     // T-SQL takes a collation name, not a string literal.
     this._statementsMappings.collation = (name: string) => `COLLATE ${assertCharsetName(name, 'collation')}`;
     // TEXT is deprecated and cannot be compared with `=`.
