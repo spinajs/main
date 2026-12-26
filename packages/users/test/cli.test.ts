@@ -3,6 +3,8 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
 import { Bootstrapper, DI } from '@spinajs/di';
+import { SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { Log } from '@spinajs/log';
 import { Configuration } from '@spinajs/configuration';
 import { Orm, OrmNotFoundException, PendingMigrationsException } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
@@ -110,6 +112,42 @@ describe('rbac cli commands', function () {
 
       const user = await getUser('test@spinajs.pl');
       expect(user.Metadata[USER_COMMON_METADATA.USER_BAN_DURATION]).to.eq(3600);
+    });
+
+    describe('in a process without SessionIssuer and TokenService', () => {
+      let warn: sinon.SinonSpy;
+
+      beforeEach(() => {
+        // Other test files register both for the rest of the mocha process.
+        const registered = sinon.stub(DI.RootContainer, 'hasRegistered').callThrough();
+        registered.withArgs(SessionIssuer).returns(false);
+        registered.withArgs(TokenService).returns(false);
+        warn = sinon.spy(DI.resolve(Log, ['rbac']), 'warn');
+      });
+
+      const ending: [string, () => Promise<void>][] = [
+        ['rbac:user-ban', async () => (await DI.resolve(BanUser)).execute('test@spinajs.pl', true, 60, 'reason')],
+        ['rbac:user-activate', async () => (await DI.resolve(ActivateUser)).execute('test@spinajs.pl', false)],
+        ['rbac:user-delete', async () => (await DI.resolve(DeleteUser)).execute('test@spinajs.pl')],
+      ];
+
+      for (const [name, run] of ending) {
+        it(`${name} warns what it did not end when authn-session and authn-token are installed`, async () => {
+          DI.get(Configuration)!.set('authn.token.generation.service', 'SecureRandomTokenProvider');
+
+          await run();
+
+          expect(warn.args.map(([data]) => (data as { what: string }).what)).to.deep.eq(['sessions', 'tokens']);
+        });
+      }
+
+      it('rbac:user-ban does not warn an application without them', async () => {
+        DI.get(Configuration)!.set('authn.session.service', undefined);
+
+        await (await DI.resolve(BanUser)).execute('test@spinajs.pl', true, 60, 'reason');
+
+        expect(warn.called).to.eq(false);
+      });
     });
 
     const unknown = 'nobody@spinajs.pl';
