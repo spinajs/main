@@ -1,4 +1,5 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { ConnectionNotFound, InvalidArgument } from '@spinajs/exceptions';
 import { DI, Injectable, NewInstance, Constructor } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -65,6 +66,8 @@ class CoreConnectionConf extends FrameworkConfiguration {
             { connection: 'other', channel: '/topic/b' },
           ],
           MisroutedEvent: { connection: 'missing' },
+          HalfRoutedEvent: [{ connection: 'memory' }, { connection: 'missing' }],
+          DurableMisroutedEvent: { connection: 'missing' },
         },
         connections: [{ service: 'InMemoryQueueClient', name: 'memory', defaultQueueChannel: '/queue/test', defaultTopicChannel: '/topic/test' }],
         retention: { service: 'DefaultJobRetentionService', enabled: false },
@@ -92,6 +95,12 @@ class SplitEvent extends QueueEvent {}
 
 @Event()
 class MisroutedEvent extends QueueEvent {}
+
+@Event()
+class HalfRoutedEvent extends QueueEvent {}
+
+@Event({ durable: true })
+class DurableMisroutedEvent extends QueueEvent {}
 
 @Job()
 class LongFailingJob extends QueueJob {
@@ -283,9 +292,23 @@ describe('queue core - dedup & persistence', function () {
     expect(queue.get('memory').getChannelForMessage(SplitEvent)).to.deep.eq(['/topic/a']);
   });
 
-  it('stopConsuming rejects for an unknown connection', async () => {
+  it('emit, consume and stopConsuming reject with ConnectionNotFound for an unknown connection', async () => {
     const queue = await q();
-    await expect(queue.stopConsuming(MisroutedEvent)).to.be.rejectedWith('missing');
+    const handler = () => Promise.resolve();
+    await expect(queue.emit(new MisroutedEvent())).to.be.rejectedWith(ConnectionNotFound, 'missing');
+    await expect(queue.consume(MisroutedEvent, handler)).to.be.rejectedWith(ConnectionNotFound, 'missing');
+    await expect(queue.stopConsuming(MisroutedEvent)).to.be.rejectedWith(ConnectionNotFound, 'missing');
+  });
+
+  it('consume subscribes nowhere when one of the routed connections is unknown', async () => {
+    const queue = await q();
+    await expect(queue.consume(HalfRoutedEvent, () => Promise.resolve())).to.be.rejectedWith(ConnectionNotFound, 'missing');
+    expect(InMemoryQueueClient.Subs.size).to.eq(0);
+  });
+
+  it('consume names a missing subscriptionId before an unknown connection', async () => {
+    const queue = await q();
+    await expect(queue.consume(DurableMisroutedEvent, () => Promise.resolve())).to.be.rejectedWith(InvalidArgument, 'subscriptionId');
   });
 
   it('keeps a CreatedAt passed to the message constructor', () => {

@@ -1,6 +1,6 @@
 import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError, isCrash } from '@spinajs/exceptions';
 import { truncate } from '@spinajs/util';
-import { Autoinject, Constructor, DI, Injectable, ServiceNotFound } from '@spinajs/di';
+import { Autoinject, Constructor, DI, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { QueueClient, QueueJob, QueueEvent, IQueueMessage, IJobProgressMeta, QueueMessage, QueueService, JobRetentionService, isJob, PublishDirectOptions } from './interfaces.js';
 import { JobModel, JOB_TERMINAL_STATUSES } from './models/JobModel.js';
@@ -140,23 +140,18 @@ export class DefaultQueueService extends QueueService {
     }
   }
 
-  protected connectionsFor(event: IQueueMessage): Array<[string, QueueClient]> {
+  protected connectionsFor(event: IQueueMessage | Constructor<QueueMessage>): Array<[string, QueueClient]> {
     return this.getConnectionsForMessage(event).map((name): [string, QueueClient] => {
       const connection = this.Connections.get(name);
       if (!connection) {
-        throw new ConnectionNotFound(`Queue connection ${name} not found. Please check your configuration before emitting events to this connection.`);
+        throw new ConnectionNotFound(`Queue connection ${name} not found. Please check queue.connections and queue.routing.`);
       }
       return [name, connection];
     });
   }
 
   public async stopConsuming(event: Constructor<QueueMessage>) {
-    for (const c of this.getConnectionsForMessage(event)) {
-      const connection = this.Connections.get(c);
-      if (!connection) {
-        throw new ConnectionNotFound(`Queue connection ${c} not found. Please check your configuration before unsubscribing from this connection.`);
-      }
-
+    for (const [, connection] of this.connectionsFor(event)) {
       await connection.unsubscribe(event);
     }
   }
@@ -186,21 +181,16 @@ export class DefaultQueueService extends QueueService {
     }
 
     const { durable: eDurable } = options;
-    const connections = this.getConnectionsForMessage(event);
 
     if ((eDurable || durable) && !subscriptionId) {
       throw new InvalidArgument('subscriptionId should be set when using durable events');
     }
 
-    const dedupSubscription = await this.dedupSubscriptionOf(event, connections, subscriptionId);
+    const connections = this.connectionsFor(event);
+    const names = connections.map(([name]) => name);
+    const dedupSubscription = await this.dedupSubscriptionOf(event, names, subscriptionId);
 
-    for (let c of connections) {
-      const conn = this.Connections.get(c);
-
-      if (!conn) {
-        throw new ServiceNotFound(`Queue connection ${c} not found. Please check your configuration before consuming events from this connection.`);
-      }
-
+    for (const [c, conn] of connections) {
       await conn.subscribe(
         event,
         (e) =>

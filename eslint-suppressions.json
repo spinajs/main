@@ -7142,9 +7142,6 @@
     },
     "no-useless-assignment": {
       "count": 1
-    },
-    "prefer-const": {
-      "count": 1
     }
   },
   "packages/queue/src/interfaces.ts": {

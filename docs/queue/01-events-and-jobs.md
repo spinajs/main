@@ -19,7 +19,7 @@ Consuming, from `QueueService.consume(MessageClass, callback?, subscriptionId?, 
 
 1. `DefaultQueueService.consume()` reads the `@Job` or `@Event` metadata of `MessageClass`. A class with neither throws `InvalidArgument`.
 2. A durable subscription (the `durable` argument, or `@Event({ durable: true })`) without `subscriptionId` throws `InvalidArgument`.
-3. On each routed connection it calls `QueueClient.subscribe(MessageClass, handler, subscriptionId, durable)`. An unknown connection throws `ServiceNotFound`.
+3. On each routed connection it calls `QueueClient.subscribe(MessageClass, handler, subscriptionId, durable)`. An unknown connection throws `ConnectionNotFound`, before anything is subscribed.
 4. On delivery, the handler skips any message whose `Name` is not `MessageClass.name`: several message types can share one channel.
 5. It builds the message with `DI.resolve(MessageClass)` and copies the wire message onto it with `hydrate(message)`.
 6. A job runs `execute(progress)` inside the [job tracking](03-job-tracking.md#how-it-works) flow, wrapped by every hook's `aroundHandle()`.
@@ -27,7 +27,7 @@ Consuming, from `QueueService.consume(MessageClass, callback?, subscriptionId?, 
 8. `callback(message)`, when given, runs wrapped by every hook's `aroundHandle()`. For a job it runs after `execute()` succeeded.
 9. Errors from `execute()`, `callback` or a hook propagate to the transport, which retries or dead-letters the message.
 
-`QueueService.stopConsuming(MessageClass)` awaits `QueueClient.unsubscribe(MessageClass)` on every routed connection. An unknown connection throws `ConnectionNotFound`.
+`QueueService.stopConsuming(MessageClass)` awaits `QueueClient.unsubscribe(MessageClass)` on every routed connection. An unknown connection throws `ConnectionNotFound`, before anything is unsubscribed.
 
 ```mermaid
 sequenceDiagram
