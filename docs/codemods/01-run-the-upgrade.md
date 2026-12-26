@@ -6,7 +6,7 @@
 
 1. `runTransforms()` reads `tsconfig.json` in the working directory. Without one it rejects with `No tsconfig.json found in <dir>; run the upgrade from the package root`.
 2. It takes the files that `tsconfig.json` selects (`files`, `include`, `exclude`), as if `allowJs` were on, so JavaScript and CommonJS files count too. `.d.ts` files and everything under `node_modules` are skipped.
-3. It applies the transforms to each file in order: `lib-mjs-imports`, `esm-module-support`, `problem-json-note`, `http-middleware-hooks`.
+3. It applies the transforms to each file in order: `lib-mjs-imports`, `esm-module-support`, `problem-json-note`, `http-middleware-hooks`, `removed-names`.
 4. When a transform throws, the file stays as it is on disk, the run goes on with the next file, and the result names the file and the transform.
 5. A changed file is saved, unless the run is a dry run.
 
@@ -24,7 +24,7 @@ A second run changes nothing: a TODO that is already there is not written twice.
 
 4. Run it without `--dry-run` and read `git diff`.
 5. Work through the warnings of the run and the comments `git grep "TODO(spinajs-4)"` finds.
-6. Compile the project and run its tests.
+6. Compile the project and run its tests. For a name that is gone, [Removed names](04-removed-names.md) says what to write instead.
 
 The command prints these lines, warnings and errors on stderr:
 
@@ -64,7 +64,7 @@ void upgrade(['packages/api', 'packages/worker'], !process.argv.includes('--writ
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `cwd` | `string` | The package root: the folder with `tsconfig.json`. Paths in the result are relative to it |
-| `transforms` | `Transform[]` | What to apply, in this order. `V4_TRANSFORMS` holds the four of 4.0 |
+| `transforms` | `Transform[]` | What to apply, in this order. `V4_TRANSFORMS` holds the five of 4.0 |
 | `dryRun` | `boolean` | `true` computes the result and writes nothing |
 | `include` | `string[]` | Optional globs relative to `cwd`. They **replace** the file list of `tsconfig.json`, which must still exist |
 
@@ -81,11 +81,12 @@ void upgrade(['packages/api', 'packages/worker'], !process.argv.includes('--writ
 
 - **One `tsconfig.json`, no `references`.** In a monorepo with project references, run it in each package. A root `tsconfig.json` that only lists `references` selects no files.
 - **Tests and scripts need to be selected.** A build config that excludes `test/` leaves the tests as they are. The command reads only `tsconfig.json`; use `include` in a script to reach other files.
-- **`warnings` holds the rewrites that failed, not every TODO.** The notes of `problem-json-note` and `http-middleware-hooks` are only comments in the files.
+- **`warnings` holds what the run found and did not rewrite, not every TODO.** The notes of `problem-json-note` and `http-middleware-hooks` are only comments in the files.
 - **A warning can come without a TODO.** A `typeof module` switch that cannot be collapsed is reported in the run only; write the list down.
 - **Line numbers are those at the time of the warning.** A TODO inserted above moves the code down.
 
 ## Related
 
 - [The 4.0 transforms](02-v4-transforms.md)
+- [Removed names](04-removed-names.md)
 - [Running the CLI](../cli/01-running-the-cli.md)

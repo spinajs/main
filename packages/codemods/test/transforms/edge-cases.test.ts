@@ -133,3 +133,17 @@ describe('notes', () => {
     expect(text).to.not.contain('\r\n');
   });
 });
+
+describe('removed-names edge cases', () => {
+  it('reports an import it marks, and not one of a subpath, an own name or a re-export', () => {
+    const source = "import { getUserUnsafe } from '@spinajs/users';\nimport { groupBy } from '@spinajs/util/array';\nimport { uniqBy } from './di';\nexport { deepEqual } from '@spinajs/util';\n";
+    const { text, warnings } = run('removed-names', source);
+    expect(warnings).to.deep.equal(['not in @spinajs/users any more: getUserUnsafe -> loadUserAsSystem; replace by hand, see docs/codemods/04-removed-names.md']);
+    expect(text).to.equal(`// TODO(spinajs-4): ${warnings[0]}\n${source}`);
+  });
+
+  it('marks an import that lib-mjs-imports rewrote before it', () => {
+    const { text } = run('lib-mjs-imports', "import { uniqBy } from '@spinajs/di/lib/mjs/index.js';\n");
+    expect(run('removed-names', text).warnings).to.have.length(1);
+  });
+});

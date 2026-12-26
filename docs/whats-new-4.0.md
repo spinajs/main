@@ -253,6 +253,8 @@ Every package is an ES module and needs Node.js 22 or later; the CommonJS builds
 }
 ```
 
+Names that Node, a library or another SpinaJS function replaces are gone. `spinajs upgrade` marks their imports, and [Removed names](codemods/04-removed-names.md) says what to write instead.
+
 Read more: [`@spinajs/codemods`](codemods/README.md)
 
 ## Known limits in 4.0

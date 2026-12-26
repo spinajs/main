@@ -1,6 +1,6 @@
 # The 4.0 transforms
 
-`V4_TRANSFORMS` holds four transforms. Two rewrite code, two only write a comment where a 4.0 change needs your decision.
+`V4_TRANSFORMS` holds five transforms. Two rewrite code, three only write a comment where a 4.0 change needs your decision.
 
 | Transform | Changes | Leaves for you |
 | --- | --- | --- |
@@ -8,6 +8,7 @@
 | [`esm-module-support`](#esm-module-support) | `DI.setESMModuleSupport()` and the `typeof module` switch | A switch inside a template string or a concatenation: warning only |
 | [`problem-json-note`](#problem-json-note) | Nothing | TODO above every `@HandleException` |
 | [`http-middleware-hooks`](#http-middleware-hooks) | Nothing | TODO above each middleware hook that was removed or changed |
+| [`removed-names`](#removed-names) | Nothing | TODO and warning above each import of a name that 4.0 removed |
 
 Every comment starts with `// TODO(spinajs-4):`.
 
@@ -137,7 +138,22 @@ export class Stamp extends ServerMiddleware {
 - Static members are not marked.
 - The note goes above the JSDoc of the member.
 
+## `removed-names`
+
+4.0 removed names that Node, a library or another SpinaJS function replaces. The transform writes a TODO above each import of one, and a warning with the same text:
+
+```ts
+// TODO(spinajs-4): not in @spinajs/util any more: groupBy -> Map.groupBy, nextTick -> setImmediate of node:timers/promises; replace by hand, see docs/codemods/04-removed-names.md
+import { groupBy, nextTick, sleep } from '@spinajs/util';
+```
+
+The code stays as it is, because many replacements have other arguments. [Removed names](04-removed-names.md) lists every name with its replacement.
+
+- It reads `import { ... } from '@spinajs/<package>'`. `import * as util`, `import()`, `require()` and a re-export (`export { groupBy } from '@spinajs/util'`) are not marked; the compiler finds those.
+- A removed method or a name in a configuration file is not marked either: see [Members](04-removed-names.md#members) and [Names in configuration files](04-removed-names.md#names-in-configuration-files).
+
 ## Related
 
 - [Run the upgrade](01-run-the-upgrade.md)
+- [Removed names](04-removed-names.md)
 - [What's new in 4.0](../whats-new-4.0.md)
