@@ -22,7 +22,8 @@ The schema builder (`driver.schema()`, migrations) compiles through SQLite's own
 | --- | --- |
 | `binary`, `tinyblob`, `mediumblob`, `longblob`, `uuid` (binary 16) | `BLOB` |
 | `string`, `text`, `tinytext`, `mediumtext`, `longtext` | `TEXT` |
-| `date`, `dateTime`, `time`, `timestamp` | `TEXT` |
+| `dateTime`, `time`, `timestamp` | `TEXT` |
+| `date` | `DATE`, holding text such as `2026-10-19` |
 | `enum`, `set` | `TEXT` |
 | `float`, `double` | `REAL` |
 | `decimal` | `DECIMAL` |
@@ -31,6 +32,7 @@ The schema builder (`driver.schema()`, migrations) compiles through SQLite's own
 | `json`, `bit` | no declared type (the column name alone) |
 
 - `dateTime()` and `timestamp()` are SQLite's instant type: fixed-width ISO-8601 UTC text in a `TEXT` column. See [Value conversion](#value-conversion).
+- `date()` declares `DATE` so that the datetime converter writes a calendar day and not an instant. SQLite has no date type: the column holds text, which compares and sorts as dates do. A `date()` column of a table created by 3.x is declared `TEXT` and keeps taking instants until the table is rebuilt.
 - `enum` and `set` values are not constrained by the database. The set converter joins and splits on commas.
 - A column with no declared type gets no type affinity, and `tableInfo()` reports an empty `NativeType` for it.
 
