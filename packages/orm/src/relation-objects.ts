@@ -16,9 +16,9 @@ import type { OrmDriver } from './driver.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk, wherePk } from './primary-keys.js';
-import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
+import { captureWriteState, refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
-import { linkKeyOf, missingKeyColumns } from './relation-keys.js';
+import { leaveStoredOwner, linkKeyOf, missingKeyColumns } from './relation-keys.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { IQueryStatement } from './statements.js';
 
@@ -926,7 +926,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
     this.assertOwnerKey('sync');
-    await this.Driver.transaction(async () => {
+    await this.write(async () => {
       await this._update();
       await this._dbDiff(this, callback);
     });
@@ -939,9 +939,18 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    */
   public async update() {
     this.assertOwnerKey('update');
-    await this.Driver.transaction(async () => {
-      await this._update();
-    });
+    await this.write(() => this._update());
+  }
+
+  /** A rolled-back write leaves the members as they were, as a failed `save()` does. */
+  private async write(statements: () => Promise<void>): Promise<void> {
+    const restore = captureWriteState([...this]);
+    try {
+      await this.Driver.transaction(statements);
+    } catch (err) {
+      restore();
+      throw err;
+    }
   }
 
   /** The write itself, without a transaction of its own, so `sync()` can share one. */
@@ -950,9 +959,8 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // this owner needs its FK rewritten and persisted; if we snapshot `dirty`
     // first, a previously-clean child keeps its old FK in the DB and a following
     // sync() can delete it as "not belonging" to the new owner.
-    // KNOWN GAP: a back-reference set by the lazy populate() still overrides this
-    // column via effectiveForeignKeys(); see 07-relations.md.
     this.forEach((d) => {
+      leaveStoredOwner(d, this.Relation, this.Owner);
       (d as any)[this.Relation.ForeignKey] = this.OwnerJoinValue;
     });
 
