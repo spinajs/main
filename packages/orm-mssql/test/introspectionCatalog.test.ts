@@ -87,7 +87,7 @@ describe('mssql introspection of a catalog (statements)', () => {
 
   it('reads the connection database through the unqualified views without a catalog', async () => {
     expect((await readAll()).statements).to.deep.equal([
-      [`${OWN_COLUMNS} AND TABLE_SCHEMA=?`, ['t', 'dbo']],
+      [`${OWN_COLUMNS} AND TABLE_SCHEMA=? ORDER BY ORDINAL_POSITION`, ['t', 'dbo']],
       [`${OWN_CONSTRAINTS} AND C.TABLE_SCHEMA=?`, ['t', 'dbo']],
       [OWN_UNIQUE_INDEXES, ['t', 'dbo']],
       [OWN_INDEXES, ['t', 'dbo']],
@@ -97,7 +97,7 @@ describe('mssql introspection of a catalog (statements)', () => {
 
   it('reads the connection database through the unqualified views when the catalog is its own', async () => {
     expect((await readAll('own')).statements).to.deep.equal([
-      [`${OWN_COLUMNS} AND TABLE_CATALOG=? AND TABLE_SCHEMA=?`, ['t', 'own', 'dbo']],
+      [`${OWN_COLUMNS} AND TABLE_CATALOG=? AND TABLE_SCHEMA=? ORDER BY ORDINAL_POSITION`, ['t', 'own', 'dbo']],
       [`${OWN_CONSTRAINTS} AND C.TABLE_CATALOG=? AND C.TABLE_SCHEMA=?`, ['t', 'own', 'dbo']],
       [OWN_UNIQUE_INDEXES, ['t', 'dbo']],
       [OWN_INDEXES, ['t', 'dbo']],
