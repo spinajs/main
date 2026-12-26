@@ -141,7 +141,7 @@ The full flow, with every step and error, is in [Image renderer](../01-image-ren
 - **No viewport means Puppeteer's default.** Without `viewport` the page is 800 x 600, and the card is cut or padded. Always pass it for images with a fixed size.
 - **`quality` with PNG throws.** Puppeteer accepts `quality` only for `jpeg` and `webp`.
 - **The output extension does not convert.** A renderer resolved with `type: 'jpeg'` writes JPEG bytes into `card.png` if you name the file so. Keep the extension and `type` in step.
-- **Web fonts may not be ready.** The screenshot follows the page `load` event. A `@font-face` font that loads late shows the fallback font; wait for `document.fonts.ready` in a subclass, see [Custom image renderers](../04-custom-image-renderers.md).
+- **Web fonts may not be ready.** The screenshot follows the page `load` event. A `@font-face` font that loads late shows the fallback font; wait for `document.fonts.ready` in a subclass, see [Extending the renderer](../04-custom-image-renderers.md).
 - **Everything in `assetBasePath` is reachable** from the page while it renders. Keep secrets out of the template folder.
 - **Do not render on every request.** Each render opens a Chromium page, starts an asset server and waits for every asset. Render when the post is published or changed, and serve the file. To render in a queue job, see [Render documents in background jobs](../../templates/recipes/05-render-in-background-jobs.md).
 

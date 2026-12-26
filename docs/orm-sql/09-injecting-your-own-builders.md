@@ -179,6 +179,6 @@ export class AuditedReadsSqliteDriver extends SqliteOrmDriver {
 ## Related
 
 - [Scopes and builder extensions](../orm/16-scopes-and-builder-extensions.md): query scopes and prototype extensions, the lighter alternatives.
-- [Query builder](../orm/05-query-builder.md): builder methods and `QueryMiddleware`.
+- [Query builder](../orm/05-query-builder.md): builder methods; [Query middlewares](../orm/30-query-middlewares.md): `QueryMiddleware`.
 - [Statements](03-statements.md): the statement `clone()` contract that `SelectQueryBuilder.clone()` relies on.
 - [Extending an existing dialect](08-extending-an-existing-dialect.md): driver subclasses for per-connection registrations.

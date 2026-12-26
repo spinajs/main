@@ -26,7 +26,7 @@ These work with every command. `@spinajs/configuration` consumes them and the ar
 | `generate:asyncapi` | `@spinajs/asyncapi` | Writes an AsyncAPI 3.0 document from a manifest |
 | `generate:client` | `@spinajs/client` | Writes a typed HTTP client and socket contracts |
 | `generate:config-types` | `@spinajs/compiler` | Writes the `ConfigPaths` declarations |
-| `configuration:dump` | none | Logs the resolved configuration |
+| `configuration:dump` | none | Prints the resolved configuration |
 | `authz:verify` | `@spinajs/authz-verify` | Checks an app's authorization assertions against its policy IR |
 | `authz:export` | `@spinajs/authz-ir` | Writes the policy IR as an OpenFGA model |
 | `authz:import <model>` | `@spinajs/authz-ir` | Turns an OpenFGA model into an `authz.rebac` config fragment |
@@ -41,14 +41,24 @@ spinajs build [--tsconfig <path>] [-o, --out <path>] [--no-schemas] [--fail-on-w
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--tsconfig <path>` | `tsconfig.json` | Application `tsconfig`; its folder is the app root |
+| `--tsconfig <path>` | `tsconfig.json` | Application `tsconfig`; its folder is the application root and must hold the `package.json` |
 | `-o, --out <path>` | `app.manifest.json` | Manifest to write |
-| `--schemas` / `--no-schemas` | `--schemas` | Derive JSON Schemas from types, or skip |
+| `--schemas` / `--no-schemas` | `--schemas` | Derive JSON Schemas from TypeScript types, or skip derivation. Without schemas the app's socket contracts are not validated: a `require` boot fails and `prefer` warns |
 | `--fail-on-warning` | off | Exit 1 on an analyzer warning of the app; a warning of an installed package is printed, marked `(from package <name>)`, and does not count |
-| `--allow-no-dirs` | off | Build an app whose `system.dirs` name none of its folders |
-| `--authz-ir <path>` | `authz.ir.json` | Policy IR of `authz:compile` to put into the manifest, relative to the app root. A file that exists needs `@spinajs/authz-ir` |
+| `--allow-no-dirs` | off | Build an app whose `system.dirs` name none of its folders. Without it that build fails. With it, nothing loads from the manifest except migrations under the default dirs: classes run only if something registers them |
+| `--authz-ir <path>` | `authz.ir.json` | Policy IR written by `spinajs authz:compile`, relative to the application root. Its canonical text and SHA-256 go into the manifest's `authz` section as `ir` and `policyHash`. A missing file gives the info `AUTHZ010`; a file that is not a valid policy IR gives the warning `AUTHZ011` and is left out. A file that exists needs `@spinajs/authz-ir` |
 
-Exit code 1 on an analyzer error, on `CMP007`, on `CLI002` (the written manifest fails its JSON Schema and is removed), and with `--fail-on-warning` on a warning of the app. Full behaviour: [`build`](README.md#build).
+Exit code 1 on an analyzer error, on `CMP007`, on `CLI002` (the written manifest fails its JSON Schema and is removed), and with `--fail-on-warning` on a warning of the app.
+
+Diagnostics are printed as `severity CODE file:line message`, followed by a summary of services, controllers, routes, models, schemas and diagnostics by severity. An analyzer error always exits with code 1; a warning does so only with `--fail-on-warning`, and only a warning of the app: one with no source, or whose source is the app or a package `spinajs.doctor.ownPackages` lists. A warning from the fragment of another installed package (`CFG010` in `@spinajs/configuration`, say) is printed with `(from package <name>)` and counted apart in the summary, as `package warning(s)`.
+
+The command reads `system.dirs` from the booted configuration. It always runs with `system.manifest.mode` `off`: it does not read the manifest it is about to write. An app class that discovery would not load stays in the manifest with `mountedBy`, is not loaded from it, and gets a `CMP006` warning. When no configured dir maps into the app, the command prints `CMP007`, exits with code 1 and writes nothing.
+
+It warns with `CLI001` when the working directory is not the `tsconfig` folder. It checks the written manifest against the manifest JSON Schema, which the boot skips for a manifest whose hash matches: a manifest that fails is removed, with `CLI002` and exit code 1.
+
+The manifest reflects the config of the build's `APP_ENV`; see [The app's own classes](../manifest/05-the-apps-own-classes.md).
+
+The `summary` counts what the manifest loads, plus a `not loaded` row, and ends with the `hash` of the manifest it wrote: the value `manifest:diff` and `/telemetry/health` show. The manifest merges the fragments (`lib/manifest.fragment.json`) that the app's `@spinajs/*` dependencies ship.
 
 ### `doctor`
 
@@ -76,7 +86,7 @@ spinajs upgrade --to 4 [--dry-run]
 | `--to <major>` | Required. The only supported value is `4`; any other value throws `Unsupported target major` |
 | `--dry-run` | List the files that would change, write nothing |
 
-Run it from the package root: it visits the files `tsconfig.json` matches. It logs each changed file, each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files. The steps before and after it, and what each codemod changes: [`@spinajs/codemods`](../codemods/README.md).
+Run it from the package root: it visits the files `tsconfig.json` matches. It does not load the app's configuration, whose compiled files may still be those of the previous major, and it reads no manifest and sends no [usage data](../usage/README.md). It prints each changed file, and on stderr each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files. The steps before and after it, and what each codemod changes: [`@spinajs/codemods`](../codemods/README.md).
 
 ### `manifest:diff`
 
@@ -120,7 +130,7 @@ spinajs generate:asyncapi [-m, --manifest <path>] [-o, --out <path>] [--title <t
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-m, --manifest <path>` | `app.manifest.json` | Application manifest |
-| `-o, --out <path>` | `asyncapi.json` | Output file; its folder must exist |
+| `-o, --out <path>` | `asyncapi.json` | Output file; missing folders are created |
 | `--title <title>` | the app name | Document title |
 | `--doc-version <version>` | `1.0.0` | Document version |
 | `--server-url <url>` | none | Server URL such as `ws://localhost:4557` |
@@ -179,7 +189,11 @@ spinajs generate:config-types [-m, --manifest <path>] [-o, --out <path>] [--modu
 | `-o, --out <path>` | `src/spinajs-config.d.ts` | Declaration file to write |
 | `--modules <list>` | all | Comma separated config modules; a name the manifest lacks is a warning |
 
-See [Generating typed config paths](README.md#generating-typed-config-paths).
+The declarations type `Configuration.get()` and `@Config()`; see [Config types](../compiler/08-config-types.md).
+
+```sh
+spinajs generate:config-types --manifest app.manifest.json --out src/spinajs-config.d.ts --modules hooks
+```
 
 ### `configuration:dump`
 
@@ -187,7 +201,7 @@ See [Generating typed config paths](README.md#generating-typed-config-paths).
 spinajs configuration:dump [-p, --path <path>]
 ```
 
-Logs the whole resolved configuration as JSON, or the value at `--path`.
+Prints the whole resolved configuration to stdout as JSON, or the value at `--path`.
 
 ### `authz:verify`
 
@@ -214,7 +228,7 @@ See [the verify command](../authz-verify/03-cli.md).
 spinajs authz:export [--ir <path>] [--format openfga] [-o, --out <path>] [--strict]
 ```
 
-Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.json`) as an OpenFGA model, to stdout or to the `--out` file; missing folders are created. A part of the policy with no exact OpenFGA form is logged as a warning, and with `--strict` it fails the command.
+Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.json`) as an OpenFGA model, to stdout or to the `--out` file; missing folders are created. A part of the policy with no exact OpenFGA form is printed as a warning on stderr, and with `--strict` it fails the command.
 
 ### `authz:import`
 
@@ -222,7 +236,7 @@ Writes the policy IR that `authz:compile` produced (`--ir`, default `authz.ir.js
 spinajs authz:import <model> [--format openfga] [-o, --out <path>] [--strict]
 ```
 
-Reads the OpenFGA model file `<model>` and writes the config fragment `{ "authz": { "rebac": { ... } } }` to `--out` (default `authz.rebac.json`); missing folders are created. A part of the model with no `authz.rebac` form is logged as a warning. With `--strict` it fails the command and nothing is written.
+Reads the OpenFGA model file `<model>` and writes the config fragment `{ "authz": { "rebac": { ... } } }` to `--out` (default `authz.rebac.json`); missing folders are created. A part of the model with no `authz.rebac` form is printed as a warning on stderr. With `--strict` it fails the command and nothing is written.
 
 The options and the mapping of both commands: [OpenFGA](../authz-ir/04-openfga.md).
 
@@ -242,3 +256,9 @@ The packages you install add their own commands, such as `migrate-up` of `@spina
 | `authz:verify` | A diagnostic reaches `--fail-on` (default `error`); under `--fail-on bounded` an error, a bounded holds (`AZV007`) or an undecided assertion (`AZV003` "not decided", `AZV090`) |
 
 A command that throws (a missing optional package, an unreadable manifest in `manifest:diff` or a generator, `--strict` of `authz:export` and `authz:import`) makes the bin print the message and exit with code `-1`, as does a wrong command line or a run outside an application ([Running the CLI](01-running-the-cli.md#exit-codes)).
+
+## Related
+
+- [Running the CLI](01-running-the-cli.md): how the bin boots, and its exit codes.
+- [Commands of other packages](09-commands-of-other-packages.md): the commands other `@spinajs/*` packages add.
+- [Gate a CI pipeline on spinajs commands](recipes/08-gate-ci.md): `build`, `doctor`, `manifest:diff` and `generate:client --check` in CI.

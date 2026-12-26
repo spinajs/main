@@ -72,7 +72,7 @@ const config = {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ConfigurationFsPathProtocol` | `ConfigVarProtocol` and itself, singleton, registered on import | `ConfigurationFsPathProtocol` | none shipped | Subclass or unregister it, see [Replacing or extending the protocol](02-replacing-or-extending-the-protocol.md) |
+| `ConfigurationFsPathProtocol` | `ConfigVarProtocol` and itself, singleton, registered on import | `ConfigurationFsPathProtocol` | none shipped | Subclass or unregister it, see [Extending the protocol](02-replacing-or-extending-the-protocol.md) |
 | File provider | `'fs'` (class list), one instance per provider name, created by `fsService` | `fsNative` | `fsTemp`; `fsS3`, `fsFTP`, `fsOneDrive` (no local paths) | Override `resolvePath()`, see [Provider path resolution](03-provider-path-resolution.md) |
 
 ## Important behaviour
@@ -162,7 +162,7 @@ export async function auditExportDirs(): Promise<string[]> {
 
 ## Related
 
-- [Replacing or extending the protocol](02-replacing-or-extending-the-protocol.md): change the parsing, or add a sibling protocol.
+- [Extending the protocol](02-replacing-or-extending-the-protocol.md): change the parsing, or add a sibling protocol.
 - [Provider path resolution](03-provider-path-resolution.md): what decides the final string.
 - [`@spinajs/configuration`](../configuration/README.md): protocol discovery, the lazy proxy and schema validation.
 - [`@spinajs/fs`](../fs/README.md): provider configuration and `fsService`.

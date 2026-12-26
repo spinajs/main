@@ -121,5 +121,5 @@ Full documentation lives in [`docs/configuration-aws-secretmanager-protocol/`](.
 - [Parameter Store protocol](../../docs/configuration-aws-secretmanager-protocol/02-parameter-store-protocol.md)
 - [Fallbacks and failures](../../docs/configuration-aws-secretmanager-protocol/03-fallbacks-and-failures.md)
 - [Caching](../../docs/configuration-aws-secretmanager-protocol/04-caching.md)
-- [Replacing and extending the AWS protocols](../../docs/configuration-aws-secretmanager-protocol/05-replacing-and-extending-the-aws-protocols.md)
+- [Extending the AWS protocols](../../docs/configuration-aws-secretmanager-protocol/05-replacing-and-extending-the-aws-protocols.md)
 - [Writing a custom protocol](../../docs/configuration-aws-secretmanager-protocol/06-writing-a-custom-protocol.md)

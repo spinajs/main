@@ -79,7 +79,7 @@ After the summary, the command prints an explanation and two `migrate-resolve` i
 | 4 | `rolledBack` | `rolled-back` | none | no; the next `migrate-up` runs it | `1` |
 | 5 | none of the above | `pending` | none | no | `1` |
 
-The row shapes behind each flag are in [Migrations: migration states](../orm/10-migrations.md#migration-states). `rolled-back` appears only after `migrate-resolve --rolled-back`; `migrate-down` deletes the row, so the migration reads as `pending`.
+The row shapes behind each flag are in [Migrations: migration states](../orm/31-running-migrations.md#migration-states). `rolled-back` appears only after `migrate-resolve --rolled-back`; `migrate-down` deletes the row, so the migration reads as `pending`.
 
 The summary splits `pending` from the runner into `pending` (never run), `rolled back` and `interrupted`; the three are disjoint. A failed entry is never counted as pending.
 
@@ -173,5 +173,5 @@ spinajs migrate-status --env production > migrate-status.txt || {
 ## Related
 
 - [Resolving failed migrations](04-resolving-failed-migrations.md): what to do with a `FAILED` or `INTERRUPTED` line.
-- [Migrations: status and resolve](../orm/10-migrations.md#status-and-resolve): the runner side.
+- [Migrations: status and resolve](../orm/31-running-migrations.md#status-and-resolve): the runner side.
 - [Running the CLI: exit codes](../cli/01-running-the-cli.md#exit-codes): how the bin turns `process.exitCode` into the process exit code.

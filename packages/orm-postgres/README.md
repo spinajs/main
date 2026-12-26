@@ -6,7 +6,7 @@ PostgreSQL driver for the SpinaJS ORM.
 
 Full documentation lives in [`docs/orm-postgres`](../../docs/orm-postgres/README.md):
 
-- [Connection and pooling](../../docs/orm-postgres/01-connection-and-pooling.md)
+- [Connection](../../docs/orm-postgres/01-connection-and-pooling.md)
 - [Transactions](../../docs/orm-postgres/02-transactions.md)
 - [Queries and inserts](../../docs/orm-postgres/03-queries-and-inserts.md)
 - [Schema DDL and reflection](../../docs/orm-postgres/04-schema-ddl-and-reflection.md)

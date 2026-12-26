@@ -234,7 +234,8 @@ export async function invoicePage(page: number, size = 50) {
 
 ## Related
 
-- [Query builder](../orm/05-query-builder.md): `order()`, joins, `whereInSet()`, `take()` / `skip()`.
+- [Query builder](../orm/05-query-builder.md): `order()`, joins, `take()` / `skip()`.
+- [Filtering](../orm/28-filtering.md#conditions): `whereInSet()`.
 - [Statements](../orm-sql/03-statements.md): statement tokens and the `clone()` contract.
 - [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md): `BacktickIdentifierQuoter`, `SqlLiteralQuoter`.
 - [Extending an existing dialect](../orm-sql/08-extending-an-existing-dialect.md): more driver-subclass recipes for SQLite.

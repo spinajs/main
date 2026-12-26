@@ -14,8 +14,7 @@ Design the report once in Excel, with its column widths, number formats and form
 - A template workbook, here `templates/sales-report.xlsx`, laid out as in step 1.
 - A local file provider for the rendered files, in `fs.providers` ([Store files by purpose with named providers](../../fs/recipes/01-named-providers.md)):
 
-```ts
-// src/config/exports.ts
+```ts title="src/config/exports.ts"
 import { join } from 'node:path';
 
 export default {

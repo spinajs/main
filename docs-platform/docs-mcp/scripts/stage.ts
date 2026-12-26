@@ -2,7 +2,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { readFrameworkVersion } from '../src/framework-version.ts';
+import { readFrameworkVersion } from '@docs-platform/model/framework-version';
+
 import { stagePackage } from '../src/stage.ts';
 
 const workspaceDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');

@@ -18,8 +18,7 @@ Take files from a multipart form, refuse the ones that are too big or of the wro
 
 1. Add the target provider and a size cap that applies to every upload, in a config file of the app:
 
-```ts
-// src/config/uploads.ts
+```ts title="src/config/uploads.ts"
 import { join } from 'node:path';
 
 export default {

@@ -57,7 +57,7 @@ Step 3 is skipped with `--skip-seed` (`migrate({ skipSeed: true })`) and with `-
 
 ## The run lock
 
-Seeds run inside the same run lock as the migrations: one lock per connection, taken in connection-name order and held until the last seed returns. So two `migrate-up` or `migrate-seed` runs against one database never seed at the same time, and a `migrate-up` on another host waits until the seeds are done. Before the seeds start, the migrator checks that no lock was lost (`MigrationLockLostException`). See [Migrations: locking](../orm/10-migrations.md#locking).
+Seeds run inside the same run lock as the migrations: one lock per connection, taken in connection-name order and held until the last seed returns. So two `migrate-up` or `migrate-seed` runs against one database never seed at the same time, and a `migrate-up` on another host waits until the seeds are done. Before the seeds start, the migrator checks that no lock was lost (`MigrationLockLostException`). See [Migrations: locking](../orm/31-running-migrations.md#locking).
 
 ## Seeds must be safe to rerun
 
@@ -155,5 +155,5 @@ Run `spinajs migrate-seed --name M1`, or `spinajs migrate-seed` to rerun every s
 ## Related
 
 - [Applying migrations](01-applying-migrations.md): `migrate-up`, `--skip-seed` and `--dry-run`.
-- [Migrations](../orm/10-migrations.md): `OrmMigrator.seed()`, `OrmMigrator.migrate()`, the run lock and the tracking table.
+- [Running migrations](../orm/31-running-migrations.md): `OrmMigrator.seed()`, `OrmMigrator.migrate()`, the run lock and the tracking table.
 - [Migration status](03-migration-status.md): what is applied.

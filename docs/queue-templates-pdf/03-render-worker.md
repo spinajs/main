@@ -1,6 +1,6 @@
 # Render worker
 
-The render worker is the child process `RenderPdfJob` forks. It bootstraps configuration and DI, turns the request into HTML, renders the PDF to a temp file with `PdfRenderer`, uploads it to the output provider and exits. `renderPdfToProvider()` is the exported core of that work, usable from your own worker or a script.
+The render worker is the child process `RenderPdfJob` forks. It bootstraps configuration and DI, turns the request into HTML, renders the PDF to a temp file with `PdfRenderer`, uploads it to the output provider and exits, which frees its memory after every render. `renderPdfToProvider()` is the exported core of that work, usable from your own worker or a script.
 
 ## How it works
 
@@ -53,8 +53,8 @@ The keys the worker uses:
 
 Ports, timeouts and the other `templates.pdf` keys are in [Renderer configuration](../templates-pdf/02-renderer-configuration.md#configuration), the provider keys in [`@spinajs/fs`](../fs/01-providers-and-configuration.md).
 
-```ts
-// config/pdf.ts, read by the worker as well as by the app
+```ts title="config/pdf.ts"
+// Read by the worker as well as by the app
 export default {
   fs: {
     defaultProvider: 'documents',
@@ -80,7 +80,7 @@ export default {
 
 ## Important behaviour
 
-- Set `assetBasePath` in every request, also for HTML without assets: it is the directory the page may read, and it defaults to the OS temp directory. Relative URLs (`<img src="logo.png">`) resolve against it.
+- `assetBasePath` is the directory the page may read; relative URLs (`<img src="logo.png">`) resolve against it. Without it the page gets no local file.
 - The page may load any `http(s)` address the worker reaches. For HTML that users write, fork a worker with a restricted renderer; see [Untrusted content](../templates-puppeteer/06-untrusted-content.md).
 - `output.path` cannot leave the provider: a path that climbs above its root (`../`) fails the job.
 - In template mode the template is compiled to an HTML string and then rendered like raw HTML. The model does **not** get the `__http_template_port__` and `__http_template_address__` values that `PdfRenderer.renderToFile()` adds; use relative URLs with `assetBasePath` instead.

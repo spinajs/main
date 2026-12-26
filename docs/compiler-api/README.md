@@ -2,18 +2,6 @@
 
 The contract between `@spinajs/compiler` and the compiler plugins of other packages: what a plugin declares, what it receives, and helpers to read TypeScript source without running it. A plugin author imports it. An application does not.
 
-It holds types and functions only. It does **not** find, load or run plugins: `@spinajs/compiler` does that during `spinajs build` and `spinajs doctor`. How to write and allow a plugin is in [Compiler plugins](../compiler/06-compiler-plugins.md); this folder describes the API that page uses.
-
-## Who uses it
-
-| User | What it takes from here |
-| --- | --- |
-| `@spinajs/compiler` | The TypeScript module, the section list and the helpers its own steps are written with. It passes the `PluginContext` to each plugin |
-| A package that ships a compiler plugin | `defineCompilerPlugin()`, `ts` and the [source helpers](02-source-helpers.md) |
-| A package or script with rules for `spinajs doctor` | `DoctorRule`, `diagnostic()`, `configAt()` |
-
-No `@spinajs` package ships a plugin: what the framework packages need is built into the compiler.
-
 ## Install
 
 List it as a **peer** dependency, so that the plugin and the compiler load the same copy. A plugin built on another copy is refused ([The stamp](01-plugin-contract.md#the-stamp)).
@@ -33,8 +21,8 @@ It depends on `typescript` and `@spinajs/manifest` only.
 
 | Feature | What it does |
 | --- | --- |
-| [The plugin contract](01-plugin-contract.md) | `defineCompilerPlugin()` and the stamp, the section names and types, the plugin list, reading a dependency's fragment, doctor rules and schema types |
-| [Source helpers](02-source-helpers.md) | Find a decorator, function or base class by the package that declares it, read literal values, follow base classes, read `@spinajs` markers |
+| [The plugin contract](01-plugin-contract.md) | Declare a plugin and the sections it fills, read a dependency's fragment, add doctor rules |
+| [Source helpers](02-source-helpers.md) | Match a name to the package that declares it; read literal values, base classes, markers |
 
 ## Quick start
 
@@ -55,6 +43,20 @@ export default defineCompilerPlugin({
   },
 });
 ```
+
+## Not in this package
+
+It holds types and functions only. It does not find, load or run plugins: `@spinajs/compiler` does that during `spinajs build` and `spinajs doctor`. How to write and allow a plugin is in [Compiler plugins](../compiler/06-compiler-plugins.md); this folder describes the API that page uses.
+
+## Who uses it
+
+| User | What it takes from here |
+| --- | --- |
+| `@spinajs/compiler` | The TypeScript module, the section list and the helpers its own steps are written with. It passes the `PluginContext` to each plugin |
+| A package that ships a compiler plugin | `defineCompilerPlugin()`, `ts` and the [source helpers](02-source-helpers.md) |
+| A package or script with rules for `spinajs doctor` | `DoctorRule`, `diagnostic()`, `configAt()` |
+
+No `@spinajs` package ships a plugin: what the framework packages need is built into the compiler.
 
 ## Related packages
 

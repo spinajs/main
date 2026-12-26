@@ -13,7 +13,7 @@ table itself when it starts.
    the parent's (see [Descriptor inheritance](#descriptor-inheritance)).
 3. `@Model(tableName)` sets `TableName` and registers the class in DI under `__models__`.
 4. `Orm.resolve()` calls `registerModel()` for every `__models__` class, then reads the table info of
-   every model as below, once the [boot check](10-migrations.md#boot-check-diresolveorm) passed. `MigrationRunner.up()`, and so `OrmMigrator.migrate()`, calls `Orm.reloadTableInfo()` again, for the models its migrations touched only.
+   every model as below, once the [boot check](31-running-migrations.md#boot-check-diresolveorm) passed. `MigrationRunner.up()`, and so `OrmMigrator.migrate()`, calls `Orm.reloadTableInfo()` again, for the models its migrations touched only.
 5. Each read handles every registered model, or only those in `options.models`:
    - looks up the connection named by `descriptor.Connection`; when none exists it logs a warning
      and skips the model, which then has no `Driver` and no table columns;
@@ -224,7 +224,7 @@ or insert them one at a time.
 | `InsertBehaviour.None` | Plain insert. The default. |
 | `InsertBehaviour.InsertOrIgnore` | Skips the row when the key exists (`orIgnore()`). |
 | `InsertBehaviour.InsertOrUpdate` | Updates the row when the key exists (`onDuplicate()`): the columns the insert writes that the caller set, without `@CreatedAt`, and `@UpdatedAt` set to now. See [Insert](03-model-api.md#insert). |
-| `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). |
+| `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). SQLite and MySQL only: the other engines throw. |
 
 `Model.insert()` with an array accepts only `InsertBehaviour.None` and throws
 `insert behaviour is not supported with arrays` otherwise.

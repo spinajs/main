@@ -21,8 +21,7 @@ Helpers outside a controller class, route middlewares and policies are not check
 
 The plugin must be registered in the same config, for example by `configs.recommended`:
 
-```js
-// eslint.config.mjs
+```js title="eslint.config.mjs"
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import authz from '@spinajs/eslint-plugin-authz';

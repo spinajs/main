@@ -14,7 +14,7 @@ SQLite has `RETURNING` (`insertReturning: true`), so the driver reads generated 
      - no row supplies the column: it is left out, and the table default applies;
      - some rows supply it: the others render `NULL` when the column is known (model inserts) to be nullable without a default; otherwise compiling throws `InvalidArgument('insert into <t>: a row has no value for column <c> ...')`.
    - a model whose only column is its `auto` key, inserted without a key, has no column left: ``INSERT INTO `t`  DEFAULT VALUES  RETURNING `Id` `` (see `isKeyOnlyRow()` in [orm-sql query compilers](../orm-sql/02-query-compilers.md#insert-rules)).
-   - `upsort()`: when `onDuplicate()` was called and `orReplace()` was not, resolves `OnDuplicateQueryCompiler`: `SqliteOnDuplicateQueryCompiler`, which emits ``ON CONFLICT(`target`) DO UPDATE SET `col` = excluded.`col`, ... RETURNING <cols|*>;``. `excluded.col` is the row being inserted, so each conflicting row of a multi-row upsert gets its own values. Without `update()` it emits `DO NOTHING`. A `RawQuery` in `update()` is copied as is, with its bindings. With `whenSame('owner_id')` each column is ``CASE WHEN `t`.`owner_id` = excluded.`owner_id` THEN excluded.`col` ELSE `t`.`col` END``, `owner_id` is not assigned, and a conflicting row of another owner keeps its values and is still returned (see [Guarded upserts](../orm/05-query-builder.md#guarded-upserts)).
+   - `upsort()`: when `onDuplicate()` was called and `orReplace()` was not, resolves `OnDuplicateQueryCompiler`: `SqliteOnDuplicateQueryCompiler`, which emits ``ON CONFLICT(`target`) DO UPDATE SET `col` = excluded.`col`, ... RETURNING <cols|*>;``. `excluded.col` is the row being inserted, so each conflicting row of a multi-row upsert gets its own values. Without `update()` it emits `DO NOTHING`. A `RawQuery` in `update()` is copied as is, with its bindings. With `whenSame('owner_id')` each column is ``CASE WHEN `t`.`owner_id` = excluded.`owner_id` THEN excluded.`col` ELSE `t`.`col` END``, `owner_id` is not assigned, and a conflicting row of another owner keeps its values and is still returned (see [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts)).
    - `returning()`: ``RETURNING `a`,`b` `` (or `*`), skipped when an upsert clause is present, because `ON CONFLICT` already carries one.
 3. **Split.** `driver.MaxBindings` is `32766`, SQLite's `SQLITE_MAX_VARIABLE_NUMBER` in the build `sqlite3` 5.x bundles. A multi-row insert that would bind more values is sent as several statements, each under the limit. They are atomic: when a later statement fails, the rows of the earlier ones are rolled back too.
 4. **Execute.** `executeOnDb()` uses `run()` for `Insert` and `all()` for `InsertReturning` and `Upsert` (see [Result shapes](01-connection.md#result-shapes)).
@@ -73,7 +73,7 @@ The only difference from `StandardModelToSqlConverter` in `@spinajs/orm` is step
 
 ## Configuration
 
-No keys. Of `supportedFeatures()`, `insertReturning: true` allows `returning()` and `upsertGuard: true` allows `whenSame()`; the full list is in [Connection and driver](01-connection.md#services-and-extension-points). `MaxBindings`, `32766`, sets where a multi-row insert is split.
+No keys. Of `supportedFeatures()`, `insertReturning: true` allows `returning()` and `upsertGuard: true` allows `whenSame()`; the full list is in [Connection](01-connection.md#services-and-extension-points). `MaxBindings`, `32766`, sets where a multi-row insert is split.
 
 ## Services and extension points
 
@@ -238,7 +238,7 @@ export class TrimmingSqliteDriver extends SqliteOrmDriver {
 - `orIgnore()` with `returning()` returns no row for a skipped insert.
 - A multi-row insert whose rows set different columns renders `NULL` for the gaps only when the column is known to be nullable without a default (model inserts); a raw `driver.insert()` with such gaps throws `InvalidArgument`, because the driver cannot tell what the table default is.
 - An insert of more than 32766 bound values runs as several statements, so it reaches the database as more than one round trip. `RowsAffected` is the total over all of them.
-- A unique or primary key failure is `UniqueViolation` on every path (`Insert`, `InsertReturning`, `Upsert`); other constraint failures are `ConstraintViolation`. See [Connection and driver](01-connection.md#errors).
+- A unique or primary key failure is `UniqueViolation` on every path (`Insert`, `InsertReturning`, `Upsert`); other constraint failures are `ConstraintViolation`. See [Connection](01-connection.md#errors).
 
 ## Best practices
 
@@ -332,4 +332,4 @@ export async function createInvoice(number: string, total: number): Promise<numb
 - [Query compilers](../orm-sql/02-query-compilers.md): the shared `SqlInsertQueryCompiler` and how compilers are resolved.
 - [Unit of work](../orm/07-unit-of-work.md): how cascaded saves use `insertReturning` and generated keys.
 - [Converters and hydration](../orm/04-converters-and-hydration.md): `ModelToSqlConverter`, `ObjectToSqlConverter` and value converters.
-- [Connection and driver](01-connection.md#errors): how insert errors are mapped.
+- [Connection](01-connection.md#errors): how insert errors are mapped.

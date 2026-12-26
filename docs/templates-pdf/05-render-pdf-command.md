@@ -25,7 +25,7 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 | `<input>` | yes | none | An `.html` file, or a template file with `-t` |
 | `-o, --output <file>` | yes | none | Output PDF path; its directory is created |
 | `-t, --template` | no | off | Render `<input>` through `Templates` first |
-| `-m, --model [model]` | no | `{}` | JSON model file, template mode only. A missing file gives `{}` silently |
+| `-m, --model [model]` | no | `{}` | JSON model file, template mode only. A missing file fails the command |
 | `-l, --lang [lang]` | no | none | Language for translations, template mode only |
 | `--format [format]` | no | `A4` | Puppeteer paper format: `A4`, `Letter`, `Legal`, `A3`, ... |
 | `--landscape` | no | off | Landscape orientation |
@@ -43,7 +43,7 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | The command | `RenderPdfCommand`, discovered from `system.dirs.cli`, resolved by `@spinajs/cli`; not exported from the package entry | `RenderPdfCommand` | Your own `CliCommand` | Write a command in your app's CLI directory; see [`@spinajs/cli` commands](../cli/02-commands.md) |
-| The renderer it uses | `PdfRenderer`, resolved with `[pdfOptions]` | `PdfRenderer` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)` in a module your CLI loads; see [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#replace-pdfrenderer-for-code-that-resolves-it-by-class) |
+| The renderer it uses | `PdfRenderer`, resolved with `[pdfOptions]` | `PdfRenderer` | Your subclass | `DI.register(MyPdfRenderer).as(PdfRenderer)` in a module your CLI loads; see [Extending the renderer](06-customizing-the-pdf-renderer.md#replace-pdfrenderer-for-code-that-resolves-it-by-class) |
 | The HTML source | `resolveInputHtml()` with `Templates` | Engine by file extension | Any `TemplateRenderer` package you install | Install the engine package; template mode uses it by extension |
 
 ### The command: a CI command with project defaults
@@ -98,7 +98,6 @@ export class ContractPreviewCommand extends CliCommand {
 - The command always sets `format`, `landscape` and `printBackground: true`, so these three keys of `templates.pdf.options` have no effect here; its other keys, eg. `margin`, do.
 - Template mode renders to HTML first and then uses `renderHtmlToFile()`, so relative asset URLs resolve against the input's directory through the injected `<base href>`. The `.pdf`-named path of [Rendering PDFs](01-rendering-pdfs.md) is not used here: pass the `.pug` (or `.handlebars`, ...) file itself.
 - Template mode does not pass `__http_template_address__` to the template; relative URLs are the way to reference assets.
-- A model path that does not exist is not an error: the template renders with `{}`.
 - `--scale` outside `0.1` to `2`, or a non-number, aborts the command with an error before rendering.
 
 ## Best practices

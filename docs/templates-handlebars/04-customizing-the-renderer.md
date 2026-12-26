@@ -1,4 +1,4 @@
-# Customizing the renderer
+# Extending the renderer
 
 `HandlebarsRenderer` is a DI service with protected hooks for each step of a render. Subclass it to add values to every template, change how sources compile, pass Handlebars runtime options, or serve another file extension. Swap the default out, or register your subclass next to it under another extension.
 

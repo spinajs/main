@@ -1,0 +1,65 @@
+---
+// Replaces Starlight 0.43's version, which also holds the bar for phones; ContentsBox.astro does that in the article.
+import TableOfContents from '@astrojs/starlight/components/TableOfContents.astro';
+import PageActions from '../PageActions.astro';
+
+// The first item is the page title.
+const hasItems = (Astro.locals.starlightRoute.toc?.items.length ?? 0) > 1;
+---
+
+<div class="panel sl-hidden lg:sl-block">
+  {hasItems && <TableOfContents />}
+  <PageActions />
+</div>
+
+<style>
+  .panel {
+    padding: 2.5rem 2rem 2.5rem 1.5rem;
+  }
+
+  .panel :global(h2) {
+    margin-bottom: 0.625rem;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .panel :global(nav > ul) {
+    border-inline-start: var(--docs-border);
+  }
+
+  /* The link to the page title. Starlight's script marks it at the top of the page, else the last heading would stay marked. */
+  .panel :global(nav > ul > li:first-child) {
+    display: none;
+  }
+
+  .panel :global(nav a) {
+    margin-inline-start: -1px;
+    padding: 0.25rem 0.5rem 0.25rem calc(0.75rem * (1 + var(--depth)) - 1px);
+    border-inline-start: 2px solid transparent;
+    border-radius: 0;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+
+  .panel :global(nav a:is(:hover, [aria-current])) {
+    color: var(--docs-text);
+  }
+
+  .panel :global(nav a[aria-current]) {
+    border-color: var(--docs-accent-ui);
+  }
+
+  .panel > :global(starlight-toc) {
+    display: block;
+    margin-bottom: 2rem;
+  }
+
+  .panel > :global(starlight-toc ~ ul) {
+    padding-top: 0.375rem;
+    border-top: var(--docs-border);
+  }
+</style>

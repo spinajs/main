@@ -19,8 +19,7 @@ Point one `email.connections` entry at your provider's SMTP server, make TLS man
 
 1. Configure the connection. On port 587 leave `ssl` off and set `requireTLS` in `options`: the sender then always sends `STARTTLS` and fails when the server refuses it. `tls` goes to Node's `tls.connect()`, so it can raise the minimum TLS version.
 
-```ts sample
-// config/email.ts in your app
+```ts sample title="config/email.ts"
 const config = {
   email: {
     defaultConnection: 'main',
@@ -70,8 +69,8 @@ export async function sendReceipt(customer: string, orderNo: string): Promise<vo
 
 3. In development, point the same connection name at a local catch-all. Mailpit and MailHog accept any mail on port 1025 and show it in a web UI on port 8025 (`docker run -p 1025:1025 -p 8025:8025 axllent/mailpit`). Without `user` and `password` the sender does not log in.
 
-```ts sample
-// config/email.dev.ts in your app, built to email.dev.js, loaded only in development
+```ts sample title="config/email.dev.ts"
+// built to email.dev.js, loaded only in development
 const config = {
   email: {
     connections: [

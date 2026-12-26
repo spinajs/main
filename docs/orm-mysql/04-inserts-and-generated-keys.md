@@ -147,7 +147,7 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 - `LastInsertId` is `0` for a `uuid` or `assigned` key. Check `RowsAffected` to know an insert succeeded.
 - `onDuplicate(column)` ignores `column` on MySQL: `ON DUPLICATE KEY UPDATE` fires on a conflict with **any** primary or unique key.
 - An empty update list (`update([])`, or `insert(InsertBehaviour.InsertOrUpdate)` of a model with only key columns) compiles `` ON DUPLICATE KEY UPDATE `col` = `col` ``, with `col` the conflict column (without one, the first inserted column). A conflicting row is kept as it is; other errors of the row still fail, which `INSERT IGNORE` would turn into warnings. Under `FOUND_ROWS` the skipped row counts in `RowsAffected` (`1`). For a model with a single `AUTO_INCREMENT` key the clause is `` `Id` = LAST_INSERT_ID(`Id`) `` instead (see below), still a no-op, and the row's key is reported; otherwise `LastInsertId` is `0` and no key is reported. The conflicting row still activates the table's `BEFORE UPDATE` and `AFTER UPDATE` triggers and uses up an `AUTO_INCREMENT` value, as any `ON DUPLICATE KEY UPDATE` does.
-- `whenSame(column)` after `update([...])` writes each column as `` `col` = IF(`column` = VALUES(`column`), VALUES(`col`), `col`) ``, so a conflicting row of another owner keeps its values. The guard column itself is left out of the update list. See [Guarded upserts](../orm/05-query-builder.md#guarded-upserts).
+- `whenSame(column)` after `update([...])` writes each column as `` `col` = IF(`column` = VALUES(`column`), VALUES(`col`), `col`) ``, so a conflicting row of another owner keeps its values. The guard column itself is left out of the update list. See [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts).
 - `VALUES(col)` in the update list is deprecated since MySQL 8.0.20 and logs a warning; it still works.
 - `orReplace()` wins over `onDuplicate()`: with both, the statement is `REPLACE INTO` with no update clause. `REPLACE` deletes the old row and inserts a new one, so it fires delete triggers and cascades foreign keys.
 - A model whose only column is its `auto` key, inserted without a key, compiles `` INSERT INTO `t` () VALUES () ``: MySQL has no `DEFAULT VALUES`. `MySqlInsertQueryCompiler` overrides `keyOnlyColumns()` and `keyOnlyValues()` for it.
@@ -229,7 +229,7 @@ export async function countView(path: string, day: string) {
 
 ## Related
 
-- [Query builder](../orm/05-query-builder.md#insert-update-and-delete): `orIgnore()`, `orReplace()`, `onDuplicate()`.
+- [Insert, update and delete](../orm/29-insert-update-and-delete.md): `orIgnore()`, `orReplace()`, `onDuplicate()`.
 - [Model API](../orm/03-model-api.md): `Model.insert()`, `InsertBehaviour`.
 - [Unit of work](../orm/07-unit-of-work.md): why `save()` inserts row by row.
 - [Query compilers](../orm-sql/02-query-compilers.md): `SqlInsertQueryCompiler` and its hooks.

@@ -1,12 +1,12 @@
 # CSV format options
 
-The `templates.csv` config section sets the CSV format for every render: delimiter, line ending, header row, BOM, default value, row transforms and cell formatters. `Csv` passes the section to json2csv as parser options.
+The `templates.csv` config section sets the CSV format for every render: delimiter, line ending, header row, BOM, default value, row transforms and cell formatters. `Csv` passes the section to json2csv as parser options; only `escapeFormulas` is its own.
 
 ## How it works
 
 1. `Csv.Options` is a `@Config('templates.csv')` property. At boot `CSV_TEMPLATES_CONFIGURATION_SCHEMA` checks the types of the keys below and fails the boot with `InvalidConfiguration` on a wrong one; with no section `Options` is `{}`. Keys the schema does not list pass unchecked.
 2. Each `Csv.render()` reads `Options` again; the getter asks the current `Configuration`, so a changed value applies from the next render.
-3. `Csv.render()` builds the parser options as `{ ...Options, fields: model.fields }`. The model's `fields` are applied **after** the config keys, so they always win.
+3. `Csv.render()` takes `escapeFormulas` out and builds the parser options as `{ ...Options, fields: model.fields }`; with `escapeFormulas: true` it also wraps the `string` formatter. The model's `fields` are applied **after** the config keys, so they always win.
 4. json2csv fills the unset options with its defaults (table below) and converts the rows.
 
 ## Configuration
@@ -23,12 +23,12 @@ The `templates.csv` config section sets the CSV format for every render: delimit
 | `templates.csv.ndjson` | `boolean` | `false` | `true`, `false` | Parse string or byte `data` as newline-delimited JSON |
 | `templates.csv.transforms` | `((row) => object \| object[])[]` | `[]` | functions | Run on each row before cells are read; returning an array emits several rows |
 | `templates.csv.formatters` | object of `(value) => string` | json2csv formatters | keys `header`, `string`, `number`, `boolean`, `bigint`, `undefined`, `symbol`, `function`, `object` | Turn a cell value of that type into text; `header` formats header labels |
+| `templates.csv.escapeFormulas` | `boolean` | unset (off) | `true`, `false` | Prefix `'` to text a spreadsheet would run as a formula; see [Formula escaping](#formula-escaping) |
 | `templates.csv.fields` | `string[]` or json2csv field objects | unset | | Ignored; the model's `fields` always win |
 
 Functions (`transforms`, `formatters`) need a JS or TS config file; a JSON source cannot carry them.
 
-```ts
-// config/templates.ts
+```ts title="config/templates.ts"
 export default {
   templates: {
     csv: {
@@ -68,6 +68,15 @@ transforms: [(order: { id: number; lines: { sku: string; qty: number }[] }) =>
   order.lines.map((line) => ({ id: order.id, sku: line.sku, qty: line.qty }))],
 ```
 
+### Formula escaping
+
+Excel runs a text cell that starts with `=`, `+`, `-` or `@` as a formula. With `escapeFormulas: true`, `Csv` writes a `'` before text that starts with one of these characters, their full-width forms (`＝`, `＋`, `－`, `＠`), a tab, CR or LF: `=1+1` becomes `"'=1+1"`.
+
+- It covers string cells, header labels, and `object` and `symbol` cells. Your own `string` formatter gets the text with the prefix already added.
+- It does not cover the output of your own `header`, `object`, `symbol` or `number` formatter: escape there yourself.
+- Numbers are not touched: `-15` stays a number.
+- Harmless text gets the prefix too, eg. `+48 123 456` or `-5 °C`, and a program other than a spreadsheet sees the `'`. Leave the option off for files that systems read.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
@@ -78,7 +87,7 @@ transforms: [(order: { id: number; lines: { sku: string; qty: number }[] }) =>
 
 ## Important behaviour
 
-- The options apply to **every** `.csv` render in the app. For a second format, register a second renderer instead of switching config; see [Extending and replacing the CSV renderer](03-csv-renderer-service.md).
+- The options apply to **every** `.csv` render in the app. For a second format, register a second renderer instead of switching config; see [Extending the renderer](03-csv-renderer-service.md).
 - There is no per-call option: `IJsonToCsvOptions` carries only `fields` and `data`.
 - `templates.csv.fields` is ignored, because the model's `fields` are applied after the config.
 - A changed `templates.csv` value takes effect on the next render; no restart is needed.
@@ -90,6 +99,7 @@ transforms: [(order: { id: number; lines: { sku: string; qty: number }[] }) =>
 
 - Pin `eol` (`\r\n` per RFC 4180, or `\n`) for files sent to other systems.
 - Turn on `withBOM` for files opened in Excel that contain non-ASCII text.
+- Turn on `escapeFormulas` for files opened in a spreadsheet that contain text typed by users.
 - Use `delimiter: ';'` together with a decimal-comma `number` formatter for spreadsheets in locales with a decimal comma.
 - Keep `transforms` cheap: they run once per row on the event loop.
 
@@ -141,5 +151,5 @@ void priceListForExcel().then((csv) => console.log(csv));
 ## Related
 
 - [Rendering CSV](01-rendering-csv.md): where the options are applied in the render flow.
-- [Extending and replacing the CSV renderer](03-csv-renderer-service.md): a renderer with its own options section.
+- [Extending the renderer](03-csv-renderer-service.md): a renderer with its own options section.
 - [`@spinajs/configuration`](../configuration/README.md): config files, sources and `Configuration.set()`.

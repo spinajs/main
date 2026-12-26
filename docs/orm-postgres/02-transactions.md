@@ -195,5 +195,5 @@ export async function payInvoice(invoiceId: number, customerId: number): Promise
 ## Related
 
 - [Transactions in `@spinajs/orm`](../orm/08-transactions.md): the `transaction()` API, `Transactions.afterCommit()` and who opens transactions for you.
-- [Connection and pooling](01-connection-and-pooling.md): pool size and acquire timeout, which bound concurrent transactions.
+- [Connection](01-connection-and-pooling.md): pool size and acquire timeout, which bound concurrent transactions.
 - [Migrations](../orm/10-migrations.md): migration transaction modes, which benefit from transactional DDL here.

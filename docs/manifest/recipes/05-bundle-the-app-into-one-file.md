@@ -106,7 +106,7 @@ cd dist/bundle && node main.mjs
 - `SPINAJS_MANIFEST_ROOT` makes the bundle directory the app root, so the manifest built from the source tree still resolves and verifies there. `SPINAJS_PACKAGE_ROOTS` makes `packageRootOf` find each package under `packages/<name>`; a mapped directory outside the app root is refused.
 - The runtime imports the listed controller, schedule and migration files by path. The module loader hands back the module already inlined in `app.mjs`, so the runtime and your own imports share one instance of each class, and a file under the bundle root that was neither inlined nor bundled as a config is refused.
 
-See [Bundle](../README.md#bundle), [Package roots](../README.md#package-roots) and [One-file bundle](../deploying.md#one-file-bundle).
+See [Bundle](../04-runtime-modes.md#bundle), [Package roots](../04-runtime-modes.md#package-roots) and [One-file bundle](../deploying.md#one-file-bundle).
 
 ## Variations
 
@@ -125,4 +125,4 @@ See [Bundle](../README.md#bundle), [Package roots](../README.md#package-roots) a
 - [Ship a container image that boots from the manifest](04-ship-a-container-image.md)
 - [Deploying a manifest-built app](../deploying.md#one-file-bundle)
 - [Compile cache](../../http/README.md#compile-cache)
-- [`buildAppManifest`](../../compiler/README.md#buildappmanifest)
+- [`buildAppManifest`](../../compiler/01-build-api.md#build-an-application)

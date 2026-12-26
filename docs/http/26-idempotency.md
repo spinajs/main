@@ -76,7 +76,7 @@ route middlewares and the server middlewares see it (see
 the stored body they already shaped on the first answer. The entered server middlewares' `onAfter` run on it too, after
 the route's: `x-response-time`, `Server-Timing` and `X-Access-Epoch` are set on a replay as on any reply. A hook that changes data checks
 `ctx.response instanceof ReplayedResponse`; a data change it makes is sent, and the stored bytes otherwise. See
-[Route middlewares](14-route-middlewares.md#around-middlewares).
+[Idempotent replays](34-around-middlewares.md#idempotent-replays).
 
 An optional route (`required: false`) without a key runs as usual. If its client left during the policy stage, before
 the route started, the route does not run either.
@@ -298,3 +298,9 @@ The JSDoc builder of `@spinajs/http-swagger` reads them from the middleware `@Id
 builder of `@spinajs/openapi` reads them from the manifest's `RouteEntry.idempotency`. A route middleware of your own
 can document the request headers it reads through `documentation()`, with `requestHeaders`
 ([In API documents](14-route-middlewares.md#in-api-documents)).
+
+## Related
+
+- [`@spinajs/idempotency`](../idempotency/README.md): the stores that keep the keys and their configuration.
+- [Make a create route safe to retry](recipes/07-make-create-safe-to-retry.md): the same feature as a step-by-step guide.
+- [Route middlewares](14-route-middlewares.md): the stages a replay passes.

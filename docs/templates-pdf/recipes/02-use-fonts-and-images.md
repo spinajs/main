@@ -27,8 +27,7 @@ templates/invoice/
 
 1. Load the stylesheet and images through `__http_template_address__`, the address of the asset server that serves the template's folder for this render. The `|| ''` fallback keeps the template working where that variable is not set, as in the `render-pdf` preview.
 
-```pug
-//- templates/invoice/invoice.pug
+```pug title="templates/invoice/invoice.pug"
 doctype html
 - const assets = __http_template_address__ || ''
 html
@@ -93,7 +92,7 @@ export async function printBrandedInvoice(invoice: { number: string; paid: boole
 
 ## How it works
 
-1. For each render, `LocalAssetServer` serves the template's folder on `127.0.0.1` at a random port from `templates.pdf.static.portRange`. The port and the address reach the template as `__http_template_port__` and `__http_template_address__`.
+1. For each render, `LocalAssetServer` serves the template's folder on `127.0.0.1` at a port the OS assigns, or a random one from `templates.pdf.static.portRange`. The port and the address reach the template as `__http_template_port__` and `__http_template_address__`.
 2. `page.setContent()` loads the compiled HTML and waits for the page's `load` event, so the stylesheet and the images have loaded when it returns.
 3. `page.pdf()` waits for `document.fonts.ready` before printing (Puppeteer's `waitForFonts`, on by default), so text is never printed in a fallback font while a web font is still loading.
 4. The asset server closes after the render. The pooled Chromium stays open.

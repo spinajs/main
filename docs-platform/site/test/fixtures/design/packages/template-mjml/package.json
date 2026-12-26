@@ -1,0 +1,8 @@
+{
+  "name": "@spinajs/templates-mjml",
+  "version": "3.0.23",
+  "license": "MIT",
+  "engines": { "node": ">=22.0.0" },
+  "repository": { "type": "git", "url": "git+https://github.com/spinajs/main.git" },
+  "dependencies": { "@spinajs/util": "3.0.23", "mjml": "^4.15.3" }
+}

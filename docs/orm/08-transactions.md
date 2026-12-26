@@ -45,8 +45,8 @@ sequenceDiagram
 | `ModelBase.save()` | Always; the whole graph is one transaction. See [Unit of work](07-unit-of-work.md). |
 | `SingleRelation.set()`, `SingleRelation.remove()` | Always; attach or delete plus the owner update. |
 | `OneToManyRelationList.sync()` / `update()`, `ManyToManyRelationList.sync()` / `update()` | Always; see [Relations](06-relations.md). |
-| A query builder | When a `QueryMiddleware.transactional(query)` returns `true` and no transaction is in scope. See [Query builder](05-query-builder.md). |
-| A multi-row insert split into several statements | Always; see [Query builder](05-query-builder.md). |
+| A query builder | When a `QueryMiddleware.transactional(query)` returns `true` and no transaction is in scope. See [Query middlewares](30-query-middlewares.md). |
+| A multi-row insert split into several statements | Always; see [Insert, update and delete](29-insert-update-and-delete.md#important-behaviour). |
 | The migration service | Per `MigrationTransactionMode`; see [Migrations](10-migrations.md). |
 
 Each of these becomes a savepoint when you call it inside your own `transaction()`. A transactional query middleware joins your transaction as it is, with no savepoint.
@@ -307,7 +307,7 @@ export async function payInvoice(invoiceId: number, notifier: IAccountingNotifie
 ## Related
 
 - [Unit of work](07-unit-of-work.md): `save()` opens a transaction, shares the identity map through `ITransactionContext`, and nests as a savepoint.
-- [Query builder](05-query-builder.md): `QueryMiddleware.transactional` wraps a single statement and its hooks in a transaction.
+- [Query middlewares](30-query-middlewares.md): `QueryMiddleware.transactional` wraps a single statement and its hooks in a transaction.
 - [Relations](06-relations.md): relation writes that run in their own transaction.
 - [Migrations](10-migrations.md): `MigrationTransactionMode` and per-migration opt-out.
 - [Architecture](12-architecture.md): how a driver implements the transaction primitives.

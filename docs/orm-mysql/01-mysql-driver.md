@@ -1,4 +1,4 @@
-# MySQL driver
+# Connection
 
 `MySqlOrmDriver` connects `@spinajs/orm` to MySQL or MariaDB through a `mysql2` connection pool. Select it with `Driver: 'orm-driver-mysql'` on a connection; subclass it to change how it connects, retries or reflects tables.
 
@@ -6,7 +6,7 @@
 
 1. **Registration.** Importing `@spinajs/orm-mysql` runs `@Injectable('orm-driver-mysql') @NewInstance()` on `MySqlOrmDriver`: the class is registered in the root container under the string `orm-driver-mysql` and under itself.
 2. **Resolve.** `Orm.createConnections()` reads `db.Connections`, checks `Container.hasRegistered(c.Driver)`, and resolves `orm-driver-mysql` with the connection entry. `OrmDriver`'s constructor merges the entry into `Options`.
-3. **Dialect.** The container calls `MySqlOrmDriver.resolve()`: `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and the child container `this.Container`, `SqlDriver.resolve()` registers the shared SQL classes, and `MySqlOrmDriver.resolve()` registers the MySQL dialect. See [Customizing the dialect](08-customizing-the-dialect.md#what-mysqlormdriverresolve-registers).
+3. **Dialect.** The container calls `MySqlOrmDriver.resolve()`: `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and the child container `this.Container`, `SqlDriver.resolve()` registers the shared SQL classes, and `MySqlOrmDriver.resolve()` registers the MySQL dialect. See [Extending the driver](08-customizing-the-dialect.md#what-mysqlormdriverresolve-registers).
 4. **Connect.** `Orm` calls `connect()`. `openPool()` builds a `mysql2` pool from `poolConfig()` (`Options`, then `Host`, `User`, `Password`, `Port`, `Database`, `Encoding`, the resolved `Pool.*` values and the `timezone` of the connection's `TimeZone`), pins the session zone of every new connection with `pinSessionZone()` when `TimeZone` is not `SYSTEM` (eg. `SET time_zone = '+00:00'`), and proves the link by taking one connection with `acquire()` and releasing it. `connect()` then makes the pool `this.Pool` and sets `State` to `Connected`. A pool it replaces (a reconnect) is ended once every connection it lent out is back. A failed test connection, including a failed `SET time_zone`, ends the new pool, keeps the previous one and rejects; on the first connect `Orm` then calls `disconnect()` and throws `OrmException('Failed to connect to database for connection <Name> ...')`.
 5. **Health probe.** `Orm` calls `Lifecycle.startHealthCheck()`. Every `Resilience.HealthCheckInterval` ms, `ping()` runs `SELECT 1` once, outside the retry loop. A failed probe sets `Degraded` and calls `connect()` again.
 6. **Execute.** An awaited builder calls `SqlDriver.execute()`, which compiles and calls `MySqlOrmDriver.executeOnDb(stmt, params, context)`:
@@ -42,11 +42,13 @@ sequenceDiagram
 
 ### Retries
 
-- `executeOnDb()` retries reads and writes, and only on a transport failure.
-- A connection lost while a statement runs (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`) does not say whether the server applied it. A write is sent again, so it can be applied twice. Run a write that must not repeat, such as `Balance = Balance - 10` or an insert without a unique key, inside [`transaction()`](03-transactions.md): nothing is retried there, and the server rolls a lost transaction back.
+- `executeOnDb()` retries on a transport failure only: a read always, a write only while it has no connection yet, so was not sent.
+- A connection lost while a statement runs (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`) does not say whether the server applied it, so a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or run the write inside [`transaction()`](03-transactions.md), where the server rolls a lost transaction back.
+- A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 - A row stream (`builder.stream()`, `executeStreamOnDb()`) is not retried. It holds one pooled connection until it is read to the end; a stream left before that destroys its connection.
 - `isRetryableError()` returns `false` inside a transaction: replaying one statement on a new connection would apply it outside the transaction.
-- Outside a transaction it returns `true` for the shared codes of `isRetryableErrorCode()` from `@spinajs/orm`: `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `PROTOCOL_CONNECTION_LOST`, `PROTOCOL_SEQUENCE_TIMEOUT`, `PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR`, `PROTOCOL_ENQUEUE_AFTER_QUIT`, `ER_CON_COUNT_ERROR`.
+- It also returns `false` for a write that was sent and got no answer. An error the server answered with is not one of these, so an override decides about it.
+- For any other failure outside a transaction it returns `true` for the shared codes of `isRetryableErrorCode()` from `@spinajs/orm`: `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `PROTOCOL_CONNECTION_LOST`, `PROTOCOL_SEQUENCE_TIMEOUT`, `PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR`, `PROTOCOL_ENQUEUE_AFTER_QUIT`, `ER_CON_COUNT_ERROR`.
 - It also returns `true` for any error whose `fatal` flag is `true`. `mysql2` marks connection-level failures fatal. The `inner` / `cause` chain is walked up to 5 levels.
 - A lock wait timeout (`ER_LOCK_WAIT_TIMEOUT`, 1205) and a deadlock (`ER_LOCK_DEADLOCK`, 1213) are server answers, not transport failures. `executeOnDb()` rejects on the first attempt: a lock wait after one `innodb_lock_wait_timeout`, a deadlock as soon as InnoDB detects it. It does not reconnect, and the pool keeps its connections and their session settings.
 - Between attempts `Lifecycle.withReconnect()` waits `RetryDelay * 2^attempt` ms (capped at `MaxRetryDelay`) and calls `connect()`. See [Observability and resilience](../orm/13-observability-and-resilience.md).
@@ -62,6 +64,7 @@ sequenceDiagram
 | `1451`, `1452` | `ConstraintViolation`, `kind: 'foreign_key'` | `constraint` from `` CONSTRAINT `...` `` |
 | `3819` | `ConstraintViolation`, `kind: 'check'` | `constraint` from `Check constraint '...'` |
 | SQLSTATE class `22` (out of range, too long, not a number), `1525` | `DataException`, an `OrmException` | |
+| no answer from the server to a write outside a transaction | `WriteOutcomeUnknown`, an `OrmException`; thrown by the driver, not by `mapMySqlError()` ([Retries](#retries)) | |
 | anything else | `OrmException('Error executing orm command ', { Host, User, Name }, stmt, params, err)` | |
 
 The `mysql2` error is `inner` on every one of them. `UniqueViolation`, `ConstraintViolation` and `DataException` come from `@spinajs/orm`, so code that catches them runs unchanged on every driver. None of them is retried.
@@ -173,7 +176,7 @@ export class ShopConfiguration extends FrameworkConfiguration {
 | Session zone | `pinSessionZone(pool)`, `acquire(done, pool?)` (protected) | `SET time_zone` per new connection unless `TimeZone` is `SYSTEM`; `acquire()` waits for it and destroys a connection on which it failed | | `openPool()` calls both. A pool built without `pinSessionZone()` hands out connections in the server's zone, whatever `TimeZone` says. |
 | Auto-increment step | `trackAutoIncrementStep(pool)` (protected) | one `SET` per new connection that turns on the session tracker for `auto_increment_increment`; a failure leaves the step unknown and the connection usable | | `openPool()` calls it. A pool built without it reports no keys for multi-row inserts. See [The step of a connection](04-inserts-and-generated-keys.md#the-step-of-a-connection). |
 | Error mapping | `mapMySqlError(err, driver, query, bindings)` (exported function) | the table in [Errors](#errors) | | Not a DI service. Catch the ORM errors instead; override `executeOnDb()` only to map more `errno` values. |
-| Retry policy | `isRetryableError(err)` (public engine hook) | shared codes, `fatal` errors, never inside a transaction | | Override, call `super.isRetryableError(err)` first so the transaction guard stays. Set `Resilience.MaxRetries: 0` to turn retries off. |
+| Retry policy | `isRetryableError(err)` (public engine hook) | shared codes, `fatal` errors, never inside a transaction or for a write that was sent and got no answer | | Override, call `super.isRetryableError(err)` first so the transaction guard stays. Set `Resilience.MaxRetries: 0` to turn retries off. |
 | Pool gauges | `poolMetrics()` (public) | reads `mysql2`'s internal `_allConnections`, `_freeConnections`, `_connectionQueue`; zeros when they are absent | | Override when you swap the pool implementation. Must never throw. |
 | Health probe | `ping()` (public) | `SELECT 1` once, no retry | | Override to probe something stronger, eg. a replica's lag. Must return `false`, not throw. |
 | Response schema types | `ResponseSchemaTypes` (public, readonly) | `decimal`, `newdecimal`, `numeric` as `{ type: 'string' }` | | Redeclare in a subclass. See [Table reflection](05-table-reflection.md). |
@@ -249,6 +252,19 @@ export class FailoverAwareMySqlDriver extends MySqlOrmDriver {
 
 Registered under `'orm-driver-mysql'`, it replaces the stock driver for every connection that names that string. Import the module before `Orm` resolves.
 
+## Migration lock
+
+The driver registers `MySqlMigrationLock` as the migration run lock ([Locking](../orm/31-running-migrations.md#locking)). `mySqlLockName(key)` (exported) returns the `GET_LOCK` name it takes for a lock key.
+
+1. It takes `GET_LOCK('spinajs_mig_<sha1 of the lock key>', 0)`, polled, on a connection of its own from `openDedicatedConnection()`, outside the pool, with the connection attribute `program_name` set to `spinajs-migration-lock:<Name>` and `wait_timeout` raised to 2147483 s (about 24 days, the largest value every platform accepts), so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`. GET_LOCK names are server-wide and limited to 64 characters, so the key, which names the database, is hashed. `MySqlSSHOrmDriver` opens that connection through its own SSH channel (`dedicatedConnectionOptions()`).
+2. After `GET_LOCK` it also takes the lock-table row, so a process that takes only the row is kept out.
+3. Before each migration it checks `IS_USED_LOCK(name) = CONNECTION_ID()` on that connection. If the connection was killed, the run stops with `MigrationLockLostException`.
+4. `release()` runs `RELEASE_LOCK(name)` and ends the connection.
+5. mysql2's `FOUND_ROWS` flag does not matter to the lock. The lock-table row's refresh reads 0 affected rows as "another run took the row", but it always writes a new `AcquiredAt`, so it reports 1 with or without the flag.
+6. `GET_LOCK` is local to one server. On a multi-primary cluster (Galera / Percona XtraDB Cluster, Group Replication in multi-primary mode) it does not keep out a run on another node: set `Migration.Lock.Mode: 'table'` there.
+
+To see a holder: `SELECT IS_USED_LOCK('spinajs_mig_…')` returns the connection id, which `SHOW PROCESSLIST` lists. `SELECT PROCESSLIST_ID, ATTR_VALUE FROM performance_schema.session_connect_attrs WHERE ATTR_NAME = 'program_name' AND ATTR_VALUE LIKE 'spinajs-migration-lock:%'` lists every lock connection.
+
 ## Important behaviour
 
 - Importing the package registers both drivers. `DI.register(MySqlOrmDriver).as('orm-driver-mysql')` repeats what the decorator did; it is harmless.
@@ -261,7 +277,7 @@ Registered under `'orm-driver-mysql'`, it replaces the stock driver for every co
 - `ping()` bypasses `Lifecycle.withReconnect()`, so a dead server does not turn every probe into a reconnect loop.
 - `OrmException` from a failed statement carries the bindings (`params`). Log it with care when bindings hold personal data.
 - Size `Pool.Max` against the server's `max_connections`: each process and each connection entry opens its own pool.
-- The server's `sql_mode` must not contain `NO_BACKSLASH_ESCAPES`: `mysql2` escapes every bound value with backslashes. See [Literal quoting](07-set-membership-and-literals.md#configuration).
+- The server's `sql_mode` must not contain `NO_BACKSLASH_ESCAPES`: `mysql2` escapes every bound value with backslashes. `connect()` reads the mode and rejects with an `OrmException` when it is set. The mode is read when a pool opens, not on each connection the pool adds later: do not turn it on while an application runs. See [Literal quoting](07-set-membership-and-literals.md#configuration).
 - `openDedicatedConnection(programName?)` (public) opens a `mysql2/promise` connection outside the pool with the same settings, session zone and collation; `programName` becomes its `program_name` connection attribute. The caller ends it. Use it for a lock or a session that must outlive one statement.
 - `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, not `OrmException`: a `catch` that tests `instanceof OrmException` does not see duplicates. See [Errors](#errors).
 - The constraint names come from the server's message text. A server running with a non-English `lc_messages` reports the right class but leaves `constraint`, `table` and `columns` empty.
@@ -384,7 +400,7 @@ export async function unpaidOrderCount(): Promise<number> {
 
 - [SSH tunnel](02-ssh-tunnel.md): the `MySqlSSHOrmDriver` variant.
 - [Transactions](03-transactions.md): how statements find the transaction's connection.
-- [Customizing the dialect](08-customizing-the-dialect.md): every class the driver registers and how to swap one.
+- [Extending the driver](08-customizing-the-dialect.md): every class the driver registers and how to swap one.
 - [`SqlDriver`](../orm-sql/01-sql-driver.md): the base class, `execute()` and the driver contract.
 - [Connections](../orm/01-connections.md): `db.Connections`, `Orm.Connections`, `@Connection`.
 - [Observability and resilience](../orm/13-observability-and-resilience.md): health probe, retry loop, pool metrics.

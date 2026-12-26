@@ -161,4 +161,4 @@ export async function activeProductsPerEntity(lang: string): Promise<Product[]> 
 - [Translation relation](03-translation-relation.md): the relation and middleware `translate()` installs.
 - [Automatic translation](04-automatic-translation.md): calls `translate()` for you from the request language.
 - [Translatable models](01-translatable-models.md): `@Translate()`, `setLanguage()` and per-entity `translate()`.
-- [Query builder](../orm/05-query-builder.md): `IQueryMiddleware` and the builder lifecycle.
+- [Query middlewares](../orm/30-query-middlewares.md): `IQueryMiddleware` and its hooks.

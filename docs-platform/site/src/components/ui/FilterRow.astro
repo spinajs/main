@@ -1,0 +1,141 @@
+---
+/**
+ * Filters every element of the page that has `data-filter="<value>"`, so a page holds one row. An element with
+ * `data-filter-group` hides when nothing in it is left. An element with `data-filter-count="<id of the group>"` shows how many
+ * are left in it; in a list of links to the groups, its `<li>` hides with the group.
+ */
+import Button from './Button.astro';
+import FilterButton from './FilterButton.astro';
+import Icon from './Icon.astro';
+
+interface Props {
+  /** Name of the chosen value in the address, as in `?kind=Driver`. */
+  param: string;
+  /** What is listed, in the plural: "packages". */
+  unit: string;
+  options: readonly { value: string; label: string; count?: number }[];
+  /** Total next to "All". */
+  count?: number;
+  /** Adds a text field with this hint. It searches the text of each element. */
+  placeholder?: string;
+}
+
+const { param, unit, options, count, placeholder } = Astro.props;
+---
+
+<div class="filter not-content" data-param={param} data-unit={unit}>
+  <div class="controls">
+    {
+      placeholder && (
+        <label class="field">
+          <Icon name="search" />
+          <input type="search" placeholder={placeholder} aria-label={placeholder} autocomplete="off" />
+        </label>
+      )
+    }
+    <div class="buttons" role="group" aria-label={`Show ${unit}`}>
+      <FilterButton value="" pressed count={count}>All</FilterButton>
+      {options.map((option) => <FilterButton value={option.value} count={option.count}>{option.label}</FilterButton>)}
+    </div>
+  </div>
+  <div class="result">
+    <p role="status"></p>
+    <span class="clear" hidden><Button>Clear filter</Button></span>
+  </div>
+</div>
+
+<script>
+  import { initFilter } from '../../scripts/filter.ts';
+
+  for (const row of document.querySelectorAll<HTMLElement>('.filter[data-param]')) initFilter(row);
+</script>
+
+<style>
+  .filter {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  @media (scripting: none) {
+    .filter {
+      display: none;
+    }
+  }
+
+  .controls,
+  .buttons,
+  .result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .controls {
+    gap: 0.75rem 1rem;
+  }
+
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    height: 2.5rem;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--docs-control-line);
+    border-radius: var(--docs-radius);
+    background-color: var(--docs-surface);
+    color: var(--docs-text-soft);
+  }
+
+  .field:focus-within {
+    outline: 2px solid var(--docs-accent-ui);
+    outline-offset: 2px;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--docs-text);
+    /* 16px on phones: iOS zooms into a smaller field. */
+    font: var(--docs-type-body);
+  }
+
+  /* Chrome draws it blue. */
+  input::-webkit-search-cancel-button {
+    filter: grayscale(1);
+  }
+
+  input::placeholder {
+    color: var(--docs-text-soft);
+    opacity: 1;
+  }
+
+  .result {
+    gap: 1rem;
+    min-height: 1.375rem;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-small);
+  }
+
+  @media (min-width: 50rem) {
+    .field {
+      width: 22.5rem;
+    }
+
+    input {
+      font: var(--docs-type-small);
+    }
+  }
+</style>
+
+<style is:global>
+  /* The page may give its items a display with a scoped rule, which is as specific as these. */
+  [data-filter][hidden],
+  [data-filter-group]:not(:has([data-filter]:not([hidden]))) {
+    display: none !important;
+  }
+</style>

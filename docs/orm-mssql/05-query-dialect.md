@@ -36,6 +36,8 @@ SELECT ... FROM [shop].[dbo].[orders] as [#orders#] WHERE ... = @p0 ORDER BY [Pa
 | `whereIn('Id', [])` / `whereNotIn('Id', [])` | shared `SqlInStatement` | `1 = 0` / `1 = 1` |
 | `where(true)` / `where(false)` | shared | `1 = 1` / `1 = 0`; T-SQL has no boolean literal |
 | `where(Wrapper.Text('Id'), '=', '1')`, `whereIn(Wrapper.Text('Id'), ...)` | `MsSqlTextWrapper` | `CAST([Id] AS NVARCHAR(4000)) = ?` |
+| `where(Wrapper.DateTime('At'), '<', value)` | `MsSqlDateTimeWrapper` | `CAST([At] AS DATETIMEOFFSET) < ?` |
+| `where(Wrapper.Date('At'), '=', '2026-10-17')` | `MsSqlDateWrapper` | `CAST(SWITCHOFFSET(CAST([At] AS DATETIMEOFFSET), '+00:00') AS DATE) = ?`: the UTC date, whatever offset the value was stored with |
 | `whereColumn('ParentRef', '=', outer(Wrapper.Text('Id')))` in a `whereExist()` sub-query | shared `SqlColumnCompareStatement` | `[c].[ParentRef] = CAST([p].[Id] AS NVARCHAR(4000))`, each side qualified by its own query's alias |
 | `whereNot(function () { this.where('Flag', 'a'); })` | shared `SqlWhereQueryStatement` | `NOT ( [Flag] = ? )`; an empty group gives `1 = 0` |
 | `selectCondition('isA', function () { this.where('Flag', 'a'); })` | shared `SqlColumnConditionStatement` | `CASE WHEN [Flag] = ? THEN 1 ELSE 0 END AS [isA]`, since T-SQL selects no predicate as a value |
@@ -62,6 +64,7 @@ All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; on
 | Prefix match | `StartsWithStatement`, new instance | `MsSqlStartsWithStatement` | `SqlStartsWithStatement` (does not escape `[`) | Extend `MsSqlStartsWithStatement` (exported from `@spinajs/orm-mssql`) and override `pattern()`, calling `super.pattern()` to keep the `[` escape; register `.as(StartsWithStatement)`. |
 | Where conditions, `LikeLiteral` | `WhereStatement`, new instance | `MsSqlWhereStatement` | `SqlWhereStatement` (does not escape `[`) | Extend `MsSqlWhereStatement` (exported from `@spinajs/orm-mssql`), override `escapeLike(text)` calling `super.escapeLike(text)`, or `build()`; register `.as(WhereStatement)`. Keep the `(column, operator, value, builder)` constructor, which `clone()` calls. |
 | Text cast | `TextWrapper`, new instance | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` (`TEXT`) | Extend `SqlTextWrapper`, override `textType()`. |
+| Date casts | `DateWrapper`, `DateTimeWrapper`, new instances | `MsSqlDateWrapper`, `MsSqlDateTimeWrapper` | `SqlDateWrapper` (`DATE()`), `SqlDateTimeWrapper` (`DATETIME()`), not T-SQL | Extend `SqlDateWrapper` or `SqlDateTimeWrapper`, override `wrap()`; see the [sample](../orm-sql/03-statements.md#services-and-extension-points). |
 | `driver.clock()` | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | | Extend `MsSqlClockQueryCompiler`, override `now()`, `ago()` or `epochMillis()`, register it `.as(ClockQueryCompiler)` in `resolve()`. |
 | Cast, substring and comparison fragments | `SqlExpressions` | `MsSqlSqlExpressions`: `castText()` as `CAST(x AS NVARCHAR(n))` (`MAX` without a length), `datetimeText()` as `CONVERT(varchar(23), x, 121)`, `contains()` as `CHARINDEX`, `equalsExactly()` with a `BIN2` collation and a length check, `concat()` as `CONCAT`; `rowLock()` is empty, because the lock is a table hint | | Extend `MsSqlSqlExpressions`, register `.as(SqlExpressions)`. The full table is in [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions). |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `MsSqlSelectQueryCompiler.recursive()` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` (`WITH RECURSIVE`, not T-SQL) | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register `.as(SelectQueryCompiler)`. |
@@ -233,5 +236,6 @@ export async function editors() {
 - [Query compilers](../orm-sql/02-query-compilers.md): every compiler token and the shared classes.
 - [Statements](../orm-sql/03-statements.md): `InSetStatement` and the `clone()` contract.
 - [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md): the quoter contracts.
-- [Query builder](../orm/05-query-builder.md): `orderBy()`, `take()`, `skip()`, `whereInSet()`.
+- [Query builder](../orm/05-query-builder.md): `orderBy()`, `take()`, `skip()`.
+- [Filtering](../orm/28-filtering.md#conditions): `whereInSet()`.
 - [Extending the driver](08-extending-the-driver.md): the full token list and replacement rules.

@@ -64,3 +64,9 @@ A replica driver is resolved like its primary, so every registered [`ConnectionS
 ## Custom routing
 
 `DefaultReplicaRouter` hands out healthy replicas in turn. Register your own `ReplicaRouter` (`register`, `replicasOf`, `pick(primary, query)`) to choose replicas by other rules, for example by region or by lag. Extend `DefaultReplicaRouter` when only one rule changes: its protected `needsPrimary(primary)` decides when a read must see the primary. `wroteInScope(primary)` answers whether the read-your-writes scope has written through the connection, and `markWrite(primary)` records such a write; call it after a write you send with `driver.executeOnDb()`. The builder asks the router of the container that booted the `Orm`. The relation loads of a select's rows read the connection the router picked for that select and do not call `pick` again, so a router that decides per query, or overrides `needsPrimary`, is not asked about them; they go back to the router only when that connection is no longer healthy, a transaction is open on the primary, or the read-your-writes scope has written through it. A router that overrides `needsPrimary` answers the primary while `primary.Transactions.InScope` is set: `Transactions.Current` is already `undefined` while the COMMIT is in flight.
+
+## Related
+
+- [Connections](01-connections.md): the other options of a connection.
+- [Transactions](08-transactions.md): reads inside a transaction use the primary.
+- [Observability and resilience](13-observability-and-resilience.md): the health probe that takes a replica out of use.
