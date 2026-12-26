@@ -1,4 +1,5 @@
 import 'mocha';
+import { resolve } from 'node:path';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { ConfigVar, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
@@ -6,6 +7,7 @@ import { useTestApp } from '@spinajs/testing';
 import '@spinajs/log';
 import { ORM_CONFIGURATION_SCHEMA } from '../src/configuration-schema.js';
 import * as schemaModule from '../src/configuration-schema.js';
+import shippedFile from '../src/config/orm.js';
 
 const shipped = {
   db: {
@@ -72,5 +74,29 @@ describe('orm configuration schema defaults', () => {
     const late = new ConfigVar(() => undefined);
     expect(() => config.set(['db', 'Aliases'], { late })).to.not.throw();
     expect(config.get('db.Aliases.late')).to.be.instanceOf(ConfigVar);
+  });
+});
+
+describe('shipped orm config of an app started with --app', () => {
+  const appBaseDir = resolve('apps');
+
+  class AppConf extends FrameworkConfiguration {
+    constructor() {
+      super({ app: 'shop', appBaseDir });
+    }
+
+    protected loadSources(): void {
+      this.Sources = [];
+    }
+
+    protected onLoad(): Record<string, unknown> {
+      return structuredClone(shippedFile);
+    }
+  }
+
+  const app = useTestApp({ configuration: AppConf });
+
+  it('puts the migrations folder of the app into the shipped empty list', () => {
+    expect(app().config.get('system.dirs.migrations')).to.deep.equal([resolve(appBaseDir, 'shop', 'migrations')]);
   });
 });
