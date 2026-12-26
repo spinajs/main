@@ -1,5 +1,4 @@
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
-import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 /**
  * `ui.specUrl` stays undeclared: the package config computes it with a ConfigVar from `http.controllers.route.prefix`,
@@ -34,10 +33,3 @@ export const HTTP_SWAGGER_CONFIGURATION_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(HTTP_SWAGGER_CONFIGURATION_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class SwaggerConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(HTTP_SWAGGER_CONFIGURATION_SCHEMA);
-  }
-}

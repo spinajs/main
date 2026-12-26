@@ -3812,11 +3812,6 @@
       "count": 1
     }
   },
-  "packages/http-socket/test/config-schema.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "packages/http-socket/test/durable-e2e.test.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1

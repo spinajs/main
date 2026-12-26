@@ -1,4 +1,4 @@
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { CONFIGURATION_CONTAINER_KEY, Configuration } from '@spinajs/configuration';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
@@ -11,7 +11,7 @@ import { CredentialAdminRule, credentialAdminRuleRegistered, runCredentialAdmin 
 import { ActionRefused, Hooks } from '@spinajs/hooks';
 import type { AuthnFacts, CredentialAdminAction, IdentityRef } from '@spinajs/authn/contracts';
 
-import { AuthzCredentialAdminRule, AuthzTargetGuard, CREDENTIAL_ADMIN_PERMISSION_KEY, CredentialAdminConfigBootstrapper, USERS_ACCESS_CONFIGURATION_SCHEMA, USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA, UserPrincipalFactory } from '../src/index.js';
+import { AuthzCredentialAdminRule, AuthzTargetGuard, CREDENTIAL_ADMIN_PERMISSION_KEY, USERS_ACCESS_CONFIGURATION_SCHEMA, USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA, UserPrincipalFactory } from '../src/index.js';
 import { rootAdmin } from './support/authz-host.js';
 import { bootChild, disposeChildren, violationPaths } from './support/child-config.js';
 import { bootUsersDb, registerUsersTestHost, seedUser, setIdentityFlags } from './support/users-db.js';
@@ -324,7 +324,7 @@ describe('authz.credentials configuration (users)', () => {
     expect((guard as unknown as Record<string, unknown>).AccessDomain).to.eq('tenant');
   });
 
-  it('is registered again by a Bootstrapper, after DI.clearCache()', () => {
-    expect(DI.RootContainer.getRegisteredTypes(Bootstrapper)).to.include(CredentialAdminConfigBootstrapper);
+  it('is registered at import', () => {
+    expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA);
   });
 });

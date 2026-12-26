@@ -82,7 +82,7 @@ export default {
 | Impersonation start check | `ActionHook` on `authn.impersonation.start`, registered on import | `ImpersonationGuardStartHook`: asks the registered `ImpersonationGuard` | your own before hook on the action | Replace the guard rather than the hook: the hook asks whichever guard is registered, and the guard also decides every later request. |
 | Credential admin rule | an `ActionHook` class (`@Injectable(ActionHook)`), singleton; authn-http's route gate looks for a `CredentialAdminRule` class | `AuthzCredentialAdminRule` | your rule; none: credential admin routes answer 404, users-http's admin routes 403 `forbidden` | Subclass and narrow per `action`; pass `{ targets }` to `super()`. To replace the shipped rule, `DI.unregister(AuthzCredentialAdminRule)`, then register your class as an `ActionHook`; register a class, not a factory. A rule that only narrows can be added beside the shipped one: every rule must allow. `DI.unregister(AuthzCredentialAdminRule)` alone turns the routes off. |
 | Target rule | not in DI; the guard and the rule each do `new AuthzTargetGuard()` unless given `opts.targets` | `AuthzTargetGuard` | your subclass | Subclass and override `check()`; hand it to the guard and the rule through their constructor options. Its own option `users` picks the `UserPrincipalFactory` for `checkIdentity()`. |
-| Config schemas | `Bootstrapper` list: `RbacBootstrapper` (`authz.http.access`), `CredentialAdminConfigBootstrapper` (`authz.credentials`) | | | Both also register at import; nothing to replace. |
+| Config schemas of `authz.http.access` and `authz.credentials` | registered at import | | | Nothing to replace. |
 
 ### Custom target rule: never act across tenants
 

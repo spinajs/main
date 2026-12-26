@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { configuredRateLimit, rateLimitsSchema } from '@spinajs/http';
 import type { RateLimitDefaults } from '@spinajs/http';
 
@@ -31,13 +30,5 @@ export const USERS_HTTP_RATE_LIMIT_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(USERS_HTTP_RATE_LIMIT_SCHEMA);
-
-// DI.clearCache() drops the registration made at import.
-@Injectable(Bootstrapper)
-export class UsersHttpConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(USERS_HTTP_RATE_LIMIT_SCHEMA);
-  }
-}
 
 export const UsersRateLimit = configuredRateLimit('users.http.rateLimit', USERS_HTTP_RATE_LIMITS);
