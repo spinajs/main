@@ -44,6 +44,7 @@ import { Argument, Command } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { PasswordService } from '@spinajs/authn/contracts';
+import { LocalPasswordService } from '@spinajs/authn-local';
 import { AuthzService, SYSTEM } from '@spinajs/authz';
 import { RbacCliCommand, getUser } from '@spinajs/users';
 
@@ -60,6 +61,8 @@ export class ReinviteUser extends RbacCliCommand {
       const user = await getUser(idOrUuid);
       const passwords = (await DI.resolve(PasswordService)) as PasswordService;
       await passwords.invite({ type: 'user', id: user.Uuid }, { now: new Date(), purpose: 'request' }, { actor: { type: SYSTEM.type, id: SYSTEM.id } });
+      // With inline delivery the mail would be lost when the command ends first.
+      if (passwords instanceof LocalPasswordService) await passwords.drain();
     });
 
     this.Log.success({ user: idOrUuid }, 'Invite for ${user} sent');
@@ -71,6 +74,7 @@ export class ReinviteUser extends RbacCliCommand {
 
 - A failed command exits with code `255`. For an unknown user the message is `Database entry not found for the given query.`
 - `rbac:user-create` runs as `SYSTEM`, so `AuthzAdmin`'s guard is skipped: anyone with shell access grants any assignable role.
+- `rbac:user-create` without a password reports success when the invite is dispatched. With [`authn.local.mail.delivery`](../authn-local/13-mail-delivery.md) `'queue'` the consumer of `AuthnMailJob` sends it. The connection that ships delivers nothing: in development and test it drops the mail, elsewhere the command fails and creates no user. With `'inline'` the command sends the mail before it ends, and logs a warning when that fails.
 - `rbac:user-find`, `-activate`, `-ban` and `-delete` do not run as `SYSTEM`. With an `@AccessResource` [user model](02-custom-user-model.md) their lookups are scoped to the CLI's principal.
 - `rbac:user-ban` and `rbac:user-activate` parse only the literal `true` (any case) as ban or activate.
 - `rbac:user-ban` takes `duration` in minutes; `ban()` itself takes seconds.

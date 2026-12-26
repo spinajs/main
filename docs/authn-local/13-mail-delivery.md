@@ -105,7 +105,7 @@ A custom dispatcher must keep the request as it is: it holds no secret, and must
 - **No secret waits anywhere.** The queue holds the identity and the purpose; the secret is issued when the job runs (SR-09). `EmailService.sendDeferred()` refuses a mail with secrets for the same reason.
 - **A stale job is dropped**, not sent: past `requestedAt + ttlSeconds` its link could not be redeemed anyway.
 - **The shipped `authn-mail` connection is a black hole.** In development and test the mails vanish; set `authn.local.mail.delivery: 'inline'` there, or configure a real connection.
-- **`drain()`** of `LocalPasswordService` waits for the deferred lookups and the dispatcher. Call it in tests and on shutdown.
+- **`drain()`** of `LocalPasswordService` waits for the deferred lookups and the dispatcher. Call it in tests, on shutdown, and at the end of a command or script of your own that sends an invite or a reset: with `'inline'` a process that exits earlier loses the mail. `authn:password-expire` and `rbac:user-create` do this.
 
 ## Related
 
