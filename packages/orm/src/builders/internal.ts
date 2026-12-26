@@ -5,6 +5,7 @@ import type { ISelectQueryBuilder, ISort,IWhereBuilder } from '../interfaces.js'
 import { ExistsQueryStatement, InQueryStatement, WhereQueryStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import { QueryBuilder } from './base.js';
+import { embeddedIn, selectStatements } from './embedded.js';
 import type { SelectQueryBuilder } from './select.js';
 
 /**
@@ -116,29 +117,15 @@ export function runMergeHooks(source: QueryBuilder, target: QueryBuilder): void 
   for (const hook of mergeHooks) hook(source, target);
 }
 
-type SelectParts = Pick<ISelectQueryBuilder, 'Statements' | 'JoinStatements' | 'getColumns' | 'Relations'>;
-
-/** Where a select holds sub-queries: conditions, joins, columns, and the to-one populates not folded into it yet. */
-function partsOf(select: SelectParts): IQueryStatement[] {
-  const pending = select.Relations.flatMap((relation) => {
-    const waiting = relation.pendingQuery?.();
-    return waiting === undefined ? [] : partsOf(waiting);
-  });
-  return [...select.Statements, ...select.JoinStatements, ...select.getColumns(), ...pending];
-}
-
 /** Runs the merge hooks for every select embedded in `statements` as compiled into `target`, depth first. */
 export function foldEmbedded(statements: readonly IQueryStatement[], target: QueryBuilder): void {
-  for (const statement of statements) {
-    if (statement.SubQuery !== undefined) foldSelect(statement.SubQuery, target);
-    foldEmbedded(statement.nested?.() ?? [], target);
-  }
+  for (const select of embeddedIn(statements)) foldSelect(select, target);
 }
 
 /** Runs the merge hooks for a select compiled into `target` and for every select embedded in it, depth first. */
 export function foldSelect(select: SelectQueryBuilder, target: QueryBuilder): void {
   runMergeHooks(select, target);
-  foldEmbedded(partsOf(select), target);
+  foldEmbedded(selectStatements(select), target);
 }
 
 /** Runs the merge hooks for an update or a delete compiled into `target` and for every select in its conditions. */
