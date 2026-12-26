@@ -10,7 +10,7 @@
 4. Otherwise it drops the stale browser and calls `puppeteer.launch(options)`. Concurrent callers wait on the same launch promise.
 5. A failed launch rejects every waiting caller and clears the promise; the next `acquire()` tries again.
 6. Each render opens its own page on the shared browser and closes only that page.
-7. `PuppeteerRenderer.dispose()` calls `browserPool.dispose()`: it closes all pages, then the browser. If that fails it sends `SIGKILL` to the browser process.
+7. `PuppeteerRenderer.dispose()` calls `browserPool.dispose()`: it closes all pages, then the browser. A launch still in progress is awaited first. If closing fails it sends `SIGKILL` to the browser process.
 
 Launch options are `{ ...Options.args, executablePath: Options.executablePath }`; `executablePath` is added only when set. See [Configuration](01-rendering-to-files.md#configuration).
 
@@ -27,7 +27,7 @@ Launch options are `{ ...Options.args, executablePath: Options.executablePath }`
 | `constructor(log: Log, launchOptions: () => LaunchOptions)` | `launchOptions` is called at each launch |
 | `browser` | The pooled `Browser`, or `null` when none is live |
 | `acquire(): Promise<Browser>` | Returns a connected browser, launching or relaunching it |
-| `dispose(): Promise<void>` | Closes pages and browser; a no-op when none is live |
+| `dispose(): Promise<void>` | Closes pages and browser, also one that is still launching; a no-op when there is none |
 
 ### Render in a remote Chrome
 
