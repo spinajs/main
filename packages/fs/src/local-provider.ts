@@ -6,7 +6,7 @@ import { DateTime } from 'luxon';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fs, IFsLocalOptions, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from './interfaces.js';
-import { basename, dirname, isAbsolute, join, parse, relative, resolve as pathResolve } from 'path';
+import { basename, dirname, isAbsolute, join, parse, resolve as pathResolve } from 'path';
 import { Log, Logger } from '@spinajs/log-common';
 import type { Archiver } from 'archiver';
 import type { File, Open } from 'unzipper';
@@ -750,12 +750,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     const base = this.Options.basePath;
 
     if (isAbsolute(path)) {
-      // absolute path already inside basePath is returned as-is. Using
-      // path.relative instead of startsWith avoids false positives on sibling
-      // directories (eg. basePath `/data/files` and path `/data/files-2/x`)
-      // and is separator-safe across platforms.
-      const rel = relative(base, path);
-      if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) {
+      if (isWithin(base, path)) {
         return path;
       }
 
@@ -772,9 +767,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     // join normalizes `..` segments - verify the result still lives inside basePath
     // so relative paths cannot escape the sandbox ( eg. ../../etc/passwd )
     const joined = join(base, path);
-    const rel = relative(base, joined);
-
-    if (rel.startsWith('..') || isAbsolute(rel)) {
+    if (!isWithin(base, joined)) {
       throw new IOFail(`Path ${path} escapes filesystem base path ( ${base} ), fs: ${this.Options.name}`);
     }
 
