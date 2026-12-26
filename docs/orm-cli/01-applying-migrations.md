@@ -217,7 +217,7 @@ await migrator.migrate({ connection: 'reporting' });
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { MigrateUpCommand } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** Applies pending migrations on the reporting replica only, during its maintenance window. */
 async function migrateReporting(): Promise<void> {
@@ -227,6 +227,7 @@ async function migrateReporting(): Promise<void> {
   await up.execute({ connection: 'reporting' });
 
   // a run narrowed by connection skips the table check; errors have already thrown
+  await Log.flushAll();
   process.exit(process.exitCode ?? 0);
 }
 

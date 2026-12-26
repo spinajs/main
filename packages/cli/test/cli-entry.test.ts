@@ -255,4 +255,52 @@ describe('the cli entry point', function () {
       });
     });
   });
+
+  describe('in an application with a log target', () => {
+    beforeEach(() => {
+      cwd = mkdtempSync(join(tmpdir(), 'spinajs-cli-log-'));
+      mkdirSync(join(cwd, 'node_modules', '@spinajs'), { recursive: true });
+      for (const name of ['cli', 'di', 'fs', 'log']) {
+        symlinkSync(join(cliPackage, '..', name), join(cwd, 'node_modules', '@spinajs', name), 'junction');
+      }
+      writeFileSync(join(cwd, 'package.json'), '{ "name": "app", "type": "module" }');
+      mkdirSync(join(cwd, 'lib', 'config'), { recursive: true });
+    });
+
+    const configure = (target: object, setup: string) => {
+      const config = { system: { cli: { imports: ['./lib/setup.js'] } }, logger: { targets: [{ name: 'Target', ...target }], rules: [{ name: '*', level: 'info', target: 'Target' }] } };
+      writeFileSync(join(cwd, 'lib', 'config', 'app.js'), `export default ${JSON.stringify(config)};`);
+      writeFileSync(join(cwd, 'lib', 'setup.js'), `import { DI } from '@spinajs/di';\nimport { LogTarget } from '@spinajs/log';\nimport { fsService } from '@spinajs/fs';\n${setup}`);
+    };
+    const fileTarget = { type: 'FileTarget', options: { path: 'logs/app.log' } };
+
+    it('writes the buffered lines before it exits, and keeps the exit code', () => {
+      configure(fileTarget, 'await DI.resolve(fsService);\nprocess.exitCode = 2;');
+
+      const result = run('--version');
+      expect(result.status, result.stderr).to.equal(2);
+      expect(readFileSync(join(cwd, 'logs', 'app.log'), 'utf8')).to.include('Welcome to spinajs cli...');
+    });
+
+    it('succeeds when the file cannot be written', () => {
+      configure(fileTarget, 'await DI.resolve(fsService);');
+      writeFileSync(join(cwd, 'logs'), '');
+
+      const result = run('--version');
+      expect(result.status, result.stderr).to.equal(0);
+    });
+
+    it('does not wait for a target whose flush never ends', () => {
+      // The interval keeps the process alive, as an open connection would.
+      configure({ type: 'StuckTarget' }, `DI.register(class StuckTarget extends LogTarget {
+  write() {}
+  forceFlush() { console.log('flush asked'); return new Promise(() => {}); }
+}).as('StuckTarget');
+setInterval(() => {}, 1000);`);
+
+      const result = run('--version');
+      expect(result.status, result.stderr).to.equal(0);
+      expect(result.stdout).to.include('flush asked');
+    });
+  });
 });

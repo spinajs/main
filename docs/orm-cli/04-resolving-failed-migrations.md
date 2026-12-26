@@ -114,7 +114,7 @@ spinajs migrate-up
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { MigrateResolveCommand, MigrateUpCommand } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /**
  * The index migration failed on a duplicate key. The data was cleaned by hand and
@@ -128,6 +128,7 @@ async function retryIndexMigration(): Promise<void> {
   await (await DI.resolve(MigrateResolveCommand)).execute({ name, rolledBack: true });
   await (await DI.resolve(MigrateUpCommand)).execute({ name });
 
+  await Log.flushAll();
   process.exit(process.exitCode ?? 0);
 }
 
