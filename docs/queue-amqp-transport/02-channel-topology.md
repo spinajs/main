@@ -18,7 +18,7 @@ The channel string is used as the exchange or queue name as is, slashes included
 ### Subscribe
 
 1. `QueueService.consume(MessageClass, ...)` calls `subscribe(MessageClass, callback, subscriptionId, durable)`. A raw `subscribe('/queue/x', callback)` works too.
-2. `subscribe()` turns a message class into its channels with `getChannelForMessage()`, which reads `queue.routing`; see [Routing](#routing).
+2. `subscribe()` turns a message class into its channels with `getChannelForMessage()`, which reads `queue.routing`; see [Routing](#routing). A `durable` subscription to a topic without a `subscriptionId` is refused here, before anything is stored.
 3. For each channel it stores a subscription descriptor keyed by the channel, and for a topic with a `subscriptionId` by channel and `subscriptionId`. When the key is already in the map, the callback joins that descriptor: one broker consumer serves every message class on the queue and runs their callbacks in turn. The same message class (or the same raw channel) subscribed again under one key with the same callback is a no-op; with a different callback `subscribe()` throws `InvalidArgument` (`<channel> already has a handler on this connection …`) before it registers anything, and the first handler stays. `QueueService.consume()` wraps its handler in a new callback each time, so a second `consume()` of one class under one key throws. A work queue has one key whatever the `subscriptionId`, because its consumers share the messages: give each handler its own topic `subscriptionId`, or call both from one handler. A reconnect replays the stored descriptors without calling `subscribe()`, so it never meets the refusal.
 4. `startConsumer()` calls `assertSubscriptionQueue()`, which picks the queue:
 
