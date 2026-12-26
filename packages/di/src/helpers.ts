@@ -93,16 +93,6 @@ export function isMap(value: any): value is Map<string, any> {
   return value instanceof Map && value.constructor.name === 'Map';
 }
 
-export function uniqBy<T>(arr: T[], comparator: (a: T, b: T) => boolean) {
-  const uniques = [];
-  for (const a of arr) {
-    if (uniques.findIndex((u) => comparator(a, u)) === -1) {
-      uniques.push(a);
-    }
-  }
-  return uniques;
-}
-
 const anonymousNames = new WeakMap<Function, string>();
 let anonymousSeq = 0;
 

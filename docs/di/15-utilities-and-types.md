@@ -58,7 +58,6 @@ console.log(ordered.map((p) => p.name));
 | Function | Result |
 | --- | --- |
 | `getTypeName(type)` | The registry and cache key: a string as is, a list marker's element name, a class's name (`AnonymousClass#<n>` for an anonymous class), or an instance's class name |
-| `uniqBy(array, comparator)` | The array without items the comparator finds equal to an earlier one |
 
 ## Exceptions
 
@@ -106,7 +105,7 @@ These classes are public so tools and tests can inspect a container; the contain
 | `ContainerCache` | Iterable as `{ key, value }`; `has(key, parent?)`, `get(key, parent?)`, `getResolutionStats()` (`{ cacheSize, activeResolutions, resolutionKeys }`) |
 | `Binder` | The `IBind` implementation returned by `register()` |
 
-Their other public methods, such as `registerValue`, `addIfNotExists`, `settle`, `snapshotState` and `restoreState`, are the container's own bookkeeping. Do not call them: they skip the events and checks of `register()`, `uncache()` and `restore()`.
+Their other public methods, such as `registerValue`, `settle`, `snapshotState` and `restoreState`, are the container's own bookkeeping. Do not call them: they skip the events and checks of `register()`, `uncache()` and `restore()`.
 
 ## Related
 

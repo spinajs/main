@@ -1,14 +1,6 @@
 import { AsyncService, Class, token } from '@spinajs/di';
 import type { ConfigPath, ConfigPaths } from './typed.js';
 
-/**
- * App version struct
- */
-export interface IFrameworkVersion {
-  minor: number;
-  major: number;
-}
-
 export interface IConfigLike {
   [val: string]: unknown;
 
@@ -38,11 +30,6 @@ export interface ConfigurationOptions {
    * custom cfg paths eg. to load config from non standard folders ( usefull in tests )
    */
   cfgCustomPaths?: string[];
-
-  /**
-   * Should watch for changes in config files
-   */
-  watchFileChanges?: boolean;
 }
 
 export abstract class Configuration extends AsyncService {

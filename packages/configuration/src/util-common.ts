@@ -7,20 +7,7 @@ import _ from 'lodash';
  * browser entry can use them without pulling in fs / path / process.
  */
 
-export function merge(to: unknown, from: unknown): unknown {
-  _.mergeWith(to, from, (src, dest) => {
-    if (_.isArray(src) && _.isArray(dest)) {
-      const tmp = src.concat(dest);
-      return _.uniqWith(tmp, _.isEqual);
-    } else if (!src) {
-      return dest;
-    }
-  });
-
-  return to;
-}
-
-export function mergeArrays(target: unknown[], source: unknown[]): unknown {
+function mergeArrays(target: unknown[], source: unknown[]): unknown {
   if (_.isArray(target)) {
     return target.concat(source);
   }

@@ -116,7 +116,6 @@ const invoice: IEmail = {
 export const preview = redirectRecipients(invoice, ['qa-inbox@acme.com']);
 ```
 
-- **Silent, without the attachment reads**: `service: 'BlackHoleEmailTransport'` has an empty `send()` and logs nothing.
 - **Replace the whole service in tests** when the pipeline itself must not run: see [Replacing or extending `EmailService`](../03-email-service.md#replace-record-mails-in-integration-tests).
 
 ## Pitfalls

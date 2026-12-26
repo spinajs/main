@@ -991,7 +991,6 @@ export class Container extends EventEmitter implements IContainer {
             return resolve(descriptor, tType, deps as IResolvedInjection[]) as T;
           }
         },
-        true, // isSingleton
         descriptor,
         options,
         lookupParents,
