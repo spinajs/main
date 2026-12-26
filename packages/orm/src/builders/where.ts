@@ -644,7 +644,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     }
 
     const handlers = this._container.resolve(Array.ofType(ExistsRelationHandler));
-    const handler = handlers.find((h) => h.Type === rel.Type);
+    const handler = handlers.findLast((h) => h.Type === rel.Type);
     if (!handler) {
       throw new OrmException(`no ExistsRelationHandler registered for relation type ${rel.Type} (relation ${query} on ${this.constructor.name})`);
     }
