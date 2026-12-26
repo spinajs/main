@@ -42,7 +42,7 @@ What a reader of the trail, and an operator of it, must not assume.
 
 ## Integrity
 
-- Sealing is keyless: anyone with the application's database credentials can rewrite a trail and its seals together. Keep the logged head hash outside the database and verify with `--head`.
+- Without `audit.seal.keys` the seals are keyless: anyone with the application's database credentials can rewrite a trail and its seals together. With keys set they cannot make a valid seal, but the sealer signs again whatever follows the last seal they left ([Threat model](07-integrity-and-verification.md#threat-model)). In both cases keep the logged head hash outside the database and verify with `--head`.
 - The unsealed tail, up to about two minutes, is not protected; rows older than the sealing window there read as SUSPECT.
 - `audit.seal.settleSeconds` is an insert-to-commit limit. A transaction open longer leaves rows that every later verification lists as not covered by their seal; an inserted row with an earlier `at` looks the same. Both read as SUSPECT (exit code 2), not TAMPERED.
 - A tamper report resolves to one seal (`audit.seal.batchSize` events), except for a payload edit, which names the event. Verification stops at the first mismatch.
