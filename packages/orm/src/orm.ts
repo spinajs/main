@@ -10,7 +10,7 @@ import type { IColumnDescriptor, IDriverOptions, IModelDescriptor, IRuntimeConne
 import { MODEL_STATIC_MIXINS, updateModelDescriptor } from './model.js';
 import type { ModelBase } from './model.js';
 import type { OrmDriver } from './driver.js';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { errorMessage, InvalidOperation } from '@spinajs/exceptions';
 import { OrmConnectionMissing, OrmException, PendingMigrationsException, RuntimeConnectionLimit } from './exceptions.js';
 import { DateTime } from 'luxon';
 import { extractModelDescriptor, extractOwnMigrationDescriptor } from './descriptor.js';
@@ -472,7 +472,7 @@ export class Orm extends AsyncService {
    */
   protected async abandonBoot(): Promise<void> {
     this.Container.uncache(OrmMigrationGuard);
-    await this.dispose().catch(() => undefined);
+    await this.dispose().catch((err: unknown) => this.Log.warn({ error: err }, 'Closing the connections of the failed boot failed'));
   }
 
   protected registerDefaultConverters() {
@@ -858,30 +858,37 @@ export class Orm extends AsyncService {
     });
   }
 
+  /** Closes every connection. One that fails to close does not keep the others open: all failures come in one `AggregateError`. */
   public async dispose(): Promise<void> {
     if (this._idleSweep) {
       clearInterval(this._idleSweep);
       this._idleSweep = null;
     }
 
-    // an Orm made without its constructor (test doubles) has no Runtime map
-    for (const name of [...(this.Runtime?.keys() ?? [])]) {
-      await this.removeConnection(name).catch(() => undefined);
-    }
-
-    for (const [, value] of this.Connections) {
-      value.Lifecycle.stopHealthCheck();
-      await value.disconnect();
-      value.Transactions.releaseStorage();
-    }
-
-    // an Orm made without its constructor (test doubles) has no Replicas map
-    for (const replicas of this.Replicas?.values() ?? []) {
-      for (const replica of replicas) {
-        replica.Lifecycle.stopHealthCheck();
-        await replica.disconnect();
-        replica.Transactions.releaseStorage();
+    // first error per name: a driver stored under `default` or an alias too is closed again, and that error hides the cause
+    const failed = new Map<string, unknown>();
+    const close = async (driver: OrmDriver, closing: () => Promise<unknown>) => {
+      try {
+        await closing();
+      } catch (err) {
+        if (!failed.has(driver.Options.Name)) failed.set(driver.Options.Name, err);
       }
+    };
+
+    // an Orm made without its constructor (test doubles) has no Runtime and no Replicas map
+    for (const [name, { driver }] of [...(this.Runtime ?? [])]) {
+      await close(driver, () => this.removeConnection(name));
+    }
+
+    for (const driver of [...this.Connections.values(), ...[...(this.Replicas?.values() ?? [])].flat()]) {
+      driver.Lifecycle.stopHealthCheck();
+      await close(driver, () => driver.disconnect());
+      driver.Transactions.releaseStorage();
+    }
+
+    if (failed.size > 0) {
+      const messages = [...failed].map(([name, err]) => `${name}: ${errorMessage(err)}`);
+      throw new AggregateError(failed.values(), `ORM connections failed to close: ${messages.join('; ')}`);
     }
   }
 }
