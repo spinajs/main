@@ -528,7 +528,12 @@ export class MySqlOrmDriver extends SqlDriver {
    * Takes a pooled connection once its session zone is set. A connection whose `SET time_zone` failed is destroyed
    * and the acquire fails: a statement on it would read and stamp datetimes in the server's zone.
    */
-  protected acquire(done: (err: Error | null, connection?: PoolConnection) => void, pool: mysql.Pool = this.Pool): void {
+  protected acquire(done: (err: Error | null, connection?: PoolConnection) => void, pool: mysql.Pool | undefined = this.Pool): void {
+    if (!pool) {
+      done(new OrmException(`connection ${this.Options.Name} is not connected`));
+      return;
+    }
+
     pool.getConnection((err, connection) => {
       if (err) {
         done(err);
