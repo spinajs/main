@@ -94,7 +94,7 @@ only a statement that throws is refused: an error of the kit's own checks fails 
 | `model-less-update-tenant` | `driver.update().in(table).update({ [tenantColumn]: B }).whereIn(pk, aKeys)` | as `update-tenant` |
 
 The kit reads the tables and plants its links through the driver: `driver.select().from(table)` and
-`driver.del().from(table)` inside `runAcrossTenants()`, and `driver.execute(builder)` for a cross-tenant foreign key,
+`driver.del().from(table).where(true)` inside `runAcrossTenants()`, and `driver.execute(builder)` for a cross-tenant foreign key,
 which sends the builder without the query middlewares (a tenant layer refuses such a key).
 
 What it does not check: timing and existence oracles (an insert-or-ignore on another tenant's key changes no row and

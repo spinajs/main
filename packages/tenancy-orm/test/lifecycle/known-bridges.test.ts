@@ -45,7 +45,7 @@ class RecordedMeanwhile extends DefaultTenantLifecycle {
 }
 
 const forgetKnown = async (): Promise<void> => {
-  await (await tenancyDriver()).del().from(TENANCY_BRIDGES_TABLE);
+  await (await tenancyDriver()).del().from(TENANCY_BRIDGES_TABLE).where(true);
 };
 
 /** Bridges imported after the ORM resolved: a controller file, a module of system.dirs.*. */

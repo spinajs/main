@@ -71,7 +71,7 @@ describe('read audit of an integer key above the safe range (sqlite)', function 
   });
 
   beforeEach(async () => {
-    await driver.del().from('audit_rk_reads');
+    await driver.del().from('audit_rk_reads').where(true);
   });
 
   it('records the read of a row above the safe range without a row id, not under its rounded neighbour', async () => {

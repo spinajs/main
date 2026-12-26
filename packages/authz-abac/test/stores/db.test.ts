@@ -51,7 +51,7 @@ for (const kind of DB_KINDS) {
     });
 
     beforeEach(async () => {
-      await db.driver.del().from(AUTHZ_POLICY_TABLE);
+      await db.driver.del().from(AUTHZ_POLICY_TABLE).where(true);
     });
 
     const write = <T>(fn: (tx: AuthzTx) => Promise<T>): Promise<T> => db.driver.transaction(() => fn({ driver: db.driver })) as Promise<T>;
@@ -228,7 +228,7 @@ for (const kind of DB_KINDS) {
 
     it('refuses a row whose expires_at holds no datetime, naming the policy, instead of loading a policy that never expires', async () => {
       for (const value of unreadable) {
-        await db.driver.del().from(AUTHZ_POLICY_TABLE);
+        await db.driver.del().from(AUTHZ_POLICY_TABLE).where(true);
         await rowExpiring('limited', 'permit', value);
         const e = await failure(store.load());
         expect(e, value).to.be.instanceOf(AuthzConfigError);

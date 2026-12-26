@@ -34,7 +34,7 @@ export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<
   }
 
   // Before the config changes, so a failure here leaves no changed config behind.
-  await v3Connection().del().from('rbac_access_tokens');
+  await v3Connection().del().from('rbac_access_tokens').where(true);
 
   const configuration = DI.get(Configuration)!;
   const saved = SUPPORTED.map((path) => [path, configuration.get(path)] as const);

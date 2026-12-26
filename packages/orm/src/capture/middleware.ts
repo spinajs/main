@@ -373,11 +373,11 @@ export class WriteCaptureConfinement extends QueryMiddleware {
     if (!confinement || !(query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return;
     confinedKeys.delete(query);
     const conditions = query.Statements.splice(0);
-    if (conditions.length > 0) {
-      query.where(function () {
-        this.Statements.push(...conditions);
-      });
-    }
+    // The key list must not stand in for a missing where: the statement then refuses to compile.
+    if (conditions.length === 0) return;
+    query.where(function () {
+      this.Statements.push(...conditions);
+    });
     query.whereIn(confinement.pk, [...confinement.values]);
   }
 }

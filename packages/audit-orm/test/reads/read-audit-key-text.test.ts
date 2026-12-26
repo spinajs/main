@@ -163,7 +163,7 @@ describe('read audit of a key with a converter (sqlite)', function () {
   });
 
   beforeEach(async () => {
-    await driver.del().from('audit_ru_reads');
+    await driver.del().from('audit_ru_reads').where(true);
   });
 
   it('finds the read of a @Uuid() row by row.audit() and Model.audit().of()', async () => {

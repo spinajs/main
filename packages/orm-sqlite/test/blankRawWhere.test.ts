@@ -24,7 +24,7 @@ describe('a blank raw where condition', function () {
   });
 
   beforeEach(async () => {
-    await sqlite().del().from('uow_order');
+    await sqlite().del().from('uow_order').where(true);
     await UowOrder.insert([new UowOrder({ Total: 1 }), new UowOrder({ Total: 2 }), new UowOrder({ Total: 3 })]);
   });
 

@@ -101,7 +101,7 @@ describe('DbAuthzAdminBackend on SQLite', function () {
   let other = '';
 
   beforeEach(async () => {
-    for (const t of [IDEM, ATTRS, POLICIES]) await db.del().from(t);
+    for (const t of [IDEM, ATTRS, POLICIES]) await db.del().from(t).where(true);
     dom = `d${++n}`;
     other = `e${n}`;
   });

@@ -104,4 +104,4 @@ export default {
 - [`SqlDriver`](../01-sql-driver.md)
 - [Adding a new SQL dialect: test the dialect without a server](../07-adding-a-sql-dialect.md#test-the-dialect-without-a-server)
 - [Logging configuration and rules](../../log/02-configuration-and-rules.md)
-- [Refuse a DELETE without WHERE](02-refuse-a-delete-without-where.md)
+- [Add a WHERE condition the builder does not have](02-add-a-where-condition-the-builder-does-not-have.md)

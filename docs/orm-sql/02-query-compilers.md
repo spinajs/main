@@ -110,7 +110,7 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 | `SqlInsertQueryCompiler` | `INSERT [IGNORE] INTO <table> (<cols>) VALUES (?,?),(?,?) [upsert]` | See [insert rules](#insert-rules). |
 | `SqlOnDuplicateQueryCompiler` | `ON DUPLICATE KEY UPDATE `c` = VALUES(`c`),...` | MySQL syntax. A `RawQuery` update column is emitted verbatim with its bindings. For a model with one `AUTO_INCREMENT` key the protected `reportKey()` puts `` `pk` = LAST_INSERT_ID(`pk`) `` first, so the statement reports the key of the row it updated. Without update columns the protected `doNothing()` sets the conflict column to itself. With `whenSame(g)` each column is `` `c` = IF(`g` = VALUES(`g`), VALUES(`c`), `c`) `` and `g` is not assigned. The protected `guardedColumns()` returns the guard and the update list without it, and throws `NotSupported` for a `RawQuery` beside a guard and `InvalidArgument` for a guard the insert does not write; the PostgreSQL, SQLite and SQL Server compilers use it too. A compiler that overrides `compile()` must honour `getGuard()` before its driver sets `supportedFeatures().upsertGuard`. |
 | `SqlUpdateQueryCompiler` | ``UPDATE <table alias> SET `a` = ?,`b` = ?,`n` = `n` + ? WHERE <where>`` | `increment(column, by)` adds `` `n` = `n` + ? `` after the `update()` values. Bindings: `SET` values, increments, then where bindings. An update with no condition throws `InvalidArgument('update of <t> has no where clause; add .where(true) to update every row')`; a column both set and incremented, or an update that sets no column, throws `InvalidArgument`. |
-| `SqlDeleteQueryCompiler` | `DELETE FROM <table alias> [WHERE ...] [LIMIT ...]` | No conditions means no `WHERE`: every row is deleted. |
+| `SqlDeleteQueryCompiler` | `DELETE FROM <table alias> [WHERE ...] [LIMIT ...]` | `DeleteQueryBuilder.toDB()` refuses a delete without a condition before the compiler runs. |
 | `SqlLimitQueryCompiler` | ` LIMIT ?`, ` OFFSET ?` | An offset without a limit emits `LIMIT 18446744073709551615` (`2^64 - 1`), because MySQL has no bare `OFFSET`. Throws `InvalidOperation('builder cannot be null or undefined')`. |
 | `SqlOrderByQueryCompiler` | ` ORDER BY `alias`.`a` ASC, `b` DESC` | Every sort from `getSorts()`; empty when there are none. |
 | `SqlGroupByCompiler` | ` GROUP BY <expr>,<expr>` | Empty when there are no group statements. |
@@ -176,37 +176,7 @@ The instant type each dialect writes for `dateTime()`: `DATETIME(3)` (MySQL, thi
 | `SqlAlterColumnQueryCompiler` hooks `_add()`, `_modify()`, `_rename()`, `IsStandaloneStatement` | ALTER COLUMN spelling | MySQL spelling | Override in a subclass; throw `NotSupported` for what the engine lacks |
 | `SqlAlterTableQueryCompiler._renameTable()`, `SqlIndexQueryCompiler._drop()`, `_nullsNotDistinct()` | Table rename, index drop and `NULLS NOT DISTINCT` spelling | MySQL spelling; `_nullsNotDistinct()` throws `NotSupported` | Override in a subclass |
 
-```ts sample
-import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
-import { DeleteQueryCompiler } from '@spinajs/orm';
-import { SqlDeleteQueryCompiler } from '@spinajs/orm-sql';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-
-/** Refuses a DELETE that would empty the whole table. */
-@NewInstance()
-@Inject(Container)
-export class GuardedDeleteQueryCompiler extends SqlDeleteQueryCompiler {
-  public compile() {
-    if (this.where(this._builder).expression === '') {
-      throw new InvalidOperation(`refusing DELETE without WHERE on table ${this._builder.Table}`);
-    }
-
-    return super.compile();
-  }
-}
-
-@Injectable('orm-driver-sqlite-guarded')
-@NewInstance()
-export class GuardedSqliteDriver extends SqliteOrmDriver {
-  public resolve() {
-    super.resolve();
-    this.Container.register(GuardedDeleteQueryCompiler).as(DeleteQueryCompiler);
-  }
-}
-```
-
-Point a connection at it with `Driver: 'orm-driver-sqlite-guarded'`.
+To replace a compiler on one connection, register your subclass in a driver subclass, after `super.resolve()`, and point the connection's `Driver` at it: see [Refuse a page of more than 1000 rows](#refuse-a-page-of-more-than-1000-rows).
 
 ## Important behaviour
 
@@ -217,7 +187,7 @@ Point a connection at it with `Driver: 'orm-driver-sqlite-guarded'`.
 - `toDB()` compiles without a database and without query middlewares. The output is what the compiler sees after `afterQueryCreation` hooks.
 - Every compiler quotes through `@Autoinject(IdentifierQuoter)`. `SqlDriver` registers no quoter: a driver that forgets one fails on its first query.
 - `SqlUpdateQueryCompiler` refuses an update without a condition at compile time. Write `.where(true)` to update every row: it compiles to `WHERE 1 = 1` on every dialect (`where(false)` is `1 = 0`), since T-SQL has no `TRUE` / `FALSE`.
-- `SqlDeleteQueryCompiler` omits `WHERE` when there are no conditions, so `driver.del().from('t')` deletes every row. Unlike the update compiler, it does not refuse.
+- A delete without a condition is refused too, for every dialect, by `DeleteQueryBuilder.toDB()`: `InvalidArgument('delete of <t> has no where clause; add .where(true) to delete every row, or call truncate()')`.
 - Values in DML are always bound. DDL and event or view bodies have no placeholders, so their literals are escaped (`escapeStringLiteral()`, the `LiteralQuoter` for a MySQL column) or inlined (`inlineBindings()` with the driver's `LiteralQuoter`). See [Identifier and literal quoting](04-identifier-and-literal-quoting.md).
 
 ## Best practices

@@ -530,7 +530,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
     kit = fakes;
     useFakes(fakes);
     await uncacheCaseServices();
-    await tokenDb().del().from('rbac_access_tokens');
+    await tokenDb().del().from('rbac_access_tokens').where(true);
     resetAuthnProbeHits();
     if (lane) {
       await lane.open(ctx, fakes);

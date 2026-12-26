@@ -111,7 +111,7 @@ function sqlite(): OrmDriver {
 async function gone(): Promise<UnwrittenItem> {
   await UnwrittenItem.insert({ Id: 1, Sku: 'a' });
   const item = await UnwrittenItem.where('Id', 1).first();
-  await sqlite().del().from('unwritten_item');
+  await sqlite().del().from('unwritten_item').where(true);
   CALLS.length = 0;
   return item;
 }
@@ -198,7 +198,7 @@ describe('after hooks of a row no statement wrote (sqlite)', function () {
   it('a soft destroy() of a row that is gone runs no after hook', async () => {
     await UnwrittenSoft.insert({ Id: 1, Sku: 'a' });
     const item = await UnwrittenSoft.where('Id', 1).first();
-    await sqlite().del().from('unwritten_soft');
+    await sqlite().del().from('unwritten_soft').where(true);
 
     expect(await item.destroy()).to.deep.include({ RowsAffected: 0 });
 
@@ -332,7 +332,7 @@ describe('an instance after a write that reached no row (sqlite)', function () {
   it('a soft destroy() leaves the deleted-at column as it was', async () => {
     await UnwrittenSoft.insert({ Id: 1, Sku: 'a' });
     const item = await UnwrittenSoft.where('Id', 1).first();
-    await sqlite().del().from('unwritten_soft');
+    await sqlite().del().from('unwritten_soft').where(true);
 
     await item.destroy();
 
