@@ -91,7 +91,7 @@ runJob({ email: 'anna@example.com', language: 'pl' }).then((mail) => console.log
 - **`DI.get`, not `DI.resolve`.** `guessLanguage()` sees the store only when some code has already resolved `AsyncLocalStorage` from DI. A store created with `new AsyncLocalStorage()` is invisible to it.
 - **`'en'` without the config key.** `guessLanguage()` and `defaultLanguage()` fall back to `'en'` when `intl.defaultLocale` is not set, like `Intl` itself.
 - **Helpers resolve late.** `__translate()` and the others call `DI.get(Intl)!` on every call; before `Intl` is resolved they throw a `TypeError`.
-- `guessLanguage(lang)` returns `lang` unchecked, even when no table exists for it; `__()` then falls back to the `CurrentLocale` table and `__n()` [prints the raw plural object](02-plural-forms.md#important-behaviour).
+- `guessLanguage(lang)` returns `lang` unchecked, even when no table exists for it; `__()` and `__n()` then fall back to the `CurrentLocale` table.
 - In browsers and Electron renderers `AsyncLocalStorage` is not a function, so `guessLanguage()` returns the argument or `intl.defaultLocale`.
 
 ## Best practices

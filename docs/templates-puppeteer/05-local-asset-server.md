@@ -5,7 +5,7 @@ Headless Chromium refuses `file://` resources for a page loaded with `setContent
 ## How it works
 
 1. `PuppeteerRenderer.assetServer` builds `new LocalAssetServer(this.Log, () => this.Options.static.portRange)` on first access.
-2. `renderContentToFile()` calls `assetServer.serve(basePath)` at the start of each render. `basePath` is the template's directory for `renderToFile()`, and `assetBasePath` or the output file's directory for `renderHtmlToFile()`. A custom caller of `renderContentToFile()` without `assetBasePath` serves `process.cwd()`.
+2. `renderContentToFile()` calls `assetServer.serve(basePath)` at the start of each render. `basePath` is the template's directory for `renderToFile()`, and `assetBasePath` for `renderHtmlToFile()` and custom callers of `renderContentToFile()`. Without `assetBasePath` the server answers 404 to every request.
 3. `serve()` reads the port range:
    - No range, or `[]`: one attempt on port `0`, which the OS assigns.
    - A range `[min, max]`: a random port in it, with up to 10 attempts. Only `EADDRINUSE` triggers a retry; any other error is thrown at once.
@@ -19,7 +19,7 @@ After 10 failed attempts `serve()` logs an error and throws the last `EADDRINUSE
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, both inclusive, integers `0`..`65535`; `[]` for an OS port | Port range for the server |
+| `<key>.static.portRange` | `number[]` | `[]` | `[min, max]`, both inclusive, integers `0`..`65535`; `[]` for an OS port | Port range for the server |
 
 `<key>` is the renderer's config path. A `portRange` in your config files replaces the default. You can also set it at runtime:
 
@@ -48,7 +48,7 @@ void usePdfPortsAbove9000();
 | Member | Effect |
 | --- | --- |
 | `constructor(log: Log, portRange: () => number[] \| undefined)` | `portRange` is read on every `serve()` |
-| `serve(basePath: string): Promise<http.Server>` | Starts a server for `basePath` on loopback |
+| `serve(basePath?: string): Promise<http.Server>` | Starts a server for `basePath` on loopback; without `basePath` it serves no file |
 | `close(server: http.Server): Promise<void>` | Closes it, forcing connections after 5 s; never throws |
 
 ### Serve shared brand assets next to each template
@@ -70,10 +70,13 @@ export class BrandAssetServer extends LocalAssetServer {
     super(log, () => undefined);
   }
 
-  public serve(basePath: string): Promise<http.Server> {
+  public serve(basePath?: string): Promise<http.Server> {
     const app = express();
     app.use('/brand', express.static(this.brandDir()));
-    app.use(express.static(basePath));
+    // not set when renderHtmlToFile() is called without assetBasePath
+    if (basePath !== undefined) {
+      app.use(express.static(basePath));
+    }
 
     return new Promise((resolve, reject) => {
       // loopback and an OS-assigned port, as the default server does without a range
@@ -121,7 +124,7 @@ Register `BrandedPdfRenderer` in place of `PdfRenderer` as shown in [Extend a sh
 ## Best practices
 
 - Keep templates and their assets in a dedicated folder, so the server exposes nothing else.
-- For `renderHtmlToFile()`, pass `assetBasePath` explicitly. The default, the output file's directory, rarely holds the assets.
+- For `renderHtmlToFile()`, pass `assetBasePath` when the HTML has relative URLs. Without it they answer 404.
 - Use no port range unless a firewall or a sandbox needs fixed ports.
 
 ## Related

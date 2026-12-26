@@ -11,7 +11,7 @@ const definition: ClientDefinition = {
     get: { method: 'get', path: '/users/{id}', params: ['id'] },
     list: { method: 'get', path: '/users', params: [], query: ['page', 'perPage'] },
     create: { method: 'post', path: '/users', params: [], body: 'json' },
-    avatar: { method: 'post', path: '/users/{id}/avatar', params: ['id'], body: 'multipart', files: ['file'], void: true },
+    avatar: { method: 'post', path: '/users/{id}/avatar', params: ['id'], body: 'multipart', void: true },
     update: { method: 'put', path: '/users/{id}', params: ['id'], query: ['dry'], body: 'json' },
   },
 };

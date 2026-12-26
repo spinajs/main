@@ -7,11 +7,12 @@ import { PDF_TEMPLATES_CONFIGURATION_SCHEMA } from '../src/schemas/pdf.configura
 const shipped = {
   templates: {
     pdf: {
-      static: { portRange: [3000, 4000] },
+      static: { portRange: [] },
       args: { headless: true },
       renderDurationWarning: 5000,
       navigationTimeout: 30000,
       renderTimeout: 30000,
+      blockedAddresses: [],
       debug: { close: true },
       options: {},
     },

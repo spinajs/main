@@ -29,7 +29,7 @@ Steps 2 to 7 and 9 to 12 are the same. Step 8 differs:
 
 - No template engine runs.
 - `options.viewport` is applied with `page.setViewport()` when given.
-- `injectBaseHref()` adds `<base href="http://127.0.0.1:<port>/">` so relative URLs in the HTML load from `options.assetBasePath`. The asset base path defaults to the directory of `filePath`.
+- `injectBaseHref()` adds `<base href="http://127.0.0.1:<port>/">` so relative URLs in the HTML load from `options.assetBasePath`. Without it no local file is served.
 
 ```mermaid
 sequenceDiagram
@@ -71,12 +71,13 @@ The asset server serves the template's own directory. A model key with the same 
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `<key>.static.portRange` | `number[]` | `[3000, 4000]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random |
+| `<key>.static.portRange` | `number[]` | `[]` | `[min, max]`, integers `0`..`65535`; `[]` for an OS-assigned port | Ports the asset server picks from at random |
 | `<key>.args` | `LaunchOptions` (puppeteer) | `{ headless: true }` | Any puppeteer launch options | Passed to `puppeteer.launch()` |
 | `<key>.executablePath` | `string` | none | Path to Chrome or Chromium | Overrides `args.executablePath` |
 | `<key>.navigationTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables it | `page.setDefaultNavigationTimeout()` |
 | `<key>.renderTimeout` | integer (ms) | `30000` | `>= 0`; `0` disables both | `page.setDefaultTimeout()` and the watchdog that closes the page |
 | `<key>.renderDurationWarning` | integer (ms) | `5000` | `>= 0` | Logs a warning when a render takes longer |
+| `<key>.blockedAddresses` | `string[]` | `[]` | IP addresses and CIDR subnets, v4 and v6; no host names | Addresses a page may not load from; see [Block chosen addresses](06-untrusted-content.md#block-chosen-addresses). `[]` checks nothing |
 | `<key>.debug.close` | `boolean` | `true` | `false` keeps it open | `false` keeps the page and its asset server open and disarms all timeouts |
 
 This package ships no config file: the schemas of `@spinajs/templates-pdf` and `@spinajs/templates-image` hold the defaults of their keys.
@@ -112,8 +113,8 @@ export default {
 
 - `renderToFile()` maps an output path to its **`.pug`** source: `reports/invoice.pdf` compiles `reports/invoice.pug`. A path ending in a string engine's extension, eg. `invoice.pug`, is compiled as is, so `Templates.compileToFile('invoice.pug', 'pdf', ...)` works. A path with an extension no engine owns gets `.pug` appended: `invoice.v2` compiles `invoice.v2.pug`.
 - `render()` throws `NotSupported`: a Puppeteer renderer cannot render to a string. `Templates.render('invoice.pdf', ...)` and `Templates.compile(..., 'pdf', ...)` fail; use `renderToFile()` or `compileToFile()`.
-- When the model carries a secret, compile first and render the HTML: `Templates.render(source, model, language, { redact })`, then `renderHtmlToFile(html, filePath, { assetBasePath })`. On `renderToFile()` and `compileToFile()` the `redact` list covers only the error the `Templates` call rejects with.
-- The asset server for `renderToFile()` serves the **template's directory**. For `renderHtmlToFile()` it serves `assetBasePath`, or the **output file's directory** when you omit it.
+- When the model carries a secret, pass its values in `options.redact`: a failed template compile then reports none of them, in the log lines and the `failed` message too. A later error, eg. from your own `performRender()`, is logged without the list; only the error a `Templates` call rejects with is redacted then.
+- The asset server for `renderToFile()` serves the **template's directory**. For `renderHtmlToFile()` it serves `assetBasePath`, or nothing when you omit it.
 - `renderToFile()` does **not** add a `<base>` tag. The page has no URL of its own, so a relative `img(src='logo.png')` in a template does not load. Use `__http_template_address__` or declare the `<base>` yourself.
 - `injectBaseHref()` (raw HTML only) leaves HTML that already has a `<base ...>` tag untouched. Without a `<head>` it adds one inside `<html>`; without `<html>` it prepends the tag.
 - `page.setBypassCSP(true)` runs on every page: a Content-Security-Policy in your HTML does not block local assets.

@@ -120,12 +120,10 @@ Details: [Rendering CSV](../01-rendering-csv.md), [HTTP responses](../../http/10
 
   ```ts
   import { Readable } from 'stream';
-  import { finished } from 'stream/promises';
 
   const data = Readable.from(Order.where('Status', status).orderBy('Id').stream({ batchSize: 500 }));
-  // `finished()` rejects when a query fails half way; the render alone would not
-  const [csv] = await Promise.all([this.Templates.render('orders-export.csv', { fields: ORDER_COLUMNS, data }), finished(data)]);
-  return csv;
+  // rejects when a query fails half way
+  return await this.Templates.render('orders-export.csv', { fields: ORDER_COLUMNS, data });
   ```
 
   See [Page and stream large result sets](../../orm/recipes/06-page-and-stream-large-results.md).
@@ -139,7 +137,7 @@ Details: [Rendering CSV](../01-rendering-csv.md), [HTTP responses](../../http/10
 - **The whole file is held in memory.** `Csv` returns one string, also with a stream as `data`. For exports of hundreds of megabytes, replace the renderer with one that writes row by row: [Replace the CSV renderer](../03-csv-renderer-service.md#replace-the-csv-renderer).
 - **Model rules such as `@Hidden()` do not apply.** `Csv` reads properties, not `dehydrate()` output. Only list columns the user may see.
 - **Header labels are the field names as written.** A path field gives a header `"customer.name"`; use `{ label, value }` for readable headers.
-- **Text typed by users.** A cell that starts with `=`, `+`, `-` or `@` runs as a formula in a spreadsheet. Set the `string` formatter from [Make CSV exports open correctly in Excel](02-make-csv-exports-open-correctly-in-excel.md).
+- **Text typed by users.** A cell that starts with `=`, `+`, `-` or `@` runs as a formula in a spreadsheet. Set `templates.csv.escapeFormulas` to `true`: [Formula escaping](../02-csv-format-options.md#formula-escaping).
 - **The line ending depends on the host.** Without `templates.csv.eol`, Windows writes `\r\n` and Linux `\n`. Pin it for files that leave the server.
 
 ## See also
