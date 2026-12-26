@@ -92,11 +92,11 @@ import { Intl, SpineJsInternationalizationFromJson, TranslationSource } from '@s
 class ReloadableIntl extends SpineJsInternationalizationFromJson {
   public async reload(): Promise<void> {
     const sources = await DI.resolve(Array.ofType(TranslationSource));
-    let locales = {};
+    const locales = {};
 
     for (const source of sources) {
-      // Same precedence as the initial load: earlier sources win.
-      locales = _.merge(await source.load(), locales);
+      // Same precedence as the initial load: later sources win.
+      _.merge(locales, await source.load());
     }
 
     this.Locales = locales;

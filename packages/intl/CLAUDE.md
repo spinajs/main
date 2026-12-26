@@ -10,7 +10,7 @@ From `packages/intl`, one file or one test:
 
 ## Invariants
 
-- **The first value of a phrase wins**, between sources and between files: `_.merge(new, loaded)` in
+- **The last value of a phrase wins**, between sources and between files: `_.merge(loaded, new)` in
   `SpineJsInternationalizationFromJson.resolve()` and in both sources of `sources.ts`. Swapping the arguments in one
   place changes which text an application shows.
 - **`index.ts` is also the browser entry.** Code that reads files goes to `sources.ts`, which only `index.node.ts`

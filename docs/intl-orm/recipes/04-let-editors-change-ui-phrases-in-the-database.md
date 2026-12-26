@@ -90,7 +90,7 @@ This recipe is about phrases passed to `__()`. Text stored in your own model col
 
 1. Importing `@spinajs/intl-orm` registers `DbTranslationSource` with `@Injectable(TranslationSource)`, after the JSON and JS file sources of `@spinajs/intl`.
 2. `Intl.resolve()` calls `load()` on every source in that order. `DbTranslationSource.load()` reads the whole table with `IntlTranslation.all()` and returns `{ [Lang]: { [Key]: Value } }`.
-3. Each result is merged so that a phrase already loaded keeps its value: a phrase in a locale file wins over the same key in the table.
+3. Each result is merged so that the last value of a phrase stays: a row in the table wins over the same key in a locale file.
 
 Details: [Database translation source](../05-database-translation-source.md), [Translation sources](../../intl/03-translation-sources.md).
 
@@ -125,7 +125,7 @@ Details: [Database translation source](../05-database-translation-source.md), [T
 
 ## Pitfalls
 
-- **Expecting the table to override a locale file.** The file sources load first and keep their phrases. Keep a phrase in the table or in a file, not in both.
+- **Changing a phrase in a file that also has a row.** The row wins, so the new text of the file never shows. Delete the row, or change the phrase in the table.
 - **Several app instances.** The patch in step 3 changes the catalogue of the process that ran it. The others keep the old text until they restart or reload.
 - **Long keys.** `Key` is `string(32)` and `Lang` `string(6)`. MySQL and MSSQL reject or truncate longer values; SQLite does not. Use short keys (`cart.empty`) or widen the columns with [your own migration](../06-schema-and-migration.md#migration-widen-the-language-and-column-names).
 - **Resolving `Intl` before `Orm`.** The source queries through the `IntlTranslation` model; with no open connection the boot fails. Resolve `Orm` first.

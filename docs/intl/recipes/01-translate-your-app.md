@@ -103,7 +103,7 @@ See [Translating text](../01-translating-text.md) for the full lookup rules and 
   }
   ```
 
-- **Ship phrases with a module.** Give each module its own `locales` directory and add it to `system.dirs.locales`. Subdirectories are scanned too: `locales/billing/pl.json` feeds the `pl` table. The first file that defines a phrase wins, in the order of the directories; to change a phrase another module ships, see [Override a phrase of another directory](../03-translation-sources.md#override-a-phrase-of-another-directory).
+- **Ship phrases with a module.** Give each module its own `locales` directory and add it to `system.dirs.locales`. Subdirectories are scanned too: `locales/billing/pl.json` feeds the `pl` table. The last file that defines a phrase wins, in the order of the directories: to change a phrase another module ships, define it in your own directory.
 - **Write phrases in JavaScript.** `pl.js` or `pl.cjs` in the same directories is loaded by `JsTranslationSource`; its default export is the table. Use it to build phrases in code or share fragments between files.
 - **Wrap the table in the locale.** A file `{ "pl": { ... } }` is unwrapped, so one export format can serve several tools.
 - **Build a language picker.** `intl.__h('language.name')` returns `[{ pl: 'Polski' }, { en: 'English' }]`, one object per loaded locale. `__l()` and `__h()` also follow nested keys (`errors.notFound`); `__()` reads flat keys only.
