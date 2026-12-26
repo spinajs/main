@@ -352,7 +352,7 @@ async function saveUser(u: User, data?: Partial<User>): Promise<User> {
  *
  * Ends the authn sessions of `user:<Uuid>` through `SessionIssuer.revokeAll`, also
  * those where the user is the impersonator (N2, SR-06), when an issuer is
- * registered (none: no sessions exist).
+ * registered (none: a warning when authn-session is installed).
  *
  * @param user - the user whose sessions are destroyed, or their numeric id
  */
@@ -366,12 +366,22 @@ export async function revokeUserSessions(user: User | number): Promise<void> {
   if (DI.RootContainer.hasRegistered(SessionIssuer)) {
     const issuer = (await DI.resolve(SessionIssuer)) as SessionIssuer;
     await issuer.revokeAll(userRef(u.Uuid), { includeImpersonations: true });
+  } else if (cfg('authn.session.service', '')) {
+    warnNotEnded(u, 'sessions', '@spinajs/authn-session');
   }
 }
 
+/** The callers ask for config that a package brings once it is installed, so an application without sessions or tokens gets no warning. */
+function warnNotEnded(user: User | number, what: string, imports: string): void {
+  DI.resolve(Log, ['rbac']).warn(
+    { user: _.isNumber(user) ? user : user.Uuid, what, imports },
+    'The ${what} of user ${user} were not ended: this process does not import ${imports}. Those that have not expired work again once the account may sign in. For a command, import it in a module that system.cli.imports lists.',
+  );
+}
+
 /**
- * Ends every API and agent token of `user:<Uuid>` through `TokenService.revokeAllFor` when one is registered (none: no
- * tokens exist). Validation already refuses a token of a banned, inactive or deleted owner; revoking keeps an unban,
+ * Ends every API and agent token of `user:<Uuid>` through `TokenService.revokeAllFor` when one is registered (none: a
+ * warning when authn-token is installed). Validation already refuses a token of a banned, inactive or deleted owner; revoking keeps an unban,
  * a reactivation or a restored row from bringing the tokens back. Errors propagate, as in {@link revokeUserSessions}.
  *
  * The `token.revoke` audit names the ambient principal as the actor, SYSTEM included; an unattended or anonymous
@@ -383,6 +393,9 @@ export async function revokeUserSessions(user: User | number): Promise<void> {
 export async function revokeUserTokens(user: User | number): Promise<void> {
   const actor = actorOf(currentPrincipal());
   if (!DI.RootContainer.hasRegistered(TokenService)) {
+    if (cfg('authn.token.generation.service', '')) {
+      warnNotEnded(user, 'tokens', '@spinajs/authn-token');
+    }
     return;
   }
 

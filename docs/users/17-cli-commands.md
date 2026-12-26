@@ -72,6 +72,7 @@ export class ReinviteUser extends RbacCliCommand {
 - A failed command exits with code `255`. For an unknown user the message is `Database entry not found for the given query.`
 - `rbac:user-create` runs as `SYSTEM`, so `AuthzAdmin`'s guard is skipped: anyone with shell access grants any assignable role.
 - `rbac:user-find`, `-activate`, `-ban` and `-delete` do not run as `SYSTEM`. With an `@AccessResource` [user model](02-custom-user-model.md) their lookups are scoped to the CLI's principal.
+- `rbac:user-ban`, `rbac:user-activate <user> false` and `rbac:user-delete` end sessions and API tokens only when a module in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) imports `@spinajs/authn-session` with its session store and `@spinajs/authn-token`. Otherwise they log a warning: the blocked account is refused on every request, but its unexpired tokens, and sessions not used in the meantime, work again after the ban ends or the account is activated or restored.
 - `rbac:user-ban` and `rbac:user-activate` parse only the literal `true` (any case) as ban or activate.
 - `rbac:user-ban` takes `duration` in minutes; `ban()` itself takes seconds.
 
