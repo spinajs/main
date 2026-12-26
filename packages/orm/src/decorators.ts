@@ -347,9 +347,7 @@ export function Version(): PropertyDecorator {
 }
 
 /**
- * Enable archive mode for model. If enabled all changes creates new instance in DB and old have set archived field
- * and gets attached to new model. It enabled to track changes to model in DB and also preserve data in relations.
- *
+ * Marks the DateTime column `archive()` stamps. Selects leave archived rows out unless `withArchived()` is called.
  */
 export function Archived() {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, target: any, propertyKey: string) => {
@@ -763,8 +761,8 @@ export interface IHasManyDecoratorOptions extends IRelationDecoratorOptions {
   primaryKey?: string;
 
   /**
-   * What `save()` does with a child removed from this relation. Defaults to `nullify`,
-   * escalating to `delete` when the foreign key is reflected as NOT NULL.
+   * What `save()` does with a child removed from this relation. Defaults to `nullify`;
+   * when the foreign key is reflected as NOT NULL, `save()` then throws and asks for an explicit policy.
    */
   orphan?: OrphanPolicy;
 }

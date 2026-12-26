@@ -359,13 +359,6 @@ export class SubjectBuilder {
 }
 
 /**
- * `Insert` when the model has never been in the database, `Update` when its snapshot diff is
- * non-empty, `None` otherwise.
- *
- * Deliberately not keyed on the primary key: `setDefaults()` pre-fills @Uuid keys on
- * construction, so a brand-new UUID-keyed model already has one.
- */
-/**
  * Whether `save()` follows a hasMany / manyToMany relation of `owner`: one the caller populated,
  * or any relation of an owner being inserted. Such a relation holds everything the owner has, so
  * it is marked populated for good - the saved owner then reads as loaded with it.
@@ -378,6 +371,13 @@ function followed(owner: ModelBase, relation: Relation<ModelBase, ModelBase>): b
   return relation.Populated === true;
 }
 
+/**
+ * `Insert` when the model has never been in the database, `Update` when its snapshot diff is
+ * non-empty, `None` otherwise.
+ *
+ * Deliberately not keyed on the primary key: `setDefaults()` pre-fills @Uuid keys on
+ * construction, so a brand-new UUID-keyed model already has one.
+ */
 function classify(model: ModelBase): SubjectOperation {
   if (model.IsNew) {
     return SubjectOperation.Insert;
