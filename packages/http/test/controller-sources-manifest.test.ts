@@ -8,7 +8,7 @@ import type { Manifest, ManifestMode } from '@spinajs/manifest';
 import { sourceRef, testManifest, withManifest } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { DefaultControllerCache } from '../src/cache.js';
-import { Controllers, FilesystemControllerSource, ManifestControllerSource } from '../src/index.js';
+import { Controllers, FilesystemControllerSource } from '../src/index.js';
 import { httpApp } from './common.js';
 
 const sameFile = (file: string): string => join(dirname(file), basename(file).replace(/\.[mc]?[jt]s$/, ''));
@@ -34,7 +34,7 @@ async function scannedManifest(): Promise<{ manifest: Manifest; scanned: Array<{
   }
 }
 
-describe('ManifestControllerSource', function () {
+describe('FilesystemControllerSource with a manifest', function () {
   this.timeout(60000);
 
   let app: TestApp | undefined;
@@ -64,54 +64,48 @@ describe('ManifestControllerSource', function () {
     const booted = await bootWith(fixture.manifest, 'require');
     const globSync = sinon.spy(glob, 'sync');
 
-    const listed = await (await booted.resolve(ManifestControllerSource)).getControllers();
+    const listed = await (await booted.resolve(FilesystemControllerSource)).getControllers();
     expect(listed.length).to.equal(fixture.scanned.length);
-    expect(await (await booted.resolve(FilesystemControllerSource)).getControllers()).to.deep.equal([]);
     expect(globSync.called).to.equal(false);
   });
 
   it('parity: manifest mode lists exactly the controllers the scan finds, in the same order', async () => {
     const booted = await bootWith(fixture.manifest, 'require');
-    const listed = (await (await booted.resolve(ManifestControllerSource)).getControllers()).map((c) => ({ name: c.name, file: sameFile(c.file) }));
+    const listed = (await (await booted.resolve(FilesystemControllerSource)).getControllers()).map((c) => ({ name: c.name, file: sameFile(c.file) }));
     expect(listed).to.deep.equal(fixture.scanned.map((c) => ({ name: c.name, file: sameFile(resolve(c.file)) })));
   });
 
-  it('lists controllers in the order the directory scan finds them, whatever order the manifest has', async () => {
-    const fixtures = resolve(process.cwd(), 'test', 'controllers-order');
-    const scanOrder = glob.sync(join(fixtures, '/**/!(*.d).{ts,js}').replace(/\\/g, '/')).map((f) => basename(f).replace(/\.[mc]?[jt]s$/, ''));
-    // the compiler sorts by code unit: Beta, Zeta, alpha, gamma
-    const compilerOrder = [...scanOrder].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    expect(compilerOrder).to.not.deep.equal(scanOrder);
+  for (const mode of ['require', 'prefer'] as const) {
+    it(`lists controllers in the order the directory scan finds them, whatever order the manifest has, in ${mode} mode`, async () => {
+      const fixtures = resolve(process.cwd(), 'test', 'controllers-order');
+      const scanOrder = glob.sync(join(fixtures, '/**/!(*.d).{ts,js}').replace(/\\/g, '/')).map((f) => basename(f).replace(/\.[mc]?[jt]s$/, ''));
+      // the compiler sorts by code unit: Beta, Zeta, alpha, gamma
+      const compilerOrder = [...scanOrder].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      expect(compilerOrder).to.not.deep.equal(scanOrder);
 
-    const manifest = testManifest({
-      root: process.cwd(),
-      controllers: compilerOrder.map((name) => ({
-        id: `test-app:${name}`,
-        className: name,
-        basePath: '',
-        policies: [],
-        middlewares: [],
-        routes: [],
-        source: sourceRef(`test/controllers-order/${name}.ts`),
-      })),
+      const manifest = testManifest({
+        root: process.cwd(),
+        controllers: compilerOrder.map((name) => ({
+          id: `test-app:${name}`,
+          className: name,
+          basePath: '',
+          policies: [],
+          middlewares: [],
+          routes: [],
+          source: sourceRef(`test/controllers-order/${name}.ts`),
+        })),
+      });
+      const booted = await bootWith(manifest, mode);
+
+      const listed = await (await booted.resolve(FilesystemControllerSource)).getControllers();
+      expect(listed.map((c) => c.name)).to.deep.equal(scanOrder);
     });
-    const booted = await bootWith(manifest, 'require');
+  }
 
-    const listed = await (await booted.resolve(ManifestControllerSource)).getControllers();
-    expect(listed.map((c) => c.name)).to.deep.equal(scanOrder);
-  });
+  it('scans the directories in off mode, whatever the manifest lists', async () => {
+    const booted = await bootWith(testManifest({ root: process.cwd(), controllers: [] }), 'off');
 
-  it('is empty in off mode and the filesystem source still scans', async () => {
-    const booted = await bootWith(fixture.manifest, 'off');
-
-    expect(await (await booted.resolve(ManifestControllerSource)).getControllers()).to.deep.equal([]);
     expect((await (await booted.resolve(FilesystemControllerSource)).getControllers()).length).to.equal(fixture.scanned.length);
-  });
-
-  it('is empty when no manifest is registered', async () => {
-    const booted = await httpApp();
-    app = booted;
-    expect(await (await booted.resolve(ManifestControllerSource)).getControllers()).to.deep.equal([]);
   });
 
   it('skips controllers of a listed package that is not installed', async () => {
@@ -124,7 +118,7 @@ describe('ManifestControllerSource', function () {
     });
     const booted = await bootWith(manifest, 'prefer');
 
-    const listed = await (await booted.resolve(ManifestControllerSource)).getControllers();
+    const listed = await (await booted.resolve(FilesystemControllerSource)).getControllers();
     expect(listed.map((c) => c.name)).to.deep.equal([first.className]);
   });
 
@@ -134,15 +128,15 @@ describe('ManifestControllerSource', function () {
 
     let error: unknown;
     try {
-      await (await booted.resolve(ManifestControllerSource)).getControllers();
+      await (await booted.resolve(FilesystemControllerSource)).getControllers();
     } catch (err) {
       error = err;
     }
     expect(error).to.be.instanceOf(ManifestMissing);
   });
 
-  it('the loader merges both sources without duplicating a controller in prefer mode', async () => {
-    // the scan lists manifest files too, and a ts-node fixture has no compiled .d.ts for the cache to parse
+  it('the loader lists each controller once in prefer mode', async () => {
+    // a ts-node fixture has no compiled .d.ts for the cache to parse
     sinon.stub(DefaultControllerCache.prototype, 'getCache').resolves({});
     const booted = await bootWith(fixture.manifest, 'prefer', [Controllers]);
     const loader = await booted.resolve(Controllers);

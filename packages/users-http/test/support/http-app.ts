@@ -69,8 +69,6 @@ export interface UsersHttpAppOptions {
 
 let options: UsersHttpAppOptions | undefined;
 
-// By name: a suite run can load @spinajs/http both from lib/ and from src/, each registering its own classes.
-const FILE_SOURCES = new Set(['FilesystemControllerSource', 'ManifestControllerSource']);
 let removedSources: Array<Class<unknown> | Factory<unknown>> = [];
 
 /**
@@ -268,8 +266,9 @@ export async function startUsersHttpApp(opts: UsersHttpAppOptions): Promise<User
   if (opts.manifestMode) {
     registerManifestSettings(DI.RootContainer, { mode: opts.manifestMode, path: 'app.manifest.json' });
     registerManifest(DI.RootContainer, await manifestOfFragments(FRAGMENTS));
-    // both file-backed sources would list every controller of the fragments, built in lib/; the app mounts only `controllers`
-    removedSources = DI.getRegisteredTypes(ControllerSource).filter((t) => FILE_SOURCES.has(t.name));
+    // The file source would list every controller of the fragments, built in lib/; the app mounts only `controllers`.
+    // By name: a suite run can load @spinajs/http both from lib/ and from src/, each registering its own classes.
+    removedSources = DI.getRegisteredTypes(ControllerSource).filter((t) => t.name === 'FilesystemControllerSource');
     for (const source of removedSources) DI.RootContainer.unregister(ControllerSource, source);
     // an earlier app in this process resolved the sources, and the container hands out what it resolved
     DI.uncache(ControllerSource);

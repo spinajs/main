@@ -13,7 +13,7 @@ import { hashManifest, type Manifest } from '@spinajs/manifest';
 import { testManifest, type TestApp } from '@spinajs/testing';
 
 import { dir, httpApp, req } from './common.js';
-import { BaseController, BasePath, CONTROLLED_DESCRIPTOR_SYMBOL, ControllerSource, Controllers, DateTimeHydrator, FilesystemControllerSource, HttpServer, ManifestControllerSource, Ok, ParameterType, Query } from '../src/index.js';
+import { BaseController, BasePath, CONTROLLED_DESCRIPTOR_SYMBOL, ControllerSource, Controllers, DateTimeHydrator, FilesystemControllerSource, HttpServer, Ok, ParameterType, Query } from '../src/index.js';
 import type { IControllerDescriptor, IRouteParameter } from '../src/index.js';
 import { OptionalDateTimeController } from './datetime-optional/src/controllers.js';
 
@@ -46,7 +46,6 @@ async function boot(manifest?: Manifest, controller: Class<BaseController> = Opt
     const app = await httpApp({
       register: (c) => {
         c.unregister(ControllerSource, FilesystemControllerSource);
-        c.unregister(ControllerSource, ManifestControllerSource);
         c.register(controller).as(BaseController);
       },
       resolve: [Intl, Controllers],

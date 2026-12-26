@@ -12,12 +12,10 @@ import { testManifest } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { dir, httpApp, req } from './common.js';
-import * as httpExports from '../src/index.js';
 import { BaseController, ControllerSource, Controllers, FilesystemControllerSource, HttpServer } from '../src/index.js';
 import { ManifestValidationController } from './manifest-validation/src/controllers.js';
 
 const FIXTURE = dir('manifest-validation');
-const ManifestControllerSource = (httpExports as Record<string, unknown>).ManifestControllerSource as typeof FilesystemControllerSource | undefined;
 const MANIFEST_DIR = mkdtempSync(join(tmpdir(), 'manifest-validation-traps-'));
 
 type Json = Record<string, unknown>;
@@ -68,7 +66,6 @@ describe('request validation from the manifest: non-finite numbers and compariso
       app = await httpApp({
         register: (c) => {
           c.unregister(ControllerSource, FilesystemControllerSource);
-          if (ManifestControllerSource) c.unregister(ControllerSource, ManifestControllerSource);
           c.register(ManifestValidationController).as(BaseController);
         },
         resolve: [Intl, Controllers],
