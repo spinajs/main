@@ -1,5 +1,5 @@
 import { ImageRenderer } from './../index.js';
-import { cliProgressReporter, ensureParentDir, resolveInputHtml } from '@spinajs/templates';
+import { cliProgressReporter, resolveInputHtml } from '@spinajs/templates';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -42,8 +42,6 @@ export class RenderImageCommand extends CliCommand {
       this.Log.trace({ input, output: options.output, options }, 'Rendering ${input} to image ${output}, options: ${options}');
 
       const html = await resolveInputHtml(input, options);
-
-      ensureParentDir(options.output);
 
       await renderer.renderHtmlToFile(html, options.output, {
         assetBasePath: path.dirname(path.resolve(input)),

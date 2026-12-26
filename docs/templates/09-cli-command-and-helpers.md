@@ -76,7 +76,7 @@ See [Running the CLI](../cli/01-running-the-cli.md#configuration).
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { cliProgressReporter, ensureParentDir, loadJsonModel, Templates } from '@spinajs/templates';
+import { cliProgressReporter, loadJsonModel, Templates } from '@spinajs/templates';
 
 interface IRenderReportOptions {
   output: string;
@@ -96,7 +96,6 @@ export class RenderReportCommand extends CliCommand {
   public async execute(template: string, options: IRenderReportOptions): Promise<void> {
     const templates = await DI.resolve(Templates);
 
-    ensureParentDir(options.output);
     await templates.renderToFile(template, loadJsonModel(options.model), options.output, options.lang, {
       onProgress: cliProgressReporter(),
     });

@@ -1,6 +1,6 @@
 import { Page, LaunchOptions, ConsoleMessage, HTTPRequest, HTTPResponse } from 'puppeteer';
 import { errorMessage, NotSupported } from '@spinajs/exceptions';
-import { TemplateRenderer, Templates, IRenderOptions, RenderPhase, RenderProgressCallback } from '@spinajs/templates';
+import { ensureParentDir, TemplateRenderer, Templates, IRenderOptions, RenderPhase, RenderProgressCallback } from '@spinajs/templates';
 import { IInstanceCheck, LazyInject } from '@spinajs/di';
 import { basename, dirname, extname, join } from 'path';
 import { Log, Logger } from '@spinajs/log';
@@ -309,6 +309,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
       this.Log.timeStart(timerLabel);
       this.Log.trace({ filePath }, 'Rendering to file ${filePath}');
       progress.phase(RenderPhase.Starting);
+      ensureParentDir(filePath);
 
       // fire up local http server for serving images etc, because chromium
       // prevents reading local files when not using the file:// protocol

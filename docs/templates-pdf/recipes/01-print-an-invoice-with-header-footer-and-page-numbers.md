@@ -53,7 +53,6 @@ html
 import '@spinajs/templates-pdf';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { ensureParentDir } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { PDFOptions } from 'puppeteer';
 
@@ -76,7 +75,6 @@ const INVOICE_PDF: PDFOptions = {
 
 export async function printInvoice(invoice: IInvoice, language: string): Promise<string> {
   const output = `./storage/invoices/${invoice.number.replace(/\//g, '-')}.pdf`;
-  ensureParentDir(output);
 
   const renderer = await DI.resolve(PdfRenderer, [INVOICE_PDF]);
   await renderer.renderToFile('./templates/invoice/invoice.pdf', invoice, output, language);
@@ -148,7 +146,6 @@ export default {
 - **Margins too small hide the header.** The header and footer live inside `margin.top` and `margin.bottom`. Without margins they overlap the content or are cut off.
 - **A footer alone still prints a default header.** With `displayHeaderFooter: true`, an unset `headerTemplate` prints Chromium's date and title. Pass `headerTemplate: '<span></span>'` to leave it empty.
 - **No `printBackground`, no shading.** Without it Chromium drops background colours and images, like the `th` background above.
-- **The output folder must exist.** `PdfRenderer` does not create it; call `ensureParentDir()` first.
 
 ## See also
 

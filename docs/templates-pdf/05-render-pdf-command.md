@@ -13,10 +13,9 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 3. `resolveInputHtml()` (from `@spinajs/templates`) produces the HTML:
    - raw mode: reads `<input>`; a missing file throws `Input HTML file ... does not exist`;
    - template mode (`-t`): `Templates.render(input, model, lang)`, the engine picked by the input's extension.
-4. `ensureParentDir()` creates the output directory.
-5. `renderer.renderHtmlToFile(html, output, { assetBasePath: dirname(input), onProgress: cliProgressReporter() })` prints the PDF and the progress line.
-6. Success logs at `success` level on the `templates-pdf` logger. A failure logs at `error` and rethrows to `@spinajs/cli`.
-7. `renderer.dispose()` always runs and closes Chromium, so the process can exit.
+4. `renderer.renderHtmlToFile(html, output, { assetBasePath: dirname(input), onProgress: cliProgressReporter() })` creates the output directory, prints the PDF and the progress line.
+5. Success logs at `success` level on the `templates-pdf` logger. A failure logs at `error` and rethrows to `@spinajs/cli`.
+6. `renderer.dispose()` always runs and closes Chromium, so the process can exit.
 
 ## Arguments and options
 
@@ -54,7 +53,7 @@ spinajs render-pdf <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--forma
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
-import { Templates, loadJsonModel, ensureParentDir } from '@spinajs/templates';
+import { Templates, loadJsonModel } from '@spinajs/templates';
 import { dirname, resolve } from 'path';
 
 interface ContractPreviewOptions {
@@ -84,7 +83,6 @@ export class ContractPreviewCommand extends CliCommand {
     ]);
 
     try {
-      ensureParentDir(options.output);
       await renderer.renderHtmlToFile(html, options.output, { assetBasePath: dirname(resolve(template)) });
     } finally {
       await renderer.dispose();
@@ -124,4 +122,4 @@ spinajs render-pdf ./build/report.html -o ./artifacts/report.pdf --format A3 --l
 
 - [`@spinajs/cli`](../cli/README.md): running commands and command discovery.
 - [Render progress](04-render-progress.md): the progress line the command prints.
-- [`@spinajs/templates`](../templates/README.md): `resolveInputHtml()`, `loadJsonModel()`, `ensureParentDir()` and `cliProgressReporter()`.
+- [`@spinajs/templates`](../templates/README.md): `resolveInputHtml()`, `loadJsonModel()` and `cliProgressReporter()`.

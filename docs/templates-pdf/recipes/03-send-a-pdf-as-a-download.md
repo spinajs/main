@@ -35,7 +35,6 @@ import '@spinajs/templates-pdf';
 import { DI } from '@spinajs/di';
 import { getFs } from '@spinajs/fs';
 import { BaseController, BasePath, FileResponse, Get, Param } from '@spinajs/http';
-import { ensureParentDir } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { PDFOptions } from 'puppeteer';
 
@@ -63,7 +62,6 @@ export class InvoicePdfController extends BaseController {
     const downloads = getFs('pdf-downloads');
     const name = downloads.tmpname('.pdf');
     const target = downloads.resolvePath(name);
-    ensureParentDir(target);
 
     const renderer = await DI.resolve(PdfRenderer, [INVOICE_PDF]);
     try {

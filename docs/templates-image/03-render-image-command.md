@@ -14,8 +14,7 @@ spinajs render-image <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--wid
 4. `resolveInputHtml(input, options)` from `@spinajs/templates` builds the HTML:
    - with `--template`, `Templates.render(input, model, lang)` compiles `input` with the text engine its extension selects (`.pug`, `.handlebars`), and `--model` is read as JSON (a missing file gives `{}`);
    - without it, the file is read as is; a missing file throws `Input HTML file <input> does not exist`.
-5. `ensureParentDir(output)` creates the output directory.
-6. `renderer.renderHtmlToFile(html, output, ...)` renders it ([Image renderer](01-image-renderer.md#rendering-raw-html-to-a-file)) with:
+5. `renderer.renderHtmlToFile(html, output, ...)` creates the output directory and renders it ([Image renderer](01-image-renderer.md#rendering-raw-html-to-a-file)) with:
    - `assetBasePath`: the input file's directory, so relative URLs in the HTML resolve;
    - `viewport`: from `--width`, `--height`, `--scale`, when any is given;
    - `onProgress`: `cliProgressReporter()`, a live progress line on a TTY, one line per phase otherwise.
@@ -49,7 +48,7 @@ spinajs render-image <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--wid
 | --- | --- | --- | --- | --- |
 | `RenderImageCommand` | A `CliCommand` file found through `system.dirs.cli`; built by `Cli` per run. **Not exported** from `@spinajs/templates-image` | `RenderImageCommand` (`render-image`) | `render-pdf` in `@spinajs/templates-pdf` | It cannot be subclassed from the package entry. Write your own command next to it (example below) |
 | Renderer the command uses | `ImageRenderer` class token, resolved with `[{ type }]` | `ImageRenderer` | none | `DI.register(MySubclass).as(ImageRenderer)` in your own CLI entry point, before `DI.resolve(Cli)` ([Run the CLI from your own entry point](../cli/07-cli-service.md#run-the-cli-from-your-own-entry-point)) |
-| HTML source and progress | `resolveInputHtml`, `cliProgressReporter`, `ensureParentDir` from `@spinajs/templates` | as shipped | none | Call them from your own command |
+| HTML source and progress | `resolveInputHtml`, `cliProgressReporter` from `@spinajs/templates` | as shipped | none | Call them from your own command |
 
 ### Custom command: a social-card renderer for CI
 
@@ -59,7 +58,7 @@ The shipped command takes only `type` and the viewport. Write a command in your 
 import * as path from 'path';
 import { DI } from '@spinajs/di';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
-import { cliProgressReporter, ensureParentDir, resolveInputHtml } from '@spinajs/templates';
+import { cliProgressReporter, resolveInputHtml } from '@spinajs/templates';
 import { ImageRenderer } from '@spinajs/templates-image';
 
 interface RenderCardOptions {
@@ -82,7 +81,6 @@ export class RenderCardCommand extends CliCommand {
 
     try {
       const html = await resolveInputHtml(input, { template: true, model: options.model, lang: options.lang });
-      ensureParentDir(options.output);
 
       await renderer.renderHtmlToFile(html, options.output, {
         assetBasePath: path.dirname(path.resolve(input)),
@@ -134,4 +132,4 @@ spinajs render-image templates/welcome.pug -t -m fixtures/welcome.json -l pl -o 
 - [Image renderer](01-image-renderer.md): `renderHtmlToFile()`, which the command calls.
 - [Configuration](02-configuration.md): the browser and timeout settings the command uses.
 - [`@spinajs/cli`](../cli/README.md): command discovery, options and your own CLI entry point.
-- [`@spinajs/templates`](../templates/README.md): `resolveInputHtml`, `cliProgressReporter`, `ensureParentDir`.
+- [`@spinajs/templates`](../templates/README.md): `resolveInputHtml`, `cliProgressReporter`.

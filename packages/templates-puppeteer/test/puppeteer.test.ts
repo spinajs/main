@@ -4,6 +4,7 @@ import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Page } from 'puppeteer';
 import { join, normalize, resolve } from 'path';
 import * as fs from 'fs';
+import { tmpdir } from 'os';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
@@ -208,6 +209,20 @@ describe('PuppeteerRenderer engine', function () {
 
     expect(fs.existsSync(out)).to.eq(true);
     expect(fs.statSync(out).size).to.be.greaterThan(0);
+  });
+
+  it('should create the missing folders of the output path', async () => {
+    const r = await renderer();
+    const root = fs.mkdtempSync(join(tmpdir(), 'spinajs-puppeteer-'));
+    const out = join(root, 'reports', '2026', 'report.png');
+
+    try {
+      await r.renderHtmlToFile('<h1>report</h1>', out);
+
+      expect(fs.existsSync(out)).to.eq(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('should serve files to raw HTML only from the asset directory the caller names', async () => {
