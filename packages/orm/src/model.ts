@@ -1546,6 +1546,18 @@ function _targetsWhereKeyIn(target: Class<ModelBase>, key: string, keys: () => P
   return query;
 }
 
+/** A select of the has-many rows of the owner with the key `ownerKey`, read first when the relation joins on another column than the key. */
+function _childrenOfOwner(model: typeof ModelBase, descriptor: IModelDescriptor, relation: IRelationDescriptor, ownerKey: unknown): SelectQueryBuilder {
+  const { TargetModel, ForeignKey, PrimaryKey: sourceKey } = relation;
+  if (sourceKey && !_.isEqual(pkColumns(descriptor), [sourceKey])) {
+    return _targetsWhereKeyIn(TargetModel, ForeignKey, () => _ownerColumn(model, descriptor, ownerKey, sourceKey));
+  }
+
+  const { query } = createQuery(TargetModel, SelectQueryBuilder);
+  query.where(ForeignKey, ownerKey);
+  return query;
+}
+
 /** Bound to each model class at registration (orm.ts), so `this` is the class. */
 const staticMixins = <M>(mixins: M & ThisType<typeof ModelBase>): M => mixins;
 
@@ -1648,11 +1660,8 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       case RelationType.Query:
         throw new OrmException(`Query population for relation type ${RelationType[relationDescriptor.Type]} is not supported yet`);
 
-      case RelationType.Many: {
-        const { query } = createQuery(relationDescriptor.TargetModel, SelectQueryBuilder);
-        query.where(relationDescriptor.ForeignKey, ownerKey);
-        return query;
-      }
+      case RelationType.Many:
+        return _childrenOfOwner(this, modelDescriptor, relationDescriptor, ownerKey);
 
       default:
         throw new OrmException(`unknown relation type ${relationDescriptor.Type} for relation ${relation} on ${modelDescriptor.Name}`);
