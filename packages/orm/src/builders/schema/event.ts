@@ -1,5 +1,4 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
-import { QueryMethod } from '../../enums.js';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { QueryContext, DropEventQueryCompiler, EventQueryCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
@@ -12,6 +11,7 @@ import { QueryBuilder } from '../base.js';
 import { DeleteQueryBuilder } from '../delete.js';
 import { SelectQueryBuilder } from '../select.js';
 import { UpdateQueryBuilder } from '../update.js';
+import { DropStatement, SchemaStatement } from './statement.js';
 
 export type EventIntervalUnit = 'YEAR' | 'QUARTER' | 'MONTH' | 'WEEK' | 'DAY' | 'HOUR' | 'MINUTE' | 'SECOND';
 
@@ -36,11 +36,7 @@ function eventInterval(value: number, unit: EventIntervalUnit): IEventInterval {
  */
 @NewInstance()
 @Inject(Container)
-export class EventQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class EventQueryBuilder extends SchemaStatement {
   public Every?: IEventInterval;
   public FromNow?: IEventInterval;
   public At?: DateTime;
@@ -146,23 +142,12 @@ export class EventQueryBuilder extends QueryBuilder {
 
 @NewInstance()
 @Inject(Container)
-export class DropEventQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
-  public Exists = false;
-
+export class DropEventQueryBuilder extends DropStatement {
   constructor(container: Container, driver: OrmDriver, name: string) {
     super(container, driver);
 
     this.setTable(name);
     this.QueryContext = QueryContext.Schema;
-  }
-
-  public ifExists() {
-    this.Exists = true;
-    return this;
   }
 
   protected schemaTouches(): SchemaTouch {

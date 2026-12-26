@@ -11,13 +11,10 @@ import { foldSelect } from '../internal.js';
 import { SelectQueryBuilder } from '../select.js';
 import { ForeignKeyBuilder } from './foreign-key.js';
 import { ColumnQueryBuilder, AlterColumnQueryBuilder } from './column.js';
+import { DropRelationStatement, SchemaStatement } from './statement.js';
 
 @NewInstance()
-export class TableExistsQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class TableExistsQueryBuilder extends SchemaStatement {
   constructor(container: Container, driver: OrmDriver, name: string) {
     super(container, driver, undefined);
 
@@ -31,46 +28,14 @@ export class TableExistsQueryBuilder extends QueryBuilder {
 }
 
 @NewInstance()
-export class DropTableQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
-  public Exists: boolean;
-
-  constructor(container: Container, driver: OrmDriver, name: string, database?: string) {
-    super(container, driver, undefined);
-
-    this.setTable(name);
-
-    if (database) {
-      this.database(database);
-    }
-
-    this.Exists = false;
-    this.QueryContext = QueryContext.Schema;
-  }
-
-  public ifExists() {
-    this.Exists = true;
-    return this;
-  }
-
-  protected schemaTouches(): SchemaTouch {
-    return [this.Table];
-  }
-
+export class DropTableQueryBuilder extends DropRelationStatement {
   public toDB(): ICompilerOutput {
     return this._container.resolve<DropTableCompiler>(DropTableCompiler, [this]).compile();
   }
 }
 
 @NewInstance()
-export class AlterTableQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class AlterTableQueryBuilder extends SchemaStatement {
   protected _columns: ColumnQueryBuilder[];
 
   public NewTableName: string;
@@ -186,11 +151,7 @@ export class AlterTableQueryBuilder extends QueryBuilder {
 }
 
 @NewInstance()
-export class TableQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class TableQueryBuilder extends SchemaStatement {
   public int: (name: string) => ColumnQueryBuilder;
   public bigint: (name: string) => ColumnQueryBuilder;
   public tinyint: (name: string) => ColumnQueryBuilder;
@@ -335,11 +296,7 @@ export class TruncateTableQueryBuilder extends QueryBuilder {
 
 @NewInstance()
 @Inject(Container)
-export class CloneTableQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class CloneTableQueryBuilder extends SchemaStatement {
   protected _cloneSrc: string;
 
   protected _temporary: boolean;

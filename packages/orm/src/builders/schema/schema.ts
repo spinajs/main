@@ -1,6 +1,5 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { QueryMethod } from '../../enums.js';
 import { RawSchemaQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '../../interfaces.js';
 import type { ICompilerOutput, IColumnDescriptor } from '../../interfaces.js';
 import type { LiveForeignKey, LiveIndex } from '../../introspection.js';
@@ -9,7 +8,6 @@ import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
 import type { ISchemaDrop } from '../../schema-operations.js';
 import { RawQuery } from '../raw.js';
-import { QueryBuilder } from '../base.js';
 import { TableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryBuilder, DropTableQueryBuilder, TableExistsQueryBuilder } from './table.js';
 import { CreateViewQueryBuilder, DropViewQueryBuilder } from './view.js';
 import { CreatePolicyQueryBuilder, DropPolicyQueryBuilder } from './policy.js';
@@ -18,6 +16,7 @@ import { CreateDatabaseQueryBuilder, DropDatabaseQueryBuilder } from './database
 import { EventQueryBuilder, DropEventQueryBuilder } from './event.js';
 import { SchemaExistsQueryBuilder, TablesInQueryBuilder } from './catalog.js';
 import { CreateSchemaQueryBuilder, DropSchemaQueryBuilder, SchemaCommentQueryBuilder, schemaOperationsOf } from './schema-builders.js';
+import { SchemaStatement } from './statement.js';
 
 @NewInstance()
 @Inject(Container)
@@ -217,11 +216,7 @@ export class SchemaQueryBuilder {
  */
 @NewInstance()
 @Inject(Container)
-export class RawSchemaQueryBuilder extends QueryBuilder {
-  protected get queryMethod(): QueryMethod {
-    return QueryMethod.SCHEMA;
-  }
-
+export class RawSchemaQueryBuilder extends SchemaStatement {
   public Query: string;
   public Bindings: any[];
 
