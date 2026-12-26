@@ -81,7 +81,7 @@ export async function sendInvoiceNotice(customer: string, invoiceNo: string): Pr
 }
 ```
 
-The shipped `email.templateFs` is `'email-templates'`. Register an `fs` provider with that name and resolve `fsService` before `EmailService`, or set `email.templateFs: ''` when no mail uses a template file; see [Transports](02-transports.md#important-behaviour).
+The shipped `email.templateFs` is `'email-templates'`. Register an `fs` provider with that name, or set `email.templateFs: ''` when no mail uses a template file; see [Transports](02-transports.md#important-behaviour).
 
 ## Not in this package
 
