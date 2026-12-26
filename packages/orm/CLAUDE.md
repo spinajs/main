@@ -21,7 +21,7 @@ From `packages/orm`, one file or one test, no database:
 ## Invariants
 
 - **A new field of the select builder is lost on a clone** until `SelectQueryBuilder.clone()` copies it; a new mark on
-  statements needs `cloneInto()` in the same file. Relation loads and every page of a keyset stream run on clones. State
+  statements needs `cloneStatement()` in `builders/internal.ts`. Relation loads and every page of a keyset stream run on clones. State
   of another package goes to `builder.Context`, copied one level deep: replace a member, never edit it.
 - **A builder method is declared twice**, on the class and on its interface in `src/interfaces.ts`, because model
   statics return `ISelectQueryBuilder`.

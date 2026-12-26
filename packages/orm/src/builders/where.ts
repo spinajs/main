@@ -15,7 +15,7 @@ import { Lazy, isNullOrWhitespace } from '@spinajs/util';
 import { ExistsRelationHandler } from '../existsRelationHandlers.js';
 import { RawQuery } from './raw.js';
 import type { QueryBuilder } from './base.js';
-import { isSelectQuery } from './internal.js';
+import { cloneStatement, isSelectQuery } from './internal.js';
 import { bindScopes } from './scopes.js';
 import { extractModelDescriptor } from '../descriptor.js';
 
@@ -28,8 +28,6 @@ function isWhereOperator(val: unknown): val is string {
 function isWhereFunction<T>(value: unknown): value is WhereFunction<T> {
   return typeof value === 'function';
 }
-
-const isAggregate = (statement: IQueryStatement): boolean => 'IsAggregate' in statement && statement.IsAggregate === true;
 
 /** The select a where call was made on directly, where a relation column can populate: not a group, an update or a delete. */
 function selectOf(builder: unknown): ISelectQueryBuilder | undefined {
@@ -151,11 +149,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
     builder._statements = this._statements.map((s) => {
       const adopted = this._adopted?.has(s) === true;
-      const cloned = adopted ? s.clone() : s.clone(builder);
-      // preserve the per-statement boolean connector (clone() rebuilds the
-      // statement from scratch and would otherwise reset it to the AND default)
-      cloned.Boolean = s.Boolean;
-      cloned.Scope = s.Scope;
+      const cloned = cloneStatement(s, adopted ? undefined : builder);
       if (adopted) {
         builder.adopted().add(cloned);
       }
@@ -205,7 +199,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
    */
   protected pushStatement(statement: IQueryStatement, connector: WhereBoolean = WhereBoolean.AND): this {
     const previous = this._statements.at(-1);
-    if (connector === WhereBoolean.OR && previous !== undefined && isAggregate(previous) !== isAggregate(statement)) {
+    if (connector === WhereBoolean.OR && previous !== undefined && (previous.IsAggregate === true) !== (statement.IsAggregate === true)) {
       throw new InvalidArgument('an OR between a WHERE condition and an aggregate (HAVING) condition cannot be compiled: SQL ANDs the two clauses; write both conditions on aggregate columns, or neither');
     }
 

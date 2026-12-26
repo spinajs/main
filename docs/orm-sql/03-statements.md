@@ -16,9 +16,11 @@ A statement is one SQL fragment with its bindings: a `WHERE` predicate, a select
 interface IQueryStatement {
   TableAlias: string;
   Boolean: WhereBoolean; // connector before this statement in WHERE / HAVING
-  OnJoin?: boolean; // set by whereOnJoin(); statement.clone() drops it, SelectQueryBuilder.clone() copies it with Boolean
-  Scope?: boolean; // a condition the ORM added, compiled ANDed with the others as one group; both clone() kinds copy it
-  RowFilter?: boolean; // set by a query middleware; the recursive member of a CTE keeps it, SelectQueryBuilder.clone() copies it
+  OnJoin?: boolean; // set by whereOnJoin()
+  Scope?: boolean; // a condition the ORM added, compiled ANDed with the others as one group
+  readonly IsAggregate?: boolean; // a condition on an aggregate column: it compiles into HAVING
+  RowFilter?: boolean; // set by a query middleware; the recursive member of a CTE keeps it
+  RelationGroup?: boolean; // the group the conditions of a nested relation were merged in as
   MergedInto?: SelectQueryBuilder; // the select that took it over from another builder; its clone() does not rebind the statement
   nested?(): readonly IQueryStatement[]; // the statements this one holds: a group's conditions, a join's ON conditions
   readonly SubQuery?: SelectQueryBuilder; // the select it compiles into its own SQL
@@ -27,7 +29,7 @@ interface IQueryStatement {
 }
 ```
 
-Every abstract token extends `QueryStatement`, which implements `TableAlias`, `Boolean` (default `AND`), `OnJoin`, `Scope` and `RowFilter`, and leaves `build()` and `clone()` abstract.
+Every abstract token extends `QueryStatement`, which implements everything but `build()`. Its `clone()` returns a copy with every field of the statement, marks included. A statement that reads its builder, or holds a nested one, overrides `clone()`, takes the protected `copy()` and moves those fields to `parent`.
 
 ## Statement classes
 
@@ -160,7 +162,8 @@ export class DatesMsSqlDriver extends MsSqlOrmDriver {
 - An empty `where(function () {})` group emits nothing; an empty `whereNot(...)` group emits `1 = 0`; an empty `selectCondition()` group emits `CASE WHEN 1 = 1 ...`.
 - `selectCondition()` reads the selected `1` / `0` back as a boolean through the connection's `BooleanValueConverter`, so rows hold `true` / `false` on every driver; `asRaw()` keeps the driver's value.
 - `SelectQueryBuilder.clone()` runs on every compile of a query with a `Lazy` where statement, and for every pagination count. Clone bugs are not rare-path bugs.
-- Both `SelectQueryBuilder.clone()` and `WhereBuilder.clone()` copy `Boolean` and `Scope` onto the cloned statement, so your `clone()` need not.
+- Both `SelectQueryBuilder.clone()` and `WhereBuilder.clone()` set the marks (`Boolean`, `OnJoin`, `Scope`, `RowFilter`) on the cloned statement, so a `clone()` of yours that builds a new statement need not.
+- `IsAggregate` is a field of `QueryStatement`. Set it in the constructor of your statement; a getter of that name in a subclass does not compile, and throws a `TypeError` in plain JavaScript.
 - An aggregate column condition inside a nested group or a `Lazy` callback throws `InvalidArgument`: `HAVING` takes only conditions written on the query itself.
 - Statements that hold no builder (`SqlBetweenStatement`, `SqlColumnStatement`, `SqlInSetStatement`, ...) carry the table alias as a value snapshotted at creation; `setAlias()` re-stamps it.
 - `SqlInStatement` with an empty array emits `1 = 0` (`1 = 1` for `NOT IN`), because `IN ()` is a syntax error.
