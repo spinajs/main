@@ -37,6 +37,22 @@ class FailingBus extends TagBus {
   }
 }
 
+/** A tag bus that can lose deliveries: the test reports the gap. */
+class GapBus extends InProcessTagBus {
+  public static gaps = new Set<() => void>();
+
+  public override onGap(fn: () => void): () => void {
+    GapBus.gaps.add(fn);
+    return () => {
+      GapBus.gaps.delete(fn);
+    };
+  }
+
+  public static gap(): void {
+    for (const fn of [...GapBus.gaps]) fn();
+  }
+}
+
 /** Retries soon and records its warnings; its next `failures` attempts to reach the cache fail. */
 @Singleton()
 class FlakyCacheBus extends TagBusTenantChangeBus {
@@ -146,6 +162,22 @@ describe('TagBusTenantChangeBus', () => {
 
     await bus.publish(stampBumps([tenantChangeTag()]));
     expect(await lookups()).to.eq(2);
+  });
+
+  it('forgets every tenant when the tag bus may have lost deliveries, until it is disposed', async () => {
+    app = await appWith({ bus: GapBus.name }, (container) => container.register(GapBus).as(TagBus));
+    await lookups();
+    expect(await lookups()).to.eq(0);
+    const heard: Array<string | undefined> = [];
+    (await app.container.resolve(TenantChangeBus)).subscribe((change) => heard.push(change.tenant));
+
+    GapBus.gap();
+    expect(await lookups()).to.eq(2);
+
+    await app.dispose();
+    app = undefined;
+    GapBus.gap();
+    expect(heard).to.deep.eq([undefined]);
   });
 
   it('ignores a bump whose tag names no tenant', async () => {
