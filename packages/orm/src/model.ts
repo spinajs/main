@@ -103,12 +103,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public get Container() {
     if (!this._container) {
-      const driver = DI.resolve(ORM_CONNECTION, [this.ModelDescriptor!.Connection, this.constructor]);
-      if (!driver) {
-        throw new Error(`model ${this.constructor.name} have invalid connection ${this.ModelDescriptor!.Connection}, please check your db config file or model connection name`);
-      }
-
-      this._container = driver.Container;
+      this._container = this.driver().Container;
     }
 
     return this._container;
@@ -360,7 +355,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public driver(): OrmDriver {
-    return DI.resolve(ORM_CONNECTION, [this.ModelDescriptor!.Connection, this.constructor])!;
+    return modelDriver(this.constructor);
   }
 
   /**
@@ -868,7 +863,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     assertUpdateKey(this.ModelDescriptor!, this);
 
-    const driver = modelDriver(this.constructor as typeof ModelBase);
+    const driver = modelDriver(this.constructor);
     const hooks = rowHooks('archive', 'instance', driver, [this]);
     return await withRowHooks(hooks, driver, () => this.archiveRow(hooks));
   }
@@ -941,7 +936,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     assertUpdateKey(this.ModelDescriptor!, this);
 
-    const driver = modelDriver(this.constructor as typeof ModelBase);
+    const driver = modelDriver(this.constructor);
     const hooks = rowHooks('update', 'instance', driver, [this]);
     return await withRowHooks(hooks, driver, () => this.updateRow(hooks));
   }
@@ -1018,7 +1013,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   public async insert(insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
     refuseWriteOfMissingTable(this.ModelDescriptor!);
     refuseReplace(this.ModelDescriptor!, insertBehaviour);
-    const driver = modelDriver(this.constructor as typeof ModelBase);
+    const driver = modelDriver(this.constructor);
     const hooks = rowHooks('insert', 'instance', driver, [this], insertBehaviour);
     return await withRowHooks(hooks, driver, () => this.insertRow(insertBehaviour, hooks));
   }
@@ -1574,14 +1569,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   },
 
   driver(): OrmDriver {
-    const dsc = this.getModelDescriptor();
-    const driver = DI.resolve(ORM_CONNECTION, [dsc.Connection, this]);
-
-    if (!driver) {
-      throw new Error(`model ${this.name} have invalid connection ${dsc.Connection}, please check your db config file or model connection name`);
-    }
-
-    return driver;
+    return modelDriver(this);
   },
 
   populate(relation: string, owner: ModelBase | number | string): SelectQueryBuilder {

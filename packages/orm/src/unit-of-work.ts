@@ -7,6 +7,7 @@ import { extractModelDescriptor } from './descriptor.js';
 import type { OrmDriver } from './driver.js';
 import { OptimisticLockError, OrmException } from './exceptions.js';
 import { IdentityMap } from './identity-map.js';
+import { modelDriver } from './model-driver.js';
 import { RelationType } from './interfaces.js';
 import type { IIdentityMap, IModelDescriptor, ISaveOptions, ISaveResult } from './interfaces.js';
 import type { ModelBase } from './model.js';
@@ -37,11 +38,7 @@ export class UnitOfWork {
       throw new OrmException(`model ${root.constructor.name} has no descriptor, use the @Model decorator`);
     }
 
-    const driver = DI.resolve(ORM_CONNECTION, [descriptor.Connection, root.constructor]);
-
-    if (!driver) {
-      throw new OrmException(`model ${descriptor.Name} has invalid connection ${descriptor.Connection}`);
-    }
+    const driver = modelDriver(root.constructor);
 
     const rollbacks: Array<() => void> = [];
     try {
