@@ -247,8 +247,7 @@ describe('HttpServer lifecycle', () => {
       };
       DI.on('http.server.listening', thrower);
       try {
-        // emit runs inside start()'s listen callback; if it were not guarded the
-        // throw would pre-empt res() and start() would never resolve ( hang ).
+        // Without the guard in _emit() start() would reject although the server listens.
         await server.start();
         expect(server.State).to.eq(LifecycleState.Listening);
       } finally {
