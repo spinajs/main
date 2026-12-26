@@ -55,8 +55,7 @@ abstract class HttpClient {
 @Injectable(HttpClient)
 class FetchClient extends HttpClient {}
 
-DI.on('di.resolved.HttpClient', (...args: unknown[]) => {
-  const [, client] = args as [IContainer, HttpClient];
+DI.on('di.resolved.HttpClient', (_container: IContainer, client: HttpClient) => {
   client.Headers['user-agent'] = 'billing-service/1.4';
 });
 
@@ -91,8 +90,8 @@ abstract class ExportFormat {
 }
 
 const loaded: string[] = [];
-DI.on('di.registered.ExportFormat', (...args: unknown[]) => {
-  loaded.push((args[0] as { name: string }).name);
+DI.on('di.registered.ExportFormat', (format: { name: string }) => {
+  loaded.push(format.name);
 });
 
 @Injectable(ExportFormat)
