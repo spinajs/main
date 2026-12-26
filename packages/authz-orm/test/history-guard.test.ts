@@ -7,8 +7,8 @@ import type { AdminContext, AuthzEvent, AuthzTx, ResourceRef } from '@spinajs/au
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import type { Class, RegisterOptions } from '@spinajs/di';
-import { InsertBehaviour, InsertQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
-import type { CaptureInterest, IWhereBuilder, ModelBase, OrmDriver, WriteStatement } from '@spinajs/orm';
+import { InsertBehaviour, InsertQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, createQuery } from '@spinajs/orm';
+import type { CaptureInterest, ModelBase, OrmDriver, WriteStatement } from '@spinajs/orm';
 
 import { ResourceHistoryGuard, UnrecordedResourceWrite } from '../src/history-guard.js';
 import { AUTHZ_ORM_CONFIGURATION_SCHEMA, AccessResource, Owner, Parent, Relation, entryOf, registerAccessResource, reparent } from '../src/index.js';
@@ -379,8 +379,8 @@ describe('ResourceHistoryGuard', function () {
       ['an update', () => driver.update().in(table).update({ id: 'd9' }).where('id', 'd1')],
       ['a delete', () => driver.del().from(table).where('id', 'd2')],
       ['a delete', () => aliased().del().from(table, 'x').where('id', 'd9')],
-      ['an insert', () => insertChunked(driver, table, [{ ...D1, id: 'd3' }])],
-      ['a delete', () => deleteChunked(driver, table, 'id', ['d3'])],
+      ['an insert', () => driver.insert().into(table).values([{ ...D1, id: 'd3' }])],
+      ['a delete', () => driver.del().from(table).whereIn('id', ['d3'])],
       ['a truncate', () => driver.truncate(table)],
       // What Doc.truncate() builds (orm/src/model.ts:1199): ModelBase types the static truncate() as void.
       ['a truncate', () => createQuery(DocClass, TruncateTableQueryBuilder, false).query],
@@ -407,11 +407,6 @@ describe('ResourceHistoryGuard', function () {
       const table = db.table(Doc);
       const writes = pastWrites(table, await db.define({ name: 'Note', columns: { title: 'TEXT' } }));
       expect(await sent(() => refusedPast(table, writes))).to.equal(0);
-      // Its one statement is the select of the keys to delete.
-      const purged = sent(async () => {
-        expect(await rejection(purgeBatch(driver, { table, key: 'id', where: function (this: IWhereBuilder<unknown>) { this.where('folder_id', 'f1'); } }))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', past('a delete', table, Doc, 'doc', RELATION_COLUMNS));
-      });
-      expect(await purged).to.equal(1);
       expect(await db.rows(Doc)).to.deep.equal([D1]);
     });
 

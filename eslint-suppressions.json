@@ -5880,12 +5880,6 @@
     }
   },
   "packages/orm-sqlite/test/sqlHelpers.test.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
     "prettier/prettier": {
       "count": 1
     }
@@ -6416,11 +6410,6 @@
       "count": 1
     },
     "prettier/prettier": {
-      "count": 1
-    }
-  },
-  "packages/orm/src/sql-helpers.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },

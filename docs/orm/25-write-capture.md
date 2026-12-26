@@ -222,7 +222,7 @@ How names are compared:
 
 What else is refused for a listed table, with the message `write capture: an insert of invoice, a table db.WriteCapture.Required lists, does not go through the table's model, …`:
 
-- a builder without a model: `driver.insert().into('invoice')`, `driver.update().in('invoice')`, `driver.del().from('invoice')`, `driver.truncate('invoice')`, and the helpers built on them (`insertChunked`, `deleteChunked`, `purgeBatch`, `bumpVersionRow`);
+- a builder without a model: `driver.insert().into('invoice')`, `driver.update().in('invoice')`, `driver.del().from('invoice')`, `driver.truncate('invoice')`;
 - `Invoice.truncate()`;
 - a model builder pointed at the table with `into()`, `in()` or `from()`. Any name that differs from the model's table name counts, case and quotes included;
 - a write past a model that names no table, or a name the check cannot read, while the list names any table.
@@ -245,7 +245,7 @@ Framework tables written past a model fail once you list them:
 
 Only statements built on a model reach the capture. It does not see:
 
-- builders without a model: `driver.insert()`, `driver.update()`, `driver.del()`, `driver.truncate()`, `insertChunked`, `Model.truncate()`;
+- builders without a model: `driver.insert()`, `driver.update()`, `driver.del()`, `driver.truncate()`, `Model.truncate()`;
 - a model builder pointed at another table with `into()`, `in()` or `from()` (`Invoice.update(...).in('invoice_2024')`);
 - `RawQuery` statements, `driver.execute()` with a compiled expression, `driver.executeOnDb()` and raw SQL;
 - schema builders;

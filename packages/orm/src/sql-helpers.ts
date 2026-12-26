@@ -1,10 +1,7 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import { chunk } from '@spinajs/util';
 
 import { RawQuery } from './builders.js';
-import type { OrmDriver } from './driver.js';
-import type { DeleteChunkedOptions, IWhereBuilder, PurgeBatchOptions, SqlFragment } from './interfaces.js';
-import { IdentifierQuoter } from './quoting.js';
+import type { SqlFragment } from './interfaces.js';
 
 /** `RowsAffected` of an update, delete or insert result; 0 when the driver did not report a number, so an unknown count never reads as success. */
 export function rowsAffected(result: unknown): number {
@@ -67,82 +64,6 @@ export function toRawQuery(fragment: SqlFragment): RawQuery {
   return RawQuery.create(fragment.sql, [...fragment.bindings]);
 }
 
-/**
- * `(groupColumn = g1 AND column IN (…)) OR (groupColumn = g2 AND column IN (…))` as one where group: a composite-key
- * `(groupColumn, column) IN` without row values, which are not portable. No values at all matches nothing.
- */
-export function whereInGroups<Q extends IWhereBuilder<any>>(query: Q, groupColumn: string, column: string, groups: ReadonlyMap<unknown, readonly unknown[]>): Q {
-  const entries = [...groups].filter(([, values]) => values.length > 0);
-  if (entries.length === 0) return query.where(toRawQuery(FALSE));
-  return query.where(function (this: IWhereBuilder<unknown>) {
-    entries.forEach(([group, values], i) => {
-      const clause = function (this: IWhereBuilder<unknown>) {
-        this.where(groupColumn, group).whereIn(column, [...values]);
-      };
-      if (i === 0) this.where(clause);
-      else this.orWhere(clause);
-    });
-  });
-}
-
-/** Default values per `IN` list, capped by the driver's {@link OrmDriver.MaxBindings}. */
-export const IN_CHUNK = 1000;
-
-/**
- * Inserts `rows` with as few statements as the driver's {@link OrmDriver.MaxBindings} and {@link OrmDriver.MaxInsertRows}
- * allow, in order; returns the rows inserted. The default rows per statement come from the widest row; pass
- * `rowsPerStatement` to override.
- * Each chunk is an insert of its own: when one fails, the rows of the chunks before it stay; run it inside `driver.transaction()` to keep all rows or none.
- */
-export async function insertChunked(driver: OrmDriver, table: string, rows: readonly object[], rowsPerStatement?: number): Promise<number> {
-  if (rows.length === 0) return 0;
-  const columns = Math.max(1, ...rows.map((r) => Object.keys(r).length));
-  const size = rowsPerStatement ?? Math.max(1, Math.min(rows.length, driver.MaxInsertRows, Math.floor(driver.MaxBindings / columns)));
-  let count = 0;
-  for (const part of chunk(rows, size))
-    count += rowsAffected(
-      await driver
-        .insert()
-        .into(table)
-        .values(part as object[]),
-    );
-  return count;
-}
-
-/** `DELETE FROM table WHERE column IN (…)` over `values`, one statement per chunk; returns the rows deleted. */
-export async function deleteChunked(driver: OrmDriver, table: string, column: string, values: readonly unknown[], options: DeleteChunkedOptions = {}): Promise<number> {
-  let count = 0;
-  for (const part of chunk(values, options.size ?? Math.min(IN_CHUNK, driver.MaxBindings))) {
-    const q = driver.del().from(table).whereIn(column, part);
-    if (options.where) q.where(options.where);
-    count += rowsAffected(await q);
-  }
-  return count;
-}
-
-/** Deletes up to one batch of the rows `where` matches; returns how many went. */
-export async function purgeBatch(driver: OrmDriver, options: PurgeBatchOptions): Promise<number> {
-  const { table, key, where } = options;
-  const rows = (await driver
-    .select()
-    .from(table)
-    .select(key)
-    .where(where)
-    .orderBy(key)
-    .take(options.limit ?? 500)) as Record<string, unknown>[];
-  if (rows.length === 0) return 0;
-  return rowsAffected(
-    await driver
-      .del()
-      .from(table)
-      .whereIn(
-        key,
-        rows.map((r) => r[key]),
-      )
-      .where(where),
-  );
-}
-
 /** A counter that is true on every `n`-th call, e.g. to purge stale rows now and then from a hot path. */
 export function everyNthCall(n: number): () => boolean {
   if (!Number.isInteger(n) || n < 1) throw new InvalidArgument(`everyNthCall: n must be a positive integer, got ${String(n)}`);
@@ -151,27 +72,4 @@ export function everyNthCall(n: number): () => boolean {
     calls = (calls + 1) % n;
     return calls === 0;
   };
-}
-
-/**
- * `column = column + 1` on the row of `table` matching `key`, creating it at 0 first.
- * The increment is one statement, so concurrent bumps never lose a count. Run it inside the caller's transaction.
- */
-export async function bumpVersionRow(driver: OrmDriver, table: string, key: Readonly<Record<string, unknown>>, column = 'version'): Promise<void> {
-  const names = Object.keys(key);
-  if (names.length === 0) throw new InvalidArgument('bumpVersionRow: key must name at least one column');
-  await driver
-    .insert()
-    .into(table)
-    .values({ ...key, [column]: 0 })
-    .orIgnore();
-
-  // The update builder cannot express `column = column + 1`.
-  const q = driver.Container.resolve(IdentifierQuoter);
-  const target = q.quote(column);
-  const where = names.map((n) => `${q.quote(n)} = ?`).join(' AND ');
-  await driver.schema().raw(
-    `UPDATE ${q.quoteQualified(table)} SET ${target} = ${target} + 1 WHERE ${where}`,
-    names.map((n) => key[n]),
-  );
 }
