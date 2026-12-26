@@ -77,7 +77,7 @@ The shell sees `-1` as `255` on POSIX. Where the message goes:
 | Message | `Log` registered (`@spinajs/log` is loaded) | No `Log` registered |
 | --- | --- | --- |
 | Commander's own (wrong command line, no application) | The `CLI` logger at `error` level | stderr |
-| Any other error | stderr and the `CLI` logger | stderr |
+| Any other error | stderr, and the `CLI` logger with the whole error: its stack and cause show in a target that prints `${error}` | stderr |
 
 ## Configuration
 
