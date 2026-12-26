@@ -12,8 +12,8 @@
 6. **Files.** `glob.sync(path.join(dir, filter))` lists the files, backslashes turned into `/`. Each file is logged at `trace` (`Loading file ${file}`).
 7. **Import.** `DI.__spinajs_require__(file)` imports each file; see [module loading](../di/13-module-loading.md). A file that fails to import (a syntax error, a missing dependency, a module body that throws) rejects the whole scan with a `ReflectionException` that names the file. A file with no exports is logged at `warn` (`File ${file} does not contain any exported type !`) and skipped.
 8. **One entry per exported class.** For every key of the module's exports the scan takes that key, or the name the `typeMatcher` returns for it, and builds a `ClassInfo` when the value is a class or a plain `function`. Constants, arrow functions and a class already listed under another name are skipped; see [Choosing and resolving scanned classes](02-choosing-and-resolving-scanned-classes.md).
-9. **Resolve.** `@ListFromFiles` stops here with `instance: undefined`. `@ResolveFromFiles` calls `DI.resolve(type)`, and awaits it when the class extends `AsyncService`.
-10. **Result.** All entries are awaited with `Promise.all`. `null` and `undefined` entries are removed.
+9. **Resolve.** `@ListFromFiles` stops here with `instance: undefined`. When every file is imported, `@ResolveFromFiles` calls `DI.resolve(type)` for each class, in list order and without waiting for the one before: the `resolve()` methods of `AsyncService` classes run at the same time.
+10. **Result.** The property resolves when the last class is ready. The entries keep the order of the files; a class that cannot be resolved is logged and left out.
 
 ```mermaid
 sequenceDiagram
@@ -27,9 +27,9 @@ sequenceDiagram
   Prop->>FS: existsSync(dir), glob.sync(dir + filter)
   loop every file
     Prop->>DI: __spinajs_require__(file)
-    alt ResolveFromFiles
-      Prop->>DI: resolve(type)
-    end
+  end
+  opt ResolveFromFiles
+    Prop->>DI: resolve(type) for every class
   end
   Prop-->>App: Promise<ClassInfo[]> (cached)
 ```
