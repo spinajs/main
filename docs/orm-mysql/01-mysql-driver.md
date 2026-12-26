@@ -44,7 +44,7 @@ sequenceDiagram
 
 - `executeOnDb()` retries on a transport failure only: a read always, a write only while it has no connection yet, so was not sent.
 - A connection lost while a statement runs (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`) does not say whether the server applied it, so a write is not sent again: `executeOnDb()` rejects with `WriteOutcomeUnknown` (an `OrmException` from `@spinajs/orm`) whose `inner` is the lost connection. When you catch it, check whether the write happened before you repeat it, or run the write inside [`transaction()`](03-transactions.md), where the server rolls a lost transaction back.
-- A read is a statement of a select builder, `SHOW`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
+- A read is a statement of a select builder, `SHOW`, the plan query of `explain()`, or raw SQL that is one `SELECT` or a `WITH` that changes no data. A raw write through `executeSql()` counts as a write. A `SELECT` that calls a function with side effects counts as a read and can run twice.
 - A row stream (`builder.stream()`, `executeStreamOnDb()`) is not retried. It holds one pooled connection until it is read to the end; a stream left before that destroys its connection.
 - `isRetryableError()` returns `false` inside a transaction: replaying one statement on a new connection would apply it outside the transaction.
 - It also returns `false` for a write that was sent and got no answer. An error the server answered with is not one of these, so an override decides about it.

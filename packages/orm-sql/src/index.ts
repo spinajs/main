@@ -26,7 +26,9 @@ export abstract class SqlDriver extends OrmDriver {
 
   /** Whether `stmt` can be sent twice. `executeSql()` runs any text as a select, so the context alone does not tell. */
   protected isRead(stmt: string, context: QueryContext): boolean {
-    return context === QueryContext.Select && (/^[\s(]*(select|show)\b[^;]*;?\s*$/i.test(stmt) || isExplainable(stmt));
+    // the prefixes `explain()` of the drivers sends: they only plan, while EXPLAIN ANALYZE runs the statement
+    const text = stmt.replace(/^EXPLAIN (FORMAT=JSON|\(FORMAT JSON\)) /, '');
+    return context === QueryContext.Select && (/^[\s(]*(select|show)\b[^;]*;?\s*$/i.test(text) || isExplainable(text));
   }
 
   /**
