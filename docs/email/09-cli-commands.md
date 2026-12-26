@@ -10,7 +10,7 @@ The bin loads only what you tell it to: list a module that imports what the comm
 
 `email-server` also needs the queue transport and an ORM driver, with a `queue` connection or alias and the queue migrations applied: the queue [tracks every job](../queue/03-job-tracking.md#configuration) in the database.
 
-1. The CLI resolves `fsService` and then `EmailService`, whose senders look up `email.templateFs`.
+1. The CLI resolves `EmailService`, whose senders [start the filesystems](02-transports.md#important-behaviour) and look up `email.templateFs`.
 2. `EmailServer.execute()` calls `processDeferredEmails()`, which subscribes to `EmailSend` jobs on the queue routed by `queue.routing.EmailSend`.
 3. Each job is sent through the [send pipeline](01-sending-email.md#how-it-works).
 4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits. With the default route (`email-queue-black-hole`) there is no broker, and the command ends at once.
@@ -21,7 +21,7 @@ spinajs email-server
 
 ### `email-send`
 
-1. The CLI resolves `fsService` and then `EmailService`, whose senders look up `email.templateFs`.
+1. The CLI resolves `EmailService`, whose senders [start the filesystems](02-transports.md#important-behaviour) and look up `email.templateFs`.
 2. `SendEmailCommand.execute(options)` reads `--model` as a JSON file. A file that is missing or is not JSON stops the command, and no mail is sent.
 3. It builds an `IEmail` from the options; `--to` is split on commas.
 4. With `--deferred` it calls `sendDeferred()`, else `send()`.

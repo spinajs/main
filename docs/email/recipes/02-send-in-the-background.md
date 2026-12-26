@@ -72,12 +72,8 @@ export async function queueOrderConfirmation(customer: string, orderNo: string):
 import '@spinajs/email-smtp-transport';
 import { DI } from '@spinajs/di';
 import { EmailService } from '@spinajs/email';
-import { fsService } from '@spinajs/fs';
 
 async function main(): Promise<void> {
-  // the senders look up `email.templateFs` when EmailService resolves
-  await DI.resolve(fsService);
-
   const emails = await DI.resolve(EmailService);
   await emails.processDeferredEmails();
 }

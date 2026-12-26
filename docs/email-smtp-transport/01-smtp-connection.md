@@ -115,7 +115,7 @@ The entry is copied for the check. A class instance, a function or a buffer (`tl
 ## Important behaviour
 
 - The SMTP server must be reachable at boot. `resolve()` calls `verify()`, so `DI.resolve(EmailService)` rejects with `UnexpectedServerError` when one connection fails. Every service that injects `EmailService` fails with it.
-- Every sender needs the filesystem named by `email.templateFs` at boot, even a sender that sends only text. The shipped default is `'email-templates'`: register an `fs` provider with that name, and resolve `fsService` before `EmailService`, or set `email.templateFs` to `''`.
+- Every sender needs the filesystem named by `email.templateFs` at boot, even a sender that sends only text. The shipped default is `'email-templates'`: register an `fs` provider with that name, or set `email.templateFs` to `''`.
 - `service` is matched against the class name, not against a string token. A subclass is selected by its own class name.
 - `@NewInstance()`: two entries with `service: 'EmailSenderSmtp'` get two senders and two transporters. `DI.resolve(EmailSenderSmtp, [entry])` outside `EmailService` also builds and verifies a new one each time. It skips the options check, and the sender has no defaults of its own: pass `checkOptions(EmailSenderSmtp, entry)`.
 - Without `user` and `password` no `auth` is passed, so the sender does not log in, even on a server that advertises `AUTH`.
