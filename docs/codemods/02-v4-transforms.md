@@ -8,7 +8,7 @@
 | [`esm-module-support`](#esm-module-support) | `DI.setESMModuleSupport()` and the `typeof module` switch | A switch inside a template string or a concatenation: warning only |
 | [`problem-json-note`](#problem-json-note) | Nothing | TODO above every `@HandleException` |
 | [`http-middleware-hooks`](#http-middleware-hooks) | Nothing | TODO above each middleware hook that was removed or changed |
-| [`removed-names`](#removed-names) | Nothing | TODO and warning above each import of a name that 4.0 removed |
+| [`removed-names`](#removed-names) | Nothing | TODO and warning for each import of a name listed on [Removed names](04-removed-names.md) |
 
 Every comment starts with `// TODO(spinajs-4):`.
 
@@ -140,14 +140,15 @@ export class Stamp extends ServerMiddleware {
 
 ## `removed-names`
 
-4.0 removed names that Node, a library or another SpinaJS function replaces. The transform writes a TODO above each import of one, and a warning with the same text:
+4.0 removed names that Node, a library or another SpinaJS function replaces. The transform writes a TODO above each import of one that [Removed names](04-removed-names.md) lists. The warning of the run gives the names of the import:
 
 ```ts
-// TODO(spinajs-4): not in @spinajs/util any more: groupBy -> Map.groupBy, nextTick -> setImmediate of node:timers/promises; replace by hand, see docs/codemods/04-removed-names.md
+// Warning: "not in @spinajs/util any more: groupBy, nextTick; see docs/codemods/04-removed-names.md"
+// TODO(spinajs-4): imports a name @spinajs/util no longer has, see docs/codemods/04-removed-names.md
 import { groupBy, nextTick, sleep } from '@spinajs/util';
 ```
 
-The code stays as it is, because many replacements have other arguments. [Removed names](04-removed-names.md) lists every name with its replacement.
+The code stays as it is, because many replacements have other arguments. The page says what to write instead. Delete the TODO when the import is right.
 
 - It reads `import { ... } from '@spinajs/<package>'`. `import * as util`, `import()`, `require()` and a re-export (`export { groupBy } from '@spinajs/util'`) are not marked; the compiler finds those.
 - A removed method or a name in a configuration file is not marked either: see [Members](04-removed-names.md#members) and [Names in configuration files](04-removed-names.md#names-in-configuration-files).

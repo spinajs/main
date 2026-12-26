@@ -138,8 +138,15 @@ describe('removed-names edge cases', () => {
   it('reports an import it marks, and not one of a subpath, an own name or a re-export', () => {
     const source = "import { getUserUnsafe } from '@spinajs/users';\nimport { groupBy } from '@spinajs/util/array';\nimport { uniqBy } from './di';\nexport { deepEqual } from '@spinajs/util';\n";
     const { text, warnings } = run('removed-names', source);
-    expect(warnings).to.deep.equal(['not in @spinajs/users any more: getUserUnsafe -> loadUserAsSystem; replace by hand, see docs/codemods/04-removed-names.md']);
-    expect(text).to.equal(`// TODO(spinajs-4): ${warnings[0]}\n${source}`);
+    expect(warnings).to.deep.equal(['not in @spinajs/users any more: getUserUnsafe; see docs/codemods/04-removed-names.md']);
+    expect(text).to.equal(`// TODO(spinajs-4): imports a name @spinajs/users no longer has, see docs/codemods/04-removed-names.md\n${source}`);
+  });
+
+  it('writes no second TODO when one of two names was replaced by hand', () => {
+    const { text } = run('removed-names', "import { groupBy, nextTick } from '@spinajs/util';\n");
+    const second = run('removed-names', text.replace('groupBy, ', ''));
+    expect(second.changed).to.equal(false);
+    expect(second.warnings).to.deep.equal(['not in @spinajs/util any more: nextTick; see docs/codemods/04-removed-names.md']);
   });
 
   it('marks an import that lib-mjs-imports rewrote before it', () => {

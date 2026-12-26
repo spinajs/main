@@ -1,8 +1,8 @@
 # Removed names
 
-Names that 3.x exported and 4.0 does not. Node, a library or another SpinaJS function does the same work. The transform [`removed-names`](02-v4-transforms.md#removed-names) writes a TODO above each import of one; you change the code by hand.
+This page lists names of 3.x that Node, a library or another SpinaJS function replaces. It is not every name that is gone: others moved or went with their feature, and the compiler finds those. The transform [`removed-names`](02-v4-transforms.md#removed-names) writes a TODO above each import of one; you change the code by hand.
 
-A compile finds the same imports. It does not find a name in a configuration file: see [Names in configuration files](#names-in-configuration-files).
+The compiler does not find a name in a configuration file: see [Names in configuration files](#names-in-configuration-files).
 
 ## `@spinajs/util`
 
@@ -15,9 +15,10 @@ A compile finds the same imports. It does not find a name in a configuration fil
 | `_batch(n)` | `chunk(list, n)` |
 | `_catch`, `_catchFilter`, `_catchValue`, `_catchException`, `_fallback`, `_tapError`, `_finally` | `try` / `catch` / `finally`. Await inside `try`: `return await load()` |
 | `_either`, `_when`, `_unless` | `if`. Await an async condition: `if (await isAllowed(user))` |
-| `_or_else(d)` | `?? d` |
+| `_or_else(d)` | `?? d`; for a function that makes the default `?? (await fn())` |
 | `_to_array()` | `toArray(v)`; it returns `[]` for `null` and `undefined` |
-| `assert`, `assertNonNull`, `assertNonNil`, `assertString`, `assertNonEmptyString`, `assertNumber`, `assertArray`, `assertObject` | `if (...) throw new InvalidArgument(...)`, or `_check_arg(...)`. Not `node:assert`, which throws another error class |
+| `assert(ok, text)` | `if (!ok) throw new InvalidOperation(text)` |
+| `assertNonNull`, `assertNonNil`, `assertString`, `assertNonEmptyString`, `assertNumber`, `assertArray`, `assertObject` | `if (...) throw new InvalidArgument(...)`, or `_check_arg(...)`. Not `node:assert`, which throws another error class |
 | `_min(n)`, `_max(n)` | `_is_number(_gte(n))`, `_is_number(_lte(n))`; `_gte` alone lets a text pass |
 | `_one_of(list)` | `_contains(list)` |
 | `_glob_match('*.ts')` | `_reg_match(/^.*\.ts$/)` |
@@ -79,13 +80,15 @@ Every function with an underscore is gone. Most take the same arguments without 
 | `http` | `markStage`, `toErrorDescriptor` | Nothing; list an error handler in `http.errors.handlers` |
 | `orm-postgres` | `toPositionalParameters` | `$1`, `$2` in the statement |
 | `orm-postgres` | `PostgresJsonValueConverter` | `JsonValueConverter` of `@spinajs/orm` |
+| `orm-postgres`, `orm-sqlite` | `PostgresOnDuplicateQueryCompiler`, `SqliteOnDuplicateQueryCompiler` | `SqlOnConflictQueryCompiler` of `@spinajs/orm-sql` |
 | `orm-sql` | `escapeQualifiedIdentifier(name)` | `quoteQualified(name)` of the connection's `IdentifierQuoter` |
+| `orm-sqlite` | `SqliteOrderByCompiler` | `SqlOrderByQueryCompiler` of `@spinajs/orm-sql` |
 | `queue` | `_ev(message)` | `() => ev(message)` |
 | `reflection` | `TypescriptCompiler` | `ts.createSourceFile()` of `typescript` |
 | `users` | `_user`, `_get_user` | `getUser(id)` |
 | `users` | `_get_users_by_role`, `_user_update`, `_user_email`, `_get_user_meta`, `_set_user_meta` | `getUsersByRole`, `updateUser`, `sendUserEmail`, `getUserMeta`, `setUserMeta`; the user is the first argument |
 | `users` | `_user_ev(Event)(user)` | `ev(new Event(user))` of `@spinajs/queue` |
-| `users` | `getUserUnsafe`, `_user_unsafe` | `loadUserAsSystem(uuid, reason)` |
+| `users` | `getUserUnsafe`, `_user_unsafe` | `loadUserAsSystem(uuid, reason)`. It takes only a uuid and returns `undefined` for no user, where the old function threw. For an id, a login or an email: `runAsSystem(reason, () => getUser(identifier))`. The compiler does not find an id or a login passed as text |
 
 ## Members
 
