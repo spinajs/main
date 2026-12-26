@@ -248,7 +248,7 @@ describe('password service contract', () => {
       same<ReturnType<PasswordService['policy']>, PasswordPolicy>(true);
       same<Parameters<PasswordService['check']>, [string, PasswordPolicyContext?]>(true);
       same<ReturnType<PasswordService['check']>, Promise<readonly PasswordViolation[]>>(true);
-      same<Parameters<PasswordService['set']>, [IdentityRef, string, AuthnContext, Actor?]>(true);
+      same<Parameters<PasswordService['set']>, [IdentityRef, string, AuthnContext, { readonly actor?: PrincipalRef; readonly newIdentity?: boolean }?]>(true);
       same<ReturnType<PasswordService['set']>, Promise<PasswordSetResult>>(true);
       same<Parameters<PasswordService['expire']>, [IdentityRef, PasswordExpiry, AuthnContext]>(true);
       same<ReturnType<PasswordService['expire']>, Promise<void>>(true);

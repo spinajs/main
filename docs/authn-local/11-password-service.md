@@ -6,7 +6,7 @@
 
 1. Importing `@spinajs/authn-local` registers `LocalPasswordService` with `@Injectable(PasswordService)`.
 2. Callers resolve `PasswordService`: authn-http's password routes, `@spinajs/users`' actions, the CLI and your code.
-3. The collaborators are `@Autoinject` properties: the container that resolves the service fills them when it builds it. `SecretStore`, `PasswordMailer` and `TokenService` are optional and stay `undefined` when that container has no registration.
+3. The collaborators are `@Autoinject` properties: the container that resolves the service fills them when it builds it. `SessionIssuer`, `SecretStore`, `PasswordMailer` and `TokenService` are optional and stay `undefined` when that container has no registration.
 
 | Collaborator | Injected as | Used by | When missing |
 | --- | --- | --- | --- |
@@ -14,13 +14,13 @@
 | `PasswordCredentialStore` | `Passwords` | change, set, reset, expiry | The same |
 | `PasswordHasher` | `Hasher` | change, set, reset | Registered by this package |
 | `LocalPasswordPolicy` | `Policy` | change, set, reset, check, policy | Registered by this package |
-| `SessionIssuer` | `Sessions` | change, set, reset, expiry | The bare abstract class is injected; the first call that uses it fails |
-| `AuthnThrottle` | `Throttle` | change, reset | The same |
+| `SessionIssuer` | `Sessions`, optional | change, set, reset, expiry | They throw `InvalidOperation` before a password is stored |
+| `AuthnThrottle` | `Throttle` | change, reset | The bare abstract class is injected; the first call that uses it fails |
 | `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
 | `PasswordMailer` | `Mailer`, optional | reset, invite, expiry mail | No mail, no secret, a warning |
 | `IdentityAddressVerifier` | `Verifier`, optional | address verification | `redeemVerification()` throws `InvalidOperation`, unless an `IdentityAddressChange` is registered |
 | `IdentityAddressChange` | `AddressChange`, optional | email change | `requestAddressChange()` throws `InvalidOperation` |
-| `TokenService` | `Tokens`, optional | set, reset, admin expiry | No tokens to revoke |
+| `TokenService` | `Tokens`, optional | set, reset, admin expiry | No tokens to revoke; with `@spinajs/authn-token` installed they [throw](#sessions-and-tokens-that-cannot-be-ended) |
 | `AuthnAudit` | `Audit` | every audited step | Never missing: a concrete class of `@spinajs/authn`, one per container; with no `AuthnEventListener` it logs a warning and publishes to nobody |
 | `Hooks` (`@spinajs/hooks`) | `Hooks` | every [action hook](16-action-hooks.md) of change, set, reset, invite, expiry and address verification | Never missing: `@spinajs/hooks` registers `DefaultHooks`; with no matching `ActionHook` a flow runs alone |
 
@@ -32,6 +32,15 @@
 | `expire()` | [Password expiry](08-password-expiry.md) |
 | `requestVerification()`, `requestAddressChange()`, `redeemVerification()` | [Address verification](14-address-verification.md) |
 | `drain()` | Waits for every deferred reset job scheduled so far, including jobs scheduled while it waits. For tests and shutdown. |
+
+### Sessions and tokens that cannot be ended
+
+`set()`, `redeemReset()` and an admin `expire()` end the sessions and, under `authn.local.reset.revokeTokens`, the tokens of the identity. They check that the process can do so before they store a password, and otherwise throw `InvalidOperation` naming the missing import:
+
+- no `SessionIssuer` is registered: import `@spinajs/authn-session`;
+- `revokeTokens` is on, `@spinajs/authn-token` is installed (its configuration is loaded) and no `TokenService` is registered: import `@spinajs/authn-token`. An application that does not install it has no tokens and needs nothing.
+
+An aged `expire()` checks only the sessions, as it keeps tokens. A CLI process imports what the modules in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) import; the entry of the web application is not loaded there. A `set()` with `newIdentity: true` checks nothing, because an account just created has no sessions or tokens.
 
 ## Configuration
 
@@ -59,6 +68,7 @@ Protected methods meant for a subclass:
 | `runHooked(action, input, impl, opts)` | [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction) on the injected `Hooks` (`deps.hooks` for a service built with `deps`): hooks get copies, `impl` the merged input. With no runner (`deps` without `hooks`) it calls `impl` alone. |
 | `verifiedHash(id, password)` | The stored hash the password matches, or `null`; one argon2 verify. |
 | `storePassword(id, password, expected?)` | Hashes and writes, as a compare-and-set when `expected` is given. |
+| `assertRevocable()` | Runs before a password is stored; throws when the sessions or tokens [cannot be ended](#sessions-and-tokens-that-cannot-be-ended). |
 | `revokeTokensOf(id, ctx, actor?)` | Revokes tokens unless `revokeTokens` is `false`. |
 | `audit(ctx, body)` | Publishes through `auditor().publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent`. |
 | `identities()`, `passwords()`, `hasher()`, `secrets()`, `mailer()`, `tokens()`, `auditor()`, `sessions()`, `throttle()`, `policyComponent()` | Collaborator lookups: the `deps` field, else the injected property. |

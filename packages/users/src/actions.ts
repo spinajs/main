@@ -868,7 +868,7 @@ async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>
 
   try {
     if (password !== undefined) {
-      const set = await passwords.set(ref, password, ctx, { actor: by });
+      const set = await passwords.set(ref, password, ctx, { actor: by, newIdentity: true });
       if (set.status !== 'set') {
         throw new InvalidArgument('Password does not meet requirements', 'password', 'E_PASSWORD_DOES_NOT_MEET_REQUIREMENTS');
       }

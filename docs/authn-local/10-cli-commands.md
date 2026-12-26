@@ -12,7 +12,7 @@ The CLI resolves only the command it runs, and the commands resolve their servic
 2. The password:
    - with `--generate`: `LocalPasswordPolicy.generate()`;
    - without it: the first line of standard input, with only the line ending removed. On a terminal it first prompts on standard error; the typed text is visible.
-3. `PasswordService.set(id, password, cliContext(), { actor: CLI_ACTOR })`, both from `@spinajs/authn/contracts`: the context carries `userAgent: 'spinajs-cli'`, and the actor is `{ type: 'system', id: 'cli' }`. Every session of the identity ends and, under `authn.local.reset.revokeTokens`, every token.
+3. `PasswordService.set(id, password, cliContext(), { actor: CLI_ACTOR })`, both from `@spinajs/authn/contracts`: the context carries `userAgent: 'spinajs-cli'`, and the actor is `{ type: 'system', id: 'cli' }`. Every session of the identity ends and, under `authn.local.reset.revokeTokens`, every token. This needs `@spinajs/authn-session` with its session store and, when installed, `@spinajs/authn-token` imported by a module in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). Without one of them the command fails, names the missing import and leaves the stored password unchanged.
 4. A policy violation logs the violations and throws `InvalidArgument`: the command exits non-zero and the stored password is unchanged. The password is never echoed.
 5. On success it logs `Password set for <type> <id>`. With `--generate` it also writes the password once to standard output, never to the logger.
 
@@ -25,6 +25,8 @@ The password is never a command-line argument, which would stay in the shell his
    - `Password expiry is disabled (authn.local.expiration.enabled)`;
    - `No PasswordAgeSource is registered; nothing was expired`;
    - `Passwords expired: <n>, already expired: <n>, failed: <n>`.
+
+The job ends the sessions of each identity, so it needs `@spinajs/authn-session` imported the same way; without it every expiry counts as failed and the passwords stay.
 
 Both commands inject the `Container` that resolves them and resolve their services from it when they run, not when the CLI lists commands, so `spinajs --help` works with a broken policy config.
 
