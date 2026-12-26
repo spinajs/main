@@ -71,7 +71,7 @@ export class CheckoutMySqlDriver extends MySqlOrmDriver {
 
 - Inside a transaction a statement is never retried. A lost connection fails the transaction; `isRetryableError()` returns `false` while a transaction is open in scope.
 - `SET TRANSACTION ISOLATION LEVEL` applies to the next transaction on that connection only. The level does not leak to the next user of the pooled connection.
-- `_begin()` calls `acquire()` without timing it: that wait is not in the `orm_pool_acquire_seconds` histogram, and it is not retried. A connection whose `SET time_zone` failed is destroyed and `transaction()` rejects before the callback runs.
+- The wait of a transaction for its connection counts in the `orm_pool_acquire_seconds` histogram, like the wait of a statement or a stream. It is not retried. A connection whose `SET time_zone` failed is destroyed and `transaction()` rejects before the callback runs.
 - `driver.Transactions.lockTableShared(table)` inside the callback runs `SELECT COUNT(*) FROM <table> FOR UPDATE`, not `LOCK TABLES`, which would commit the open transaction. See [Schema, views and events](06-schema-views-and-events.md).
 - A transaction holds one pooled connection from begin to release. Open `Pool.Max` transactions at once and every other statement queues.
 - Savepoint names are written through `escapeIdentifier()` from `@spinajs/orm-sql`, because MySQL does not accept them as bound parameters.
