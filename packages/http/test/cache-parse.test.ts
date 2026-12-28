@@ -8,6 +8,8 @@ import { ClassInfo } from '@spinajs/di';
 import { DefaultControllerCache, loadTypescript } from '../src/cache.js';
 import type { IControllerDocumentation } from '../src/controller-documentation.js';
 import type { BaseController } from '../src/base-controller.js';
+import { Response } from '../src/interfaces.js';
+import * as replies from '../src/response-methods/index.js';
 
 const PACKAGES = resolve(process.cwd(), '..');
 
@@ -106,6 +108,18 @@ describe('DefaultControllerCache source parsing', function () {
     for (const dir of FIXTURE_DIRS) expect(sourcesUnder(dir), dir).to.not.be.empty;
     expect(FILES.filter(isJs)).to.not.be.empty;
     expect(documentedMethods).to.be.greaterThan(20);
+  });
+
+  it('documents what a reply class carries, not the class, for every reply class', () => {
+    const names = Object.entries(replies).flatMap(([name, value]) => (typeof value === 'function' && value.prototype instanceof Response ? [name] : []));
+    const source = `export class C { ${names.map((name) => `public ${name}(): Promise<${name}<string[]>>;`).join(' ')} }`;
+    const cache = makeCache();
+    Object.defineProperty(cache, 'parseSourceFile', { value: (file: string) => ts.createSourceFile(file, source, ts.ScriptTarget.Latest) });
+
+    const { methods } = (cache as unknown as IPrivateExtractors).extractAll('C.d.ts', 'C').documentation;
+
+    expect(names).to.include.members(['Ok', 'BadRequestResponse', 'TooManyRequests']);
+    for (const name of names) expect(methods[name].returns?.schema, name).to.deep.equal({ type: 'array', items: { type: 'string' } });
   });
 
   it('reads only the controller and its policy files, never the default lib or @types', async () => {

@@ -67,7 +67,7 @@ InternalLogger.info({ port: 8080 }, 'Listening on ${port}', 'Http');
 
 ## Important behaviour
 
-- A factory runs on every `DI.resolve(LOG, ...)`, and `InternalLogger.writeLogEntry()` resolves it twice per forwarded entry. Keep the factory cheap.
+- A factory runs on every `DI.resolve(LOG, ...)`, and `InternalLogger.writeLogEntry()` resolves it once per forwarded entry. Keep the factory cheap.
 - Registration order matters: importing `@spinajs/log` after your registration makes the `@spinajs/log` factory the last one, and it wins.
 - `InternalLogger` passes the logger name as the only constructor option.
 - A sink's rejected `write()` is reported with `console.error` and the entry is gone; it is not buffered again.

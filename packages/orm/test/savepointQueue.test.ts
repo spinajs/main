@@ -709,9 +709,9 @@ describe('OrmDriver warns about a turn held while work waits', () => {
     clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   });
 
-  afterEach(() => {
-    clock.restore();
-  });
+  // Not clock.restore(): the setTimeout spy below would stay in the sandbox, and the sinon.restore() of a later file would
+  // put the fake setTimeout it wrapped back.
+  afterEach(() => sinon.restore());
 
   it('warns once when a savepoint holds its level past db.Transaction.TurnWarnMs while a statement waits', async () => {
     const d = new LevelTxDriver();

@@ -59,7 +59,7 @@ export default {
 };
 ```
 
-After a good boot the console shows lines such as `App base dir is ...`, `APP_ENV set to development` and `Trying to load file .../config/logger.js`, all logged before the logger existed. After a failed boot it shows the error message, then each buffered entry as `<time> <level> <message> <error message> (<logger>)`, colored by level. An invalid rule level, for example, ends with:
+After a good boot the console shows lines such as `App base dir is ...`, `APP_ENV set to development` and `Trying to load file .../config/logger.js`, all logged before the logger existed. After a failed boot it shows the error message, then each buffered entry as `<time> <level> <message> <error message> (<logger>)`, colored by level. When the schema check refuses the configuration, the order is reversed: the entries come first. With an invalid rule level, for example, the last entry is:
 
 ```text
 ERROR Invalid configuration at logger.rules.1.level ( schema spinajs/log.configuration.schema.json ): "must be equal to one of the allowed values"  (Configuration)
@@ -108,7 +108,7 @@ sequenceDiagram
 - **`process.exit()` in the failure path.** The exit dump runs on `beforeExit`, which an explicit exit, a signal or an uncaught exception skip. The stock `spinajs` CLI calls `process.exit(-1)` after a failed boot, so there you get the error message but not the buffered entries. A boot the schema check refuses is the exception: it calls `InternalLogger.flush()` before the resolve rejects, so its buffered entries, the violations included, are printed anyway.
 - **Skipping the bootstrappers.** Without `InternalLogger.bootstrap()` nothing flushes and nothing prints on exit: the startup messages are lost silently.
 - **No `@spinajs/log` import.** Entries logged after `Configuration` resolves have no `__log__` logger to go to. They stay buffered and appear only in the exit dump.
-- **Rules match the name exactly as logged.** The "error loading configuration file" errors and the "Configuration for ... not exists" warning use the lower-case `configuration` logger. Add `{ name: 'configuration', ... }` next to the `Configuration` rule to see them too.
+- **Rules match the name exactly as logged.** The "Configuration for ... not exists" warning uses the lower-case `configuration` logger. Add `{ name: 'configuration', ... }` next to the `Configuration` rule to see it too.
 - **A narrow catch-all hides them.** With `{ name: '*', level: 'info' }` and no `Configuration` rule, the `trace` file-loading lines are dropped.
 
 ## See also

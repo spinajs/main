@@ -1,5 +1,6 @@
 import { Autoinject, Container, AsyncService, Singleton } from '@spinajs/di';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
+import addFormats from 'ajv-formats';
 import { addKeywordPluginsOnUse, Config } from '@spinajs/configuration';
 import { IValidationError, ValidationFailed, sanitizeError } from './exceptions/index.js';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -9,23 +10,12 @@ import { Logger, Log } from '@spinajs/log-common';
 import { addSafeKeywords, dropNonFiniteDuplicates, isTooDeep, nonFiniteErrors, TOO_DEEP_ERROR } from './keywords.js';
 import { isStandardSchema, standardOutcome, type StandardResult, type StandardSchemaV1 } from './standard-schema.js';
 import { isThenable } from '@spinajs/util';
-import { addSpinajsFormats, type FormatHost } from './formats.js';
+import { addSpinajsFormats } from './formats.js';
 
 // import default souces
 import './sources.js';
 // The package index loads no Bootstrapper: the schema module registers itself.
 import './schemas/validation.js';
-
-import { default as ajvFormats } from 'ajv-formats';
-
-
-/**
- * HACK:
- * Becouse of ajv not supporting esm default exports we need to
- * check for default export module property and if not provided use module itself
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const resolveDefault = (mod: any): any => mod?.default ?? mod;
 
 // The members of the strict Ajv instance used here; `Validator` stays `any` for subclasses.
 interface StrictAjv {
@@ -136,13 +126,7 @@ export class DataValidator extends AsyncService {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   protected createAjv(options: object): any {
-    /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call */
-    const AjvConstructor = resolveDefault(Ajv);
-    const ajv = new AjvConstructor(options);
-
-    // add common formats validation eg: date time
-    resolveDefault(ajvFormats)(ajv);
-    addSpinajsFormats(ajv as FormatHost);
+    const ajv = addSpinajsFormats(addFormats.default(new Ajv(options)));
 
     // Before the plugin hook: a code keyword added after it would install every plugin at once. The safe
     // uniqueItemProperties is defined now, so the plugin install keeps it.
@@ -150,7 +134,6 @@ export class DataValidator extends AsyncService {
 
     // $merge, $patch and the ajv-keywords keywords; after ajv-formats, whose keywords would otherwise install them at once
     addKeywordPluginsOnUse(ajv);
-    /* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call */
 
     return ajv;
   }

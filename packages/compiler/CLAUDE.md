@@ -16,6 +16,8 @@ npx ts-mocha --config ../di/.mocharc.json --file test/setup.ts --timeout 60000 -
 
 - Without that `--config` a file argument runs the whole suite: `.mocharc.json` holds a `spec` glob that mocha merges
   in. `test/setup.ts` is required, it links the fixture packages.
+- In a `describe` body take a fixture's program from `fixtureProgram()` (`test/helpers/fixture-programs.ts`): all of
+  them are in memory before the first test.
 - `test/fixtures/app-basic/app.manifest.json`: regenerate with `UPDATE_FIXTURE_MANIFEST=1` and
   `test/fixture-manifest.test.ts`. Tests of `asyncapi`, `cli`, `client`, `http-swagger`, `manifest`, `openapi` and
   `telemetry` read it too: run the ones that use the changed section.
