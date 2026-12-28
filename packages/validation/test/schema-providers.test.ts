@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { Schema, DtoSchemaProvider } from '../src/index.js';
+import { Schema, DtoSchemaProvider, schemaOfClass } from '../src/index.js';
 
 const REF_ID = 'http://test/ref.schema.json';
 
@@ -16,6 +16,21 @@ class TestPaginationDto {}
 // `@Schema(string)` stores a `{ $ref }` that is resolved through the validator.
 @Schema(REF_ID)
 class TestRefDto {}
+
+describe('schemaOfClass', () => {
+  it('returns the schema of a decorated class and of a class that extends it', () => {
+    class Child extends TestRefDto {}
+
+    expect(schemaOfClass(TestRefDto)).to.equal(REF_ID);
+    expect(schemaOfClass(Child)).to.equal(REF_ID);
+  });
+
+  it('returns undefined for a function without a prototype and for a value that is not a class', () => {
+    expect(schemaOfClass(() => TestRefDto)).to.equal(undefined);
+    expect(schemaOfClass({})).to.equal(undefined);
+    expect(schemaOfClass(undefined)).to.equal(undefined);
+  });
+});
 
 describe('DtoSchemaProvider', function () {
   let provider: DtoSchemaProvider;

@@ -195,6 +195,12 @@ describe('MySQL transaction primitives', () => {
     expect(driver.SupportedIsolationLevels).to.deep.equal(['READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE']);
   });
 
+  it('names the connection when the driver is not connected', async () => {
+    const driver = new MySqlOrmDriver({ Driver: 'orm-driver-mysql', Name: 'shop' });
+
+    await expect(driver.transaction(async () => 1)).to.be.rejectedWith(OrmException, 'connection shop is not connected');
+  });
+
   it('never acquires a connection when the isolation level is unsupported', async () => {
     const driver = new TestableMySqlDriver();
     (driver as any).SupportedIsolationLevels = ['READ COMMITTED'];

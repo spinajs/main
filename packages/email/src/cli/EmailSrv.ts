@@ -1,7 +1,7 @@
 import { CliCommand, Command } from '@spinajs/cli';
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
-import { Logger, Log } from '@spinajs/log-common';
+import { Logger, Log } from '@spinajs/log';
 import { QueueService } from '@spinajs/queue';
 import { EmailSend, EmailService } from './../index.js';
 

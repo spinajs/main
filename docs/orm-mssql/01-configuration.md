@@ -12,7 +12,7 @@
 6. **Health check.** `Orm` starts the health check, which calls `ping()`. `ping()` runs `SELECT 1` and returns `true`, or `false` on any error.
 7. **`disconnect()`.** Closes the pool and clears it.
 
-A connection without a pool (before `connect()`, after `disconnect()` or after a failed `connect()`) rejects every statement and `transaction()` with a `TypeError`, not an `OrmException`; `ping()` answers `false`.
+A connection without a pool (before the first successful `connect()` or after `disconnect()`) rejects every statement and `transaction()` with an `OrmException` that names the connection, `ENOTOPEN` on `err.inner.code`; `ping()` answers `false`.
 
 ```mermaid
 sequenceDiagram

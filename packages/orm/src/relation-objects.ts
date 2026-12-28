@@ -951,7 +951,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // first, a previously-clean child keeps its old FK in the DB and a following
     // sync() can delete it as "not belonging" to the new owner.
     // KNOWN GAP: a back-reference set by the lazy populate() still overrides this
-    // column via effectiveForeignKeys(); see 07-relations.md.
+    // column via effectiveForeignKeys(); see docs/orm/06-relations.md.
     this.forEach((d) => {
       (d as any)[this.Relation.ForeignKey] = this.OwnerJoinValue;
     });

@@ -3086,19 +3086,13 @@
     }
   },
   "packages/configuration/src/configuration.browser.ts": {
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 4
+      "count": 1
     }
   },
   "packages/configuration/src/configuration.ts": {
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 5
+      "count": 3
     },
     "no-useless-escape": {
       "count": 1
@@ -3283,9 +3277,6 @@
     }
   },
   "packages/email-smtp-transport/src/index.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    },
     "complexity": {
       "count": 1
     }
@@ -3878,13 +3869,13 @@
   },
   "packages/http-swagger/src/openapi-builder.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 14
+      "count": 13
     },
     "@typescript-eslint/no-unsafe-enum-comparison": {
       "count": 7
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 10
+      "count": 6
     },
     "complexity": {
       "count": 7
@@ -4703,9 +4694,6 @@
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     }
@@ -4994,7 +4982,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 8
+      "count": 7
     }
   },
   "packages/orm-http/src/extension.ts": {
@@ -7107,16 +7095,8 @@
       "count": 2
     }
   },
-  "packages/queue-templates-pdf/src/RenderPdfJob.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/queue-templates-pdf/src/render-worker.ts": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
   },
@@ -7459,11 +7439,6 @@
       "count": 2
     }
   },
-  "packages/telemetry/src/health.ts": {
-    "promise/param-names": {
-      "count": 1
-    }
-  },
   "packages/telemetry/src/requestStats.ts": {
     "complexity": {
       "count": 1
@@ -7664,11 +7639,6 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/threading/src/index.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
       "count": 1
     }
   },
@@ -8259,7 +8229,7 @@
       "count": 10
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 15
+      "count": 14
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

@@ -174,7 +174,7 @@ async function reloadTemplates(): Promise<void> {
 void reloadTemplates();
 ```
 
-- **Try a page from a terminal.** `spinajs template-render ./views/orders/confirmation.pug -m ./fixtures/order.json -l pl` prints the HTML. See [CLI command and helpers](../../templates/09-cli-command-and-helpers.md).
+- **Try a page from a terminal.** List a module that imports `@spinajs/templates-pug` in [`system.cli.imports`](../../templates/09-cli-command-and-helpers.md#configuration); then `spinajs template-render ./views/orders/confirmation.pug -m ./fixtures/order.json -l pl` prints the HTML. See [CLI command and helpers](../../templates/09-cli-command-and-helpers.md).
 
 ## Pitfalls
 

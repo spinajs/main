@@ -5,7 +5,7 @@ import { hashManifest, mergeFragments, type ManifestFragment, type SocketControl
 import { analyzePackage } from '../../src/analyze-package.js';
 import { createContext } from '../../src/context.js';
 import { extractSocketControllers } from '../../src/extractors/socket.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { NO_EXTERNAL_BASES } from '../../src/extractors/inherited-routes.js';
 import { withInheritedHandlers } from '../../src/extractors/inherited-sockets.js';
 
@@ -16,7 +16,7 @@ const effective = (controller: SocketControllerEntry, handler: string): string =
 };
 
 describe('the class-level fields option of @SocketAccess', () => {
-  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
   const sockets = withInheritedHandlers(extractSocketControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('socket-class-fields.ts'))!), ctx, NO_EXTERNAL_BASES);
   const socket = (className: string) => sockets.find((s) => s.className === className)!;

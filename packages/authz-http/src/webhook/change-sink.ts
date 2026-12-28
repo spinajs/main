@@ -3,6 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { AUTHZ_CHANGED_EVENT } from '@spinajs/authz';
 import type { AuthzChange, ChangeBus } from '@spinajs/authz';
 import { Log, Logger } from '@spinajs/log';
+import { errorClassOf } from '@spinajs/exceptions';
 
 import type { AuthzHttpConfig } from '../http-config.js';
 import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from './sign.js';
@@ -22,9 +23,6 @@ function originOf(url: string): string {
     return 'invalid-url';
   }
 }
-
-// An error message can echo the URL, so only the class is logged.
-const errorClass = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
 
 /**
  * POSTs `{ kind, domain?, tags, at }` for every ChangeBus publish to each `authz.http.webhooks` target, except a change marked `local`. The actor is not sent.
@@ -66,7 +64,8 @@ export class WebhookChangeSink {
       await response.body?.cancel();
       if (!response.ok) this.Log.warn({ target: where, status: response.status }, 'authz webhook: ${target} answered HTTP ${status} to a change');
     } catch (err) {
-      this.Log.warn({ target: where, errorClass: errorClass(err) }, 'authz webhook: delivery of a change to ${target} failed (${errorClass})');
+      // An error message can echo the URL, so only the class is logged.
+      this.Log.warn({ target: where, errorClass: errorClassOf(err) }, 'authz webhook: delivery of a change to ${target} failed (${errorClass})');
     }
   }
 }

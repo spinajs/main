@@ -157,7 +157,7 @@ export async function countDeliveries(counts: Map<string, number>): Promise<void
 - **Shipped routing drops deferred mail.** `EmailSend`, `EmailSent` and `EmailSendFailed` go to `BlackHoleQueueClient` until you route them elsewhere. `sendDeferred()` still resolves.
 - **The whole mail sits on the queue**, and with a persistent queue in a table. That is why mails with `redact` values are refused.
 - **`model` travels as JSON.** A `Date` reaches the template as a string and a class instance as a plain object. Attachments travel as their `path` and `provider`; the worker reads the file, so it must still be there.
-- **Do not count on a queued mail surviving a broker restart.** The job is queued without the `Persistent` flag, which the STOMP and AMQP transports pass to the broker. Keep the data a mail is built from, so that you can queue it again.
+- **A queued mail is a persistent message.** The STOMP and AMQP transports pass the flag on, and the broker keeps the job over a restart.
 - **Two retry layers.** The transport retries one send in-process (`resilience`); the queue retries the job (`RetryCount`) after the transport gives up.
 - **A refused attachment read is retried too**, although the answer stays the same.
 - **A mail queued without a principal**, or by a delegated or impersonating one, runs unattended: a guarded attachment is refused on delivery.
