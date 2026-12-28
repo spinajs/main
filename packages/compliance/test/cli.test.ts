@@ -66,6 +66,18 @@ describe('compliance:evidence', function () {
     await app!.resolve(Cli);
   };
 
+  const boot = async (trails: Record<string, { readonly store: string }> = {}): Promise<void> => {
+    app = await createTestApp({
+      bootstrap: false,
+      config: {
+        audit: { trails: { default: { store: 'ScopedAuditStore' }, history: { store: 'ScopedAuditStore' }, security: { store: 'ScopedAuditStore' }, ...trails } },
+        system: { dirs: { cli: [join(process.cwd(), 'src', 'cli', 'commands')] } },
+      },
+    });
+    DI.register(TenantFlags).as(CliCommandHook);
+    DI.register(Captured).as(ComplianceEvidenceCommand);
+  };
+
   beforeEach(async () => {
     exitCode = process.exitCode;
     process.exitCode = undefined;
@@ -73,15 +85,7 @@ describe('compliance:evidence', function () {
     dir = await mkdtemp(join(tmpdir(), 'compliance-cli-'));
     await writeFile(join(dir, 'app.manifest.json'), JSON.stringify(manifestWith()), 'utf8');
     Captured.errors.length = 0;
-    app = await createTestApp({
-      bootstrap: false,
-      config: {
-        audit: { trails: { default: { store: 'ScopedAuditStore' }, history: { store: 'ScopedAuditStore' }, security: { store: 'ScopedAuditStore' } } },
-        system: { dirs: { cli: [join(process.cwd(), 'src', 'cli', 'commands')] } },
-      },
-    });
-    DI.register(TenantFlags).as(CliCommandHook);
-    DI.register(Captured).as(ComplianceEvidenceCommand);
+    await boot();
   });
 
   afterEach(async () => {
@@ -131,6 +135,21 @@ describe('compliance:evidence', function () {
     const readme = await readFile(join(dir, 'evidence', 'README.md'), 'utf8');
     expect(readme).to.match(/\| \[What was deleted when\]\(deletions\.json\) \| audit-log \| GDPR Art\. 17, /);
     expect(JSON.parse(await readFile(join(dir, 'evidence', 'deletions.json'), 'utf8'))).to.deep.include({ id: 'deletions' });
+  });
+
+  it('names the trails that no section could read, and still exits with 0', async () => {
+    await app?.dispose();
+    await boot({ history: { store: 'LogAuditStore' } });
+
+    const command = await run();
+
+    expect(command.lines.filter((l) => l.startsWith('gaps in '))).to.deep.equal([
+      'gaps in deletions: history unreadable',
+      'gaps in integrity: default not sealed, history not sealed, security not sealed',
+      'gaps in personal-reads: history unreadable',
+      'gaps in security: history unreadable',
+    ]);
+    expect(process.exitCode).to.equal(undefined);
   });
 
   it("--tenant on the command line collects that tenant's evidence only", async () => {

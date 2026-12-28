@@ -30,7 +30,7 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "test": "npm run test:types && ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
@@ -62,7 +62,6 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
-    "@spinajs/manifest": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "@types/lodash": "4.14.191",
     "@types/luxon": "^3.6.1",

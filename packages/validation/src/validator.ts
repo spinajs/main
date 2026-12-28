@@ -1,5 +1,6 @@
 import { Autoinject, Container, AsyncService, Singleton } from '@spinajs/di';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
+import addFormats from 'ajv-formats';
 import { addKeywordPluginsOnUse, Config } from '@spinajs/configuration';
 import { IValidationError, ValidationFailed, sanitizeError } from './exceptions/index.js';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -9,23 +10,12 @@ import { Logger, Log } from '@spinajs/log-common';
 import { addSafeKeywords, dropNonFiniteDuplicates, isTooDeep, nonFiniteErrors, TOO_DEEP_ERROR } from './keywords.js';
 import { isStandardSchema, standardOutcome, type StandardResult, type StandardSchemaV1 } from './standard-schema.js';
 import { isThenable } from '@spinajs/util';
-import { addSpinajsFormats, type FormatHost } from './formats.js';
+import { addSpinajsFormats } from './formats.js';
 
 // import default souces
 import './sources.js';
 // The package index loads no Bootstrapper: the schema module registers itself.
 import './schemas/validation.js';
-
-import { default as ajvFormats } from 'ajv-formats';
-
-
-/**
- * HACK:
- * Becouse of ajv not supporting esm default exports we need to
- * check for default export module property and if not provided use module itself
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const resolveDefault = (mod: any): any => mod?.default ?? mod;
 
 // The members of the strict Ajv instance used here; `Validator` stays `any` for subclasses.
 interface StrictAjv {
@@ -136,13 +126,7 @@ export class DataValidator extends AsyncService {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   protected createAjv(options: object): any {
-    /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call */
-    const AjvConstructor = resolveDefault(Ajv);
-    const ajv = new AjvConstructor(options);
-
-    // add common formats validation eg: date time
-    resolveDefault(ajvFormats)(ajv);
-    addSpinajsFormats(ajv as FormatHost);
+    const ajv = addSpinajsFormats(addFormats.default(new Ajv(options)));
 
     // Before the plugin hook: a code keyword added after it would install every plugin at once. The safe
     // uniqueItemProperties is defined now, so the plugin install keeps it.
@@ -150,7 +134,6 @@ export class DataValidator extends AsyncService {
 
     // $merge, $patch and the ajv-keywords keywords; after ajv-formats, whose keywords would otherwise install them at once
     addKeywordPluginsOnUse(ajv);
-    /* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call */
 
     return ajv;
   }
@@ -232,7 +215,7 @@ export class DataValidator extends AsyncService {
 
   /**
    * Tries to validate given data. When schema cannot be resolved ( unknown schema id,
-   * object without `@Schema` decorator ) or data is null / undefined, validation FAILS
+   * object without `@Schema` decorator ) or data is null / undefined / a class, validation FAILS
    * with a synthetic `empty_schema` / `invalid_argument` error.
    *
    * @param data - data to validate. Function will try to extract schema attached to object via `@Schema` decorator
@@ -255,8 +238,14 @@ export class DataValidator extends AsyncService {
     return this.isStrict(schema) || (hasSchemaArg && typeof schemaOrData === 'string' && this.isStrict(schemaOrData));
   }
 
+  // A class or a callable schema passed alone is a schema whose data was forgotten, not data.
+  private dataOf(hasSchemaArg: boolean, schemaOrData: object | string, data?: object): object | string | undefined {
+    if (hasSchemaArg) return data;
+    return typeof schemaOrData === 'function' ? undefined : schemaOrData;
+  }
+
   private tryValidateInternal(hasSchemaArg: boolean, schemaOrData: object | string, data?: object, withoutCoercion = false): [boolean, IValidationError[] | null] {
-    const target = hasSchemaArg ? data : schemaOrData;
+    const target = this.dataOf(hasSchemaArg, schemaOrData, data);
 
     if (target === null || target === undefined) {
       return [false, [syntheticError('invalid_argument', 'data is null or undefined')]];
@@ -438,7 +427,7 @@ export class DataValidator extends AsyncService {
   public validateAsync(schema: object | string, data: object): Promise<void>;
   public async validateAsync(schemaOrData: object | string, data?: object): Promise<void> {
     const hasSchemaArg = arguments.length > 1;
-    const target = hasSchemaArg ? data : schemaOrData;
+    const target = this.dataOf(hasSchemaArg, schemaOrData, data);
     const schema = target === null || target === undefined ? null : this.resolveSchema(hasSchemaArg, schemaOrData);
     if (schema && isStandardSchema(schema)) {
       this.throwIfInvalid(hasSchemaArg, schemaOrData, await this.validateStandardAsync(schema, target));

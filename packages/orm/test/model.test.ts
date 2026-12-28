@@ -1063,13 +1063,13 @@ describe('General model tests', () => {
       }),
     );
 
-    const result = await Model1.getOrNew({
-      Id: 666,
-    });
+    const data = { Id: 666 };
+    const result = await Model1.getOrNew(data);
     expect(execute.calledOnce).to.be.true;
     expect(result).to.be.not.null;
     expect(result).instanceOf(Model1);
     expect(result.PrimaryKeyValue).to.be.null;
+    expect(data).to.deep.equal({ Id: 666 });
   });
 
   it('Model update should set updated_at', async () => {

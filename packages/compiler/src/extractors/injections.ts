@@ -42,9 +42,12 @@ function isConcreteClass(symbol: ts.Symbol | undefined, ctx: ExtractorContext): 
   return !!target.declarations?.some((d) => ts.isClassDeclaration(d) && !isAbstractClass(d));
 }
 
+const withoutNull = (union: ts.UnionTypeNode): ts.TypeNode | undefined =>
+  union.types.find((t) => t.kind !== ts.SyntaxKind.UndefinedKeyword && !(ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword));
+
 function typeNodeSymbol(node: ts.TypeNode | undefined, ctx: ExtractorContext): ts.Symbol | undefined {
   if (!node) return undefined;
-  if (ts.isUnionTypeNode(node)) return typeNodeSymbol(node.types.find((t) => t.kind !== ts.SyntaxKind.UndefinedKeyword && !(ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword)), ctx);
+  if (ts.isUnionTypeNode(node)) return typeNodeSymbol(withoutNull(node), ctx);
   if (!ts.isTypeReferenceNode(node)) return undefined;
   return ctx.checker.getSymbolAtLocation(ts.isIdentifier(node.typeName) ? node.typeName : node.typeName.right);
 }
@@ -66,10 +69,7 @@ function tokenOfTypeNode(node: ts.TypeNode | undefined, ctx: ExtractorContext): 
     }
     return { token: name, array: false };
   }
-  if (ts.isUnionTypeNode(node)) {
-    const first = node.types.find((t) => t.kind !== ts.SyntaxKind.UndefinedKeyword && !(ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword));
-    return tokenOfTypeNode(first, ctx);
-  }
+  if (ts.isUnionTypeNode(node)) return tokenOfTypeNode(withoutNull(node), ctx);
   return { token: ctx.checker.typeToString(ctx.checker.getTypeFromTypeNode(node)), array: false };
 }
 
@@ -93,6 +93,16 @@ function declaredTypeRef(prop: ts.PropertyDeclaration, ctx: ExtractorContext): P
   return ctx.runtimeRef(ctx.checker.getTypeAtLocation(prop), prop);
 }
 
+const concreteFlag = (token: ts.Expression | undefined, explicit: string | undefined, prop: ts.PropertyDeclaration, ctx: ExtractorContext): { concrete?: true } =>
+  !listInjected(token, prop, ctx) && isConcreteClass(autoinjectSymbol(token, explicit, prop, ctx), ctx) ? { concrete: true } : {};
+
+/** An injection by `explicit`, the name that the `token` argument gives, else by the type the property declares. */
+function typedInjection(token: ts.Expression | undefined, explicit: string | undefined, prop: ts.PropertyDeclaration, ctx: ExtractorContext, flags: Partial<PropertyInject>): PropertyInject {
+  const array = listInjected(token, prop, ctx);
+  const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
+  return { property: propertyNameText(prop.name), token: explicit ?? tokenOfTypeNode(prop.type, ctx).token, optional: false, array, ...flags, ...(tokenRef ? { tokenRef } : {}) };
+}
+
 /** `{ key: true }` in a literal options argument; the other members (pickers, checks) are not evaluated. */
 const isTrueOption = (options: ts.Expression | undefined, key: string): boolean =>
   !!options && ts.isObjectLiteralExpression(options) && options.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText() === key && p.initializer.kind === ts.SyntaxKind.TrueKeyword);
@@ -102,45 +112,21 @@ const namedServiceToken = (d: { args: readonly ts.Expression[] }, prop: ts.Prope
 
 const PROPERTY_DECORATORS: Record<string, PropertyHandler> = {
   Autoinject: (d, prop, ctx) => {
-    const declared = tokenOfTypeNode(prop.type, ctx);
     const first = d.args[0];
     const explicit = first && (ts.isIdentifier(first) || isArrayOfType(first)) ? injectedName(first, ctx) : undefined;
     const options = optionsOf(first && ts.isObjectLiteralExpression(first) ? first : d.args[1], ctx);
-    const array = listInjected(first, prop, ctx);
-    const concrete = !array && isConcreteClass(autoinjectSymbol(first, explicit, prop, ctx), ctx);
-    const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
-    return {
-      property: propertyNameText(prop.name),
-      token: explicit ?? declared.token,
+    return typedInjection(first, explicit, prop, ctx, {
       optional: options.optional === true || !!prop.questionToken,
-      array,
-      ...(concrete ? { concrete: true } : {}),
+      ...concreteFlag(first, explicit, prop, ctx),
       ...(options.check === true ? { check: true } : {}),
-      ...(tokenRef ? { tokenRef } : {}),
-    };
+    });
   },
   LazyInject: (d, prop, ctx) => {
-    const declared = tokenOfTypeNode(prop.type, ctx);
     const explicit = injectedName(d.args[0], ctx);
-    const array = listInjected(d.args[0], prop, ctx);
-    const concrete = !array && isConcreteClass(autoinjectSymbol(d.args[0], explicit, prop, ctx), ctx);
-    const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
-    return { property: propertyNameText(prop.name), token: explicit ?? declared.token, optional: false, array, lazy: true, ...(concrete ? { concrete: true } : {}), ...(tokenRef ? { tokenRef } : {}) };
+    return typedInjection(d.args[0], explicit, prop, ctx, { lazy: true, ...concreteFlag(d.args[0], explicit, prop, ctx) });
   },
   Config: (_d, prop) => ({ property: propertyNameText(prop.name), token: 'Configuration', optional: false, array: false }),
-  AutoinjectService: (d, prop, ctx) => {
-    const declared = tokenOfTypeNode(prop.type, ctx);
-    const explicit = injectedName(d.args[1], ctx);
-    const array = listInjected(d.args[1], prop, ctx);
-    const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
-    return {
-      property: propertyNameText(prop.name),
-      token: explicit ?? declared.token,
-      optional: optionsOf(d.args[2], ctx).optional === true,
-      array,
-      ...(tokenRef ? { tokenRef } : {}),
-    };
-  },
+  AutoinjectService: (d, prop, ctx) => typedInjection(d.args[1], injectedName(d.args[1], ctx), prop, ctx, { optional: optionsOf(d.args[2], ctx).optional === true }),
   AutoinjectNamedService: (d, prop, ctx) => ({ property: propertyNameText(prop.name), token: namedServiceToken(d, prop, ctx), optional: isTrueOption(d.args[2], 'optional'), array: false }),
   // Injects a Map of the listed services.
   AutoinjectNamedServices: (d, prop, ctx) => ({ property: propertyNameText(prop.name), token: namedServiceToken(d, prop, ctx), optional: false, array: true }),

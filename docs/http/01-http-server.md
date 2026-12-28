@@ -39,7 +39,7 @@ The resulting Express stack, top to bottom: `req.storage` → `http.middlewares`
 | State (`LifecycleState`) | Entered when | `start()` | `stop()` |
 | --- | --- | --- | --- |
 | `Created` | constructed | listens | no-op |
-| `Listening` | `listen` callback fires | no-op | closes |
+| `Listening` | `listen` succeeded | no-op | closes |
 | `Closing` | `stop()` began | waits for the close, then listens again | returns the same promise |
 | `Closed` | close callback fired | listens again on the same port | no-op |
 
@@ -298,6 +298,7 @@ import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { fsService } from '@spinajs/fs';
 import { Controllers, HttpServer, LifecycleState } from '@spinajs/http';
+import { Log } from '@spinajs/log';
 
 async function main() {
   for (const bootstrapper of DI.resolve(Array.ofType(Bootstrapper))) {
@@ -316,6 +317,8 @@ async function main() {
   process.once('SIGTERM', async () => {
     await server.stop();
     console.log(server.State === LifecycleState.Closed);
+    // process.exit() drops what a log target still buffers
+    await Log.flushAll();
     process.exit(0);
   });
 }

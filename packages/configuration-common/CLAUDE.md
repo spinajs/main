@@ -19,5 +19,5 @@ Test one file, from `packages/configuration-common` (without `--no-config` the w
 - **`ConfigPaths` and `IConfigEntryOptions` are extended with `declare module '@spinajs/configuration-common'`**, also
   in files `spinajs generate:config-types` writes. Keep their names and export them from the package root.
 - **`normalizeEnvironment()` picks config files and migrations.** Changing its result changes which migrations run.
-- **`format()` runs on log messages.** Keep it linear in the length of the text, and insert values literally: only
-  `message` is expanded a second time.
+- **`format()` runs on every log line.** It expands the placeholders of the layout in one pass and inserts values as they
+  are. Never expand a value, `message` included: text from outside could then print `${env:NAME}`.

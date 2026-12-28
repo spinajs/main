@@ -2,7 +2,7 @@ import type { ControllerEntry, Diagnostic, RouteEntry } from '@spinajs/manifest'
 import { diagnostic, type DoctorRule } from '../rule.js';
 import { cacheControlOptions, effectiveCacheControl, redactsFields, replyKindOf, routeCacheDeclarations, sharedResponseScope, unreadResponseCache } from './cache-declarations.js';
 import type { CacheDeclarationKind, ReplyKind } from './cache-declarations.js';
-import { reportedAt, routeName } from './inherited.js';
+import { guarded, reportedAt, routeName } from './inherited.js';
 
 function methodNames(methods: readonly string[]): string {
   const names = methods.map((m) => m.toUpperCase());
@@ -34,8 +34,6 @@ export const misplacedCacheDeclaration: DoctorRule = {
 };
 
 type Declares = Pick<RouteEntry, 'middlewares'>;
-
-const guarded = (x: Pick<RouteEntry, 'policies' | 'access'>): boolean => x.policies.length > 0 || (x.access?.length ?? 0) > 0;
 
 // NoStore sets Cache-Control before CacheControl's onAfter, which then keeps it
 const noStore = (x: Declares): boolean => x.middlewares.some((m) => m.type === 'NoStore');
