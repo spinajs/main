@@ -512,7 +512,7 @@ export class SqlJoinStatement extends JoinStatement {
   }
 
   /**
-   * A source or joined table as the statement names it; a dialect whose qualified name has more parts overrides this.
+   * The joined table as the statement names it; a dialect whose qualified name has more parts overrides this.
    * `executing` is the connection the statement runs on, when it is known.
    */
   protected qualifiedTable(driver: OrmDriver, table: string, executing?: OrmDriver): string {
@@ -572,8 +572,8 @@ export class SqlJoinStatement extends JoinStatement {
     const sourceTableAlias = builder?.TableAlias;
     const joinTableAlias = this._options.joinTableAlias ? this._options.joinTableAlias : `${joinModelDriver.Options.AliasSeparator}${joinModel?.Name}${joinModelDriver.Options.AliasSeparator}`;
 
-    let sourceTable = sourceModel ? sourceModel.TableName : this._options.builder ? this._options.builder.Table : null;
-    let joinTable = joinModel ? joinModel.TableName : this._options.joinTable;
+    const sourceTable = sourceModel ? sourceModel.TableName : this._options.builder ? this._options.builder.Table : null;
+    const joinTable = joinModel ? joinModel.TableName : this._options.joinTable;
 
     if (this._whereBuilder) {
       this._whereBuilder.setAlias(joinTableAlias);
@@ -587,18 +587,10 @@ export class SqlJoinStatement extends JoinStatement {
       throw new InvalidArgument(`Cannot determine join table for join. Please provide joinModel or use joinTable option`);
     }
 
-    const joinedTable = joinTable;
-
-    if (sourceTableAlias) {
-      sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable, this._options.builder?.Driver)} as ${this.Quoter.quote(sourceTableAlias)}`;
-    }
-
-    if (joinTableAlias) {
-      joinTable = `${this.qualifiedTable(joinModelDriver, joinTable, this._options.builder?.Driver)} as ${this.Quoter.quote(joinTableAlias)}`;
-    }
+    const joinedTable = `${this.qualifiedTable(joinModelDriver, joinTable, this._options.builder?.Driver)} as ${this.Quoter.quote(joinTableAlias)}`;
 
     const primaryKey = `${this.Quoter.quote(sourceTableAlias ?? sourceTable)}.${this.Quoter.quote(this._options.sourceTablePrimaryKey as string)}`;
-    const foreignKey = `${this.Quoter.quote(joinTableAlias ?? joinTable)}.${this.Quoter.quote(this._options.joinTableForeignKey as string)}`;
+    const foreignKey = `${this.Quoter.quote(joinTableAlias)}.${this.Quoter.quote(this._options.joinTableForeignKey as string)}`;
 
     // Conditions supplied via the join callback (e.g. `.leftJoin(rel, b => b.where('Key', 'x'))`)
     // belong in the JOIN's ON clause, not the main WHERE — otherwise an outer
@@ -639,7 +631,7 @@ export class SqlJoinStatement extends JoinStatement {
 
     // Asked on every build: what a query middleware requires of this join depends on the context of the run.
     if (into?.joinConditions) {
-      const required = into.joinConditions({ table: joinedTable, alias: joinTableAlias, model: this._options.joinModel, method, relation: this._options.relation }, lists);
+      const required = into.joinConditions({ table: joinTable, alias: joinTableAlias, model: this._options.joinModel, method, relation: this._options.relation }, lists);
       if (required.length > 0) {
         onExpression += this.onConditions(required, onBindings);
       }
@@ -647,7 +639,7 @@ export class SqlJoinStatement extends JoinStatement {
 
     return {
       Bindings: [...nestedBindings, ...onBindings],
-      Statements: [nestedSql ? `${method} (${joinTable}${nestedSql}) ON ${onExpression}` : `${method} ${joinTable} ON ${onExpression}`],
+      Statements: [nestedSql ? `${method} (${joinedTable}${nestedSql}) ON ${onExpression}` : `${method} ${joinedTable} ON ${onExpression}`],
     };
   }
 }
