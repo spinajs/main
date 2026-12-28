@@ -7098,9 +7098,6 @@
   "packages/queue-templates-pdf/src/render-worker.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
     }
   },
   "packages/queue-templates-pdf/test/supervisor.test.ts": {
