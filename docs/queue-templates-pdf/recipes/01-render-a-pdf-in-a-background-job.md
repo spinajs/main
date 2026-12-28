@@ -142,7 +142,7 @@ sequenceDiagram
 - **No `fs.defaultProvider`, no render.** The worker's `fsService` throws `fs default provider is not set`, and the job goes to `dead` with that text in `LastError`. Set it even when every job names its own provider.
 - **Every provider in `fs.providers` must load in the worker.** An `fsS3` entry fails the shipped worker with `Type fsS3 not registered`, even for jobs that write to `documents`.
 - **Relative paths resolve against the working directory.** A relative `basePath` or `assetBasePath` points into the folder the consumer was started in; the worker inherits it. Start the consumer from the app root.
-- **No `assetBasePath`, no images.** It defaults to the OS temp directory, so `logo.png` is not found, the image is blank and the page can read that directory. Always set it.
+- **No `assetBasePath`, no images.** Without it the page gets no local file, so `logo.png` is not found and the image is blank.
 - **`progress` 100 is not "ready".** The renderer reports `done` before the upload. Wait for `Status` `success`.
 - **One path, one document.** The upload overwrites an existing file. Put a unique key (the invoice number, a date) into `output.path`.
 - **No output folder to create.** Unlike `Templates.renderToFile()` in [templates recipe 05](../../templates/recipes/05-render-in-background-jobs.md), the worker writes to the OS temp directory, and `fsNative` creates the missing folders of `output.path` on upload.

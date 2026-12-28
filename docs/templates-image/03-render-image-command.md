@@ -12,7 +12,7 @@ spinajs render-image <input> -o <file> [-t] [-m <model.json>] [-l <lang>] [--wid
 2. `RenderImageCommand.execute(input, options)` sets the type from `--type` (`jpg` is `jpeg`), or from the `--output` extension when `--type` is absent, defaulting to `png`. Any type other than `png`, `jpeg` or `webp` throws `InvalidArgument`.
 3. It resolves `DI.resolve(ImageRenderer, [{ type }])`.
 4. `resolveInputHtml(input, options)` from `@spinajs/templates` builds the HTML:
-   - with `--template`, `Templates.render(input, model, lang)` compiles `input` with the text engine its extension selects (`.pug`, `.handlebars`), and `--model` is read as JSON (a missing file gives `{}`);
+   - with `--template`, `Templates.render(input, model, lang)` compiles `input` with the text engine its extension selects (`.pug`, `.handlebars`), and `--model` is read as JSON (a missing file fails the command);
    - without it, the file is read as is; a missing file throws `Input HTML file <input> does not exist`.
 5. `ensureParentDir(output)` creates the output directory.
 6. `renderer.renderHtmlToFile(html, output, ...)` renders it ([Image renderer](01-image-renderer.md#rendering-raw-html-to-a-file)) with:

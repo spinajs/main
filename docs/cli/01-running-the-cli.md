@@ -110,7 +110,7 @@ The paths name files, not packages: put `import '@spinajs/some-package'` in a li
 
 | Command | Option | Effect |
 | --- | --- | --- |
-| `configuration:dump` | `-p, --path <path>` | Logs the whole merged configuration (`Configuration.RootConfig`), or the value at the dotted `path`, as indented JSON through the `cli` logger at `info` level |
+| `configuration:dump` | `-p, --path <path>` | Prints the whole merged configuration (`Configuration.RootConfig`), or the value at the dotted `path`, to stdout as indented JSON |
 
 It is not exported from `@spinajs/cli`.
 
@@ -121,7 +121,7 @@ It is not exported from `@spinajs/cli`.
 - The welcome line is logged before every run, also before `--version` output. Pipe-friendly commands should write their result to stdout with `console.log`, as `@spinajs/orm-cli`'s `migrate-status` does, and not rely on being the only output.
 - Only the invoked command and the commands on its dispatch path (its parents) are resolved from DI. A command whose dependencies are unavailable, eg. a database, does not break other commands. See [Commands](02-commands.md#how-it-works).
 - `process.exit()` runs right after the command resolves. Work the command started but did not await (timers, open sockets, unflushed streams) is cut off.
-- `configuration:dump` logs every configuration value, including secrets, to every configured log target.
+- `configuration:dump` prints every configuration value, including secrets. Mind where a CI job stores its output.
 - `system.cli.imports` runs code: every entry is imported. Set it in the app's config files, not from a remote or user-editable config source.
 - A bootstrapper registered by a module that only a command file imports never runs: the commands are scanned after the last bootstrapper pass. Import that module from a config file or list it in `system.cli.imports` instead.
 

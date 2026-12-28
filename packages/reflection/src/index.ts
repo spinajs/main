@@ -4,7 +4,7 @@ import _ from 'lodash';
 import { Configuration } from '@spinajs/configuration-common';
 import { AsyncService, Class, ClassInfo, DI, IContainer } from '@spinajs/di';
 import { Exception } from '@spinajs/exceptions';
-import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
+import { _check_arg, _is_string, _non_empty, memoizeAsync } from '@spinajs/util';
 import { Log } from '@spinajs/log-common';
 import { InternalLoggerProxy } from '@spinajs/internal-logger';
 
@@ -46,7 +46,7 @@ async function loadGlob(configPath: string): Promise<typeof import('glob')> {
  *
  * The scanned dirs come from the root container's Configuration; the manifest and its effective mode from the
  * decorated instance's container lineage. The result is cached per decorated property and effective manifest
- * settings, so an app booted with another mode lists again.
+ * settings, so an app booted with another mode lists again. A failed listing is not cached.
  */
 export function ResolveFromFiles(filter: string, configPath: string, typeMatcher?: (fileName: string, exportName: string) => string, options: ListOptions = {}) {
   return _listOrResolveFromFiles(filter, configPath, false, typeMatcher, options);
@@ -90,13 +90,7 @@ function _listOrResolveFromFiles(
         cache.set(settingsKey, byManifest);
       }
       const manifestKey = manifestOf(container) ?? NO_SETTINGS;
-      let instances = byManifest.get(manifestKey);
-      if (!instances) {
-        instances = _loadInstances(owner);
-        byManifest.set(manifestKey, instances);
-      }
-
-      return instances;
+      return memoizeAsync(byManifest, manifestKey, () => _loadInstances(owner));
     };
 
     Object.defineProperty(target, propertyKey, {
@@ -155,7 +149,11 @@ function _listOrResolveFromFiles(
         .flatMap((f: string) => {
           logger.trace({ file: f }, 'Loading file ${file}');
 
-          return DI.__spinajs_require__(f).then((loaded: any) => {
+          const load = DI.__spinajs_require__(f).catch((err: unknown) => {
+            throw new ReflectionException(`Cannot load file ${f}: ${err instanceof Error ? err.message : String(err)}`, err);
+          });
+
+          return load.then((loaded: any) => {
             // __spinajs_require__ unwraps a default export to the class itself
             const fTypes = typeof loaded === 'function' ? { [loaded.name]: loaded } : loaded;
             const _k = Object.keys(fTypes);

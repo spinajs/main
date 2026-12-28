@@ -52,7 +52,7 @@ sequenceDiagram
 
 | Export | Kind | Meaning |
 | --- | --- | --- |
-| `QueueMessage` | abstract class | Base of every message. `hydrate(payload)` copies the payload onto the instance with `Object.assign`. Has an index signature, so extra fields are allowed |
+| `QueueMessage` | abstract class | Base of every message. `hydrate(payload)` copies the payload onto the instance with `Object.assign` and turns an ISO string in `CreatedAt` into a `DateTime`. Has an index signature, so extra fields are allowed |
 | `QueueEvent` | abstract class | Broadcast message. `static emit(values, options?): Promise<void>` |
 | `QueueJob` | abstract class | Tracked message. `abstract execute(progress)`, `onFailed(err, ctx)`, `static emit(values, options?): Promise<string \| undefined>` |
 | `QueueMessageType` | enum | `Job = 'JOB'`, `Event = 'EVENT'` |
@@ -73,7 +73,7 @@ sequenceDiagram
 | `Name` | `string` | `emit()`, constructor | Class name. Routing and consumer filtering use it |
 | `Type` | `QueueMessageType` | `emit()`, constructor | `JOB` or `EVENT` |
 | `CreatedAt` | `DateTime` | `emit()`, constructor | Creation time |
-| `Persistent` | `boolean` | caller; `true` for `QueueJob.emit()` | Asks the transport to persist the message |
+| `Persistent` | `boolean` | caller; `true` for a job, from `QueueJob.emit()` or the constructor | Asks the transport to persist the message |
 | `Priority` | `number` | caller | Broker priority, when the transport supports it |
 | `ScheduleDelay` | `number` | caller | Milliseconds before the broker delivers the message |
 | `SchedulePeriod` | `number` | caller | Milliseconds between repeated deliveries |
@@ -165,13 +165,13 @@ export async function chargeAtPeriodEnd(customerId: number, amount: number) {
 ## Important behaviour
 
 - **One instance per delivery.** `consume()` builds each delivery with `DI.resolve(MessageClass)`, and `@Job()` and `@Event()` mark the class `@NewInstance()`. A lifetime decorator written above them, such as `@Singleton()`, wins: deliveries then share one object, so a field missing from a later message keeps an earlier message's value, `Initiator` included.
-- **`Persistent` defaults to `true` only in `QueueJob.emit()`.** A job instance passed to `ev()` or `QueueService.emit()` keeps whatever `Persistent` you set.
+- **A job is persistent by default, an event is not.** `QueueJob.emit()` and the `QueueJob` constructor set `Persistent: true`; set it to `false` to opt out. A plain object passed to `ev()` or `QueueService.emit()` keeps whatever `Persistent` you set.
 - **`emit()` mutates its argument.** `DefaultQueueService.emit()` writes `MessageId`, `JobId` and the trace `Headers` onto the message object you pass. Emitting the same instance twice therefore sends one `MessageId` and one `JobId` twice, and the second job is skipped once the first finished. Build a new instance for each emit.
 - **A caller-supplied `JobId` is kept.** Two emits with one `JobId` share one job row; the second is skipped once the first finished (see [deduplication](03-job-tracking.md#important-behaviour)).
-- **A repeated job runs once.** Every repeat of `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` carries the same `JobId`, so with `queue.deduplicate` on (the default) the repeats after the first finished run are skipped. For recurring work, emit a new job from a [scheduled task](../scheduler/README.md).
+- **A repeating job has one `JobId` and one row.** Every repeat of `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` is the same message, so `queue.deduplicate` does not apply to it: each delivery runs, a broker's duplicate included, and the row shows the last run. `JobId` is therefore no idempotency key for a single run. A publish that is sent again (a STOMP receipt that timed out, an outbox relay that stopped before it marked the row) can leave two schedules on the broker, and every occurrence then runs twice. Keep the retries shorter than the interval: the attempts are counted on the shared row, so when a later run finishes between two attempts of an earlier one, the count starts again and `onFailed()` may never see `isFinal: true`, although the transport dead-letters the message. To run each occurrence on one replica and keep a row for each, emit a new job from a [scheduled task](../scheduler/README.md).
 - **`emit()` is not atomic across connections.** A message routed to several connections is sent one connection at a time; a failure leaves the earlier connections with the message.
 - **`consume()` without a callback succeeds for an event**, but every delivery then throws `InvalidArgument`.
-- **A job's `callback` runs after `execute()`**, outside the tracking flow. When it throws, the job row already says `success`, so the retried copy is skipped as finished and the callback does not run again. Put work that must succeed into `execute()`.
+- **A job's `callback` runs after `execute()`**, outside the tracking flow. When it throws, the job row already says `success`, so the retried copy is skipped as finished and the callback does not run again. The copy of a repeating job is not skipped: it runs `execute()` again. Put work that must succeed into `execute()`.
 - **The static `emit()` takes `options: IMessageOptions`, whose fields are all required.** Put single options such as `ScheduleDelay` into `values` instead.
 - **`QueueMessage`'s constructor sets `Name` after `hydrate(data)`**, so `new MyEvent({ Name })` keeps the class name. A `CreatedAt` in `data` is kept; without one it is now.
 
@@ -240,19 +240,18 @@ export class SendCartReminder extends QueueJob {
   }
 }
 
-// static emit: Persistent defaults to true
+// a job is persistent by default, through the static emit or as an instance
 export async function scheduleReminder(cartId: string) {
   return SendCartReminder.emit({ CartId: cartId, ScheduleDelay: ONE_HOUR });
 }
 
-// an instance: set Persistent yourself
 export async function scheduleReminderFromInstance(cartId: string) {
-  return ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR, Persistent: true }));
+  return ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR }));
 }
 
 // a thunk for a pipeline: nothing is emitted until it is called
 export function reminderStep(cartId: string): () => Promise<string | undefined> {
-  return _ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR, Persistent: true }));
+  return _ev(Object.assign(new SendCartReminder(), { CartId: cartId, ScheduleDelay: ONE_HOUR }));
 }
 ```
 
