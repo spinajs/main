@@ -4,6 +4,7 @@ import type { ContainerSnapshot } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import * as sinon from 'sinon';
 import { Log } from '@spinajs/log-common';
 import { ConnectionConf, FakeSqliteDriver, TEST_TABLE_INFO, bootstrapAll, makeDriver, registerFakes, registerMigrationFakes, stubDb, logText } from './misc.js';
@@ -495,6 +496,18 @@ describe('Migration lock', () => {
       });
 
       expect(MigrationLockTest_LegacyService.calls).to.eql(['lock:sqlite', 'status:sqlite', 'up:sqlite:locked', 'status:sqlite', 'up:sqlite:locked', 'release:sqlite']);
+    });
+
+    it('every runner keeps its locks in one storage, so a runner that is gone leaves none enabled', async () => {
+      const run = sinon.spy(AsyncLocalStorage.prototype, 'run');
+      const lockStorages = () => run.getCalls().filter((c) => c.args[0] instanceof Map).map((c): unknown => c.thisValue);
+      const { runner } = await recordingRunner();
+
+      await runner.up(undefined, { connection: 'sqlite' });
+      await new MigrationRunner(runner['orm']).up(undefined, { connection: 'sqlite' });
+
+      expect(lockStorages()).to.have.length(2);
+      expect(new Set(lockStorages()).size).to.eq(1);
     });
 
     it('a lost lock stops the run before the next migration and records no failure', async () => {

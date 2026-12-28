@@ -1,4 +1,4 @@
-import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError, isCrash } from '@spinajs/exceptions';
+import { InvalidArgument, ConnectionNotFound, InvalidOperation, errorMessage, toError, isCrash } from '@spinajs/exceptions';
 import { truncate } from '@spinajs/util';
 import { Autoinject, Constructor, DI, Injectable, ServiceNotFound } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
@@ -7,6 +7,7 @@ import { JobModel, JOB_TERMINAL_STATUSES } from './models/JobModel.js';
 import { v4 as uuidv4 } from 'uuid';
 import { AutoinjectService, registerConfigurationSchema } from '@spinajs/configuration';
 import { FaultInjector } from '@spinajs/durable';
+import { Orm } from '@spinajs/orm';
 import type * as Idempotency from '@spinajs/idempotency';
 import { DateTime } from 'luxon';
 import { runAroundHandle, runBeforeEmit, tracked } from './hook-runner.js';
@@ -15,7 +16,7 @@ import { OutboxRelay } from './outbox/relay.js';
 import { OutboxWriter } from './outbox/writer.js';
 import { CLAIM_FAILURE_REDELIVERY_MAX_MS, CLAIM_FAILURE_REDELIVERY_MS, queueRedelivery } from './redeliver.js';
 import { context } from '@opentelemetry/api';
-import { markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
+import { isRepeating, markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
 
 export * from './BlackHoleQueueClient.js';
 export * from './redeliver.js';
@@ -185,6 +186,11 @@ export class DefaultQueueService extends QueueService {
       throw new InvalidArgument(`Type ${event.name} is not defined as Job or Event type. Use proper decorator to configure queue events`);
     }
 
+    // JobModel has no query methods before the Orm resolves; events need no database
+    if (event.prototype instanceof QueueJob) {
+      await DI.resolve(Orm);
+    }
+
     const { durable: eDurable } = options;
     const connections = this.getConnectionsForMessage(event);
 
@@ -270,7 +276,12 @@ export class DefaultQueueService extends QueueService {
                     // at-least-once delivery means a job can be redelivered after it already finished
                     // ( consumer crash before ack, broker failover ). Skip re-running a job whose tracking
                     // row is already terminal so jobs stay idempotent. Acks without re-execution or rethrow.
-                    if (this.Configuration.deduplicate && JOB_TERMINAL_STATUSES.includes(jModel.Status)) {
+                    // Every repeat of a repeating job has the same JobId, so there a finished row is the previous run.
+                    const finished = JOB_TERMINAL_STATUSES.includes(jModel.Status);
+                    if (finished && isRepeating(e)) {
+                      jModel.Attempt = 0;
+                      jModel.Progress = 0;
+                    } else if (finished && this.Configuration.deduplicate) {
                       this.Log.info({ jobName: ev.Name, jobId: ev.JobId, status: jModel.Status }, 'Job ${jobName}:${jobId} already in terminal state ${status}, skipping duplicate delivery');
                       await this.beforeAck(ev, subscriptionId);
                       return;
@@ -313,7 +324,7 @@ export class DefaultQueueService extends QueueService {
                       if (jModel.Status === 'dead') {
                         jModel.FinishedAt = DateTime.now();
                       }
-                      jModel.LastError = truncate(err instanceof Error ? err.message : String(err), LAST_ERROR_MAX_LENGTH, '');
+                      jModel.LastError = truncate(errorMessage(err), LAST_ERROR_MAX_LENGTH, '');
 
                       await tracked(() => jModel.update());
 
@@ -402,9 +413,9 @@ export class DefaultQueueService extends QueueService {
     return subscriptionId;
   }
 
-  /** An event without a MessageId has nothing to be deduplicated by, so it is handled as it comes. */
+  /** Handled as they come: an event without a MessageId, and a repeating one, whose repeats all have the same MessageId. */
   protected async handleEventOnce(subscriptionId: string, message: QueueMessage, handle: () => Promise<void>): Promise<void> {
-    if (!(message instanceof QueueEvent) || !message.MessageId) {
+    if (!(message instanceof QueueEvent) || !message.MessageId || isRepeating(message)) {
       return handle();
     }
     const { service, inFlight, ttlMs } = await this.eventDedup();

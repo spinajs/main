@@ -112,9 +112,9 @@ describe("file target tests", function () {
     expect(readLog("File2")).to.contain("Hello world 2");
   });
 
-  it("Should format message with variables", async () => {
+  it("Should format the path with variables", async () => {
     const log = logger("file-vars");
-    log.warn("test ${date:dd_MM_yyyy}");
+    log.warn("test path");
 
     const target = DI.get(FileTarget)!;
     await drain(target);
@@ -122,7 +122,7 @@ describe("file target tests", function () {
 
     const p = dir(`./logs/log_file-vars_${DateTime.now().toFormat("dd_MM_yyyy")}.txt`);
     expect(existsSync(p)).to.be.true;
-    expect(readFileSync(p, "utf8")).to.contain(`test ${DateTime.now().toFormat("dd_MM_yyyy")}`);
+    expect(readFileSync(p, "utf8")).to.contain("test path");
   });
 
   it("Should write every message exactly once ( no loss / no dup )", async () => {

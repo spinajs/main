@@ -2,7 +2,7 @@ import { ConcurrencyConflict, Exception, InvalidArgument, InvalidOperation, Reso
 import type { IDriverOptions } from './interfaces.js';
 
 /**
- * Exception thrown when functionality is not supported
+ * An error of the ORM or of a statement it ran; `driver`, `query` and `bindings` name the statement, `inner` is the cause.
  */
 export class OrmException extends Exception {
   constructor(message?: string, public driver?: Partial<IDriverOptions>, public query?: string, public bindings? : any, public inner?: Error | unknown) {
@@ -26,6 +26,16 @@ export class OrmException extends Exception {
 export class TransactionAborted extends OrmException {
   constructor(message: string, inner?: unknown) {
     super(message, undefined, undefined, undefined, inner);
+  }
+}
+
+/**
+ * A write was sent and the server's answer never came (a lost connection, a client-side timeout): the server may have run it, so the
+ * driver does not send it again. Check whether the write happened before you repeat it. `inner` is what ended the wait.
+ */
+export class WriteOutcomeUnknown extends OrmException {
+  constructor(driver: Partial<IDriverOptions>, query: string, bindings: unknown, inner: unknown) {
+    super('the server did not answer the write, it may have been applied', driver, query, bindings, inner);
   }
 }
 
