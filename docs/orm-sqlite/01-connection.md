@@ -10,6 +10,7 @@
 4. **`connect()`.**
    1. Expands `Options.Filename` with `format({}, ...)` from `@spinajs/configuration`, so the path may hold configuration placeholders.
    2. Closes the writer handle left by an earlier `connect()` (a health-check reconnect), then opens the writer handle, `new sqlite3.Database(filename)`, read-write and create.
+      The writer runs in `serialize()` mode: one statement at a time, in the order they were sent.
    3. On an open error it drops the handle without closing it and rejects with the `sqlite3` error (`SQLITE_CANTOPEN` for a missing directory or an unreadable file).
    4. With `ForeignKeys: true`, runs `PRAGMA foreign_keys = ON` on the new handle and reads it back. When the pragma fails, or reads anything but `1` (a SQLite build without foreign-key support ignores it silently), it closes the handle and rejects; the second case rejects with `OrmException('ForeignKeys is set, but this sqlite build does not enforce foreign keys')`.
    5. Publishes the handle as `Db`. Statements reach the writer only from here on, so none runs before the pragma.
