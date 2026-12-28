@@ -144,6 +144,9 @@ export interface IMigrationDownFacadeOptions extends IMigrationUpOptions {
   all?: boolean;
 }
 
+// One for all runners: a runner has no dispose(), and on Node 22 an enabled storage slows every promise of the process.
+const RUN_LOCKS = new AsyncLocalStorage<Map<OrmDriver, IMigrationLockHandle>>();
+
 /**
  * Cross-connection orchestrator: validates and orders the migration registry, groups it by the
  * connection each migration declared, and hands each group to that connection's
@@ -155,7 +158,7 @@ export class MigrationRunner {
   protected Log: Log;
 
   /** The run locks held by the enclosing `withRunLock()`, per driver. */
-  protected RunLocks = new AsyncLocalStorage<Map<OrmDriver, IMigrationLockHandle>>();
+  protected RunLocks = RUN_LOCKS;
 
   constructor(protected orm: IMigrationRunnerHost) {}
 

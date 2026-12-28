@@ -4,7 +4,7 @@ import { BaseController, FromBody, IRoute, IRouteParameter, PROBLEM_DETAILS_SCHE
 import type { IDocumentedAnswer, IDocumentedHeader, IDocumentedRequestHeader, IRouteMiddlewareDoc, RouteMiddleware } from '@spinajs/http';
 import { Logger, Log } from '@spinajs/log';
 import { controllerMountPath, routeFullPath, servedPath, withRoutePrefix } from '@spinajs/manifest';
-import { DataValidator, SCHEMA_SYMBOL, SCHEMAS, SchemaProvider } from '@spinajs/validation';
+import { DataValidator, SCHEMAS, SchemaProvider, schemaOfClass } from '@spinajs/validation';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { safeParse, tryStringify } from '@spinajs/util';
 import { DateTime } from 'luxon';
@@ -1360,17 +1360,15 @@ ${line}` : line;
     const runtimeType = param.RuntimeType;
     if (runtimeType) {
       if (isTypedArray(runtimeType)) {
-        const itemType = (runtimeType as TypedArray<any>).Type as any;
-        const itemSchema = Reflect.getMetadata(SCHEMA_SYMBOL, itemType) ?? (itemType?.prototype ? Reflect.getMetadata(SCHEMA_SYMBOL, itemType.prototype) : undefined);
+        const itemSchema = schemaOfClass((runtimeType as TypedArray<any>).Type);
         if (itemSchema) {
           return { type: 'array', items: this.convertJsonSchema(itemSchema) };
         }
       } else {
-        const rt = runtimeType as any;
-        const classSchema = Reflect.getMetadata(SCHEMA_SYMBOL, rt) ?? (rt?.prototype ? Reflect.getMetadata(SCHEMA_SYMBOL, rt.prototype) : undefined);
+        const classSchema = schemaOfClass(runtimeType);
         if (classSchema) {
           const converted = this.convertJsonSchema(classSchema);
-          this.applyRelationMetadata(converted, rt);
+          this.applyRelationMetadata(converted, runtimeType);
           return converted;
         }
       }

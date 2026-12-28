@@ -116,14 +116,18 @@ describe('@spinajs/client/formats: applicator and object keyword helpers', funct
       expect(numberArgument(trap)).to.equal(trap);
     });
 
-    it('booleanArgument: true only for 1 and any case of "true"', () => {
-      expect([true, 1, 'true', 'TRUE', ['true']].map(booleanArgument)).to.deep.equal([true, true, true, true, true]);
-      expect([false, 0, '', 'yes', '1', null, undefined].map(booleanArgument)).to.deep.equal([false, false, false, false, false, false, false]);
+    it('booleanArgument: true, false, 1 and 0, also as text, with an absent value false', () => {
+      expect([true, 1, 'true', 'TRUE', '1', ['true']].map(booleanArgument)).to.deep.equal([true, true, true, true, true, true]);
+      expect([false, 0, 'false', 'False', '0', '', null, undefined].map(booleanArgument)).to.deep.equal([false, false, false, false, false, false, false, false]);
+    });
+
+    it('booleanArgument: a value the server refuses stays, so a boolean schema refuses it', () => {
+      for (const value of ['yes', 'on', '10', 2, ['false', 'true'], {}]) expect(booleanArgument(value), JSON.stringify(value)).to.equal(value);
     });
 
     it('requiredBooleanArgument: absent stays undefined, any other value as booleanArgument reads it', () => {
       expect(['', null, undefined].map(requiredBooleanArgument)).to.deep.equal([undefined, undefined, undefined]);
-      expect([true, 'TRUE', 1, false, 0, 'yes'].map(requiredBooleanArgument)).to.deep.equal([true, true, true, false, false, false]);
+      expect([true, 'TRUE', 1, false, 0, 'yes'].map(requiredBooleanArgument)).to.deep.equal([true, true, true, false, false, 'yes']);
     });
 
     it('isBigIntArgument: an absent value and what BigInt() accepts', () => {

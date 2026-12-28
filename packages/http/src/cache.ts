@@ -9,6 +9,7 @@ import { Logger, Log } from '@spinajs/log';
 import type { IControllerDocumentation, IExampleDoc, IMethodDoc, IPolicyDoc, ITagExtractor, ITagExtractorContext, ITypeSchema } from './controller-documentation.js';
 import { isOnDiskSource, parseFnParamNames } from './cache-helpers.js';
 import { NoControllerMetadata } from './controller-metadata.js';
+import * as replies from './response-methods/index.js';
 
 // Assigned by loadTypescript() before any parse: a process whose cache entries all exist never loads the compiler.
 let ts: typeof TS;
@@ -52,12 +53,7 @@ function resolveVersion(): string {
 }
 
 /** Wrapper types unwrapped to their first type argument (`Promise<T>`, `Ok<T>`, `ModelData<T>`, …). */
-const TRANSPARENT_WRAPPERS = new Set<string>([
-  'Promise', 'Ok', 'Json', 'Created', 'BadRequest', 'NotFound',
-  'ServerError', 'Unauthorized', 'Forbidden', 'Conflict', 'NoContent',
-  'ValidationError', 'NotAllowed', 'EntityTooLarge',
-  'ModelDataWithRelationData', 'ModelData',
-]);
+const TRANSPARENT_WRAPPERS = new Set<string>(['Promise', 'ModelDataWithRelationData', 'ModelData', ...Object.keys(replies)]);
 
 @Singleton()
 export class DefaultControllerCache extends AsyncService {

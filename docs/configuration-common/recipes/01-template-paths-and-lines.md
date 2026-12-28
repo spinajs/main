@@ -67,7 +67,7 @@ module.exports = {
 
 ## How it works
 
-`format(customVars, layout)` first removes the conditional blocks whose value is not set, then replaces each `${name}` or `${name:option}` in order. A key in `customVars` wins; otherwise the registered `ConfigVariable` with that `Name` is called with the option; otherwise the placeholder becomes `''`. It is synchronous and never throws for unknown names. When `customVars.message` is set, it is expanded first, so a message can hold its own placeholders.
+`format(customVars, layout)` first removes the conditional blocks whose value is not set, then replaces each `${name}` or `${name:option}` in order. A key in `customVars` wins; otherwise the registered `ConfigVariable` with that `Name` is called with the option; otherwise the placeholder becomes `''`. It is synchronous and never throws for unknown names. Placeholders inside an inserted value stay as they are.
 
 The full rules, including how numbers, functions and objects are inserted, are in [Templating with `format()`](../01-templating.md).
 
@@ -82,7 +82,7 @@ The full rules, including how numbers, functions and objects are inserted, are i
 ## Pitfalls
 
 - **Unknown names and unset environment variables expand to `''`.** `${env:APP_ENV}` without `APP_ENV` turns `acme-shop/${env:APP_ENV}/shop.sqlite` into `acme-shop//shop.sqlite`. Check required variables at startup.
-- **Untrusted text in `message` is expanded.** A comment `"${env:DB_PASSWORD}"` passed as `message` prints the password. Put user input in another key: `format({ message: 'comment received', comment }, '${message}: ${comment}')`.
+- **Untrusted text in the layout is expanded.** A comment `"${env:DB_PASSWORD}"` concatenated into the layout prints the password. Pass user input as a value: `format({ comment }, 'comment: ${comment}')`.
 - **Log file paths are relative to the fs provider's base path.** The file target strips a leading `/`, so `/var/log/app.log` is written to `var/log/app.log` under that base path. Do not build a file target path from `${path:...}`; keep it relative and point the fs provider at the directory.
 - **Options on plain values give `''`.** `format({ user: 'bob' }, '${user:upper}')` reads the property `upper` of a string. Pass a function to transform a value.
 - **The SQLite parent directory must exist.** `format()` builds the path; it does not create directories.

@@ -164,6 +164,10 @@ export class PostgresInsertQueryCompiler extends SqlInsertQueryCompiler {
   }
 
   public compile() {
+    if (this._builder.Replace) {
+      throw new NotSupported(`insert into ${this._builder.Table} with orReplace() is not supported on PostgreSQL, which has no statement that replaces a row: use onDuplicate().update() (InsertBehaviour.InsertOrUpdate)`);
+    }
+
     const into = this.into();
     const columns = this.columns();
     const values = this.values();
@@ -446,8 +450,7 @@ export class PostgresDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
  * one database for its lifetime, and the same prefix position names a SCHEMA — so qualifying
  * with the database name produced `"galaxy"."table"` lookups that resolved to a schema that
  * does not exist, while the tables sat in `public` (wherever an unqualified CREATE TABLE lands,
- * per search_path). Unqualified references are exactly right here; if schema support is ever
- * modelled, it enters through a dedicated option, not through `Database`.
+ * per search_path). Unqualified references are exactly right here.
  *
  * Any other name is refused: dropped, it sent the statement to the search_path table of the
  * same name, so a caller who named another schema read or wrote this one.

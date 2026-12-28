@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { z } from 'zod';
 import '@spinajs/log';
 import { DataValidator } from '../src/validator.js';
@@ -152,6 +152,20 @@ describe('Standard Schema input', function () {
       }
       expect(failure).to.be.instanceOf(ValidationFailed);
       expect((failure as ValidationFailed).details[0]).to.include({ field: '/ok' });
+    });
+
+    it('validateAsync refuses a class passed without data', async () => {
+      @Schema(handWritten(async (value) => ({ value })))
+      class Dto {}
+
+      const v = await validator();
+      let failure: unknown;
+      try {
+        await v.validateAsync(Dto);
+      } catch (e) {
+        failure = e;
+      }
+      expect(failure).to.be.instanceOf(InvalidArgument);
     });
 
     it('detects thenables that are not native promises', async () => {

@@ -10,7 +10,7 @@ import type { IColumnDescriptor, IDriverOptions, IModelDescriptor, IRuntimeConne
 import { MODEL_STATIC_MIXINS, updateModelDescriptor } from './model.js';
 import type { ModelBase } from './model.js';
 import type { OrmDriver } from './driver.js';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { errorMessage, InvalidOperation } from '@spinajs/exceptions';
 import { OrmConnectionMissing, OrmException, PendingMigrationsException, RuntimeConnectionLimit } from './exceptions.js';
 import { DateTime } from 'luxon';
 import { extractModelDescriptor, extractOwnMigrationDescriptor } from './descriptor.js';
@@ -401,6 +401,15 @@ export class Orm extends AsyncService {
     // Before any connection opens, so a colliding extension fails the boot with nothing to close.
     installQueryExtensions(await resolveQueryExtensions(this.Container));
 
+    try {
+      await this.boot();
+    } catch (err) {
+      await this.abandonBoot();
+      throw err;
+    }
+  }
+
+  private async boot(): Promise<void> {
     await this.createConnections();
 
     // Every registered MigrationSource, merged, env-filtered and deduped. Deliberately BEFORE the
@@ -426,13 +435,8 @@ export class Orm extends AsyncService {
     this.MigrationGuard = await this.Container.resolve(OrmMigrationGuard);
 
     if (this.MigrationGuard.Enabled) {
-      try {
-        // before the table read, so an unmigrated database is named by its migrations, not its missing tables
-        await this.MigrationGuard.check(this);
-      } catch (err) {
-        await this.abandonBoot();
-        throw err;
-      }
+      // before the table read, so an unmigrated database is named by its migrations, not its missing tables
+      await this.MigrationGuard.check(this);
     }
 
     const missing = await this.readTableInfo();
@@ -441,7 +445,6 @@ export class Orm extends AsyncService {
 
     // a migration tool boots before the tables it is about to create exist
     if ((missing.length > 0 || driftMissing.length > 0) && this.StrictTableCheck && this.MigrationGuard.Enabled) {
-      await this.abandonBoot();
       throw new OrmException(strictMessage(missing, driftMissing));
     }
 
@@ -469,7 +472,7 @@ export class Orm extends AsyncService {
    */
   protected async abandonBoot(): Promise<void> {
     this.Container.uncache(OrmMigrationGuard);
-    await this.dispose().catch(() => undefined);
+    await this.dispose().catch((err: unknown) => this.Log.warn({ error: err }, 'Closing the connections of the failed boot failed'));
   }
 
   protected registerDefaultConverters() {
@@ -492,17 +495,16 @@ export class Orm extends AsyncService {
 
       desc.Relations.forEach((rel) => {
         // Skip relations without TargetModelType (e.g., Query relations)
-        if (!rel.TargetModelType) {
+        const declared = rel.TargetModelType;
+        if (!declared) {
           return;
         }
 
-        const found = this.Models.find((y) => {
-          const type = _.isString(rel.TargetModelType) ? rel.TargetModelType : rel.TargetModelType.name;
-          return y.name === type;
-        });
+        const type = _.isString(declared) ? declared : (extractModelDescriptor(declared)?.Name ?? declared.name);
+        const found = this.Models.find((y) => y.name === type);
 
         if (!found) {
-          throw new OrmException(`type ${rel.TargetModelType} not found for relation ${rel.Name} in model ${x.name} in file ${x.file}`);
+          throw new OrmException(`type ${type} not found for relation ${rel.Name} in model ${x.name} in file ${x.file}`);
         }
 
         rel.TargetModel = found.type;
@@ -829,10 +831,11 @@ export class Orm extends AsyncService {
 
       driver.Lifecycle.startHealthCheck();
       replicas.push(driver);
+      // in the loop: when a later replica fails the boot, dispose() closes the ones listed here
+      this.Replicas.set(primaryOptions.Name, replicas);
     }
 
     if (replicas.length > 0) {
-      this.Replicas.set(primaryOptions.Name, replicas);
       this.Container.resolve(ReplicaRouter).register(primary, replicas);
     }
   }
@@ -856,30 +859,37 @@ export class Orm extends AsyncService {
     });
   }
 
+  /** Closes every connection. One that fails to close does not keep the others open: all failures come in one `AggregateError`. */
   public async dispose(): Promise<void> {
     if (this._idleSweep) {
       clearInterval(this._idleSweep);
       this._idleSweep = null;
     }
 
-    // an Orm made without its constructor (test doubles) has no Runtime map
-    for (const name of [...(this.Runtime?.keys() ?? [])]) {
-      await this.removeConnection(name).catch(() => undefined);
-    }
-
-    for (const [, value] of this.Connections) {
-      value.Lifecycle.stopHealthCheck();
-      await value.disconnect();
-      value.Transactions.releaseStorage();
-    }
-
-    // an Orm made without its constructor (test doubles) has no Replicas map
-    for (const replicas of this.Replicas?.values() ?? []) {
-      for (const replica of replicas) {
-        replica.Lifecycle.stopHealthCheck();
-        await replica.disconnect();
-        replica.Transactions.releaseStorage();
+    // first error per name: a driver stored under `default` or an alias too is closed again, and that error hides the cause
+    const failed = new Map<string, unknown>();
+    const close = async (driver: OrmDriver, closing: () => Promise<unknown>) => {
+      try {
+        await closing();
+      } catch (err) {
+        if (!failed.has(driver.Options.Name)) failed.set(driver.Options.Name, err);
       }
+    };
+
+    // an Orm made without its constructor (test doubles) has no Runtime and no Replicas map
+    for (const [name, { driver }] of [...(this.Runtime ?? [])]) {
+      await close(driver, () => this.removeConnection(name));
+    }
+
+    for (const driver of [...this.Connections.values(), ...[...(this.Replicas?.values() ?? [])].flat()]) {
+      driver.Lifecycle.stopHealthCheck();
+      await close(driver, () => driver.disconnect());
+      driver.Transactions.releaseStorage();
+    }
+
+    if (failed.size > 0) {
+      const messages = [...failed].map(([name, err]) => `${name}: ${errorMessage(err)}`);
+      throw new AggregateError(failed.values(), `ORM connections failed to close: ${messages.join('; ')}`);
     }
   }
 }
