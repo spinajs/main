@@ -17,17 +17,15 @@ Stream an incoming file straight into a provider, refuse it once it grows past a
 ## Steps
 
 1. Open an exclusive write stream: `writeStream(key, { exclusive: true })`. An existing key fails with `ResourceDuplicated` instead of being overwritten.
-2. Pipe the body through a `ByteLimitStream` and a `DigestStream` into it. The limit fails the pipeline with `LimitExceeded` on the first chunk past `maxBytes`. The digest hashes every byte it passes on.
-3. Wait for `'close'` on the write stream, not only for the pipeline: on S3 the object is stored, and the middlewares' `after` hooks have run, only at `'close'`.
-4. Remove the partial file when the pipeline failed, unless the failure was `ResourceDuplicated`: then the file belongs to someone else.
+2. Pipe the body through a `ByteLimitStream` and a `DigestStream` into it with `pipeToClose()`. The limit fails it with `LimitExceeded` on the first chunk past `maxBytes`. The digest hashes every byte it passes on.
+3. Await it: it resolves on `'close'` of the write stream. On S3 the object is stored, and the middlewares' `after` hooks have run, only then.
+4. Remove the partial file when it failed, unless the failure was `ResourceDuplicated`: then the file belongs to someone else.
 5. Check the stored content with `isOfMimetype()`. It needs a local path, which `download()` gives: the file itself on `fsNative`, a local copy on remote providers.
 6. Read the digest only after the stream finished.
 
 ```ts sample
 import { ResourceDuplicated } from '@spinajs/exceptions';
-import { ByteLimitStream, DigestStream, getFs, isOfMimetype } from '@spinajs/fs';
-import { once } from 'node:events';
-import { pipeline } from 'node:stream/promises';
+import { ByteLimitStream, DigestStream, getFs, isOfMimetype, pipeToClose } from '@spinajs/fs';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
@@ -44,12 +42,9 @@ export async function storeInvoicePdf(body: NodeJS.ReadableStream, invoiceId: nu
   const limit = new ByteLimitStream(MAX_PDF_BYTES);
   const digest = new DigestStream('sha256');
   const out = await uploads.writeStream(key, { exclusive: true, contentType: 'application/pdf' });
-  const done = once(out, 'close'); // rejects on 'error'
-  done.catch(() => undefined);
 
   try {
-    await pipeline(body, limit, digest, out);
-    await done;
+    await pipeToClose([body, limit, digest], out);
   } catch (err) {
     if (!(err instanceof ResourceDuplicated)) await uploads.rm(key);
     throw err;
@@ -84,7 +79,7 @@ See [Streams](../12-streams.md), [Write stream options](../02-file-operations.md
 
 ## Pitfalls
 
-- **Waiting for `pipeline()` alone.** It resolves on the destination's `'finish'`, before an S3 object is stored. Wait for `'close'` too.
+- **`pipeline()` instead of `pipeToClose()`.** It resolves on the destination's `'finish'`, before an S3 object is stored.
 - **Reading `digest()` on `'data'`.** The digest exists only after the input ended.
 - **Deleting after `ResourceDuplicated`.** That error means the key holds another upload's file. Removing it destroys data you did not write.
 - **`fsFTP` rejects every `writeStream()`** with `MethodNotImplemented`. Write the body to a local temp file first and `upload()` it there. `fsOneDrive` does that itself: it stages the body in `fs-temp`.
