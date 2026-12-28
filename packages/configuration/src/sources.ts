@@ -223,14 +223,7 @@ export abstract class BaseFileSource extends ConfigurationSource {
 
     this.ProjectDirs = projectConfigDirs(process.cwd(), this.RunApp, this.appBaseDir, this.CustomConfigPaths);
 
-    // try to find root folder with node_modules
-    // on server environment
-    const bPath = findBasePath(process.cwd());
-
-    // if we cannot find node_modules folders and base path
-    // assume that process working dir is base path
-    // eg. on electron environment
-    this.BasePath = bPath === null ? process.cwd() : bPath;
+    this.BasePath = findBasePath(process.cwd());
   }
 
   /** The manifest whose package config files replace the package dir globs, when the effective mode uses one. */

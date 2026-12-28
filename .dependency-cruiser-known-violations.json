@@ -75,43 +75,6 @@
   },
   {
     "type": "cycle",
-    "from": "packages/di/src/container.ts",
-    "to": "packages/di/src/decorators.ts",
-    "unresolvedTo": "./decorators.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-circular"
-    },
-    "cycle": [
-      {
-        "name": "packages/di/src/decorators.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      },
-      {
-        "name": "packages/di/src/root.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      },
-      {
-        "name": "packages/di/src/container.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      }
-    ]
-  },
-  {
-    "type": "cycle",
     "from": "packages/di/src/helpers.ts",
     "to": "packages/di/src/interfaces.ts",
     "unresolvedTo": "./interfaces.js",

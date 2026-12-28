@@ -192,8 +192,15 @@ describe('SqliteDatetimeValueConverter', () => {
   });
 
   it('writes ISO text to a column whose type is not numeric', () => {
-    for (const Type of ['DATETIME', 'datetime', 'TIMESTAMP', 'DATE', 'TEXT', 'varchar(32)', 'BLOB', '']) {
+    for (const Type of ['DATETIME', 'datetime', 'TIMESTAMP', 'TEXT', 'varchar(32)', 'BLOB', '']) {
       expect(c.toDB(at, undefined, column(Type)), Type).to.equal('2026-11-13T23:26:44.654Z');
+    }
+  });
+
+  it('writes the calendar day to a DATE column, whatever the case of its declared type', () => {
+    const early = DateTime.fromISO('2026-06-01T00:30:00+14:00', { setZone: true });
+    for (const Type of ['DATE', 'date']) {
+      expect(c.toDB(early, undefined, column(Type)), Type).to.equal('2026-06-01');
     }
   });
 

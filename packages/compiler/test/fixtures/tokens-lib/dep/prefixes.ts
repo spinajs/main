@@ -1,2 +1,0 @@
-const Q = 'billing';
-export {};

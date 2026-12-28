@@ -115,6 +115,8 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 
 `toDB()` of a select validates every sort column: a column that is neither a non-virtual model column, a select alias, a declared `orderable()` alias nor a relation sort throws `InvalidArgument`. A query that selects a `RawQuery` and declares no `orderable()` alias skips the check. A builder with no model skips it.
 
+Where `NULL` sorts, and the order of text, depend on the database: see [Differences between databases](33-database-differences.md).
+
 ### Other select members
 
 | Member | Effect |

@@ -101,6 +101,7 @@ Details and every option: [File uploads](../08-file-uploads.md) and [Upload midd
 
 ## Pitfalls
 
+- The download route of this sample does not check that the file belongs to the ticket: any ticket number with a known file id returns it. Store the ids of the upload answer with the ticket and look the file up there first, above all when access depends on the ticket.
 - `Name` and `Type` come from the client. Never build a path from `Name` and never trust `Type`; check the content with `FileValidationMiddleware` and read `Info.MimeType`.
 - Set `maxFileSize` on every upload route: the formidable default is 200 MB. It limits all files of the request together, not each file.
 - Without `fs` or an uploader, the files stay in the temporary directory after a successful request. So do files in form fields the route does not declare. Move what you keep, and clean the directory regularly.

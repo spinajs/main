@@ -1,8 +1,23 @@
 import { createHash } from 'node:crypto';
 import type { Hash } from 'node:crypto';
 import { Transform } from 'node:stream';
-import type { TransformCallback } from 'node:stream';
+import type { TransformCallback, Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { InvalidArgument, InvalidOperation, LimitExceeded } from '@spinajs/exceptions';
+
+/**
+ * Pipes `streams` in their order into a stream of writeStream() and resolves on its 'close', when the file is stored:
+ * a remote upload can still fail after 'finish', where pipeline() already resolved. Rejects with the first error.
+ */
+export async function pipeToClose(streams: readonly (NodeJS.ReadableStream | NodeJS.ReadWriteStream)[], target: Writable): Promise<void> {
+  const closed = new Promise<void>((resolve, reject) => {
+    target.on('error', reject);
+    target.once('close', () => resolve());
+  });
+  closed.catch(() => undefined);
+  await pipeline([...streams, target]);
+  await closed;
+}
 
 /** Passes every byte on unchanged and hashes it on the way. */
 export class DigestStream extends Transform {

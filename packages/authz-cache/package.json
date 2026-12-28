@@ -20,7 +20,7 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\"",
@@ -48,7 +48,8 @@
     "@spinajs/authz": "3.0.23",
     "@spinajs/cache": "3.0.23",
     "@spinajs/di": "3.0.23",
-    "@spinajs/log-common": "3.0.23"
+    "@spinajs/log-common": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
     "@spinajs/authz-testing": "3.0.23",

@@ -1,4 +1,5 @@
 import { DI, Injectable } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { LruTtlCache, settleWithin, singleFlight, SystemClock, TaskTracker } from '@spinajs/util';
 import type { Clock } from '@spinajs/util';
@@ -30,7 +31,7 @@ interface PlanOutcome {
 
 /** Driver errors embed the statement's bindings, so their text is kept only where bindings are. */
 function describeError(err: unknown, withMessage: boolean): string {
-  const name = err instanceof Error ? err.constructor.name : typeof err;
+  const name = errorClassOf(err);
   return withMessage && err instanceof Error ? `${name}: ${err.message}` : name;
 }
 

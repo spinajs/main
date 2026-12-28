@@ -86,8 +86,9 @@ function checkIds(bundle: EvidenceBundle): void {
 /**
  * Writes `<section>.json` per section, `README.md` (the controls table) and `index.json` (window, hashes, sha256 per file,
  * notes) into `dir`, which must be missing or empty: a file left from an earlier bundle would read as part of this one.
+ * `gaps` has one line per section with gaps, as the README lists them.
  */
-export async function writeEvidence(bundle: EvidenceBundle, dir: string): Promise<{ readonly files: readonly string[] }> {
+export async function writeEvidence(bundle: EvidenceBundle, dir: string): Promise<{ readonly files: readonly string[]; readonly gaps: readonly string[] }> {
   checkIds(bundle);
   await mkdir(dir, { recursive: true });
   if ((await readdir(dir)).length > 0) throw new InvalidArgument(`compliance: ${dir} is not empty; write each bundle into a new directory`);
@@ -103,5 +104,6 @@ export async function writeEvidence(bundle: EvidenceBundle, dir: string): Promis
     notes: bundle.notes,
   };
   await writeFile(join(dir, 'index.json'), json(index), { encoding: 'utf8', flag: 'wx' });
-  return { files: [...contents.map(([file]) => file), 'index.json'] };
+  const gaps = bundle.sections.map((s) => ({ id: s.id, found: gapsOf(s) })).filter((s) => s.found.length > 0);
+  return { files: [...contents.map(([file]) => file), 'index.json'], gaps: gaps.map((s) => `${s.id}: ${s.found.join(', ')}`) };
 }
