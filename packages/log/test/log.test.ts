@@ -306,6 +306,15 @@ describe("logger tests", function () {
     expect(spy.args[1][0]).to.contain("INFO flag false (test-format)");
   });
 
+  it("keeps an undefined first argument when others follow", () => {
+    const spy = sinon.spy(TestTarget.prototype, "sink");
+    const log = logger("test-format");
+
+    log.info("user %s did %s", undefined, "login");
+
+    expect(spy.args[0][0]).to.contain("INFO user undefined did login (test-format)");
+  });
+
   it("Should write log only with specified level", () => {
     const log = logger("test-level");
     const spy = sinon.spy(TestLevel.prototype, "write");
