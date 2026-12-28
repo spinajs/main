@@ -47,6 +47,24 @@ describe('Session data codec (encodeSessionData / decodeSessionData)', () => {
     expect(meta.get('k')).to.equal('v');
   });
 
+  it('round-trips a Date as a Date, from the JSON text and from a parsed json column', () => {
+    const when = new Date('2026-03-04T05:06:07.089Z');
+    const encoded = encodeSessionData(new Map<string, unknown>([['when', when], ['nested', { list: [when] }]]));
+
+    for (const restored of [decodeSessionData(encoded), decodeSessionData(JSON.parse(encoded))]) {
+      expect(restored.get('when')).to.be.instanceOf(Date);
+      expect(restored.get('when')).to.deep.equal(when);
+      expect(restored.get('nested')).to.deep.equal({ list: [when] });
+    }
+  });
+
+  it('still loads a session stored before a Date was tagged: the value stays the ISO string', () => {
+    const stored = '{"dataType":"Map","value":[["when","2026-03-04T05:06:07.089Z"]]}';
+
+    expect(decodeSessionData(stored).get('when')).to.equal('2026-03-04T05:06:07.089Z');
+    expect(decodeSessionData(JSON.parse(stored)).get('when')).to.equal('2026-03-04T05:06:07.089Z');
+  });
+
   it('decodes an empty map', () => {
     const restored = decodeSessionData(encodeSessionData(new Map()));
     expect(restored).to.be.instanceOf(Map);

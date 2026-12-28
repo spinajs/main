@@ -75,7 +75,7 @@ export function inBrand<T>(brand: string, work: () => T): T {
 }
 ```
 
-A name that is not a valid branch name is ignored, and the read gets the shared values. That is why `inBrand` checks it first.
+With a name that is not a valid branch name, every read of a root a branch sets throws `InvalidArgument`. That is why `inBrand` checks it first.
 
 ## Related
 

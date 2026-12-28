@@ -54,7 +54,7 @@ sequenceDiagram
 | | `content-type: application/json` | always |
 | | `receipt: <uuid>` | always, a new id per attempt |
 | `JobId` | `correlation-id` | `JobId` is set; `QueueService` sets it on every job |
-| `Persistent` | `persistent: true` | `Persistent` is `true`; `QueueJob.emit()` defaults it to `true`, `QueueEvent.emit()` does not |
+| `Persistent` | `persistent: true` | `Persistent` is `true`; `QueueJob.emit()` and the `QueueJob` constructor default it to `true`, `QueueEvent.emit()` does not |
 | `Priority` | `priority` | `Priority` is not `0` |
 | `ScheduleDelay` | `AMQ_SCHEDULED_DELAY` | set and not `0` |
 | `SchedulePeriod` | `AMQ_SCHEDULED_PERIOD` | set and not `0` |
@@ -192,7 +192,7 @@ export class TenantStompClient extends StompQueueClient {
 ## Important behaviour
 
 - `emit()` resolves only after a broker receipt on **every** routed channel. With a list route, a failure on one channel rejects `emit()` while the others may already be published.
-- A retry re-sends the message with a new receipt id. A receipt that arrives after its timeout leaves a duplicate on the broker; consumers get it twice. `QueueService` skips a job whose tracking row is already terminal (`queue.deduplicate`, default `true`); make event handlers idempotent.
+- A retry re-sends the message with a new receipt id. A receipt that arrives after its timeout leaves a duplicate on the broker; consumers get it twice. `QueueService` skips a job whose tracking row is already terminal (`queue.deduplicate`, default `true`), except a repeating job: the duplicate of a `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` message is a second schedule, and [every occurrence runs twice](../queue/01-events-and-jobs.md#important-behaviour). Make event handlers idempotent.
 - Worst case, one `emit()` takes `(emitRetries + 1) × receiptTimeout` plus the backoff delays: about 21 s with the defaults.
 - A message emitted while disconnected is buffered with no limit and no timeout. Its promise stays pending until the next connect or until `dispose()`, which rejects it. With `reconnectDelay: 0` it stays pending.
 - Buffered messages are flushed concurrently on connect; their order on the broker is not guaranteed.
@@ -203,7 +203,7 @@ export class TenantStompClient extends StompQueueClient {
 ## Best practices
 
 - Route every job type to its own `/queue/...` channel; see [Consuming](03-consuming-retries-and-dead-letters.md#important-behaviour) for why channels must not be shared.
-- Keep `Persistent: true` on jobs (the `QueueJob.emit()` default). Set it on events only when losing one on a broker restart matters.
+- Keep `Persistent: true` on jobs (the default of `QueueJob.emit()` and of the `QueueJob` constructor). Set it on events only when losing one on a broker restart matters.
 - Lower `receiptTimeout` and `emitRetries` for request paths that emit inline, so a slow broker does not hold the HTTP response for 20 s.
 - Use `ScheduleDelay` for one-off delays and `ScheduleCron` for recurring jobs only on ActiveMQ with the scheduler on.
 

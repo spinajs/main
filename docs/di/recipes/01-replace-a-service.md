@@ -111,7 +111,7 @@ See [Registering services](../01-registering-services.md#replacing-a-registered-
 
 - **Registering after the first resolve.** A singleton already built stays in the cache and in every object it was injected into. Register at the top of your entry file, before bootstrap.
 - **Two classes with the same name.** Keys are class names, so registering two different classes named `PasswordHasher` under one key throws `BindException`. Give every injectable class a unique name.
-- **Registering under the concrete class.** `DI.register(PepperedHasher).as(Sha256Hasher)` only reaches code that injects `Sha256Hasher`. Register under the contract consumers inject.
+- **Registering under the concrete class.** `DI.register(PepperedHasher).as(Sha256Hasher)` puts your class in the place of `Sha256Hasher` only: code that injects the contract gets it as long as `Sha256Hasher` is the last registration there, and loses it when another package registers its own class under `PasswordHasher`. Register under the contract to replace the service. Use the concrete class to replace one member of a list, see [Change or replace a shipped engine](../../templates/recipes/04-change-a-shipped-engine.md).
 
 ## See also
 
