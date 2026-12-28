@@ -2,9 +2,8 @@
  * Defining your own global variable.
  *
  * Extend `ConfigVariable` and register it with `@Injectable(ConfigVariable)`.
- * On the first format() call every registered ConfigVariable is resolved from
- * the DI container and cached, so your variable becomes usable as `${name}`
- * everywhere — including inside configuration files.
+ * format() resolves every registered ConfigVariable from the DI container, so
+ * your variable becomes usable as `${name}` in every layout.
  *
  * REGISTRATION IS REQUIRED AND MUST USE THE BASE TYPE:
  *   - `@Injectable(ConfigVariable)` registers the class under the

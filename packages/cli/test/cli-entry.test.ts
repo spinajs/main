@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -153,6 +153,50 @@ describe('the cli entry point', function () {
       noStack(result.stderr);
     });
 
+    it('prints the configuration as JSON on stdout', () => {
+      const result = run('configuration:dump', '-p', 'system.cli');
+      expect(result.status, result.stderr).to.equal(0);
+      expect(JSON.parse(result.stdout)).to.deep.equal({ imports: [] });
+    });
+
+    it('prints what upgrade would change', () => {
+      mkdirSync(join(cwd, 'src'));
+      writeFileSync(join(cwd, 'src', 'a.ts'), "import x from '@spinajs/http/lib/mjs/index.js';\nexport const y = x;\n");
+      writeFileSync(join(cwd, 'tsconfig.json'), '{ "compilerOptions": { "module": "node16", "moduleResolution": "node16" }, "include": ["src"] }');
+
+      const result = run('upgrade', '--to', '4', '--dry-run');
+      expect(result.status, result.stderr).to.equal(0);
+      expect(result.stdout).to.include('would change src/a.ts');
+    });
+
+    it('upgrades an app whose compiled configuration does not load in this version', () => {
+      mkdirSync(join(cwd, 'lib', 'config'), { recursive: true });
+      writeFileSync(join(cwd, 'lib', 'config', 'app.js'), "import { DI } from '@spinajs/di';\nDI.setESMModuleSupport();\nexport default {};\n");
+      writeFileSync(join(cwd, 'lib', 'config', 'system.js'), "console.log('app config imported');\nexport default { system: { manifest: { mode: 'require' } } };\n");
+      symlinkSync(diPackage, join(cwd, 'node_modules', '@spinajs', 'di'), 'junction');
+      writeFileSync(join(cwd, 'index.ts'), "import { DI } from '@spinajs/di';\nDI.setESMModuleSupport();\n");
+      writeFileSync(join(cwd, 'tsconfig.json'), '{ "compilerOptions": { "module": "node16", "moduleResolution": "node16" }, "files": ["index.ts"] }');
+
+      const result = run('upgrade', '--to', '4');
+      expect(result.status, result.stderr).to.equal(0);
+      expect(result.stdout).to.not.include('app config imported');
+      expect(readFileSync(join(cwd, 'index.ts'), 'utf8')).to.not.include('setESMModuleSupport');
+    });
+
+    it('sends no usage data from upgrade, which cannot read the opt-out in the app config', () => {
+      writeFileSync(join(cwd, 'index.ts'), 'export {};\n');
+      writeFileSync(join(cwd, 'tsconfig.json'), '{ "files": ["index.ts"] }');
+      // The ping runs in the background, and the bin would exit before it says anything.
+      writeFileSync(join(cwd, 'late-exit.mjs'), 'const exit = process.exit.bind(process);\nprocess.exit = (code) => void setTimeout(() => exit(code), 2000);\n');
+      // A bare environment has none of the variables that switch usage data off; the debug switch prints the event instead of sending it.
+      const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, APPDATA: cwd, XDG_CONFIG_HOME: cwd, APP_ENV: 'dev', SPINAJS_USAGE_DEBUG: '1' };
+
+      const result = spawnSync(process.execPath, ['--import', './late-exit.mjs', entry, 'upgrade', '--to', '4'], { cwd, encoding: 'utf8', env });
+      expect(result.status, result.stderr).to.equal(0);
+      expect(result.stderr).to.not.include('usage data');
+      expect(existsSync(join(cwd, 'spinajs', 'usage.json'))).to.equal(false);
+    });
+
     describe('system.cli.imports', () => {
       const configure = (imports: unknown) => {
         mkdirSync(join(cwd, 'lib', 'config'), { recursive: true });
@@ -209,6 +253,54 @@ describe('the cli entry point', function () {
         expect(result.stderr).to.include('system.cli.imports must be array');
         expect(result.stdout).to.not.include('imported db');
       });
+    });
+  });
+
+  describe('in an application with a log target', () => {
+    beforeEach(() => {
+      cwd = mkdtempSync(join(tmpdir(), 'spinajs-cli-log-'));
+      mkdirSync(join(cwd, 'node_modules', '@spinajs'), { recursive: true });
+      for (const name of ['cli', 'di', 'fs', 'log']) {
+        symlinkSync(join(cliPackage, '..', name), join(cwd, 'node_modules', '@spinajs', name), 'junction');
+      }
+      writeFileSync(join(cwd, 'package.json'), '{ "name": "app", "type": "module" }');
+      mkdirSync(join(cwd, 'lib', 'config'), { recursive: true });
+    });
+
+    const configure = (target: object, setup: string) => {
+      const config = { system: { cli: { imports: ['./lib/setup.js'] } }, logger: { targets: [{ name: 'Target', ...target }], rules: [{ name: '*', level: 'info', target: 'Target' }] } };
+      writeFileSync(join(cwd, 'lib', 'config', 'app.js'), `export default ${JSON.stringify(config)};`);
+      writeFileSync(join(cwd, 'lib', 'setup.js'), `import { DI } from '@spinajs/di';\nimport { LogTarget } from '@spinajs/log';\nimport { fsService } from '@spinajs/fs';\n${setup}`);
+    };
+    const fileTarget = { type: 'FileTarget', options: { path: 'logs/app.log' } };
+
+    it('writes the buffered lines before it exits, and keeps the exit code', () => {
+      configure(fileTarget, 'await DI.resolve(fsService);\nprocess.exitCode = 2;');
+
+      const result = run('--version');
+      expect(result.status, result.stderr).to.equal(2);
+      expect(readFileSync(join(cwd, 'logs', 'app.log'), 'utf8')).to.include('Welcome to spinajs cli...');
+    });
+
+    it('succeeds when the file cannot be written', () => {
+      configure(fileTarget, 'await DI.resolve(fsService);');
+      writeFileSync(join(cwd, 'logs'), '');
+
+      const result = run('--version');
+      expect(result.status, result.stderr).to.equal(0);
+    });
+
+    it('does not wait for a target whose flush never ends', () => {
+      // The interval keeps the process alive, as an open connection would.
+      configure({ type: 'StuckTarget' }, `DI.register(class StuckTarget extends LogTarget {
+  write() {}
+  forceFlush() { console.log('flush asked'); return new Promise(() => {}); }
+}).as('StuckTarget');
+setInterval(() => {}, 1000);`);
+
+      const result = run('--version');
+      expect(result.status, result.stderr).to.equal(0);
+      expect(result.stdout).to.include('flush asked');
     });
   });
 });

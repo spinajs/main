@@ -2,10 +2,10 @@ import { expect } from 'chai';
 import type { ParamEntry } from '@spinajs/manifest';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('route argument kinds of @spinajs/http', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const [uploads] = extractControllers(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith('param-kinds.ts'))!);
   const param = (handler: string, name: string): ParamEntry => uploads.routes.find((r) => r.handler === handler)!.params.find((p) => p.name === name)!;
@@ -36,7 +36,7 @@ describe('route argument kinds of @spinajs/http', () => {
 });
 
 describe('route argument kinds of @spinajs/http: the edges of each rule', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const routesOf = (file: string) => extractControllers(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith(file))!)[0].routes;
   const [kinds, cases, lookalike] = [routesOf('/param-kinds.ts'), routesOf('param-kinds-cases.ts'), routesOf('param-kinds-lookalike.ts')];

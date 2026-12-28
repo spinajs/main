@@ -49,7 +49,7 @@ The server converts query, path, header and cookie values to the type of the sch
 | --- | --- |
 | `coerceNumber`, `coerceInteger`, `coerceString`, `coerceBoolean`, `coerceNull`, `coerceArray` | to one type: `coerceNumber('2')` is `2`, `coerceBoolean('true')` is `true`, `coerceArray('a')` is `['a']` |
 | `ajvCoerce(value, types)` | to the first of `types` that fits, in the order given |
-| `numberArgument`, `booleanArgument` | a whole route argument typed `number` or `boolean`. `''` and `null` are an absent number, and every text but `true` is `false` |
+| `numberArgument`, `booleanArgument` | a whole route argument typed `number` or `boolean`. `''` and `null` are an absent number and a `false` boolean. For a boolean, `1` and `0` count as `true` and `false`, also as text; the server refuses any other value, so it is returned unchanged |
 
 The rest of the entry point (`replayLocal`, `finiteReplay`, `coerceIn`, `dataRef` and others) serves the generated schemas and has no use outside them.
 

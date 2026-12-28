@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import { Wrapper } from '@spinajs/orm';
 import { MySqlOrmDriver } from '../src/index.js';
 
-describe('mysql Wrapper.Text', function () {
+describe('mysql Wrapper', function () {
   this.timeout(15000);
 
   let driver: MySqlOrmDriver;
@@ -16,6 +16,11 @@ describe('mysql Wrapper.Text', function () {
 
   afterEach(() => {
     DI.clearCache();
+  });
+
+  it('casts Wrapper.DateTime() to DATETIME, and spells Wrapper.Date() as DATE()', () => {
+    expect(driver.select().from('t', 'i').where(Wrapper.DateTime('At'), '<', 'x').toDB().expression).to.contain('CAST(`i`.`At` AS DATETIME(6)) < ?');
+    expect(driver.select().from('t').where(Wrapper.Date('At'), '=', 'x').toDB().expression).to.contain('DATE(`At`) = ?');
   });
 
   it('casts to CHAR in where() and whereIn()', () => {

@@ -157,7 +157,7 @@ writeOrders.execute(async () => ({ id: 'A-2' })).then(console.log);
 
 ## Strategy hooks
 
-Each hook is a function option of a built-in strategy. Hooks are awaited inline; a hook that throws fails the call. `OnTimeout` must not throw: it runs in the timer, outside the call.
+Each hook is a function option of a built-in strategy. Hooks are awaited inline; a hook that throws fails the call.
 
 | Hook | Strategy | Called | Returns |
 | --- | --- | --- | --- |
