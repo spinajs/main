@@ -2,10 +2,10 @@ import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractConfigUsages } from '../../src/extractors/config.js';
 import { extractServices } from '../../src/extractors/services.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('named-service injections', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('named-services.ts'))!;
 

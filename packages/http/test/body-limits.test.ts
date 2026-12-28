@@ -1,10 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
+import { gzipSync } from 'node:zlib';
 import { Intl } from '@spinajs/intl';
 
 import type express from 'express';
 
-import { httpApp, req, TestConfiguration } from './common.js';
+import { appOrigin, httpApp, req, TestConfiguration } from './common.js';
 import { BaseController, BasePath, Body, BodyLimits, Controllers, HttpServer, Ok, parseBodyLimit, Post, RawBody, RouteIndex } from '../src/index.js';
 import { EntityTooLargeException } from '../src/exceptions.js';
 import { lookUpRoutesIn } from '../src/reply-pipeline.js';
@@ -103,6 +104,13 @@ describe('Per-path body limits', function () {
   it('applies the limit to urlencoded bodies', async () => {
     const res = await req().post('auth/login').type('form').send({ pad: 'x'.repeat(20 * 1024) });
     expect(res.status).to.eq(413);
+  });
+
+  it('measures a compressed body inflated', async () => {
+    const headers = { 'content-type': 'application/json', 'content-encoding': 'gzip' };
+    const post = (bytes: number) => fetch(appOrigin() + '/auth/login', { method: 'POST', headers, body: gzipSync(JSON.stringify(body(bytes))) });
+    expect((await post(10 * 1024)).status).to.eq(200);
+    expect((await post(20 * 1024)).status).to.eq(413);
   });
 
   it('applies the limit to a declared length of any content type', async () => {
