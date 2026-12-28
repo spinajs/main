@@ -5,6 +5,7 @@ import 'mocha';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as sinon from 'sinon';
 import { DEFAULT_MIGRATION_DIRS, DiRegistryMigrationSource, FilesystemMigrationSource, MIGRATION_DI_SOURCE, Migration, OrmDriver, OrmException, OrmMigration } from '../src/index.js';
 import { ConnectionConf, ormApp, logText } from './misc.js';
@@ -104,6 +105,26 @@ describe('FilesystemMigrationSource under prod', () => {
     expect(await discover()).to.have.lengthOf(0);
 
     MigrationSourcesConf.Dirs = [FIXTURES];
+  });
+
+  it('scans a directory whose path holds glob syntax, and skips a listed file', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spinajs-migrations-'));
+    const orm = pathToFileURL(path.resolve('src', 'interfaces.js')).href;
+    const names = ['app[x]', 'app{a,b}', 'app+(a)'].map((dir, i) => {
+      const name = `GlobCharacters${i}_2026_07_29_10_20_00`;
+      fs.mkdirSync(path.join(root, dir));
+      fs.writeFileSync(path.join(root, dir, `${name}.mjs`), `import { OrmMigration } from '${orm}';\nexport class ${name} extends OrmMigration {}\n`);
+      return name;
+    });
+
+    try {
+      const file = path.join(root, 'app[x]', `${names[0]}.mjs`);
+      MigrationSourcesConf.Dirs = [...['app[x]', 'app{a,b}', 'app+(a)'].map((dir) => path.join(root, dir)), file];
+      expect((await discover()).map((f) => f.name)).to.deep.equal(names);
+    } finally {
+      MigrationSourcesConf.Dirs = [FIXTURES];
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('refuses an APP_ENV that is not a plain identifier rather than silently building a broken glob', async () => {
