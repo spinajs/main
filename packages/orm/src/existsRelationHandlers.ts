@@ -9,7 +9,6 @@ import type { WhereBuilder } from './builders/where.js';
 import { extractModelDescriptor } from './descriptor.js';
 import type { WhereFunction } from './types.js';
 import { quoterOf } from './quoting.js';
-import type { IdentifierQuoter } from './quoting.js';
 
 /**
  * Strategy that builds the EXISTS / NOT EXISTS clause for one relation type.
@@ -28,28 +27,6 @@ export abstract class ExistsRelationHandler {
    *   that writes its condition on `builder` itself has to negate that condition on its own.
    */
   public abstract apply<R>(builder: WhereBuilder<any>, rel: IRelationDescriptor, relationName: string, callback?: WhereFunction<R>, negated?: boolean): ISelectQueryBuilder | undefined;
-}
-
-/**
- * Resolves the correlated source column a to-many relation joins on, eg. `"users"."Id"` in the
- * driver's own quoting: the relation's `PrimaryKey`, the model's key when the relation names none.
- * Falls back to the source descriptor's `TableName` when neither the builder nor its parent
- * has an alias set, matching the legacy behaviour of `whereExist` / `whereNotExists`.
- */
-function sourcePKeyRef(quoter: IdentifierQuoter, builder: WhereBuilder<any>, tDesc: { TableName: string; PrimaryKey: string[] }, rel: IRelationDescriptor): string {
-  return sourceColumnRef(quoter, builder, tDesc, rel.PrimaryKey ?? tDesc.PrimaryKey[0]);
-}
-
-/**
- * Resolves an arbitrary correlated column on the source side, eg. `"entries"."group_id"`.
- *
- * {@link RelationType.One} correlates on the source's FOREIGN key rather than its primary
- * key, so it cannot reuse {@link sourcePKeyRef}. Both share the alias resolution: the
- * builder's alias, its parent's, or the source table name.
- */
-function sourceColumnRef(quoter: IdentifierQuoter, builder: WhereBuilder<any>, tDesc: { TableName: string }, column: string): string {
-  const sourceAlias = builder.TableAlias ?? tDesc.TableName;
-  return `${quoter.quote(sourceAlias)}.${quoter.quote(column)}`;
 }
 
 /**
@@ -98,6 +75,32 @@ function existsAlias(builder: EnclosingQuery, table: string): string {
     free = `${alias}${level++}`;
   }
   return free;
+}
+
+/**
+ * A query of `model` under an alias of its own, correlated with `builder`: its `column` equals `sourceColumn` of the
+ * outer query, which is that query's model key when the relation names none.
+ */
+function correlatedQuery(builder: WhereBuilder<any>, model: IModelStatic, column: string, sourceColumn: string | undefined): ISelectQueryBuilder {
+  const source = (builder.Model as unknown as IModelStatic).getModelDescriptor();
+  const alias = existsAlias(builder, model.getModelDescriptor().TableName);
+  const relQuery = model.query().setAlias(alias).correlateWith(builder);
+
+  // lazy, so the outer alias is resolved at compile time - it may be assigned after the handler runs. Both sides stay
+  // alias-qualified so a callback that joins further tables cannot make the correlation column ambiguous.
+  //
+  // The predicate is pushed onto `this` - the builder the lazy statement is being compiled for - and NOT onto the
+  // captured `relQuery`: that made it disappear from any CLONE of this query, turning the EXISTS into an uncorrelated
+  // one that is true for every outer row.
+  relQuery.where(
+    Lazy.oF(function (this: ISelectQueryBuilder) {
+      const q = quoterOf(this);
+      const outer = correlationSource(this, builder).TableAlias ?? source.TableName;
+      this.where(new RawQuery(`${q.quote(alias)}.${q.quote(column)} = ${q.quote(outer)}.${q.quote(sourceColumn ?? source.PrimaryKey[0])}`));
+    }),
+  );
+
+  return relQuery;
 }
 
 /** The query a where-builder belongs to: a group's parents end at it. */
@@ -193,26 +196,7 @@ export class OneExistsRelationHandler extends ExistsRelationHandler {
      * joined table's columns into the outer result and turned an existence test into a
      * row-multiplying join.
      */
-    const tDesc = (builder.Model as unknown as IModelStatic).getModelDescriptor();
-    const alias = existsAlias(builder, rel.TargetModel.getModelDescriptor().TableName);
-
-    const relQuery = rel.TargetModel.query().setAlias(alias).correlateWith(builder);
-
-    // lazy, so the outer alias is resolved at compile time - it may be assigned after this
-    // handler runs. Both sides stay alias-qualified so a callback that joins further tables
-    // cannot make the correlation column ambiguous.
-    //
-    // The predicate is pushed onto `this` - the builder the lazy statement is being compiled
-    // for - and NOT onto the captured `relQuery`. Writing to the captured builder made the
-    // predicate disappear entirely from any CLONE of this query ( the clone compiled its own
-    // sub-builder while the closure kept appending to the original's ), turning the EXISTS
-    // into an uncorrelated one that is true for every outer row.
-    relQuery.where(
-      Lazy.oF(function (this: ISelectQueryBuilder) {
-        const q = quoterOf(this);
-        this.where(new RawQuery(`${q.quote(alias)}.${q.quote(rel.PrimaryKey)} = ${sourceColumnRef(q, correlationSource(this, builder), tDesc, rel.ForeignKey)}`));
-      }),
-    );
+    const relQuery = correlatedQuery(builder, rel.TargetModel, rel.PrimaryKey, rel.ForeignKey);
     markCorrelation(relQuery);
 
     callback.apply(relQuery);
@@ -228,19 +212,7 @@ export class ManyExistsRelationHandler extends ExistsRelationHandler {
   }
 
   public apply<R>(builder: WhereBuilder<any>, rel: IRelationDescriptor, _relationName: string, callback?: WhereFunction<R>): ISelectQueryBuilder {
-    const tDesc = (builder.Model as unknown as IModelStatic).getModelDescriptor();
-    const tableName = rel.TargetModel.getModelDescriptor().TableName;
-
-    // set alias to avoid conflicts in case of multiple relations to same model and to make
-    // sure that relation query is correct even if source query has alias
-    const alias = existsAlias(builder, tableName);
-    const relQuery = rel.TargetModel.query().setAlias(alias).correlateWith(builder);
-    relQuery.where(
-      Lazy.oF(function (this: ISelectQueryBuilder) {
-        const q = quoterOf(this);
-        this.where(new RawQuery(`${q.quote(alias)}.${q.quote(rel.ForeignKey)} = ${sourcePKeyRef(q, correlationSource(this, builder), tDesc, rel)}`));
-      }),
-    );
+    const relQuery = correlatedQuery(builder, rel.TargetModel, rel.ForeignKey, rel.PrimaryKey);
     markCorrelation(relQuery);
 
     if (callback) {
@@ -258,18 +230,7 @@ export class ManyToManyExistsRelationHandler extends ExistsRelationHandler {
   }
 
   public apply<R>(builder: WhereBuilder<any>, rel: IRelationDescriptor, _relationName: string, callback?: WhereFunction<R>): ISelectQueryBuilder {
-    const tDesc = (builder.Model as unknown as IModelStatic).getModelDescriptor();
-    const junctionModel = rel.JunctionModel as unknown as IModelStatic;
-    const junctionTableName = junctionModel.getModelDescriptor().TableName;
-
-    const alias = existsAlias(builder, junctionTableName);
-    const relQuery = junctionModel.query().setAlias(alias).correlateWith(builder);
-    relQuery.where(
-      Lazy.oF(function (this: ISelectQueryBuilder) {
-        const q = quoterOf(this);
-        this.where(new RawQuery(`${q.quote(alias)}.${q.quote(rel.JunctionModelSourceModelFKey_Name!)} = ${sourcePKeyRef(q, correlationSource(this, builder), tDesc, rel)}`));
-      }),
-    );
+    const relQuery = correlatedQuery(builder, rel.JunctionModel as unknown as IModelStatic, rel.JunctionModelSourceModelFKey_Name!, rel.PrimaryKey);
 
     if (callback) {
       const joinTableAlias = nestedTargetAlias(builder, rel);
