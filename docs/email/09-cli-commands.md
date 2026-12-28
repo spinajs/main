@@ -13,7 +13,7 @@ The bin loads only what you tell it to: list a module that imports what the comm
 1. The CLI resolves `fsService` and then `EmailService`, whose senders look up `email.templateFs`.
 2. `EmailServer.execute()` calls `processDeferredEmails()`, which subscribes to `EmailSend` jobs on the queue routed by `queue.routing.EmailSend`.
 3. Each job is sent through the [send pipeline](01-sending-email.md#how-it-works).
-4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits. With the default route (`email-queue-black-hole`) there is no broker, and the command ends at once.
+4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits. With the default route (`email-queue-black-hole`) there is no broker, and the command receives no mail.
 
 ```sh
 spinajs email-server
