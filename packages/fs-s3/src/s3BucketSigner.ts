@@ -9,10 +9,11 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 @NewInstance()
 export class S3BucketSigner extends S3UrlSigner {
 
-    public async sign(path: string, until?: DateTime) {
+    public async sign(path: string, until?: DateTime, disposition?: string) {
         const command = new GetObjectCommand({
             Bucket: this.options.bucket,
             Key: path,
+            ResponseContentDisposition: disposition,
         });
 
         return getSignedUrl(this.options.s3Client, command, { expiresIn: this.getExpiresInSeconds(until) });

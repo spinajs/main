@@ -9,6 +9,8 @@ import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IOFail, InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { FsMiddleware, URI, _read, copy as copyHelper, fs, fsService, fsTemp, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
 import type { FsActionContext } from '@spinajs/fs';
+// The real logger, as in an application and as in the whole suite, where other files load it.
+import '@spinajs/log';
 import { Log } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
@@ -254,6 +256,15 @@ const OPERATIONS: Record<string, (f: fs, p: string) => Promise<unknown>> = {
 const DRIVE_OUTSIDE = process.platform === 'win32' ? join(root, 'outside', 'win.ini') : 'C:\\outside\\win.ini';
 const CLIMBS = ['../beta/secret.txt', 'a/../../beta/secret.txt', '..\\beta\\secret.txt', '../../../uploads/tenants/beta/secret.txt', 'x\0.txt', DRIVE_OUTSIDE];
 const MAPPED = ['/tenants/beta/secret.txt', '\\tenants\\beta\\secret.txt', join(uploads, 'tenants', 'beta', 'secret.txt'), '%2e%2e/beta/secret.txt', '\uff0e\uff0e/beta/secret.txt', '\u2025/beta/secret.txt', '', '.', '/'];
+
+describe('fsTenant', () => {
+  it('overrides every hook of fsWrapper: one left out would hand the backend a path without the prefix', () => {
+    const hooks = (type: { prototype: object }) => Object.getOwnPropertyNames(type.prototype).filter((name) => /^do[A-Z]/.test(name));
+
+    expect(hooks(fsWrapper)).to.include('doRead');
+    expect(hooks(fsTenant)).to.include.members(hooks(fsWrapper));
+  });
+});
 
 describe('files per tenant', function () {
   this.timeout(180000);
@@ -715,7 +726,7 @@ describe('files per tenant: the configuration at boot', function () {
     const cases: Array<[BootOptions, RegExp]> = [
       [{ config: { upload: { fs: { temp: 'other', files: 'uploads' } } } }, /fs "uploads" is a tenant provider, which the framework uses outside any tenant scope: upload\.fs\.files names it\. .*name a provider there that holds no tenant's files\.$/],
       [{ config: { email: { templateFs: 'docs' } } }, /fs "docs" is a tenant provider, .*email\.templateFs names it/],
-      [{ config: { logger: { targets: [{ name: 'file', type: 'FileTarget', options: { fs: 'other', archiveFs: 'uploads' } }] } } }, /logger\.targets\[0\]\.options\.archiveFs/],
+      [{ config: { logger: { targets: [{ name: 'file', type: 'FileTarget', options: { path: 'app.log', fs: 'other', archiveFs: 'uploads' } }], rules: [{ name: '*', level: 'trace', target: 'file' }] } } }, /logger\.targets\[0\]\.options\.archiveFs/],
       [{ providers: [{ service: 'fsTemp', name: 'tmp-docs', provider: 'docs', cleanup: false }] }, /backend of the temporary file system "tmp-docs"/],
       [{ providers: [{ service: 'fsTenant', name: '__fs_http_response_templates__', provider: 'other' }] }, /starts with __fs_/],
     ];

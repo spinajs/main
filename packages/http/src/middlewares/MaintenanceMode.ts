@@ -5,6 +5,7 @@ import { Config } from '@spinajs/configuration';
 import { HTTP_STATUS_CODE, LifecycleState, ServerMiddleware } from '../interfaces.js';
 import type { IMiddlewareContext, Response } from '../interfaces.js';
 import { RawJsonResponse } from '../response-methods/rawJson.js';
+import { underPath } from '../util/under-path.js';
 
 export interface IMaintenanceConfiguration {
   enabled: boolean;
@@ -15,13 +16,6 @@ export interface IMaintenanceConfiguration {
   message: string;
 }
 const SHUTTING_DOWN_BODY = Object.freeze({ error: Object.freeze({ code: 'shutting_down', message: 'The server is shutting down, try again' }) });
-
-// Express matches routes case-insensitively, so an allowed prefix must too.
-const underPath = (path: string, prefix: string): boolean => {
-  const p = path.toLowerCase();
-  const r = prefix.toLowerCase().replace(/\/+$/, '');
-  return p === r || p.startsWith(`${r}/`);
-};
 
 /** The part of `HttpServer` the lifecycle events carry that this middleware reads. */
 interface ILifecycleSource {

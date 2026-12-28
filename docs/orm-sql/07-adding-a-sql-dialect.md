@@ -72,7 +72,7 @@ Mandatory, because `SqlDriver` has no portable implementation:
 | `SqlExpressions` | Stores and migrations that write raw SQL resolve it; the base `OrmDriver.resolve()` registers throws `NotSupported` from every method. | `SqliteSqlExpressions`, `MySqlSqlExpressions`, `MsSqlSqlExpressions`, `PostgresSqlExpressions`; see [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `ServerResponseMapper` | Turns your insert result into `DbServerResponse`. The base `read()` throws `MethodNotImplemented`. `insertedKeys(response, insert)` reports the keys of the inserted rows; the default reads your `RETURNING` rows and nothing else. Override it when your dialect knows the keys another way; without `RETURNING` you must (see [Keys of inserted rows without RETURNING](#keys-of-inserted-rows-without-returning)). | one per driver |
 | `TableExistsCompiler` | Migrations and `createTableIfAbsent` ask it. | one per driver |
-| `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler` or your own |
+| `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler`, or a subclass that overrides `offsetWithoutLimit()` |
 | `CreateViewCompiler` | `SqlCreateViewQueryCompiler` refuses every optional clause. | a subclass per driver; see [View compiler hooks](06-view-compiler-hooks.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | Scheduled events. | `SqlEventQueryCompiler` (MySQL) or `UnsupportedEventQueryCompiler` / `UnsupportedDropEventQueryCompiler` |
 | `ClockQueryCompiler` | The SQL of `driver.clock()`. Subclass it and return the engine's SQL from `now()`, `ago(amount, unit)` and `epochMillis()` (a statement that reads the column `ms`); the base refuses with `NotSupported`. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
@@ -86,7 +86,7 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 | `ColumnQueryCompiler` | `SqlColumnQueryCompiler` | Needed by `createTable` and `alterTable`. Subclass for identity and type names. |
 | `AlterTableQueryCompiler`, `AlterColumnQueryCompiler` | `SqlAlterTableQueryCompiler`, `SqlAlterColumnQueryCompiler` | Override `_add()` / `_modify()` / `_rename()` / `IsStandaloneStatement` on the column compiler and `_renameTable()` on the table compiler as needed; throw `NotSupported` for what the engine lacks. |
 | `SchemaExistsCompiler`, `TablesInCompiler` | none | Your own: `schema().schemaExists()` and `tablesIn()`. |
-| `TableKeyOperations` | none | Your own: `dropUnique(columns)` in `alterTable()`, which needs the key's name from the catalog. |
+| `TableKeyOperations` | none | Your own: `dropUnique(columns)` in `alterTable()`, which needs the key's name from the catalog. The inherited `uniqueKeysOver()` finds the keys through your `CatalogReader`. |
 | `SchemaOperations` | none | Your own, when the engine has schemas: `createSchema()`, `dropSchema()`, `schemaComment()`. See [Schema builder](../orm/09-schema-builder.md). |
 | `MigrationLock` | `TableMigrationLock` (`@spinajs/orm`, registered by `OrmDriver`) | Replace it when the engine has a session lock (`GET_LOCK`, `pg_advisory_lock`, `sp_getapplock`). |
 | `SessionSettingsQueryCompiler`, `SessionSettingStatement`, `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler`, `RoleMembershipStatement`, `PolicyExistsStatement` | the `Unsupported*` classes, registered by `SqlDriver` | Replace them when the engine has transaction-local settings and row level security. |
@@ -94,7 +94,7 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `CURRENT_DATE()` is MySQL. |
 | `TableCloneQueryCompiler` | `SqlTableCloneQueryCompiler` | MySQL syntax (`CREATE TABLE ... LIKE`). |
 
-Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `OrderByQueryCompiler`, `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target).
+Override shared registrations the engine cannot run: `InsertQueryCompiler` (`RETURNING`, `OUTPUT`, `INSERT IGNORE`), `OrderByQueryCompiler`, `TableAliasCompiler` (schema prefix), `CreateDatabaseCompiler` / `DropDatabaseCompiler`, `InSetStatement`, `JoinStatement`, `DatetimeValueConverter`, `TextWrapper` (when `TEXT` is no `CAST` target), `DateWrapper` and `DateTimeWrapper` (when the engine has no `DATE()` or `DATETIME()` function).
 
 Override for speed or correctness when the engine allows it: `InStatement`, to bind a long `whereIn()` list as one parameter (`listExpression()`, `listBinding()`, `listThreshold`; see [Statements](03-statements.md#services-and-extension-points)), and `StartsWithStatement`, when the engine's `LIKE` has more wildcards than `%` and `_` (`pattern()`).
 
@@ -140,7 +140,8 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `TextWrapper` | (SqlDriver, `TEXT`) | `MySqlTextWrapper` (`CHAR`) | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | (SqlDriver, `TEXT`) |
 | `JoinStatement` | `SqlLiteJoinStatement` | (SqlDriver) | `MsSqlJoinStatement` | `PostgresJoinStatement` |
 | `WhereStatement` | (SqlDriver) | (SqlDriver) | `MsSqlWhereStatement` | (SqlDriver) |
-| `DateTimeWrapper` | (SqlDriver, `DATETIME()`) | (SqlDriver) | (SqlDriver) | `PostgresDateTimeWrapper` (`CAST(... AS TIMESTAMP)`) |
+| `DateTimeWrapper` | (SqlDriver, `DATETIME()`) | `MySqlDateTimeWrapper` (`CAST(... AS DATETIME(6))`) | `MsSqlDateTimeWrapper` (`CAST(... AS DATETIMEOFFSET)`) | `PostgresDateTimeWrapper` (`CAST(... AS TIMESTAMP)`) |
+| `DateWrapper` | (SqlDriver, `DATE()`) | (SqlDriver) | `MsSqlDateWrapper` (the UTC date) | (SqlDriver) |
 | Session settings and row level security compilers and statements | (SqlDriver, throw) | (SqlDriver, throw) | (SqlDriver, throw) | `Postgres*` |
 | Other | `SqliteModelToSqlConverter` as `ModelToSqlConverter` | | `MsSqlMigrationService` as `DefaultMigrationService` | `PostgresJsonValueConverter` as `JsonValueConverter` |
 
@@ -154,6 +155,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `nativeJson` | Whether the engine has a JSON column type; without it `json()` is stored as text. Migrations branch on it. Optional, defaults to `false`. | `false` | `true` | `false` | `true` |
 | `streaming` | Whether `stream()` may read from a cursor through `executeStreamOnDb()`. Without it `stream()` pages by keyset. Optional, defaults to `false`. | with read handles in WAL mode | `true` | `true` | `true` |
 | `upsertGuard` | Whether the `OnDuplicateQueryCompiler` honours `onDuplicate().whenSame()`; callers that depend on the guard refuse a driver without the flag. Optional, defaults to `false`. | `true` | `true` | `true` | `true` |
+| `upsertConflict` | Which unique keys can turn an upsert into an update: `'target'` only the columns `onDuplicate()` names, `'anyUnique'` every unique key of the table. The write capture finds the rows of an upsert with it; unset, it checks both, and more upserts are reported as unknown. Optional. | `'target'` | `'anyUnique'` | not set | `'target'` |
 | `millisecondDateTimes` | Whether the datetime columns the ORM creates keep milliseconds; without it callers compare instants to the second. Optional, defaults to `false`. | `true` | `true` | `false` | `true` |
 | `sessionSettings` | Whether the driver applies `SessionSettings` after `BEGIN` through a `SessionSettingsQueryCompiler` it registers. Set it only together with that registration: features such as tenant row level security send no settings to a driver without it. Optional, defaults to `false`. | `false` | `false` | `false` | `true` |
 | `tableIndexes`, `tableForeignKeys` | Whether the `CatalogReader` answers `schema().tableIndexes()` / `tableForeignKeys()`. Schema diff, the write capture and the migrations read them only where the flag is set. Optional, defaults to `false`. | `true` | `true` | `true` | `true` |
@@ -169,7 +171,7 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 - Register after `super.resolve()`: the container returns the last registration of a token.
 - Registrations live in `this.Container`, the driver's child container; other connections are unaffected.
 - `executeOnDb()` must read `this.Transactions.Current`: inside `driver.transaction()` every statement, including those `driver.Transactions` sends for nested savepoints, must use the transaction's connection.
-- `Lifecycle.withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it.
+- `Lifecycle.withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it. Return `false` also for `WriteOutcomeUnknown`, and throw it for a write that was sent (`!isRead(stmt, context)`) and got no answer, because the server may have run it.
 - `ITransactionContext.depth` is owned by the base class. A single-handle driver (SQLite) returns `{ depth: 0 }` from `_begin()` and declares `concurrentTransactions: false`, so the core never opens a second transaction on its handle.
 - The reader's `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.
 - The reader's `tableInfo()` must return `null` for a missing table, and never throw for one: `Orm.reloadTableInfo()` and the migration service read a missing table from the `null`, and `db.StrictTableCheck` turns it into the boot error.
@@ -239,7 +241,6 @@ import {
   IsolationLevel,
   ITransactionContext,
   ITransactionOptions,
-  LimitBuilder,
   LimitQueryCompiler,
   LiteralQuoter,
   OnDuplicateQueryCompiler,
@@ -255,6 +256,7 @@ import {
   Transactions,
   TruncateTableQueryCompiler,
   UniqueViolation,
+  WriteOutcomeUnknown,
 } from '@spinajs/orm';
 import type { IntervalUnit, RowLockMode, SqlFragment } from '@spinajs/orm';
 import {
@@ -262,6 +264,7 @@ import {
   SqlCreateViewQueryCompiler,
   SqlDriver,
   SqlInsertQueryCompiler,
+  SqlLimitQueryCompiler,
   SqlLiteralQuoter,
   SqlOnDuplicateQueryCompiler,
   SqlTruncateTableQueryCompiler,
@@ -370,26 +373,9 @@ export class AnsiTableExistsCompiler extends TableExistsCompiler {
 
 /** Bare OFFSET is valid here, so no stand-in LIMIT is needed. */
 @NewInstance()
-export class AnsiLimitQueryCompiler extends LimitQueryCompiler {
-  constructor(protected builder: LimitBuilder<unknown>) {
-    super();
-  }
-
-  public compile(): ICompilerOutput {
-    const { limit, offset } = this.builder.getLimits();
-    const bindings: unknown[] = [];
-    let expression = '';
-
-    if ((limit ?? 0) > 0) {
-      expression += ' LIMIT ?';
-      bindings.push(limit);
-    }
-    if ((offset ?? 0) > 0) {
-      expression += ' OFFSET ?';
-      bindings.push(offset);
-    }
-
-    return { expression, bindings };
+export class AnsiLimitQueryCompiler extends SqlLimitQueryCompiler {
+  protected offsetWithoutLimit(): string {
+    return '';
   }
 }
 
@@ -580,6 +566,10 @@ export class AnsiDbOrmDriver extends SqlDriver {
           return result.rows;
       }
     } catch (err) {
+      // the transport failed after the write was sent: the server may have run it
+      if (release && !this.isRead(stmt, context) && super.isRetryableError(err)) {
+        throw new WriteOutcomeUnknown(this.Options, stmt, params, err);
+      }
       throw mapAnsiError(err, this.Options, stmt, params);
     } finally {
       if (release) {
@@ -589,7 +579,10 @@ export class AnsiDbOrmDriver extends SqlDriver {
   }
 
   public isRetryableError(err: unknown): boolean {
-    return this.Transactions.Current ? false : super.isRetryableError(err);
+    if (this.Transactions.Current || err instanceof WriteOutcomeUnknown) {
+      return false;
+    }
+    return super.isRetryableError(err);
   }
 
   public async connect(): Promise<OrmDriver> {
