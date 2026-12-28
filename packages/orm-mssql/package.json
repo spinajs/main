@@ -50,12 +50,12 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
+    "@spinajs/configuration": "3.0.23",
     "@types/mssql": "^8.1.2",
     "chai": "^4.3.7",
     "chai-as-promised": "^7.1.1"
   },
   "dependencies": {
-    "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/orm-sql": "3.0.23",
