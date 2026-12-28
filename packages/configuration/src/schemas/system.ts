@@ -30,7 +30,7 @@ export const SYSTEM_CONFIGURATION_SCHEMA = {
           type: 'string',
           enum: ['off', 'prefer', 'require'],
           default: 'off',
-          description: 'off: directory scans only. prefer: manifest entries first, scans for what the manifest lacks. require: manifest only; a missing manifest or section fails the boot.',
+          description: 'off: directory scans only. prefer: the manifest when the file exists and its hash matches, else directory scans. require: manifest only; a missing manifest or section fails the boot.',
         },
       },
     },

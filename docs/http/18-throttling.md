@@ -183,7 +183,7 @@ A request naming an unknown tenant is refused before any `@RateLimit` counts it,
 
 An application's own `IdempotencyScopePart` (an API key, a client id read from a header) never enters a rate-limit key: a client could choose its value and get one budget per value. A limit per one of the application's own values is a `key`.
 
-A limit read from configuration (`@RateLimit({ config })`) is read once, when the route mounts. When its root key is branched (`Configuration.isBranched`: a [configuration branch](../configuration/11-configuration-branches.md) or a branch provider sets something under that root), for example because `tenancy.config.overridable` lists it or another path under the same root, it is read on every request instead, and a tenant's own limit applies inside its scope. An app value of `false` still takes the limit off the route for every tenant, since the middleware is then not mounted. Whoever may write that tenant's settings can then raise the limit or turn it off (`false`): list a limit as overridable only when that is intended.
+A limit read from configuration (`@RateLimit({ config })`) is read once, when the route mounts. When its root key is branched (`Configuration.isBranched`: a [configuration branch](../configuration/11-configuration-branches.md) or a branch provider sets something under that root), for example because `tenancy.config.overridable` lists it or another path under the same root, it is read on every request instead, and a tenant's own limit applies inside its scope. An app value of `false` then takes the limit off for every tenant without one of its own. Whoever may write that tenant's settings can then raise the limit or turn it off (`false`): list a limit as overridable only when that is intended.
 
 The tenant part multiplies what one client may send: a limit of 5 per address becomes 5 per address in each tenant the client can name (an anonymous client names any active tenant by host or path). A limit that guards something shared by all tenants, such as sign-in attempts against accounts that are not per tenant, declares `shared: true`, or sits on a route without a tenant scope (`@NoTenant()`), where no tenant part is added:
 
@@ -201,7 +201,7 @@ public login() { ... }
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `config` | `string` or `false` | none | `false` alone (`@RateLimit({ config: false })`, no other option): the route is declared unlimited in code. Nothing is mounted, the global floor is dropped, and a `@RateLimit` of the controller is off on that route. A string: the configuration key read once, when the route is mounted. Its value is `{ limit?, windowSeconds?, by?, headers? }`, merged over `default`, or `false`: the middleware is not mounted on the route at all, so the route has no `RateLimitMiddleware` limit, not even a global `http.routes.middlewares` floor. An unset key uses `default`. `{ limit: 0 }` is not "unlimited": it closes the route. |
+| `config` | `string` or `false` | none | `false` alone (`@RateLimit({ config: false })`, no other option): the route is declared unlimited in code. Nothing is mounted, the global floor is dropped, and a `@RateLimit` of the controller is off on that route. A string: the configuration key, read once, when the route is mounted, unless its root key is [branched](#scope-parts-and-by-tenant). Its value is `{ limit?, windowSeconds?, by?, headers? }`, merged over `default`, or `false`: the route has no `RateLimitMiddleware` limit, not even a global `http.routes.middlewares` floor (under a branched root, a tenant may still set a limit of its own). An unset key uses `default`. `{ limit: 0 }` is not "unlimited": it closes the route. |
 | `default` | `IRateLimitSettings` | required with `config` | `{ limit, windowSeconds, by?, headers? }` used when the key is not set (or when there is no `config`). |
 | `limit`, `windowSeconds`, `by` | as in the positional form | | Inline settings, without `config`. Combined with `config` they are refused. |
 | `answer` | `(retryAfterSeconds: number) => Response` | the 429 above | The throttled answer. It sets its own headers, such as `Retry-After`. A closed route (`limit: 0`) passes `windowSeconds`. |
@@ -267,7 +267,7 @@ export default {
 };
 ```
 
-- The numbers are read once, when the route is mounted; a change needs a restart.
+- The numbers are read once, when the route is mounted, and a change needs a restart, unless the root key is [branched](#scope-parts-and-by-tenant): then they are read on every request.
 - The store key is the same as in the positional form, `rate:<METHOD> <path>:<limit>/<window>:<subject>`: changed numbers start fresh windows.
 - `RateLimitMiddleware`'s `limit`, `windowSeconds` and `by` hold the effective settings once the route is mounted.
 - In `http.routes.middlewares` the options form is `options: [{ limit: 600, windowSeconds: 60 }]`, with `headers: true` to send the `X-RateLimit-*` headers; `answer` and `key` need code, so they only come from a decorator or a subclass.
@@ -295,6 +295,7 @@ A mounted `RateLimitMiddleware` tells API document generators what it adds to it
 
 - The default answer: a `429` with the `E_TOO_MANY_REQUESTS` body and `Retry-After`, the shared `TooManyRequests` response. A closed route's 429 (`limit: 0`) has no `Retry-After`.
 - With the headers on, as the decorator and the configured value resolve them: `X-RateLimit-*` and `Retry-After` on the throttled answer, the default one or a marked `answer` (a closed route sends only `X-RateLimit-Limit` and `X-RateLimit-Remaining`), `X-RateLimit-*` on the route's own success answers (a closed route has none), and an `x-rate-limit` extension with the effective `{ limit, windowSeconds, by }`, without `by` when a `key` counts instead. With them off, the numbers stay out of the document. The configuration key never appears.
+- The document shows the app's value only. A limit whose app value is `false` but whose root is [branched](#scope-parts-and-by-tenant) is mounted and documents nothing: no 429, although a tenant with a limit of its own gets one.
 - An `answer` of the route documents nothing unless it is marked with `documentedAnswer(fn, { status, description, type?, retryAfter? })` (`IAnswerDoc`): the document then shows that status with its description, the named body `type` (resolved like `@response 429 {AuthnError}`) and, with `retryAfter: true`, `Retry-After`. `documentedAnswer` marks `fn` itself and returns it; `answerDocOf(fn)` reads the mark.
 - Each `RateLimitMiddleware` on a route documents on its own; a generator decides which one wins for a status. A route's own `@RateLimit` is mounted after the controller's, and replaces a global floor of the same class. `@spinajs/http-swagger` lets the later one win, so the route's own answer is documented, keeps a status the JSDoc documents, and lists the `x-rate-limit` entries of each limit that sends `X-RateLimit-*` ([Policies and access](../http-swagger/05-policies-and-access.md#route-middlewares)).
 
@@ -324,7 +325,7 @@ A package with several configured routes keeps their shipped limits in one table
 | --- | --- |
 | `RateLimitDefaults<N>` | A read-only table of `RateLimitDefault` per route name `N`. |
 | `rateLimitsSchema(defaults, routes, description?, opts?)` | The JSON schema of the package's `rateLimit` object: one `rateLimitSchema(defaults[name], routes[name], opts)` entry per name, `{}` by default, an unknown name refused. `routes` names what each entry limits, for its description. |
-| `configuredRateLimit(root, defaults, opts?)` | A factory `(name, { answer?, key? }) => @RateLimit` reading `<root>.<name>` over `defaults[name]`. A route takes no `headers` of its own: `opts.headers: false` keeps them off every route of the factory, `true` sends them unless the config says otherwise. |
+| `configuredRateLimit(root, defaults, opts?)` | A factory `(name, { answer?, key?, shared? }) => @RateLimit` reading `<root>.<name>` over `defaults[name]`. A route takes no `headers` of its own: `opts.headers: false` keeps them off every route of the factory, `true` sends them unless the config says otherwise. |
 
 ```ts sample
 import { configuredRateLimit, rateLimitsSchema } from '@spinajs/http';
@@ -415,7 +416,7 @@ export class RedisThrottleStore extends ThrottleStore {
 - Counting is per client address, the one `RealIp` resolves for authn too. Set [`http.trustProxy`](17-client-ip-and-trust-proxy.md) behind a proxy, or every client shares the proxy's counter.
 - `MemoryThrottleStore` limits per process; with N instances the effective limit is N × `limit`.
 - A failing store answers the request with the store's error (500), it does not let the request through.
-- `@RateLimit` with `limit: 0` closes the route; an `http.throttle` rule needs a `limit` of at least 1.
+- `limit: 0` is not "unlimited": `@RateLimit` closes the route, an `http.throttle` rule refuses every request it covers.
 - `X-RateLimit-*` headers are opt-in, for `http.throttle` rules and `@RateLimit` alike: set `headers: true`.
 
 ## Best practices

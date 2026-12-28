@@ -146,7 +146,14 @@ export function circuitBreakerStrategy<T>(options: CircuitBreakerStrategyOptions
 
     const trialState = state;
     const outcome = await _capture(next, ctx);
-    const isFailure = await shouldHandle(outcome);
+    let isFailure: boolean;
+    try {
+      isFailure = await shouldHandle(outcome);
+    } finally {
+      if (trialState === 'HalfOpen') {
+        halfOpenTrialInProgress = false;
+      }
+    }
 
     // The state may have moved on while the call ran ( another call opened the circuit, or
     // ManualControl isolated / reset it ); a stale outcome must not drive the state machine.
@@ -155,7 +162,6 @@ export function circuitBreakerStrategy<T>(options: CircuitBreakerStrategyOptions
     }
 
     if (trialState === 'HalfOpen') {
-      halfOpenTrialInProgress = false;
       if (isFailure) {
         await open(outcome);
       } else {

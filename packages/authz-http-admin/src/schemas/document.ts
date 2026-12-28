@@ -1,6 +1,6 @@
 import { CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
 import type { IControllerDescriptor, IRouteParameter } from '@spinajs/http';
-import { SCHEMA_SYMBOL } from '@spinajs/validation';
+import { schemaOfClass } from '@spinajs/validation';
 
 import { AuthzAdminController } from '../controllers/AuthzAdminController.js';
 import { AuthzAdminBatch } from './commands.js';
@@ -33,16 +33,11 @@ interface ObjectSchema extends JsonSchema {
 /** The answers and the batch body over the built-in command kinds. */
 const DEFAULT_SCHEMAS: Readonly<Record<string, JsonSchema>> = { ...AUTHZ_ADMIN_SCHEMAS, AuthzAdminBatch };
 
-function schemaOf(param: IRouteParameter): ObjectSchema | undefined {
-  const type = param.RuntimeType as { prototype?: object } | undefined;
-  return type?.prototype ? (Reflect.getMetadata(SCHEMA_SYMBOL, type.prototype) as ObjectSchema | undefined) : undefined;
-}
-
 const jsonBody = (schema: JsonSchema): unknown => ({ required: true, content: { 'application/json': { schema } } });
 
 /** The request body or the query parameters a custom route arg of the controller takes, which http-swagger does not know. */
 function describeArg(operation: Operation, param: IRouteParameter): void {
-  const schema = schemaOf(param);
+  const schema = schemaOfClass(param.RuntimeType) as ObjectSchema | undefined;
   if (param.Type === 'AuthzAdminBatchArg') {
     operation.requestBody = jsonBody({ $ref: '#/components/schemas/AuthzAdminBatch' });
   } else if (param.Type === 'AuthzAdminBodyArg' && schema) {

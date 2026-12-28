@@ -60,7 +60,7 @@ A query middleware finds the selects a statement embeds through its statements, 
 | `QueryScope` | Marker base class for scope classes | none | Implement it; set `public static readonly _queryScopes` on the model. |
 | `SelectQueryBuilder`, `UpdateQueryBuilder`, `DeleteQueryBuilder`, `InsertQueryBuilder` | Build one statement | `@spinajs/orm` classes | Add methods with a query extension, or `DI.register(MyBuilder).as(SelectQueryBuilder)`. |
 | `SelectQueryExtension`, `UpdateQueryExtension`, `DeleteQueryExtension`, `InsertQueryExtension` | Add methods to one builder class | none; each package registers its own | `@Injectable(SelectQueryExtension)` (or the matching base) on a subclass. A subclass of a registered extension replaces it. |
-| `ISelectQueryBuilder<T>`, `IUpdateQueryBuilder<T>`, `IDeleteQueryBuilder<T>` | Types the model statics return | `@spinajs/orm` interfaces | Module augmentation: `declare module '@spinajs/orm' { interface ISelectQueryBuilder<T> { ... } }`. Do not augment the exported `ISelectBuilderExtensions<T>`: no builder type extends it. |
+| `ISelectQueryBuilder<T>`, `IUpdateQueryBuilder<T>`, `IDeleteQueryBuilder<T>` | Types the model statics return | `@spinajs/orm` interfaces | Module augmentation: `declare module '@spinajs/orm' { interface ISelectQueryBuilder<T> { ... } }`. |
 
 ## Important behaviour
 

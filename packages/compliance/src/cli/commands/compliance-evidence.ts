@@ -55,8 +55,9 @@ export class ComplianceEvidenceCommand extends CliCommand {
       const manifest = await readManifest(resolve(process.cwd(), options.manifest));
       const bundle = await collectEvidence(manifest, { from, to }, { scope: typeof globals.tenant === 'string' ? 'current' : 'all' });
       const dir = resolve(process.cwd(), options.out);
-      const { files } = await writeEvidence(bundle, dir);
+      const { files, gaps } = await writeEvidence(bundle, dir);
       this.out(`evidence written to ${dir}: ${files.length} files, ${bundle.sections.length} sections`);
+      for (const gap of gaps) this.out(`gaps in ${gap}`);
       for (const note of bundle.notes) this.out(`not collected: ${note}`);
     } catch (e) {
       this.err(errorMessage(e));

@@ -59,11 +59,11 @@ These calls answer differently per storage. Check them before you move code from
 | Call | `fsNative` | `fsFTP` | `fsS3` | `fsOneDrive` |
 | --- | --- | --- | --- | --- |
 | `exists()` of a folder | `true` | `false` | `false`: only an exact key exists | `true` |
-| `dirExists()` | `true` for a folder | `true` for a folder, `false` for the root | always `true` | `true` for a folder |
+| `dirExists()` | `true` for a folder | `true` for a folder | always `true` | `true` for a folder |
 | `list()` | names of files and folders | names of files and folders | full keys of the objects directly under the path (`reports/a.pdf`), no folders | names of files and folders |
 | `rm()` of a missing path | succeeds | rejects with the server's error, usually `550` | succeeds | succeeds |
 
-For a folder, `isDir()` answers like `dirExists()`, except on `fsS3`, where it is always `false`. To ask whether a folder holds something, call `hasEntries()`: it works on all four, except for the root of `fsFTP`, where it is `false`.
+For a folder, `isDir()` answers like `dirExists()`, except on `fsS3`, where it is always `false`. To ask whether a folder holds something, call `hasEntries()`: it works on all four.
 
 ## Write stream options
 
@@ -83,14 +83,11 @@ An exclusive refusal arrives differently per provider:
 - `fsOneDrive` stages the body in `fs-temp`, uploads it on end and fails the stream later with an `'error'` (`ResourceDuplicated`), after `'finish'`.
 - `fsFTP` rejects every `writeStream()` with `MethodNotImplemented`.
 
-So wait for `'close'` (the data is stored and the middlewares' `after` hooks ran) or `'error'` on the returned stream. Do not wait for `'finish'`, or for `stream/promises` `pipeline()` alone: it resolves on the destination's `'finish'`, before an S3 object or a OneDrive file is stored.
+So wait for `'close'` (the data is stored and the middlewares' `after` hooks ran) or `'error'` on the returned stream. Do not wait for `'finish'`, or for `stream/promises` `pipeline()` alone: it resolves on the destination's `'finish'`, before an S3 object or a OneDrive file is stored. [`pipeToClose()`](12-streams.md) pipes and waits for `'close'` in one call.
 
 ```ts
 const out = await files.writeStream('reports/2026-10.csv', source, { exclusive: true, contentType: 'text/csv' });
-await new Promise<void>((resolve, reject) => {
-  out.once('close', () => resolve());
-  out.once('error', reject);
-});
+await once(out, 'close'); // from node:events; rejects on 'error'
 ```
 
 ## Static API on `fs`
@@ -101,7 +98,7 @@ Static methods take `URI` objects and call the instance method on `uri.Fs` with 
 | --- | --- |
 | `fs.copy(src, dest)`, `fs.move(src, dest)` | `dest.Fs` is always passed as `dstFs`, so the URIs may name different providers. Inside one provider `fs.move()` therefore uploads and deletes; `fs.rename()` renames in place. |
 | `fs.rename(src, dest)` | `dest` is a `URI` or a plain path. Only its path counts: the file stays on `src.Fs`. |
-| `fs.upload(srcPath, destPath)` | `srcPath` is a local path, `destPath` a `URI`. Always pass `destPath`: without it the call throws a `TypeError`. There is no `exclusive` option; use the instance method for that. |
+| `fs.upload(srcPath, destPath)` | `srcPath` is a local path, `destPath` a `URI`. Without `destPath` the file goes to `fs.defaultProvider` under its base name. There is no `exclusive` option; use the instance method for that. |
 | `fs.zip(path, dstFile)` | `path` is one `URI` or an array; the first one's provider does the zipping. |
 | `fs.unzip(srcPath, destPath)` | Extracts into `destPath.Fs`. |
 | `fs.tmppath(fsName, ext?)` | Takes a provider name, not a `URI`. |
@@ -180,7 +177,7 @@ export async function acceptScan(localPath: string, name: string): Promise<strin
 
 - `paths` is a path, or an array of paths and `[sourcePath, entryName]` tuples.
 - A plain path to a directory adds its **content** recursively at the root of the archive, without the directory's own name. A plain path to a file is added under its **base name**.
-- A tuple adds one file under `entryName` as given (folders included). It is for files only: with a directory as source, the archive gets an empty folder of that name.
+- A tuple adds its source under `entryName` as given (folders included): a file, or on `fsNative` a directory with its content. An empty directory adds no entry.
 - Two sources that end up under one entry name are both stored; an extractor then writes one over the other. Give them different names with tuples.
 - Every source must exist. Otherwise `zip()` throws one `IOFail` listing all missing paths.
 - `fsNative.zip()` writes to `dstFs`, or to the provider named `fs-temp` when you pass none. `fsTemp.zip()` writes to itself; `fsS3`, `fsFTP` and `fsOneDrive` write to their temp fs.
@@ -221,7 +218,7 @@ try {
 - `write()` flushes to disk (`fsync`) before it resolves.
 - `rm()` does not fail on a missing path, except on `fsFTP`: see [Where providers differ](#where-providers-differ).
 - `move()` across devices (`EXDEV`) falls back to copy and delete.
-- `copy()` to another provider uploads the resolved local source path, so the source provider must have local paths.
+- `copy()` to another provider uploads a local file: `fsNative` passes the source itself, `fsS3`, `fsFTP` and `fsOneDrive` download it to their temp fs first.
 - `writeStream(path, readStream)` destroys the write stream when the source stream errors.
 - `upload(..., { exclusive: true })` and `writeStream(..., { exclusive: true })` are atomic in `fsNative` (`COPYFILE_EXCL` for single-file uploads, `wx` for streams). In `fsS3` (`IfNoneMatch: '*'`) they are as atomic as the backend's conditional writes: AWS S3 enforces them, LocalStack 3.8.1 does not between concurrent multipart writes. `fsFTP.upload()` checks `exists()` first, so two clients can still race. A third-party provider that ignores `options` overwrites.
 
@@ -280,6 +277,7 @@ export async function exportOrders(orders: { Id: number; Total: number }[]): Pro
 
 ```ts sample
 import { getFs } from '@spinajs/fs';
+import { once } from 'node:events';
 import { Readable } from 'stream';
 
 export async function storeUpload(body: Readable, fileName: string): Promise<number> {
@@ -287,10 +285,7 @@ export async function storeUpload(body: Readable, fileName: string): Promise<num
   await uploads.mkdir('incoming');
 
   const target = await uploads.writeStream(`incoming/${fileName}`, body);
-  await new Promise<void>((resolve, reject) => {
-    target.on('close', () => resolve());
-    target.on('error', reject);
-  });
+  await once(target, 'close');
 
   const info = await uploads.stat(`incoming/${fileName}`);
   return info.Size ?? 0;
