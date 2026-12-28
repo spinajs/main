@@ -32,7 +32,7 @@ An action that returns `SseResponse` keeps the connection open and sends events 
 | Member | Meaning |
 | --- | --- |
 | `send(event: ISseEvent)` | Sends one event. Does nothing when the stream is closed. |
-| `comment(text)` | Sends a comment line, which `EventSource` ignores. |
+| `comment(text)` | Sends a comment, one `:` line per line of text. `EventSource` ignores it. |
 | `onClose(callback)` | Runs `callback` when the stream closes, or at once when it is closed already. Release timers and subscriptions here. |
 | `close(options?)` | Ends the response. `{ dropConnection: true }` also closes the socket. A second call does nothing. |
 | `Closed` | `true` after the stream closed. |
@@ -53,14 +53,11 @@ A line break in `event` or `id` throws `InvalidArgument`.
 
 ## Important behaviour
 
-- An error the handler throws or rejects with cannot become a normal error reply, because the headers are sent. The client gets an event named `stream-error` with `{ "message": ... }` and the stream closes. Neither `@OnError` nor the error map sees the error, and it is not logged.
+- An error the handler throws or rejects with cannot become a normal error reply, because the headers are sent. The client gets an event named `stream-error` with `{ "message": ... }` and the stream closes. The message and the log line follow the [error replies](11-error-handling.md): an error that would answer 500 is logged as an error, and in production its message is `Internal server error`; the message of an exception mapped to another status, such as `Forbidden`, is sent as it is. `@OnError` does not see the error.
 - An error thrown in a timer or an event listener the handler started is not caught by the response at all.
 - The policies run once, when the stream opens. A stream stays open after the user logs out or loses a grant.
 - An open stream counts as a request in flight for the [concurrency limit](28-concurrency-limit.md).
 - The slow request warning reports a closed stream as a slow request. Put `@SlowThreshold(Infinity)` on the route.
-
-> [!CAUTION]
-> The `stream-error` event carries the message of the thrown error, in production too. Catch errors inside the handler, log them, and send a message you wrote.
 
 ## Best practices
 
@@ -72,7 +69,7 @@ A line break in `event` or `id` throws `InvalidArgument`.
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the timer runs forever after the client left, and a failing load() sends its message to the browser.
+// Don't: the timer runs forever after the client left, and nothing catches a failing load().
 return new SseResponse((stream) => {
   setInterval(async () => stream.send({ data: await this.load() }), 1000);
 });

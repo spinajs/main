@@ -1,4 +1,4 @@
-import { HTTP_STATUS_CODE, IResponseOptions } from '../interfaces.js';
+import { HTTP_STATUS_CODE } from '../interfaces.js';
 import { BadRequestResponse } from './badRequest.js';
 
 /**
@@ -9,8 +9,4 @@ import { BadRequestResponse } from './badRequest.js';
 export class NoContent<T = any> extends BadRequestResponse<T> {
   protected _errorCode = HTTP_STATUS_CODE.NO_CONTENT;
   protected _template = 'noContent.pug';
-
-  constructor(data: T | Promise<T> | null, protected options?: IResponseOptions) {
-    super(data, options);
-  }
 }

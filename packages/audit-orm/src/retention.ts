@@ -2,6 +2,7 @@ import { AuditWriteFailed, auditStore, trailConfig, trailNames } from '@spinajs/
 import type { AuditReader, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
+import { Orm } from '@spinajs/orm';
 
 import { assertOwnTable } from './own-tables.js';
 import { distinctConnections } from './ship/services.js';
@@ -101,6 +102,8 @@ export async function pruneAudit(options: PruneAuditOptions = {}): Promise<numbe
       const trail = trailConfig(name);
       if (trail.retentionDays === undefined) continue;
       // Before any delete: a table shared by two trails would be pruned at the shorter retention.
+      // The check knows an alias of an archive connection only from the started Orm.
+      await DI.resolve(Orm);
       assertOwnTable(trail, TableAuditStore);
       const reader = await (await auditStore(trail)).reader(trail);
       if (!reader) continue;

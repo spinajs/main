@@ -185,6 +185,15 @@ describe('email deferred ( hermetic - no SMTP, no broker )', function () {
     expect((c.Emitted[1] as any).RetryCount).to.equal(7);
   });
 
+  it('sendDeferred queues a persistent job, so the broker keeps the mail over a restart', async () => {
+    const e = await email();
+    const c = await client();
+
+    await e.sendDeferred({ ...BASE_EMAIL });
+
+    expect(c.Emitted[0].Persistent).to.equal(true);
+  });
+
   it('delivering the job calls the sender, marks the row success and emits EmailSent', async () => {
     const e = await email();
     const queue = await DI.resolve(QueueService);

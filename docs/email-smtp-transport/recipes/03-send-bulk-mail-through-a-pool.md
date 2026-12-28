@@ -93,7 +93,7 @@ Details: [Send resilience](../03-send-resilience.md) and [Raw nodemailer options
 
 ## Variations
 
-- **Send the batch in the background.** Queue each mail with `sendDeferred()` and let the `email-server` worker send it; the pool and its rate limit then live in the worker process. See [Send email in the background](../../email/recipes/02-send-in-the-background.md).
+- **Send the batch in the background.** Queue each mail with `sendDeferred()` and let a mail worker send it; the pool and its rate limit then live in the worker process. See [Send email in the background](../../email/recipes/02-send-in-the-background.md).
 - **No cap, only fewer handshakes**: leave out `rateDelta` and `rateLimit` and keep `pool: true`.
 - **A larger batch per connection**: raise `maxMessages` if the provider allows more mails per session.
 

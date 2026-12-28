@@ -91,7 +91,10 @@ export class FallbackGroupTarget extends LogTarget<IFallbackGroupTargetOptions> 
 
   public async dispose(): Promise<void> {
     // the wrapper owns its children ( they are not in the logger's Targets list )
-    // so it drives their teardown.
-    await Promise.allSettled(this.Inner.map((t) => (t as any).dispose?.()));
+    // so it drives their teardown. In order: the final flush of a target can still
+    // drop entries into the next one, which ignores writes once it is disposed.
+    for (const t of this.Inner) {
+      await Promise.allSettled([t.dispose()]);
+    }
   }
 }
