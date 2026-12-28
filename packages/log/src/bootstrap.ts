@@ -31,10 +31,19 @@ function exitAfterFlush(): void {
 const asError = (reason: unknown): Error => (reason instanceof Error || types.isNativeError(reason) ? reason : new Error(inspect(reason), { cause: reason }));
 
 function reportAndExit(what: string, err: Error, write: (log: Log) => void): void {
+  let logged = false;
   // the logger needs its configuration; before that only the console is there
   if (DI.has(Configuration)) {
-    write(DI.resolve(Log, ["process"]));
-  } else {
+    try {
+      write(DI.resolve(Log, ["process"]));
+      logged = true;
+    } catch (loggerError) {
+      // an error that leaves this handler ends the process at once, and the original one is never reported
+      console.error("The logger failed:", loggerError);
+    }
+  }
+
+  if (!logged) {
     console.error(`Unhandled ${what}: \n reason: ${err.message} \n stack:${err.stack}`);
   }
 
