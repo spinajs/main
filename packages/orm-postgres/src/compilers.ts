@@ -2,8 +2,8 @@
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
-import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
+import { SqlLimitQueryCompiler, SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { POSTGRES_NOW_SQL } from './clock.js';
 import { policiesExist } from './catalog.js';
@@ -63,45 +63,10 @@ export class PostgresTablesInCompiler implements TablesInCompiler {
   }
 }
 
-/**
- * LIMIT / OFFSET the postgres way. The shared compiler emits MySQL's
- * `LIMIT 18446744073709551615` for an offset without a limit — a literal larger than
- * BIGINT, which postgres rejects outright. Postgres accepts a bare OFFSET, so the
- * workaround is simply dropped.
- */
 @NewInstance()
-export class PostgresLimitQueryCompiler extends LimitQueryCompiler {
-  protected _builder: LimitBuilder<unknown>;
-
-  constructor(builder: LimitBuilder<unknown>) {
-    super();
-
-    if (!builder) {
-      throw new Error('builder cannot be null or undefined');
-    }
-
-    this._builder = builder;
-  }
-
-  public compile(): ICompilerOutput {
-    const limits = this._builder.getLimits();
-    const bindings = [];
-    let stmt = '';
-
-    if ((limits.limit ?? 0) > 0) {
-      stmt += ` LIMIT ?`;
-      bindings.push(limits.limit);
-    }
-
-    if ((limits.offset ?? 0) > 0) {
-      stmt += ` OFFSET ?`;
-      bindings.push(limits.offset);
-    }
-
-    return {
-      bindings,
-      expression: stmt,
-    };
+export class PostgresLimitQueryCompiler extends SqlLimitQueryCompiler {
+  protected offsetWithoutLimit(): string {
+    return '';
   }
 }
 
