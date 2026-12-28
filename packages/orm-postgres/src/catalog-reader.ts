@@ -62,7 +62,7 @@ export class PostgresCatalogReader<D extends PostgresOrmDriver = PostgresOrmDriv
     // ORDER BY ordinal_position is not decoration: column order is part of what a table
     // descriptor means, and without it postgres is free to return rows in any order.
     const tblInfo = (await this.driver.executeOnDb(
-      `SELECT column_name, data_type, udt_name, is_nullable, column_default, is_identity, character_maximum_length
+      `SELECT column_name, udt_name, is_nullable, column_default, is_identity, character_maximum_length
        FROM information_schema.columns
        WHERE table_name = ? AND table_schema = ?
        ORDER BY ordinal_position`,
@@ -138,28 +138,23 @@ export class PostgresCatalogReader<D extends PostgresOrmDriver = PostgresOrmDriv
   }
 
   /**
-   * The schema a table lookup reads. Callers written against mysql semantics ( orm's model bootstrap among them ) pass
-   * `Options.Database` as the schema, where database and schema are the same word. In postgres they are not: this
-   * connection IS the database, so our own database name means "the default scope", not a schema called so. Without
-   * this every model descriptor came back empty and inserts failed with "invalid column count".
-   */
-  private schemaOf(schema?: string): string {
-    const requested = schema && schema !== this.driver.Options.Database ? schema : undefined;
-    return requested ?? searchPathOf(this.driver.Options)?.[0] ?? 'public';
-  }
-
-  /**
-   * The schema an unqualified `name` resolves to here. With a list as search path that is the first schema of the
+   * The schema a lookup of `name` reads. An unqualified name with a list as search path is in the first schema of the
    * path that has the table; the session resolves it, so the answer is the one a statement gets.
    */
   private async tableSchema(name: string, schema?: string): Promise<string> {
-    const fixed = this.schemaOf(schema);
-    if (!hasSearchPathList(this.driver.Options) || (schema !== undefined && schema !== '' && schema !== this.driver.Options.Database)) {
-      return fixed;
+    // Callers written for MySQL ( orm's model bootstrap among them ) pass `Options.Database` as the schema. Here it
+    // names this connection, not a schema, so it means "unqualified".
+    if (schema && schema !== this.driver.Options.Database) {
+      return schema;
+    }
+
+    const first = searchPathOf(this.driver.Options)?.[0] ?? 'public';
+    if (!hasSearchPathList(this.driver.Options)) {
+      return first;
     }
 
     const rows = (await this.driver.executeOnDb('SELECT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(quote_ident(?))', [name], QueryContext.Select)) as Array<{ schema: string }>;
-    return rows[0]?.schema ?? fixed;
+    return rows[0]?.schema ?? first;
   }
 
   public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
