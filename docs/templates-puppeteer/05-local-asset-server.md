@@ -56,6 +56,7 @@ void usePdfPortsAbove9000();
 Every template references the same fonts and logos, kept in one folder. Instead of copying them next to each template, serve that folder under `/brand` on the same server.
 
 ```ts sample
+import cors from 'cors';
 import express from 'express';
 import * as http from 'http';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
@@ -72,6 +73,8 @@ export class BrandAssetServer extends LocalAssetServer {
 
   public serve(basePath?: string): Promise<http.Server> {
     const app = express();
+    // the page has no origin of its own: without CORS headers Chromium refuses the fonts
+    app.use(cors());
     app.use('/brand', express.static(this.brandDir()));
     // not set when renderHtmlToFile() is called without assetBasePath
     if (basePath !== undefined) {

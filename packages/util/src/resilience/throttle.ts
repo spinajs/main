@@ -57,13 +57,11 @@ export interface ThrottleStore {
 export interface ThrottleOptions {
   readonly flows: Readonly<Record<string, ThrottleFlowRules>>;
   readonly store: ThrottleStore;
-  /** Default `${flow}|${kind}|${value}`; util stays platform-neutral, so a caller that must not keep raw keys hashes here. */
+  /** Default `${flow}|${kind}|${value}`; a caller that must not keep raw keys hashes them here. */
   readonly keyId?: (flow: string, key: ThrottleKey) => string;
   /** Prefixes its error messages. Default `Throttle`. */
   readonly name?: string;
 }
-
-const own = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
 
 const defaultKeyId = (flow: string, key: ThrottleKey): string => `${flow}|${key.kind}|${key.value}`;
 
@@ -86,7 +84,7 @@ export class Throttle {
     const flows = deepFreeze(structuredClone(options.flows));
     for (const [flow, rules] of Object.entries(flows)) {
       for (const { kind } of rules.onSuccess?.lower ?? []) {
-        if (!own(rules.gates, kind)) throw new InvalidArgument(`${this.name}: flow ${JSON.stringify(flow)} lowers ${JSON.stringify(kind)}, which it does not gate`);
+        if (!Object.hasOwn(rules.gates, kind)) throw new InvalidArgument(`${this.name}: flow ${JSON.stringify(flow)} lowers ${JSON.stringify(kind)}, which it does not gate`);
       }
     }
     this.flows = flows;
@@ -126,7 +124,7 @@ export class Throttle {
   }
 
   private rules(flow: string, nowMs: number): ThrottleFlowRules {
-    if (typeof flow !== 'string' || !own(this.flows, flow)) throw new InvalidArgument(`${this.name}: unknown flow ${JSON.stringify(String(flow))}`);
+    if (typeof flow !== 'string' || !Object.hasOwn(this.flows, flow)) throw new InvalidArgument(`${this.name}: unknown flow ${JSON.stringify(String(flow))}`);
     if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) throw new InvalidArgument(`${this.name}: nowMs must be a finite number`);
     return this.flows[flow];
   }
@@ -134,7 +132,7 @@ export class Throttle {
   private gates(keys: readonly ThrottleKey[], flow: string, rules: ThrottleFlowRules): ThrottleGate[] {
     const gates = new Map<string, BackoffParams>();
     for (const key of keys) {
-      if (!own(rules.gates, key.kind)) continue;
+      if (!Object.hasOwn(rules.gates, key.kind)) continue;
       const id = this.id(flow, key);
       if (!gates.has(id)) gates.set(id, rules.gates[key.kind]);
     }

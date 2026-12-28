@@ -70,7 +70,7 @@ new SocketException(code: ErrorCode, message: string, options?: SocketExceptionO
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `SocketException` | none, a plain class | `SocketException` | Your subclasses | Subclass it and override `toWire()`: see [Custom socket exceptions](05-custom-socket-exceptions.md). |
-| Error mapping (server) | `SocketErrorMapper`, `@Injectable`, in `@spinajs/http-socket` | Mappings registered with `@HandleSocketException` | Your own `@HandleSocketException` mapping | See [`@spinajs/http-socket`](../../packages/http-socket/README.md). |
+| Error mapping (server) | `SocketErrorMapper`, `@Injectable`, in `@spinajs/http-socket` | Mappings registered with `@HandleSocketException` | Your own `@HandleSocketException` mapping | See [Error mapping](../http-socket/05-error-mapping.md). |
 
 `ErrorCode` is a closed union: a 14th code is a protocol change. Put domain-specific detail in `details` instead.
 
@@ -174,5 +174,5 @@ export function describeError(err: unknown): string {
 - [Custom socket exceptions](05-custom-socket-exceptions.md): domain subclasses of `SocketException`.
 - [Wire protocol](01-wire-protocol.md): the replies and frames that carry a `SocketError`.
 - [Handshake](02-handshake.md): how the client reacts to a refused handshake.
-- [`@spinajs/http-socket`](../../packages/http-socket/README.md): `SocketErrorMapper` and `@HandleSocketException`.
+- [`@spinajs/http-socket`](../http-socket/05-error-mapping.md): `SocketErrorMapper` and `@HandleSocketException`.
 - [`@spinajs/exceptions`](../exceptions/README.md): the exceptions the server maps to codes.

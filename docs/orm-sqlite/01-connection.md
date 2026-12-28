@@ -13,8 +13,8 @@
    3. On an open error it drops the handle without closing it and rejects with the `sqlite3` error (`SQLITE_CANTOPEN` for a missing directory or an unreadable file).
    4. With `ForeignKeys: true`, runs `PRAGMA foreign_keys = ON` on the new handle and reads it back. When the pragma fails, or reads anything but `1` (a SQLite build without foreign-key support ignores it silently), it closes the handle and rejects; the second case rejects with `OrmException('ForeignKeys is set, but this sqlite build does not enforce foreign keys')`.
    5. Publishes the handle as `Db`. Statements reach the writer only from here on, so none runs before the pragma.
-   6. `openReadPool()` opens the read-only handles. See [Read handle pool](02-read-pool.md).
-   7. Reads `PRAGMA journal_mode` once. Read handles on a WAL file make `stream()` use a cursor; see [Streams](02-read-pool.md#streams). The driver never changes the mode.
+   6. Reads `PRAGMA journal_mode` once. Read handles on a WAL file make `stream()` use a cursor; see [Streams](02-read-pool.md#streams). The driver never changes the mode.
+   7. `openReadPool()` opens the read-only handles. See [Read handle pool](02-read-pool.md).
    8. Logs a `warn` on `orm-driver-<Name>` when `Database` is set, is not `main` (any case) and at least one read handle opened; the message names the connection, the database and `Pool.Max: 1`.
    9. Sets `State` to `ConnectionState.Connected`.
 5. **Execute.** `SqlDriver.execute()` compiles the builder and calls `executeOnDb(stmt, params, queryContext)`. `executeOnDb()` holds a writer-handle statement issued from outside an open transaction until it ends (see [Transactions](03-transactions.md#important-behaviour)), then `runStatement()` converts the bindings with `SqlDriver.toDriverParams()` (see [Schema and DDL](04-schema-and-ddl.md#value-conversion)), picks a handle with `handleFor(queryContext)` and calls the `sqlite3` method listed in [Result shapes](#result-shapes). `SQLITE_BUSY` outside a transaction is retried, see [Errors](#errors).
@@ -146,7 +146,7 @@ Overridable members of `SqliteOrmDriver`:
 | `rebuildTable(name, transform)` | public | the table rebuild behind `.modify()`; see [Modifying columns](04-schema-and-ddl.md#modifying-columns) | call it for a change SQLite has no `ALTER TABLE` form for |
 | `transactionWithoutForeignKeys(run)` | public | a transaction with `PRAGMA foreign_keys` off around it | call `Transactions.schemaChange()` instead: it also checks the keys before the commit. See [Change a referenced table](04-schema-and-ddl.md#change-a-referenced-table-with-foreign-keys-enforced) |
 | `warnAboutUnseenDatabase()` | protected | warns when `Database` is not `main` and read handles are open | override as a no-op when `usesWriter()` already routes those reads to the writer |
-| `supportedFeatures()` | public | `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true }` | leave as is; the core picks key read-back and transaction queueing from it |
+| `supportedFeatures()` | public | `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming, upsertGuard: true, upsertConflict: 'target', tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true }` | leave as is; the core picks key read-back and transaction queueing from it |
 | `ping()` | public | `PRAGMA schema_version` on the writer; `false` without a writer or when it fails | probe something else |
 | `foreignKeysEnforced()` | public | `PRAGMA foreign_keys` on the writer handle, without the writer gate (`_begin()` reads it while the gate is closed); `schema().foreignKeysEnforced()` answers from it | leave as is |
 | `poolMetrics()` | public | `{ Size: writer + read handles, InUse: 0, Waiting: 0 }` | report other gauges |
