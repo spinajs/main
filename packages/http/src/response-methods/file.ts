@@ -32,7 +32,7 @@ export class ZipResponse extends Response {
   }
 
   public async execute(_req: express.Request, res: express.Response): Promise<void> {
-    const provider = await getFs(this.Options.provider!);
+    const provider = getFs(this.Options.provider!);
     const exists = await provider.exists(this.Options.path);
 
     if (!exists) {
@@ -84,12 +84,12 @@ export class FileResponse extends Response {
     // let res.sendFile derive it from the actual file, which yields the correct
     // charset for text types (e.g. `text/plain; charset=utf-8`) and the right
     // type for binaries — deriving it from the filename dropped the charset.
-    this.Options.mimeType = Options.mimeType;
+
     this.Options.provider = Options.provider ?? 'local';
   }
 
   public async execute(req: express.Request, res: express.Response): Promise<void> {
-    const provider = await getFs(this.Options.provider!);
+    const provider = getFs(this.Options.provider!);
     if (!provider) {
       throw new IOFail(`Provider ${this.Options.provider} not registered in configuration. Use default or check configuration.`);
     }
