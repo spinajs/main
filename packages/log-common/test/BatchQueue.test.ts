@@ -341,4 +341,37 @@ describe("BatchQueue", () => {
     await sleep(60);
     expect(batches.length).to.eq(before);
   });
+
+  it("an idle forceFlush calls onFlush before it returns, so a synchronous sink survives process.exit()", async () => {
+    const { queue, batches } = makeQueue<string>();
+
+    await queue.enqueue("a");
+    const flushed = queue.forceFlush();
+
+    expect(batches).to.deep.eq([["a"]]);
+    await flushed;
+  });
+
+  it("shutdown sends what is buffered when the running flush fails, and still rejects", async () => {
+    const batches: string[][] = [];
+    const { queue } = makeQueue<string>({
+      onFlush: async (items) => {
+        batches.push(items);
+        await sleep(10);
+        if (batches.length === 1) {
+          throw new Error("sink down");
+        }
+      },
+    });
+
+    await queue.enqueue("a");
+    const running = queue.flush().catch((e: Error) => e.message);
+    await queue.enqueue("b");
+    const result = await queue.shutdown().catch((e: Error) => e.message);
+
+    expect(batches).to.deep.eq([["a"], ["b"]]);
+    expect(queue.size).to.eq(0);
+    expect(result).to.eq("sink down");
+    expect(await running).to.eq("sink down");
+  });
 });
