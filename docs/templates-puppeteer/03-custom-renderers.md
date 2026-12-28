@@ -173,13 +173,11 @@ Register the subclass under `PdfRenderer`, before anything resolves `Templates` 
 
 ```ts sample
 import { Page } from 'puppeteer';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { RenderProgressCallback, Templates, TemplateRenderer } from '@spinajs/templates';
+import { RenderProgressCallback, Templates } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 
-@Injectable(TemplateRenderer)
-@PerInstanceCheck()
 export class OfflinePdfRenderer extends PdfRenderer {
   protected async renderContentToFile(
     filePath: string,
@@ -207,7 +205,6 @@ export class OfflinePdfRenderer extends PdfRenderer {
 }
 
 // swap the shipped renderer: Templates and DI.resolve(PdfRenderer) now get the offline one
-DI.unregister(PdfRenderer);
 DI.register(OfflinePdfRenderer).as(PdfRenderer);
 
 async function renderPayslip(employeeId: string): Promise<void> {
@@ -248,10 +245,8 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 @Injectable(TemplateRenderer)
 class BrandedPdfRenderer extends PdfRenderer {}
 
-// Do: take the shipped renderer out first
-@Injectable(TemplateRenderer)
+// Do: put the subclass in the place of the shipped renderer
 class BrandedPdfRenderer extends PdfRenderer {}
-DI.unregister(PdfRenderer);
 DI.register(BrandedPdfRenderer).as(PdfRenderer);
 ```
 
