@@ -1,5 +1,6 @@
 import { ExportDeclaration, ImportDeclaration, Node, Project, SourceFile, SyntaxKind, ts } from 'ts-morph';
 import type { Report, Transform } from '../index.js';
+import { insertNotes } from './notes.js';
 
 const noop: Report = () => undefined;
 
@@ -11,11 +12,6 @@ interface Site {
   value: string;
   set(value: string): void;
   decl?: ImportDeclaration | ExportDeclaration;
-}
-
-interface Leftover {
-  node: Node;
-  message: string;
 }
 
 function collectCallSites(file: SourceFile, sites: Site[]): void {
@@ -91,37 +87,12 @@ function reexportedByRoot(project: Project, file: SourceFile, pkg: string, decl?
   return exported !== undefined && names.every((name) => exported.has(name));
 }
 
-function todoLine(message: string): string {
-  return `// TODO(spinajs-4): ${message}`;
-}
-
-function insertTodos(file: SourceFile, leftovers: Leftover[]): boolean {
-  const text = file.getFullText();
-  const inserts = new Map<number, string>();
-
-  for (const { node, message } of leftovers) {
-    const statement = node.getFirstAncestor((a) => Node.isStatement(a)) ?? node;
-    const lineStart = text.lastIndexOf('\n', statement.getStart() - 1) + 1;
-    const previousLine = text.slice(text.lastIndexOf('\n', lineStart - 2) + 1, Math.max(lineStart - 1, 0)).trim();
-    if (previousLine !== todoLine(message)) {
-      inserts.set(lineStart, message);
-    }
-  }
-
-  const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  for (const [lineStart, message] of [...inserts].sort((a, b) => b[0] - a[0])) {
-    const indent = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? '';
-    file.insertText(lineStart, `${indent}${todoLine(message)}${eol}`);
-  }
-  return inserts.size > 0;
-}
-
 export const libMjsImports: Transform = {
   name: 'lib-mjs-imports',
   description: 'Rewrites @spinajs/<pkg>/lib/mjs/... imports to the flat lib/ layout',
   apply(project, file, report = noop) {
     let changed = false;
-    const leftovers: Leftover[] = [];
+    const notes: Array<{ node: Node; note: string }> = [];
 
     for (const site of collectSites(file)) {
       const match = LIB_SPECIFIER.exec(site.value);
@@ -140,10 +111,10 @@ export const libMjsImports: Transform = {
         flavour === 'cjs'
           ? `"${site.value}": lib/cjs is gone in 4.x; import from "${pkg}" or an exported path`
           : `"${site.value}" is not an exported path in 4.x and "${pkg}" does not re-export it; check the package exports`;
-      leftovers.push({ node: site.node, message });
+      notes.push({ node: site.node.getFirstAncestor((a) => Node.isStatement(a)) ?? site.node, note: `// TODO(spinajs-4): ${message}` });
       report(site.node, message);
     }
 
-    return insertTodos(file, leftovers) || changed;
+    return insertNotes(file, notes) || changed;
   },
 };
