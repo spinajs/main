@@ -7,12 +7,6 @@ import { InternalLogger } from '@spinajs/internal-logger';
 import type { IConfigLike } from '@spinajs/configuration-common';
 import { InvalidConfiguration } from './exception.js';
 
-/**
- * Hack to inform ts that jasmine var is declared to skip syntax error
- */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-declare let jasmine: never;
-
 export function parseArgv(param: string, argv: readonly string[] = process.argv): string | undefined {
   const inline = argv.find((arg) => arg.startsWith(`${param}=`));
   if (inline !== undefined) {
