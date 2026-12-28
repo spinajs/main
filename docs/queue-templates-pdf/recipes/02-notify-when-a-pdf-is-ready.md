@@ -144,6 +144,7 @@ sequenceDiagram
 
 - **The event can arrive before the row says `success`.** The queue writes `Status` and `Result` after `execute()` returns. A listener that reads the row at once can still see `executing`; use the event's fields.
 - **A failed emit fails the render.** When `PdfRendered.emit()` throws, the job is retried and renders the PDF again to the same path. Retries need `RetryCount`, as in `requestStatementPdf()`, or `maxRetries` in the routing; `scheduleRenderPdf()` sends none.
+- **A recurring render notifies only once.** Every run of a `cron` or `period` job has the same `JobId`, so each `PdfRendered` gets the same `MessageId`, and `queue.deduplicateEvents` and the outbox drop the later ones. For such a job leave `MessageId` out of the emit.
 - **Register before `consume()`.** A registration made later takes effect from the next delivery.
 - **Keep secrets out of the event.** The payload travels through the broker and its logs. Send the provider and path; build a signed link in the listener, close to the user.
 
