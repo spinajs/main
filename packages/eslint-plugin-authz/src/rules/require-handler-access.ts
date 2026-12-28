@@ -1,22 +1,14 @@
-import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES } from '@typescript-eslint/utils';
 import type { TSESTree } from '@typescript-eslint/utils';
 
-import { className, decoratorName, hasAny } from './decorators.js';
+import { className, createRule, decoratorName, hasAny, nameOf } from './decorators.js';
 
 export type RequireHandlerAccessMessageIds = 'undeclaredJob' | 'undeclaredSystemJob';
-
-const createRule = ESLintUtils.RuleCreator<{ recommended: boolean; requiresTypeChecking: boolean }>((name) => `https://github.com/spinajs/main/blob/master/packages/eslint-plugin-authz/README.md#${name}`);
 
 const SYSTEM_TASK: ReadonlySet<string> = new Set(['SystemTask']);
 
 const propertyNamed = (options: TSESTree.ObjectExpression, name: string): TSESTree.Property | undefined =>
   options.properties.find((p): p is TSESTree.Property => p.type === AST_NODE_TYPES.Property && !p.computed && ((p.key.type === AST_NODE_TYPES.Identifier && p.key.name === name) || (p.key.type === AST_NODE_TYPES.Literal && p.key.value === name)));
-
-function extendsQueueJob(node: TSESTree.ClassDeclaration | TSESTree.ClassExpression): boolean {
-  const base = node.superClass;
-  if (base?.type === AST_NODE_TYPES.Identifier) return base.name === 'QueueJob';
-  return base?.type === AST_NODE_TYPES.MemberExpression && !base.computed && base.property.type === AST_NODE_TYPES.Identifier && base.property.name === 'QueueJob';
-}
 
 /** The literal options object of `@Job({...})`; `undefined` for `@Job()` or a non-literal argument. */
 function jobOptions(node: TSESTree.ClassDeclaration | TSESTree.ClassExpression): TSESTree.ObjectExpression | undefined {
@@ -43,7 +35,7 @@ export const requireHandlerAccess = createRule<[], RequireHandlerAccessMessageId
   defaultOptions: [],
   create(context) {
     const check = (node: TSESTree.ClassDeclaration | TSESTree.ClassExpression): void => {
-      const isJob = node.decorators.some((d) => decoratorName(d) === 'Job') || extendsQueueJob(node);
+      const isJob = node.decorators.some((d) => decoratorName(d) === 'Job') || nameOf(node.superClass) === 'QueueJob';
       if (!isJob || node.abstract || hasAny(node.decorators, SYSTEM_TASK)) return;
       const options = jobOptions(node);
       if (options && propertyNamed(options, 'access')) return;

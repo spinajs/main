@@ -34,7 +34,7 @@ export class MsSqlCatalogReader<D extends MsSqlOrmDriver = MsSqlOrmDriver> exten
       ? `(SELECT CAST(sc.is_identity AS INT) FROM ${prefix}sys.columns sc JOIN ${prefix}sys.objects so ON so.object_id = sc.object_id JOIN ${prefix}sys.schemas ss ON ss.schema_id = so.schema_id WHERE so.name = TABLE_NAME AND ss.name = TABLE_SCHEMA AND sc.name = COLUMN_NAME)`
       : "COLUMNPROPERTY(OBJECT_ID(QUOTENAME(TABLE_SCHEMA) + '.' + QUOTENAME(TABLE_NAME)), COLUMN_NAME, 'IsIdentity')";
 
-    const tblInfo = prefix === null ? [] : ((await this.driver.executeOnDb(`SELECT *, ${identity} AS IS_IDENTITY FROM ${prefix}INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME=?${filter}`, filterBindings, QueryContext.Select)) as ITableColumnInfo[]);
+    const tblInfo = prefix === null ? [] : ((await this.driver.executeOnDb(`SELECT *, ${identity} AS IS_IDENTITY FROM ${prefix}INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME=?${filter} ORDER BY ORDINAL_POSITION`, filterBindings, QueryContext.Select)) as ITableColumnInfo[]);
 
     if (!tblInfo || !Array.isArray(tblInfo) || tblInfo.length === 0 || prefix === null) {
       return null as unknown as IColumnDescriptor[];

@@ -456,9 +456,16 @@ describe('tenant configuration overrides', () => {
 
   it('refuses at boot an overridable path under a closed root, naming the entry', async () => {
     await expect(branchApp({ config: { overridable: ['mail.from', 'db.Connections'] } })).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.1 must NOT be valid');
-    for (const path of ['db', 'authn.cookie.secret', 'https.key', 'logger.targets', 'telemetry.endpoint', 'otel.exporter', 'cache.connection', 'tenancy.config']) {
-      await expect(branchApp({ config: { overridable: [path] } }), path).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.0');
-    }
+  });
+
+  // One boot per test: together they come close to the mocha timeout.
+  for (const path of ['db', 'authn.cookie.secret', 'https.key', 'logger.targets', 'telemetry.endpoint', 'otel.exporter', 'cache.connection', 'tenancy.config']) {
+    it(`refuses at boot the overridable path ${path}, which is or lies under a closed root`, async () => {
+      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overridable.0');
+    });
+  }
+
+  it('boots with overridable paths whose names only resemble a closed root', async () => {
     app = await branchApp({ config: { overridable: ['dbx.name', 'mail.cache', 'caches.size'] } });
   });
 
