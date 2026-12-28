@@ -136,3 +136,25 @@ describe('flow: CallGraph', () => {
     expect(followed('Maker.run')).to.deep.equal([['this.make', ['Maker.make:direct', 'SubMaker.make:implementation'], false]]);
   });
 });
+
+describe('flow: CallGraph order', () => {
+  it('orders the targets of a union callee by file name, the same for every locale', () => {
+    const sources = new Map([
+      ['a.ts', 'export class Lower { public run(): void {} }'],
+      ['Z.ts', 'export class Upper { public run(): string { return ""; } }'],
+      ['main.ts', 'import { Lower } from "./a.js"; import { Upper } from "./Z.js"; export const go = (job: Lower | Upper): unknown => job.run();'],
+    ]);
+    const options: ts.CompilerOptions = { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, target: ts.ScriptTarget.ES2022, noLib: true };
+    const host: ts.CompilerHost = {
+      ...ts.createCompilerHost(options),
+      getCurrentDirectory: () => '/',
+      fileExists: (file) => sources.has(file.slice(1)),
+      readFile: (file) => sources.get(file.slice(1)),
+      getSourceFile: (file, version) => (sources.has(file.slice(1)) ? ts.createSourceFile(file, sources.get(file.slice(1))!, version, true) : undefined),
+    };
+    const program = ts.createProgram(['/main.ts'], options, host);
+    const graph = new CallGraph(program, program.getSourceFiles());
+    const go = (program.getSourceFile('/main.ts')!.statements[2] as ts.VariableStatement).declarationList.declarations[0].initializer as ts.ArrowFunction;
+    expect(graph.resolve(go.body as ts.CallExpression).targets.map((t) => graph.nameOf(t.fn))).to.deep.equal(['Upper.run', 'Lower.run']);
+  });
+});
