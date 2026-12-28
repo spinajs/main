@@ -69,6 +69,23 @@ describe('manifestToAsyncApi', () => {
     expect(schema).to.have.nested.property('properties.x-keep');
   });
 
+  it('gives two schemas with the same type name a component each', () => {
+    const copy = structuredClone(manifest);
+    const ids = ['spinajs/billing/ChatMessage', 'spinajs/billing/archive/ChatMessage'];
+    copy.schemas[ids[0]] = { type: 'object', properties: { amount: { type: 'number' } } };
+    copy.schemas[ids[1]] = { type: 'array', items: { $ref: ids[0] } };
+    const chat = copy.socketControllers.find((c) => c.prefix === 'chat')!;
+    const history = chat.commands.find((c) => c.name === 'history')!;
+    chat.commands.push({ ...history, name: 'invoice', payload: { text: 'ChatMessage', schema: ids[0] }, result: { text: 'ChatMessage', schema: ids[1] } });
+
+    const { messages, schemas } = manifestToAsyncApi(copy, options).components;
+    expect(messages['chat.history.reply']).to.have.nested.property('payload.$ref', '#/components/schemas/ChatMessage');
+    expect(messages['chat.invoice.request']).to.have.nested.property('payload.$ref', '#/components/schemas/billing_ChatMessage');
+    expect(schemas.ChatMessage).to.deep.equal(doc.components.schemas.ChatMessage);
+    expect(schemas.billing_ChatMessage).to.deep.equal({ type: 'object', properties: { amount: { type: 'number' } } });
+    expect(schemas.billing_archive_ChatMessage).to.deep.equal({ type: 'array', items: { $ref: '#/components/schemas/billing_ChatMessage' } });
+  });
+
   it('carries command timeout, ordering and access extensions', () => {
     const copy = structuredClone(manifest);
     const send = copy.socketControllers[0].commands.find((c) => c.name === 'send')!;
@@ -143,6 +160,31 @@ describe('manifestToAsyncApi', () => {
       additionalProperties: false,
     });
     expect((out.components.schemas.ChatMessage as { required?: unknown }).required).to.deep.equal(['id', 'text']);
+  });
+
+  it('marks the properties of every member of a field-filtered union reply', () => {
+    const m = structuredClone(manifest);
+    const history = m.socketControllers.find((c) => c.prefix === 'chat')!.commands.find((c) => c.name === 'history')!;
+    m.schemas['test/NullableMessage'] = { anyOf: [{ $ref: history.result.schema }, { type: 'null' }] };
+    Object.assign(history, { access: ['chat:read'], fields: 'filter', result: { text: 'ChatMessage | null', schema: 'test/NullableMessage' } });
+    expect((manifestToAsyncApi(m, options).components.messages['chat.history.reply'] as { payload: unknown }).payload).to.deep.equal({
+      anyOf: [
+        {
+          type: 'object',
+          properties: { id: { type: 'string', 'x-spina-fields': 'chat:read' }, text: { type: 'string', 'x-spina-fields': 'chat:read' } },
+          additionalProperties: false,
+        },
+        { type: 'null' },
+      ],
+    });
+  });
+
+  it('keeps a reference to something else than a component in a field-filtered reply', () => {
+    const m = structuredClone(manifest);
+    const history = m.socketControllers.find((c) => c.prefix === 'chat')!.commands.find((c) => c.name === 'history')!;
+    m.schemas['test/Page'] = { type: 'array', items: { $ref: '#/$defs/row' }, $defs: { row: { type: 'string' } } };
+    Object.assign(history, { access: ['chat:read'], fields: 'filter', result: { text: 'Page', schema: 'test/Page' } });
+    expect((manifestToAsyncApi(m, options).components.messages['chat.history.reply'] as { payload: unknown }).payload).to.deep.equal(m.schemas['test/Page']);
   });
 
   it("marks the reply of a field-filtered command without a readable permission with x-spina-fields: ''", () => {
