@@ -70,7 +70,7 @@ No keys of its own. `MaxBindings` is `65535`, the server's prepared-statement li
 | Insert response mapper | `ServerResponseMapper` in the driver's child container; registered in `MySqlOrmDriver.resolve()`; resolved per insert | `MysqlServerResponseMapper` (exported) | | Extend `MysqlServerResponseMapper`, override `read(data, pkColumns?)` or `insertedKeys(response, insert)`, register `.as(ServerResponseMapper)` after `super.resolve()` in a driver subclass. |
 | Insert compiler | `InsertQueryCompiler`; `@NewInstance()`, constructor `(container, builder)` | `MySqlInsertQueryCompiler` | `SqlInsertQueryCompiler` (no `REPLACE`, `IGNORE`) | Extend `MySqlInsertQueryCompiler`, override `into()`, register `.as(InsertQueryCompiler)`. |
 | Upsert clause compiler | `OnDuplicateQueryCompiler`; constructor `(builder: OnDuplicateQueryBuilder)` | `SqlOnDuplicateQueryCompiler` | | Extend it and override `compile()`, register `.as(OnDuplicateQueryCompiler)`. |
-| Feature flags | `supportedFeatures()` on the driver | `{ events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | | Override in a driver subclass. |
+| Feature flags | `supportedFeatures()` on the driver | `{ events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, upsertConflict: 'anyUnique', tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | | Override in a driver subclass. |
 
 ### Insert response mapper: custom implementation
 
