@@ -92,7 +92,7 @@ The renderer reads `templates.image` on every render. See [Configuration](02-con
 - **Only `.png` goes through `Templates`.** The instance `Templates` holds is built without screenshot options, so its `Extension` is `.png`. `templates.renderToFile('card.jpeg', ...)` throws `InvalidOperation`. Resolve a JPEG renderer for JPEG.
 - **The image format follows the output path.** The `Templates` instance passes no `type` to `page.screenshot()`, so Puppeteer derives the format from the extension of `filePath`.
 - **An output path reads the `.pug` file next to it.** `card.png` and `card` (no extension) read `card.pug`, also in a JPEG renderer. `card.handlebars` is compiled as it is when that engine is registered. Any other extension gets `.pug` appended: `card.v2` reads `card.v2.pug`.
-- **The output directory must exist.** `renderToFile()` and `renderHtmlToFile()` do not create it; the `render-image` command does.
+- `renderToFile()` and `renderHtmlToFile()` create the missing folders of the output path.
 - **`render()` and `Templates.render()` throw** for `.png`: there is no string output.
 - **One Chromium per renderer instance.** It launches on the first render, relaunches when it crashes or disconnects, and closes only on `dispose()`. Concurrent renders share it, without a limit; each gets its own page and its own asset server ([Cap concurrent renders](../templates-puppeteer/recipes/02-cap-concurrent-renders.md)).
 - **Equal options share an instance.** `DI.resolve(ImageRenderer, [options])` returns one renderer, with one browser, per distinct option set. The comparison is on JSON, so key order counts.

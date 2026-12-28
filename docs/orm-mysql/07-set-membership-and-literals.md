@@ -54,7 +54,7 @@ No keys. Two flags of the server's `sql_mode` matter:
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Set membership | `InSetStatement`; `@NewInstance()`, constructor `(column, values, not, tableAlias, model?)`; resolved per `whereInSet()` | `MySqlInSetStatement` | `SqlInSetStatement` (portable `LIKE`, from `@spinajs/orm-sql`) | Extend `InSetStatement` or `SqlInSetStatement`, implement `build()` and `clone()`, register `.as(InSetStatement)`. |
-| Prefix test | `StartsWithStatement`; `@NewInstance()`, constructor `(column, prefix, tableAlias)`; resolved per `whereStartsWith()` | `SqlStartsWithStatement` (from `@spinajs/orm-sql`): `` `col` LIKE ? ESCAPE '~' ``, case as the column's collation compares | none | Extend `SqlStartsWithStatement` and override `pattern()`, or extend `StartsWithStatement` and implement `build()` and `clone()`; register `.as(StartsWithStatement)`. |
+| Prefix test | `StartsWithStatement`; `@NewInstance()`, constructor `(column, prefix, tableAlias, model?)`; resolved per `whereStartsWith()` | `SqlStartsWithStatement` (from `@spinajs/orm-sql`): `` `col` LIKE ? ESCAPE '~' ``, case as the column's collation compares | none | Extend `SqlStartsWithStatement` and override `pattern()`, or extend `StartsWithStatement` and implement `build()` and `clone()`; register `.as(StartsWithStatement)`. |
 | Literal quoter | `LiteralQuoter`; `@NewInstance() @Inject(Container)` | `MySqlLiteralQuoter` | | Extend `MySqlLiteralQuoter`, override `quoteBoolean()` or `quoteDate()`; register `.as(LiteralQuoter)`. Do not register `SqlLiteralQuoter` here: it does not escape backslashes. |
 | Identifier quoter | `IdentifierQuoter` | `BacktickIdentifierQuoter` | `DoubleQuoteIdentifierQuoter`, `BracketIdentifierQuoter` | Register another quoter `.as(IdentifierQuoter)`; every compiler picks it up. |
 
@@ -65,8 +65,7 @@ Register each replacement in a driver subclass's `resolve()`, after `super.resol
 Extend `MySqlLiteralQuoter`, so strings keep their backslash escapes. This one writes dates in view and event bodies as typed literals, so MySQL compares them as datetimes and refuses a malformed one when the view is created.
 
 ```ts sample
-import { Injectable, NewInstance } from '@spinajs/di';
-import { Container, IContainer, Inject } from '@spinajs/di';
+import { Container, IContainer, Inject, Injectable, NewInstance } from '@spinajs/di';
 import { LiteralQuoter } from '@spinajs/orm';
 import { MySqlLiteralQuoter, MySqlOrmDriver } from '@spinajs/orm-mysql';
 import { DateTime } from 'luxon';
@@ -96,14 +95,13 @@ export class TypedDateLiteralsMySqlDriver extends MySqlOrmDriver {
 
 ### Set membership: custom implementation
 
-Match set members case-insensitively, for a `Tags` column filled from user input in mixed case. `clone()` must copy the model, the injected quoter and the `Boolean` connector, or a cloned query loses them.
+Match set members case-insensitively, for a `Tags` column filled from user input in mixed case. `clone()` must copy the model and the injected quoter, or a cloned query loses them.
 
 ```ts sample
-import { Injectable, NewInstance } from '@spinajs/di';
+import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult } from '@spinajs/orm';
 import { _columnWrap } from '@spinajs/orm-sql';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
-import { Autoinject } from '@spinajs/di';
 
 @NewInstance()
 export class CaseInsensitiveInSetStatement extends InSetStatement {
@@ -123,7 +121,6 @@ export class CaseInsensitiveInSetStatement extends InSetStatement {
   public clone(): IQueryStatement {
     const copy = new CaseInsensitiveInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
     copy.Quoter = this.Quoter;
-    copy.Boolean = this.Boolean;
     return copy;
   }
 }
@@ -142,7 +139,7 @@ export class CaseInsensitiveSetsMySqlDriver extends MySqlOrmDriver {
 
 - `FIND_IN_SET` cannot use an index: a `whereInSet()` filter scans every row it reaches.
 - A set value cannot contain `,`; the statement throws instead of matching neighbouring members.
-- `MySqlInSetStatement.clone()` copies the column, values, negation, alias, model, quoter and `Boolean` connector. `OnJoin` does not survive `clone()`, as for every statement.
+- `MySqlInSetStatement.clone()` copies the column, values, negation, alias, model, quoter and `Boolean` connector.
 - `MySqlLiteralQuoter` only writes values into SQL that the server stores (views, events, column definitions). It is not a substitute for bindings.
 
 ## Best practices

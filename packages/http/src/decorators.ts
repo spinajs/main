@@ -35,7 +35,7 @@ function Controller(callback: (controller: IControllerDescriptor, target: any, p
 
     if (isFirstDecorator) {
       // SourceFile is the one field that must NOT be inherited: a subclass is
-      // declared in its own file and ControllersCache.getCache() parses that
+      // declared in its own file and DefaultControllerCache.getCache() parses that
       // file looking for the class BY NAME, so an inherited path would send it
       // to the package's file where the subclass does not exist. The collapse
       // otherwise keeps the ancestor's value, so stamp the class's own file
@@ -92,7 +92,7 @@ function createDefaultControllerDescriptor(): IControllerDescriptor {
     Policies: [],
     Routes: new Map<string, IRoute>(),
     // Stamped by Controller() right after the collapse, not here - see there
-    // for why it must be the class's own file. ControllersCache needs it when
+    // for why it must be the class's own file. DefaultControllerCache needs it when
     // the controller was added through DI rather than the file scan.
     SourceFile: undefined,
   };
@@ -660,21 +660,18 @@ export function FromXml(options?: any) {
 }
 
 /**
- * Data taken from cvs file that is uploaded. Actions receives parsed data
+ * Data taken from csv file that is uploaded. Actions receives parsed data
  *
- * @param options - upload options
- * @param cvsParseOptions - cvs parser options
- * @param schema - optional schema for data validation
+ * @param cvsParseOptions - csv parser options
  */
 export function CsvFile(cvsParseOptions?: CsvParseOptions) {
   return Route(Parameter(ParameterType.FromCSV, null, cvsParseOptions));
 }
 
 /**
- * Data taken from cvs file that is uploaded. Actions receives parsed data
+ * Data taken from json file that is uploaded. Actions receives parsed data
  *
  * @param options - upload options
- * @param schema - optional schema for data validation
  */
 export function JsonFile(options?: IUploadOptions) {
   return Route(Parameter(ParameterType.FromJSONFile, null, options));
@@ -702,7 +699,7 @@ export function FormField(schema?: any, options?: IFormOptions) {
 
 /**
  *
- * Shortcut for parameter as autoincrement primary key ( number greater than 0)
+ * Shortcut for parameter as autoincrement primary key ( number, 0 or greater )
  *
  */
 export function PKey(type?: ParameterType) {
@@ -711,7 +708,7 @@ export function PKey(type?: ParameterType) {
 
 /**
  *
- * Shortcut for parameter as uuid primary key ( string with 32 length )
+ * Shortcut for parameter as uuid primary key ( string with 36 length )
  *
  */
 export function Uuid(type?: ParameterType, version?: UuidVersion) {
@@ -754,17 +751,21 @@ export function Cookie(secure = false) {
   return Route(Parameter(ParameterType.FromCookie, { type: 'string' }, { secure }));
 }
 
+function httpRoute(type: RouteType, path?: string, schema?: unknown) {
+  return Route((_, route: IRoute) => {
+    route.Type = type;
+    route.InternalType = type;
+    route.Path = path;
+    route.Schema = schema;
+  });
+}
+
 /**
  * Creates HEAD http request method
  * @param path - url path to method eg. /foo/bar/:id
  */
 export function Head(path?: string, schema?: any) {
-  return Route((_, route: IRoute) => {
-    route.Type = RouteType.HEAD;
-    route.InternalType = RouteType.HEAD;
-    route.Path = path;
-    route.Schema = schema;
-  });
+  return httpRoute(RouteType.HEAD, path, schema);
 }
 
 /**
@@ -772,12 +773,7 @@ export function Head(path?: string, schema?: any) {
  * @param path - url path to method eg. /foo/bar/:id
  */
 export function Patch(path?: string, schema?: any) {
-  return Route((_, route: IRoute) => {
-    route.Type = RouteType.PATCH;
-    route.InternalType = RouteType.PATCH;
-    route.Path = path;
-    route.Schema = schema;
-  });
+  return httpRoute(RouteType.PATCH, path, schema);
 }
 
 /**
@@ -786,12 +782,7 @@ export function Patch(path?: string, schema?: any) {
  * @param routeName - route name visible in api. If undefined, method name is taken
  */
 export function Del(path?: string, schema?: any) {
-  return Route((_, route: IRoute) => {
-    route.Type = RouteType.DELETE;
-    route.InternalType = RouteType.DELETE;
-    route.Path = path;
-    route.Schema = schema;
-  });
+  return httpRoute(RouteType.DELETE, path, schema);
 }
 
 /**
@@ -799,12 +790,7 @@ export function Del(path?: string, schema?: any) {
  * @param path - url path to method eg. /foo/bar/:id
  */
 export function Put(path?: string, schema?: any) {
-  return Route((_, route: IRoute) => {
-    route.Type = RouteType.PUT;
-    route.InternalType = RouteType.PUT;
-    route.Path = path;
-    route.Schema = schema;
-  });
+  return httpRoute(RouteType.PUT, path, schema);
 }
 
 /**
@@ -812,12 +798,7 @@ export function Put(path?: string, schema?: any) {
  * @param path - url path to method eg. /foo/bar/:id
  */
 export function Get(path?: string, schema?: any) {
-  return Route((_, route: IRoute) => {
-    route.Type = RouteType.GET;
-    route.InternalType = RouteType.GET;
-    route.Path = path;
-    route.Schema = schema;
-  });
+  return httpRoute(RouteType.GET, path, schema);
 }
 
 /**
@@ -826,10 +807,5 @@ export function Get(path?: string, schema?: any) {
  * @param path - url path to method eg. /foo/bar
  */
 export function Post(path?: string, schema?: any) {
-  return Route((_, route: IRoute) => {
-    route.Type = RouteType.POST;
-    route.InternalType = RouteType.POST;
-    route.Path = path;
-    route.Schema = schema;
-  });
+  return httpRoute(RouteType.POST, path, schema);
 }

@@ -9,7 +9,7 @@ Use `renderToFile()` for templates and `renderHtmlToFile()` when you already hav
 ### `renderToFile(template, model, filePath, language?, options?)`
 
 1. `renderToFile()` takes the directory of `template` as the asset base path. A `template` ending in a string engine's extension (eg. `.pug`) is compiled as is. Otherwise the source path is `<dir>/<basename>.pug`, with the extension stripped when it is this renderer's `Extension` or another Puppeteer renderer's.
-2. `renderContentToFile()` creates a `RenderProgressReporter` for `options.onProgress` and emits `starting`.
+2. `renderContentToFile()` creates a `RenderProgressReporter` for `options.onProgress`, emits `starting` and creates the missing folders of `filePath`.
 3. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` that serves the asset base path. See [Local asset server](05-local-asset-server.md).
 4. `BrowserPool.acquire()` returns the pooled Chromium, launching it on first use. `browser.newPage()` opens a fresh page. See [Browser pool](04-browser-pool.md).
 5. Unless `debug.close` is `false`, `armRenderWatchdog()` arms the render timeout and `configurePageTimeouts()` sets the page timeouts.
@@ -21,7 +21,7 @@ Use `renderToFile()` for templates and `renderHtmlToFile()` when you already hav
 11. The reporter emits `done`.
 12. In `finally`: the reporter detaches, a slow render is logged, the page closes (the browser stays), and the asset server closes. With `debug.close: false` both the page and the asset server stay open.
 
-Any error is logged, reported as `failed` with the error message, and rethrown. The log lines (`Error during rendering`, `Error rendering to file`) and the `failed` message print every URL the error's message, stack and causes quote the way step 6 describes, so a `net::ERR_* at <url>` from a subclass that calls `page.goto()` shows host, port and plain path but no query or credentials; a stack frame of a module under the working directory keeps its file path; the rethrown error is the original, unchanged.
+Any error is logged, reported as `failed` with the error message, and rethrown. The log line (`Error rendering to file`) and the `failed` message print every URL the error's message, stack and causes quote the way step 6 describes, so a `net::ERR_* at <url>` from a subclass that calls `page.goto()` shows host, port and plain path but no query or credentials; a stack frame of a module under the working directory keeps its file path; the rethrown error is the original, unchanged.
 
 ### `renderHtmlToFile(html, filePath, options?)`
 
