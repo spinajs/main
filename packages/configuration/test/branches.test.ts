@@ -537,14 +537,21 @@ describe('configuration branches', () => {
       expect(config.get('mail')).to.deep.equal({ from: 'hello@acme.test', retries: 5 });
     });
 
-    it('a branch the sources do not know answers the shared tree; a malformed name from a resolver is ignored', async () => {
+    it('a branch the sources do not know answers the shared tree', async () => {
       const config = await boot();
 
       TenantResolver.current = 'tenant:unknown';
       expect(config.get('mail.from')).to.equal('noreply@app.test');
-      TenantResolver.current = 'Not A Branch';
-      expect(config.activeBranches()).to.deep.equal([]);
-      expect(config.get('mail.from')).to.equal('noreply@app.test');
+    });
+
+    it('throws on a malformed name from a resolver instead of answering the shared values', async () => {
+      const config = await boot();
+      const refused = 'TenantResolver names the branch "tenant:ACME", which is not a valid branch name';
+
+      TenantResolver.current = 'tenant:ACME';
+      expect(() => config.activeBranches()).to.throw(InvalidArgument, refused);
+      expect(() => config.get('mail.from')).to.throw(InvalidArgument, refused);
+      expect(config.get('intl.defaultLocale')).to.equal('en');
     });
 
     // An array a branch sets is returned as the branch holds it, as the shared tree returns its own arrays (review R13).

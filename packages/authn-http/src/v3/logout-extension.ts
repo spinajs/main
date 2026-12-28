@@ -1,4 +1,5 @@
 import type { IContainer } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
 import type { Request } from '@spinajs/http';
 import type { Log } from '@spinajs/log';
 import type { Session } from '@spinajs/authn/contracts';
@@ -25,7 +26,7 @@ export async function runLogoutExtensions(container: IContainer, session: Sessio
       const answer = (await ext.afterLogout(session, req)) as { readonly redirect?: unknown } | undefined;
       if (redirect === undefined && typeof answer?.redirect === 'string' && answer.redirect !== '') redirect = answer.redirect;
     } catch (err) {
-      log.warn({ extension: ext.constructor.name, errorName: err instanceof Error ? err.name : typeof err }, 'authn-http: the logout extension ${extension} failed: ${errorName}');
+      log.warn({ extension: ext.constructor.name, errorName: errorClassOf(err) }, 'authn-http: the logout extension ${extension} failed: ${errorName}');
     }
   }
   return redirect;

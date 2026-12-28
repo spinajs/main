@@ -85,7 +85,7 @@ The permission is checked where the request runs. This needs `import '@spinajs/t
 | --- | --- | --- |
 | Without a tenant | `$global` | The schedules and runs of no tenant |
 | Inside a tenant | `tenant:<id>` | The runs of that tenant, of schedules with `tenancy: 'each'` |
-| Across all tenants (`@AllTenants(reason)`) | `$global` | Everything; a schedule with `tenancy: 'each'` named in the path answers 400 |
+| Across all tenants (`@AllTenants(reason)`) | `$global` | Everything; a schedule with `tenancy: 'each'` named in the path answers 400, except for its event stream |
 
 A role held at `$global` passes in every tenant the user can enter, unless a deny role or a token limited to another tenant bars it. A role assigned at `tenant:acme` passes inside acme only.
 

@@ -1,12 +1,18 @@
-import { AST_NODE_TYPES } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
 import type { TSESLint, TSESTree } from '@typescript-eslint/utils';
+
+export const createRule = ESLintUtils.RuleCreator<{ recommended: boolean; requiresTypeChecking: boolean }>((name) => `https://github.com/spinajs/main/blob/master/packages/eslint-plugin-authz/README.md#${name}`);
+
+/** `Name` and `ns.Name` both yield `Name`. */
+export function nameOf(node: TSESTree.Node | null | undefined): string | undefined {
+  if (node?.type === AST_NODE_TYPES.Identifier) return node.name;
+  if (node?.type === AST_NODE_TYPES.MemberExpression && !node.computed && node.property.type === AST_NODE_TYPES.Identifier) return node.property.name;
+  return undefined;
+}
 
 /** `@Name`, `@Name(...)` and `@ns.Name(...)` all yield `Name`. */
 export function decoratorName(decorator: TSESTree.Decorator): string | undefined {
-  const expression = decorator.expression.type === AST_NODE_TYPES.CallExpression ? decorator.expression.callee : decorator.expression;
-  if (expression.type === AST_NODE_TYPES.Identifier) return expression.name;
-  if (expression.type === AST_NODE_TYPES.MemberExpression && !expression.computed && expression.property.type === AST_NODE_TYPES.Identifier) return expression.property.name;
-  return undefined;
+  return nameOf(decorator.expression.type === AST_NODE_TYPES.CallExpression ? decorator.expression.callee : decorator.expression);
 }
 
 export const hasAny = (decorators: readonly TSESTree.Decorator[], names: ReadonlySet<string>): boolean => decorators.some((d) => names.has(decoratorName(d) ?? ''));
