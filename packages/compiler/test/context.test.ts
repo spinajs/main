@@ -2,8 +2,9 @@ import { expect } from 'chai';
 import ts from 'typescript';
 import { createContext } from '../src/context.js';
 import { createProgramFromTsconfig } from '../src/program.js';
+import { fixtureProgram } from './helpers/fixture-programs.js';
 
-const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+const loaded = fixtureProgram('unit');
 const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
 const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('context.ts'))!;
 const cls = (name: string) => file.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === name)!;

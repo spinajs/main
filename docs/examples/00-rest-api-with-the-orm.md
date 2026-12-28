@@ -17,7 +17,7 @@ npx spinajs migrate-up
 SPINAJS_MANIFEST_MODE=require node lib/index.js
 ```
 
-`spinajs build` writes `app.manifest.json`, which holds the schemas the arguments are validated against; run it again after you change a model, a DTO or a route. The config says `prefer` because `spinajs build` reads it and cannot run under `require` before a manifest exists; the start command switches to `require`. The `package.json` of the app needs `"type": "module"` and a `version`, and `tsconfig.json` compiles `src` to `lib` with the decorator options of [`@spinajs/di`](../di/README.md#install).
+`spinajs build` writes `app.manifest.json`, which holds the schemas the arguments are validated against; run it again after you change a model, a DTO or a route. The config says `prefer`, so that the app also starts without a manifest while you develop; the start command switches to `require`. The `package.json` of the app needs `"type": "module"` and a `version`, and `tsconfig.json` compiles `src` to `lib` with the decorator options of [`@spinajs/di`](../di/README.md#install).
 
 ## What you build
 
