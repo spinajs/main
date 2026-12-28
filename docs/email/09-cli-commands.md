@@ -23,7 +23,7 @@ spinajs email-server
 
 ```sh
 spinajs email-send -c main -f billing@acme.com -t anna@client.com,bob@client.com -s "Invoice INV-104" -ct "Your invoice is ready."
-spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report" -e usage-report.pug -m ./report-model.json --deferred
+spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report" -e usage-report.mjml -m ./report-model.json --deferred
 ```
 
 | Option | Required | Maps to | Meaning |
