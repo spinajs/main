@@ -136,6 +136,7 @@ export class EncryptedKeySshMySqlDriver extends MySqlSSHOrmDriver {
 - Only key authentication is wired: no password, passphrase or SSH agent.
 - A changed host key, eg. after the bastion was rebuilt, fails `connect()` until `SSH.HostFingerprint` is changed; the error names the fingerprint the bastion showed.
 - `Password` is sent to MySQL inside the tunnel; the SSH key never reaches MySQL.
+- `mysql2` does not count the tunnel as TLS, so a `caching_sha2_password` account needs one of the `Options` in [Login without TLS](01-mysql-driver.md#login-without-tls). The tunnel ends at the bastion: `allowPublicKeyRetrieval` still trusts the network between the bastion and the database.
 
 ## Best practices
 

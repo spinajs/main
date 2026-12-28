@@ -490,6 +490,7 @@ export class SubjectExecutor {
       const update = query.update(payload);
       query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
       whereAnyPk(update, delta.TargetDescriptor, batch);
+      update.whereIn(delta.Descriptor.ForeignKey, delta.OwnerKeys);
       await update;
 
       if (policy === OrphanPolicy.Nullify) {
@@ -502,10 +503,10 @@ export class SubjectExecutor {
 
   protected async deleteOrphans(delta: IOrphanDelta, result: ISaveResult): Promise<void> {
     for (const batch of this.chunked(delta.PrimaryKeys)) {
-      const { query } = this.query(delta.Descriptor.TargetModel, DeleteQueryBuilder);
+      const { query } = this.query(delta.Descriptor.TargetModel, DeleteQueryBuilder<unknown>);
       query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
-      whereAnyPk(query as DeleteQueryBuilder<unknown>, delta.TargetDescriptor, batch);
-      await query;
+      whereAnyPk(query, delta.TargetDescriptor, batch);
+      await query.whereIn(delta.Descriptor.ForeignKey, delta.OwnerKeys);
 
       result.Deleted += batch.length;
     }
@@ -514,15 +515,11 @@ export class SubjectExecutor {
   /** Rows per batched statement. */
   protected get chunkSize(): number {
     const chunk = this.options.chunk ?? DEFAULT_SAVE_CHUNK;
-    return chunk > 0 ? chunk : DEFAULT_SAVE_CHUNK;
+    return chunk >= 1 ? chunk : DEFAULT_SAVE_CHUNK;
   }
 
   /** Splits `items` into runs of at most `chunkSize`. */
   protected chunked<T>(items: T[]): T[][] {
-    const out: T[][] = [];
-    for (let i = 0; i < items.length; i += this.chunkSize) {
-      out.push(items.slice(i, i + this.chunkSize));
-    }
-    return out;
+    return _.chunk(items, this.chunkSize);
   }
 }

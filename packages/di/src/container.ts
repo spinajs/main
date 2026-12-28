@@ -369,14 +369,14 @@ export class Container extends EventEmitter implements IContainer {
   }
 
   /**
-   * clears container registered types information
+   * Forgets the resolved instances; registrations stay
    */
   public clearCache(): void {
     this.cache.clear();
   }
 
   /**
-   * Clears container resolved types
+   * Removes the registrations and the bound values; resolved instances stay
    */
   public clearRegistry(): void {
     this.Registry.clear();
@@ -468,11 +468,11 @@ export class Container extends EventEmitter implements IContainer {
     rejectContextual(service, 'get');
 
     // get value registered as TypedArray ( mean to return all created instances )
-    if (service instanceof Array && service.constructor.name === 'TypedArray' || service instanceof TypedArray) {
+    if (isTypedArray(service)) {
       return this.cache.get(getTypeName(service.Type), parent) as T[];
     }
 
-    const r = this.cache.get(this.getCurrentType(service, null as any, parent ?? true) ?? service, parent);
+    const r = this.cache.get(this.getCurrentType(service, null as any, parent) ?? service, parent);
     return r[r.length - 1] as T;
   }
 
@@ -512,11 +512,8 @@ export class Container extends EventEmitter implements IContainer {
     rejectChain(service, 'isResolved');
     rejectContextual(service, 'isResolved');
 
-    if (service instanceof Array && service.constructor.name === 'TypedArray' || service instanceof TypedArray) {
-      return this.Cache.has(this.getCurrentType(service.Type, null as any, parent ?? true) ?? service, parent);
-    }
-
-    return this.Cache.has(this.getCurrentType(service, null as any, parent ?? true) ?? service, parent);
+    const type = isTypedArray(service) ? service.Type : service;
+    return this.Cache.has(this.getCurrentType(type, null as any, parent) ?? type, parent);
   }
 
   public isCached(instance: unknown, parent = false): boolean {
@@ -611,14 +608,11 @@ export class Container extends EventEmitter implements IContainer {
       throw new InvalidArgument('argument `type` cannot be null or undefined');
     }
 
-    // UGLY HACK ?
-    // on electron instanceof TypedArray not working ?
-    const sourceType = type instanceof Array && type.constructor.name === 'TypedArray' ? type.Type : type;
     const sourceName = getTypeName(type);
     const opt = typeof options === 'boolean' ? null : options;
 
     if (options === true || check === true) {
-      if (!this.hasRegistered(sourceType as any)) {
+      if (!this.Registry.hasRegistered(type)) {
         throw new Error(`Type ${sourceName} is not registered at container`);
       }
     }
@@ -682,7 +676,7 @@ export class Container extends EventEmitter implements IContainer {
         return null as any;
       }
 
-      const rValue = this.resolveType(sourceType, fType, opt ?? undefined);
+      const rValue = this.resolveType(type, fType, opt ?? undefined);
       return rValue as any;
     }
   }

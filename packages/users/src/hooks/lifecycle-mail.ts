@@ -1,4 +1,5 @@
 import { Injectable } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, AfterContext } from '@spinajs/hooks';
@@ -84,7 +85,7 @@ export class UserLifecycleMailHook extends ActionHook {
       await work(u);
     } catch (err) {
       // The class only: a driver or transport error can carry the address and the model.
-      this.Log.warn({ action, mail, errorClass: err instanceof Error ? err.constructor.name : typeof err }, 'The ${mail} mail of ${action} was not sent: ${errorClass}');
+      this.Log.warn({ action, mail, errorClass: errorClassOf(err) }, 'The ${mail} mail of ${action} was not sent: ${errorClass}');
     }
   }
 

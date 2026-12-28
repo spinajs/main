@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import { errorClassOf, errorMessage, InvalidArgument, isCrash } from '@spinajs/exceptions';
 import { NonRetryableError } from '@spinajs/durable';
 import { QueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
@@ -23,7 +23,7 @@ export type DeliveryDecision =
 
 export class UnparseableMessageError extends Error {
   constructor(cause: unknown) {
-    super(`unparseable message body: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    super(`unparseable message body: ${errorMessage(cause)}`, { cause });
     this.name = 'UnparseableMessageError';
   }
 }
@@ -65,15 +65,6 @@ export function backoffDelay(backoff: DeliveryBackoff, attempt: number): number 
   return toDelay(backoff.maxDelayMs === undefined ? delay : Math.min(delay, backoff.maxDelayMs));
 }
 
-// a rejection value is anything a handler throws; one that cannot be turned into text must not make the decision throw
-const errorText = (error: unknown): string => {
-  try {
-    return (error instanceof Error ? error.message || error.name : String(error)).slice(0, DELIVERY_ERROR_MAX_LENGTH);
-  } catch {
-    return 'unknown error';
-  }
-};
-
 /** `instanceof` for subclasses, which rename themselves; the name for another copy of `@spinajs/durable`, where `instanceof` fails. */
 export const isNonRetryableFailure = (error: unknown): boolean => isPermanentJobFailure(error) || error instanceof NonRetryableError || (error instanceof Error && error.name === 'NonRetryableError');
 
@@ -88,7 +79,7 @@ export function decideDelivery(message: IQueueMessage, attempt: number, error: u
     throw new InvalidArgument('decideDelivery: a crash is never decided; the transport leaves the message unsettled');
   }
 
-  const reason = errorText(error);
+  const reason = (errorMessage(error) || errorClassOf(error)).slice(0, DELIVERY_ERROR_MAX_LENGTH);
   const headers = (retryCount?: number, forcedCount?: number): Record<string, string> => ({
     ...(message.MessageId ? { [QueueHeaders.MessageId]: message.MessageId } : {}),
     [QueueHeaders.Error]: reason,

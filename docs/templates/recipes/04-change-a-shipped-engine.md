@@ -1,6 +1,6 @@
 # Change or replace a shipped engine
 
-Every engine is a DI class registered under `TemplateRenderer`. To change one, subclass it, register the subclass and unregister the original; to replace it, for example with a fake in tests, register any class with the same extension and type. The code that calls `Templates` does not change.
+Every engine is a DI class registered under `TemplateRenderer`. To change one, subclass it and register the subclass under the shipped class; to replace it, for example with a fake in tests, register any class with the same extension and type there. The code that calls `Templates` does not change.
 
 ## When to use
 
@@ -17,17 +17,14 @@ Every engine is a DI class registered under `TemplateRenderer`. To change one, s
 ## Steps
 
 1. Subclass the shipped renderer and override the hook you need. `buildContext(model, language)` builds the values every template sees.
-2. Decorate the subclass with `@Injectable(TemplateRenderer)`.
-3. Call `DI.unregister(<ShippedRenderer>)`. The first registered renderer wins an extension, and the shipped class registered itself on import.
+2. Register it under the shipped class: `DI.register(<YourRenderer>).as(<ShippedRenderer>)`. It takes the place of the shipped class in the renderer list.
 
 ```ts sample
 import { Config } from '@spinajs/configuration';
-import { DI, Injectable, Singleton } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { Templates } from '@spinajs/templates';
 import { HandlebarsRenderer } from '@spinajs/templates-handlebars';
 
-@Singleton()
-@Injectable(TemplateRenderer)
 export class BrandedHandlebarsRenderer extends HandlebarsRenderer {
   @Config('app.publicUrl', { defaultValue: 'https://app.example.com' })
   protected PublicUrl: string;
@@ -44,7 +41,7 @@ export class BrandedHandlebarsRenderer extends HandlebarsRenderer {
   }
 }
 
-DI.unregister(HandlebarsRenderer);
+DI.register(BrandedHandlebarsRenderer).as(HandlebarsRenderer);
 
 async function main() {
   const templates = await DI.resolve(Templates);
@@ -57,7 +54,7 @@ async function main() {
 void main();
 ```
 
-4. In tests, replace a slow engine with a recording fake. Take `DI.snapshot()` before anything resolves `Templates`, swap the renderer, and `DI.restore()` afterwards, so the next test gets the real list back.
+3. In tests, replace a slow engine with a recording fake. Take `DI.snapshot()` before anything resolves `Templates`, swap the renderer, and `DI.restore()` afterwards, so the next test gets the real list back.
 
 ```ts sample
 import assert from 'node:assert';
@@ -99,8 +96,7 @@ class FakePdfRenderer extends TemplateRenderer {
 async function testIssueRendersInvoice() {
   const snapshot = DI.snapshot();
   try {
-    DI.unregister(PdfRenderer);
-    DI.register(FakePdfRenderer).as(TemplateRenderer);
+    DI.register(FakePdfRenderer).as(PdfRenderer);
 
     const templates = await DI.resolve(Templates);
     await DI.resolve(InvoiceService).issue('FV-17', 'pl');
@@ -117,8 +113,8 @@ void testIssueRendersInvoice();
 
 ## How it works
 
-- `@Injectable(TemplateRenderer)` and `DI.register(X).as(TemplateRenderer)` append a class to the renderer list. `DI.unregister(HandlebarsRenderer)` removes the entry with that class name only, so your subclass, which has another name, stays.
-- `DI.register(BrandedHandlebarsRenderer).as(HandlebarsRenderer)` is a shorter way to the same result: the subclass takes the place of the shipped class in the list, without `@Injectable()` and `DI.unregister()`.
+- `DI.register(BrandedHandlebarsRenderer).as(HandlebarsRenderer)` puts the subclass in the place of the shipped class: in the renderer list and for code that resolves `HandlebarsRenderer` itself.
+- `@Injectable(TemplateRenderer)` and `DI.register(X).as(TemplateRenderer)` append a class to the list. That is the way to [add an engine](03-add-an-engine.md), not to replace one.
 - `Templates` reads the list once, on its first resolve, and picks the first renderer whose `Extension` (for `render`) or `Type` (for `compile`) matches. Whatever is registered at that moment is what the app uses.
 - `super.buildContext()` is spread last, so a value the caller passes in the model wins over the shared one. The handlebars context must keep `lang`: its translation helpers read it.
 - `DI.snapshot()` copies the container's registrations and cache; `DI.restore()` disposes what was built since and puts the copy back. See the `snapshot()` row in [Child containers](../../di/05-child-containers.md#container-api).
@@ -135,11 +131,10 @@ More hooks per engine: [Custom renderers](../06-custom-renderers.md) and [Compil
 
 ## Pitfalls
 
-- **Forgetting `DI.unregister()`.** The subclass is registered but never used: the shipped class still comes first for its extension.
+- **Registering the subclass under `TemplateRenderer`.** It is appended to the list and never used: the shipped class still comes first for its extension.
 - **Changing registrations after `Templates` was resolved.** The existing instance keeps its list. In an app, change them in the entry module; in tests, take the snapshot before the test bootstrap resolves `Templates`.
-- **An undecorated subclass is not in the list.** Decorate the subclass itself with `@Injectable(TemplateRenderer)`, or register it with `.as(<ShippedRenderer>)`.
 - **Mutating the model in `buildContext()`.** Return a new object; callers reuse models.
-- **Unregistering a dependency.** `@spinajs/templates-mjml` renders through the `handlebars` renderer and the PDF and image engines through the `.pug` one. A replacement must keep the `Type` and `Extension` they look up.
+- **Replacing a dependency.** `@spinajs/templates-mjml` renders through the `handlebars` renderer and the PDF and image engines through the `.pug` one. A replacement must keep the `Type` and `Extension` they look up.
 
 ## See also
 
