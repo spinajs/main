@@ -99,10 +99,11 @@ export class MediaController extends BaseController {
 }
 ```
 
-3. Start the worker. It must resolve `fsService` itself, so `getFs()` finds both providers, and import the packages that register the provider and transport classes.
+3. Start the worker. It must resolve `fsService` itself, so `getFs()` finds both providers, and import the packages that register the provider, the transport and the ORM driver: `consume()` of a job resolves the `Orm`.
 
 ```ts sample
 import '@spinajs/fs-s3';
+import '@spinajs/orm-mysql'; // the driver of your "main" connection
 import '@spinajs/queue-stomp-transport';
 import { DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
