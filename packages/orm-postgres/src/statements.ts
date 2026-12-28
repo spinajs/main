@@ -1,8 +1,8 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IdentifierQuoter, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
-import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder, WrapStatement } from '@spinajs/orm';
-import { _columnWrap, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
+import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder } from '@spinajs/orm';
+import { _columnWrap, columnOrWrapSql, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
 import { DateTime } from 'luxon';
 import pg from 'pg';
 import { policiesExist } from './catalog.js';
@@ -126,8 +126,7 @@ export class PostgresJoinStatement extends SqlJoinStatement {
 @NewInstance()
 export class PostgresDateTimeWrapper extends SqlDateTimeWrapper {
   public wrap(): string {
-    const column = this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)}` : this.Quoter.quote(this._value as string);
-    return `CAST(${column} AS TIMESTAMP)`;
+    return `CAST(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)} AS TIMESTAMP)`;
   }
 }
 
@@ -172,8 +171,7 @@ export class PostgresSessionSettingStatement extends SessionSettingStatement {
   }
 
   private column(column: string | Wrap): string {
-    const qualifier = qualifierOf(this._builder);
-    return column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(column.Wrapper, [column.Column, qualifier]).wrap() : _columnWrap(this.Quoter, column, qualifier);
+    return columnOrWrapSql(this._builder.Container, this.Quoter, column, qualifierOf(this._builder));
   }
 }
 

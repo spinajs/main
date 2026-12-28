@@ -1,6 +1,6 @@
-import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES } from '@typescript-eslint/utils';
 
-import { className, decoratorName, hasAny, memberKeyName } from './decorators.js';
+import { className, createRule, decoratorName, hasAny, memberKeyName } from './decorators.js';
 
 /** Handler decorators of `@spinajs/http-socket` that the default-deny gate guards. */
 export const SOCKET_HANDLER_DECORATORS: ReadonlySet<string> = new Set(['Command', 'OnEvent']);
@@ -14,8 +14,6 @@ export interface RequireSocketAccessOptions {
 }
 
 export type RequireSocketAccessMessageIds = 'unguardedHandler';
-
-const createRule = ESLintUtils.RuleCreator<{ recommended: boolean; requiresTypeChecking: boolean }>((name) => `https://github.com/spinajs/main/blob/master/packages/eslint-plugin-authz/README.md#${name}`);
 
 export const requireSocketAccess = createRule<[RequireSocketAccessOptions], RequireSocketAccessMessageIds>({
   name: 'require-socket-access',

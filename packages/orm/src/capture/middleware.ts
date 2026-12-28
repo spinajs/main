@@ -11,7 +11,7 @@ import { WriteCaptureLimitExceeded, WriteCaptureRequired } from '../exceptions.j
 import { QueryMethod } from '../enums.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
 import { forQueries, sameTable, tablePart } from '../query-target.js';
-import { sqlDialectOf } from '../sql-dialect.js';
+import { rowsAffected } from '../sql-helpers.js';
 import { WriteObserver } from './contracts.js';
 import type { CaptureInterest, CapturedRow, RowChange, WriteStatement } from './contracts.js';
 import { lookupValue } from '../column-kind.js';
@@ -142,6 +142,9 @@ function maxRows(): number {
   return n === undefined || n === 0 ? Infinity : n;
 }
 
+/** Rows one captured statement may reach: `size`, or `db.WriteCapture.MaxRows` when that is lower. */
+export const captureBatch = (size: number): number => Math.min(size, maxRows());
+
 function project(row: CapturedRow | undefined, pk: string, columns: readonly string[] | '*'): CapturedRow | undefined {
   if (row === undefined || columns === '*') return row;
   const wanted = new Set([pk, ...columns]);
@@ -185,13 +188,7 @@ async function uniqueKeys(query: InsertQueryBuilder, plan: Plan): Promise<string
 
 const searchable = (query: InsertQueryBuilder, column: string): boolean => query.getColumnValues(column).every((v) => v === null || v === undefined || columnKeyText(query.Model && extractModelDescriptor(query.Model), column, v) !== undefined);
 
-// ON CONFLICT (target) conflicts on its target only, any other unique key fails the statement; MySQL's ON DUPLICATE KEY
-// UPDATE compiles no target and conflicts on every unique key.
-const ARBITER_GRAMMARS = new Set(['PostgresQL', 'Sqlite']);
-
-const grammarOf = (query: InsertQueryBuilder): string | undefined => sqlDialectOf(query.Driver.constructor as abstract new (...args: never[]) => unknown)?.grammar;
-
-const arbiterOnly = (query: InsertQueryBuilder, target: readonly string[]): boolean => target.length > 0 && !query.Replace && query.Ignore !== true && ARBITER_GRAMMARS.has(grammarOf(query) ?? '');
+const arbiterOnly = (query: InsertQueryBuilder, target: readonly string[]): boolean => target.length > 0 && !query.Replace && query.Ignore !== true && query.Driver.supportedFeatures().upsertConflict === 'target';
 
 /**
  * What an upsert may conflict on: the primary key, every single-column unique index and its own conflict target.
@@ -199,7 +196,7 @@ const arbiterOnly = (query: InsertQueryBuilder, target: readonly string[]): bool
  * value no key text holds (a date, bytes).
  */
 async function conflictColumns(query: InsertQueryBuilder, plan: Plan): Promise<string[] | undefined> {
-  const target = query.Update && grammarOf(query) !== 'MySQL' ? query.DuplicateQueryBuilder.getColumn() : [];
+  const target = query.Update && query.Driver.supportedFeatures().upsertConflict !== 'anyUnique' ? query.DuplicateQueryBuilder.getColumn() : [];
   const unique = arbiterOnly(query, target) ? [] : await uniqueKeys(query, plan);
   if (unique === undefined) return undefined;
   const keys = [[plan.pk], ...unique, ...(target.length > 0 ? [target] : [])];
@@ -300,10 +297,6 @@ async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pendin
   if (keys === undefined) return undefined;
   const inserted = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, keys.keys.filter((k) => !conflicting.rows.has(k)), plan.pk, lock, query.Database);
   return mergeReads([conflicting, keylessRead(keys.keyless), inserted]);
-}
-
-function rowsAffected(result: unknown): unknown {
-  return typeof result === 'object' && result !== null && 'RowsAffected' in result ? result.RowsAffected : undefined;
 }
 
 const allDeleted = (plan: Plan, before: ReadonlyMap<string, CapturedRow>, result: unknown): boolean => plan.statement.kind === 'delete' && rowsAffected(result) === before.size;

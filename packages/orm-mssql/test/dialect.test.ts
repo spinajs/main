@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { InvalidArgument, InvalidOperation, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { DatetimeValueConverter, ICompilerOutput, IDriverOptions, IdentifierQuoter, InSetStatement, OrmException, QueryContext, RawQuery, SchemaQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
+import { DatetimeValueConverter, ICompilerOutput, IDriverOptions, ISelectQueryBuilder, IdentifierQuoter, InSetStatement, OrmException, QueryContext, RawQuery, SchemaQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import mssql from 'mssql';
 
@@ -114,6 +114,22 @@ describe('mssql dialect', function () {
     expect(() => schema.dropEvent('e').toDB()).to.throw(MethodNotImplemented, 'orm-driver-mssql has no native scheduled events');
   });
 
+  describe('avg()', () => {
+    const sql = (query: ISelectQueryBuilder) => (query.toDB() as ICompilerOutput).expression;
+
+    it('averages an integer column with its fraction, on an aliased query and on a clone too', () => {
+      const plain = driver.select().from('users').avg('Age', 'average');
+
+      expect(sql(plain)).to.contain('AVG([Age] * 1.0) as [average]');
+      expect(sql(plain.clone())).to.equal(sql(plain));
+      expect(sql(driver.select().from('users', 'u').avg('Age'))).to.contain('AVG([u].[Age] * 1.0)');
+    });
+
+    it('leaves the other aggregates as they are', () => {
+      expect(sql(driver.select().from('users').sum('Age', 'total'))).to.contain('SUM([Age]) as [total]');
+    });
+  });
+
   describe('set membership', () => {
     const statement = (values: any[], not = false) => driver.Container.resolve<InSetStatement>(InSetStatement, ['Role', values, not, undefined]);
 
@@ -195,13 +211,11 @@ describe('mssql statements', function () {
   });
 
   it('opens a pool of its own per connection, on the configured port and database', async () => {
-    const queries: string[] = [];
     const proto = mssql.ConnectionPool.prototype as any;
-    const { connect, request } = proto;
+    const { connect } = proto;
     proto.connect = function () {
       return Promise.resolve(this);
     };
-    proto.request = () => ({ input() {}, query: (q: string) => (queries.push(q), Promise.resolve({ recordset: [], rowsAffected: [0] })) });
 
     try {
       const a = await DI.resolve(MsSqlOrmDriver, [{ Name: 'a', Driver: 'orm-driver-mssql', Host: 'h', Port: 14330, Database: 'my db' } as any]);
@@ -211,10 +225,9 @@ describe('mssql statements', function () {
 
       expect((a as any)._connectionPool).to.not.eq((b as any)._connectionPool);
       expect((a as any)._connectionPool.config.port).to.eq(14330);
-      expect(queries).to.include('USE [my db]');
+      expect((a as any)._connectionPool.config.database).to.eq('my db');
     } finally {
       proto.connect = connect;
-      proto.request = request;
     }
   });
 
@@ -409,8 +422,8 @@ describe('mssql statements', function () {
 
     expect(out).to.deep.eq([
       'ALTER TABLE [users] DROP COLUMN [Gone]',
-      'ALTER TABLE [users] ADD [Email] VARCHAR(64) NOT NULL',
-      'ALTER TABLE [users] ALTER COLUMN [SessionId] VARCHAR(64) NOT NULL',
+      'ALTER TABLE [users] ADD [Email] NVARCHAR(64) NOT NULL',
+      'ALTER TABLE [users] ALTER COLUMN [SessionId] NVARCHAR(64) NOT NULL',
       'ALTER TABLE [users] ALTER COLUMN [UserId] INT NULL',
       "EXEC sp_rename N'[users].[Old]', N'N''ew', N'COLUMN'",
       "EXEC sp_rename N'[users]', N'people'",
