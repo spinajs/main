@@ -76,6 +76,7 @@ import '@spinajs/queue-stomp-transport';
 import { Configuration } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { EmailService } from '@spinajs/email';
+import { fsService } from '@spinajs/fs';
 import { Orm } from '@spinajs/orm';
 
 async function main(): Promise<void> {
@@ -86,6 +87,8 @@ async function main(): Promise<void> {
 
   // every delivered job is tracked in `queue_jobs`
   await DI.resolve(Orm);
+  // fail here, not on every mail with a file
+  await DI.resolve(fsService);
 
   const emails = await DI.resolve(EmailService);
   await emails.processDeferredEmails();

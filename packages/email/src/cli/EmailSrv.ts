@@ -1,5 +1,6 @@
 import { CliCommand, Command } from '@spinajs/cli';
 import { Autoinject, LazyInject } from '@spinajs/di';
+import { fsService } from '@spinajs/fs';
 import { Logger, Log } from '@spinajs/log';
 import { QueueService } from '@spinajs/queue';
 import { EmailSend, EmailService } from './../index.js';
@@ -7,7 +8,8 @@ import { EmailSend, EmailService } from './../index.js';
 @Command({
   nameAndArgs: 'email-server',
   description: 'Starts email server ( processing emails sent to email queue )',
-  dependencies: [EmailService],
+  // A worker must not take mails whose files it cannot read.
+  dependencies: [fsService, EmailService],
 })
 export class EmailServer extends CliCommand {
   @Logger('email')

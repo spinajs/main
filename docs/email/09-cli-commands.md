@@ -10,7 +10,7 @@ The bin loads only what you tell it to: list a module that imports what the comm
 
 `email-server` also needs the queue transport and an ORM driver, with a `queue` connection or alias and the queue migrations applied: the queue [tracks every job](../queue/03-job-tracking.md#configuration) in the database.
 
-1. The CLI resolves `EmailService`, whose senders [start the filesystems](02-transports.md#important-behaviour) and look up `email.templateFs`.
+1. The CLI resolves `fsService`, then `EmailService`, whose senders look up `email.templateFs`. A filesystem that cannot start stops the command, so it takes no mail whose files it cannot read.
 2. `EmailServer.execute()` calls `processDeferredEmails()`, which subscribes to `EmailSend` jobs on the queue routed by `queue.routing.EmailSend`.
 3. Each job is sent through the [send pipeline](01-sending-email.md#how-it-works).
 4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits. With the default route (`email-queue-black-hole`) there is no broker, and the command receives no mail.
