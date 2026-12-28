@@ -6,6 +6,7 @@ import { throttleIp } from '@spinajs/util';
 import { ServerMiddleware } from '../interfaces.js';
 import type { IMiddlewareContext, Response } from '../interfaces.js';
 import { quietRateLimitAnswer, rateLimitAnswer } from './rate-limit-answer.js';
+import { underPath } from '../util/under-path.js';
 
 /**
  * One throttling rule. Matched against the incoming request path by PREFIX, on a
@@ -91,13 +92,6 @@ export class MemoryThrottleStore extends ThrottleStore {
     return hit;
   }
 }
-
-// Express matches routes case-insensitively, so a rule must too, or `/AUTH/login` reaches the route unthrottled.
-const underPath = (path: string, prefix: string): boolean => {
-  const p = path.toLowerCase();
-  const r = prefix.toLowerCase().replace(/\/+$/, '');
-  return p === r || p.startsWith(`${r}/`);
-};
 
 /**
  * Per-ip, per-route rate limiting. Complements ( does NOT replace ) the
