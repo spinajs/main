@@ -54,7 +54,7 @@ export class CreateExportJobs_2026_12_13_09_00_00 extends OrmMigration {
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { DbClock, RowLease } from '@spinajs/durable';
-import { Orm, type IUpdateResult, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
+import { Orm, rowsAffected, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
 
 export const REPLICA_ID = `exporter-${randomUUID()}`;
 export const LEASE_MS = 60_000;
@@ -98,8 +98,8 @@ export async function completeExport(job: ClaimedJob): Promise<boolean> {
   const lease = new RowLease(driver);
   const target = { table: 'export_jobs', key: { Id: job.id } };
 
-  const written = (await driver.update().in('export_jobs').update({ Status: 'done' }).where(lease.fenced(target, REPLICA_ID, job.epoch))) as IUpdateResult;
-  if (written.RowsAffected !== 1) {
+  const written = await driver.update().in('export_jobs').update({ Status: 'done' }).where(lease.fenced(target, REPLICA_ID, job.epoch));
+  if (rowsAffected(written) !== 1) {
     // Another replica claimed the row after our lease ran out: its run owns the outcome.
     return false;
   }
