@@ -10,8 +10,8 @@ From `packages/email`, one file or one test:
 
 - `test/email.test.ts` needs a real SMTP server and a STOMP broker: leave it out. `test/capture.ts` has a sender that
   records mails, for tests without either.
-- `npm run build` in this package deletes `lib/templates` and does not copy it back. The root script `copy-static` does;
-  without it the password mails have no template.
+- After a bare `tsc -b` into an empty `lib/`, run `npm run copy`: without `lib/templates` the password mails have no
+  template.
 
 ## Invariants
 

@@ -451,7 +451,7 @@ export class ContainerCache {
   }
 
   /**
-   * The instance was built from state that is gone ( restoreState() or abandonPending() ran meanwhile ), so it is disposed
+   * The instance was built from state that is gone ( clear(), restoreState() or abandonPending() ran meanwhile ), so it is disposed
    * instead of cached, and whoever awaits it gets the rejection.
    */
   private async discardLate(keyName: string, instance: unknown): Promise<never> {
@@ -463,7 +463,7 @@ export class ContainerCache {
         disposeError = err as Error;
       }
     }
-    throw new ResolveException(`${keyName} finished resolving after the container was restored; it was disposed instead of cached`, disposeError);
+    throw new ResolveException(`${keyName} finished resolving after the container was restored or cleared; it was disposed instead of cached`, disposeError);
   }
 
   /**
@@ -529,12 +529,11 @@ export class ContainerCache {
     this.abandonPending();
   }
 
+  /** Resolutions still in flight are abandoned ( see abandonPending() ). */
   public clear() {
     this.cache.clear();
     this.slots.clear();
-    this.resolutionPromises.clear();
-    this.creatingKeys.clear();
-    this.pendingChecked.clear();
+    this.abandonPending();
     this.addSelf();
   }
 }

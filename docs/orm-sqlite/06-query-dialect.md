@@ -57,15 +57,15 @@ It accepts one `SELECT` or `WITH` statement and throws `InvalidArgument` for any
 
 ## Services and extension points
 
-All registered by `SqliteOrmDriver.resolve()` in the connection's child container, new instance per resolve.
+All registered by `SqliteOrmDriver.resolve()` in the connection's child container; new instance per resolve, except `SqlExpressions`: one per connection.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Sort clause | `OrderByQueryCompiler`, constructor `(builder: OrderByBuilder)` | `SqliteOrderByCompiler` (exported) | `SqlOrderByQueryCompiler` from `@spinajs/orm-sql` (direction copied as given) | Subclass `SqliteOrderByCompiler`; override `compile()`. |
 | Join | `JoinStatement`, constructor `(options: IJoinStatementOptions)` | `SqlLiteJoinStatement` (exported) | `SqlJoinStatement` | Subclass `SqlLiteJoinStatement`; override `clone()` in a subclass. |
-| Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement`, or extend `InSetStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
+| Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias, model?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement`, or extend `InSetStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
 | Value list | `InStatement`, constructor `(column, values, not, builder)` | `SqliteInStatement` (exported) | `SqlInStatement` (always `IN (?,...)`) | Subclass `SqliteInStatement` or `SqlInStatement`; override `listExpression(column)`, `listBinding(values)` or the `listThreshold` field. |
-| Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
+| Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias, model?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
 | Database clock | `ClockQueryCompiler` | `SqliteClockQueryCompiler` (exported) | | Subclass it and override `now()`, `ago()` or `epochMillis()`; register it `.as(ClockQueryCompiler)` in `resolve()`. Keep `now()` in the converter's text format. |
 | Text cast | `TextWrapper` | `SqlTextWrapper` (shared) | | Subclass `SqlTextWrapper`; override `textType()`. |
 | Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()`. |
@@ -117,7 +117,7 @@ export class NoCaseInSetStatement extends InSetStatement {
   public Quoter: IdentifierQuoter;
 
   public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const bindings: string[] = [];
 
     const expressions = this.values().map((value) => {
@@ -129,7 +129,7 @@ export class NoCaseInSetStatement extends InSetStatement {
   }
 
   public clone(): IQueryStatement {
-    const copy = new NoCaseInSetStatement(this._column, this._val, this._not, this._tableAlias!);
+    const copy = new NoCaseInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
     // a clone is built with `new`, so the injected quoter has to be carried over
     copy.Quoter = this.Quoter;
     return copy;

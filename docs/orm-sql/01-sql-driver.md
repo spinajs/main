@@ -172,7 +172,7 @@ A driver that leaves one of these out makes that feature fail on first use rathe
 - Pass bindings to the database client as parameters; never interpolate them into `stmt`.
 - Run `params` through `this.toDriverParams(params)` before sending, as every shipped driver does, so a `Date` bound in raw SQL compares equal to the stored column.
 - Read the transaction context from `this.Transactions.Current` in `executeOnDb()`, so statements inside `driver.transaction()` use the transaction's connection.
-- Wrap retryable reads and writes in `this.Lifecycle.withReconnect(...)` and return `false` from `isRetryableError()` inside a transaction, as `MySqlOrmDriver` and `PostgresOrmDriver` do.
+- Wrap statements in `this.Lifecycle.withReconnect(...)` and return `false` from `isRetryableError()` inside a transaction and for a write that was sent and got no answer, as `MySqlOrmDriver` and `PostgresOrmDriver` do: `isRead(stmt, context)` tells a read from a write, and such a write rejects with `WriteOutcomeUnknown` from `@spinajs/orm`.
 - Call `ping()` without `Lifecycle.withReconnect()`: the health check must see the failure, not a retry.
 
 ## Patterns and antipatterns

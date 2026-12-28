@@ -1,4 +1,4 @@
-import { BooleanValueConverter, DatetimeValueConverter, IColumnDescriptor, IDehydrateOptions, ModelBase, SetValueConverter, TimeValueConverter, instantFromDb, toInstant } from '@spinajs/orm';
+import { BooleanValueConverter, DatetimeValueConverter, IColumnDescriptor, IDehydrateOptions, ModelBase, SetValueConverter, TimeValueConverter, instantFromDb, normalizeSqlType, toInstant } from '@spinajs/orm';
 import type { IBoolConverterOptions, IDateTimeConverterOptions } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import { TimeSpan } from '@spinajs/util';
@@ -13,11 +13,11 @@ export class SqlSetConverter extends SetValueConverter {
     return value;
   }
 
-  public fromDB(value: string | string[]): string[] | null {
+  public fromDB(value: string | string[] | null): string[] | null {
     if (typeof value === 'string') {
-      return value.split(',');
+      return value === '' ? [] : value.split(',');
     }
-    return value ?? [value];
+    return value ?? null;
   }
 }
 
@@ -205,6 +205,8 @@ const SQL_DATETIME = 'yyyy-MM-dd HH:mm:ss.SSS';
  * Writes an instant as the UTC wall clock with milliseconds, the text MySQL's DATETIME(3) and
  * TIMESTAMP(3) read in a UTC session. Reads any driver form back as a DateTime in UTC.
  *
+ * A DATE column has no instant: it takes the calendar day of the value in its own zone.
+ *
  * Dehydrating (`toJSON()`, API payloads) writes `dateTimeFormat`, and ISO 8601 in UTC when none is
  * asked for, whatever the dialect stores. Told apart from a statement value by the arity, as in
  * {@link SqlBooleanValueConverter}.
@@ -217,14 +219,12 @@ export class SqlDatetimeValueConverter extends DatetimeValueConverter {
       return null;
     }
 
-    const format = dehydrating.length > 0 ? (dehydrating[0]?.dateTimeFormat ?? 'iso') : undefined;
-    switch (format) {
-      case 'iso':
-        return dt.toISO();
-      case 'sql':
-        return dt.toFormat(SQL_DATETIME);
-      case 'unix':
-        return dt.toUnixInteger();
+    if (dehydrating.length > 0) {
+      return this.dehydrated(dt, dehydrating[0]?.dateTimeFormat);
+    }
+
+    if (normalizeSqlType(column?.Type ?? '') === 'date') {
+      return this.calendarDay(DateTime.isDateTime(value) ? value : value instanceof Date ? DateTime.fromJSDate(value) : dt);
     }
 
     if (column && this.isNumericColumn(column)) {
@@ -236,12 +236,33 @@ export class SqlDatetimeValueConverter extends DatetimeValueConverter {
   }
 
   public fromDB(value: unknown, _raw?: unknown, options?: IDateTimeConverterOptions | null): DateTime | null {
+    // model construction runs assigned values through here too; converting the zone would move a DATE's day
+    if (DateTime.isDateTime(value) && value.isValid) {
+      return value;
+    }
+
     return instantFromDb(value, options?.unit ?? 'seconds');
+  }
+
+  private dehydrated(dt: DateTime, format: IDehydrateOptions['dateTimeFormat']): string | number | null {
+    switch (format) {
+      case 'sql':
+        return dt.toFormat(SQL_DATETIME);
+      case 'unix':
+        return dt.toUnixInteger();
+      default:
+        return dt.toISO();
+    }
   }
 
   /** The column text of `dt`, a valid DateTime in UTC. */
   protected write(dt: DateTime): string {
     return dt.toFormat(SQL_DATETIME);
+  }
+
+  /** The text a DATE column takes for `value`, which is still in the zone the caller gave it. */
+  protected calendarDay(value: DateTime): string {
+    return value.toISODate()!;
   }
 
   /** Whether `column` holds the instant as a number. A dialect whose driver reports other type names overrides it. */

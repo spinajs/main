@@ -224,7 +224,7 @@ or insert them one at a time.
 | `InsertBehaviour.None` | Plain insert. The default. |
 | `InsertBehaviour.InsertOrIgnore` | Skips the row when the key exists (`orIgnore()`). |
 | `InsertBehaviour.InsertOrUpdate` | Updates the row when the key exists (`onDuplicate()`): the columns the insert writes that the caller set, without `@CreatedAt`, and `@UpdatedAt` set to now. See [Insert](03-model-api.md#insert). |
-| `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). |
+| `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). SQLite and MySQL only: the other engines throw. |
 
 `Model.insert()` with an array accepts only `InsertBehaviour.None` and throws
 `insert behaviour is not supported with arrays` otherwise.

@@ -17,7 +17,7 @@ import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.j
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
-import { assertUpdateKey, insertValues, missingKeyColumns, updateValues } from './relation-keys.js';
+import { assertLinkKeys, assertUpdateKey, insertValues, linkKeyOf, missingKeyColumns, updateValues } from './relation-keys.js';
 import { quoterOf } from './quoting.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
@@ -346,9 +346,9 @@ export class SubjectExecutor {
       return;
     }
 
-    this.assertJunctionOwnerKey(delta, 'insert', this.junctionColumns(delta).sourceColumn);
     const columns = this.junctionColumns(delta);
-    const links = delta.Added.map((target) => ({ ownerKey: delta.Owner.PrimaryKeyValue, targetKey: target.PrimaryKeyValue, junction: delta.Junctions.get(target) }));
+    const ownerKey = this.junctionOwnerKey(delta, 'insert', columns.sourceColumn);
+    const links = delta.Added.map((target) => ({ ownerKey, targetKey: linkKeyOf(delta.Descriptor, delta.Owner, target), junction: delta.Junctions.get(target) }));
     const rows = links.map((link) => junctionRow(delta.JunctionDescriptor, columns, link));
 
     // `values()` takes the union of the rows' columns and binds undefined where a row lacks one,
@@ -396,10 +396,6 @@ export class SubjectExecutor {
 
       const pk = junction.PrimaryKeyValue;
       const keyed = junctionKeys.length !== 0 && missingKeyColumns(junction, junctionKeys).length === 0;
-      if (!keyed) {
-        this.assertJunctionOwnerKey(delta, 'update', sourceColumn);
-      }
-
       const { query } = this.query(delta.Descriptor.JunctionModel!, UpdateQueryBuilder);
       const update = query.update(values);
 
@@ -407,7 +403,7 @@ export class SubjectExecutor {
         wherePk(update, delta.JunctionDescriptor, pk);
         query.Context.writeHints = modelWriteHints(junction, changed);
       } else {
-        update.where(sourceColumn, delta.Owner.PrimaryKeyValue).where(targetColumn, target.PrimaryKeyValue);
+        update.where(sourceColumn, this.junctionOwnerKey(delta, 'update', sourceColumn)).where(targetColumn, linkKeyOf(delta.Descriptor, delta.Owner, target));
       }
 
       await update;
@@ -417,13 +413,14 @@ export class SubjectExecutor {
     }
   }
 
-  /** Refuses a junction statement keyed by an owner without its key: `<source> IS NULL` reaches every link of no owner. */
-  protected assertJunctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): void {
-    const keys = pkColumns(delta.Owner.ModelDescriptor!);
-    // Only a single-column owner key is checked: junction writes bind the owner's key to the one source column.
-    if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(delta.Owner, keys).length !== 0)) {
+  /** The owner's join value, refused when it is missing: `<source> IS NULL` reaches every link of no owner. */
+  protected junctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): unknown {
+    const key: unknown = Reflect.get(delta.Owner, delta.Descriptor.PrimaryKey);
+    if (key === null || key === undefined) {
       throw new OrmException(`${write} of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
     }
+
+    return key;
   }
 
   protected async deleteJunctionRows(delta: IJunctionDelta, result: ISaveResult): Promise<void> {
@@ -433,8 +430,8 @@ export class SubjectExecutor {
 
     const sourceColumn = delta.Descriptor.JunctionModelSourceModelFKey_Name!;
     const targetColumn = delta.Descriptor.JunctionModelTargetModelFKey_Name!;
-    const ownerKey = delta.Owner.PrimaryKeyValue;
-    this.assertJunctionOwnerKey(delta, 'delete', sourceColumn);
+    const ownerKey = this.junctionOwnerKey(delta, 'delete', sourceColumn);
+    assertLinkKeys(delta.Descriptor, delta.Owner, delta.RemovedKeys);
 
     for (const batch of this.chunked(delta.RemovedKeys)) {
       const { query } = this.query(delta.Descriptor.JunctionModel!, DeleteQueryBuilder);

@@ -89,7 +89,9 @@ Methods a subclass overrides:
 | `InStatement` | `MsSqlInStatement` (`OPENJSON` above 200 values) | `SqlInStatement` | [Query dialect](05-query-dialect.md) |
 | `StartsWithStatement` | `MsSqlStartsWithStatement` | `SqlStartsWithStatement` | [Query dialect](05-query-dialect.md) |
 | `WhereStatement` | `MsSqlWhereStatement` (escapes `[` in a `LikeLiteral`) | `SqlWhereStatement` | [Query dialect](05-query-dialect.md) |
+| `ColumnMethodStatement` | `MsSqlColumnMethodStatement` (`AVG` with its fraction) | `SqlColumnMethodStatement` | [Query dialect](05-query-dialect.md) |
 | `TextWrapper` | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` | [Query dialect](05-query-dialect.md) |
+| `DateWrapper`, `DateTimeWrapper` | `MsSqlDateWrapper` (the UTC date), `MsSqlDateTimeWrapper` (`DATETIMEOFFSET`) | `SqlDateWrapper`, `SqlDateTimeWrapper` | [Query dialect](05-query-dialect.md) |
 | `InsertQueryCompiler` | `MsSqlInsertQueryCompiler` | `SqlInsertQueryCompiler` | [Inserts and upserts](04-inserts-and-upserts.md) |
 | `OnDuplicateQueryCompiler` | `MsSqlOnDuplicateQueryCompiler` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#upsert-compiler-custom-implementation) |
 | `TableExistsCompiler` | `MsSqlTableExistsCompiler` | nothing | [Schema dialect](06-schema-dialect.md) |
@@ -236,7 +238,7 @@ export function compiledSearch(term: string): string {
   const driver = DI.get(Orm)!.Connections.get('offline')!;
   const query = driver.select().from('products').where('Name', 'like', `%${term}%`).orderBy('Name').take(10);
 
-  // eg. SELECT ... FROM [products] as [#products#] WHERE ... ORDER BY [Name] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+  // SELECT * FROM [products] WHERE [Name] LIKE ? ORDER BY [Name] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
   return (query.toDB() as ICompilerOutput).expression!;
 }
 ```

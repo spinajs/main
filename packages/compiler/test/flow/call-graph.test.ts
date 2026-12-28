@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import ts from 'typescript';
 import { CallGraph } from '../../src/flow/call-graph.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('flow: CallGraph', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
+  const loaded = fixtureProgram('authz-flow');
   const graph = new CallGraph(loaded.program, loaded.sourceFiles);
 
   /** Every call inside `Class.method` (or a top-level function), outermost first. */
