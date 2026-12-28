@@ -51,7 +51,7 @@ sequenceDiagram
 | `Connected` (`'connected'`) | The last statement or probe succeeded. |
 | `Degraded` (`'degraded'`) | A probe failed or a reconnect is in progress. Queries are still attempted. |
 
-Each transition is logged once on the driver's logger (`orm-driver-<Name>`) as `connection <Name> is <state> (was <previous>)`: `Connected` at `info`, `Degraded` at `warn`, `Connecting` at `trace`. `Disconnected` is logged at `warn` when the retry loop gives up, and at `debug` when `disconnect()` closes the connection (`Orm.dispose()`, a migration tool closing its `Orm`). A driver tells the two apart through the second argument of the protected `setState(state, lost = false)`: `withReconnect()` passes `true`, a driver's own `disconnect()` passes nothing.
+Each transition is logged once on the driver's logger (`orm-driver-<Name>`) as `connection <Name> is <state> (was <previous>)`: `Connected` at `info`, `Degraded` at `warn`, `Connecting` at `trace`. `Disconnected` is logged at `warn` when the retry loop gives up, and at `debug` when `disconnect()` closes the connection (`Orm.dispose()`, a migration tool closing its `Orm`). A driver tells the two apart through the second argument of `Lifecycle.setState(state, lost = false)`: `withReconnect()` passes `true`, a driver's own `disconnect()` passes nothing.
 
 ### Published metrics
 
@@ -280,7 +280,7 @@ A driver built on `SqlDriver` supports the capture without further code; it need
 | `isExplainable(sql)` | Whether the text is one `SELECT`, or a `WITH` that changes no data, without a comment, a backslash or a dollar quote. Refuse to explain caller-written SQL when it answers `false`. |
 | `planNode(label, children?, { detail?, estimatedRows?, estimatedCost? })` | One `PlanNode` of the `QueryPlan` that `explain()` returns; it leaves out fields without a value. |
 | `redactPlan(plan, ansiQuotedIdentifiers)` | The plan with every literal replaced by `?` and `raw` set to `null`. |
-| `explainOptions()` | `db.Explain` over `DEFAULT_EXPLAIN_OPTIONS`, as an `ExplainOptions`. |
+| `explainOptions()` | `db.Explain` as an `ExplainOptions`; everything off when no `Configuration` is resolved. |
 
 ## Important behaviour
 
