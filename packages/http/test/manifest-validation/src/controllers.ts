@@ -1,3 +1,4 @@
+import type { PrincipalRef } from '@spinajs/principal';
 import { Schema, type StandardSchemaV1 } from '@spinajs/validation';
 import { ArgHydrator, BaseController, BasePath, Body, BodyField, Get, Hydrator, Ok, Post, Query, QueryField, Req, type Request } from '../../../src/index.js';
 
@@ -168,6 +169,11 @@ export class ManifestValidationController extends BaseController {
   @Post()
   public pair(@Body() first: Named, @Body() second: Counted) {
     return new Ok({ name: first.name, count: second.count });
+  }
+
+  @Post()
+  public principal(@Body() ref: PrincipalRef) {
+    return new Ok({ type: ref.type });
   }
 
   @Get()

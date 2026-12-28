@@ -3,13 +3,14 @@ import type { TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { quote } from '@spinajs/util';
 
 import { findConnection } from './rows.js';
 import { AUDIT_SEAL_TABLE } from './seal/table.js';
 import { AUDIT_OUTBOX_TABLE } from './ship/table.js';
 
-// One entry: the configuration and the registrations it was computed from, and the refusal per colliding trail.
+// One entry: the refusal per colliding trail, and the state it was computed from.
 let cached: { readonly key: string; readonly refusals: ReadonlyMap<string, string> } | undefined;
 
 function configOf(name: string): TrailConfig | undefined {
@@ -82,12 +83,13 @@ export function isTableTrail(trail: TrailConfig, tableStore: Class<AuditStore>):
 /**
  * Refuses a trail of a table store whose table another such trail uses: a trail table has no trail column,
  * and its events may sit on any connection, so retention and reads of one trail would reach the other's. Only the
- * colliding trails are refused. Recomputed when the configured trails or the registered stores change: the signature is
- * the configuration's JSON, because `Configuration.set` changes `audit.trails` in place.
+ * colliding trails are refused. Recomputed when the configured trails or the registered stores change, and once the Orm has
+ * started: an alias of an archive connection is known only from then on. The signature is the configuration's JSON,
+ * because `Configuration.set` changes `audit.trails` in place.
  */
 export function assertOwnTable(trail: TrailConfig, tableStore: Class<AuditStore>): void {
   const registered: readonly unknown[] = DI.RootContainer.getRegisteredTypes(AuditStore);
-  const key = `${JSON.stringify(DI.get(Configuration)?.get<unknown>(['audit', 'trails']) ?? null)}\n${registered.map((t) => (typeof t === 'function' ? t.name : '')).join(',')}`;
+  const key = `${JSON.stringify(DI.get(Configuration)?.get<unknown>(['audit', 'trails']) ?? null)}\n${registered.map((t) => (typeof t === 'function' ? t.name : '')).join(',')}\n${DI.get(Orm) ? 'orm' : ''}`;
   if (cached?.key !== key) cached = { key, refusals: refusalsOf(registered, tableStore) };
   const refusal = cached.refusals.get(trail.name);
   if (refusal !== undefined) throw new AuditConfigError(refusal);
