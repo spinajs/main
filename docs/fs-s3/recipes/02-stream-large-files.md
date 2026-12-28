@@ -24,15 +24,9 @@ Move video recordings, backups or large CSV exports through S3 without holding t
 import '@spinajs/fs-s3';
 import { DigestStream, getFs } from '@spinajs/fs';
 import { fsS3 } from '@spinajs/fs-s3';
+import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
-import type { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-
-const stored = (out: Writable) =>
-  new Promise<void>((resolve, reject) => {
-    out.once('close', () => resolve());
-    out.once('error', reject);
-  });
 
 export async function uploadRecording(localFile: string, cameraId: string, startedAt: string) {
   const recordings = getFs('recordings') as fsS3;
@@ -40,7 +34,7 @@ export async function uploadRecording(localFile: string, cameraId: string, start
 
   const digest = new DigestStream('sha256');
   const out = await recordings.writeStream(key, { contentType: 'video/mp4', metadata: { camera: cameraId } });
-  const done = stored(out);
+  const done = once(out, 'close'); // rejects on 'error'
   done.catch(() => undefined);
 
   await pipeline(createReadStream(localFile), digest, out);

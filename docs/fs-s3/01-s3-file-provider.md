@@ -157,6 +157,7 @@ await media.upload(local.resolvePath('uploads/photo.jpg'), 'photos/photo.jpg');
 import { Injectable } from '@spinajs/di';
 import { FileSystem, fs } from '@spinajs/fs';
 import '@spinajs/fs-s3';
+import { once } from 'node:events';
 import { createReadStream } from 'fs';
 
 @Injectable()
@@ -168,10 +169,7 @@ export class RecordingUploader {
     const key = `cameras/${cameraId}/${startedAt}.mp4`;
     const out = await this.Recordings.writeStream(key, createReadStream(localFile));
 
-    await new Promise<void>((resolve, reject) => {
-      out.on('close', () => resolve());
-      out.on('error', reject);
-    });
+    await once(out, 'close'); // rejects on 'error'
 
     return key;
   }

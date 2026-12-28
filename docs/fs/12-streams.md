@@ -37,21 +37,15 @@ Plain classes, exported from `@spinajs/fs`; nothing is registered in DI.
 ```ts sample
 import { LimitExceeded } from '@spinajs/exceptions';
 import { ByteLimitStream, DigestStream, getFs } from '@spinajs/fs';
-import type { Writable } from 'node:stream';
+import { once } from 'node:events';
 import { pipeline } from 'node:stream/promises';
-
-const closed = (out: Writable) =>
-  new Promise<void>((resolve, reject) => {
-    out.once('close', () => resolve());
-    out.once('error', reject);
-  });
 
 export async function storeImport(source: NodeJS.ReadableStream, key: string): Promise<{ sha256: string; bytes: number }> {
   const imports = getFs('imports');
   const limit = new ByteLimitStream(20 * 1024 * 1024);
   const digest = new DigestStream('sha256');
   const out = await imports.writeStream(key, { exclusive: true });
-  const done = closed(out);
+  const done = once(out, 'close'); // rejects on 'error'
   done.catch(() => undefined);
 
   try {
