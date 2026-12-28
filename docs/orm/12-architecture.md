@@ -105,7 +105,7 @@ Every statement extends `QueryStatement` (`IQueryStatement`): `TableAlias`, `Boo
 | `ColumnMethodStatement` | `min`, `max`, `sum`, `avg`, `count` | `column`, `ColumnMethods`, `alias`, `tableAlias` |
 | `ColumnConditionStatement` | `selectCondition(alias, fn)` | nested `WhereBuilder`, `alias`; compiles to `CASE WHEN <group> THEN 1 ELSE 0 END AS alias` |
 | `JoinStatement` | `innerJoin`, `leftJoin`, ... | `IJoinStatementOptions` |
-| `GroupByStatement` | `groupBy()` | `expression` |
+| `GroupByStatement` | `groupBy()` | `expression`, `tableAlias` |
 | `WithRecursiveStatement` | `withRecursive()` | container, CTE name, query, `rcKeyName`, `pkName` |
 | `WrapStatement`: `DateWrapper`, `DateTimeWrapper`, `TextWrapper` | `Wrapper.Date(column)`, `Wrapper.DateTime(column)`, `Wrapper.Text(column)` | `value`, `tableAlias`; implements `wrap(): string` |
 
@@ -128,7 +128,7 @@ Some statements expose what they hold, for a compiler or a middleware that inspe
 | Class | Contract | Registered by core |
 | --- | --- | --- |
 | `IdentifierQuoter` | `quote(name)` quotes one identifier; `quoteQualified(name)` quotes each dot-separated part. | No. A driver that registers none fails on its first query. |
-| `LiteralQuoter` | `quote(value)` writes a value as a SQL literal. Used only by `CREATE VIEW`, `CREATE EVENT` and `CREATE POLICY`, which the engine stores as text. | No. |
+| `LiteralQuoter` | `quote(value)` writes a value as a SQL literal. Used where a statement takes no bindings: `CREATE VIEW`, `CREATE EVENT`, `CREATE POLICY`, and PostgreSQL's `rowSecurity().whenNoPolicyLeft()`. | No. |
 | `TableAliasCompiler` | `compile(builder, table?)` renders `[database.]table [as alias]` for FROM, INSERT INTO, UPDATE, DELETE and DDL. `@Singleton`. | No. `SqlDriver` binds `SqlTableAliasCompiler`. |
 
 ## Services and extension points
@@ -138,7 +138,7 @@ Some statements expose what they hold, for a compiler or a middleware that inspe
 | Compiler tokens (`SelectQueryCompiler`, `OrderByQueryCompiler`, ...) | Turn a builder into SQL. | `Sql*Compiler` classes bound by `SqlDriver.resolve()`, plus dialect overrides. See [`@spinajs/orm-sql`](../orm-sql/README.md). | `this.Container.register(MyCompiler).as(Token)` in the driver's `resolve()`, after `super.resolve()`. |
 | Statement classes (`WhereStatement`, `JoinStatement`, ...) | Build one SQL fragment with its bindings. | `Sql*Statement` classes bound by `SqlDriver.resolve()`, plus dialect overrides | Same. Implement `build()` and `clone(parent?)`. |
 | `IdentifierQuoter` | Identifier quoting. | none; `BacktickIdentifierQuoter` (MySQL, SQLite), `BracketIdentifierQuoter` (MSSQL), `DoubleQuoteIdentifierQuoter` (PostgreSQL) | Register in the driver's `resolve()`. Resolve it from `driver.Container` to quote names in raw SQL. |
-| `LiteralQuoter` | Literal values in view, event and policy bodies. | none; `SqlLiteralQuoter` (SQLite), `MySqlLiteralQuoter`, `MsSqlLiteralQuoter`, `PostgresLiteralQuoter` | Register in the driver's `resolve()`. |
+| `LiteralQuoter` | Literal values in statements that take no bindings, such as view, event and policy bodies. | none; `SqlLiteralQuoter` (SQLite), `MySqlLiteralQuoter`, `MsSqlLiteralQuoter`, `PostgresLiteralQuoter` | Register in the driver's `resolve()`. |
 | `SqlExpressions` | SQL the dialects spell differently, for raw SQL: `castText`, `datetimeText`, `contains`, `equalsExactly`, `readableDatetime`, `concat`, `rowLock`. See [SQL helpers](17-sql-helpers.md#dialect-expressions). | Base class registered by `OrmDriver.resolve()`, every method throws `NotSupported`; `SqliteSqlExpressions`, `MySqlSqlExpressions`, `MsSqlSqlExpressions`, `PostgresSqlExpressions` | Subclass, register `.as(SqlExpressions)` in the driver's `resolve()`. |
 | `TableAliasCompiler` | Table references. | `SqlTableAliasCompiler`; `MsSqlTableAliasCompiler`, `PostgresTableAliasCompiler` | Register in the driver's `resolve()`. |
 | `ServerResponseMapper` | Normalizes a raw insert response to `DbServerResponse`, and reports the keys of the inserted rows with `insertedKeys(response, insert)`. | Base class `read()` throws `MethodNotImplemented`; `SqliteServerResponseMapper`, `MysqlServerResponseMapper`, `PostgresServerResponseMapper`, `MsSqlServerResponseMapper`. | Subclass, implement `read(response, pkNames?)`, override `insertedKeys()` when the dialect knows the keys another way (the protected `returnedKeys()` gives the keys of the `RETURNING` rows alone), register in the driver's `resolve()`. |
