@@ -590,9 +590,6 @@ export interface IValueConverterDescriptor {
 }
 
 /**
- * Describes model, used internally
- */
-/**
  * How a primary key column gets its value.
  * - `auto`     — the database assigns it ( identity / auto-increment column ). Default.
  * - `uuid`     — generated client-side immediately before insert, so the value is known
@@ -613,6 +610,7 @@ export interface ModelOptions {
 /** What `@Column` states about a column: the manifest's `ColumnSqlSpec` without the analyzer's `inferred`. */
 export type ColumnSpec = Partial<Omit<ColumnSqlSpec, 'inferred'>>;
 
+/** Describes model, used internally */
 export interface IModelDescriptor {
   /**
    * Primary key column names, in declaration order. Empty when the model has no @Primary().
@@ -674,9 +672,7 @@ export interface IModelDescriptor {
    */
   Converters: Map<string, IValueConverterDescriptor>;
 
-  /**
-   * List of unique columns ( UNIQUE constraint )
-   */
+  /** Properties declared with `@JunctionTable()` */
   JunctionModelProperties: IJunctionProperty[];
 
   /**
