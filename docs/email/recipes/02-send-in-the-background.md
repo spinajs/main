@@ -171,7 +171,7 @@ export async function scheduleTrialReminder(address: string): Promise<EmailSend>
 - **A mail with `redact` values is refused** with `InvalidOperation`, because the whole mail sits on the queue. Send such mail with `send()`, see [Send a mail that carries a token or code](03-send-a-mail-with-secrets.md).
 - **Two retry layers multiply.** The SMTP transport retries one send in-process (`resilience.retries`); the queue retries the whole job after that. Keep the product of both reasonable.
 - **A mail queued without a principal runs unattended.** On a guarded filesystem its attachments are refused on delivery, and the refusal is retried like any failure.
-- **A worker without the ORM sends nothing.** Each job fails on its `queue_jobs` row before the mail is sent, and ends in the dead letter queue. Import the driver and `await DI.resolve(Orm)` before `processDeferredEmails()`.
+- **A worker without the ORM sends nothing.** `processDeferredEmails()` starts the ORM, and rejects when the driver is not imported or a migration is pending. Without a `queue` connection or alias each job fails on its `queue_jobs` row before the mail is sent, and ends in the dead letter queue.
 - **The worker needs the mail transport and the template filesystem.** It sends the mail, so import `@spinajs/email-smtp-transport` and configure `email.connections` and `fs` there too.
 
 ## See also
