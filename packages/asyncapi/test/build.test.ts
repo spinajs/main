@@ -162,6 +162,31 @@ describe('manifestToAsyncApi', () => {
     expect((out.components.schemas.ChatMessage as { required?: unknown }).required).to.deep.equal(['id', 'text']);
   });
 
+  it('marks the properties of every member of a field-filtered union reply', () => {
+    const m = structuredClone(manifest);
+    const history = m.socketControllers.find((c) => c.prefix === 'chat')!.commands.find((c) => c.name === 'history')!;
+    m.schemas['test/NullableMessage'] = { anyOf: [{ $ref: history.result.schema }, { type: 'null' }] };
+    Object.assign(history, { access: ['chat:read'], fields: 'filter', result: { text: 'ChatMessage | null', schema: 'test/NullableMessage' } });
+    expect((manifestToAsyncApi(m, options).components.messages['chat.history.reply'] as { payload: unknown }).payload).to.deep.equal({
+      anyOf: [
+        {
+          type: 'object',
+          properties: { id: { type: 'string', 'x-spina-fields': 'chat:read' }, text: { type: 'string', 'x-spina-fields': 'chat:read' } },
+          additionalProperties: false,
+        },
+        { type: 'null' },
+      ],
+    });
+  });
+
+  it('keeps a reference to something else than a component in a field-filtered reply', () => {
+    const m = structuredClone(manifest);
+    const history = m.socketControllers.find((c) => c.prefix === 'chat')!.commands.find((c) => c.name === 'history')!;
+    m.schemas['test/Page'] = { type: 'array', items: { $ref: '#/$defs/row' }, $defs: { row: { type: 'string' } } };
+    Object.assign(history, { access: ['chat:read'], fields: 'filter', result: { text: 'Page', schema: 'test/Page' } });
+    expect((manifestToAsyncApi(m, options).components.messages['chat.history.reply'] as { payload: unknown }).payload).to.deep.equal(m.schemas['test/Page']);
+  });
+
   it("marks the reply of a field-filtered command without a readable permission with x-spina-fields: ''", () => {
     const m = structuredClone(manifest);
     const history = m.socketControllers.find((c) => c.prefix === 'chat')!.commands.find((c) => c.name === 'history')!;

@@ -3,9 +3,10 @@
 The generic SQL layer for [`@spinajs/orm`](../orm): concrete, dialect-neutral statements and
 compilers, plus `SqlDriver` — the base class every dialect driver extends.
 
-You rarely install it directly. It arrives as a dependency of
-[`@spinajs/orm-sqlite`](../orm-sqlite), [`@spinajs/orm-mysql`](../orm-mysql) or
-[`@spinajs/orm-mssql`](../orm-mssql).
+You rarely install it directly. It arrives with a driver:
+[`@spinajs/orm-sqlite`](../orm-sqlite), [`@spinajs/orm-mysql`](../orm-mysql),
+[`@spinajs/orm-mssql`](../orm-mssql), [`@spinajs/orm-postgres`](../orm-postgres) or
+[`@spinajs/orm-pglite`](../orm-pglite).
 
 ## What it provides
 
@@ -19,34 +20,10 @@ You rarely install it directly. It arrives as a dependency of
 - **Converters** — `SqlDatetimeValueConverter`, `SqlBooleanValueConverter`,
   `SqlTimeValueConverter`, `SqlSetConverter`.
 
-`SqlDriver.resolve()` registers all of it into the driver's own child DI container, so a dialect
-overrides only what genuinely differs.
-
-## Usage
-
-```ts
-import { SqlDriver } from '@spinajs/orm-sql';
-import { CatalogReader, QueryContext, ServerResponseMapper } from '@spinajs/orm';
-import { Injectable } from '@spinajs/di';
-
-@Injectable('orm-driver-mydb')
-export class MyDbOrmDriver extends SqlDriver {
-  public async executeOnDb(stmt: string, params: unknown[], _context: QueryContext) {
-    return this.Lifecycle.withReconnect(() => myClient.query(stmt, params));
-  }
-
-  public resolve() {
-    super.resolve();
-    // Mandatory: no generic implementation exists for any of these.
-    this.Container.register(MyServerResponseMapper).as(ServerResponseMapper);
-    this.Container.register(MyTableExistsCompiler).as(TableExistsCompiler);
-    this.Container.register(MyCatalogReader).as(CatalogReader); // answers driver.schema().tableInfo()
-  }
-
-  // ... connect / disconnect / ping / supportedFeatures
-  // ... plus the six transaction primitives
-}
-```
+`SqlDriver.resolve()` registers what the dialects share into the driver's own child DI container. A
+driver registers the rest itself:
+[What to register](../../docs/orm-sql/07-adding-a-sql-dialect.md#what-to-register) lists it, and
+[A complete driver](../../docs/orm-sql/07-adding-a-sql-dialect.md#a-complete-driver) is a sample.
 
 ## Documentation
 

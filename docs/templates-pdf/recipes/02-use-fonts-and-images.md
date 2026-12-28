@@ -67,7 +67,6 @@ body { font-family: 'Inter', sans-serif; }
 import '@spinajs/templates-pdf';
 import { readFileSync } from 'fs';
 import { DI } from '@spinajs/di';
-import { ensureParentDir } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { PDFOptions } from 'puppeteer';
 
@@ -83,8 +82,6 @@ const BRANDED_A4: PDFOptions = {
 };
 
 export async function printBrandedInvoice(invoice: { number: string; paid: boolean }, output: string): Promise<void> {
-  ensureParentDir(output);
-
   const renderer = await DI.resolve(PdfRenderer, [BRANDED_A4]);
   await renderer.renderToFile('./templates/invoice/invoice.pdf', invoice, output);
 }

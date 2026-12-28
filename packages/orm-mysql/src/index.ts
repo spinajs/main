@@ -312,7 +312,7 @@ export class MySqlOrmDriver extends SqlDriver {
   }
 
   public supportedFeatures(): ISupportedFeature {
-    return { events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true };
+    return { events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, upsertConflict: 'anyUnique', tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true };
   }
 
   /** The zone of this connection's datetimes, from its `TimeZone` option. */
@@ -442,7 +442,7 @@ export class MySqlOrmDriver extends SqlDriver {
    * @param programName - its `program_name` connection attribute, shown in `performance_schema.session_connect_attrs`
    */
   public async openDedicatedConnection(programName?: string): Promise<PromiseConnection> {
-    const options = this.dedicatedConnectionOptions();
+    const options = await this.dedicatedConnectionOptions();
     const connection = mysql.createConnection(programName ? { ...options, connectAttributes: { ...options.connectAttributes, program_name: programName } } : options);
     // unhandled, a fatal 'error' while the connection is idle kills the process; its holder learns of it on the next query
     connection.on('error', (err) => {
@@ -473,7 +473,7 @@ export class MySqlOrmDriver extends SqlDriver {
     return promised;
   }
 
-  protected dedicatedConnectionOptions(): ConnectionOptions {
+  protected dedicatedConnectionOptions(): ConnectionOptions | Promise<ConnectionOptions> {
     return this.poolConfig();
   }
 
@@ -551,7 +551,12 @@ export class MySqlOrmDriver extends SqlDriver {
    * Takes a pooled connection once its session zone is set. A connection whose `SET time_zone` failed is destroyed
    * and the acquire fails: a statement on it would read and stamp datetimes in the server's zone.
    */
-  protected acquire(done: (err: Error | null, connection?: PoolConnection) => void, pool: mysql.Pool = this.Pool): void {
+  protected acquire(done: (err: Error | null, connection?: PoolConnection) => void, pool: mysql.Pool | undefined = this.Pool): void {
+    if (!pool) {
+      done(new OrmException(`connection ${this.Options.Name} is not connected`));
+      return;
+    }
+
     pool.getConnection((err, connection) => {
       if (err) {
         done(err);
@@ -696,9 +701,7 @@ export class MySqlOrmDriver extends SqlDriver {
   }
 
   protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
-    const connection = await new Promise<PoolConnection>((resolve, reject) => {
-      this.acquire((err, acquired) => (err ? reject(err) : resolve(acquired!)));
-    });
+    const connection = await this.acquireConnection();
 
     try {
       if (options?.isolation) {
@@ -873,11 +876,16 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
     return this;
   }
 
-  protected dedicatedConnectionOptions(): ConnectionOptions {
-    return { ...super.dedicatedConnectionOptions(), stream: this.forwardedStream(this.SshClient) };
+  /** Over a tunnel of its own, because a reconnect ends the tunnel of the pool. */
+  protected async dedicatedConnectionOptions(): Promise<ConnectionOptions> {
+    const client = await this.openSshClient();
+    const stream = this.forwardedStream(client);
+    stream.once('close', () => client.end());
+
+    return { ...this.poolConfig(), stream };
   }
 
-  private openSshClient(): Promise<SSHClient> {
+  protected openSshClient(): Promise<SSHClient> {
     const ssh = this.Options.SSH!;
     const connection = this.Options.Name;
 

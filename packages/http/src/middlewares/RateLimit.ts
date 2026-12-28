@@ -1,6 +1,7 @@
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { principalKey, type Principal } from '@spinajs/principal';
 import { omitUndefined, throttleIp } from '@spinajs/util';
 import { DataValidator } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
@@ -72,12 +73,6 @@ export interface IRateLimitOptions {
    * Code only: a configured limit cannot set it. `by` still decides the subject.
    */
   shared?: boolean;
-}
-
-interface IPrincipalLike {
-  type?: unknown;
-  id?: unknown;
-  authenticated?: unknown;
 }
 
 const SETTINGS_KEYS = ['limit', 'windowSeconds', 'by', 'headers'];
@@ -434,11 +429,10 @@ export class RateLimitMiddleware extends RouteMiddleware {
     const { req, storage } = ctx;
 
     if (by === 'principal') {
-      const s = storage as unknown as { Principal?: IPrincipalLike | null; AuthnPrincipal?: IPrincipalLike | null } | undefined;
+      const s = storage as unknown as { Principal?: Principal | null; AuthnPrincipal?: Principal | null } | undefined;
       const principal = s?.Principal ?? s?.AuthnPrincipal;
-      if (principal?.authenticated === true && typeof principal.id === 'string') {
-        // Escaped as @spinajs/principal's principalKey does, so the type/id split stays unambiguous.
-        return `principal:${String(principal.type).replace(/%/g, '%25').replace(/:/g, '%3A')}:${principal.id}`;
+      if (principal?.authenticated === true) {
+        return `principal:${principalKey(principal)}`;
       }
     }
     // Never req.ip: under express's own `trust proxy` it would come from a client-set X-Forwarded-For (SR-03).

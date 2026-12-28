@@ -13,7 +13,7 @@ The bin loads only what you tell it to: list a module that imports what the comm
 1. The CLI resolves `EmailService`, whose senders [start the filesystems](02-transports.md#important-behaviour) and look up `email.templateFs`.
 2. `EmailServer.execute()` calls `processDeferredEmails()`, which subscribes to `EmailSend` jobs on the queue routed by `queue.routing.EmailSend`.
 3. Each job is sent through the [send pipeline](01-sending-email.md#how-it-works).
-4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits. With the default route (`email-queue-black-hole`) there is no broker, and the command ends at once.
+4. The command runs until `SIGINT` or `SIGTERM`, then unsubscribes and the process exits. With the default route (`email-queue-black-hole`) there is no broker, and the command receives no mail.
 
 ```sh
 spinajs email-server
@@ -29,7 +29,7 @@ spinajs email-server
 
 ```sh
 spinajs email-send -c main -f billing@acme.com -t anna@client.com,bob@client.com -s "Invoice INV-104" -ct "Your invoice is ready."
-spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report" -e usage-report.pug -m ./report-model.json --deferred
+spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report" -e usage-report.mjml -m ./report-model.json --deferred
 ```
 
 | Option | Required | Maps to | Meaning |

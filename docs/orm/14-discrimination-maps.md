@@ -120,6 +120,11 @@ const payments = await Payment.where('CustomerId', customerId).attachMiddleware(
   class for every row.
 - Every mapped class needs its own `@Model()`. Without it the class has no descriptor, and the first
   row that maps to it fails the query with a `TypeError`.
+- Declare a relation that a query populates on every mapped class, or on the base class they share. After
+  `Order.query().populate('Payments', function () { this.populate('Bank'); })` with a `@BelongsTo` `Bank`
+  declared on `Payment` only, a `CardPayment` has the plain joined row in `Bank` instead of a
+  `SingleRelation`, so `payment.Bank.Value` is `undefined`. A populated `@HasMany` is filled also when the
+  mapped class does not declare it, but `dehydrateWithRelations()` leaves out both.
 - Rows built from nested data are not discriminated: a `@BelongsTo` joined into the parent select and
   a `@HasMany` array passed to `hydrate()` create the declared target class.
 - `model.attach(child)` matches relations by constructor identity. A `CardPayment` is not attached to
