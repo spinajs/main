@@ -54,11 +54,11 @@
     "chai": "^4.3.7",
     "chai-as-promised": "^7.1.1",
     "@types/ssh2": "^1.5.5",
+    "@spinajs/configuration": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/telemetry-common": "3.0.23"
   },
   "dependencies": {
-    "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/orm": "3.0.23",
