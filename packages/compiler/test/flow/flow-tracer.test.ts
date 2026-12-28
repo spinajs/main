@@ -5,12 +5,12 @@ import { builderOf, isSystemRunAs, literalReason, runsQuery } from '../../src/fl
 import { CallGraph } from '../../src/flow/call-graph.js';
 import { FlowTracer } from '../../src/flow/flow-tracer.js';
 import { memberMarker, scopeOf } from '../../src/flow/query-values.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import type { FunctionSummary } from '../../src/flow/authz-effects.js';
 import type { FunctionLike } from '../../src/flow/call-graph.js';
 
 describe('flow: effects and the tracer across calls', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
+  const loaded = fixtureProgram('authz-flow');
   const { checker } = loaded;
   const markers = createMarkerReader(loaded.checker, readPluginList('test/fixtures/authz-flow'));
   const graph = new CallGraph(loaded.program, loaded.sourceFiles);
