@@ -1,4 +1,4 @@
-import { AuditReader, AuditWriteFailed } from '@spinajs/audit';
+import { AuditConfigError, AuditReader, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditFilter, AuditPage, AuditPinnedHead, AuditRedaction, AuditSubject, AuditSubjectsRedaction, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { Injectable } from '@spinajs/di';
 import type { BuilderContext, IWhereBuilder, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
@@ -133,7 +133,10 @@ export class TableAuditReader extends AuditReader {
     }
   }
 
-  /** Walks the connections as `redactEach` does: the trail's own (or `filter.source`) first, then every other connection that holds the trail table. */
+  /**
+   * Walks the connections as `redactEach` does: the trail's own (or `filter.source`) first, then every other connection
+   * that holds the trail table. A table that no connection has is a configuration error, not a failed read.
+   */
   override async *listEach(trail: TrailConfig, filter: AuditFilter): AsyncGenerator<AuditPage> {
     if (filter.source !== undefined || !this.walksConnections(trail)) {
       yield* super.listEach(trail, filter);
@@ -141,6 +144,7 @@ export class TableAuditReader extends AuditReader {
     }
     const own = this.driver(trail, undefined);
     const others = await this.otherConnections(trail, own, 'read');
+    if (others.length === 0 && (await this.tableOn(own, trail, 'read')) === 'none') throw new AuditConfigError(`audit: trail ${JSON.stringify(trail.name)} has no table ${this.table(trail)} on any connection, or no right to read it; is it migrated?`);
     yield* super.listEach(trail, filter);
     for (const driver of others) {
       for await (const page of super.listEach(trail, { ...filter, source: driver.Options.Name })) yield page;
@@ -185,14 +189,14 @@ export class TableAuditReader extends AuditReader {
   private async otherConnections(trail: TrailConfig, own: OrmDriver, purpose: WalkPurpose = 'erase'): Promise<OrmDriver[]> {
     const others: OrmDriver[] = [];
     for (const driver of distinctConnections()) {
-      if (driver !== own && (await this.holdsTable(driver, trail, purpose))) others.push(driver);
+      if (driver !== own && (await this.tableOn(driver, trail, purpose)) === 'trail') others.push(driver);
     }
     return others;
   }
 
-  private async holdsTable(driver: OrmDriver, trail: TrailConfig, purpose: WalkPurpose): Promise<boolean> {
+  private async tableOn(driver: OrmDriver, trail: TrailConfig, purpose: WalkPurpose): ReturnType<typeof trailTableOn> {
     try {
-      return (await trailTableOn(driver.schema(), this.table(trail))) === 'trail';
+      return await trailTableOn(driver.schema(), this.table(trail));
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       const [what, done] = WALKS[purpose];

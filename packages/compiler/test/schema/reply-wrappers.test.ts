@@ -2,11 +2,12 @@ import { expect } from 'chai';
 import ts from 'typescript';
 import { createContext } from '../../src/context.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { TRANSPARENT_WRAPPERS } from '../../src/schema/wrappers.js';
 
 const NAMES = ['Ok', 'Json', 'Created', 'NotFound', 'ServerError', 'Unauthorized', 'Conflict', 'NoContent', 'ValidationError', 'NotAllowed', 'EntityTooLarge', 'BadRequest', 'Forbidden'];
 
-const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+const loaded = fixtureProgram('unit');
 const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
 const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('reply-wrappers.ts'))!;
 

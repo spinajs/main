@@ -179,6 +179,8 @@ describe('manifest schemas', function () {
       'spinajs/app/Modern': { $schema: 'https://json-schema.org/draft/2020-12/schema', ...closed({ a: { type: 'string' } }) },
       'spinajs/app/UsesBad': closed({ bad: { $ref: 'spinajs/app/Bad' } }),
       'spinajs/app/UsesUsesBad': closed({ inner: { $ref: 'spinajs/app/UsesBad' } }),
+      'spinajs/app/Folder': closed({ files: { type: 'array', items: { $ref: 'spinajs/app/File' } }, bad: { $ref: 'spinajs/app/Bad' } }, []),
+      'spinajs/app/File': closed({ parent: { $ref: 'spinajs/app/Folder' }, size: { type: 'number' } }, []),
     });
 
     it('still validates every schema that does not reference them', () => {
@@ -194,6 +196,15 @@ describe('manifest schemas', function () {
       expect(() => validators.validator('spinajs/app/Modern', { coerce: true })).to.throw(/^schema spinajs\/app\/Modern is not a valid JSON Schema$/);
       expect(() => validators.validator('spinajs/app/UsesBad', { coerce: false })).to.throw(/^schema spinajs\/app\/UsesBad references spinajs\/app\/Bad, which is not a valid JSON Schema$/);
       expect(() => validators.validator('spinajs/app/UsesUsesBad', { coerce: false, openRoot: true })).to.throw(/^schema spinajs\/app\/UsesUsesBad references spinajs\/app\/Bad, which is not a valid JSON Schema$/);
+    });
+
+    it('refuses both schemas of a cycle that references one, whichever is asked for first', () => {
+      for (const order of [['Folder', 'File'], ['File', 'Folder']]) {
+        const validators = manifestValidatorOf({ ...broken });
+        for (const name of order) {
+          expect(() => validators.validator(`spinajs/app/${name}`, { coerce: false }), order.join()).to.throw(`schema spinajs/app/${name} references spinajs/app/Bad, which is not a valid JSON Schema`);
+        }
+      }
     });
   });
 

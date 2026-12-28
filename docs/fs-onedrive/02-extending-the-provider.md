@@ -41,6 +41,8 @@ What a subclass can override:
 | `doZip`, `doUnzip` | Change how archives are made and extracted |
 | `doSignedUrl` | Optional; return a sharing link. Without it `signedUrl()` throws `MethodNotImplemented` |
 | `driveRoot` | Address another drive root, such as `/users/{id}/drive`; `itemPath()` builds on it |
+| `graphHost` | Use another Graph host than `fs.onedrive.graph_endpoint` for this provider: it returns the client's `baseUrl` and the `customHosts` that get the token |
+| `requestLog` | Change what `debug: true` logs: it returns the Graph client middleware that writes one `debug` line per request |
 | `resolve` | Change how the Graph client or credential is built |
 
 Helpers the hooks are built from, for your own hooks:
@@ -183,7 +185,7 @@ export class fsOneDriveGov extends fsOneDrive {
 }
 ```
 
-The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsoft.us/'`. The file operations use the replaced client.
+The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsoft.us/'`. The file operations use the replaced client. The request log of `debug: true` belongs to the client `super.resolve()` built, so the requests of this one are not logged.
 
 ## Important behaviour
 
