@@ -381,8 +381,8 @@ export interface ILogTargetDesc {
 
   /**
    * Representative rule for this target ( the one with the LOWEST min level ).
-   * Kept for the "no target" error message and back-compat; actual dispatch uses
-   * {@link ranges }, not this rule's single level.
+   * Kept for back-compat; actual dispatch uses {@link ranges }, not this rule's
+   * single level.
    */
   rule: ILogRule;
 
