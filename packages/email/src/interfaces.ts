@@ -31,7 +31,14 @@ export abstract class EmailSender extends AsyncService implements IMappableServi
     // A command or a script may send the first mail before anything started the file systems. fsService cannot start
     // without a default provider; a sender that needs no file still can.
     if (this.DefaultFileProvider) {
-      await DI.resolve(fsService);
+      try {
+        await DI.resolve(fsService);
+      } catch (err) {
+        if (this.defaultTemplateFsName) throw err;
+
+        // One provider that cannot start fails them all, and this process may send or queue only mails that read no file.
+        DI.resolve(Log, ['email']).warnOnce('fs-not-started', { error: err }, 'The file systems did not start: a mail with an attachment or a template file can fail');
+      }
     }
 
     if (this.defaultTemplateFsName) {

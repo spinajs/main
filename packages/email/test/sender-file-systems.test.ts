@@ -6,7 +6,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { FsBootstrapper, getFs } from '@spinajs/fs';
 
-import { EmailConnectionOptions, EmailSender, IEmail, emailSend } from '../src/index.js';
+import { EmailConnectionOptions, EmailSender, EmailService, IEmail, emailSend } from '../src/index.js';
 
 const sent: Array<{ subject: string; attachment?: string; templates: boolean }> = [];
 
@@ -24,6 +24,7 @@ class FsTestSender extends EmailSender {
 }
 
 let templateFs = '';
+let otherProviders: object[] = [];
 
 class FsConfiguration extends FrameworkConfiguration {
   protected loadSources(): void {
@@ -35,9 +36,9 @@ class FsConfiguration extends FrameworkConfiguration {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
       fs: {
         defaultProvider: 'templates',
-        providers: [{ service: 'fsNative', name: 'templates', basePath: resolve(process.cwd(), 'test', 'templates') }],
+        providers: [{ service: 'fsNative', name: 'templates', basePath: resolve(process.cwd(), 'test', 'templates') }, ...otherProviders],
       },
-      email: { templateFs, connections: [{ name: 'test', service: FsTestSender.name }] },
+      email: { templateFs, connections: ['test', 'second'].map((name) => ({ name, service: FsTestSender.name })) },
       queue: { default: 'none', routing: {}, connections: [{ name: 'none', service: 'BlackHoleQueueClient', defaultQueueChannel: 'jobs', defaultTopicChannel: 'events' }] },
     };
   }
@@ -46,6 +47,7 @@ class FsConfiguration extends FrameworkConfiguration {
 describe('a mail in a process that did not start the file systems', () => {
   beforeEach(() => {
     sent.length = 0;
+    otherProviders = [];
     DI.clearCache();
     // Every process runs the bootstrappers; nothing resolves fsService.
     DI.resolve(FsBootstrapper).bootstrap();
@@ -69,4 +71,34 @@ describe('a mail in a process that did not start the file systems', () => {
       expect(sent[0]?.attachment).to.match(/test\.pug$/);
     });
   }
+
+  describe('and does not import the package of one of them', () => {
+    beforeEach(() => {
+      otherProviders = [{ service: 'fsNotImported', name: 'uploads' }];
+    });
+
+    it("starts the senders with email.templateFs ''", async () => {
+      templateFs = '';
+      await DI.resolve(Configuration);
+
+      const emails = await DI.resolve(EmailService);
+      const job = await emails.sendDeferred({ connection: 'test', to: ['a@b.c'], subject: 'Hello' });
+
+      expect(job.subject).to.equal('Hello');
+    });
+
+    it('names the missing provider with email.templateFs set', async () => {
+      templateFs = 'templates';
+      await DI.resolve(Configuration);
+
+      let error: unknown;
+      try {
+        await DI.resolve(EmailService);
+      } catch (e) {
+        error = e;
+      }
+
+      expect(String(error)).to.include('fsNotImported');
+    });
+  });
 });
