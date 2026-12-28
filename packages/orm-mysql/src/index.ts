@@ -442,7 +442,7 @@ export class MySqlOrmDriver extends SqlDriver {
    * @param programName - its `program_name` connection attribute, shown in `performance_schema.session_connect_attrs`
    */
   public async openDedicatedConnection(programName?: string): Promise<PromiseConnection> {
-    const options = this.dedicatedConnectionOptions();
+    const options = await this.dedicatedConnectionOptions();
     const connection = mysql.createConnection(programName ? { ...options, connectAttributes: { ...options.connectAttributes, program_name: programName } } : options);
     // unhandled, a fatal 'error' while the connection is idle kills the process; its holder learns of it on the next query
     connection.on('error', (err) => {
@@ -473,7 +473,7 @@ export class MySqlOrmDriver extends SqlDriver {
     return promised;
   }
 
-  protected dedicatedConnectionOptions(): ConnectionOptions {
+  protected dedicatedConnectionOptions(): ConnectionOptions | Promise<ConnectionOptions> {
     return this.poolConfig();
   }
 
@@ -878,11 +878,16 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
     return this;
   }
 
-  protected dedicatedConnectionOptions(): ConnectionOptions {
-    return { ...super.dedicatedConnectionOptions(), stream: this.forwardedStream(this.SshClient) };
+  /** Over a tunnel of its own, because a reconnect ends the tunnel of the pool. */
+  protected async dedicatedConnectionOptions(): Promise<ConnectionOptions> {
+    const client = await this.openSshClient();
+    const stream = this.forwardedStream(client);
+    stream.once('close', () => client.end());
+
+    return { ...this.poolConfig(), stream };
   }
 
-  private openSshClient(): Promise<SSHClient> {
+  protected openSshClient(): Promise<SSHClient> {
     const ssh = this.Options.SSH!;
     const connection = this.Options.Name;
 
