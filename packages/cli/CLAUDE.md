@@ -21,13 +21,15 @@ From `packages/cli`, one file:
 - **Every file in `src/cli/` is imported on every `spinajs` run**, whatever the command. An optional package
   (`compiler`, `openapi`, `asyncapi`, `client`, `codemods`, `authz-ir`, `authz-verify`) is loaded with `import()` inside
   `execute()`, through `optionalPeer()`, which says "install" when that package itself is missing. At the top of the file only `import type`.
-- **A file in `src/cli/` exports command classes only.** The scan lists every exported class or plain function as a
-  command (`test/commands-dir.test.ts`). Helpers live in `src/`, like `verify-module.ts`.
+- **A file in `src/cli/` exports command classes only.** `Cli.Commands` skips an export without
+  `@Command`, but an undecorated `CliCommand` base class there logs a warning on every run. Helpers live in `src/`, like
+  `verify-module.ts`.
 - **Commands are found by the scan of `system.dirs.cli` or in the manifest**, not by the `@Command` registration in DI.
 - **Commands are listed without being created.** An instance is resolved only for the command that runs and its
   parents. A service that must start before it goes in the `dependencies` of `@Command`.
-- **A command fails with `process.exitCode = 1` and a return.** A throw is reported as fatal and exits with -1.
-  The bin exits as soon as `execute()` settles, so work that is not awaited is cut off.
+- **A failed command throws.** The bin prints the message, logs the whole error and exits with -1 (255 on POSIX).
+  `process.exitCode = 1` is for a result of its own, such as "found something". The bin exits as soon as `execute()` settles, so work
+  that is not awaited is cut off.
 - **Results for a machine go through `process.stdout.write`**, never the logger. The framework log can share stdout, so
   a command with such output also takes an option for an output file.
 - **`src/index.ts` must not import `imports.ts` or `args.ts`.** Only the bin loads them: they register the

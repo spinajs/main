@@ -181,7 +181,14 @@ async function buildScheduler(env: SimEnv, o: SchedulerSuiteOptions): Promise<Si
     const horizon = env.clock.now() - 4 * LEASE_TTL;
     return (await runs()).filter((r) => r.CreatedAt < horizon && !isTerminalStatus(r.Status));
   };
-  const actors: SimActor[] = REPLICAS.map((name) => ({ name, replica: name, tick: () => schedulers.get(name)!.tickOnce(), restart: () => start(name) }));
+  // tickOnce() alone never wakes when a run ends or an occurrence is due, so a retry can lose the freed lease to a newer
+  // occurrence round after round; the liveness check needs the real loop
+  const tick = async (name: string): Promise<void> => {
+    const scheduler = schedulers.get(name)!;
+    if (env.quiescing) scheduler.start();
+    else await scheduler.tickOnce();
+  };
+  const actors: SimActor[] = REPLICAS.map((name) => ({ name, replica: name, tick: () => tick(name), restart: () => start(name) }));
   actors.push(...selfTestActors(env, o, runs));
 
   return {

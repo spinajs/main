@@ -1,4 +1,5 @@
 import type { Constructor } from '@spinajs/di';
+import { chunk } from '@spinajs/util';
 
 import { lookupValue } from '../column-kind.js';
 import { extractModelDescriptor } from '../descriptor.js';
@@ -38,14 +39,14 @@ export async function readRows(driver: OrmDriver, model: Constructor<ModelBase>,
   // A key no row can have is left out rather than bound: binding it fails the cast on some databases and matches a coerced key on others.
   const values = keys.map((k) => convertedKeyValue(descriptor, by, k) ?? (column ? lookupValue(column, k) : k)).filter((v) => v !== undefined);
   // spinajs-orm-ignore ORM102: deliberate batching, one query per IN_CHUNK keys
-  for (let i = 0; i < values.length; i += IN_CHUNK) {
+  for (const part of chunk(values, IN_CHUNK)) {
     // A builder without a model: table, key and columns are run-time names, and it always runs on the primary.
     // onPrimary() also keeps a result cache from answering: the capture records the rows as the database holds them.
     const select = driver.select<CapturedRow[]>().from(table).onPrimary();
     if (database) select.database(database);
     if (columns !== '*') select.columns([...new Set([pk, ...columns])]);
     if (lock) select.forUpdate();
-    const rows = await select.whereIn(by, values.slice(i, i + IN_CHUNK));
+    const rows = await select.whereIn(by, part);
     for (const row of rows) {
       const value = columnValue(row, pk);
       const key = columnKeyText(descriptor, pk, value);
