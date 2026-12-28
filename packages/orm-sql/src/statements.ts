@@ -21,6 +21,11 @@ export function _columnWrap(quoter: IdentifierQuoter, column: string, tableAlias
   return quoter.quote(column);
 }
 
+/** As {@link _columnWrap}, for a column that may be wrapped, e.g. in `DATE(...)`: the engine's wrap statement then writes it. */
+export function columnOrWrapSql(container: IContainer, quoter: IdentifierQuoter, column: string | Wrap, tableAlias: string | undefined, isAggregate?: boolean): string {
+  return column instanceof Wrap ? container.resolve<WrapStatement>(column.Wrapper, [column.Column, tableAlias]).wrap() : _columnWrap(quoter, column, tableAlias, isAggregate);
+}
+
 @NewInstance()
 export class SqlRawStatement extends RawQueryStatement {
   public build(): IQueryStatementResult {
@@ -184,11 +189,9 @@ export class SqlBetweenStatement extends BetweenStatement {
 
   public build(): IQueryStatementResult {
     const exprr = this._not ? 'NOT BETWEEN' : 'BETWEEN';
-    // As buildRange() of where(column, 'between', ...): the declared converter of a model column, else the value's class.
-    const convert = this._conversion && columnValueConverter(this._conversion.container, this._conversion.model, this._column);
 
     return {
-      Bindings: convert ? this._val.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))) : this._val,
+      Bindings: this._conversion ? rangeBindings(this._val, this._conversion.container, this._conversion.model, this._column) : this._val,
       Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} ${exprr} ? AND ?`],
     };
   }
@@ -240,7 +243,7 @@ export class SqlWhereStatement extends WhereStatement {
     }
 
     if (this._value instanceof RawQuery) {
-      const target = column instanceof Wrap ? this._container.resolve<WrapStatement>(column.Wrapper, [column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
+      const target = columnOrWrapSql(this._container, this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
       return {
         Bindings: [...this._value.Bindings],
         Statements: [`${target} ${this._operator.toUpperCase()} ${this._value.Query}`],
@@ -252,30 +255,30 @@ export class SqlWhereStatement extends WhereStatement {
       return this.buildRange(column);
     }
 
-    if (column instanceof Wrap) {
-      const wrapper = this._container.resolve<WrapStatement>(column.Wrapper, [column.Column, this._builder.TableAlias]);
-      column = wrapper.wrap();
-    } else {
-      column = _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
-
+    if (!(column instanceof Wrap)) {
       val = val instanceof ModelBase ? primaryKeyOf(val) : columnValueConverter(this._container, this._model, this._column)(value);
     }
 
     return {
       Bindings: isNullableQuery ? [] : [val],
-      Statements: [`${column} ${this._operator.toUpperCase()}${binding}`],
+      Statements: [`${columnOrWrapSql(this._container, this.Quoter, column, this._builder.TableAlias, this.IsAggregate)} ${this._operator.toUpperCase()}${binding}`],
     };
   }
 
   protected buildRange(column: string | Wrap): IQueryStatementResult {
-    const target = column instanceof Wrap ? this._container.resolve<WrapStatement>(column.Wrapper, [column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
-    const convert = columnValueConverter(this._container, this._model, this._column);
+    const target = columnOrWrapSql(this._container, this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
 
     return {
-      Bindings: (this._value as unknown[]).map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))),
+      Bindings: rangeBindings(this._value as unknown[], this._container, this._model, this._column),
       Statements: [`${target} ${this._operator.toUpperCase()} ? AND ?`],
     };
   }
+}
+
+/** The bounds of BETWEEN, for `whereBetween()` and `where(column, 'between', ...)`. */
+function rangeBindings(bounds: unknown[], container: IContainer, model: Constructor<ModelBase> | undefined, column: string | Wrap): unknown[] {
+  const convert = columnValueConverter(container, model, column);
+  return bounds.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound)));
 }
 
 function primaryKeyOf(model: ModelBase): unknown {
@@ -361,12 +364,7 @@ export class SqlColumnCompareStatement extends ColumnCompareStatement {
   }
 
   private side(column: string | Wrap, builder: IWhereBuilder<any>): string {
-    const qualifier = qualifierOf(builder);
-    if (column instanceof Wrap) {
-      return this._builder.Container.resolve<WrapStatement>(column.Wrapper, [column.Column, qualifier]).wrap();
-    }
-
-    return _columnWrap(this.Quoter, column, qualifier);
+    return columnOrWrapSql(this._builder.Container, this.Quoter, column, qualifierOf(builder));
   }
 }
 
@@ -403,7 +401,7 @@ export class SqlJoinStatement extends JoinStatement {
   }
 
   /**
-   * A source or joined table as the statement names it; a dialect whose qualified name has more parts overrides this.
+   * The joined table as the statement names it; a dialect whose qualified name has more parts overrides this.
    * `executing` is the connection the statement runs on, when it is known.
    */
   protected qualifiedTable(driver: OrmDriver, table: string, executing?: OrmDriver): string {
@@ -463,8 +461,8 @@ export class SqlJoinStatement extends JoinStatement {
     const sourceTableAlias = builder?.TableAlias;
     const joinTableAlias = this._options.joinTableAlias ? this._options.joinTableAlias : `${joinModelDriver.Options.AliasSeparator}${joinModel?.Name}${joinModelDriver.Options.AliasSeparator}`;
 
-    let sourceTable = sourceModel ? sourceModel.TableName : this._options.builder ? this._options.builder.Table : null;
-    let joinTable = joinModel ? joinModel.TableName : this._options.joinTable;
+    const sourceTable = sourceModel ? sourceModel.TableName : this._options.builder ? this._options.builder.Table : null;
+    const joinTable = joinModel ? joinModel.TableName : this._options.joinTable;
 
     if (this._whereBuilder) {
       this._whereBuilder.setAlias(joinTableAlias);
@@ -478,18 +476,10 @@ export class SqlJoinStatement extends JoinStatement {
       throw new InvalidArgument(`Cannot determine join table for join. Please provide joinModel or use joinTable option`);
     }
 
-    const joinedTable = joinTable;
-
-    if (sourceTableAlias) {
-      sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable, this._options.builder?.Driver)} as ${this.Quoter.quote(sourceTableAlias)}`;
-    }
-
-    if (joinTableAlias) {
-      joinTable = `${this.qualifiedTable(joinModelDriver, joinTable, this._options.builder?.Driver)} as ${this.Quoter.quote(joinTableAlias)}`;
-    }
+    const joinedTable = `${this.qualifiedTable(joinModelDriver, joinTable, this._options.builder?.Driver)} as ${this.Quoter.quote(joinTableAlias)}`;
 
     const primaryKey = `${this.Quoter.quote(sourceTableAlias ?? sourceTable)}.${this.Quoter.quote(this._options.sourceTablePrimaryKey as string)}`;
-    const foreignKey = `${this.Quoter.quote(joinTableAlias ?? joinTable)}.${this.Quoter.quote(this._options.joinTableForeignKey as string)}`;
+    const foreignKey = `${this.Quoter.quote(joinTableAlias)}.${this.Quoter.quote(this._options.joinTableForeignKey as string)}`;
 
     // Conditions supplied via the join callback (e.g. `.leftJoin(rel, b => b.where('Key', 'x'))`)
     // belong in the JOIN's ON clause, not the main WHERE — otherwise an outer
@@ -530,7 +520,7 @@ export class SqlJoinStatement extends JoinStatement {
 
     // Asked on every build: what a query middleware requires of this join depends on the context of the run.
     if (into?.joinConditions) {
-      const required = into.joinConditions({ table: joinedTable, alias: joinTableAlias, model: this._options.joinModel, method, relation: this._options.relation }, lists);
+      const required = into.joinConditions({ table: joinTable, alias: joinTableAlias, model: this._options.joinModel, method, relation: this._options.relation }, lists);
       if (required.length > 0) {
         onExpression += this.onConditions(required, onBindings);
       }
@@ -538,7 +528,7 @@ export class SqlJoinStatement extends JoinStatement {
 
     return {
       Bindings: [...nestedBindings, ...onBindings],
-      Statements: [nestedSql ? `${method} (${joinTable}${nestedSql}) ON ${onExpression}` : `${method} ${joinTable} ON ${onExpression}`],
+      Statements: [nestedSql ? `${method} (${joinedTable}${nestedSql}) ON ${onExpression}` : `${method} ${joinedTable} ON ${onExpression}`],
     };
   }
 }
@@ -552,7 +542,7 @@ export class SqlInStatement extends InStatement {
   protected listThreshold = 1000;
 
   public build(): IQueryStatementResult {
-    const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias, this.IsAggregate);
+    const column = columnOrWrapSql(this._builder.Container, this.Quoter, this._column, this._builder.TableAlias, this.IsAggregate);
 
     // `IN ()` is a syntax error, so degenerate to a constant predicate with the same meaning:
     // nothing can be in an empty set, and everything is outside of it.
@@ -610,7 +600,7 @@ function isListScalar(value: unknown): boolean {
  * so it needs no dialect function and no string concatenation operator ( `||` on
  * SQLite, `+` on MSSQL, `CONCAT()` on MySQL: there is no spelling all three accept ).
  * The MySQL, SQLite and MSSQL drivers override {@link membership} with their native function;
- * PostgreSQL, and a driver that overrides nothing, uses this form.
+ * PostgreSQL, and a driver that overrides nothing, uses this form: correct rather than fast.
  */
 @NewInstance()
 export class SqlInSetStatement extends InSetStatement {
@@ -736,9 +726,8 @@ export class SqlColumnMethodStatement extends ColumnMethodStatement {
     if (this.IsWildcard) {
       _exprr = `${this._method}(${this._column})`;
     } else {
-      const column = this.Quoter.quote(this._column as string);
       // a joined table may have the same column (a count through belongs-to joins)
-      _exprr = `${this._method}(${this.argument(this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${column}` : column)})`;
+      _exprr = `${this._method}(${this.argument(_columnWrap(this.Quoter, this._column as string, this._tableAlias))})`;
     }
 
     if (this._alias) {
@@ -763,11 +752,7 @@ export abstract class SqlDateWrapper extends DateWrapper {
   public Quoter: IdentifierQuoter;
 
   public wrap(): string {
-    if (this._tableAlias) {
-      return `DATE(${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)})`;
-    }
-
-    return `DATE(${this.Quoter.quote(this._value as string)})`;
+    return `DATE(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)})`;
   }
 }
 
@@ -776,11 +761,7 @@ export abstract class SqlDateTimeWrapper extends DateTimeWrapper {
   public Quoter: IdentifierQuoter;
 
   public wrap(): string {
-    if (this._tableAlias) {
-      return `DATETIME(${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)})`;
-    }
-
-    return `DATETIME(${this.Quoter.quote(this._value as string)})`;
+    return `DATETIME(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)})`;
   }
 }
 

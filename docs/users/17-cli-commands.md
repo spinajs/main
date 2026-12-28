@@ -70,7 +70,7 @@ export class ReinviteUser extends RbacCliCommand {
 ## Important behaviour
 
 - A failed command logs the error and exits with code 1.
-- `rbac:user-create` runs as `SYSTEM`, so `AuthzAdmin`'s guard is skipped: anyone with shell access grants any assignable role.
+- `rbac:user-create` runs as `SYSTEM`, so `AuthzAdmin`'s guard is skipped: anyone with shell access grants any assignable role. The permission check still runs: a command that grants a role fails when `authz.permissions` does not declare `authz:assignments.manage`.
 - `rbac:user-find`, `-activate`, `-ban` and `-delete` do not run as `SYSTEM`. With an `@AccessResource` [user model](02-custom-user-model.md) their lookups are scoped to the CLI's principal.
 - `rbac:user-ban` and `rbac:user-activate` parse only the literal `true` (any case) as ban or activate.
 - `rbac:user-ban` takes `duration` in minutes; `ban()` itself takes seconds.

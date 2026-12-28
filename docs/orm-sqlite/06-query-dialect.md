@@ -57,18 +57,18 @@ It accepts one `SELECT` or `WITH` statement and throws `InvalidArgument` for any
 
 ## Services and extension points
 
-All registered by `SqliteOrmDriver.resolve()` in the connection's child container, new instance per resolve.
+All registered by `SqliteOrmDriver.resolve()` in the connection's child container; new instance per resolve, except `SqlExpressions`: one per connection.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Sort clause | `OrderByQueryCompiler`, constructor `(builder: OrderByBuilder)` | `SqliteOrderByCompiler` (exported) | `SqlOrderByQueryCompiler` from `@spinajs/orm-sql` (direction copied as given) | Subclass `SqliteOrderByCompiler`; override `compile()`. |
 | Join | `JoinStatement`, constructor `(options: IJoinStatementOptions)` | `SqlLiteJoinStatement` (exported) | `SqlJoinStatement` | Subclass `SqlLiteJoinStatement`; override `build()`. |
-| Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement` or `SqlInSetStatement`; override `membership(column, value)`. |
+| Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias, model?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement` or `SqlInSetStatement`; override `membership(column, value)`. |
 | Value list | `InStatement`, constructor `(column, values, not, builder)` | `SqliteInStatement` (exported) | `SqlInStatement` (always `IN (?,...)`) | Subclass `SqliteInStatement` or `SqlInStatement`; override `listExpression(column)`, `listBinding(values)` or the `listThreshold` field. |
-| Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()`. |
+| Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias, model?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()`. |
 | Database clock | `ClockQueryCompiler` | `SqliteClockQueryCompiler` (exported) | | Subclass it and override `now()`, `ago()` or `epochMillis()`; register it `.as(ClockQueryCompiler)` in `resolve()`. Keep `now()` in the converter's text format. |
 | Text cast | `TextWrapper` | `SqlTextWrapper` (shared) | | Subclass `SqlTextWrapper`; override `textType()`. |
-| Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()`. |
+| Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()` or `offsetWithoutLimit()`. |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` | | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register it `.as(SelectQueryCompiler)`. |
 | SQL fragments | `SqlExpressions` | `SqliteSqlExpressions` (exported) | | Subclass it, override one method, and register it `.as(SqlExpressions)`. |
 | Identifiers | `IdentifierQuoter` | `BacktickIdentifierQuoter` from `@spinajs/orm-sql` | | Subclass `IdentifierQuoter` from `@spinajs/orm`, implement `quote()`; see [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md). Hard-coded backticks in `SqliteInsertQueryCompiler` and `SqliteColumnCompiler` stay. |

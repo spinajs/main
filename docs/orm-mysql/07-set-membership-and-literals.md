@@ -54,7 +54,7 @@ No keys. Two flags of the server's `sql_mode` matter:
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Set membership | `InSetStatement`; `@NewInstance()`, constructor `(column, values, not, tableAlias, model?)`; resolved per `whereInSet()` | `MySqlInSetStatement` | `SqlInSetStatement` (portable `LIKE`, from `@spinajs/orm-sql`) | Extend `SqlInSetStatement`, override `membership(column, value)`, register `.as(InSetStatement)`. |
-| Prefix test | `StartsWithStatement`; `@NewInstance()`, constructor `(column, prefix, tableAlias)`; resolved per `whereStartsWith()` | `SqlStartsWithStatement` (from `@spinajs/orm-sql`): `` `col` LIKE ? ESCAPE '~' ``, case as the column's collation compares | none | Extend `SqlStartsWithStatement` and override `pattern()`, or extend `StartsWithStatement` and implement `build()`; register `.as(StartsWithStatement)`. |
+| Prefix test | `StartsWithStatement`; `@NewInstance()`, constructor `(column, prefix, tableAlias, model?)`; resolved per `whereStartsWith()` | `SqlStartsWithStatement` (from `@spinajs/orm-sql`): `` `col` LIKE ? ESCAPE '~' ``, case as the column's collation compares | none | Extend `SqlStartsWithStatement` and override `pattern()`, or extend `StartsWithStatement` and implement `build()`; register `.as(StartsWithStatement)`. |
 | Literal quoter | `LiteralQuoter`; `@NewInstance() @Inject(Container)` | `MySqlLiteralQuoter` | | Extend `MySqlLiteralQuoter`, override `quoteBoolean()` or `quoteDate()`; register `.as(LiteralQuoter)`. Do not register `SqlLiteralQuoter` here: it does not escape backslashes. |
 | Identifier quoter | `IdentifierQuoter` | `BacktickIdentifierQuoter` | `DoubleQuoteIdentifierQuoter`, `BracketIdentifierQuoter` | Register another quoter `.as(IdentifierQuoter)`; every compiler picks it up. |
 
@@ -65,8 +65,7 @@ Register each replacement in a driver subclass's `resolve()`, after `super.resol
 Extend `MySqlLiteralQuoter`, so strings keep their backslash escapes. This one writes dates in view and event bodies as typed literals, so MySQL compares them as datetimes and refuses a malformed one when the view is created.
 
 ```ts sample
-import { Injectable, NewInstance } from '@spinajs/di';
-import { Container, IContainer, Inject } from '@spinajs/di';
+import { Container, IContainer, Inject, Injectable, NewInstance } from '@spinajs/di';
 import { LiteralQuoter } from '@spinajs/orm';
 import { MySqlLiteralQuoter, MySqlOrmDriver } from '@spinajs/orm-mysql';
 import { DateTime } from 'luxon';

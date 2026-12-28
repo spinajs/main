@@ -78,7 +78,7 @@ Messages have no guaranteed order. Several workers, a retry with a delay and the
 | `JobStatus` | type | `'created' \| 'executing' \| 'retrying' \| 'success' \| 'error' \| 'dead'`. `error` is a legacy terminal status the queue no longer writes |
 | `JOB_TERMINAL_STATUSES` | constant | `['success', 'error', 'dead']` |
 | `JOB_ACTIVE_STATUSES` | constant | `['created', 'executing', 'retrying']` |
-| `IQueueProgressOptions` | interface | The `queue.progress` block: `minDelta?`, `minInterval?` |
+| `IQueueProgressOptions` | interface | The `queue.progress` block: `minDelta`, `minInterval` |
 | `JobQueryScopes` | query scopes on every `JobModel` builder: `query()`, `destroy()` | `byJobId(id)`, `withStatus(status \| status[])`, `terminal()`, `active()`, `olderThan(date)` (by `CreatedAt`), `finishedBefore(date)`. Each takes any where builder and returns it with its type, so they chain on a delete too: `JobModel.destroy().terminal().olderThan(date)` |
 
 ## Configuration
@@ -164,7 +164,7 @@ The column changes are `modify()` calls on every driver. On SQLite each modifyin
 - **A message whose `Initiator` differs from the row's is dropped silently** (warning log, no error), so a caller cannot run code under another principal's `JobId`.
 - **Long texts are cut to their column.** `LastError` (1024), `Message` (512) and `Phase` (32) are truncated before the write, so a strict-mode database does not reject the row update.
 - **`Result` must be JSON-serialisable**; it is stored with `@Json()`.
-- **The row lives on the `queue` connection.** Consuming a job without a `queue` connection or alias fails on the first row query; emitting does not.
+- **The row lives on the `queue` connection.** `consume()` of a job resolves the `Orm`, so the worker imports the ORM driver. Without a `queue` connection or alias every delivery fails on its first row query. Emitting needs no database.
 
 ## Best practices
 

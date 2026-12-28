@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import ts from 'typescript';
 import { createContext } from '../src/context.js';
 import { literalValue, decoratorsOf, identifierName, isArrayOfType } from '../src/decorators.js';
-import { createProgramFromTsconfig } from '../src/program.js';
+import { fixtureProgram } from './helpers/fixture-programs.js';
 
 const src = `
 import { OBJ, Kind, Base } from './context.js';
@@ -12,7 +12,7 @@ export class X {}
 declare function someCall(): unknown;
 `;
 describe('decorators helpers', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const sf = ts.createSourceFile('inline.ts', src, ts.ScriptTarget.ES2021, true);
   const cls = sf.statements.find(ts.isClassDeclaration)!;

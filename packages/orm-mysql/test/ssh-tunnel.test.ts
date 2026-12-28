@@ -1,4 +1,4 @@
-import { QueryContext } from '@spinajs/orm';
+import { QueryContext, WriteOutcomeUnknown } from '@spinajs/orm';
 import * as chai from 'chai';
 import { unlinkSync, writeFileSync } from 'fs';
 import 'mocha';
@@ -27,6 +27,7 @@ describe('MySQL over an SSH tunnel that drops', function () {
   this.timeout(10000);
 
   const HELD = 'SELECT held';
+  const HELD_WRITE = 'UPDATE held SET n = n + 1';
   const keyFile = join(tmpdir(), `orm-mysql-ssh-tunnel-test-${process.pid}`);
 
   let driver: MySqlSSHOrmDriver;
@@ -35,7 +36,7 @@ describe('MySQL over an SSH tunnel that drops', function () {
   /** One socket per tunnel, in the order they were opened. */
   let tunnels: Socket[];
   let received: string[];
-  /** Runs when the first `HELD` arrives, which then gets no answer. */
+  /** Runs when the first `HELD` or `HELD_WRITE` arrives, which then gets no answer. */
   let onHeld: ((connection: ServerConnection) => void) | undefined;
 
   beforeEach(async () => {
@@ -50,7 +51,7 @@ describe('MySQL over an SSH tunnel that drops', function () {
       connection.on('stmt_prepare', () => connection.writeOk());
       connection.on('query', (sql) => {
         received.push(sql);
-        const held = sql === HELD ? onHeld : undefined;
+        const held = sql === HELD || sql === HELD_WRITE ? onHeld : undefined;
         if (held) {
           onHeld = undefined;
           held(connection);
@@ -115,6 +116,18 @@ describe('MySQL over an SSH tunnel that drops', function () {
     expect(received.filter((sql) => sql === HELD)).to.have.length(2);
   });
 
+  it('sends a write it interrupted once, and runs one that waited over a new tunnel', async () => {
+    const waiting = 'UPDATE waiting SET n = n + 1';
+    onHeld = () => tunnels[0].resetAndDestroy();
+
+    const write = (sql: string) => driver.executeOnDb(sql, [], QueryContext.Update);
+    const waited = write(HELD_WRITE).then(() => undefined, (err: unknown) => err);
+    const [outcome] = await Promise.all([waited, write(waiting)]);
+
+    expect(outcome).to.be.instanceOf(WriteOutcomeUnknown);
+    expect(received.filter((sql) => sql.startsWith('UPDATE'))).to.deep.equal([HELD_WRITE, waiting]);
+  });
+
   it('runs a statement issued after the drop over a new tunnel', async () => {
     const closed = new Promise((resolve) => tunnels[0].once('close', resolve));
     tunnels[0].end();
@@ -131,5 +144,29 @@ describe('MySQL over an SSH tunnel that drops', function () {
     await read(HELD);
 
     expect(received.filter((sql) => sql === HELD)).to.have.length(2);
+  });
+
+  it('leaves a dedicated connection open when a reconnect replaces the tunnel of the pool', async () => {
+    const dedicated = await driver.openDedicatedConnection();
+    const replaced = new Promise((resolve) => tunnels[0].once('close', resolve));
+
+    await driver.connect();
+    await replaced;
+
+    await dedicated.query('SELECT dedicated');
+    expect(received).to.include('SELECT dedicated');
+    await dedicated.end();
+  });
+
+  it('ends the tunnel of a dedicated connection with the connection', async () => {
+    const ended = await driver.openDedicatedConnection();
+    const destroyed = await driver.openDedicatedConnection();
+    const closed = tunnels.slice(1).map((tunnel) => new Promise((resolve) => tunnel.once('close', resolve)));
+    expect(closed).to.have.length(2);
+
+    await ended.end();
+    destroyed.destroy();
+
+    await Promise.all(closed);
   });
 });

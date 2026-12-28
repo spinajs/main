@@ -133,6 +133,17 @@ describe('MySQL transaction primitives', () => {
     expect(driver.LastConnection.released).to.equal(1);
   });
 
+  it('records the wait of a transaction for its connection in the acquire metric, once for a nest', async () => {
+    const driver = new TestableMySqlDriver();
+    const waits: number[] = [];
+    driver.Lifecycle.observeAcquireSeconds = (seconds) => waits.push(seconds);
+
+    await driver.transaction(() => driver.transaction(async () => 'ok'));
+
+    expect(waits).to.have.length(1);
+    expect(waits[0]).to.be.at.least(0);
+  });
+
   it('rolls back and still releases the connection when the callback throws', async () => {
     const driver = new TestableMySqlDriver();
 
