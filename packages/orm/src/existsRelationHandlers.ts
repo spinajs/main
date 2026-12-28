@@ -15,7 +15,7 @@ import type { IdentifierQuoter } from './quoting.js';
  * Strategy that builds the EXISTS / NOT EXISTS clause for one relation type.
  *
  * Resolved via `Array.ofType(ExistsRelationHandler)` and dispatched by `rel.Type` from
- * `WhereBuilder.buildExistsClause`. Implementations either:
+ * `WhereBuilder.buildExistsClause`; the last handler registered for a type wins. Implementations either:
  *  - mutate the outer builder directly and return `undefined` (eg. {@link RelationType.One}
  *    without a callback adds `FK IS NOT NULL`, or `FK IS NULL` when negated; no sub-query), or
  *  - return a correlated sub-query that the caller wraps in EXISTS/NOT EXISTS.
@@ -31,13 +31,13 @@ export abstract class ExistsRelationHandler {
 }
 
 /**
- * Resolves the correlated source primary key column reference, eg. `"users"."Id"` in the
- * driver's own quoting.
+ * Resolves the correlated source column a to-many relation joins on, eg. `"users"."Id"` in the
+ * driver's own quoting: the relation's `PrimaryKey`, the model's key when the relation names none.
  * Falls back to the source descriptor's `TableName` when neither the builder nor its parent
  * has an alias set, matching the legacy behaviour of `whereExist` / `whereNotExists`.
  */
-function sourcePKeyRef(quoter: IdentifierQuoter, builder: WhereBuilder<any>, tDesc: { TableName: string; PrimaryKey: string[] }): string {
-  return sourceColumnRef(quoter, builder, tDesc, tDesc.PrimaryKey[0]);
+function sourcePKeyRef(quoter: IdentifierQuoter, builder: WhereBuilder<any>, tDesc: { TableName: string; PrimaryKey: string[] }, rel: IRelationDescriptor): string {
+  return sourceColumnRef(quoter, builder, tDesc, rel.PrimaryKey ?? tDesc.PrimaryKey[0]);
 }
 
 /**
@@ -238,7 +238,7 @@ export class ManyExistsRelationHandler extends ExistsRelationHandler {
     relQuery.where(
       Lazy.oF(function (this: ISelectQueryBuilder) {
         const q = quoterOf(this);
-        this.where(new RawQuery(`${q.quote(alias)}.${q.quote(rel.ForeignKey)} = ${sourcePKeyRef(q, correlationSource(this, builder), tDesc)}`));
+        this.where(new RawQuery(`${q.quote(alias)}.${q.quote(rel.ForeignKey)} = ${sourcePKeyRef(q, correlationSource(this, builder), tDesc, rel)}`));
       }),
     );
     markCorrelation(relQuery);
@@ -267,7 +267,7 @@ export class ManyToManyExistsRelationHandler extends ExistsRelationHandler {
     relQuery.where(
       Lazy.oF(function (this: ISelectQueryBuilder) {
         const q = quoterOf(this);
-        this.where(new RawQuery(`${q.quote(alias)}.${q.quote(rel.JunctionModelSourceModelFKey_Name!)} = ${sourcePKeyRef(q, correlationSource(this, builder), tDesc)}`));
+        this.where(new RawQuery(`${q.quote(alias)}.${q.quote(rel.JunctionModelSourceModelFKey_Name!)} = ${sourcePKeyRef(q, correlationSource(this, builder), tDesc, rel)}`));
       }),
     );
 
@@ -275,7 +275,7 @@ export class ManyToManyExistsRelationHandler extends ExistsRelationHandler {
       const joinTableAlias = nestedTargetAlias(builder, rel);
       relQuery.rightJoin({
         joinModel: rel.TargetModel,
-        joinTableForeignKey: rel.PrimaryKey,
+        joinTableForeignKey: rel.ForeignKey,
         sourceTablePrimaryKey: rel.JunctionModelTargetModelFKey_Name,
         callback: joinTableAlias === undefined ? callback : aliasedJoinCallback(joinTableAlias, callback),
         relation: rel,

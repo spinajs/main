@@ -255,6 +255,15 @@ const DRIVE_OUTSIDE = process.platform === 'win32' ? join(root, 'outside', 'win.
 const CLIMBS = ['../beta/secret.txt', 'a/../../beta/secret.txt', '..\\beta\\secret.txt', '../../../uploads/tenants/beta/secret.txt', 'x\0.txt', DRIVE_OUTSIDE];
 const MAPPED = ['/tenants/beta/secret.txt', '\\tenants\\beta\\secret.txt', join(uploads, 'tenants', 'beta', 'secret.txt'), '%2e%2e/beta/secret.txt', '\uff0e\uff0e/beta/secret.txt', '\u2025/beta/secret.txt', '', '.', '/'];
 
+describe('fsTenant', () => {
+  it('overrides every hook of fsWrapper: one left out would hand the backend a path without the prefix', () => {
+    const hooks = (type: { prototype: object }) => Object.getOwnPropertyNames(type.prototype).filter((name) => /^do[A-Z]/.test(name));
+
+    expect(hooks(fsWrapper)).to.include('doRead');
+    expect(hooks(fsTenant)).to.include.members(hooks(fsWrapper));
+  });
+});
+
 describe('files per tenant', function () {
   this.timeout(180000);
   let app: TestApp;

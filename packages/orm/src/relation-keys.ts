@@ -99,6 +99,20 @@ export function missingKeyColumns(source: object, columns: readonly string[]): s
   });
 }
 
+/** Refuses many-to-many link writes when a target's join value is missing: the link would point at no row, or be deleted by mistake. */
+export function assertLinkKeys(relation: IRelationDescriptor, owner: object, keys: readonly unknown[]): void {
+  if (keys.some((key) => _.isNil(key))) {
+    throw new OrmException(`a link of relation ${relation.Name} of ${owner.constructor.name} needs the target's key value (${relation.TargetModel.name}.${relation.ForeignKey})`);
+  }
+}
+
+/** The value the junction row of `member` holds: its column named by `targetModelPKey`, the primary key by default. */
+export function linkKeyOf(relation: IRelationDescriptor, owner: object, member: object): unknown {
+  const key: unknown = Reflect.get(member, relation.ForeignKey);
+  assertLinkKeys(relation, owner, [key]);
+  return key;
+}
+
 /**
  * Refuses an UPDATE of a row whose key value is missing: `wherePk()` would compile `<pk> IS NULL`, which matches no row,
  * and the statement would resolve as a success. Only `null` and `undefined` are missing; `0` and `''` are keys. A model
