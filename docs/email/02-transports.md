@@ -72,7 +72,7 @@ A transport receives a copy of the caller's mail. It should:
 
 ### Custom transport: HTTP mail API
 
-Use this when a provider offers an HTTP API instead of SMTP. Its `@OptionsSchema` checks the connection entry before the sender is created, so a bad entry fails at boot; see [Options schemas](../configuration/06-schema-validation.md#options-schemas).
+Use this when a provider offers an HTTP API instead of SMTP. Its `@OptionsSchema` checks the connection entry before the sender is created, so a bad entry fails when `EmailService` is created; see [Options schemas](../configuration/06-schema-validation.md#options-schemas).
 
 ```ts sample
 import { readFile } from 'node:fs/promises';
@@ -228,7 +228,7 @@ export class OutboxEmailSender extends EmailSender {
 
 ## Best practices
 
-- Describe the connection entry with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas): a missing required key then fails at boot, not on the first mail, and an unknown top-level key is logged as a warning. Keep in `resolve()` only what a schema cannot check, such as whether a filesystem is registered, and throw `ResolveException` there.
+- Describe the connection entry with [`@OptionsSchema`](../configuration/06-schema-validation.md#options-schemas): a missing required key then fails when `EmailService` is created, before any mail is sent, and an unknown top-level key is logged as a warning. Keep in `resolve()` only what a schema cannot check, such as whether a filesystem is registered, and throw `ResolveException` there.
 - Call `attachmentFile()` instead of reading `path` yourself, so an attachment the service already read is not read again as another principal.
 - Keep provider secrets (`password`, an API key) in environment variables referenced from the config file.
 
