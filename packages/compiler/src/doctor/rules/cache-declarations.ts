@@ -1,5 +1,6 @@
 import type { ControllerEntry, MiddlewareRef, RouteEntry } from '@spinajs/manifest';
 import { isPlainObject } from '@spinajs/util';
+import { unionMembers } from '../../union-text.js';
 
 export interface CacheDeclarationKind {
   /** Route methods the middleware mounts on; on any other it never runs. */
@@ -46,25 +47,6 @@ export type ReplyKind = 'empty' | 'stream' | 'file';
 const EMPTY: ReadonlySet<string> = new Set(['void', 'undefined', 'null', 'never', 'NoContent']);
 // an http Response subclass (FileResponse, SseResponse) is recorded as the bare `Response`, so only Node's stream classes are known here
 const STREAM: ReadonlySet<string> = new Set(['Stream', 'Readable', 'Duplex', 'Transform', 'PassThrough', 'ReadStream']);
-
-/** The members of a union type text, split at its top level only, so a `|` inside type arguments or parentheses stays in its member. */
-function unionMembers(text: string): string[] {
-  const members: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text.charAt(i);
-    if ('<([{'.includes(ch)) depth++;
-    // the `>` of an arrow `=>` closes nothing
-    else if (')]}'.includes(ch) || (ch === '>' && text.charAt(i - 1) !== '=')) depth--;
-    else if (ch === '|' && depth === 0) {
-      members.push(text.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  members.push(text.slice(start).trim());
-  return members;
-}
 
 /** What the route's reply is, as far as its method and declared return type tell; undefined for a body. */
 export function replyKindOf(r: RouteEntry): ReplyKind | undefined {

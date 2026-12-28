@@ -3,7 +3,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { Configuration, ConfigurationSource, StaticConfigurationSource } from '@spinajs/configuration-common';
+import { Configuration, ConfigurationSource, ConfigVar, StaticConfigurationSource } from '@spinajs/configuration-common';
 
 import { BrowserFrameworkConfiguration } from '../src/configuration.browser.js';
 
@@ -67,6 +67,39 @@ describe('Browser configuration tests', () => {
     expect(config.get('obj.y')).to.eq(2);
   });
 
+  // Every object of the process reads from Object.prototype, so a write there leaks into all of them.
+  describe('a change never reaches Object.prototype', () => {
+    const inherited = () => ({}) as Record<string, unknown>;
+    const parsed = (json: string): unknown => JSON.parse(json);
+
+    afterEach(() => {
+      delete (Object.prototype as Record<string, unknown>).polluted;
+    });
+
+    const changes: [string, (config: Configuration) => void][] = [
+      ["merge('__proto__')", (c) => c.merge('__proto__', { polluted: true })],
+      ["merge(['__proto__'])", (c) => c.merge(['__proto__'], { polluted: true })],
+      ['merge() below an existing key', (c) => c.merge('obj.nested.__proto__', { polluted: true })],
+      ['merge() through a constructor', (c) => c.merge('obj.constructor.prototype', { polluted: true })],
+      ['merge() of a value that holds the key', (c) => c.merge('obj', parsed('{"nested":{"__proto__":{"polluted":true}}}'))],
+      ['merge() of a value that holds a constructor', (c) => c.merge('obj', parsed('{"nested":{"constructor":{"prototype":{"polluted":true}}}}'))],
+      ["set('__proto__.polluted')", (c) => c.set('__proto__.polluted', true)],
+      ['set() below an existing key', (c) => c.set('obj.nested.__proto__.polluted', true)],
+    ];
+
+    for (const [name, change] of changes) {
+      it(name, async () => {
+        DI.register(track(StaticConfigurationSource({ obj: { nested: { x: 1 } } }))).as(ConfigurationSource);
+        const config = await cfg();
+
+        change(config);
+
+        expect(inherited().polluted).to.eq(undefined);
+        expect(config.get('obj.nested.x')).to.eq(1);
+      });
+    }
+  });
+
   it('Should merge from the __configuration__ DI seam', async () => {
     DI.register(track(StaticConfigurationSource({ a: 1 }))).as(ConfigurationSource);
     DI.register(track({ seam: { value: 99 } })).asValue('__configuration__');
@@ -74,6 +107,18 @@ describe('Browser configuration tests', () => {
     const config = await cfg();
     expect(config.get('a')).to.eq(1);
     expect(config.get('seam.value')).to.eq(99);
+  });
+
+  it('Should keep no branches, neither of a source nor of a merged one', async () => {
+    DI.register(track(StaticConfigurationSource({ a: 1, $branches: { 'region:eu': { a: 2 } } }))).as(ConfigurationSource);
+
+    const config = (await cfg()) as BrowserFrameworkConfiguration;
+    expect(config.get('$branches')).to.eq(undefined);
+
+    await config.mergeSource(StaticConfigurationSource({ b: 1, $branches: { 'region:us': { b: 2 } } }));
+    expect(config.get('b')).to.eq(1);
+    expect(config.get('$branches')).to.eq(undefined);
+    expect(Object.keys(config.RootConfig)).to.not.include('$branches');
   });
 
   it('Should respect source ordering ( higher Order overrides lower )', async () => {
@@ -85,6 +130,25 @@ describe('Browser configuration tests', () => {
     expect(config.get('v')).to.eq('high');
     expect(config.get('low')).to.eq(true);
     expect(config.get('high')).to.eq(true);
+  });
+
+  it('Should answer the default for a lazy value that is not ready', async () => {
+    let value: string | null = null;
+    const lazy = () => new ConfigVar(() => value);
+    DI.register(track(StaticConfigurationSource({ root: lazy(), nested: { lazy: lazy(), empty: null }, 'mail.from': null }))).as(ConfigurationSource);
+
+    const config = await cfg();
+    expect(config.get('root', 'fallback')).to.eq('fallback');
+    expect(config.get('nested.lazy', 'fallback')).to.eq('fallback');
+    expect(config.get(['nested', 'lazy'], 'fallback')).to.eq('fallback');
+    expect(config.get('nested.lazy')).to.eq(null);
+    expect(config.get('nested.empty', 'fallback')).to.eq(null);
+    expect(config.get('missing.path', null)).to.eq(null);
+    expect(config.get('mail.from', 'fallback')).to.eq(null);
+
+    value = 'ready';
+    expect(config.get('root', 'fallback')).to.eq('ready');
+    expect(config.get('nested.lazy', 'fallback')).to.eq('ready');
   });
 
   it('Should support a lazy factory static source', async () => {

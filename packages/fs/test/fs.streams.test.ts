@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 
 import { InvalidArgument, InvalidOperation, LimitExceeded } from '@spinajs/exceptions';
 
-import { ByteLimitStream, DigestStream } from '../src/index.js';
+import { ByteLimitStream, DigestStream, pipeToClose } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -114,6 +114,43 @@ describe('fs streams', () => {
       for (const max of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
         expect(() => new ByteLimitStream(max), String(max)).to.throw(InvalidArgument);
       }
+    });
+  });
+
+  describe('pipeToClose', () => {
+    // As an S3 upload does: 'finish' when the bytes are handed over, the outcome only later.
+    function upload(outcome?: Error) {
+      const received = sink();
+      const stream = received.stream;
+      const state = { closed: false };
+      stream.on('close', () => (state.closed = true));
+      stream._destroy = (err, callback) => void setTimeout(() => callback(err ?? outcome ?? null), 20);
+      return { ...received, state };
+    }
+
+    it('pipes through every stream and resolves on close', async () => {
+      const digest = new DigestStream();
+      const out = upload();
+
+      await pipeToClose([Readable.from([Buffer.from('ab'), Buffer.from('c')]), new ByteLimitStream(3), digest], out.stream);
+
+      expect(out.state.closed).to.equal(true);
+      expect(out.text()).to.equal('abc');
+      expect(digest.digest()).to.equal(sha('sha256', 'abc'));
+    });
+
+    it('rejects when the target fails after its finish', async () => {
+      const refused = new Error('refused');
+
+      await expect(pipeToClose([Readable.from(['abc'])], upload(refused).stream)).to.be.rejectedWith(refused);
+    });
+
+    it('rejects with the error of the stream that failed first', async () => {
+      const out = upload();
+
+      await expect(pipeToClose([Readable.from([Buffer.from('abc')]), new ByteLimitStream(2)], out.stream)).to.be.rejectedWith(LimitExceeded);
+
+      expect(out.stream.destroyed).to.equal(true);
     });
   });
 });

@@ -54,6 +54,29 @@ await build({ ...COMMON, entryPoints: configEntries, outdir: OUT });
 
 4. Write the entry of `app.mjs`. It imports every controller, socket controller, schedule and migration file the manifest lists, sets the manifest environment with `??=` so the host can still override it, registers a module loader under `__module_loader__`, and starts the app. Leave CLI commands out: they would pull the compiler into a server bundle.
 
+The build script generates the imports and the two lists the loader needs. The runtime asks the loader for a path inside the bundle, so each key of `listed` is resolved with the bundle's own root and package directories. With any other key the loader refuses the file.
+
+```js
+const entries = ['controllers', 'socketControllers', 'schedules', 'migrations'].flatMap((section) => manifest[section]);
+const files = entries.map((entry) => manifestFileFor(entry, manifest, APP));
+
+process.env.SPINAJS_MANIFEST_ROOT = OUT;
+process.env.SPINAJS_PACKAGE_ROOTS = join(OUT, 'package-roots.json');
+const bundled = { ...manifest, app: { ...manifest.app, root: OUT } };
+const keyOf = (entry) => relative(OUT, manifestFileFor(entry, bundled, OUT)).split(sep).join('/');
+// A Map: a file with two controllers is imported once
+const modules = [...new Map(entries.map((entry, i) => [keyOf(entry), files[i]]))];
+
+// The first lines of the entry, before the code below
+const generated = `
+${modules.map(([, file], i) => `import * as listed${i} from ${JSON.stringify(file.split(sep).join('/'))};`).join('\n')}
+const listed = { ${modules.map(([key], i) => `${JSON.stringify(key)}: listed${i}`).join(', ')} };
+const onDisk = new Set(${JSON.stringify(configEntries.map((c) => `${c.out.split(sep).join('/')}.js`))});
+`;
+```
+
+The rest of the entry is the same for every app. Add its imports: `DI`, `node:path`, `node:url` and your start function.
+
 ```js
 const root = dirname(fileURLToPath(import.meta.url));
 process.env.SPINAJS_MANIFEST_ROOT ??= root;
@@ -61,7 +84,6 @@ process.env.SPINAJS_MANIFEST ??= join(root, 'app.manifest.json');
 process.env.SPINAJS_PACKAGE_ROOTS ??= join(root, 'package-roots.json');
 process.env.SPINAJS_MANIFEST_MODE ??= 'require';
 
-// `listed` maps a bundle-relative file name to the module imported above it; `onDisk` holds the bundled config files of step 3
 DI.register({
   async load(file) {
     const key = relative(root, file).split(sep).join('/');
@@ -84,14 +106,16 @@ await startBundle();
 | `banner` with `createRequire` | Dependencies that call `require` keep working in an ESM bundle |
 | `typescript` stub plugin | `@spinajs/http` and `@spinajs/reflection` import it for runtime type discovery, which the manifest replaces; it is 9 MB |
 
-6. Write a launcher `main.mjs` that turns on Node's compile cache before it loads the app, and writes the cache once the app listens:
+6. Bundle a launcher `main.mjs` that turns on Node's compile cache before it loads the app, and writes the cache once the app listens. It imports `@spinajs/util`, which the bundle directory does not have, so it goes through esbuild too. `app.mjs` stays external: Node caches only what it compiles after `enableCompileCache()`.
 
 ```js
-import { enableCompileCache, flushCompileCache } from '@spinajs/util/compile-cache';
+const LAUNCHER = `import { enableCompileCache, flushCompileCache } from '@spinajs/util/compile-cache';
 
 enableCompileCache();
 await import('./app.mjs');
 flushCompileCache();
+`;
+await build({ ...COMMON, banner: undefined, stdin: { contents: LAUNCHER, resolveDir: APP }, external: ['./app.mjs'], outfile: join(OUT, 'main.mjs') });
 ```
 
 7. Run it from the bundle directory:
