@@ -78,7 +78,7 @@ export default {
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `authn.http.rateLimit.<name>` | `{ limit?, windowSeconds?, by? }` or `false` | the table above | Merged over the route's default. `limit` is an integer ≥ 0 (`0` closes the route), `windowSeconds` a number > 0, `by` `'ip'` or `'principal'`. `false`: no limit on the route. |
+| `authn.http.rateLimit.<name>` | `{ limit?, windowSeconds?, by? }` or `false` | the table above | Merged over the route's default. `limit` is an integer ≥ 0 (`0` closes the route), `windowSeconds` a number > 0, `by` `'ip'`, `'principal'` or `'tenant'`. `false`: no limit on the route. |
 
 - The schema refuses an unknown route name, an unknown setting (a misspelt `limt`, or `headers`) and a value out of range at boot.
 - The numbers are read once, when the routes mount, and a change needs a restart, unless the `authn` root is
