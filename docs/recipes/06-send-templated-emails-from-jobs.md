@@ -194,7 +194,7 @@ sequenceDiagram
 
 ## Variations
 
-- **A mail without a document.** Skip the job: `EmailService.sendDeferred(email)` queues an `EmailSend` job and `spinajs email-server` sends it, with `EmailSendFailed` after the last attempt. See [Send email in the background](../email/recipes/02-send-in-the-background.md).
+- **A mail without a document.** Skip the job: `EmailService.sendDeferred(email)` queues an `EmailSend` job and a mail worker sends it, with `EmailSendFailed` after the last attempt. See [Send email in the background](../email/recipes/02-send-in-the-background.md).
 - **Reminders later.** `emailDeferred({ ..., schedule: { delay: 3 * 24 * 60 * 60 * 1000 } })` queues a mail for a later time, where the transport supports scheduling.
 - **Render in a separate process.** [`@spinajs/queue-templates-pdf`](../queue-templates-pdf/README.md) schedules the render with `scheduleRenderPdf()`, runs Chromium in a forked process and uploads the PDF to a provider.
 - **Progress from the PDF engine.** Pass `{ onProgress }` as the fifth argument of `renderToFile()` and forward the snapshots to `progress()`; see [Render progress](../templates-pdf/04-render-progress.md).
@@ -205,7 +205,6 @@ sequenceDiagram
 
 - **The package routes mail jobs to a black hole.** `EmailSend`, `EmailSent` and `EmailSendFailed` ship routed to `email-queue-black-hole`. Route them to a real connection when you use `sendDeferred()` or consume the events.
 - **Do not queue twice.** Inside a job call `send()`, not `sendDeferred()`: the job is already the retry unit.
-- **The PDF folder is not created for you** when the output path has missing folders. Render into an existing directory such as the OS temp dir, or call `ensureParentDir()` from `@spinajs/templates`.
 - **Keep the payload small.** The job travels as JSON: pass ids and display values, not rows or buffers.
 - **Mails go out at least once.** A job that sent and then failed before it finished is run again and mails again. Keep the work after `send()` small, or record the sent `emailId` and skip it on a retry.
 

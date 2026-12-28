@@ -16,5 +16,5 @@ export function SystemTask(reason: string): ClassDecorator {
 
 /** The `@SystemTask` reason declared on `target` itself, not on a base class. */
 export function systemTaskOf(target: object): string | undefined {
-  return Object.prototype.hasOwnProperty.call(target, SYSTEM_TASK) ? ((target as Record<symbol, string>)[SYSTEM_TASK]) : undefined;
+  return Object.hasOwn(target, SYSTEM_TASK) ? (target as Record<symbol, string>)[SYSTEM_TASK] : undefined;
 }

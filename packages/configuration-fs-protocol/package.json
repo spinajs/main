@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/configuration-fs-protocol",
   "version": "3.0.23",
-  "description": "> TODO: description",
+  "description": "SpinaJS configuration protocol for paths of file providers (fs-path://)",
   "author": "Grzegorz Beń <grzegorz.ben@coderush.pl>",
   "homepage": "https://github.com/spinajs/main#readme",
   "license": "MIT",
@@ -29,7 +29,7 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",

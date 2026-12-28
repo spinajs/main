@@ -216,6 +216,26 @@ describe('Scheduler', () => {
     await s.stop();
   });
 
+  it('hands the schedule lease of a finished run to a waiting retry at once, before the next occurrence', async () => {
+    ({ clock } = await bootTestEnv({ now: '2026-01-05T10:01:00Z', scheduler: { tick: 30_000 } }));
+    gate = deferred();
+    const s = await scheduler('r1');
+    await ScheduleModel.update({ NextRunAt: clock.now() }).where('Name', 'gated');
+    s.start();
+    await clock.advance(0);
+    await waitFor(async () => (await runsOf('gated')).length === 1);
+    // the loop sleeps until its next tick, 30 s away
+    await waitFor(() => (s as unknown as { timer?: unknown }).timer !== undefined);
+    const retry = await queuedRun('gated', clock.now(), { Status: 'retrying', NextAttemptAt: clock.now() - 1000 });
+    gate.resolve();
+    await waitFor(async () => {
+      await clock.advance(0);
+      return (await getRun(retry.Id)).Status === 'succeeded';
+    });
+    expect(await getRun(retry.Id)).to.include({ Attempt: 2, FinishedAt: at('2026-01-05T10:01:00Z') });
+    await s.stop();
+  });
+
   it('does not spin while a due occurrence waits for its jitter', async () => {
     const s = await scheduler('r1');
     const nominal = at('2026-01-05T10:01:00Z');

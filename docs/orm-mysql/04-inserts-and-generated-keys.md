@@ -70,26 +70,26 @@ No keys of its own. `MaxBindings` is `65535`, the server's prepared-statement li
 | Insert response mapper | `ServerResponseMapper` in the driver's child container; registered in `MySqlOrmDriver.resolve()`; resolved per insert | `MysqlServerResponseMapper` (exported) | | Extend `MysqlServerResponseMapper`, override `read(data, pkColumns?)` or `insertedKeys(response, insert)`, register `.as(ServerResponseMapper)` after `super.resolve()` in a driver subclass. |
 | Insert compiler | `InsertQueryCompiler`; `@NewInstance()`, constructor `(container, builder)` | `MySqlInsertQueryCompiler` | `SqlInsertQueryCompiler` (no `REPLACE`, `IGNORE`) | Extend `MySqlInsertQueryCompiler`, override `into()`, register `.as(InsertQueryCompiler)`. |
 | Upsert clause compiler | `OnDuplicateQueryCompiler`; constructor `(builder: OnDuplicateQueryBuilder)` | `SqlOnDuplicateQueryCompiler` | | Extend it and override `compile()`, register `.as(OnDuplicateQueryCompiler)`. |
-| Feature flags | `supportedFeatures()` on the driver | `{ events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | | Override in a driver subclass. |
+| Feature flags | `supportedFeatures()` on the driver | `{ events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, upsertConflict: 'anyUnique', tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | | Override in a driver subclass. |
 
 ### Insert response mapper: custom implementation
 
-Replace the mapper when you need the insert response to say more. This one logs inserts whose `RowsAffected` shows `ON DUPLICATE KEY UPDATE` changed an existing row (MySQL counts that row as 2).
+Replace the mapper when you need the insert response to say more. This one logs the upsert of a model that has no key yet when `RowsAffected` shows that `ON DUPLICATE KEY UPDATE` changed an existing row (MySQL counts that row as 2). An upsert of a model that holds its key, or of plain objects, does not ask for keys and logs nothing. It overrides `insertedKeys()`, which gets the insert: `read()` sees the numbers only, and a plain insert of two rows affects 2 rows too.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { ServerResponseMapper } from '@spinajs/orm';
+import { InsertQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
 import { MySqlOrmDriver, MysqlServerResponseMapper } from '@spinajs/orm-mysql';
 
 export class UpsertAwareResponseMapper extends MysqlServerResponseMapper {
-  public read(data: any) {
-    const response = super.read(data);
+  public insertedKeys(response: unknown, insert: InsertQueryBuilder) {
+    const { RowsAffected, LastInsertId } = this.read(response);
 
-    if (response.RowsAffected === 2 && response.LastInsertId > 0) {
-      console.info(`upsert updated an existing row (id ${response.LastInsertId})`);
+    if (insert.Update && insert.Values.length === 1 && RowsAffected === 2) {
+      console.info(`upsert updated an existing row (id ${LastInsertId})`);
     }
 
-    return response;
+    return super.insertedKeys(response, insert);
   }
 }
 

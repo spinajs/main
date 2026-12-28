@@ -83,14 +83,11 @@ An exclusive refusal arrives differently per provider:
 - `fsOneDrive` stages the body in `fs-temp`, uploads it on end and fails the stream later with an `'error'` (`ResourceDuplicated`), after `'finish'`.
 - `fsFTP` rejects every `writeStream()` with `MethodNotImplemented`.
 
-So wait for `'close'` (the data is stored and the middlewares' `after` hooks ran) or `'error'` on the returned stream. Do not wait for `'finish'`, or for `stream/promises` `pipeline()` alone: it resolves on the destination's `'finish'`, before an S3 object or a OneDrive file is stored.
+So wait for `'close'` (the data is stored and the middlewares' `after` hooks ran) or `'error'` on the returned stream. Do not wait for `'finish'`, or for `stream/promises` `pipeline()` alone: it resolves on the destination's `'finish'`, before an S3 object or a OneDrive file is stored. [`pipeToClose()`](12-streams.md) pipes and waits for `'close'` in one call.
 
 ```ts
 const out = await files.writeStream('reports/2026-10.csv', source, { exclusive: true, contentType: 'text/csv' });
-await new Promise<void>((resolve, reject) => {
-  out.once('close', () => resolve());
-  out.once('error', reject);
-});
+await once(out, 'close'); // from node:events; rejects on 'error'
 ```
 
 ## Static API on `fs`
@@ -221,7 +218,7 @@ try {
 - `write()` flushes to disk (`fsync`) before it resolves.
 - `rm()` does not fail on a missing path, except on `fsFTP`: see [Where providers differ](#where-providers-differ).
 - `move()` across devices (`EXDEV`) falls back to copy and delete.
-- `copy()` to another provider uploads the resolved local source path, so the source provider must have local paths.
+- `copy()` to another provider uploads a local file: `fsNative` passes the source itself, `fsS3`, `fsFTP` and `fsOneDrive` download it to their temp fs first.
 - `writeStream(path, readStream)` destroys the write stream when the source stream errors.
 - `upload(..., { exclusive: true })` and `writeStream(..., { exclusive: true })` are atomic in `fsNative` (`COPYFILE_EXCL` for single-file uploads, `wx` for streams). In `fsS3` (`IfNoneMatch: '*'`) they are as atomic as the backend's conditional writes: AWS S3 enforces them, LocalStack 3.8.1 does not between concurrent multipart writes. `fsFTP.upload()` checks `exists()` first, so two clients can still race. A third-party provider that ignores `options` overwrites.
 
@@ -280,6 +277,7 @@ export async function exportOrders(orders: { Id: number; Total: number }[]): Pro
 
 ```ts sample
 import { getFs } from '@spinajs/fs';
+import { once } from 'node:events';
 import { Readable } from 'stream';
 
 export async function storeUpload(body: Readable, fileName: string): Promise<number> {
@@ -287,10 +285,7 @@ export async function storeUpload(body: Readable, fileName: string): Promise<num
   await uploads.mkdir('incoming');
 
   const target = await uploads.writeStream(`incoming/${fileName}`, body);
-  await new Promise<void>((resolve, reject) => {
-    target.on('close', () => resolve());
-    target.on('error', reject);
-  });
+  await once(target, 'close');
 
   const info = await uploads.stat(`incoming/${fileName}`);
   return info.Size ?? 0;

@@ -17,7 +17,7 @@ Emitting, from `MyJob.emit(values, options?)` or `MyEvent.emit(values, options?)
 
 Consuming, from `QueueService.consume(MessageClass, callback?, subscriptionId?, durable?)`:
 
-1. `DefaultQueueService.consume()` reads the `@Job` or `@Event` metadata of `MessageClass`. A class with neither throws `InvalidArgument`.
+1. `DefaultQueueService.consume()` reads the `@Job` or `@Event` metadata of `MessageClass`. A class with neither throws `InvalidArgument`. For a job it then awaits `DI.resolve(Orm)`, because the [job row](03-job-tracking.md) needs it: a database that cannot be reached or a pending migration rejects `consume()`. An event needs no database.
 2. A durable subscription (the `durable` argument, or `@Event({ durable: true })`) without `subscriptionId` throws `InvalidArgument`.
 3. On each routed connection it calls `QueueClient.subscribe(MessageClass, handler, subscriptionId, durable)`. An unknown connection throws `ServiceNotFound`.
 4. On delivery, the handler skips any message whose `Name` is not `MessageClass.name`: several message types can share one channel.
