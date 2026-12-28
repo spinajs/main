@@ -38,15 +38,15 @@
 
 Register a subclass with `DI.register(MySubclass).as(Intl)`. A subclass that has its own `@Autoinject` or `@Logger` members gets the singleton default, which is what `Intl` needs (see [Lifetimes](../di/04-lifetimes.md)).
 
-### Extend: fall back to the default locale per phrase
+### Extend: log missing phrases
 
-The default `__()` returns the original phrase when the current locale lacks it. This subclass tries `intl.defaultLocale` first and logs each missing phrase once.
+The default `__()` takes a phrase the locale lacks from `intl.defaultLocale` without a trace. This subclass logs each missing phrase once.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { IPhraseWithOptions, Intl, SpineJsInternationalizationFromJson } from '@spinajs/intl';
 
-class FallbackIntl extends SpineJsInternationalizationFromJson {
+class ReportingIntl extends SpineJsInternationalizationFromJson {
   private reported = new Set<string>();
 
   public __(text: string | IPhraseWithOptions, ...args: any[]): string {
@@ -55,9 +55,7 @@ class FallbackIntl extends SpineJsInternationalizationFromJson {
     const table = (this.Locales as Record<string, Record<string, unknown>>)[locale];
 
     if (phrase && table && table[phrase] === undefined) {
-      const fallback = this.Configuration.get<string>('intl.defaultLocale', 'en');
       this.reportMissing(locale, phrase);
-      return super.__({ phrase, locale: fallback }, ...args);
     }
 
     return super.__(text, ...args);
@@ -72,7 +70,7 @@ class FallbackIntl extends SpineJsInternationalizationFromJson {
   }
 }
 
-DI.register(FallbackIntl).as(Intl);
+DI.register(ReportingIntl).as(Intl);
 
 async function main() {
   const intl = await DI.resolve(Intl);
@@ -187,10 +185,10 @@ main();
 ```ts
 // Don't: resolves the default first, then registers; DI.get(Intl) keeps returning the old instance
 await DI.resolve(Intl);
-DI.register(FallbackIntl).as(Intl);
+DI.register(ReportingIntl).as(Intl);
 
 // Do: register during boot, then resolve once
-DI.register(FallbackIntl).as(Intl);
+DI.register(ReportingIntl).as(Intl);
 await DI.resolve(Intl);
 ```
 

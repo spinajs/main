@@ -32,7 +32,7 @@ const manifest = testManifest({
 const stemOf = (file: string) => basename(file, extname(file));
 
 // config files are globbed by the configuration sources; only a scan of the controller dir counts
-const scansFixtures = (spy: sinon.SinonSpy) => spy.getCalls().some((c) => String(c.args[0]).includes('manifest-controllers'));
+const scansFixtures = (spy: sinon.SinonSpy) => spy.getCalls().some((c) => String((c.args[1] as { cwd?: string } | undefined)?.cwd).includes('manifest-controllers'));
 
 describe('SocketServer with a manifest', function () {
   this.timeout(20000);

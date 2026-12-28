@@ -1,5 +1,5 @@
 import { Injectable, NewInstance } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
+import { InvalidOption, IOFail } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { CronJob } from 'cron';
 import { DateTime } from 'luxon';
@@ -108,6 +108,11 @@ export class MaxAgeTempCleanupStrategy extends TempCleanupStrategy {
   }
 
   public async cleanup(fs: fs, options: IFsTempOptions): Promise<void> {
+    // The root of a local backend without basePath: the sweep would delete the application itself.
+    if (fs.BasePath === process.cwd()) {
+      throw new IOFail(`Temp filesystem ${options.name} is not cleaned up: its backend ${fs.Name} works in the working directory, set its basePath`);
+    }
+
     const files = await fs.list('/');
     const now = DateTime.now();
     const maxFileAge = options.maxFileAge;
