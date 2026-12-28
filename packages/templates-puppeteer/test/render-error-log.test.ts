@@ -104,6 +104,8 @@ class RenderErrorTestConf extends FrameworkConfiguration {
           args: {
             headless: true,
             args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+            // a screenshot that never ends blocks the browser: it must fail its own test only, not the ones after it
+            protocolTimeout: 30000,
           },
           renderTimeout: 30000,
         },
@@ -465,8 +467,9 @@ describe('PuppeteerRenderer render errors', function () {
         () => undefined,
         async (page) => {
           const session = await page.createCDPSession();
-          // the crashed page never answers either call
-          session.send('Page.crash').catch(() => undefined);
+          // Ends the page's process without a core dump. After Page.crash a machine that collects core dumps, such as a
+          // GitHub runner, keeps the process until the dump is written, and Chromium reports the crash only then.
+          session.send('Page.navigate', { url: 'chrome://kill' }).catch(() => undefined);
           await call(page);
         },
       );
