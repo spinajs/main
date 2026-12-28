@@ -431,6 +431,9 @@ export class SqliteOrmDriver extends SqlDriver {
       });
     });
 
+    // By default sqlite3 runs a handle's statements on several threads, so two sent together could run in either order.
+    writer.serialize();
+
     // Published only once set up: a statement must never reach a writer without its pragma.
     if (this.Options.ForeignKeys) {
       try {
@@ -593,8 +596,8 @@ export class SqliteOrmDriver extends SqlDriver {
     this._writerGate = new Promise<void>((resolve) => (this._openWriterGate = resolve));
 
     try {
-      // sqlite3 runs the statements of one handle in parallel, so an outside statement submitted
-      // before the gate closed could still run after BEGIN and join the transaction
+      // an outside statement submitted before the gate closed may still be waiting to retry after SQLITE_BUSY:
+      // sent again after BEGIN, it would join the transaction
       await Promise.all(this._outsideStatements);
       const suspend = this.foreignKeysSuspension.getStore();
       if (suspend !== undefined && !suspend.begun) {
