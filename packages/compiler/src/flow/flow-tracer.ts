@@ -131,12 +131,6 @@ export class FlowTracer extends QueryTracer {
     });
   }
 
-  /** The per-node part of `QueryTracer.run`. */
-  observe(node: ts.Node): void {
-    this.observeBinding(node);
-    this.observeScoping(node);
-  }
-
   /** What a node binds: a declaration, an assignment, the target of a `for…of` or `for…in`, a parameter's default. */
   observeBinding(node: ts.Node): void {
     if (ts.isVariableDeclaration(node) && node.initializer) this.declare(node.name, node.initializer);

@@ -8,9 +8,9 @@ Two routes stream what a run does, as Server-Sent Events: one for a single run, 
 | Starts with | The history of the run | New events only |
 | After a reconnect | The events you missed | The events you missed |
 | Ends | After the final status | Never, until the client or the server closes |
-| Tenants | Works inside a tenant | Refused inside a tenant, and for a schedule with `tenancy: 'each'` |
+| Tenants | Works inside a tenant | Refused inside a tenant; a schedule with `tenancy: 'each'` needs `@AllTenants(reason)` |
 
-A refused schedule stream answers 400, or 404 for a schedule the tenant does not see. Follow the runs of a per-tenant schedule one by one, inside the tenant.
+A refused schedule stream answers 400. Inside a tenant, follow the runs of a per-tenant schedule one by one.
 
 ## Follow a run in the browser
 
