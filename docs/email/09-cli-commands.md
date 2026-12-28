@@ -3,7 +3,7 @@
 The package ships two `@spinajs/cli` commands: `email-send` sends one mail from the shell, and `email-server` runs the worker that delivers [deferred mails](04-deferred-sending.md). The shipped config adds this package's `cli` folder to `system.dirs.cli`, so both are discovered without extra setup.
 
 > [!WARNING]
-> With the `spinajs` bin alone neither command sends mail: both use `EmailService` before it has resolved and end with a `TypeError`. Run the worker in your own process: [Send email in the background](recipes/02-send-in-the-background.md).
+> `email-server` does not run a worker: it uses `EmailService` before it has resolved and ends with a `TypeError`. Run the worker in your own process: [Send email in the background](recipes/02-send-in-the-background.md).
 
 ## How it works
 
@@ -19,10 +19,13 @@ spinajs email-server
 
 ### `email-send`
 
-1. `SendEmailCommand.execute(options)` reads `--model` as a JSON file when the path exists.
-2. It builds an `IEmail` from the options; `--to` is split on commas.
-3. With `--deferred` it calls `sendDeferred()`, else `send()`.
-4. Success logs `Email send succesyfully to: ...` at `success` level. A failure is logged as `Cannot send email` and rethrown, so the CLI exits with an error code.
+The bin loads only what you tell it to: list a module that imports your mail transport, eg. `@spinajs/email-smtp-transport`, in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration).
+
+1. The CLI resolves `fsService` and then `EmailService`, whose senders look up `email.templateFs`.
+2. `SendEmailCommand.execute(options)` reads `--model` as a JSON file when the path exists.
+3. It builds an `IEmail` from the options; `--to` is split on commas.
+4. With `--deferred` it calls `sendDeferred()`, else `send()`.
+5. Success logs `Email send succesyfully to: ...` at `success` level. A failure is logged as `Cannot send email` and rethrown, so the CLI exits with an error code.
 
 ```sh
 spinajs email-send -c main -f billing@acme.com -t anna@client.com,bob@client.com -s "Invoice INV-104" -ct "Your invoice is ready."
@@ -60,6 +63,10 @@ spinajs email-send -c main -f billing@acme.com -t ops@acme.com -s "Usage report"
 - **`email-send` logs the error and rethrows it**, so a failed send is not reported as success.
 - **`email-send` always sets `schedule`** (with `undefined` fields when no schedule option is given).
 - **`email-server` returns after it has subscribed.** It does not wait for jobs.
+
+## Best practices
+
+- Use `email-send` against a `BlackHoleEmailSender` or `redirectTo` connection to smoke-test configuration on a new stack.
 
 ## Related
 
