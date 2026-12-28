@@ -1,6 +1,6 @@
-import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, ICompilerOutput, InsertQueryBuilder, IWithRecursiveBuilder, TableAliasCompiler } from '@spinajs/orm';
+import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, ICompilerOutput, InsertQueryBuilder, IWithRecursiveBuilder, LiteralQuoter, TableAliasCompiler } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlInsertQueryCompiler, SqlSelectQueryCompiler } from '@spinajs/orm-sql';
 
 @NewInstance()
@@ -138,6 +138,14 @@ export class MySqlInsertQueryCompiler extends SqlInsertQueryCompiler {
  */
 @NewInstance()
 export class MySqlColumnQueryCompiler extends SqlColumnQueryCompiler {
+  @Autoinject(LiteralQuoter)
+  public Literals: LiteralQuoter;
+
+  // enum members can be numbers, which the quoter would leave unquoted
+  protected stringLiteral(value: string): string {
+    return this.Literals.quote(String(value));
+  }
+
   protected explicitNull(): string {
     return this.builder.Type === ColumnType.TIMESTAMP ? 'NULL' : '';
   }

@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractSchedules } from '../../src/extractors/schedules.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('extractSchedules', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('schedule.ts'))!;
 

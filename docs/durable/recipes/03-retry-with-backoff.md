@@ -24,7 +24,7 @@ The scheduler, the workflow engine and the outbox relay already retry this way; 
 import { DI } from '@spinajs/di';
 import { computeBackoff, DbClock, isRetryable, NonRetryableError, RowLease, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
 import { parseDuration } from '@spinajs/util';
-import { Orm, type IUpdateResult } from '@spinajs/orm';
+import { Orm, rowsAffected } from '@spinajs/orm';
 
 export class ExportRejected extends Error {
   constructor(
@@ -71,13 +71,13 @@ export async function recordFailure(job: ClaimedJob, replicaId: string, error: u
   const retry = attempt < EXPORT_RETRY.attempts && isRetryable(EXPORT_RETRY, error);
   const patch = retry ? { Status: 'pending', DueAt: now + computeBackoff(EXPORT_RETRY, attempt) } : { Status: 'failed' };
 
-  const r = (await driver
+  const r = await driver
     .update()
     .in('export_jobs')
     .update({ ...patch, Attempt: attempt, LastError: error instanceof Error ? error.message : String(error), ClaimedBy: null, ClaimedUntil: null })
-    .where(lease.fenced(target, replicaId, job.epoch))) as IUpdateResult;
+    .where(lease.fenced(target, replicaId, job.epoch));
 
-  if (r.RowsAffected !== 1) return 'lost';
+  if (rowsAffected(r) !== 1) return 'lost';
   return retry ? 'retrying' : 'failed';
 }
 

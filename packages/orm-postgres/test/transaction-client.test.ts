@@ -51,6 +51,10 @@ describe('postgres transaction client (unit)', function () {
     expect(fake.release.args).to.deep.equal([[true]]);
   });
 
+  it('names the connection when the driver has no pool', async () => {
+    await expect(driver.transaction(async () => 1)).to.be.rejectedWith('connection pg-tx-unit is not connected');
+  });
+
   it('destroys the client when BEGIN itself fails', async () => {
     const fake = fakeClient({ BEGIN: new Error('connection reset') });
     usePool(fake.client);

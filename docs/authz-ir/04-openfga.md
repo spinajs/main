@@ -27,7 +27,7 @@ npx spinajs authz:export --ir authz.ir.json -o model.fga
 | `# spina:implicit` | A type that a relation names and no fragment declares. |
 | `# spina:ir {...}`, `# spina:permission <name> {...}` | `combine`, `principal`, `opaque` and the permission bindings. |
 
-Each warning is logged as `authz:export: <what>`.
+Each warning is printed on stderr as `authz:export: <what>`.
 
 ## `spinajs authz:import`
 
@@ -41,7 +41,7 @@ npx spinajs authz:import model.fga -o authz.rebac.json
 | `-o, --out <path>` | `authz.rebac.json` | The config fragment written: `{ "authz": { "rebac": { namespaces, permissions, caveats? } } }`. |
 | `--strict` | off | Fail when a part of the model has no `authz.rebac` form. |
 
-`readOpenFga(dsl)` reads types, relations (`[...]` type restrictions, `x from y`, `or`, `and`, `but not`) and the `# spina:` comments, and throws `OpenFgaParseError` on input it cannot read. A `condition` block without its `# spina:caveat` comment is refused: the IR does not read CEL. `irToRebacConfig(ir)` turns the IR into the `authz.rebac` config and lists in `problems` what ReBAC has no form for (a `priority` chain, a caveat on a rewrite, a name that is both a relation and a permission); each is logged as `authz:import: <problem>`.
+`readOpenFga(dsl)` reads types, relations (`[...]` type restrictions, `x from y`, `or`, `and`, `but not`) and the `# spina:` comments, and throws `OpenFgaParseError` on input it cannot read. A `condition` block without its `# spina:caveat` comment is refused: the IR does not read CEL. `irToRebacConfig(ir)` turns the IR into the `authz.rebac` config and lists in `problems` what ReBAC has no form for (a `priority` chain, a caveat on a rewrite, a name that is both a relation and a permission); each is printed on stderr as `authz:import: <problem>`.
 
 ## `defineAuthzSchema`
 

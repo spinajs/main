@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractServices } from '../../src/extractors/services.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('extractServices: DI.register at module level', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('register.ts'))!;
   const services = extractServices(ctx, file);
@@ -27,7 +27,7 @@ describe('extractServices: DI.register at module level', () => {
 
 describe('extractServices: one entry per class', () => {
   it('merges @Injectable and DI.register of the same class', () => {
-    const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+    const loaded = fixtureProgram('pkg-basic');
     const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
     const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('dedupe.ts'))!;
     const services = extractServices(ctx, file);

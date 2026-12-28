@@ -30,7 +30,9 @@ export class UsageStore {
       const value = JSON.parse(await readFile(this.file, 'utf8')) as unknown;
       return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
     } catch (error) {
-      return (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : undefined;
+      // A path below a regular file: Linux answers ENOTDIR where Windows answers ENOENT.
+      const code = (error as NodeJS.ErrnoException).code;
+      return code === 'ENOENT' || code === 'ENOTDIR' ? {} : undefined;
     }
   }
 

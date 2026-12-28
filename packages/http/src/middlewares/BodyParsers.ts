@@ -9,6 +9,7 @@ import { createBodyLimitMiddleware } from '../body-limits.js';
 import type { IBodyLimitRule } from '../body-limits.js';
 import { bodyParserRefusal } from '../body-parser-errors.js';
 import { shippedHandlerName } from '../default-middlewares.js';
+import { named } from '../guards.js';
 import { loggableUrl } from '../reply-pipeline.js';
 import { effectiveParserOptions, jsonParser, textParser, urlencodedParser } from '../body-parser-options.js';
 import type {
@@ -64,11 +65,6 @@ export function parsersHeldBy(list: readonly unknown[] | undefined): Map<BodyPar
 export function limitsBeforeMiddlewares(list: readonly unknown[] | undefined): boolean {
   return handlersOf(list).some((handler) => shippedHandlerName(handler) === undefined);
 }
-
-const named = (handler: express.RequestHandler, name: string): express.RequestHandler => {
-  Object.defineProperty(handler, 'name', { value: name });
-  return handler;
-};
 
 abstract class BuiltInParser<O extends { enabled?: boolean }> extends ServerMiddleware {
   protected abstract readonly Kind: BodyParserKind;
