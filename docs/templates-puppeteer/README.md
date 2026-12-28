@@ -19,7 +19,7 @@ The sample below also needs `@spinajs/templates-pdf`. `puppeteer` downloads a Ch
 | [Extending the renderer](03-custom-renderers.md) | Write a subclass for a new output, or change how a shipped renderer loads pages |
 | [Browser pool](04-browser-pool.md) | Reuse one Chromium per renderer; write your own pool to render in a remote Chrome |
 | [Local asset server](05-local-asset-server.md) | Load images, fonts and CSS from disk; write your own server to add more folders |
-| [Untrusted content](06-untrusted-content.md) | See what a page may load and run; block chosen addresses; write a locked-down renderer for HTML from users |
+| [Untrusted content](06-untrusted-content.md) | See what a page may load; block addresses; write a locked-down renderer for user HTML |
 | [Recipes](recipes/README.md) | Step-by-step guides: rendering in a Docker container, a cap on concurrent renders |
 
 ## Quick start

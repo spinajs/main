@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/configuration-common",
   "version": "3.0.23",
-  "description": "> TODO: description",
+  "description": "contracts and ${...} text templates of SpinaJS configuration",
   "author": "Grzegorz Beń <grzegorz.ben@coderush.pl>",
   "homepage": "https://github.com/spinajs/main#readme",
   "license": "MIT",
