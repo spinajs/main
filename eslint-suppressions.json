@@ -4240,12 +4240,6 @@
   "packages/http/src/server.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
-    },
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    },
-    "promise/param-names": {
-      "count": 2
     }
   },
   "packages/http/src/uploaders/ImmediateFileUploader.ts": {

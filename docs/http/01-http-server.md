@@ -39,7 +39,7 @@ The resulting Express stack, top to bottom: `req.storage` → `http.middlewares`
 | State (`LifecycleState`) | Entered when | `start()` | `stop()` |
 | --- | --- | --- | --- |
 | `Created` | constructed | listens | no-op |
-| `Listening` | `listen` callback fires | no-op | closes |
+| `Listening` | `listen` succeeded | no-op | closes |
 | `Closing` | `stop()` began | waits for the close, then listens again | returns the same promise |
 | `Closed` | close callback fired | listens again on the same port | no-op |
 
