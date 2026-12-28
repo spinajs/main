@@ -70,7 +70,7 @@ export function AddDependency(callback?: (descriptor: IInjectDescriptor<unknown>
  *
  *
  * // somewhere else in code
- * const avaibleDrivers = DI.resolve(Array.of(OrmDriver));
+ * const avaibleDrivers = DI.resolve(Array.ofType(OrmDriver));
  *
  *
  * ```
@@ -87,7 +87,7 @@ export function Injectable<C = unknown>(as?: Class<unknown> | string, options?: 
 
 /**
  * Sets dependency injection guidelines - what to inject for specified class. If multiple instances are registered at specified type,
- * only first one is resolved and injected
+ * the last one is resolved and injected
  * @param args - what to inject - class definitions
  * @example
  * ```javascript
@@ -141,7 +141,7 @@ export function Inject(...args: (Class<any> | TypedArray<any>)[]) {
 
 /**
  * Automatically injects dependency based on reflected property type. Uses experimental typescript reflection api
- * If decorator is applied to array property all registered type instances are injected, otherwise only first / only that exists
+ * If decorator is applied to array property all registered type instances are injected, otherwise the last registered one
  *
  * @param injectType - when injecting array of some type, type must be explicitly provided. Typescript reflection cant reflect declared array types.
  *                     `Array.ofType(T)` is the same as `T` on an array property;
