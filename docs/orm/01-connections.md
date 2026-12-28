@@ -70,6 +70,7 @@ sequenceDiagram
 | `db.Connections[].SSH.Port` | `number` | | | SSH tunnel port. |
 | `db.Connections[].SSH.User` | `string` | | | SSH user. |
 | `db.Connections[].SSH.PrivateKey` | `string` | | file path | Path to the SSH private key. |
+| `db.Connections[].SSH.HostFingerprint` | `string` | unset | `SHA256:...` | The only host key of the SSH host to accept. Unset, every key is accepted with a warning. |
 | `db.Connections[].AliasSeparator` | `string` | `$` (`#` for MSSQL) | | Character that wraps auto-generated table aliases, eg. `` `$users$` ``. |
 | `db.Connections[].DefaultConnection` | `boolean` | `false` | | Not read by `Orm`. Use `db.DefaultConnection`. |
 | `db.Connections[].SharedServer` | `string` | unset | any name | Connections with the same value and the same `Driver` are databases on one server under one login. A `save()` rooted on one of them writes the rows of the others in its own transaction, with each table qualified by its `Database`. See [Unit of work](07-unit-of-work.md). |
@@ -275,13 +276,14 @@ The third argument is an `IRuntimeConnectionLifetime`:
 
 ## Important behaviour
 
-- Connections open one after another, in `db.Connections` order. The first failure aborts `Orm.resolve()`; connections opened before it stay open.
+- Connections open one after another, in `db.Connections` order. The first failure aborts `Orm.resolve()`. A boot that fails, here or in a later step, disconnects every connection it opened.
 - `Orm.resolve()` applies no migration and runs no `data()` seed. With `db.MigrationCheck` at `'fail'` (the default) it rejects with `PendingMigrationsException` until `npx spinajs migrate-up` has applied everything; the message names the migrations, their connections and the command.
 - A configuration that still sets `db.Connections[].Migration.OnStartup`, with any value, fails the boot with an `OrmException` naming the key and `npx spinajs migrate-up`.
 - `OrmMigrationGuard` is cached per container and keeps the options it was first resolved with. After `DI.uncache(Orm)`, uncache `OrmMigrationGuard` (and `OrmMigrator`) as well, or the next resolve reuses the old guard.
 - `Orm` logs only `Database`, `User`, `Host`, `Port`, `Filename`, `Driver` and `Name` of a connection. `Password` never reaches the log.
 - `default` and every alias point to the same driver instance as the connection they name. They share one pool and one health probe.
 - `Orm.dispose()` stops the health probe and calls `disconnect()` once per `Orm.Connections` entry. A driver stored under `default` or an alias is disconnected more than once, so `disconnect()` must be idempotent. It also stops the sweep for idle connections, retires the connections added at run time, disconnects the read replicas and releases the storage of each `Transactions` service.
+- A connection that fails to close does not keep the others open: `Orm.dispose()` closes them all, then rejects with one `AggregateError` that names each connection that failed. `DI.dispose()` prints it and goes on with the other services.
 - `db.Connections[].DefaultConnection: true` has no effect. Only `db.DefaultConnection` creates the `default` entry.
 - An unknown target in `db.Aliases` logs `Connection alias <alias> points at <name>, which does not exist; models and migrations on <alias> are skipped`, and boot continues. A package can therefore default an alias (`db.Aliases.authz: 'default'`) without breaking an app that has no `default` connection.
 - Model static methods (`where`, `get`, `query`, ...) throw `OrmException` (`Invoice.where(): the Orm has not installed the model methods of Invoice; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`) until `Orm.resolve()` completes. `Orm` installs them in step 10, on the models registered by then only. A class whose `@Model` runs after the root container's `Orm` resolved logs `Model Invoice was registered after the Orm resolved; ...` on the `ORM` logger and keeps the throwing statics.
