@@ -19,7 +19,7 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
@@ -61,8 +61,10 @@
     "pngjs": "^7.0.0"
   },
   "dependencies": {
+    "@spinajs/cli": "3.0.23",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
+    "@spinajs/log-common": "3.0.23",
     "@spinajs/templates": "3.0.23",
     "@spinajs/templates-puppeteer": "3.0.23",
     "@spinajs/util": "3.0.23",

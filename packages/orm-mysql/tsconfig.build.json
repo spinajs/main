@@ -12,9 +12,6 @@
   ],
   "references": [
     {
-      "path": "../configuration/tsconfig.build.json"
-    },
-    {
       "path": "../di/tsconfig.build.json"
     },
     {

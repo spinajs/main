@@ -196,6 +196,7 @@ export class MigrateCreateTableCommand extends CliCommand {
     try {
       fs.writeFileSync(file, source, { flag: 'wx', encoding: 'utf-8' });
     } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
       throw new IOFail(`Migration file ${file} already exists`, err as Error);
     }
 

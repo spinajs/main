@@ -1,3 +1,4 @@
+import { unescapeJsonPointer } from '@spinajs/util';
 import { Ajv } from 'ajv';
 import type { ErrorObject, ValidateFunction } from 'ajv';
 import { manifestSchema } from './schema.js';
@@ -16,7 +17,7 @@ function compile(name: string): ValidateFunction {
 }
 
 function jsonPath(instancePath: string): string {
-  const segments = instancePath.split('/').slice(1).map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+  const segments = instancePath.split('/').slice(1).map(unescapeJsonPointer);
   return segments.reduce((path, s) => (/^\d+$/.test(s) ? `${path}[${s}]` : `${path}.${s}`), '$');
 }
 

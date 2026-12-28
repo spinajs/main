@@ -189,11 +189,8 @@ export function inheritSocketHandlers(entry: SocketControllerEntry, bases: reado
   for (const base of bases) {
     // A class's own @SocketAccess replaces the inherited one; other inherited class groups stay alternatives before its own.
     // Groups already present are skipped, so merging an entry that already carries its bases changes nothing.
-    const present = new Set(policies.map((g) => JSON.stringify(g)));
-    const inherited = (base.policies ?? []).filter((g) => (access === undefined || !isSocketAccessGroup(g)) && !present.has(JSON.stringify(g)));
-    policies = [...inherited, ...policies];
     if (access === undefined) fields ??= base.fields;
-    access ??= base.access;
+    ({ access, policies } = inheritedGuards({ access, policies }, base));
     commands = commands.map((mine) => redeclared(mine, base));
     commands.push(...base.commands.filter((c) => !commands.some((own) => own.handler === c.handler)).map((c) => ({ ...c, inheritedFrom: c.inheritedFrom ?? base.id })));
     events = events.map((mine) => redeclaredEvent(mine, base));

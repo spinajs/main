@@ -1,7 +1,13 @@
 import { CallExpression, ConditionalExpression, Expression, ExpressionStatement, Node, SourceFile, SyntaxKind } from 'ts-morph';
-import type { Report, Transform } from '../index.js';
+import type { Transform } from '../index.js';
 
-const noop: Report = () => undefined;
+/** the path without its 'mjs' segment, which 4.x packages do not have */
+function withoutMjs(path: string): string {
+  return path
+    .split('/')
+    .filter((segment) => segment !== 'mjs')
+    .join('/');
+}
 
 function unwrap(expr: Expression): Expression {
   let current = expr;
@@ -78,12 +84,7 @@ function isReplaceable(node: ConditionalExpression, cjsWhenTrue: boolean): boole
   if (!Node.isStringLiteral(branch)) {
     return true;
   }
-  const flat = branch
-    .getLiteralValue()
-    .split('/')
-    .filter((segment) => segment !== 'mjs')
-    .join('/');
-  return flat !== '' || Node.isCallExpression(node.getParent());
+  return withoutMjs(branch.getLiteralValue()) !== '' || Node.isCallExpression(node.getParent());
 }
 
 function findProbeConditionals(file: SourceFile, probes: Probes): Array<[ConditionalExpression, boolean]> {
@@ -105,11 +106,7 @@ function replaceWithEsmBranch(node: ConditionalExpression, cjsWhenTrue: boolean)
     return;
   }
 
-  const flat = branch
-    .getLiteralValue()
-    .split('/')
-    .filter((segment) => segment !== 'mjs')
-    .join('/');
+  const flat = withoutMjs(branch.getLiteralValue());
 
   if (flat !== '') {
     const quote = branch.getText()[0];
@@ -161,7 +158,7 @@ function removeEsmSupportCalls(file: SourceFile): boolean {
 export const esmModuleSupport: Transform = {
   name: 'esm-module-support',
   description: 'Removes DI.setESMModuleSupport() and the typeof module cjs/mjs switch',
-  apply(_project, file, report = noop) {
+  apply(_project, file, report) {
     let changed = removeEsmSupportCalls(file);
     let replaced = false;
 
@@ -177,7 +174,7 @@ export const esmModuleSupport: Transform = {
     }
 
     for (const [node] of findProbeConditionals(file, collectProbeVariables(file))) {
-      report(node, 'typeof module switch left in place: the mjs segment cannot be dropped here, check the built path by hand');
+      report?.(node, 'typeof module switch left in place: the mjs segment cannot be dropped here, check the built path by hand');
     }
 
     if (replaced) {
