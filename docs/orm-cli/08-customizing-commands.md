@@ -59,7 +59,7 @@ import { Configuration } from '@spinajs/configuration';
 import { Cli } from '@spinajs/cli';
 import { IMigrationStatusEntry } from '@spinajs/orm';
 import { IMigrateUpCommandOptions, IMigrateUpResult, MigrateStatusCommand, MigrateUpCommand } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** Prints `pending` rows in upper case so they stand out in a long report. */
 class LoudMigrateStatusCommand extends MigrateStatusCommand {
@@ -86,6 +86,7 @@ async function acme(): Promise<void> {
   }
   await DI.resolve(Configuration);
   await DI.resolve(Cli);
+  await Log.flushAll();
   process.exit(process.exitCode ?? 0);
 }
 

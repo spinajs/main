@@ -92,7 +92,7 @@ const entries = await migrator.Runner.status({ readOnly: true });
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { resolveCliMigrator } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /** Exits 1 when an applied migration's source changed after it ran. Applies nothing. */
 async function checkDrift(): Promise<void> {
@@ -106,6 +106,7 @@ async function checkDrift(): Promise<void> {
   }
 
   await migrator.Orm.dispose();
+  await Log.flushAll();
   process.exit(drifted.length > 0 ? 1 : 0);
 }
 
