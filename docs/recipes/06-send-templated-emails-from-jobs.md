@@ -205,7 +205,6 @@ sequenceDiagram
 
 - **The package routes mail jobs to a black hole.** `EmailSend`, `EmailSent` and `EmailSendFailed` ship routed to `email-queue-black-hole`. Route them to a real connection when you use `sendDeferred()` or consume the events.
 - **Do not queue twice.** Inside a job call `send()`, not `sendDeferred()`: the job is already the retry unit.
-- **The PDF folder is not created for you** when the output path has missing folders. Render into an existing directory such as the OS temp dir, or call `ensureParentDir()` from `@spinajs/templates`.
 - **Keep the payload small.** The job travels as JSON: pass ids and display values, not rows or buffers.
 - **Mails go out at least once.** A job that sent and then failed before it finished is run again and mails again. Keep the work after `send()` small, or record the sent `emailId` and skip it on a retry.
 
