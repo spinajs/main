@@ -102,8 +102,7 @@ See [Validating data](../01-validating-data.md#how-it-works) for the full flow a
 - **An inline schema.** `validator.tryValidate({ type: 'object', ... }, data)` for a one-off check. Build the object once (a module constant), not on every call.
 - **No coercion for sensitive input.** Schemas whose `$id` starts with a `validation.strict.idPrefixes` entry (`authn.` and `authz.` by default) run on an Ajv instance without `coerceTypes`: `{ "login": 123 }` fails `type: 'string'` instead of becoming `'123'`. Add your own prefix in config:
 
-```ts
-// config/validation.ts
+```ts title="config/validation.ts"
 export default {
   validation: {
     strict: { idPrefixes: ['billing.'] },
@@ -113,7 +112,7 @@ export default {
 
 ## Pitfalls
 
-- **The one-argument form needs an instance.** `validator.validate(SignUpDto)` passes the constructor function as data: it fails `type: 'object'`, and passes a schema without `type`. Pass `new SignUpDto(body)`, or the class and the data as two arguments.
+- **The one-argument form needs an instance.** `validator.validate(SignUpDto)` has no data and throws `InvalidArgument`. Pass `new SignUpDto(body)`, or the class and the data as two arguments.
 - **Validation changes the data.** Pass `structuredClone(input)` when the caller must keep its object as it was.
 - **A `required` error sits on the parent.** A missing `email` has `field: '(root)'` and `params.missingProperty: 'email'`, so `getFieldErrors('/email')` does not find it.
 - **`DataValidator` resolves asynchronously.** `await DI.resolve(DataValidator)` and `await` every service that injects it.

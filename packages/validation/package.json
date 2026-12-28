@@ -19,7 +19,7 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
@@ -35,7 +35,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/spinajs/validation.git"
+    "url": "git+https://github.com/spinajs/main.git"
   },
   "keywords": [
     "spinajs",
@@ -45,12 +45,12 @@
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/core)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/spinajs/validation/issues"
+    "url": "https://github.com/spinajs/main/issues"
   },
-  "homepage": "https://github.com/spinajs/validation#readme",
+  "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
-    "@types/ajv-merge-patch": "^4.1.2",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "lodash": "^4.17.21"
   },
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
@@ -62,10 +62,7 @@
     "@spinajs/util": "3.0.23",
     "ajv": "^8.12.0",
     "ajv-formats": "^2.1.1",
-    "ajv-keywords": "^5.1.0",
-    "ajv-merge-patch": "^5.0.1",
-    "glob": "^8.1.0",
-    "lodash": "^4.17.21"
+    "glob": "^8.1.0"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

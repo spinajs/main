@@ -1,6 +1,6 @@
 # Row security, session settings and locks
 
-PostgreSQL can filter the rows of a table by itself, with row level security policies that read a setting of the transaction. This page shows the SQL this driver writes for policies, settings and locks, which roles policies do not stop, and how to replace each part. The builder API is shared: [policies](../orm/09-schema-builder.md#row-level-security-policies), [conditions](../orm/05-query-builder.md#conditions-on-session-settings), [providers of settings](../orm/34-session-settings.md). For tenants use [`@spinajs/tenancy-orm`](../tenancy-orm/06-row-level-security.md), which writes the policies for you. PGlite inherits everything here except the session advisory lock.
+PostgreSQL can filter the rows of a table by itself, with row level security policies that read a setting of the transaction. This page shows the SQL this driver writes for policies, settings and locks, which roles policies do not stop, and how to replace each part. The builder API is shared: [policies](../orm/32-row-level-security.md), [conditions](../orm/28-filtering.md#conditions-on-session-settings), [providers of settings](../orm/34-session-settings.md). For tenants use [`@spinajs/tenancy-orm`](../tenancy-orm/06-row-level-security.md), which writes the policies for you. PGlite inherits everything here except the session advisory lock.
 
 ## How it works
 
@@ -207,6 +207,6 @@ export async function runExclusive(name: string, job: () => Promise<void>): Prom
 ## Related
 
 - [Session settings](../orm/34-session-settings.md): the provider, and when it is asked.
-- [Row level security policies](../orm/09-schema-builder.md#row-level-security-policies): every method of the policy builders.
+- [Row level security policies](../orm/32-row-level-security.md): every method of the policy builders.
 - [Transactions](02-transactions.md): what a transaction pins, and how to retry one.
 - [Row level security for tenants](../tenancy-orm/06-row-level-security.md): policies written from your models.

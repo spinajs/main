@@ -53,7 +53,7 @@ contract.assertClean(); // after the app stopped; `finishContractTesting(teardow
 | `ContractTestingHandle` | `register(container)`, `enable(configuration)`, `unregister()`, `assertClean()`, `checkedRoutes`, `violations` |
 | `finishContractTesting(teardown, handle)` | Runs `teardown`, then `unregister()` and `assertClean()`. When both fail, the error holds both messages |
 | `ContractViolationLog` | `list`, `count`, `record(violation)`, `describe()`. A `ContractViolation` has `controller`, `handler`, `kind` (`response` or `problem`), `status` and `errors` |
-| `manifestContractValidator(manifest)` | A `ContractValidator` for one manifest: `checkResponse(route, body, status?)` and `checkSchema(schema, body)`, each `null` for a match or the Ajv errors. Needs no app: `route` is `{ controller, handler }` |
+| `manifestContractValidator(manifest)` | A `ContractValidator` for one manifest: `checkResponse(route, body, status?)` and `checkSchema(schema, body)`, each `null` for a match or the Ajv errors. Needs no app: `route` is a `ContractRoute`, `{ controller, handler }` |
 | `manifestOfFragments(files)` | One `Manifest` from fragment files. The first file is the app |
 | `stripExtensions(schema)` | A copy of a schema without its `x-*` keywords, for an Ajv instance of your own |
 | `CONTRACT_VALIDATOR_KEY`, `CONTRACT_VIOLATIONS_KEY` | The container keys `@spinajs/http` reads the validator and the log from |

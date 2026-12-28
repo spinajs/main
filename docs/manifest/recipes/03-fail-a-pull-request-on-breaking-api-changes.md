@@ -105,7 +105,7 @@ See [Manifest diff and CI](../diff-and-ci.md) and [Exit codes](../diff-and-ci.md
 
 - **Different settings on the two sides.** Build both with the same `APP_ENV`, `--app`, `--apppath` and `--config-path`. A different `APP_ENV` changes the hash, and different `system.dirs` change what the manifest lists.
 - **Different compilers.** When base and head record different `compilerVersion` values, the report carries a warning: part of the difference may come from the compiler. Upgrade the compiler in its own pull request.
-- **A route served only by a registration.** It is left out of the diff, so moving such a class out of `system.dirs` shows as a breaking removal ([The app's own classes](../README.md#the-apps-own-classes)).
+- **A route served only by a registration.** It is left out of the diff, so moving such a class out of `system.dirs` shows as a breaking removal ([The app's own classes](../05-the-apps-own-classes.md)).
 - **Reading stdout.** The bin also logs to stdout. Always write the report with `--out`.
 - **Weak types hide changes.** A type the build derives as `{}` (`any`, a function) hides every change behind it; `spinajs build` reports them as `SCH001` and `SCH002`.
 

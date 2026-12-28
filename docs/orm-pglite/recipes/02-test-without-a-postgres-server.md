@@ -104,7 +104,7 @@ describe('invoices', () => {
 
 - **Let `@spinajs/testing-orm` do it.** `createTestDatabase()` returns this connection entry with a random schema, `migrate(container)` and a `dispose()` that drops the schema. See [Test databases](../../testing-orm/01-test-databases.md).
 - **One database per suite.** Leave out `Options.Shared` and `Filename`: the connection opens a PGlite instance of its own in memory, and closing it throws the database away. Boot it in `before` and dispose it in `after`, since each instance pays the PGlite start.
-- **Several schemas on one search path.** `Options.Schema: ['tenant_a', 'shared']` reads `tenant_a` first, then `shared`, and creates neither. `driver.optionsForSchemas(['tenant_b', 'shared'])` returns the options for a second connection on the same instance; it throws `NotSupported` when the options name no `Shared` instance. See [One instance, many schemas](../README.md#one-instance-many-schemas).
+- **Several schemas on one search path.** `Options.Schema: ['tenant_a', 'shared']` reads `tenant_a` first, then `shared`, and creates neither. `driver.optionsForSchemas(['tenant_b', 'shared'])` returns the options for a second connection on the same instance; it throws `NotSupported` when the options name no `Shared` instance. See [One instance, many schemas](../03-snapshots-and-shared-instances.md#one-instance-many-schemas).
 - **Parallel files.** `mocha --parallel` runs files in separate processes, and each process opens its own instance.
 
 ## Pitfalls
@@ -117,7 +117,8 @@ describe('invoices', () => {
 
 ## See also
 
-- [`@spinajs/orm-pglite`](../README.md): `Options.Shared`, one session, what differs from a server
+- [Snapshots and shared instances](../03-snapshots-and-shared-instances.md): `Options.Shared` and its exports
+- [Differences from a server](../02-differences-from-a-server.md): what one session changes
 - [Test databases](../../testing-orm/01-test-databases.md): `createTestDatabase()` and its strategies
 - [Boot a fresh app for each test](../../testing/recipes/01-fresh-app-per-test.md)
 - [Start each test from a migrated snapshot](03-start-tests-from-a-snapshot.md)

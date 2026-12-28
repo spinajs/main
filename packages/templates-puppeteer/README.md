@@ -8,7 +8,7 @@ Full documentation lives in [docs/templates-puppeteer](../../docs/templates-pupp
 
 - [Rendering to files](../../docs/templates-puppeteer/01-rendering-to-files.md)
 - [Render progress](../../docs/templates-puppeteer/02-render-progress.md)
-- [Custom Puppeteer renderers](../../docs/templates-puppeteer/03-custom-renderers.md)
+- [Extending the renderer](../../docs/templates-puppeteer/03-custom-renderers.md)
 - [Browser pool](../../docs/templates-puppeteer/04-browser-pool.md)
 - [Local asset server](../../docs/templates-puppeteer/05-local-asset-server.md)
 - [Untrusted content](../../docs/templates-puppeteer/06-untrusted-content.md)

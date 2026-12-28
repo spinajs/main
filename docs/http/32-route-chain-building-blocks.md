@@ -106,7 +106,7 @@ limits.match('GET', '/users'); // undefined
 
 ## Services named in configuration
 
-`resolveConfiguredTypes(key, base, entries, container)` turns the entries of a configuration key into classes, with the rules `http.routes.middlewares`, `http.upload.middlewares` and `http.errors.handlers` follow. An entry is a class name, a class, or `{ service, options }`.
+`resolveConfiguredTypes(key, base, entries, container)` turns the entries of a configuration key into classes, with the rules `http.routes.middlewares`, `http.upload.middlewares` and `http.errors.handlers` follow. An entry is a class name, a class, or `{ service, options }`. `base` (`ServiceBase`) is the class each entry must extend; it may be abstract.
 
 It returns one `IConfiguredType` per entry: the `type`, the `entry` as written, and its `options`. An entry that names no registered subclass of `base` throws `InvalidOption` with the key and the entry. It does not create instances.
 

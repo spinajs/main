@@ -57,4 +57,4 @@ export const assignment = stateAt(decidedAt, {
 
 - [`@spinajs/orm-history`](../orm-history/README.md): the row history of ORM models, a stream a `ChangeReader` can read; its [coverage](../orm-history/05-coverage.md) answers `coveredSince`.
 - [`@spinajs/audit`](../audit/README.md): the trails that hold the history and, for some domains, the recordings.
-- [`@spinajs/authz-orm`](../authz-orm/10-decision-replay.md): the replay of authz decisions, which has its own machinery and does not use this package.
+- [`@spinajs/authz-orm`](../authz-orm/10-decision-replay.md): the replay of authz decisions; [`@spinajs/authz-replay`](../authz-replay/README.md) runs it on this package.

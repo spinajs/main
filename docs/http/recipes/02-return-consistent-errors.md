@@ -124,8 +124,8 @@ export class PaymentsController extends BaseController {
 
 4. Decide how much an unexpected error tells. `configuration.isProduction` is `true` when the app runs in the `prod` [environment](../../configuration/02-environments.md); then the `detail` of a 500 is `Internal server error` and no stack is ever sent. Turn stacks on for local debugging in a config file of the app:
 
-```ts
-// src/config/http.local.ts: the .local suffix loads it only in the local environment
+```ts title="src/config/http.local.ts"
+// the .local suffix loads it only in the local environment
 export default {
   http: {
     errors: {

@@ -71,7 +71,7 @@ Overridable members:
 | `schemas()`, `optionsForSchemas(schemas, options?)` | public | the configured search path; the options of a connection on other schemas | place schemas differently |
 | `isRetryableError(err)` | public | `false` in a transaction; transport codes; PostgreSQL connection SQLSTATEs | retry more codes |
 | `ping()` | public | `SELECT 1` without retry | probe something else (a replica lag check) |
-| `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, upsertGuard: true, sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | declare `events: true` after registering event compilers |
+| `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, upsertGuard: true, upsertConflict: 'target', sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | declare `events: true` after registering event compilers |
 | `PostgresTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `LOCK TABLE <table> IN SHARE MODE` inside the transaction | take another lock mode: extend `PostgresTransactions` and register it `.as(Transactions)` after `super.resolve()` |
 | `MaxBindings` | public readonly field | `65535` parameters per statement | lower it for a proxy with a smaller limit |
 | `poolMetrics()` | public | `pg.Pool` counters | report a different pool |
@@ -81,13 +81,13 @@ Overridable members:
 
 ### What the driver registers
 
-`PostgresOrmDriver.resolve()` registers these in the connection's child container, after `SqlDriver.resolve()`. Every class here is `@NewInstance()` unless noted: a fresh instance per resolve, constructed with the builder that asks for it.
+`PostgresOrmDriver.resolve()` registers these in the connection's child container, after `SqlDriver.resolve()`. Every class here is `@NewInstance()`: a fresh instance per resolve, constructed with the builder that asks for it. The exceptions are `ServerResponseMapper`, `SqlExpressions`, `DatetimeValueConverter` and `JsonValueConverter`: without a lifetime decorator, each is a singleton of the connection.
 
 | Token | Registered class | Origin | Page |
 | --- | --- | --- | --- |
 | `IdentifierQuoter` | `DoubleQuoteIdentifierQuoter` | this package | [Quoting and parameters](05-quoting-and-parameters.md) |
 | `LiteralQuoter` | `PostgresLiteralQuoter` | this package | [Quoting and parameters](05-quoting-and-parameters.md) |
-| `ServerResponseMapper` | `PostgresServerResponseMapper` (no lifetime decorator: singleton) | this package | [Queries and inserts](03-queries-and-inserts.md#postgresserverresponsemapper-custom-implementation) |
+| `ServerResponseMapper` | `PostgresServerResponseMapper` | this package | [Queries and inserts](03-queries-and-inserts.md#postgresserverresponsemapper-custom-implementation) |
 | `TableExistsCompiler` | `PostgresTableExistsCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md) |
 | `SchemaExistsCompiler`, `TablesInCompiler` | `PostgresSchemaExistsCompiler`, `PostgresTablesInCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#reflection-schematableinfoname-schema) |
 | `SchemaOperations`, `TableKeyOperations` | `PostgresSchemaOperations`, `PostgresTableKeyOperations` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#services-and-extension-points) |
@@ -357,4 +357,4 @@ To run model queries against it, register it under a test string (`DI.register(R
 - [Extending an existing dialect](../orm-sql/08-extending-an-existing-dialect.md): the same mechanism across all SQL dialects.
 - [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md): the full driver contract, for comparison.
 - [Customizing dialect compilers](07-customizing-dialect-compilers.md): the compilers you register from `resolve()`.
-- [Connection and pooling](01-connection-and-pooling.md): what the stock `connect()` and retry logic do.
+- [Connection](01-connection-and-pooling.md): what the stock `connect()` and retry logic do.

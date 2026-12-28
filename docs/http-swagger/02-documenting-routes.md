@@ -33,7 +33,7 @@ A controller whose `file` is a placeholder such as `<dynamic>` (added with `Cont
 | `@deprecated` | method | `@deprecated Use listV2` | `deprecated: true` |
 | `@security` | method | `@security cookieAuth`, `@security cookieAuth, bearerAuth`, `@security []` | Operation-level security; see [Security](#security) |
 
-The `@Deprecated()` decorator of `@spinajs/http` ([route middlewares](../http/14-route-middlewares.md#built-in-deprecated)) marks the operation `deprecated: true` as well, when the documentation comes from the manifest.
+The `@Deprecated()` decorator of `@spinajs/http` ([built-in route middlewares](../http/33-built-in-route-middlewares.md#deprecated)) marks the operation `deprecated: true` as well, when the documentation comes from the manifest.
 
 ## Paths and methods
 
@@ -42,6 +42,8 @@ The `@Deprecated()` decorator of `@spinajs/http` ([route middlewares](../http/14
 | `@BasePath('invoices')` + `@Get(':id')` | `/invoices/{id}` |
 | `@BasePath('invoices')` + `@Get('/')` | `/invoices` (as the runtime mounts it) |
 | `@BasePath('/')` + `@Get('health')` | `/health` |
+| `@BasePath('/')` + `@Get('/')` | `/` |
+| `@BasePath('invoices')` + `@Get('list/')` | `/invoices/list` (the router drops a trailing slash) |
 | `@BasePath('invoices')` + `@Get()` on `archive()` | `/invoices/archive` (method name) |
 | no `@BasePath` on `InvoicesController` | `/invoicescontroller/...` (lowercased class name, as the runtime mounts it) |
 | `http.swagger.basePath: 'api'` | `/api` before every path |

@@ -1,0 +1,55 @@
+---
+import type { Crumb } from '../navigation/breadcrumb.ts';
+
+interface Props {
+  above: readonly Crumb[];
+  current: string;
+}
+
+const { above, current } = Astro.props;
+---
+
+<nav aria-label="Breadcrumb" data-pagefind-ignore>
+  <ol role="list">
+    {above.map(({ label, url }) => <li>{url === undefined ? label : <a href={url}>{label}</a>}</li>)}
+    <li aria-current="page">{current}</li>
+  </ol>
+</nav>
+
+<style>
+  ol {
+    display: flex;
+    flex-wrap: wrap;
+    margin-block: -0.1875rem;
+    padding: 0;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+    list-style: none;
+  }
+
+  li {
+    padding-block: 0.1875rem;
+    overflow-wrap: anywhere;
+  }
+
+  li:not(:last-child)::after {
+    content: '/' / '';
+    margin-inline: 0.5rem;
+  }
+
+  [aria-current] {
+    color: var(--docs-text-muted);
+  }
+
+  /* The padding makes the link 24px high. */
+  a {
+    padding-block: 0.1875rem;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  a:hover {
+    color: var(--docs-text);
+    text-decoration: underline;
+  }
+</style>

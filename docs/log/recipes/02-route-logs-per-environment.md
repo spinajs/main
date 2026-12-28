@@ -21,8 +21,8 @@ Read colored lines on your machine, ship one JSON object per line from productio
 3. Put the specific rules with `final: true` **before** the catch-all `*` rule, so the loggers they match stop there.
 4. Put the parts that differ per environment into environment files. The app's own config files replace arrays, so `logger.prod.js` replaces the `targets` and `rules` of `logger.js`.
 
-```js
-// config/logger.js: development and every environment without its own file
+```js title="config/logger.js"
+// development and every environment without its own file
 export default {
   logger: {
     targets: [
@@ -38,8 +38,8 @@ export default {
 };
 ```
 
-```js
-// config/logger.prod.js: replaces targets and rules above when APP_ENV is prod or production
+```js title="config/logger.prod.js"
+// replaces targets and rules above when APP_ENV is prod or production
 export default {
   logger: {
     targets: [

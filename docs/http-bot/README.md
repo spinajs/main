@@ -1,13 +1,6 @@
 # `@spinajs/http-bot`
 
-Bot verification adapters for the [`@BotCheck`](../http/23-bot-check.md) route guard of `@spinajs/http`. It ships Google reCAPTCHA:
-
-- `RecaptchaV3Verifier`: reCAPTCHA v3, the invisible score check. A token passes at `score >= minScore` for the check's action.
-- `RecaptchaV2Verifier`: reCAPTCHA v2, the challenge captcha ("I'm not a robot" or invisible v2). It has no score or action.
-
-Both call the legacy `siteverify` endpoint, which keeps working for keys migrated to Google Cloud projects. The free tier is 10,000 assessments a month; above that, billing must be enabled. For another provider, extend `BotVerifier` ([custom implementation](../http/23-bot-check.md#services-and-extension-points)).
-
-It does **not** render the captcha: the page loads Google's script and sends the token. It does **not** turn a check on: see `http.bot` in [bot checks](../http/23-bot-check.md).
+Google reCAPTCHA for the [`@BotCheck`](../http/23-bot-check.md) route guard of `@spinajs/http`: v3, the invisible score check, and v2, the challenge captcha. A verifier sends the token of a request to Google and tells the guard whether it passed, failed or could not be checked.
 
 ## Install
 
@@ -15,15 +8,25 @@ It does **not** render the captcha: the page loads Google's script and sends the
 npm install @spinajs/http-bot
 ```
 
-Import the package once (eg. `import '@spinajs/http-bot';` in the app entry) so its verifiers register in DI. It uses the global `fetch` (Node 18 or later) and adds no dependency.
+Import the package once (eg. `import '@spinajs/http-bot';` in the app entry) so its verifiers register in DI. It uses the global `fetch` of Node.
 
-## Setup
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| [Verifiers](#verifiers) | Choose the invisible v3 score, the v2 challenge, or v3 with v2 as fallback |
+| [Options](#options) | Set the keys, the passing score, the allowed hostnames, the token age and the timeout |
+| [Verdicts](#verdicts) | See which answers of Google pass a request, refuse it or count as an outage |
+| [Services and extension points](#services-and-extension-points) | Write a subclass with your own score rule or options |
+| [Recipes](recipes/README.md) | Step-by-step guides: guard a form, add a v2 challenge, handle an outage of Google |
+
+## Quick start
 
 1. In the reCAPTCHA admin console, create a v3 key, and a v2 key if you want a challenge fallback. Add your domains.
 2. Put the secret keys in configuration (from the environment or a secret store, never in the client).
 3. Name the verifiers and turn the checks on:
 
-```ts
+```ts title="config/http.ts"
 export default {
   http: {
     bot: {
@@ -41,7 +44,7 @@ export default {
 };
 ```
 
-   A verifier is built at startup only when `http.bot.enabled` and at least one check are on. Until then a wrong option goes unnoticed, and every request passes. Set `expectedHostnames` in production, and give `minScore`, `maxAgeSeconds` and `timeoutMs` as numbers: parse a value that comes from the environment.
+   A verifier is built at startup only when `http.bot.enabled` and at least one check are on. Until then a wrong option goes unnoticed, and every request passes. Set `expectedHostnames` in production.
 
 4. On the page, get a token with the check's action and send it in `x-bot-token`:
 
@@ -51,6 +54,19 @@ await fetch('/auth/login', { method: 'POST', headers: { 'content-type': 'applica
 ```
 
 When the answer is 400 `{ error: 'bot_check_failed', next: 'recaptcha-v2' }`, render the v2 widget and send its token with `x-bot-verifier: recaptcha-v2`.
+
+## Not in this package
+
+It does not render the captcha: the page loads Google's script and sends the token. It does not turn a check on: `http.bot` of `@spinajs/http` does, see [bot checks](../http/23-bot-check.md#configuration). It ships no other provider: extend `BotVerifier` for one ([custom implementation](../http/23-bot-check.md#services-and-extension-points)).
+
+## Verifiers
+
+- `RecaptchaV3Verifier`: reCAPTCHA v3, the invisible score check. A token passes at `score >= minScore` for the check's action.
+- `RecaptchaV2Verifier`: reCAPTCHA v2, the challenge captcha ("I'm not a robot" or invisible v2). It has no score or action.
+
+To use v2 as fallback, name its entry in the check's `fallback` ([recipe](recipes/02-fall-back-to-a-v2-challenge.md)).
+
+Both call the legacy `siteverify` endpoint, which keeps working for keys migrated to Google Cloud projects. The free tier is 10,000 assessments a month; above that, billing must be enabled.
 
 ## Options
 
@@ -144,6 +160,8 @@ export class OfficeRecaptchaVerifier extends RecaptchaV3Verifier {
 
 The constructors fill in no defaults. Code that creates a verifier itself, eg. a test, passes the options through `checkOptions()` first: `new RecaptchaV3Verifier(checkOptions(RecaptchaV3Verifier, options))`.
 
-## Recipes
+## Related packages
 
-Task-by-task guides with working code: [http-bot recipes](recipes/README.md).
+- [`@spinajs/http`](../http/23-bot-check.md): the `@BotCheck` guard, the `http.bot` configuration and the answers a refused client gets.
+- [`@spinajs/authn-http`](../authn-http/23-bot-checks.md): ships checks for login, registration, password reset and other anonymous routes, all off until you turn them on.
+- [`@spinajs/configuration`](../configuration/06-schema-validation.md#options-schemas): `@OptionsSchema` and `checkOptions()`, which check the options of each verifier.

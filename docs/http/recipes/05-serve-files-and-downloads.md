@@ -17,8 +17,7 @@ Send a stored file as a download or show it in the browser, with byte ranges, `E
 
 1. Add the provider in a config file of the app:
 
-```ts
-// src/config/files.ts
+```ts title="src/config/files.ts"
 import { join } from 'node:path';
 
 export default {

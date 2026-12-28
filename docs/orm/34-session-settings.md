@@ -104,8 +104,8 @@ For whole-application tenancy use [`@spinajs/tenancy-orm`](../tenancy-orm/06-row
 
 ## Related
 
-- [Query builder](05-query-builder.md#conditions-on-session-settings): the conditions that read a setting.
-- [Schema builder](09-schema-builder.md#row-level-security-policies): `createPolicy()`, `dropPolicy()` and `rowSecurity()`.
+- [Filtering](28-filtering.md#conditions-on-session-settings): the conditions that read a setting.
+- [Row level security](32-row-level-security.md): `createPolicy()`, `dropPolicy()` and `rowSecurity()`.
 - [Transactions](08-transactions.md): when a transaction begins and what a nested call does.
 - [Read replicas](24-read-replicas.md#session-settings-and-row-level-security): settings on a replica.
 - [`@spinajs/tenancy-orm`](../tenancy-orm/06-row-level-security.md): tenant isolation built on session settings.

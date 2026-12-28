@@ -4,14 +4,13 @@ import * as express from 'express';
 import type formidable from 'formidable';
 import type { Fields, Files } from 'formidable';
 import { Config, Configuration } from '@spinajs/configuration';
-import { Autoinject, DI, Injectable, NewInstance, isTypedArray, type IContainer, type TypedArray } from '@spinajs/di';
+import { DI, Injectable, NewInstance, isTypedArray, type IContainer, type TypedArray } from '@spinajs/di';
 import { fs, fsNative, getFs } from '@spinajs/fs';
 import { createReadStream, promises } from 'fs';
-import _ from 'lodash';
 import { Log, Logger } from '@spinajs/log-common';
 import { basename } from 'node:path';
 import { toArray } from '@spinajs/util';
-import { DataValidator, ValidationFailed } from '@spinajs/validation';
+import { ValidationFailed } from '@spinajs/validation';
 import { EntityTooLargeException } from '../exceptions.js';
 import { BadRequest, Exception, IOFail } from '@spinajs/exceptions';
 import { FileSystem } from "@spinajs/fs";
@@ -198,7 +197,7 @@ export class FromFile extends FromFormBase {
 
     // get incoming files
     const { Files } = this.FormData;
-    const files = toArray(Files[param.Name]);
+    const files = toArray(Files[param.Name] ?? []);
 
     if (uploadOptions.required && files.length === 0) {
       throw new ValidationFailed(`File ${param.Name} is required`, [
@@ -213,21 +212,7 @@ export class FromFile extends FromFormBase {
       ]);
     }
 
-    const uplFiles = files.map((f: formidable.File | undefined) => {
-
-     if(!f){
-        throw new ValidationFailed(`File ${param.Name} is required`, [
-          {
-            propertyName: param.Name,
-            message: 'Missing file',
-            keyword: 'required',
-            params: {},
-            schemaPath: '#/required',
-            instancePath: 'FormData',
-          },
-        ]);
-      }
-
+    const uplFiles = files.map((f: formidable.File) => {
       const uploadedFile: IUploadedFile = {
         Size: f.size,
         BaseName: basename(f.filepath),
@@ -307,8 +292,7 @@ export class FromFile extends FromFormBase {
 export class FromJSONFile extends FromFile {
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: Request, res: express.Response, route?: IRoute) {
     const data = await super.extract(callData, _args, param, req, res, route);
-    const files = this.FormData.Files[param.Name];
-    const file = files ? (Array.isArray(files) ? files[0] : files) : null;
+    const file = toArray(this.FormData.Files[param.Name])[0];
 
     if (!file) {
       throw new BadRequest('Missing JSON file');
@@ -367,14 +351,10 @@ export interface ICsvOptions {
 @Injectable()
 @NewInstance()
 export class FromCSV extends FromFormBase {
-  @Autoinject()
-  protected Validator!: DataValidator;
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<ICsvOptions>, req: Request, res: express.Response, route?: IRoute) {
     const data = await super.extract(callData, _args, param, req, res, route);
    
-    const files = this.FormData.Files[param.Name];
-    const file = files ? (Array.isArray(files) ? files[0] : files) : null;
+    const file = toArray(this.FormData.Files[param.Name])[0];
 
     if (!file) {
       throw new BadRequest('Missing csv file');

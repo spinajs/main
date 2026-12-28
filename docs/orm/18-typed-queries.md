@@ -143,3 +143,9 @@ The data shapes (`ModelData`, `PartialModel`, `PickRelations`, ...) are on [Mode
 - Strict projection: call a query scope declared with `this: ISelectQueryBuilder<Model[]>` **before** `select`, `columns` or an aggregate, because the projected builder no longer is an `ISelectQueryBuilder<Model[]>`.
 - Call query scopes **before** `populate()`. A scope declared with `this: ISelectQueryBuilder<Model[]>` after a populate makes TypeScript compare the narrowed builder with the whole `ISelectQueryBuilder<Model[]>`: about 20,000 type instantiations per model and relation set, against about 1,000 the other way round.
 - Strict projection: an exported function that returns a projected builder or row needs an explicit return type. Declaration files keep the narrowing types unevaluated, and a loose consumer would read them as the full model.
+
+## Related
+
+- [Query builder](05-query-builder.md): the methods the types describe.
+- [Scopes and builder extensions](16-scopes-and-builder-extensions.md): how to declare the methods you add to a builder.
+- [SQL helpers](17-sql-helpers.md#typed-raw-sql): types for a statement you write yourself.

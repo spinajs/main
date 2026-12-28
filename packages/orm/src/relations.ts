@@ -139,14 +139,6 @@ export abstract class NativeOrmRelation extends OrmRelation {
   protected _separator: string;
   protected _driver: OrmDriver;
 
-  public get Name() {
-    return this._description.Name;
-  }
-
-  public get Descriptor() {
-    return this._description;
-  }
-
   /** The query that selects the related rows: merged into the owning select for a to-one relation, run on its own otherwise. */
   public get RelationQuery(): ISelectQueryBuilder {
     return this._relationQuery;
@@ -173,7 +165,7 @@ export abstract class NativeOrmRelation extends OrmRelation {
     return alias;
   }
 
-  constructor(protected _container: Container, protected _query: ISelectQueryBuilder, protected _description: IRelationDescriptor, public parentRelation?: NativeOrmRelation) {
+  constructor(_container: Container, _query: ISelectQueryBuilder, _description: IRelationDescriptor, parentRelation?: NativeOrmRelation) {
     super(_container, _query, _description, parentRelation);
     this._targetModel = this._description.TargetModel;
     this._targetModelDescriptor = _paramCheck(() => extractModelDescriptor(this._targetModel), `Model ${this._targetModel?.name} does not have model descriptor set`);
@@ -191,8 +183,6 @@ export abstract class NativeOrmRelation extends OrmRelation {
       this._relationQuery.database(this._driver.Options.Database);
     }
   }
-
-  public abstract compile(): void;
 
   /** How this relation's query reaches the database. A relation that folds its query into another builder overrides it. */
   protected relationQueryExecution(): BuilderExecution {
@@ -419,7 +409,7 @@ export class OneToManyRelation extends NativeOrmRelation {
 
     this._relationQuery.Relations.forEach((r) => r.compile());
 
-    this._query.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
+    this._relationQuery.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
     this._query.attachMiddleware(new HasManyRelationMiddleware(this._relationQuery, this._description, ''));
 
     this._compiled = true;
@@ -522,7 +512,7 @@ export class ManyToManyRelation extends NativeOrmRelation {
         joinTableAlias: this.Alias,
         sourceTablePrimaryKey: this._description.JunctionModelTargetModelFKey_Name,
         joinTableDatabase: this._targetModelDescriptor.Driver?.Options.Database,
-        joinTableForeignKey: this._description.PrimaryKey,
+        joinTableForeignKey: this._description.ForeignKey,
         joinTableDriver: this._targetModelDescriptor.Driver!,
         relation: this._description,
       }

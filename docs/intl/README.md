@@ -1,8 +1,6 @@
 # `@spinajs/intl`
 
-Translates text phrases for SpinaJS apps. The `Intl` service loads phrase tables from translation sources (JSON and JS files by default), then answers `__()`, `__n()`, `__l()` and `__h()` calls, also exposed as global functions.
-
-It does **not** detect the request language: [`@spinajs/intl-http`](#related-packages) writes it into the request store, and this package only reads it through `guessLanguage()`. It does **not** format numbers, dates or currencies; use the native ECMAScript `Intl` for that.
+Translates the phrases of a SpinaJS app. The `Intl` service loads phrase tables from JSON and JS files, or from a source of your own, and returns the text or the plural form for a locale. Global functions such as `__()` do the same.
 
 ## Install
 
@@ -16,15 +14,12 @@ The package needs `@spinajs/configuration` (for `intl.defaultLocale` and `system
 
 | Feature | What it does |
 | --- | --- |
-| [Translating text](01-translating-text.md) | The `Intl` service, `__()`, `__l()`, `__h()`, the global functions, `intl.defaultLocale` and the fallback rules |
-| [Plural forms](02-plural-forms.md) | `__n()`: CLDR plural categories per locale and the interval syntax inside `other` |
-| [Translation sources](03-translation-sources.md) | `TranslationSource`, the shipped JSON and JS file sources, `system.dirs.locales`, merge order, adding your own source |
-| [Request language](04-request-language.md) | `guessLanguage()`, `defaultLanguage()`, `IIntlAsyncStorage` in `AsyncLocalStorage`, and the language-bound helpers `__translate*` for templates |
-| [Custom `Intl` service](05-custom-intl-service.md) | Replacing or extending the `Intl` service: DI registration, which methods to override, shipped alternatives |
-
-## Recipes
-
-Step-by-step guides for common tasks, from the first phrase file to plural forms, per-request language, your own phrase sources and missing translations: [intl recipes](recipes/README.md).
+| [Translating text](01-translating-text.md) | Translate a phrase into the current or a given locale, or into all loaded ones |
+| [Plural forms](02-plural-forms.md) | Pick the form of a phrase that fits a number, by the rules of the locale |
+| [Translation sources](03-translation-sources.md) | Load phrases from JSON and JS files, or write a source for a database or an API |
+| [Request language](04-request-language.md) | Read the language of the current request; needs `@spinajs/intl-http` or your own store |
+| [Custom `Intl` service](05-custom-intl-service.md) | Write your own `Intl` to change a rule or to use another translation engine |
+| [Recipes](recipes/README.md) | Step-by-step guides, from the first phrase file to plurals and missing translations |
 
 ## Quick start
 
@@ -58,6 +53,10 @@ async function main() {
 
 main();
 ```
+
+## Not in this package
+
+It does not detect the request language: [`@spinajs/intl-http`](../intl-http/README.md) writes it into the request store, and this package only reads it through `guessLanguage()`. It does not format numbers, dates or currencies; use the native ECMAScript `Intl` for that.
 
 ## Related packages
 

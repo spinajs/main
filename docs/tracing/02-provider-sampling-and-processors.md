@@ -28,6 +28,14 @@ With owner `'none'` no context manager is registered either, so the process has 
 
 `ensureTracing()` runs once per process. While the owner is not `'none'`, a second call returns the current state and ignores its options, also with `enabled: false`.
 
+## An OpenTelemetry SDK of your own
+
+When another OpenTelemetry SDK registered a tracer provider before SpinaJS starts tracing, `tracingState().owner` is `'external'`. SpinaJS starts nothing of its own, and every SpinaJS span goes to that SDK through the OpenTelemetry API. There is no hub then:
+
+- Add exporters, and `TenantSpanProcessor` of `@spinajs/tenancy-tracing`, to your SDK.
+- `useInMemorySpans()` refuses with `useInMemorySpans: tracing is owned by 'external'; add a processor to that SDK instead`.
+- `OtelTracing` of `@spinajs/telemetry-otel` warns and stays inactive.
+
 ## Options
 
 `TracingOptions` is what `ensureTracing()` takes. `readTracingOptions()` fills it from the [`tracing.*` keys](recipes/02-configure-tracing.md#configuration).
@@ -58,7 +66,7 @@ With owner `'none'` no context manager is registered either, so the process has 
 | `'never'` | Not recorded | Not recorded |
 
 > [!WARNING]
-> A span that is not recorded sends the trace flags `00`, also when the inbound `traceparent` said `01`. A service in id-only mode, or one that samples a trace out, therefore tells every service it calls not to sample. With a parent-based sampler those services record nothing for that trace. Attach an exporter in the first service of the chain, or use `'ratio'` in the ones behind it.
+> A span that is not recorded sends the trace flags `00`, also when the inbound `traceparent` said `01`. A service in id-only mode, or one that samples a trace out, therefore tells every service it passes the trace to not to sample. With a parent-based sampler those services record nothing for that trace. Attach an exporter in the first service of the chain, or use `'ratio'` in the ones behind it.
 
 ## `SpanProcessorHub`
 
@@ -80,13 +88,27 @@ The hub is the only span processor of the provider and forwards every span to th
 - The detach function flushes, then shuts the processor down. It rejects when either fails, for example because the collector is unreachable. Catch that in your shutdown code, or the steps after it do not run.
 - Nothing flushes the hub when the process stops. Whoever attached a processor detaches it: `OtelTracing` of `@spinajs/telemetry-otel` does it in `dispose()`, your own processors need a call in your shutdown code.
 
+## What tracing costs
+
+The budget is one id-only span (`startSpan` and `end`) under 1 µs. `packages/tracing/test/id-only-cost.test.ts` checks it when `SPINAJS_BENCH=1` is set. It times 100 000 spans per sample, takes the median of seven samples after three warm-up runs, and reports three numbers with the CPU, the Node version and the load average:
+
+| Measure | Budget |
+| --- | --- |
+| The OpenTelemetry API's no-op tracer (reference) | none |
+| Id-only mode | under 1 000 ns per span |
+| Recording, with one processor that drops every span | none, reported |
+
+## Bundled applications
+
+In a bundle (esbuild and similar) the tracer's version is `'unknown'`: the bundle ships no `package.json` of `@spinajs/tracing`. Every span then carries `'unknown'` as its instrumentation scope version; the tracer name stays `@spinajs`.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | How to replace or extend |
 | --- | --- | --- | --- |
 | Bootstrapper | `Bootstrapper` list | `TracingBootstrapper` | Call `ensureTracing()` or register your own SDK before the app boots; the bootstrapper then changes nothing |
 | Span output | `SpanProcessorHub`, one per process, from `tracingState().hub` | no processor | `hub.add(processor, options)` |
-| Sampler, propagator, context manager | not in DI | the ones above | [Bring your own SDK](README.md#an-opentelemetry-sdk-of-your-own) |
+| Sampler, propagator, context manager | not in DI | the ones above | [Bring your own SDK](#an-opentelemetry-sdk-of-your-own) |
 
 ## Related
 

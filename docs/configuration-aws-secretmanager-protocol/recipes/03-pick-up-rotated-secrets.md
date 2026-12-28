@@ -65,8 +65,7 @@ void main();
 
 With a config file such as:
 
-```js
-// config/partner.js
+```js title="config/partner.js"
 export default {
   partner: {
     apiKey: 'aws-secrets://partner/api-key',

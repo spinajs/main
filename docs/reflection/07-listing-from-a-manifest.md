@@ -1,6 +1,6 @@
 # Listing from a manifest
 
-An app that boots from `app.manifest.json` does not scan. The scan decorators then take the classes from the manifest section that lists the same files, so your code reads one property in both modes. This page shows which scans switch over, and the functions behind it for a package that lists classes itself. What a manifest is and how an app turns it on: [Runtime modes](../manifest/README.md#runtime-modes) and [Manifest settings](../configuration/12-manifest-settings.md).
+An app that boots from `app.manifest.json` does not scan. The scan decorators then take the classes from the manifest section that lists the same files, so your code reads one property in both modes. This page shows which scans switch over, and the functions behind it for a package that lists classes itself. What a manifest is and how an app turns it on: [Runtime modes](../manifest/04-runtime-modes.md) and [Manifest settings](../configuration/12-manifest-settings.md).
 
 ## Which scans use the manifest
 
@@ -29,7 +29,7 @@ A scan of your own key still needs `glob` in `require` mode. A section does not.
 | Which files are imported | Every file under the directories | The files of the section's entries, and the files the build recorded as `scanFiles` because they only register something |
 | What is listed | Every exported class | The classes the section names. A helper class next to them is not listed. |
 | A package that is not installed | Its directory is missing: logged and skipped | Its entries are skipped with a debug line. In `require`, a missing direct dependency of the app throws `ManifestMissing`. |
-| A file that fails to import | The property rejects with that error | The same |
+| A file that fails to import | The property rejects with a `ReflectionException` that names the file | The property rejects with the error the file threw |
 | A listed class the file does not export | does not occur | `ManifestMissing`: the manifest is older than the code |
 | Order | Directory by directory, sorted by path | The order of the manifest; see [`inScanOrder`](#use-it-in-your-own-package) |
 

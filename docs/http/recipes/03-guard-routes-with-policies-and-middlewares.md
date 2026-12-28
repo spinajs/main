@@ -187,8 +187,8 @@ Details: [Policies](../13-policies.md) and [Route middlewares](../14-route-middl
 - **Choose the guard per deployment.** `@Policy('metrics.auth.policy')` reads the name of a policy registered with `@Injectable(BasePolicy)` from configuration ([Policies](../13-policies.md#configuration)).
 - **Every route of the app.** List a middleware in `http.routes.middlewares` (`['NoStore']`, a class, or `{ service, options }`) to mount it on every route ([Global route middlewares](../14-route-middlewares.md#global-route-middlewares)).
 - **Answer early.** An `onBefore` that returns a `Response` answers the request; the action does not run.
-- **Wrap the whole route.** `onAround(invocation, proceed)` keeps one scope around the rest of the chain and sees every outcome ([Around middlewares](../14-route-middlewares.md#around-middlewares)).
-- **Cache headers.** `@Middleware(CacheControl, 300)` sets `Cache-Control: max-age=300` on successful GET replies and `no-store` on errors ([CacheControl and NoStore](../14-route-middlewares.md#built-in-cachecontrol-and-nostore)).
+- **Wrap the whole route.** `onAround(invocation, proceed)` keeps one scope around the rest of the chain and sees every outcome ([Around middlewares](../34-around-middlewares.md)).
+- **Cache headers.** `@Middleware(CacheControl, 300)` sets `Cache-Control: max-age=300` on successful GET replies and `no-store` on errors ([CacheControl and NoStore](../33-built-in-route-middlewares.md#cachecontrol-and-nostore)).
 - **Every request, also 404s and static files.** Use a [server middleware](../15-server-middlewares.md) instead.
 - **Users and permissions.** Sessions, tokens and role or permission checks come ready-made in [`@spinajs/authn-http`](../../authn-http/README.md) and [`@spinajs/authz-http`](../../authz-http/README.md), built on these same two seams.
 

@@ -17,8 +17,8 @@ Send every staging mail to a QA inbox with `redirectTo`, drop local mail with a 
 
 1. **Staging: redirect.** Add `redirectTo` to the connection in the staging config only. Every mail on it goes to the listed inboxes, and the subject records the real recipients.
 
-```ts sample
-// config/email.staging.ts in your app, built to email.staging.js
+```ts sample title="config/email.staging.ts"
+// built to email.staging.js
 const config = {
   email: {
     connections: [
@@ -43,8 +43,8 @@ A mail to four customers then arrives at `qa-inbox@acme.com` with the subject `[
 
 2. **Local: black hole.** Point the connection at `BlackHoleEmailSender`. It sends nothing and logs `Email <subject> sent to black hole`, but still reads every attachment, so a missing file or a refused read fails as it would in production.
 
-```ts sample
-// config/email.dev.ts in your app, built to email.dev.js
+```ts sample title="config/email.dev.ts"
+// built to email.dev.js
 const config = {
   email: {
     connections: [{ name: 'main', service: 'BlackHoleEmailSender' }],

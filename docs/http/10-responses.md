@@ -17,7 +17,7 @@ An action returns a `Response` object; the framework turns it into the HTTP answ
 
 1. Offers the formats enabled in `http.AcceptHeaders`, in this order: `json`, `html`, `xml`. JSON comes first so `*/*` or a missing `Accept` gets JSON.
 2. Picks the best with `req.accepts(offered)`, which honours the client's order and `q` values.
-3. **HTML**: downloads `template` from the `__fs_http_response_templates__` provider and renders it with `Templates` (pug), the data as the model. A missing template or a render error renders `serverError.pug` with status 500. When that fails too, or `serverError.pug` itself is missing, it answers 500 with `http.FatalTemplate` and a random 7-character ticket, or with plain text naming the ticket for a client that does not accept HTML. It logs one `error` line on the `http` logger with the ticket. The templates reach `lib/views` through the root `copy-static` step or the package's own `npm run build` (its `copy` script); a build that skips both, such as a bare `tsc -b`, has none.
+3. **HTML**: downloads `template` from the `__fs_http_response_templates__` provider and renders it with `Templates` (pug), the data as the model. A missing template or a render error renders `serverError.pug` with status 500. When that fails too, or `serverError.pug` itself is missing, it answers 500 with `http.FatalTemplate` and a random 7-character ticket, or with plain text naming the ticket when `http.FatalTemplate` is empty. It logs one `error` line on the `http` logger with the ticket. The templates reach `lib/views` through the root `copy-static` step or the package's own `npm run build` (its `copy` script); a build that skips both, such as a bare `tsc -b`, has none.
 4. **JSON**:
    - status 400 or above: runs the error [data transformer](12-data-transformers.md) named in `x-error-transform` (default `default-http-error-transform`);
    - an `x-data-transform` header: runs that data transformer;
@@ -362,7 +362,7 @@ An `execute()` that needs only part of the built-in work returns one of these. E
 
 A class that writes the body itself applies the options with `_setHeaders(res, options)` and `_setCoockies(res, options)` before it writes. `_setCoockies` signs the cookies marked `signed` and adds the defaults of `http.cookie.options`.
 
-`mergeVary(...values)` joins `Vary` values into one without duplicates.
+`mergeVary(...values)` returns the field names of several `Vary` values (`VaryValue`, a header value or `undefined`), each name once.
 
 ## Important behaviour
 

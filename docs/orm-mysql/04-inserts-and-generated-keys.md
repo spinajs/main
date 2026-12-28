@@ -70,26 +70,26 @@ No keys of its own. `MaxBindings` is `65535`, the server's prepared-statement li
 | Insert response mapper | `ServerResponseMapper` in the driver's child container; registered in `MySqlOrmDriver.resolve()`; resolved per insert | `MysqlServerResponseMapper` (exported) | | Extend `MysqlServerResponseMapper`, override `read(data, pkColumns?)` or `insertedKeys(response, insert)`, register `.as(ServerResponseMapper)` after `super.resolve()` in a driver subclass. |
 | Insert compiler | `InsertQueryCompiler`; `@NewInstance()`, constructor `(container, builder)` | `MySqlInsertQueryCompiler` | `SqlInsertQueryCompiler` (no `REPLACE`, `IGNORE`) | Extend `MySqlInsertQueryCompiler`, override `into()`, register `.as(InsertQueryCompiler)`. |
 | Upsert clause compiler | `OnDuplicateQueryCompiler`; constructor `(builder: OnDuplicateQueryBuilder)` | `SqlOnDuplicateQueryCompiler` | | Extend it and override `compile()`, register `.as(OnDuplicateQueryCompiler)`. |
-| Feature flags | `supportedFeatures()` on the driver | `{ events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | | Override in a driver subclass. |
+| Feature flags | `supportedFeatures()` on the driver | `{ events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, upsertConflict: 'anyUnique', tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | | Override in a driver subclass. |
 
 ### Insert response mapper: custom implementation
 
-Replace the mapper when you need the insert response to say more. This one logs inserts whose `RowsAffected` shows `ON DUPLICATE KEY UPDATE` changed an existing row (MySQL counts that row as 2).
+Replace the mapper when you need the insert response to say more. This one logs the upsert of a model that has no key yet when `RowsAffected` shows that `ON DUPLICATE KEY UPDATE` changed an existing row (MySQL counts that row as 2). An upsert of a model that holds its key, or of plain objects, does not ask for keys and logs nothing. It overrides `insertedKeys()`, which gets the insert: `read()` sees the numbers only, and a plain insert of two rows affects 2 rows too.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { ServerResponseMapper } from '@spinajs/orm';
+import { InsertQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
 import { MySqlOrmDriver, MysqlServerResponseMapper } from '@spinajs/orm-mysql';
 
 export class UpsertAwareResponseMapper extends MysqlServerResponseMapper {
-  public read(data: any) {
-    const response = super.read(data);
+  public insertedKeys(response: unknown, insert: InsertQueryBuilder) {
+    const { RowsAffected, LastInsertId } = this.read(response);
 
-    if (response.RowsAffected === 2 && response.LastInsertId > 0) {
-      console.info(`upsert updated an existing row (id ${response.LastInsertId})`);
+    if (insert.Update && insert.Values.length === 1 && RowsAffected === 2) {
+      console.info(`upsert updated an existing row (id ${LastInsertId})`);
     }
 
-    return response;
+    return super.insertedKeys(response, insert);
   }
 }
 
@@ -147,7 +147,7 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 - `LastInsertId` is `0` for a `uuid` or `assigned` key. Check `RowsAffected` to know an insert succeeded.
 - `onDuplicate(column)` ignores `column` on MySQL: `ON DUPLICATE KEY UPDATE` fires on a conflict with **any** primary or unique key.
 - An empty update list (`update([])`, or `insert(InsertBehaviour.InsertOrUpdate)` of a model with only key columns) compiles `` ON DUPLICATE KEY UPDATE `col` = `col` ``, with `col` the conflict column (without one, the first inserted column). A conflicting row is kept as it is; other errors of the row still fail, which `INSERT IGNORE` would turn into warnings. Under `FOUND_ROWS` the skipped row counts in `RowsAffected` (`1`). For a model with a single `AUTO_INCREMENT` key the clause is `` `Id` = LAST_INSERT_ID(`Id`) `` instead (see below), still a no-op, and the row's key is reported; otherwise `LastInsertId` is `0` and no key is reported. The conflicting row still activates the table's `BEFORE UPDATE` and `AFTER UPDATE` triggers and uses up an `AUTO_INCREMENT` value, as any `ON DUPLICATE KEY UPDATE` does.
-- `whenSame(column)` after `update([...])` writes each column as `` `col` = IF(`column` = VALUES(`column`), VALUES(`col`), `col`) ``, so a conflicting row of another owner keeps its values. The guard column itself is left out of the update list. See [Guarded upserts](../orm/05-query-builder.md#guarded-upserts).
+- `whenSame(column)` after `update([...])` writes each column as `` `col` = IF(`column` = VALUES(`column`), VALUES(`col`), `col`) ``, so a conflicting row of another owner keeps its values. The guard column itself is left out of the update list. See [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts).
 - `VALUES(col)` in the update list is deprecated since MySQL 8.0.20 and logs a warning; it still works.
 - `orReplace()` wins over `onDuplicate()`: with both, the statement is `REPLACE INTO` with no update clause. `REPLACE` deletes the old row and inserts a new one, so it fires delete triggers and cascades foreign keys.
 - A model whose only column is its `auto` key, inserted without a key, compiles `` INSERT INTO `t` () VALUES () ``: MySQL has no `DEFAULT VALUES`. `MySqlInsertQueryCompiler` overrides `keyOnlyColumns()` and `keyOnlyValues()` for it.
@@ -229,7 +229,7 @@ export async function countView(path: string, day: string) {
 
 ## Related
 
-- [Query builder](../orm/05-query-builder.md#insert-update-and-delete): `orIgnore()`, `orReplace()`, `onDuplicate()`.
+- [Insert, update and delete](../orm/29-insert-update-and-delete.md): `orIgnore()`, `orReplace()`, `onDuplicate()`.
 - [Model API](../orm/03-model-api.md): `Model.insert()`, `InsertBehaviour`.
 - [Unit of work](../orm/07-unit-of-work.md): why `save()` inserts row by row.
 - [Query compilers](../orm-sql/02-query-compilers.md): `SqlInsertQueryCompiler` and its hooks.

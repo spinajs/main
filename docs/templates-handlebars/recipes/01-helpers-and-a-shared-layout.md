@@ -45,8 +45,7 @@ Handlebars.registerHelper('hasRole', function (this: unknown, user: { roles?: st
 
 2. Write the layout as a partial. `{{> @partial-block}}` is where the calling template's body goes; `title` arrives as a hash argument. The built-in helpers work inside partials, and `@root.lang` is the render language there too.
 
-```handlebars
-{{!-- templates/partials/mail-layout.handlebars --}}
+```handlebars title="templates/partials/mail-layout.handlebars"
 <html lang="{{@root.lang}}">
   <body>
     <h1>{{title}}</h1>
@@ -58,8 +57,7 @@ Handlebars.registerHelper('hasRole', function (this: unknown, user: { roles?: st
 
 3. Write each mail as a body wrapped in the layout.
 
-```handlebars
-{{!-- templates/order-status.handlebars --}}
+```handlebars title="templates/order-status.handlebars"
 {{#> mail-layout title=(__ "Order %s" order.number)}}
   <p>{{__ "Hello %s" customer.name}} ({{initials customer.name}})</p>
   <p>{{__ "Status"}}: {{orderStatus order.status}}</p>
@@ -121,8 +119,7 @@ void main();
 - **Values every template needs** (brand name, support address) belong in the context, not in a helper: [Change or replace a shipped engine](../../templates/recipes/04-change-a-shipped-engine.md).
 - **Catch misspelled helper names at compile time** with `templates.handlebars.knownHelpersOnly: true`. List every helper the templates call in `knownHelpers`, built-ins and yours; `if`, `each`, `unless`, `with`, `lookup` and `log` are known without listing. A template calling an unlisted helper fails with `IOFail` before it is cached.
 
-```ts
-// config/templates.ts
+```ts title="config/templates.ts"
 export default {
   templates: {
     handlebars: {
@@ -140,7 +137,7 @@ export default {
 - **An optional last parameter receives `options`.** When a template omits it, Handlebars passes `HelperOptions` in its place; check for it before using the value.
 - **A missing partial throws** `The partial mail-layout could not be found` on render, not at startup. Register partials before the first render.
 - **Translating from a global locale.** Read the language from `options.data.root.lang`; a helper that uses `Intl.CurrentLocale` ignores the language passed to `Templates.render()`.
-- **A missing phrase renders its key.** `{{orderStatus "refunded"}}` without an `order.status.refunded` phrase renders `order.status.refunded`; see [Find and handle missing translations](../../intl/recipes/05-handle-missing-translations.md).
+- **A phrase that the default language lacks too renders its key.** `{{orderStatus "refunded"}}` without any `order.status.refunded` phrase renders `order.status.refunded`; see [Find and handle missing translations](../../intl/recipes/05-handle-missing-translations.md).
 
 ## See also
 

@@ -22,8 +22,7 @@ Write the application log to a file, archive it every night, zip the archives, a
 4. Choose what to keep: `retentionStrategies` runs each named strategy after every rotation, in order. `CountLogRetentionStrategy` keeps the newest `maxArchiveFiles`; `AgeLogRetentionStrategy` deletes archives older than `maxAge` seconds.
 5. Wrap the file target in `AutoFlushTarget`, so an `error` or worse is written at once instead of waiting for the buffer.
 
-```js
-// config/logger.prod.js
+```js title="config/logger.prod.js"
 export default {
   fs: {
     providers: [

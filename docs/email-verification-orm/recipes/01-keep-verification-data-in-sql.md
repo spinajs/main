@@ -11,7 +11,7 @@ Move the verdict cache and the domain lists of `@spinajs/email-verification` fro
 
 - Packages: `@spinajs/email-verification`, `@spinajs/email-verification-orm`, `@spinajs/orm` and your ORM driver, for example `@spinajs/orm-mysql`.
 - A connection in `db.Connections`, here named `main`. See [Connections](../../orm/01-connections.md) and [Connect to MySQL or MariaDB](../../orm-mysql/recipes/01-connect-to-mysql.md).
-- `npx spinajs migrate-up` in your deploy. See [Deploying migrations](../../orm/10-migrations.md#deploying-migrations).
+- `npx spinajs migrate-up` in your deploy. See [Deploying migrations](../../orm/31-running-migrations.md#deploying-migrations).
 
 ## Steps
 

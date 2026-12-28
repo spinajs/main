@@ -33,8 +33,9 @@ Without `--no-config` the whole suite runs. Suite: `npm test`.
 ## Where a change reaches further
 
 - **`SpinaAttr` names are data in customers' backends.** `CACHE_SPAN_ATTRIBUTES` in `packages/cache/src/trace.ts` is a
-  copy of some of them; also update the tables in `docs/tracing/README.md` and `01-span-attributes.md`.
+  copy of some of them; also update the table in `docs/tracing/01-span-attributes.md`.
 - **`authz.*` attributes** must stay enough to rebuild the explain request (`decisionAttributes` in
   `packages/authz/src/engine/tracing.ts`).
-- **The names and nesting of spans** across http, orm, queue and scheduler are asserted in `packages/tracing-e2e`.
+- **The names and nesting of spans** across http, orm, queue and scheduler are asserted in `packages/tracing-e2e` and
+  listed in `docs/tracing/04-framework-spans.md`.
 - `telemetry-otel` and `tenancy-tracing` plug into the hub.

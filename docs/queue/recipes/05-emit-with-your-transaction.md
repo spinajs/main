@@ -21,8 +21,7 @@ An order is saved and an `OrderPlaced` event is emitted. If the transaction roll
 3. Let the relay run. Every process that resolves `QueueService` runs one by default; it publishes right after each commit and every `tick` ms.
 4. Make consumers tolerate duplicates: the relay publishes at least once.
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   db: { DefaultConnection: 'orders' },
   queue: {

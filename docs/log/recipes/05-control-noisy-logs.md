@@ -22,8 +22,7 @@ Drop the lines nobody reads, collapse repeats, and cap the lines a client can tr
 3. Cap a noisy line with `RateLimitFilter`. Scope it with `logger`, `where`, `level` and `maxLevel`, so only that line is limited; split it into buckets with `key`.
 4. Give a sink its own limits with per-target `filters`. They apply to that target only; the console still gets everything.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 export default {
   logger: {
     filters: [

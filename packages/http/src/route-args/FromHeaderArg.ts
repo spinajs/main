@@ -3,7 +3,6 @@ import { IRouteParameter, IRouteCall, IRoute } from '../interfaces.js';
 import * as express from 'express';
 import { Injectable } from '@spinajs/di';
 import { ValidationFailed } from '@spinajs/validation';
-import _ from 'lodash';
 import { strictHeaderReader } from '../headers.js';
 import type { HeaderSource, StrictHeaderOptions } from '../headers.js';
 

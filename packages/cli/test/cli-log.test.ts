@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import sinon from 'sinon';
 
 import '@spinajs/log';
 import { InternalLoggerProxy } from '@spinajs/internal-logger';
@@ -11,6 +12,17 @@ describe('reportFatal', () => {
     const lines: string[] = [];
     await reportFatal(new Error('boom'), (line) => lines.push(line));
     expect(lines).to.deep.equal(['boom']);
+  });
+
+  it('gives the logger the error itself and a text that does not repeat its message', async () => {
+    const failure = new Error('cannot copy', { cause: new Error('access denied') });
+    const error = sinon.stub(resolveCliLog(), 'error');
+    try {
+      await reportFatal(failure, () => undefined);
+      expect(error.args).to.deep.equal([[failure, 'Command failed']]);
+    } finally {
+      error.restore();
+    }
   });
 
   it('leaves a commander error to the writeErr that already printed it', async () => {

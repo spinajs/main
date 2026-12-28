@@ -119,7 +119,7 @@ const orm = await DI.resolve(Orm);
 
 - Keep data access in main-process services and call them with `call`; use the renderer bridge for read-only, ad hoc statements.
 - Pass bindings as `params`, never build SQL from renderer input.
-- Resolve the main `Orm` before opening any window; `callOnOrmConnection` rejects until it is resolved. Resolving it fails until [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) has applied the migrations, so the tables exist before the renderer reads them.
+- Resolve the main `Orm` before opening any window; `callOnOrmConnection` rejects until it is resolved. Resolving it fails until [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) has applied the migrations, so the tables exist before the renderer reads them.
 
 ## Patterns and antipatterns
 

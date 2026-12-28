@@ -2,15 +2,65 @@
 import Default from '@astrojs/starlight/components/PageTitle.astro';
 import { statusLabel } from '@docs-platform/model/markdown-conventions';
 import { readDocMeta } from '../../content/doc-meta.ts';
-import MarkdownActions from '../MarkdownActions.astro';
+import { searchPlace, underTab, type Crumb } from '../../navigation/breadcrumb.ts';
+import { currentTab, siteTabs } from '../../navigation/shell.ts';
+import { HIT_LABELS, TAB_LABELS } from '../../navigation/tabs.ts';
+import Breadcrumb from '../Breadcrumb.astro';
+import Chip from '../ui/Chip.astro';
 
 const { entry } = Astro.locals.starlightRoute;
 const meta = readDocMeta(entry.data);
+const tabId = currentTab(entry);
+const tab: Crumb | undefined = tabId && (siteTabs.find(({ id }) => id === tabId) ?? { label: TAB_LABELS[tabId] });
+const isPackage = meta?.pageTemplate === 'package';
+const SCOPE = '@spinajs/';
+// The hero of a landing page prints the H1.
+const isLanding = entry.data.template === 'splash';
+// Nothing is above the landing page of a tab and the home page, whose id is empty in Starlight.
+const hasBreadcrumb = !isLanding && entry.id !== '' && tab?.url !== `/${entry.id}/`;
+const above = meta && tab ? underTab(tab, meta.breadcrumb) : [];
 ---
 
-<div class="dp-page-title">
-  <Default />
-  {meta?.kind && entry.id === meta.package && <span class="dp-kind" data-pagefind-ignore>{meta.kind}</span>}
-  {meta?.status && <span class={`dp-badge dp-badge--${meta.status.status}`} data-pagefind-ignore>{statusLabel(meta.status)}</span>}
-</div>
-{meta && <MarkdownActions rawUrl={meta.rawUrl} pkg={meta.package} />}
+{meta && hasBreadcrumb && <Breadcrumb above={above} current={entry.data.title} />}
+{
+  !isLanding && (
+    <div class="dp-page-title">
+      {isPackage && entry.data.title.startsWith(SCOPE) ? (
+        <h1 id="_top" class="package"><span>{SCOPE}</span><wbr />{entry.data.title.slice(SCOPE.length)}</h1>
+      ) : (
+        <Default />
+      )}
+      {isPackage && meta.kind && <span data-pagefind-ignore><Chip accent={meta.kind === 'Core'}>{meta.kind}</Chip></span>}
+      {meta?.status && <span class={`dp-badge dp-badge--${meta.status.status}`} data-pagefind-ignore>{statusLabel(meta.status)}</span>}
+    </div>
+  )
+}
+{meta && <span data-pagefind-filter={`package:${meta.package}`} hidden></span>}
+{/* Without hyphens: Pagefind splits "orm-postgres" into two words, and each package with one of them would match as well. */}
+{isPackage && <span data-pagefind-meta="package[data-package]" data-package={meta.package.replaceAll('-', '')} hidden></span>}
+{
+  tabId && (
+    <span data-pagefind-filter={`scope:${tabId}`} data-pagefind-meta="type[data-type], place[data-place]" data-type={isPackage ? 'Pkg' : HIT_LABELS[tabId]} data-place={searchPlace(above)} hidden></span>
+  )
+}
+
+<style>
+  .package {
+    color: var(--docs-text);
+    font: var(--docs-type-package-h1);
+    font-variant-ligatures: none;
+    letter-spacing: var(--docs-tracking-mono-h1);
+    overflow-wrap: anywhere;
+  }
+
+  .package > span {
+    color: var(--docs-headline-soft);
+  }
+
+  /* The design has less space above a package name than above other titles. */
+  @media (min-width: 50rem) {
+    :global(nav) + .dp-page-title:has(> .package) {
+      margin-top: 1.5rem;
+    }
+  }
+</style>

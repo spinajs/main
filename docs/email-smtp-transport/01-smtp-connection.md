@@ -58,8 +58,7 @@ Keys of one entry in `email.connections`. The `email` schema of `@spinajs/email`
 
 A key set from an environment variable that is not defined counts as not set, and so does a `ConfigVar` that reads `null`. A key that is not in the table, on the entry itself, is logged as a warning and passed on.
 
-```ts
-// config/email.ts
+```ts title="config/email.ts"
 export default {
   email: {
     defaultConnection: 'smtp-main',

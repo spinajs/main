@@ -1,6 +1,6 @@
-# Anonymous usage data
+# `@spinajs/usage`
 
-Spinajs apps send one small, anonymous event a day so the maintainers know how many projects use the framework and which packages they rely on. It decides which packages get attention and which versions still need support.
+Anonymous usage data: SpinaJS apps send one small event a day so the maintainers know how many projects use the framework and which packages they rely on. It decides which packages get attention and which versions still need support. Set `SPINAJS_USAGE_DISABLED=1` to [turn it off](#turning-it-off).
 
 ## What is sent
 
@@ -45,7 +45,7 @@ Any one of these switches it off. With a switch on there is no notice, no `git` 
 | `system: { usage: { enabled: false } }` in the app config | app |
 | `"disabled": true` in `usage.json` (see below) | machine |
 
-It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `JENKINS_URL`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `TEAMCITY_VERSION`), when the app environment is `test` (`--env test`, `APP_ENV=test`, or `NODE_ENV=test` with neither of the others set), and inside a test runner that defines global `describe` and `it` (mocha, jest, vitest with `globals: true`).
+It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `JENKINS_URL`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `TEAMCITY_VERSION`), when the app environment is `test` (`--env test`, `APP_ENV=test`, or `NODE_ENV=test` with neither of the others set), inside a test runner that defines global `describe` and `it` (mocha, jest, vitest with `globals: true`), and for `spinajs upgrade`, which does not load the app config and so cannot read its switch.
 
 `usage.json` lives in `%APPDATA%\spinajs` on Windows and in `$XDG_CONFIG_HOME/spinajs` or `~/.config/spinajs` elsewhere. It holds the machine id, the salt for the working-directory fallback, whether the notice was shown, and when each project last sent. If `usage.json` exists but cannot be parsed, nothing is sent and the file is left alone. If it cannot be written, nothing is sent either.
 

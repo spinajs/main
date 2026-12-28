@@ -1,0 +1,26 @@
+---
+/** The version these docs are for. A link to What's new: it stands between buttons, and that page tells what the version brings. */
+import { routeOf } from '@docs-platform/model/content-rules';
+import { release } from '../navigation/shell.ts';
+---
+
+{release !== undefined && <a class="version" href={routeOf(release.whatsNew).url}><span class="sr-only">Version </span>{release.label}</a>}
+
+<style>
+  .version {
+    display: inline-flex;
+    align-items: center;
+    height: 2.25rem;
+    padding-inline: 0.75rem;
+    border: var(--docs-border);
+    border-radius: var(--docs-radius);
+    color: var(--docs-text);
+    font: var(--docs-type-chip);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .version:hover {
+    border-color: var(--docs-control-line);
+  }
+</style>

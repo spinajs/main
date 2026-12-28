@@ -5,7 +5,7 @@ Five `spinajs` commands manage users from a shell: create, find, activate or dea
 ## How it works
 
 1. users' config adds `node_modules/@spinajs/users/lib/cli` (and the same one directory up) to `system.dirs.cli`, so `spinajs` discovers the commands.
-2. The CLI resolves only the command it runs. `RbacCliCommand` injects the `Orm`, which boots the ORM for that command alone and fails while a migration is pending (run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) first); listing commands (`--help`) opens no connection.
+2. The CLI resolves only the command it runs. `RbacCliCommand` injects the `Orm`, which boots the ORM for that command alone and fails while a migration is pending (run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) first); listing commands (`--help`) opens no connection.
 3. `execute()` calls the action and logs the result through the `rbac` logger.
 4. Errors are caught and logged (`Error while ...`), and the command sets `process.exitCode = 1`.
 
@@ -70,7 +70,7 @@ export class ReinviteUser extends RbacCliCommand {
 ## Important behaviour
 
 - A failed command logs the error and exits with code 1.
-- `rbac:user-create` runs as `SYSTEM`, so `AuthzAdmin`'s guard is skipped: anyone with shell access grants any assignable role.
+- `rbac:user-create` runs as `SYSTEM`, so `AuthzAdmin`'s guard is skipped: anyone with shell access grants any assignable role. The permission check still runs: a command that grants a role fails when `authz.permissions` does not declare `authz:assignments.manage`.
 - `rbac:user-find`, `-activate`, `-ban` and `-delete` do not run as `SYSTEM`. With an `@AccessResource` [user model](02-custom-user-model.md) their lookups are scoped to the CLI's principal.
 - `rbac:user-ban` and `rbac:user-activate` parse only the literal `true` (any case) as ban or activate.
 - `rbac:user-ban` takes `duration` in minutes; `ban()` itself takes seconds.

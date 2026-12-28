@@ -11,14 +11,14 @@ spinajs migrate-resolve --name AddInvoiceIndex_2026_10_02_09_00_00 --rolled-back
 
 1. `MigrateResolveCommand.execute(options)` calls `MigrateResolveCommand.action(options)` first. It throws `InvalidArgument` when both `--applied` and `--rolled-back` are given, or neither. No `Orm` is resolved and no connection is opened for a malformed command line.
 2. It calls [`resolveCliMigrator()`](06-cli-orm.md). An ordinary `DI.resolve(Orm)` runs the application's boot check, which rejects with `PendingMigrationsException` on a connection holding a failed row, so it would fail on the very row this command clears.
-3. It calls `migrator.Runner.resolve(name, action)` with `'applied'` or `'rolled-back'`. The runner finds the connection that owns the migration, takes that connection's run lock, so it waits for a run in progress, and forwards to its migration service. A run that crashed frees its lock as described in [Migrations: locking](../orm/10-migrations.md#locking): a session lock (postgres, mysql, mssql) at once, its marked row after 10 s, and an unmarked lock-table row (sqlite, `Lock.Mode: 'table'`) only after `Lock.StaleAfter`.
+3. It calls `migrator.Runner.resolve(name, action)` with `'applied'` or `'rolled-back'`. The runner finds the connection that owns the migration, takes that connection's run lock, so it waits for a run in progress, and forwards to its migration service. A run that crashed frees its lock as described in [Migrations: locking](../orm/31-running-migrations.md#locking): a session lock (postgres, mysql, mssql) at once, its marked row after 10 s, and an unmarked lock-table row (sqlite, `Lock.Mode: 'table'`) only after `Lock.StaleAfter`.
 4. The service refuses, with `OrmException`, a row that is neither failed nor interrupted: healthy, already resolved, or absent (message contains `not in failed state`). The error passes through unchanged.
 5. The runner throws `OrmException` when the migration is registered but its connection is not configured.
 6. On success the command logs, at `success` level:
    - `applied`: `Migration <name> is now recorded as applied. It will not run again.`;
    - `rolled-back`: `... recorded as rolled back. It is pending again and WILL run on the next migrate-up.`
 
-What each action writes to the tracking row is listed in [Migrations: recovering from a failed run](../orm/10-migrations.md#recovering-from-a-failed-run).
+What each action writes to the tracking row is listed in [Migrations: recovering from a failed run](../orm/31-running-migrations.md#recovering-from-a-failed-run).
 
 ## Options
 
@@ -37,7 +37,7 @@ Exactly one of `--applied` and `--rolled-back`. Neither the CLI nor the ORM can 
 | Result | Exit code |
 | --- | --- |
 | The outcome was recorded | `0` |
-| Both flags or neither, a row that is not failed or interrupted, a migration on an unconfigured connection | `-1` (255 on POSIX) |
+| Both flags or neither, a `--name` no migration is registered under, a row that is not failed or interrupted, a migration on an unconfigured connection | `-1` (255 on POSIX) |
 
 ## Services and extension points
 
@@ -84,7 +84,7 @@ DI.register(AuditedMigrateResolveCommand).as(MigrateResolveCommand);
 
 - **Resolve is a statement, not a check.** `--applied` on a change that is not in the database leaves the schema behind the tracking table, and nothing will notice.
 - **`--rolled-back` makes the migration pending again.** The next `migrate-up` runs it, from the top.
-- **An interrupted row is accepted too.** Use it when you know the killed run finished or never started its changes; otherwise the next `migrate-up` re-runs it silently.
+- **An interrupted row is accepted too.** Use it when you know the killed run finished or never started its changes; otherwise the next `migrate-up` re-runs it, with a warning.
 - **A failed row whose class no longer exists cannot be resolved.** Delete it from the tracking table by hand.
 - **A healthy row is never rewritten.** Running the same resolve twice fails the second time.
 
@@ -114,7 +114,7 @@ spinajs migrate-up
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { MigrateResolveCommand, MigrateUpCommand } from '@spinajs/orm-cli';
-import '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 /**
  * The index migration failed on a duplicate key. The data was cleaned by hand and
@@ -128,6 +128,7 @@ async function retryIndexMigration(): Promise<void> {
   await (await DI.resolve(MigrateResolveCommand)).execute({ name, rolledBack: true });
   await (await DI.resolve(MigrateUpCommand)).execute({ name });
 
+  await Log.flushAll();
   process.exit(process.exitCode ?? 0);
 }
 
@@ -137,5 +138,5 @@ void retryIndexMigration();
 ## Related
 
 - [Migration status](03-migration-status.md): finds failed and interrupted rows and prints these invocations.
-- [Migrations: migration states](../orm/10-migrations.md#migration-states): the row shapes.
+- [Migrations: migration states](../orm/31-running-migrations.md#migration-states): the row shapes.
 - [The CLI migrator](06-cli-orm.md): why this command can run on a blocked connection.

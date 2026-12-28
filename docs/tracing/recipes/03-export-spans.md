@@ -1,6 +1,6 @@
 # Send spans to a backend or the console
 
-Spans leave the process through span processors attached to the hub of `@spinajs/tracing`. Attach one and every span starts recording: the framework's and yours. This recipe prints spans to the console in development and stamps an attribute on every span with an enricher. For OTLP export to a tracing backend, use [`@spinajs/telemetry-otel`](../../telemetry-otel/README.md), which attaches its processor the same way.
+Spans leave the process through span processors attached to the hub of `@spinajs/tracing`. Attach one that is not an enricher, and the sampler decides which spans are recorded, the framework's and yours. This recipe prints spans to the console in development and stamps an attribute on every span with an enricher. For OTLP export to a tracing backend, use [`@spinajs/telemetry-otel`](../../telemetry-otel/README.md), which attaches its processor the same way.
 
 ## When to use
 

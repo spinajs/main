@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const SRC = /^packages\/([^/]+)\/src\//;
@@ -25,6 +25,32 @@ export function requiresChangeset(files, privatePackage = isPrivatePackage) {
   return publishedSrc && !norm.some((e) => e.status !== 'D' && CHANGESET.test(e.path));
 }
 
+/**
+ * The files that name a private package. Changesets throws when a public one is named next to it, and otherwise never
+ * deletes the file, so the release workflow would open version pull requests forever and not publish.
+ */
+export function namesPrivatePackage(changesets, privateNames) {
+  return changesets
+    .filter(({ text }) => {
+      const frontmatter = /^---\r?\n([\s\S]*?)---/.exec(text)?.[1] ?? '';
+      return [...frontmatter.matchAll(/^\s*["']([^"']+)["']\s*:/gm)].some(([, name]) => privateNames.has(name));
+    })
+    .map(({ file }) => file);
+}
+
+function readChangesets() {
+  const dir = new URL('../.changeset/', import.meta.url);
+  return readdirSync(dir)
+    .map((name) => `.changeset/${name}`)
+    .filter((file) => CHANGESET.test(file))
+    .map((file) => ({ file, text: readFileSync(new URL(`../${file}`, import.meta.url), 'utf8') }));
+}
+
+function privatePackageNames() {
+  const folders = readdirSync(new URL('../packages/', import.meta.url)).filter(isPrivatePackage);
+  return new Set(folders.map((name) => JSON.parse(readFileSync(new URL(`../packages/${name}/package.json`, import.meta.url), 'utf8')).name));
+}
+
 function changedFiles(base) {
   const out = execFileSync('git', ['diff', '--name-status', `${base}...HEAD`], { encoding: 'utf8' });
   return out
@@ -37,6 +63,12 @@ function changedFiles(base) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // The whole folder, not the diff: a package can turn private after its changeset was merged.
+  const wrong = namesPrivatePackage(readChangesets(), privatePackageNames());
+  if (wrong.length > 0) {
+    console.error(`These changesets name a private package, which is never released. Remove that package from the file, or the file:\n${wrong.join('\n')}`);
+    process.exit(1);
+  }
   const i = process.argv.indexOf('--base');
   const base = i >= 0 ? process.argv[i + 1] : 'origin/master';
   if (requiresChangeset(changedFiles(base))) {

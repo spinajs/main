@@ -36,7 +36,7 @@ Helpers exported by this package:
 | `extractWithFallback` | `(value, jsonPath: string, params, source, id) => unknown` | `extractValue` with `''` for a missing key, and `resolveFallback` applied to invalid JSON. |
 | `assignNested` | `(target, keys: string[], value) => void` | Write `value` at a nested key, creating objects on the way. Skips a key named `__proto__`, `constructor` or `prototype`. |
 | `TtlCache` | class | TTL cache with in-flight de-duplication. See [Caching](04-caching.md). |
-| `createSdkLogger` | `(source: string) => { trace, debug, info, warn, error }` | AWS SDK `logger` that writes to `InternalLogger`. |
+| `createSdkLogger` | `(source: string) => { trace, debug, info, warn, error }` | AWS SDK `logger` that writes to `InternalLogger`, without the output of a request. |
 
 ### ConfigVarProtocol: HashiCorp Vault KV v2
 
@@ -196,7 +196,7 @@ export class EnvJsonVarProtocol extends ConfigVarProtocol {
 
 ## Related
 
-- [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): change a shipped protocol instead of writing one.
+- [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): change a shipped protocol instead of writing one.
 - [Fallbacks and failures](03-fallbacks-and-failures.md): the semantics `resolveFallback()` gives your protocol.
 - [`@spinajs/configuration-common`](../configuration-common/README.md): the `ConfigVarProtocol` contract.
 - [`@spinajs/configuration`](../configuration/README.md): `loadProtocolVars()`, the caller of every protocol.

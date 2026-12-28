@@ -184,6 +184,7 @@ const config: ConfiguredOidc = {
       requiredClaims: {},
       authorizationParams: {},
       linking: { jit: false, byVerifiedEmail: false },
+      logout: { storeIdToken: false },
     },
   },
   redirects: { success: '/app', failure: '/login' },
@@ -194,7 +195,7 @@ const corp = options.providers.get('corp')!;
 console.log(corp.strategy, corp.scopes, corp.tokenEndpointAuth); // oidc:corp [ 'openid', 'email', 'profile' ] client_secret_basic
 ```
 
-`ConfiguredOidc` is the shape after the schema filled its defaults, so the sample sets `clockSkewSeconds`, `algorithms`, `requiredClaims`, `authorizationParams` and `linking` itself.
+`ConfiguredOidc` is the shape after the schema filled its defaults, so the sample sets `clockSkewSeconds`, `algorithms`, `requiredClaims`, `authorizationParams`, `linking` and `logout` itself.
 
 ## Related
 

@@ -1,8 +1,6 @@
 # `@spinajs/di`
 
-The dependency injection container of SpinaJS. It registers classes, factories and values under keys, builds instances with their dependencies, and keeps them for the lifetime you choose. Every other `@spinajs/*` package registers its services here, and you replace or extend them here.
-
-It does **not** load files or scan directories: a class is registered when its module is imported (decorators run) or when you call `DI.register()`. Directory loading is [`@spinajs/reflection`](../reflection/README.md); picking a service by a configuration value is [`@spinajs/configuration`](../configuration/README.md).
+The dependency injection container of SpinaJS. It registers classes, factories and values under keys, builds instances with their dependencies, and keeps them for the lifetime you choose. Most SpinaJS packages register their services here, and you replace or extend them here.
 
 ## Install
 
@@ -22,35 +20,47 @@ The decorators read TypeScript metadata. Set these in `tsconfig.json`:
 }
 ```
 
-`emitDecoratorMetadata` is optional when the app runs with a manifest (`spinajs build`, then `system.manifest.mode` `prefer` or `require`): the compiler records the types the metadata would have held. Keep `experimentalDecorators`. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
-
 The package imports `reflect-metadata` itself.
 
 ## Features
 
+### Basics
+
 | Feature | What it does |
 | --- | --- |
-| [Registering services](01-registering-services.md) | `DI.register()`, `@Injectable`, the `IBind` methods, how keys work, replacing and extending a registered service |
-| [Resolving services](02-resolving-services.md) | `resolve`, `get`, `has`, `resolveOptional`, constructor options, the strict check, sync and async results |
-| [Injection decorators](03-injection-decorators.md) | `@Inject`, `@Autoinject` and its options, `@LazyInject`, injection through inheritance |
-| [Lifetimes](04-lifetimes.md) | `@Singleton`, `@NewInstance`, `@PerChildInstance`, `@PerInstance`, `@PerInstanceCheck` and `IInstanceCheck` |
-| [Child containers](05-child-containers.md) | `child()`, per-scope overrides, which container owns a singleton, disposal, standalone and custom containers |
-| [Multiple implementations](06-multiple-implementations.md) | `Array.ofType`, `Array.chainOf`, injecting lists and maps, plugin-style extension |
-| [Named services](07-named-services.md) | `getRegisteredNames`, `resolveNamed`, named factories, `IMappableService` |
-| [Factories](08-factories.md) | Factory functions as registrations: arguments, lifetime, choosing an implementation at resolve time |
-| [Values and value maps](09-values-and-value-maps.md) | `asValue` and `asMapValue`: plain objects in the container, keyed lookups |
-| [Service lifecycle](10-service-lifecycle.md) | `SyncService`, `AsyncService`, `Bootstrapper`, `dispose()` |
-| [Custom injection decorators](11-custom-injection-decorators.md) | `AddDependency`, `AddDependencyForProperty`, `IToInject` with `resolveFunc`, `serviceFunc`, `mapFunc` |
-| [Container events](12-container-events.md) | `di.registered.*`, `di.resolved.*`, `di.dispose` and the built-in `EventEmitter` |
-| [Module loading](13-module-loading.md) | `DI.__spinajs_require__`, a custom `DI.IModuleLoader` under `__module_loader__` |
-| [Descriptor inheritance](14-descriptor-inheritance.md) | `getInheritedDescriptor` and `collapseInheritedDescriptor` for decorator authors |
-| [Utilities and types](15-utilities-and-types.md) | `sortByDependencies`, type guards, `getTypeName`, exceptions, `Class`, `Factory` and result types |
-| [Typed tokens](16-typed-tokens.md) | `token<T>(key)`, `Token<T>`, `asToken`; how the compiler and doctor read them |
-| [Inspecting a container](17-inspecting-a-container.md) | `describe()`: every registration with its lifetime, injections and state; `getCacheStats()` and other read-only views |
+| [Registering services](01-registering-services.md) | Put a class, factory or value under a key; replace a service another package ships |
+| [Resolving services](02-resolving-services.md) | Get an instance, read one that is already built, ask for one that may be missing |
+| [Injection decorators](03-injection-decorators.md) | Fill constructor arguments and properties, or resolve a property when it is read |
+| [Lifetimes](04-lifetimes.md) | Share one instance, or build one per resolve, per container or per set of options |
+| [Child containers](05-child-containers.md) | Give a tenant, a connection or a test its own services, and dispose them together |
 
-## Recipes
+### Choosing an implementation
 
-Step-by-step guides for common tasks, from replacing a service to per-tenant scopes and test doubles: [di recipes](recipes/README.md).
+| Feature | What it does |
+| --- | --- |
+| [Multiple implementations](06-multiple-implementations.md) | Build a plugin point: inject every class registered under a base as a list or a map |
+| [Named services](07-named-services.md) | Pick one class by its name, from configuration, a request or a command line flag |
+| [Factories](08-factories.md) | Build a service with a function: read the container, choose a class, wrap a client |
+| [Values and value maps](09-values-and-value-maps.md) | Store ready objects, such as settings or a client, and lookup tables keyed by name |
+| [Typed tokens](16-typed-tokens.md) | A string key that carries a type, for an interface, a settings object or a factory result |
+
+### Lifecycle
+
+| Feature | What it does |
+| --- | --- |
+| [Service lifecycle](10-service-lifecycle.md) | Run code when a service is built, when it is disposed and before the app starts |
+| [Container events](12-container-events.md) | React when a service is registered or first resolved, or when a container is disposed |
+
+### Extending
+
+| Feature | What it does |
+| --- | --- |
+| [Custom injection decorators](11-custom-injection-decorators.md) | Inject a computed value, a service named in configuration, or name your own lifetime |
+| [Descriptor inheritance](14-descriptor-inheritance.md) | For decorator authors: subclasses inherit the data your decorators store on a class |
+| [Module loading](13-module-loading.md) | Load modules from a bundle or from memory instead of from disk, with your own loader |
+| [Utilities and types](15-utilities-and-types.md) | Sort services by dependency; type guards, exceptions and the types behind `resolve()` |
+| [Inspecting a container](17-inspecting-a-container.md) | List every registration with its lifetime, what it injects and whether it is built |
+| [Recipes](recipes/README.md) | Step-by-step guides, from replacing a service to tenant scopes and test doubles |
 
 ## Quick start
 
@@ -82,6 +92,14 @@ class SignupService {
 const signup = DI.resolve(SignupService);
 console.log(signup.register('ann@example.com', 'secret'), ReversingHasher.name);
 ```
+
+## Not in this package
+
+It does not scan directories or import your service files for you: a class is registered when its module is imported and `@Injectable` runs, or when you call `DI.register()`. [`@spinajs/reflection`](../reflection/README.md) loads classes from directories, and [`@spinajs/configuration`](../configuration/README.md) picks a service by a configuration value.
+
+## Without decorator metadata
+
+`emitDecoratorMetadata` is optional when the app runs with a manifest (`spinajs build`, then `system.manifest.mode` `prefer` or `require`): the compiler records the types the metadata would have held. Keep `experimentalDecorators`. See [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md).
 
 ## Related packages
 

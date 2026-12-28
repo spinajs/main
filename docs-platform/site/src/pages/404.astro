@@ -1,0 +1,94 @@
+---
+/** The host answers with this page, and status 404, at every address without a page. So its links start with a slash. */
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Card from '../components/ui/Card.astro';
+import CardGrid from '../components/ui/CardGrid.astro';
+import Chip from '../components/ui/Chip.astro';
+import Hero from '../components/ui/Hero.astro';
+import Icon from '../components/ui/Icon.astro';
+import SearchButton from '../components/ui/SearchButton.astro';
+import { repoUrl } from '../navigation/shell.ts';
+---
+
+<StarlightPage frontmatter={{ title: 'Page not found', template: 'splash', pagefind: false }}>
+  <Hero label="404 · Page not found" title="Moved or renamed?" soft="This address has no page." art="band">
+    <Fragment slot="lead"><span class="address" data-address hidden>No page at <Chip /></span>Look for the page by its package or its topic, or start again from the docs home.</Fragment>
+    <SearchButton text="Search the docs" />
+    <ul class="dp-chips links not-content" role="list">
+      <li><a href="/"><Icon name="arrow-left" /> Docs home</a></li>
+      <li><a href="/packages/">All packages</a></li>
+      <li><a href={`${repoUrl}/issues/new`}>Report a broken link on GitHub</a></li>
+    </ul>
+    {/* Below the links: the cards arrive late and must not move them. */}
+    <section class="not-content" aria-labelledby="matches-label" data-matches hidden>
+      <h2 id="matches-label">Best matches</h2>
+      <CardGrid large>
+        <template><Card chip="Place" title="Title" href="/" note="/" action="Open" /></template>
+      </CardGrid>
+    </section>
+  </Hero>
+</StarlightPage>
+
+<script>
+  import { initNotFound } from '../scripts/not-found.ts';
+
+  // `astro dev` has no search index.
+  initNotFound().catch(() => undefined);
+</script>
+
+<style>
+  .address {
+    margin-bottom: 1.5rem;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-cell);
+  }
+
+  .address:not([hidden]) {
+    display: block;
+  }
+
+  .address > :global(.dp-chip) {
+    display: -webkit-inline-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    color: var(--docs-text);
+    font: inherit;
+    vertical-align: middle;
+  }
+
+  h2 {
+    margin-bottom: 1rem;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .links {
+    gap: 0.25rem 1.75rem;
+  }
+
+  .links a {
+    display: block;
+    padding-block: 0.25rem;
+    color: var(--docs-link);
+    font: var(--docs-type-small-link);
+    text-decoration: none;
+  }
+
+  .links a:hover {
+    text-decoration: underline;
+  }
+
+  @media (min-width: 72rem) {
+    /* Two lines, as in the design. */
+    :global(.hero:has([data-address]) h1) {
+      max-width: 44rem;
+    }
+
+    section {
+      padding-top: 1.25rem;
+    }
+  }
+</style>
