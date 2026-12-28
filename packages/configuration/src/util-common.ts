@@ -131,7 +131,7 @@ export function pickObjects(obj: { [key: string]: any }): [string, any][] {
  * @param fn
  * @returns
  */
-export function mapObject(obj: any, fn: (obj: any) => any) {
+function mapObject(obj: any, fn: (obj: any) => any) {
   if (!_.isPlainObject(obj)) return obj;
   return Object.keys(obj).reduce((acc: any, key: string) => {
     const value = obj[key];
@@ -146,4 +146,11 @@ export function mapObject(obj: any, fn: (obj: any) => any) {
     }
     return acc;
   }, {});
+}
+
+/** `config` with each object that holds a lazy value replaced by `wrap` of it; `system` is only copied. */
+export function wrapLazyTree(config: Record<string, unknown>, wrap: (obj: Record<string, unknown>) => Record<string, unknown>): Record<string, unknown> {
+  const lazily = (obj: Record<string, unknown>) => (Object.values(obj).some((v) => v instanceof ConfigVar) ? wrap(obj) : obj);
+  // The root is wrapped last: spreading a wrapped object reads every lazy value in it.
+  return lazily({ system: { ...(config.system as object) }, ...(mapObject(_.omit(config, ['system']), lazily) as object) });
 }
