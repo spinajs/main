@@ -67,7 +67,8 @@ export class BrowserFrameworkConfiguration extends Configuration {
   }
 
   public merge(path: string[] | string, value: unknown) {
-    mergeInto(this.get(path), value);
+    // `_.get()` also finds inherited keys: `__proto__` would hand out Object.prototype to write into.
+    if (_.has(this.Config, path)) mergeInto(this.get(path), value);
   }
 
   public async resolve(): Promise<void> {
