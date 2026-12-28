@@ -5,6 +5,7 @@ import { EntityTooLargeException } from './exceptions.js';
 import { bodyParserRefusal } from './body-parser-errors.js';
 import { effectiveParserOptions, jsonParser, textParser, urlencodedParser } from './body-parser-options.js';
 import type { IBodyParsersConfiguration } from './body-parser-options.js';
+import { underPath } from './util/under-path.js';
 
 /**
  * A body size limit for every request under `path`. See `http.bodyLimits`.
@@ -26,13 +27,6 @@ export function parseBodyLimit(limit: string): number {
   }
   return Math.floor(parseFloat(m[1]) * UNITS[(m[2] ?? 'b').toLowerCase()]);
 }
-
-// Express matches routes case-insensitively, so a rule must too.
-const underPath = (path: string, prefix: string): boolean => {
-  const p = path.toLowerCase();
-  const r = prefix.toLowerCase().replace(/\/+$/, '');
-  return r === '' || p === r || p.startsWith(`${r}/`);
-};
 
 function chain(handlers: express.RequestHandler[]): express.RequestHandler {
   return (req, res, next) => {

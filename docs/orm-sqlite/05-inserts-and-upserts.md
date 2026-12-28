@@ -83,9 +83,9 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | --- | --- | --- | --- | --- |
 | Insert compiler | `InsertQueryCompiler`, new instance, constructor `(container, builder)` | `SqliteInsertQueryCompiler` (exported) | `SqlInsertQueryCompiler` from `@spinajs/orm-sql` (no `RETURNING`, MySQL `IGNORE`) | Subclass; override `compile()`, `into()`, `returning()`, `upsort()`, `values()`, `columns()`, `autoIncrementPlaceholder()`. |
 | Upsert compiler | `OnDuplicateQueryCompiler`, new instance, constructor `(builder: OnDuplicateQueryBuilder)` | `SqliteOnDuplicateQueryCompiler` (exported) | `SqlOnDuplicateQueryCompiler` (MySQL `ON DUPLICATE KEY UPDATE`) | Subclass; override `compile()`. |
-| Insert response | `ServerResponseMapper`, new instance | `SqliteServerResponseMapper` (exported) | none; the base class throws `MethodNotImplemented` | Subclass `SqliteServerResponseMapper`; override `read(data, pkNames?)`, or `insertedKeys(response, insert)` for the keys of inserted rows. |
-| Model to row | `ModelToSqlConverter`, new instance | `SqliteModelToSqlConverter` (exported) | `StandardModelToSqlConverter` from `@spinajs/orm` | Subclass `SqliteModelToSqlConverter`; override `toSql(model)`. |
-| Plain object to row | `ObjectToSqlConverter`, new instance, registered by `OrmDriver.resolve()` | `StandardObjectToSqlConverter` | | Used by `Model.insert()` with plain objects; it already leaves out `undefined`. |
+| Insert response | `ServerResponseMapper`, one per connection | `SqliteServerResponseMapper` (exported) | none; the base class throws `MethodNotImplemented` | Subclass `SqliteServerResponseMapper`; override `read(data, pkNames?)`, or `insertedKeys(response, insert)` for the keys of inserted rows. |
+| Model to row | `ModelToSqlConverter`, one per connection | `SqliteModelToSqlConverter` (exported) | `StandardModelToSqlConverter` from `@spinajs/orm` | Subclass `SqliteModelToSqlConverter`; override `toSql(model)`. |
+| Plain object to row | `ObjectToSqlConverter`, one per connection, registered by `OrmDriver.resolve()` | `StandardObjectToSqlConverter` | | Used by `Model.insert()` with plain objects; it already leaves out `undefined`. |
 
 ### Upsert compiler: custom implementation
 
@@ -159,34 +159,35 @@ export class UniformRowsSqliteDriver extends SqliteOrmDriver {
 
 ### Insert response: custom implementation
 
-Count rows written per connection, eg. for an import report.
+Fail an insert that wrote no row, eg. because a `RAISE(IGNORE)` trigger skipped it, instead of leaving the model without a key.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { DbServerResponse, ServerResponseMapper } from '@spinajs/orm';
+import { InsertQueryBuilder, OrmException, ServerResponseMapper } from '@spinajs/orm';
 import { SqliteOrmDriver, SqliteServerResponseMapper } from '@spinajs/orm-sqlite';
 
-export class CountingResponseMapper extends SqliteServerResponseMapper {
-  public static RowsInserted = 0;
+export class StrictResponseMapper extends SqliteServerResponseMapper {
+  public insertedKeys(response: unknown, insert: InsertQueryBuilder) {
+    // orIgnore() may skip its row, an upsert may leave the stored row as it is
+    if (!insert.Ignore && !insert.Update && this.read(response).RowsAffected === 0) {
+      throw new OrmException('insert wrote no row');
+    }
 
-  public read(data: any, pkNames?: string[]): DbServerResponse {
-    const response = super.read(data, pkNames);
-    CountingResponseMapper.RowsInserted += response.RowsAffected;
-    return response;
+    return super.insertedKeys(response, insert);
   }
 }
 
-@Injectable('orm-driver-sqlite-counting')
+@Injectable('orm-driver-sqlite-strict')
 @NewInstance()
-export class CountingSqliteDriver extends SqliteOrmDriver {
+export class StrictSqliteDriver extends SqliteOrmDriver {
   public resolve() {
     super.resolve();
-    this.Container.register(CountingResponseMapper).as(ServerResponseMapper);
+    this.Container.register(StrictResponseMapper).as(ServerResponseMapper);
   }
 }
 ```
 
-The mapper runs for model inserts, unit-of-work saves and the write capture; a raw `driver.insert()` resolves with the driver's result without calling it.
+`insertedKeys()` runs for a model insert or unit-of-work save that waits for a key, and again for the write capture; `read()` runs up to several times per insert. Do not count rows in either. A raw `driver.insert()` resolves with the driver's result without calling the mapper.
 
 ### Model to row: custom implementation
 

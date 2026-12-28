@@ -269,8 +269,9 @@ export function extractValue(value: string | Buffer | undefined, jsonPath?: stri
   let parsed: unknown;
   try {
     parsed = JSON.parse(value.toString());
-  } catch (err) {
-    throw new Error(`Cannot extract '${jsonPath}': value is not valid JSON (${err instanceof Error ? err.message : String(err)})`);
+  } catch {
+    // the message of JSON.parse quotes the value, which is a secret
+    throw new Error(`Cannot extract '${jsonPath}': value is not valid JSON`);
   }
   return getByPath(parsed, jsonPath);
 }
@@ -292,7 +293,8 @@ export function extractWithFallback(value: string | Buffer | undefined, jsonPath
 }
 
 /**
- * Builds an AWS SDK compatible logger that forwards to {@link InternalLogger}.
+ * Builds an AWS SDK compatible logger that forwards to {@link InternalLogger}. The output of a request is left out:
+ * it holds the values, and the SDK does not mask the ones inside a list.
  *
  * @param source - the log source label eg. `AwsSecretsManagerVarProtocol`
  */
@@ -300,7 +302,7 @@ export function createSdkLogger(source: string) {
   return {
     trace: (msg: unknown) => InternalLogger.trace(msg as string, source),
     debug: (msg: unknown) => InternalLogger.debug(msg as string, source),
-    info: (msg: unknown) => InternalLogger.info(msg as string, source),
+    info: (entry: object) => InternalLogger.info({ ...entry, output: undefined }, source, source),
     warn: (msg: unknown) => InternalLogger.warn(msg as string, source),
     error: (msg: unknown) => InternalLogger.error(msg as string, source),
   };

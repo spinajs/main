@@ -3,7 +3,7 @@ import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { Autoinject } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { errorClassOf, InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { TokenService } from '@spinajs/authn/contracts';
 import type { TokenCreateOptions, TokenKind } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
@@ -32,7 +32,7 @@ function reasonOf(e: unknown): string {
     return (e as Error).message;
   }
   const code = (e as { code?: unknown } | null)?.code;
-  const name = e instanceof Error ? e.constructor.name : typeof e;
+  const name = errorClassOf(e);
   return typeof code === 'string' || typeof code === 'number' ? `${name} (${code})` : name;
 }
 

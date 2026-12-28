@@ -28,7 +28,6 @@ export interface RouteDefinition {
   params?: string[];
   query?: string[];
   body?: 'json' | 'multipart';
-  files?: string[];
   void?: boolean;
 }
 

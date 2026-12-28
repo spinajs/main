@@ -169,6 +169,12 @@ export abstract class QueueMessage implements IQueueMessage {
   public hydrate(payload: any) {
     Object.assign(this, payload);
 
+    // a message that travelled as JSON brings an ISO string
+    const createdAt: unknown = this.CreatedAt;
+    if (typeof createdAt === 'string') {
+      this.CreatedAt = DateTime.fromISO(createdAt);
+    }
+
     if (this.Headers) {
       this.Headers = { ...this.Headers };
     }
@@ -205,12 +211,6 @@ export abstract class QueueEvent extends QueueMessage {
 }
 
 /**
- * Jobs are executed only once even if multiple listeners waiting for it. usually used for single method call
- * or time consuming tasks, that need to checked for result and tracked
- *
- * Job results are preserved
- */
-/**
  * Optional richer progress metadata a job may report alongside the numeric
  * percentage - persisted to the job model and exposed by queue-http-progress.
  */
@@ -242,6 +242,12 @@ export interface IJobFailureContext {
   jobId: string;
 }
 
+/**
+ * One listener gets a job, even if several wait for it. Delivery is at least once, so `execute()` can run again.
+ * Usually used for single method call or time consuming tasks, that need to checked for result and tracked
+ *
+ * Job results are preserved
+ */
 export abstract class QueueJob extends QueueMessage implements IQueueJob {
   public JobId: string;
 
@@ -254,6 +260,7 @@ export abstract class QueueJob extends QueueMessage implements IQueueJob {
     super();
 
     this.Type = QueueMessageType.Job;
+    this.Persistent = true;
   }
 
   public abstract execute(progress: JobProgressCallback): Promise<unknown>;
@@ -354,33 +361,12 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
    * @returns the dead-letter channel, or undefined if none is configured
    */
   public getDeadLetterChannelForMessage(event: IQueueMessage | Constructor<QueueMessage>): string | undefined {
-    const eName = this.messageName(event);
-    const rOption = this.Routing?.[eName];
-
-    // a single route option may carry its own dead-letter channel
-    if (rOption && !_.isString(rOption) && !_.isArray(rOption) && rOption.deadLetterChannel) {
-      return rOption.deadLetterChannel;
-    }
-
-    // multiple routes - use the first one of this connection that declares a dead-letter channel
-    if (_.isArray(rOption)) {
-      const withDlq = this.ownRouteItems(rOption).find((x) => !_.isString(x) && x.deadLetterChannel) as IMessageRoutingOption | undefined;
-      if (withDlq) {
-        return withDlq.deadLetterChannel;
-      }
-    }
-
-    return this.Options.defaultQueueDeadLetterChannel;
+    return this.getRouteOption(event, 'deadLetterChannel') || this.Options.defaultQueueDeadLetterChannel;
   }
 
   /** Routing-level default retry count for a job, or undefined when none is configured. */
   public getMaxRetriesForMessage(event: IQueueMessage | Constructor<QueueMessage>): number | undefined {
-    const eName = this.messageName(event);
-    const rOption = this.Routing?.[eName];
-    const entries: (string | IMessageRoutingOption | undefined)[] = _.isArray(rOption) ? this.ownRouteItems(rOption) : [rOption];
-
-    const declared = entries.find((x) => x && !_.isString(x) && x.maxRetries !== undefined) as IMessageRoutingOption | undefined;
-    return declared?.maxRetries;
+    return this.getRouteOption(event, 'maxRetries');
   }
 
   /** The first own routing entry of the message that declares `key`. */
@@ -403,11 +389,12 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     const options = Reflect.getMetadata('queue:options', event);
     const eName = this.messageName(event);
     const isJob = (event as IQueueMessage).Type ? (event as IQueueMessage).Type === QueueMessageType.Job : options ? options.type === 'job' : false;
+    const defaultChannel = (isJob ? this.Options.defaultQueueChannel : this.Options.defaultTopicChannel)!;
     const rOption = this.Routing?.[eName];
 
     if (!rOption) {
       this.Log.warn({ eventName: eName }, 'No routing for event ${eventName} found, using default channel');
-      return [isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!];
+      return [defaultChannel];
     }
 
     if (_.isString(rOption)) {
@@ -415,18 +402,10 @@ export abstract class QueueClient extends AsyncService implements IInstanceCheck
     }
 
     if (_.isArray(rOption)) {
-      return _.uniq(
-        this.ownRouteItems(rOption).map((x): string => {
-          if (_.isString(x)) {
-            return x;
-          }
-
-          return x.channel ?? (isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!);
-        }),
-      );
+      return _.uniq(this.ownRouteItems(rOption).map((x) => (_.isString(x) ? x : x.channel ?? defaultChannel)));
     }
 
-    return [rOption.channel ?? (isJob ? this.Options.defaultQueueChannel! : this.Options.defaultTopicChannel!)];
+    return [rOption.channel ?? defaultChannel];
   }
 
   /**
@@ -471,7 +450,8 @@ export interface IQueueConfiguration {
   /**
    * Skip re-executing a job whose {@link JobModel} is already in a terminal state
    * ( `success` or `dead` ). Messaging is at-least-once, so duplicates happen on
-   * consumer crash and on broker failover - dedup keeps jobs idempotent.
+   * consumer crash and on broker failover - dedup keeps jobs idempotent. A repeating job
+   * ( `ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat` ) is never skipped: its repeats share one JobId.
    *
    * Defaults to `true`.
    */
@@ -479,7 +459,7 @@ export interface IQueueConfiguration {
 
   /**
    * Suppress duplicate deliveries of an event per named subscription ( `subscriptionId` ), keyed by MessageId, through
-   * `@spinajs/idempotency`. Off by default in 4.x; `deduplicate: false` turns it off too. Handling stays at-least-once:
+   * `@spinajs/idempotency`. Off by default; `deduplicate: false` turns it off too. Handling stays at-least-once:
    * see docs/queue/12-event-deduplication.md.
    */
   deduplicateEvents: boolean;
@@ -493,7 +473,7 @@ export interface IQueueConfiguration {
    */
   retention: IQueueRetentionOptions;
 
-  /** Transactional outbox; off by default in 4.x. See docs/queue/10-outbox.md. */
+  /** Transactional outbox; off by default. See docs/queue/10-outbox.md. */
   outbox: IQueueOutboxConfig;
 
   /**
