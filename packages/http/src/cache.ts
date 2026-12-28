@@ -146,7 +146,7 @@ export class DefaultControllerCache extends AsyncService {
       return this.extractParametersAtRuntime(controller);
     }
 
-    const file = resolvePath(controller.file.replace('.js', '.d.ts'));
+    const file = declarationFileOf(controller);
     // Both entries are keyed by the source hash, the class and the package version - see the Version field. Parameters
     // go through the same extractAll() as the documentation, so both go stale the same way when the extractor changes.
     const { params: paramHash, doc: docHash } = await this.entryKeys(controller, file);
@@ -209,7 +209,7 @@ export class DefaultControllerCache extends AsyncService {
       return { className: controller.name, methods: {} };
     }
 
-    const file = resolvePath(controller.file.replace('.js', '.d.ts'));
+    const file = declarationFileOf(controller);
     const { doc: docHash } = await this.entryKeys(controller, file);
 
     if (!(await this.CacheFS.exists(docHash))) {
@@ -662,6 +662,8 @@ export class DefaultControllerCache extends AsyncService {
     return { type: 'object', description: name };
   }
 }
+
+const declarationFileOf = (controller: ClassInfo<BaseController>): string => resolvePath(controller.file.replace(/\.js$/, '.d.ts'));
 
 /** Rightmost identifier of an entity name. */
 function entityNameRight(name: TS.EntityName): string {
