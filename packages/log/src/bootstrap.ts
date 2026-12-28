@@ -30,38 +30,28 @@ function exitAfterFlush(): void {
 // `inspect` shows the reason's fields and never throws, as `String()` does for a null-prototype object.
 const asError = (reason: unknown): Error => (reason instanceof Error || types.isNativeError(reason) ? reason : new Error(inspect(reason), { cause: reason }));
 
-const uncaughtExceptionHandler = (thrown: unknown) => {
-  const err = asError(thrown);
-  // if we have configuration resolved, we can assume that logger can read configuration
-  // so log to default log
-  // if not log to console
+function reportAndExit(what: string, err: Error, write: (log: Log) => void): void {
+  // the logger needs its configuration; before that only the console is there
   if (DI.has(Configuration)) {
-    const log = DI.resolve(Log, ["process"]);
-    log.fatal(err, "Unhandled exception occured");
+    write(DI.resolve(Log, ["process"]));
   } else {
-    console.error("Unhandled exception: \n reason: " + err.message + " \n stack:" + err.stack);
+    console.error(`Unhandled ${what}: \n reason: ${err.message} \n stack:${err.stack}`);
   }
 
   // With exitOnUncaught off the process keeps running, which also stops Node from exiting with 1: a failed boot (an
   // invalid configuration) must still not end with 0.
   process.exitCode = 1;
   exitAfterFlush();
+}
+
+const uncaughtExceptionHandler = (thrown: unknown) => {
+  const err = asError(thrown);
+  reportAndExit("exception", err, (log) => log.fatal(err, "Unhandled exception occured"));
 };
 
 const unhandledRejection = (rejected: unknown, p: Promise<unknown>) => {
   const reason = asError(rejected);
-  // if we have configuration resolved, we can assume that logger can read configuration
-  // so log to default log
-  // if not log to console
-  if (DI.has(Configuration)) {
-    const log = DI.resolve(Log, ["process"]);
-    log.fatal({ error: reason, promise: p }, "Unhandled rejection at Promise ${promise}");
-  } else {
-    console.error("Unhandled rejection: \n reason: " + reason.message + " \n stack:" + reason.stack);
-  }
-
-  process.exitCode = 1;
-  exitAfterFlush();
+  reportAndExit("rejection", reason, (log) => log.fatal({ error: reason, promise: p }, "Unhandled rejection at Promise ${promise}"));
 };
 
 // Guard so a double bootstrap ( eg. re-run in the same process ) does not
@@ -100,9 +90,8 @@ export class LogBotstrapper extends Bootstrapper {
     // Best-effort teardown drain: on a CLEAN process exit, force-flush every
     // logger's targets so buffered File / Loki / OTLP entries are written out.
     // beforeExit does NOT run on hard exits ( process.exit / signals / crashes ),
-    // so this only catches clean drains. Node-only ( guard mirrors
-    // internal-logger ); do not double-register.
-    if (!beforeExitAttached && typeof process !== "undefined" && typeof process.on === "function") {
+    // so this only catches clean drains. Do not double-register.
+    if (!beforeExitAttached) {
       beforeExitAttached = true;
       process.on("beforeExit", () => {
         void Log.flushAll();
