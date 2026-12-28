@@ -1,5 +1,6 @@
 import { CliCommand, Command, Option } from '@spinajs/cli';
 import { LazyInject } from '@spinajs/di';
+import { fsService } from '@spinajs/fs';
 import * as fs from 'fs';
 import { Logger, Log } from '@spinajs/log-common';
 import { EmailService, IEmail } from './../index.js';
@@ -18,7 +19,12 @@ interface EmailOptions {
   scheduleRepeat?: number;
 }
 
-@Command('email-send', 'Sends email, mainly for testing purpose or scheduled tasks')
+@Command({
+  nameAndArgs: 'email-send',
+  description: 'Sends email, mainly for testing purpose or scheduled tasks',
+  // In this order: the senders of EmailService look up email.templateFs.
+  dependencies: [fsService, EmailService],
+})
 @Option('-c, --connection [connection]', true, 'name of connection')
 @Option('-f, --from [from]', true, 'from email')
 @Option('-t, --to [to]', true, 'receipients, can be many ( comma separated )')
