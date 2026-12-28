@@ -99,33 +99,35 @@ export class OrdersController extends BaseController {
 }
 ```
 
-4. On the client, draw one random UUID per operation and send it with every attempt of that operation:
+4. On the client, draw one random UUID per operation and send it with every attempt of that operation. Repeat after a lost answer, a 5xx, 408, 409, 425 or 429; every other refusal is final:
 
 ```ts sample
 import { randomUUID } from 'node:crypto';
 
+const RETRYABLE = new Set([408, 409, 425, 429]);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function placeOrder(order: { sku: string; quantity: number }): Promise<unknown> {
   const key = randomUUID();
 
   for (let attempt = 1; attempt <= 5; attempt++) {
+    let res: Response | undefined;
     try {
-      const res = await fetch('https://shop.example.com/orders', {
+      res = await fetch('https://shop.example.com/orders', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'idempotency-key': key },
         body: JSON.stringify(order),
       });
-      if (res.status === 409) {
-        // The first attempt is still running.
-        await sleep(Number(res.headers.get('retry-after') ?? '1') * 1000);
-        continue;
+      if (res.ok) {
+        return await res.json();
       }
-      return await res.json();
     } catch {
       // The answer was lost: send the same request with the same key again.
-      await sleep(attempt * 500);
     }
+    if (res && !res.ok && res.status < 500 && !RETRYABLE.has(res.status)) {
+      throw new Error(`order refused with ${res.status}`);
+    }
+    await sleep(Number(res?.headers.get('retry-after') ?? attempt * 0.5) * 1000);
   }
   throw new Error('order not confirmed');
 }
@@ -151,6 +153,7 @@ curl -i -X POST localhost:3000/orders -H "idempotency-key: $KEY" -H 'content-typ
 | repeat of a completed key | the stored status, body and route headers, plus `Idempotent-Replayed: true` |
 | repeat while the first still runs | 409 `idempotency.in-flight` with `Retry-After` |
 | repeat with another body or URL | 422 `idempotency.key-reuse` |
+| a claim inside a database transaction that lost a deadlock or serialization check | 409 `idempotency.claim-conflict` with `Retry-After: 1` |
 | 5xx, 401, 403, 408, 425 or 429 reply, or a reply that is not JSON | not stored; the key is released, so a retry runs the route again |
 
 - A key belongs to one route and one principal: the same key from two users runs twice. Anonymous callers share one key space, so they must send a random UUID (v4 or v7), or get 400 `idempotency.key-not-random`.
