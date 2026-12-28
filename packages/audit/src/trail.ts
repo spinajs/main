@@ -39,6 +39,18 @@ function ownEvents(config: TrailConfig, reader: AuditReader, lookup: string, eve
   return events;
 }
 
+// A reader written before AuditFilter.beforeSeq ignores it and would hand the same page out again.
+function belowSeq(config: TrailConfig, reader: AuditReader, beforeSeq: number | undefined, events: readonly StoredAuditEvent[]): readonly StoredAuditEvent[] {
+  if (beforeSeq !== undefined && events.some((e) => e.seq >= beforeSeq)) throw new AuditNotSupported(`audit: the reader ${reader.constructor.name} of trail ${quoted(config.name)} does not filter by beforeSeq`);
+  return events;
+}
+
+function oneConnection(config: TrailConfig, operation: string, query: AuditQuery): void {
+  if (query.beforeSeq !== undefined && query.source === undefined) {
+    throw new AuditConfigError(`audit: beforeSeq is a position on one connection, and ${operation} reads trail ${quoted(config.name)} on every connection its reader walks; pass query.source to read one of them`);
+  }
+}
+
 function pageLimit(query: AuditQuery): number {
   const limit = query.limit ?? DEFAULT_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new AuditConfigError(`audit: limit must be an integer from 1 to ${MAX_LIMIT}`);
@@ -48,8 +60,9 @@ function pageLimit(query: AuditQuery): number {
 /** One page of a trail by `seq`, oldest first unless `query.order` is 'desc'; `limit` defaults to 100 and is at most 1000. */
 export async function listAudit(config: TrailConfig, operation: string, by: Pick<AuditFilter, 'actor' | 'subject' | 'subjectType' | 'traceId' | 'dataSubject'>, query: AuditQuery = {}, container: IContainer = DI.RootContainer): Promise<readonly StoredAuditEvent[]> {
   const limit = pageLimit(query);
+  const reader = await readerOf(config, operation, container);
   // `query.subjectType` travels in the spread; a `by` that names one wins.
-  return (await readerOf(config, operation, container)).list(config, { ...query, ...by, order: query.order === 'desc' ? 'desc' : 'asc', limit });
+  return belowSeq(config, reader, query.beforeSeq, await reader.list(config, { ...query, ...by, order: query.order === 'desc' ? 'desc' : 'asc', limit }));
 }
 
 export class StoreAuditTrail implements AuditTrail {
@@ -73,13 +86,17 @@ export class StoreAuditTrail implements AuditTrail {
   }
 
   async *sinceEach(seq: number, query: AuditQuery = {}): AsyncGenerator<AuditPage> {
+    oneConnection(this.config, 'sinceEach', query);
     const afterSeq = Math.max(seq, query.afterSeq ?? seq);
     if (afterSeq > 0 && query.source === undefined) {
       throw new AuditConfigError(`audit: afterSeq is a position on one connection, and sinceEach reads trail ${quote(this.config.name)} on every connection its reader walks; pass query.source to resume one of them`);
     }
     const limit = pageLimit(query);
     const reader = await readerOf(this.config, 'sinceEach', this.container);
-    yield* reader.listEach(this.config, { ...query, afterSeq, order: 'asc', limit });
+    for await (const page of reader.listEach(this.config, { ...query, afterSeq, order: 'asc', limit })) {
+      belowSeq(this.config, reader, query.beforeSeq, page.events);
+      yield page;
+    }
   }
 
   async forget(subject: AuditSubject, source?: string): Promise<number> {
@@ -96,15 +113,16 @@ export class StoreAuditTrail implements AuditTrail {
     const lookup = dataSubjectLookup(this.config, dataSubject, this.container);
     const filter: AuditFilter = { ...query, ...(source === undefined ? {} : { source }), dataSubject: lookup, order: query.order === 'desc' ? 'desc' : 'asc', limit: pageLimit(query) };
     const reader = await readerOf(this.config, 'about', this.container);
-    return ownEvents(this.config, reader, lookup, await reader.list(this.config, filter));
+    return belowSeq(this.config, reader, query.beforeSeq, ownEvents(this.config, reader, lookup, await reader.list(this.config, filter)));
   }
 
   async *aboutEach(dataSubject: string, query: AuditQuery = {}): AsyncGenerator<AuditPage> {
+    oneConnection(this.config, 'aboutEach', query);
     const lookup = dataSubjectLookup(this.config, dataSubject, this.container);
     const limit = pageLimit(query);
     const reader = await readerOf(this.config, 'aboutEach', this.container);
     for await (const page of reader.listEach(this.config, { ...query, dataSubject: lookup, order: 'asc', limit })) {
-      yield { ...page, events: ownEvents(this.config, reader, lookup, page.events) };
+      yield { ...page, events: belowSeq(this.config, reader, query.beforeSeq, ownEvents(this.config, reader, lookup, page.events)) };
     }
   }
 

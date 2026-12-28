@@ -96,7 +96,7 @@ export async function forward(lastSeq: number, send: (events: readonly StoredAud
 
 `trail(name)` resolves the trail's store and asks it for its reader; `TableAuditReader` of `@spinajs/audit-orm` queries the trail table through the indexes the migration created: `(subject_type, subject_id, seq)`, `(subject_type, seq)`, `(actor, seq)`, `trace_id` and `at`.
 
-Every `AuditQuery` takes `kinds`, `actions`, `subjectType`, `from` and `to` (both inclusive, on `at`), `afterSeq`, `order`, `limit` and `source`. A read returns `StoredAuditEvent`s: the event plus `seq`, its position in the table, and `redacted`, true when an erasure blanked its `data`. The payload comes back as canonical JSON, keys sorted. Details: [Reading the trail](../02-reading-the-trail.md).
+Every `AuditQuery` takes `kinds`, `actions`, `subjectType`, `from` and `to` (both inclusive, on `at`), `afterSeq`, `beforeSeq`, `order`, `limit` and `source`. A read returns `StoredAuditEvent`s: the event plus `seq`, its position in the table, and `redacted`, true when an erasure blanked its `data`. The payload comes back as canonical JSON, keys sorted. Details: [Reading the trail](../02-reading-the-trail.md).
 
 ## Variations
 
@@ -112,8 +112,8 @@ Every `AuditQuery` takes `kinds`, `actions`, `subjectType`, `from` and `to` (bot
 - **Deferred events show up late.** On a `continue` trail an event is written about one second after `record()` returned. A read right after the call may miss it.
 - **Inside a tenant scope** a read of a table trail throws `NotSupported` when `@spinajs/tenancy-orm` is installed: the table holds every tenant's events. Read with no scope or in `runAcrossTenants(reason)`, and filter on `event.tenant`.
 - **Exact matching.** Subjects and actors compare byte for byte: `ABC` is not `abc`, and `'42 '` is not `'42'`.
-- **`limit` above 1000** is refused with `AuditConfigError`; page with `since()` or `afterSeq`.
-- **A merged read refuses `afterSeq`.** When the model's connection is not the trail's, `Model.audit()` reads both and merges by `at`; pass `source` to page one of them.
+- **`limit` above 1000** is refused with `AuditConfigError`; page with `since()` or `afterSeq`, or newest first with `order: 'desc'` and `beforeSeq` ([Newest first, page by page](../02-reading-the-trail.md#newest-first-page-by-page)).
+- **A merged read refuses `afterSeq` and `beforeSeq`.** When the model's connection is not the trail's, `Model.audit()` reads both and merges by `at`; pass `source` to page one of them.
 
 ## See also
 

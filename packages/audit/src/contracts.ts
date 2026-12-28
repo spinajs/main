@@ -136,6 +136,7 @@ export interface AuditFilter {
   /** The person the events are about; compared exactly, as `subject`. */
   readonly dataSubject?: string;
   readonly afterSeq?: number;
+  readonly beforeSeq?: number;
   readonly from?: Date;
   readonly to?: Date;
   readonly order: 'asc' | 'desc';
@@ -319,6 +320,8 @@ export abstract class AuditEventSink {
 
 export interface AuditQuery {
   readonly afterSeq?: number;
+  /** Only events with `seq` below it: the cursor of a newest-first page. A position on one connection, like `afterSeq`. */
+  readonly beforeSeq?: number;
   /** Default 100, at most 1000. */
   readonly limit?: number;
   readonly kinds?: readonly AuditKind[];
@@ -346,7 +349,7 @@ export interface AuditTrail {
   since(seq: number, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
   /**
    * The events after `seq` on every connection the trail's reader walks (`AuditReader.listEach`), page by page; `query.order`
-   * is ignored (asc). A position (`seq`, `query.afterSeq`) belongs to one connection, so it needs `query.source`.
+   * is ignored (asc). A position (`seq`, `query.afterSeq`, `query.beforeSeq`) belongs to one connection, so it needs `query.source`.
    */
   sinceEach(seq: number, query?: AuditQuery): AsyncGenerator<AuditPage>;
   /** Redacts one subject and records an 'erasure' event beside what it redacted (`AuditReader.redactEach`); returns how many events it blanked. */
@@ -356,7 +359,11 @@ export interface AuditTrail {
    * keyed hash. One connection: `source` when given (it wins over `query.source`), else the trail's own.
    */
   about(dataSubject: string, query?: AuditQuery, source?: string): Promise<readonly StoredAuditEvent[]>;
-  /** The events about the person on every connection the trail's reader walks (`AuditReader.listEach`), page by page; `query.order` is ignored (asc). */
+  /**
+   * The events about the person on every connection the trail's reader walks (`AuditReader.listEach`), page by page;
+   * `query.order` is ignored (asc). A position (`query.afterSeq`, `query.beforeSeq`) belongs to one connection: pass
+   * `query.source` with it; `beforeSeq` is refused without one.
+   */
   aboutEach(dataSubject: string, query?: AuditQuery): AsyncGenerator<AuditPage>;
   /**
    * Redacts every event about the person and records one erasure record per connection it redacted on, with

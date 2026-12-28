@@ -96,8 +96,8 @@ async function listOne(trail: TrailConfig, operation: string, by: By, query: Aud
 
 /** Transactional events sit on the model's connection, confirmed and deferred ones on the trail's: both are read and merged by time. */
 async function listBoth(trail: TrailConfig, operation: string, by: By, query: AuditQuery, connections: readonly string[]): Promise<readonly StoredAuditEvent[]> {
-  if ((query.afterSeq ?? 0) > 0) {
-    throw new AuditConfigError(`audit: afterSeq is a position on one connection, and ${operation} reads trail ${JSON.stringify(trail.name)} on ${connections.map((c) => JSON.stringify(c)).join(' and ')}; pass query.source to page one of them`);
+  if ((query.afterSeq ?? 0) > 0 || query.beforeSeq !== undefined) {
+    throw new AuditConfigError(`audit: ${query.beforeSeq !== undefined ? 'beforeSeq' : 'afterSeq'} is a position on one connection, and ${operation} reads trail ${JSON.stringify(trail.name)} on ${connections.map((c) => JSON.stringify(c)).join(' and ')}; pass query.source to page one of them`);
   }
   const limit = query.limit ?? DEFAULT_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new AuditConfigError(`audit: limit must be an integer from 1 to ${MAX_LIMIT}`);
