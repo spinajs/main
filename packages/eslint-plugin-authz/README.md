@@ -8,8 +8,8 @@ ESLint rules for SpinaJS authorization.
 npm i -D @spinajs/eslint-plugin-authz eslint typescript-eslint typescript
 ```
 
-ESLint 9 or 10 with a flat config. The rule is typed: the files it lints need typescript-eslint's parser
-with type information (`projectService` or `project`).
+ESLint 9 or 10 with a flat config. `require-accessible` is typed: the files it lints need typescript-eslint's
+parser with type information (`projectService` or `project`). The other rules read no types.
 
 ```js
 // eslint.config.mjs
@@ -27,7 +27,7 @@ export default defineConfig(
 );
 ```
 
-SpinaJS lints its own packages with this rule (root `eslint.config.mjs`).
+SpinaJS lints its own packages with `configs.recommended`, but turns `require-access` off (root `eslint.config.mjs`).
 
 The compiler is authoritative: `spinajs build` records every entry point and its access in the manifest, and
 `spinajs doctor` checks them across classes, inheritance and packages (AUTHZ003, AUTHZ004, AUTHZ005, AUTHZ007,

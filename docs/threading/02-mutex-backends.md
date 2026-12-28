@@ -10,7 +10,7 @@ Register `OrmMutex` from `@spinajs/orm-threading` for locks shared through a dat
 2. A `mutex_*` helper, or a service with `@Autoinject(Mutex)`, resolves `Mutex`.
 3. `DI.resolve(Mutex)` picks the **last** class registered as `Mutex` and returns its singleton. A class with another lifetime decorator (`@NewInstance()`, `@PerChildInstance()`) follows that lifetime.
 4. The helper calls the method of the same name and returns its promise.
-5. Nothing registered: DI builds the abstract `Mutex` itself, and the call throws `TypeError: DI.resolve(...).<method> is not a function`.
+5. Nothing registered: the helper throws `Error: Type Mutex is not registered at container`. `@Autoinject(Mutex)` does the same only with `{ check: true }`.
 
 ## Configuration
 

@@ -1,6 +1,6 @@
 import { packageLibDirs } from '@spinajs/util';
 
-// Only cli/commands: the Cli takes the first export of each file there, so helpers and barrels must stay out.
+// Not cli/: the Cli would warn on every run about the base classes there, which have no @Command.
 const rbacCli = {
   system: {
     dirs: {
