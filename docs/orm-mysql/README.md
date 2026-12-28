@@ -15,7 +15,7 @@ Importing the package registers `orm-driver-mysql` and, for a server behind a ba
 | Feature | What it does |
 | --- | --- |
 | [Connection](01-mysql-driver.md) | Set the pool, TLS and time zone; look up value types, errors, retries and migration lock |
-| [SSH tunnel](02-ssh-tunnel.md) | Reach a database behind a bastion; write a driver that checks the host key |
+| [SSH tunnel](02-ssh-tunnel.md) | Reach a database behind a bastion; write a driver that accepts an encrypted private key |
 | [Transactions](03-transactions.md) | Group statements in one transaction, pick an isolation level, nest with savepoints |
 | [Inserts and generated keys](04-inserts-and-generated-keys.md) | Read the keys of inserted rows; see which inserts, upserts and batches report none |
 | [Table reflection](05-table-reflection.md) | Read the columns, types, defaults and keys of a table from the live database |
@@ -65,7 +65,7 @@ export async function bootstrap(): Promise<Orm> {
 
 ## Not in this package
 
-It has no `RETURNING`: generated keys come from `LAST_INSERT_ID()`, and some inserts [report none](04-inserts-and-generated-keys.md#which-keys-an-insert-reports). It has no row level security policies. The SSH driver does not check the host key of the bastion; [SSH tunnel](02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation) shows a subclass that does.
+It has no `RETURNING`: generated keys come from `LAST_INSERT_ID()`, and some inserts [report none](04-inserts-and-generated-keys.md#which-keys-an-insert-reports). It has no row level security policies. The SSH driver accepts no passphrase for the private key; [SSH tunnel](02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation) shows a subclass that does.
 
 ## At a glance
 
@@ -78,7 +78,7 @@ It has no `RETURNING`: generated keys come from `LAST_INSERT_ID()`, and some ins
 | Upsert | `ON DUPLICATE KEY UPDATE c = VALUES(c)`, one or more rows |
 | Insert or ignore | `INSERT IGNORE`, one or more rows |
 | Isolation levels | All four |
-| Retries | Connection failures only, never inside a transaction; a write whose answer was lost [can run twice](01-mysql-driver.md#retries) |
+| Retries | Connection failures only, never inside a transaction; a write whose answer was lost [is not sent again](01-mysql-driver.md#retries) |
 | DDL in a transaction | Does not roll back: MySQL commits before and after it |
 | Datetime columns | `DATETIME(3)` and `TIMESTAMP(3)`, written in the zone of `TimeZone` (`UTC` by default) |
 | `BIGINT` and `DECIMAL` read back | `BIGINT` as a number, exact up to 2^53 - 1; `DECIMAL` as a string |

@@ -111,7 +111,7 @@ npx spinajs users:invite ann@example.com --env production
 - **Arguments in the name.** `@Command('users:remove <login>', 'Removes a user')` declares the argument inline. It has no help description; use `@Argument` when the help should describe it.
 - **Aliases and help text.** The object form `@Command({ nameAndArgs, description, aliases: ['invite'], helpText: [{ position: 'after', text: '...' }] })` sets every field listed in [`ICommand` fields](../02-commands.md#icommand-fields).
 - **Async setup.** `CliCommand` extends `AsyncService`; override `resolve()` to open a connection before `execute()` runs.
-- **Check what a command reads.** `spinajs configuration:dump -p mail.from --env production` logs the value the command will see.
+- **Check what a command reads.** `spinajs configuration:dump -p mail.from --env production` prints the value the command will see.
 
 ## Pitfalls
 

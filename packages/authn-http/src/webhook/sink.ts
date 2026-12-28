@@ -4,6 +4,7 @@ import '@spinajs/authn/register-schema';
 import { AuthnEventListener } from '@spinajs/authn/contracts';
 import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { Log, Logger } from '@spinajs/log';
+import { errorClassOf } from '@spinajs/exceptions';
 
 import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from './sign.js';
 
@@ -47,7 +48,7 @@ export class WebhookAuthnEventListener extends AuthnEventListener {
     try {
       body = JSON.stringify(e);
     } catch (err) {
-      this.Log.warn({ eventType: e.type, errorClass: errorClass(err) }, 'authn webhook: a ${eventType} event is not serialisable (${errorClass})');
+      this.Log.warn({ eventType: e.type, errorClass: errorClassOf(err) }, 'authn webhook: a ${eventType} event is not serialisable (${errorClass})');
       return;
     }
     await Promise.all(targets.map((t) => this.post(t, e.type, body)));
@@ -66,10 +67,8 @@ export class WebhookAuthnEventListener extends AuthnEventListener {
       await response.body?.cancel();
       if (!response.ok) this.Log.warn({ target: where, eventType, status: response.status }, 'authn webhook: ${target} answered HTTP ${status} to a ${eventType} event');
     } catch (err) {
-      this.Log.warn({ target: where, eventType, errorClass: errorClass(err) }, 'authn webhook: delivery of a ${eventType} event to ${target} failed (${errorClass})');
+      // An error message can echo the URL, so only the class is logged.
+      this.Log.warn({ target: where, eventType, errorClass: errorClassOf(err) }, 'authn webhook: delivery of a ${eventType} event to ${target} failed (${errorClass})');
     }
   }
 }
-
-// An error message can echo the URL, so only the class is logged.
-const errorClass = (err: unknown): string => (err instanceof Error ? err.name : typeof err);

@@ -39,7 +39,7 @@ The helpers read `@spinajs/intl` settings; this package adds none.
 
 - **The object form ignores the render language.** `__({ phrase: 'invoice.title', locale: 'de' })` translates to `de` whatever the render language is.
 - **`__h` keys are locale codes**: `Intl.__h()` returns one `{ [locale]: value }` object per loaded locale. See [`@spinajs/intl`](../intl/01-translating-text.md#important-behaviour).
-- **A missing translation prints the text itself**, also when the default locale has the phrase. The default locale is used only when the whole render language is not loaded; see [`@spinajs/intl`](../intl/01-translating-text.md).
+- **A missing translation prints the default language's text**, and the text itself only when `intl.defaultLocale` lacks the phrase too; see [`@spinajs/intl`](../intl/01-translating-text.md).
 - **Resolving `PugRenderer` on its own** without ever resolving `Intl` makes the first `__` call throw a `TypeError`: `DI.get(Intl)` returns `undefined`. Render through `Templates`.
 - **The helpers overwrite model keys** named `__`, `__n`, `__l` or `__h`.
 - **The language is fixed per render.** The cached compile is shared by every language; only the helpers change.

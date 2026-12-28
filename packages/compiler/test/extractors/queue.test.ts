@@ -6,6 +6,7 @@ import { extractQueueMessages } from '../../src/extractors/queue.js';
 import { extractSchedules } from '../../src/extractors/schedules.js';
 import { extractWorkflows } from '../../src/extractors/workflows.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('the decorated classes each extractor lists', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/decorated-shapes/tsconfig.json');
@@ -30,7 +31,7 @@ describe('the decorated classes each extractor lists', () => {
 });
 
 describe('extractQueueMessages', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const queue = loaded.sourceFiles.find((f) => f.fileName.endsWith('queue.ts'))!;
   const schedule = loaded.sourceFiles.find((f) => f.fileName.endsWith('schedule.ts'))!;
