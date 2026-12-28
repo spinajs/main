@@ -1,6 +1,6 @@
 # Reading a manifest
 
-Load a manifest from a script, a CI check or a package that replaces a directory scan, and find the files and classes it names. An app itself needs none of this: `@spinajs/configuration` loads the manifest at boot ([One switch](README.md#one-switch)).
+Load a manifest from a script, a CI check or a package that replaces a directory scan, and find the files and classes it names. An app itself needs none of this: `@spinajs/configuration` loads the manifest at boot ([One switch](04-runtime-modes.md#one-switch)).
 
 ## Pick a reader
 
@@ -51,7 +51,7 @@ The options are a `ManifestRuntimeOptions`:
 
 ## Entries the app really uses
 
-A manifest also lists classes that nothing loads, marked `mountedBy: 'di'` ([The app's own classes](README.md#the-apps-own-classes)).
+A manifest also lists classes that nothing loads, marked `mountedBy: 'di'` ([The app's own classes](05-the-apps-own-classes.md)).
 
 | Function | Use it when |
 | --- | --- |

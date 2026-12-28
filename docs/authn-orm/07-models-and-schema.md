@@ -5,7 +5,7 @@ Every store of the package reads and writes through one of six ORM models. Each 
 ## How it works
 
 1. Importing `@spinajs/authn-orm` defines the six models (`@Model`, `@Connection('default')`) and the migration `AuthnInitial_2026_10_02_00_00_00` (`@Migration('default')`).
-2. `Orm.resolve()` binds each model to the driver stored under `default`, which `db.DefaultConnection` creates. Resolving the `Orm` runs no migration: `npx spinajs migrate-up` applies `AuthnInitial_2026_10_02_00_00_00` as a deploy step, and with `db.MigrationCheck` at `'fail'` (the default) `Orm.resolve()` rejects while it is pending. See [Migrations](../orm/10-migrations.md).
+2. `Orm.resolve()` binds each model to the driver stored under `default`, which `db.DefaultConnection` creates. Resolving the `Orm` runs no migration: `npx spinajs migrate-up` applies `AuthnInitial_2026_10_02_00_00_00` as a deploy step, and with `db.MigrationCheck` at `'fail'` (the default) `Orm.resolve()` rejects while it is pending. See [Running migrations](../orm/31-running-migrations.md#boot-check-diresolveorm).
 3. Every store injects the `Orm` (`@Autoinject(Orm)`), so resolving a store resolves the `Orm` and binds the models; a CLI command or a worker needs no explicit `DI.resolve(Orm)`.
 4. Reads hydrate each `@DT()` column into a luxon `DateTime` through the ORM datetime converter. Writes pass `DateTime` values in UTC, computed in Node.
 
@@ -160,7 +160,7 @@ Index `authn_recovery_code_owner`: `identity`.
 
 ## Best practices
 
-- Run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) in the deploy step, before the app serves traffic: the app refuses to boot until the migration is applied, and the strict table check then passes.
+- Run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) in the deploy step, before the app serves traffic: the app refuses to boot until the migration is applied, and the strict table check then passes.
 - Read the tables through the exported models from a service that injects the `Orm`, not with raw SQL: the models hydrate datetimes the same way the stores write them.
 - Build `identity` filters with `identityKey()`, so a query matches what the stores wrote.
 
@@ -198,6 +198,6 @@ export class TotpReport {
 ## Related
 
 - [`@spinajs/orm` Connections](../orm/01-connections.md): `db.DefaultConnection`, `db.StrictTableCheck` and `@Connection`.
-- [`@spinajs/orm` Migrations](../orm/10-migrations.md): deploying migrations with `migrate-up` and the boot check.
+- [Running migrations](../orm/31-running-migrations.md): deploying migrations with `migrate-up` and the boot check.
 - [`@spinajs/orm` Converters and hydration](../orm/04-converters-and-hydration.md): how `@DT()` columns become `DateTime` values.
 - [Authentication internals: authn-orm tables](../authn-orm/07-models-and-schema.md): the tables in the login flow.

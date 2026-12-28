@@ -11,7 +11,7 @@ From `packages/openapi`, one file or one test (without `--no-config` the whole s
 
 - The input is `packages/compiler/test/fixtures/app-basic/app.manifest.json`: a change there makes the snapshot here
   and the one of `packages/asyncapi` stale. A missing snapshot is written and passes, except in CI: delete it, run the
-  test and review the diff. The docs README quotes parts of it.
+  test and review the diff. `docs/openapi/01-generate-a-document.md` quotes parts of it.
 - A test that adds a new shape to the document also lints it with Redocly (`lints clean` tests).
 
 ## Invariants

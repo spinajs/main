@@ -37,8 +37,7 @@ service:
 
 2. Add an `OtlpLogTarget` to the `logger` section. `endpoint` is the receiver's base URL: the target POSTs to `${endpoint}/v1/logs`. Set `resource['service.name']`, the field most backends group logs by.
 
-```js
-// config/logger.js
+```js title="config/logger.js"
 export default {
   logger: {
     targets: [

@@ -101,6 +101,7 @@ const options = buildOidcOptions(
         requiredClaims: {},
         authorizationParams: {},
         linking: { jit: false, byVerifiedEmail: false },
+        logout: { storeIdToken: false },
       },
     },
     redirects: { success: '/', failure: '/login' },

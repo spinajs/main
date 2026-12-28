@@ -44,13 +44,34 @@ When a package has a `CLAUDE.md`, read it before editing that package. When anot
   Not `npx tsc` (5.9).
 - Lint, from the root: `npm run lint -- packages/<name>`. New files must have zero errors.
 - After a new import: `npm run deps`. After changing exports: `npm run check:packages`.
+
+## Tests
+
+Run the smallest test that covers the change; CI runs the package suites on every PR. Repeat this section in every subagent
+brief that writes or runs tests, with the exact command for one file of that package.
+
+- One file, from `packages/<name>`:
+  `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`.
+  Without `--no-config` most packages run the whole suite, because `.mocharc.json` has a `spec` glob. A package's own
+  `CLAUDE.md` wins when it gives another command.
+- While editing: one test or one file. After a failure: only that test until it passes, then its file.
+- Before the commit: the suite of the changed package, once. A dependent package only when it uses something the change
+  altered or removed.
 - Tests load sibling packages from compiled `lib/`: rebuild a changed dependency first.
+- A test that fails only in the whole suite (`http` and `queue` do this) is run alone before you look for the cause.
+- Integration and end-to-end tests: only when the change touches what they cover.
+- Repository-wide build, lint, `deps`, `knip` and `check:packages`: once, on the last branch of a stack. A branch that adds a
+  package, changes exports or changes shared config runs the ones that read those files itself.
+- Do not repeat a suite that passed when later edits cannot change its result.
+- Report what passed, what failed and what was not run.
 
 ## Always
 
 - Add a changeset when `packages/*/src` changes. All packages share one version.
 - Check DI lifecycle and configuration functions before adding public API.
 - Read `docs/<package>/`, when it exists, before changing a package or using its API in another one.
+- Read `docs-platform/site/CLAUDE.md` before changing the docs site: a page, block or style.
+- Before a minor or major release, prepare the docs with the `release-docs` skill.
 - A change that makes a line in a `CLAUDE.md`, skill or docs page false corrects it in the same PR.
 
 ## Architecture

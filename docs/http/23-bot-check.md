@@ -14,7 +14,7 @@ On a request to a route marked `@BotCheck('login')`:
 2. The check is off (master switch or the check's own switch): the request goes on.
 3. The token is read from `http.bot.header` (default `x-bot-token`). Missing, empty or longer than 2048 characters (`BOT_TOKEN_MAX_LENGTH`): `BotCheckFailed(check, 'missing')`.
 4. The verifier is the check's `verifier`. When the client names another one in `http.bot.verifierHeader` (default `x-bot-verifier`), it must be the check's `fallback`; any other name is `failed` without calling a verifier.
-5. The verifier gets `{ token, action, ip, hostname }`. `action` is the check's `action`, else its name; `ip` is `req.storage.realIp` (see [client IP](17-client-ip-and-trust-proxy.md)), else `req.ip`.
+5. The verifier gets `{ token, action, ip, hostname }`. `action` is the check's `action`, else its name; `ip` is `req.storage.realIp` (see [client IP](17-client-ip-and-trust-proxy.md)), else the address of the socket.
 6. The verdict decides:
    - `passed`: the route arguments are extracted and the action runs.
    - `failed`: `BotCheckFailed(check, 'failed', next)`. `next` is the check's `fallback`, only when the check's own verifier failed the token.
@@ -140,3 +140,9 @@ Members:
 - `BotCheckFailed(check, reason, next?)`: `reason` (`BotCheckFailureReason`) is `'missing'`, `'failed'` or `'unavailable'`.
 - `BOT_TOKEN_MAX_LENGTH` (2048) and `BOT_UNAVAILABLE_RETRY_AFTER_SECONDS` (30).
 - `IBotConfiguration` types `http.bot`, `IBotCheckConfiguration` one entry of `checks`, and `BotUnavailableMode` its `onUnavailable`. `BOT_CONFIGURATION_SCHEMA` is the JSON schema of `http.bot`.
+
+## Related
+
+- [`@spinajs/http-bot`](../http-bot/README.md): the reCAPTCHA v3 and v2 verifiers.
+- [Throttling](18-throttling.md): limits how often a client may call the same route.
+- [Route middlewares](14-route-middlewares.md): where `@BotCheck` runs in the route.

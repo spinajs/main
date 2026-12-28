@@ -63,7 +63,7 @@ Full documentation lives in **[docs/orm-mssql/](../../docs/orm-mssql/README.md)*
 
 | | Page |
 | --- | --- |
-| 01 | [Connection and configuration](../../docs/orm-mssql/01-configuration.md) |
+| 01 | [Connection](../../docs/orm-mssql/01-configuration.md) |
 | 02 | [Executing statements](../../docs/orm-mssql/02-executing-statements.md) |
 | 03 | [Transactions](../../docs/orm-mssql/03-transactions.md) |
 | 04 | [Inserts and upserts](../../docs/orm-mssql/04-inserts-and-upserts.md) |

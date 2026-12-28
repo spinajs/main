@@ -1,4 +1,4 @@
-# Customizing `PugRenderer`
+# Extending the renderer
 
 `PugRenderer` is a DI-registered `TemplateRenderer`. Subclass it and swap it in to give every `.pug` template extra helpers, compute pug options per template, or post-process the compiled output, without changing any caller of `Templates`.
 
@@ -79,8 +79,7 @@ async function renderOrderConfirmation(orderNo: string, placedAt: Date, language
 }
 ```
 
-```pug
-//- order-confirmation.pug
+```pug title="order-confirmation.pug"
 img(src=brand.logoUrl alt=brand.name)
 p= __('Order %s placed on %s', orderNo, formatDate(placedAt))
 p= __('Questions? Write to %s', brand.supportEmail)

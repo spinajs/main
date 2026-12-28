@@ -1,10 +1,6 @@
 # `@spinajs/configuration`
 
-The configuration service of SpinaJS. `FrameworkConfiguration` loads JS and JSON config files and every other registered `ConfigurationSource`, merges them into one tree, resolves protocol values (`fs-path://`, `aws-secrets://`), validates each module against its JSON schema and serves it through `get()`, `@Config` and the config-selected service decorators.
-
-It does **not** watch config files for changes: `ConfigurationOptions.watchFileChanges` exists in the contract but nothing reads it. Values you `set()` or `merge()` at runtime are validated against the same schemas, and a refused value is not applied.
-
-The package re-exports everything from `@spinajs/configuration-common` (`Configuration`, `ConfigurationSource`, `ConfigVarProtocol`, `ConfigVar`, `StaticConfigurationSource`, `format`, ...), so you import both from `@spinajs/configuration`.
+Loads the settings of an app from JS and JSON files and from other sources, merges them into one tree and checks it at boot against the JSON schemas you and the packages register. Your services read values with `@Config` or `get()`, or get the implementation a value names.
 
 ## Install
 
@@ -14,24 +10,33 @@ npm install @spinajs/configuration
 
 ## Features
 
+### Loading, checking and reading
+
 | Feature | What it does |
 | --- | --- |
-| [Configuration service](01-configuration-service.md) | `FrameworkConfiguration`: boot steps, `get` / `set` / `merge` / `load`, options, CLI arguments, `configure()` hooks |
-| [Environments](02-environments.md) | How `APP_ENV`, `NODE_ENV` and `--env` pick the environment, `chooseEnvironment()` for code that runs before the configuration, the `*.dev.js` / `*.prod.json` suffixes, the `configuration.isProduction` flags |
-| [Config files](03-config-files.md) | `JsFileSource` and `JsonFileSource`: search directories, merge order, `onConfigLoad`, workspaces |
-| [Custom configuration sources](04-custom-configuration-sources.md) | Add a source (database, remote service, YAML), `Order`, `StaticConfigurationSource`, the `__configuration__` value |
-| [Config var protocols](05-config-var-protocols.md) | `ConfigVarProtocol` and `ConfigVar`: resolve `proto://...` strings at load time, eagerly or lazily |
-| [Schema validation](06-schema-validation.md) | `__configurationSchema__`, `registerConfigurationSchema`, defaults, coercion, `InvalidConfiguration` and late schemas |
-| [Injecting config values](07-injecting-config-values.md) | `@Config`, `cfg()`, `_cfg()`; per-container reads in child containers |
-| [Config-selected services](08-config-selected-services.md) | Pick implementations by name in config: `@AutoinjectService`, `@AutoinjectNamedService`, `@AutoinjectNamedServices`, `service()` |
-| [Replacing the configuration service](09-replacing-the-configuration-service.md) | Subclass `FrameworkConfiguration` (tests, workers), write your own `Configuration`, one per child container |
-| [Browser configuration](10-browser-configuration.md) | `BrowserFrameworkConfiguration` and the `@spinajs/configuration/browser` entry, with no `fs`, `glob` or `ajv` |
-| [Configuration branches](11-configuration-branches.md) | `$branches` in any source, `ConfigurationBranchResolver`, `isBranched`, `activeBranches`, `check` / `checkBranchValues` |
-| [Manifest settings](12-manifest-settings.md) | `system.manifest`, how a package or a host reads or makes the decision, property type checks, `projectConfigDirs()` |
+| [Configuration service](01-configuration-service.md) | Read, set, merge and reload values; choose the app and extra config directories at boot |
+| [Config files](03-config-files.md) | Put settings in JS or JSON files; which directories are searched and which file wins |
+| [Environments](02-environments.md) | Load other files in development and production; how `APP_ENV` or `--env` picks them |
+| [Schema validation](06-schema-validation.md) | Write a JSON schema that fills defaults, converts types and stops the boot on a bad value |
+| [Injecting config values](07-injecting-config-values.md) | Read a value through a class property with `@Config`, or in a function with `cfg()` |
+| [Config-selected services](08-config-selected-services.md) | Pick the implementation of a service, or a list of them, by its name in the config |
 
-## Recipes
+### Sources
 
-Step-by-step guides for common tasks, from validated config sections and secrets to runtime changes, test configurations and per-region values: [configuration recipes](recipes/README.md).
+| Feature | What it does |
+| --- | --- |
+| [Custom configuration sources](04-custom-configuration-sources.md) | Write a source for a database, a remote service or another file format; or use an object |
+| [Config var protocols](05-config-var-protocols.md) | Turn strings such as `vault://db` into values; needs a protocol you install or write |
+| [Configuration branches](11-configuration-branches.md) | Give a region or a tenant its own values over the shared ones; needs a branch resolver |
+
+### Other runtimes and tools
+
+| Feature | What it does |
+| --- | --- |
+| [Replacing the configuration service](09-replacing-the-configuration-service.md) | Write a subclass with values from code, for tests, workers or one child container |
+| [Browser configuration](10-browser-configuration.md) | Use the service in a browser bundle; without config files, schemas and protocols |
+| [Manifest settings](12-manifest-settings.md) | For packages and hosts: read or decide in code whether the app uses its build manifest |
+| [Recipes](recipes/README.md) | Step-by-step guides, from checked settings and secrets to runtime changes and test values |
 
 ## Quick start
 
@@ -72,6 +77,10 @@ async function main() {
 void main();
 ```
 
+## Not in this package
+
+It does not watch config files for changes. It ships no protocol, no database source and no HTTP endpoints for settings: those are packages of their own, listed under [Related packages](#related-packages).
+
 ## Typed paths
 
 `Configuration.get()` and `@Config()` return the declared type for every path listed in the `ConfigPaths` interface of `@spinajs/configuration-common`. Paths that are not declared keep the untyped `get<T>(path, defaultValue?)` overload.
@@ -92,7 +101,7 @@ The compiler does not report a default of another type: `config.get('hooks.timeo
 
 ## Related packages
 
-- [`@spinajs/configuration-common`](../configuration-common/README.md): the contracts this package implements and re-exports, and the `format()` template helper.
+- [`@spinajs/configuration-common`](../configuration-common/README.md): the contracts this package implements, and the `format()` template helper. This package re-exports all of it, so import both from `@spinajs/configuration`.
 - [`@spinajs/di`](../di/README.md): the container every service, source, protocol and schema here is registered in.
 - [`@spinajs/configuration-db-source`](../configuration-db-source/README.md): a `ConfigurationSource` that loads rows from a database table, and the `expose` options of `@Config`.
 - [`@spinajs/configuration-fs-protocol`](../configuration-fs-protocol/README.md): the `fs-path://` protocol.

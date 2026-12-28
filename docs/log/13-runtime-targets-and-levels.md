@@ -74,7 +74,7 @@ log.addTarget({ name: 'Debug', type: 'ConsoleTarget' }, { level: 'trace' });
 ### Turn on debug logging for one module from an admin endpoint
 
 ```ts sample
-import { ITargetsOption, Log } from '@spinajs/log';
+import { Log } from '@spinajs/log';
 
 export async function setModuleDebug(loggerName: string, enabled: boolean, minutes = 15): Promise<void> {
   // The name comes from a request: accept only loggers that exist.
@@ -90,10 +90,7 @@ export async function setModuleDebug(loggerName: string, enabled: boolean, minut
   }
 
   // One file for every module: file targets are shared by `name`, and each entry carries its `logger`.
-  // ITargetsOption.options is typed as ICommonTargetOptions; nested file options need a cast.
-  const debugFile = { name: 'AdminDebug', type: 'JsonFileTarget', options: { path: 'logs/debug.ndjson' } } as unknown as ITargetsOption;
-
-  log.addTarget(debugFile, { level: 'debug', maxLevel: 'debug' });
+  log.addTarget({ name: 'AdminDebug', type: 'JsonFileTarget', options: { path: 'logs/debug.ndjson' } }, { level: 'debug', maxLevel: 'debug' });
   log.setLevel('debug', false);
 
   setTimeout(() => void setModuleDebug(loggerName, false), minutes * 60_000).unref();

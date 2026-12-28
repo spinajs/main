@@ -67,8 +67,7 @@ sequenceDiagram
 | `configuration.isDevelopment` | `boolean` | `false` | `true`, `false` | Picks the cache mode when `templates.cache.mode` is unset |
 | `intl.defaultLocale` | `string` | set by `@spinajs/intl` | any loaded locale | Render language when neither the argument nor the request store gives one |
 
-```ts
-// config/templates.ts in your app
+```ts title="config/templates.ts"
 export default {
   templates: {
     handlebars: {
@@ -82,7 +81,7 @@ export default {
 };
 ```
 
-Runtime options such as `allowProtoPropertiesByDefault` are **not** compile options; the config key cannot set them. Pass them from a subclass, see [Customizing the renderer](04-customizing-the-renderer.md#compile-pre-process-sources-or-pass-runtime-options).
+Runtime options such as `allowProtoPropertiesByDefault` are **not** compile options; the config key cannot set them. Pass them from a subclass, see [Extending the renderer](04-customizing-the-renderer.md#compile-pre-process-sources-or-pass-runtime-options).
 
 ## Caching
 
@@ -100,7 +99,7 @@ A failed stat in `revalidate` mode logs a warning and serves the cached delegate
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Handlebars engine | `TemplateRenderer` (list element) and `HandlebarsRenderer`; singleton | `HandlebarsRenderer` | `PugRenderer` (`@spinajs/templates-pug`), `MjmlRenderer` (`@spinajs/templates-mjml`) and other engines for other extensions | Subclass and swap it, see [Customizing the renderer](04-customizing-the-renderer.md) |
+| Handlebars engine | `TemplateRenderer` (list element) and `HandlebarsRenderer`; singleton | `HandlebarsRenderer` | `PugRenderer` (`@spinajs/templates-pug`), `MjmlRenderer` (`@spinajs/templates-mjml`) and other engines for other extensions | Subclass and swap it, see [Extending the renderer](04-customizing-the-renderer.md) |
 | Helpers and partials | The default `handlebars` module environment | 95 helpers, no partials | Your helpers and partials | `Handlebars.registerHelper()` / `registerPartial()`, see [Custom helpers and partials](03-custom-helpers-and-partials.md) |
 | Template source | `@spinajs/fs` provider named in the `fs://` URI | Local disk for bare paths | Any `fs` provider (`fs-s3`, `fs-ftp`, ...) | Configure a provider in `fs.providers`; see [Providers and configuration](../fs/01-providers-and-configuration.md) |
 | Render language | `AsyncLocalStorage` store read by `guessLanguage()` | `intl.defaultLocale` | Your language source | Run the render inside `store.run({ language }, ...)`; see [Request language](../intl/04-request-language.md) |
@@ -108,7 +107,8 @@ A failed stat in `revalidate` mode logs a warning and serves the cached delegate
 ## Important behaviour
 
 - **The context is a deep copy of plain data.** Plain objects and arrays are copied; `Date`, luxon `DateTime` and other class instances inside the model are kept by reference.
-- **Getters and methods on class instances do not render.** Handlebars 4.6+ denies access to properties that are not own properties: `{{user.fullName}}` on a class getter renders `""` and logs a warning to the console. Pass plain data (`model.toJSON()`).
+- **Getters and methods on class instances do not render.** Handlebars 4.6+ denies access to properties that are not own properties: `{{user.fullName}}` on a class getter renders `""` and logs a warning to the console. Pass a computed value by name: `{ user: user.dehydrateWithRelations(), fullName: user.fullName }`.
+- **Columns of an ORM model render as they are, `@Hidden()` ones included.** A relation is a wrapper: `{{user.Role.Name}}` is empty. Pass `user.dehydrateWithRelations()`: it leaves hidden columns out and makes populated relations plain data.
 - **`lang` is reserved.** A model property `lang` is replaced by the render language.
 - **Syntax errors fail the compile step** with `IOFail`, so a broken template is never cached; the next render after the file is fixed compiles it again.
 - **Bare relative paths resolve against `process.cwd()`**, not against `system.dirs.templates`. Use absolute paths or `fs://` URIs.
@@ -129,11 +129,11 @@ A failed stat in `revalidate` mode logs a warning and serves the cached delegate
 ## Patterns and antipatterns
 
 ```ts
-// Don't: an ORM model's getters and relations are prototype properties; Handlebars renders them as ""
+// Don't: `fullName` is a getter on the class, so {{user.fullName}} renders ""; `toJSON()` leaves it out too
 await templates.render(path, { user });
 
-// Do: hand the template plain data
-await templates.render(path, { user: user.toJSON() });
+// Do: pass the computed value by name, and the relations as plain data
+await templates.render(path, { user: user.dehydrateWithRelations(), fullName: user.fullName });
 ```
 
 ```handlebars
@@ -232,7 +232,7 @@ void writeMonthlyReport([{ day: '2026-10-01', orders: 12 }]);
 ## Related
 
 - [Built-in helpers](02-built-in-helpers.md): what the templates above can call.
-- [Customizing the renderer](04-customizing-the-renderer.md): change the context, the compile step or the extension.
+- [Extending the renderer](04-customizing-the-renderer.md): change the context, the compile step or the extension.
 - [Request language](../intl/04-request-language.md): how `guessLanguage()` finds the language of the current request.
 - [Providers and configuration](../fs/01-providers-and-configuration.md): configure the provider an `fs://` URI names.
 - [Performance measurement](../log/15-performance-measurement.md): the `template.render` and `template.compile` spans.

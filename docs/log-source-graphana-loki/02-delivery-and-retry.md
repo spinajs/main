@@ -63,10 +63,10 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `logger.targets[].options.interval` | `number` (ms) | `3000` | `> 0` | Periodic flush tick. The timer is `unref()`'d and does not keep the process alive. |
+| `logger.targets[].options.interval` | `number` (ms) | `3000` | `>= 1` | Periodic flush tick. The timer is `unref()`'d and does not keep the process alive. |
 | `logger.targets[].options.bufferSize` | `number` | `10` | `>= 1` | Buffer size that triggers a flush at once. |
 | `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= bufferSize` | Cap on buffered plus requeued entries. Beyond it the oldest are dropped. |
-| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `> 0` | Timeout of one HTTP attempt. |
+| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `>= 0`; `0` waits without a limit | Timeout of one HTTP attempt. |
 
 The retry schedule is fixed in `resolve()`. Change it by subclassing, see [Custom retry policy](03-extending-the-loki-target.md#retry-policy-custom-implementation).
 
@@ -155,8 +155,7 @@ process.exit(1);
 
 ### Spill undelivered entries to a local NDJSON file
 
-```ts sample
-// config/logger.js
+```ts sample title="src/config/logger.ts"
 export default {
   logger: {
     targets: [

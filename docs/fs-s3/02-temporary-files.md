@@ -18,7 +18,6 @@ Operations built on it:
 | Method | Flow | Local copy |
 | --- | --- | --- |
 | `download(path)` | steps above | kept; the caller owns it, or `fs-temp-s3` cleanup removes it |
-| `read(path, encoding?)` | `download()`, `TempFs.read()` | deleted after reading |
 | `append(path, data, encoding?)` | `download()`, `TempFs.append()`, `upload()` | deleted in `finally` |
 | `copy(path, dest, dstFs)` | `download()`, `dstFs.upload()` | deleted in `finally` |
 | `unzip(srcPath, destPath?, dstFs?)` | `download()`, `TempFs.unzip(local, destPath, dstFs ?? TempFs)` | archive deleted in `finally`; the extracted files stay |
@@ -34,9 +33,9 @@ Operations built on it:
 | --- | --- | --- | --- | --- |
 | `fs.providers[name='fs-temp-s3'].service` | `string` | none | `'fsTemp'` | The name `fs-temp-s3` is fixed in `fsS3`. |
 | `fs.providers[name='fs-temp-s3'].provider` | `string` | none | name of a **local** provider | Backend holding the files. `download()` returns its paths as local paths. |
-| `fs.providers[name='fs-temp-s3'].cleanup` | `boolean` | `undefined` (off) | `true`, `false` | Deletes old temp files on a schedule. |
+| `fs.providers[name='fs-temp-s3'].cleanup` | `boolean` | `false` | `true`, `false` | Deletes old temp files on a schedule. |
 | `fs.providers[name='fs-temp-s3'].cleanupInterval` | `number` (ms) | 10 minutes | positive integer | Cleanup interval. |
-| `fs.providers[name='fs-temp-s3'].maxFileAge` | `number` (s) | 1 hour | positive integer | Age after which a temp file is deleted. |
+| `fs.providers[name='fs-temp-s3'].maxFileAge` | `number` (s) | 1 hour | `>= 0` | Age after which a temp file is deleted. |
 
 ```ts
 fs: {
@@ -105,9 +104,9 @@ export class AppConfiguration extends FrameworkConfiguration {
 
 ## Best practices
 
-- Put `fs-temp-s3-local` on a volume sized for the largest object you `read`, `append` or `zip`.
+- Put `fs-temp-s3-local` on a volume sized for the largest object you `append`, `unzip` or `zip`.
 - Set `maxFileAge` above the longest job that holds a downloaded file; cleanup deletes files still in use.
-- Use `readStream()` instead of `read()` when the object does not need a local file.
+- Use `readStream()` instead of `download()` when you do not need a local file.
 
 ## Examples
 
@@ -144,5 +143,5 @@ export async function bundleInvoices(customerId: string, invoiceNos: string[]) {
 ## Related
 
 - [S3 file provider](01-s3-file-provider.md): the operations listed above.
-- [Custom S3 provider](05-custom-s3-provider.md): more `fsS3` subclass examples.
+- [Extending the S3 provider](05-custom-s3-provider.md): more `fsS3` subclass examples.
 - [`@spinajs/fs`](../fs/README.md): `fsTemp`, `fsNative` and temp cleanup strategies.

@@ -108,7 +108,7 @@ The full flow is in [Secrets Manager protocol](../01-secrets-manager-protocol.md
 - **Binary secret.** A `SecretBinary` comes back as a base64 string. Decode it with `Buffer.from(value, 'base64')`.
 - **Encrypted ciphertext.** `?withDecryption=false` returns a `SecureString` parameter undecrypted; decryption is on by default.
 - **Local emulator.** Point the clients at an emulator with an SDK option: `aws: { secretsManager: { region: 'eu-central-1', endpoint: 'http://localhost:4566' } }`.
-- **Second account or typed values.** Subclass a protocol to serve another scheme with its own client, or to convert hierarchy strings into numbers and booleans. See [Replacing and extending the AWS protocols](../05-replacing-and-extending-the-aws-protocols.md).
+- **Second account or typed values.** Subclass a protocol to serve another scheme with its own client, or to convert hierarchy strings into numbers and booleans. See [Extending the AWS protocols](../05-replacing-and-extending-the-aws-protocols.md).
 
 ## Pitfalls
 

@@ -100,3 +100,9 @@ const onSubmit = form.handleSubmit(async (body) => {
 ```
 
 The resolver catches what the schema can tell before the request is sent; `applyProblem` maps the server's 400 onto the same fields. Field names, messages and which argument an error belongs to: [Reply parsing and form errors](reply-parsing-and-forms.md#form-errors).
+
+## Related
+
+- [Reply parsing and form errors](reply-parsing-and-forms.md): lenient schemas for replies, and the server's errors on form fields.
+- [Server checks in the browser](formats.md): the same checks as single functions, without zod.
+- [The generator](generator.md#errors): the diagnostics and what makes the command fail.

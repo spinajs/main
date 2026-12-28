@@ -2,8 +2,6 @@
 
 Adds the [pug](https://pugjs.org) engine to [`@spinajs/templates`](../templates/README.md). Importing the package registers `PugRenderer`, so `Templates` renders every `.pug` file, with the `@spinajs/intl` translation helpers available inside the template.
 
-It does **not** pick template folders for you: `system.dirs.templates` is not read, so pass an absolute path, a path relative to the process working directory, or an `fs://` URI. It does **not** render strings; pug always compiles from a file so that `include` and `extends` work.
-
 ## Install
 
 ```sh
@@ -14,14 +12,11 @@ npm install @spinajs/templates @spinajs/templates-pug
 
 | Feature | What it does |
 | --- | --- |
-| [Rendering pug templates](01-rendering-pug-templates.md) | `Templates.render()` and `renderToFile()` for `.pug` files, `fs://` sources, pug options, compile caching. |
-| [Translation helpers](02-translation-helpers.md) | `__`, `__n`, `__l` and `__h` inside templates, and how the render language is chosen. |
-| [Customizing `PugRenderer`](03-customizing-pug-renderer.md) | The DI registration of `PugRenderer`; replace it with a subclass that adds template helpers or post-processes output. |
-| [Additional pug engines](04-additional-pug-engines.md) | Register more pug-based engines beside the default one: another file extension, or another engine type with its own options. |
-
-## Recipes
-
-Task-first guides: layouts and partials, helpers and safe output. See [templates-pug recipes](recipes/README.md).
+| [Rendering pug templates](01-rendering-pug-templates.md) | Render `.pug` files from disk or an `@spinajs/fs` provider; set pug options and caching |
+| [Translation helpers](02-translation-helpers.md) | Translate and pluralize inside a template; see how the render language is chosen |
+| [Extending the renderer](03-customizing-pug-renderer.md) | Write a subclass to add helpers to every template or to change the rendered output |
+| [Additional pug engines](04-additional-pug-engines.md) | Add your own second pug engine for another file extension or with other pug options |
+| [Recipes](recipes/README.md) | Step-by-step guides: layouts and partials, helpers and safe output |
 
 ## Quick start
 
@@ -40,11 +35,14 @@ async function renderWelcomePage(userName: string): Promise<string> {
 }
 ```
 
-```pug
-//- templates/welcome.pug
+```pug title="templates/welcome.pug"
 h1= __('welcome.title')
 p Hello #{user.name}
 ```
+
+## Not in this package
+
+It does not pick template folders for you: `system.dirs.templates` is not read, so pass an absolute path, a path relative to the process working directory, or an `fs://` URI. It does not render strings; pug always compiles from a file so that `include` and `extends` work.
 
 ## Related packages
 

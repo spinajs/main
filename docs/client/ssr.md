@@ -99,8 +99,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 }
 ```
 
-```tsx
-// app/users/[id]/user-card.tsx
+```tsx title="app/users/[id]/user-card.tsx"
 'use client';
 import { useUsersGet } from '@/generated/client.react-query';
 
@@ -110,8 +109,9 @@ export function UserCard({ id }: { id: number }) {
 }
 ```
 
-```tsx
-// app/providers.tsx, rendered by the root layout
+The root layout renders the providers:
+
+```tsx title="app/providers.tsx"
 'use client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -218,8 +218,9 @@ spinajs generate:client --next --hooks react-query --import-extension none
 | `revalidateRoute(controller, route, profile = 'max')` | `revalidateTag('<prefix>:<controller>:<handler>', profile)`: one GET route, under every set of arguments. |
 | `updateController(name)` | `updateTag('<prefix>:<controller>')`, in a Server Action only: expires the tag, so the render that follows the action reads fresh data. |
 
-```tsx
-// app/users/page.tsx: a Server Component
+A Server Component that lists the users, and the Server Action of its form:
+
+```tsx title="app/users/page.tsx"
 import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query';
 import { headers } from 'next/headers';
 import { createNextServerAppClient } from '@/generated/client.next';
@@ -245,8 +246,7 @@ export default async function Page() {
 }
 ```
 
-```ts
-// app/users/actions.ts
+```ts title="app/users/actions.ts"
 'use server';
 import { headers } from 'next/headers';
 import { DEFAULT_FORWARDED_HEADERS } from '@spinajs/client/runtime';
@@ -277,3 +277,9 @@ export async function createUser(form: FormData): Promise<void> {
 ## ckit
 
 The prefetching above does not seed a ckit data source: `HydrateDataSource` reads its own `DataSeed`, neither TanStack's dehydrated state nor SWR's `fallback`. Build the seed of a rendered grid with ckit's helpers.
+
+## Related
+
+- [Hooks](hooks.md): the hooks that read what the server prefetched.
+- [Authenticate calls](recipes/02-authenticate-calls.md): tokens and cookies, in the browser and on a server.
+- [CSRF guard](../http/23-csrf-guard.md): the check that a mutation from a route handler has to pass.

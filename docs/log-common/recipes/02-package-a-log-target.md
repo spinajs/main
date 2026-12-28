@@ -137,8 +137,7 @@ import '@spinajs/log';
 import '@acme/log-intake';
 ```
 
-```js
-// config/logger.js (in the app)
+```js title="config/logger.js"
 export default {
   logger: {
     targets: [
@@ -161,8 +160,7 @@ export default {
 
 8. Test the target without `@spinajs/log`: resolve it by its type with a definition, as the logger would, write entries built with `createLogMessageObject()`, and call `forceFlush()`.
 
-```ts
-// test/intake.test.ts (in the target package)
+```ts title="test/intake.test.ts"
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';

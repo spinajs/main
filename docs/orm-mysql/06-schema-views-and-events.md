@@ -7,15 +7,15 @@
 1. A migration or your code calls `driver.schema().createTable()`, `alterTable()`, `createView()`, `createEvent()`, `cloneTable()` or `truncate()`.
 2. Awaiting the builder calls `toDB()`, which resolves the compiler for its token from the connection's container. `MySqlOrmDriver.resolve()` registered the MySQL set (table below).
 3. A compiler returns one `ICompilerOutput` or an array. `SqlDriver.execute()` sends an array one statement after another, in compile order, one `executeOnDb()` per statement, with `QueryContext.Schema`.
-4. `executeOnDb()` resolves the raw `mysql2` result. Errors go through `mapMySqlError()` (see [MySQL driver](01-mysql-driver.md#errors)) and are retried only on transport failure.
+4. `executeOnDb()` resolves the raw `mysql2` result. Errors go through `mapMySqlError()` (see [Connection](01-mysql-driver.md#errors)) and are retried only on transport failure.
 
 | Token | MySQL registers | Emits |
 | --- | --- | --- |
 | `ColumnQueryCompiler` | `MySqlColumnQueryCompiler` | `` `name` TYPE [UNSIGNED] [CHARACTER SET '...'] [COLLATE '...'] [NOT NULL \| NULL] [DEFAULT ...] [AUTO_INCREMENT] [COMMENT '...'] [UNIQUE] ``; `NULL` only on a `TIMESTAMP` without `notNull()`; `exact()` fills the character set and collation, see below |
-| `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | one `ALTER TABLE` per dropped column (`` DROP COLUMN `c` ``), rename and changed column |
+| `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | one `ALTER TABLE` per dropped column (`` DROP COLUMN `c` ``) and changed column, then the table rename |
 | `IndexQueryCompiler` | `SqlIndexQueryCompiler` (from `SqlDriver`) | `` CREATE [UNIQUE] INDEX `i` ON `t` (...) ``, or `` DROP INDEX `i` ON `t` `` after `drop()` |
 | `AlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` | `ADD <column> [AFTER x]`, `MODIFY <column>`, `RENAME COLUMN a TO b` |
-| `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `date()`: `(CURRENT_DATE())`; `dateTime()`: `CURRENT_TIMESTAMP(3)`, the precision of a `DATETIME(3)` column; `value(v)`; `raw(q)`. Both read the session clock, in the session zone (`TimeZone`, see [MySQL driver](01-mysql-driver.md)). |
+| `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `date()`: `(CURRENT_DATE())`; `dateTime()`: `CURRENT_TIMESTAMP(3)`, the precision of a `DATETIME(3)` column; `value(v)`; `raw(q)`. Both read the session clock, in the session zone (`TimeZone`, see [Connection](01-mysql-driver.md)). |
 | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | `TRUNCATE TABLE <table>` |
 | `TableCloneQueryCompiler` | `SqlTableCloneQueryCompiler` | `CREATE [TEMPORARY] TABLE t LIKE src`, then for a deep clone `INSERT INTO t SELECT ...` |
 | `CreateViewCompiler` | `MySqlCreateViewCompiler` | `CREATE [OR REPLACE] [ALGORITHM=...] [SQL SECURITY ...] VIEW ... AS ... [WITH [CASCADED\|LOCAL] CHECK OPTION]` |
@@ -179,7 +179,7 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 ## Important behaviour
 
 - A multi-statement compile (`alterTable()` with several changes, `cloneTable()` with `deepClone()`) is sent one statement after another, in compile order. Outside a transaction each statement may take a different pooled connection.
-- `comment()`, `enum()` and `set()` members and string defaults double single quotes only, and MySQL reads a backslash in them as an escape. Double it: `comment('C:\\\\temp')` stores `C:\temp`.
+- `comment()`, `enum()` and `set()` members and string defaults are written with the connection's `LiteralQuoter`, which escapes quotes and backslashes: write the text as you want it stored.
 - `TRUNCATE TABLE` resets the auto-increment counter and cannot be rolled back.
 - `onDelete` / `onUpdate` foreign keys need InnoDB tables; MyISAM accepts the syntax and ignores the constraint.
 - A view body has no placeholders: its bindings are inlined by `MySqlLiteralQuoter`, which escapes backslashes (`'it\'s'`).
@@ -193,20 +193,6 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 - Keep one DDL change per migration step, so a partial failure is easy to reason about.
 - Write `down()` with `ifExists()` on every drop, since it may run after a half-applied `up()`.
 - Guard event migrations with `supportedFeatures().events`, so the same migration runs on SQLite in tests.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: a rename next to another change; the rename is sent first, so the next ALTER names a table that is gone
-await connection.schema().alterTable('invoices', (t) => {
-  t.rename('invoice');
-  t.int('DueDays').addColumn();
-});
-
-// Do: rename last, in a call of its own
-await connection.schema().alterTable('invoices', (t) => t.int('DueDays').addColumn());
-await connection.schema().alterTable('invoices', (t) => t.rename('invoice'));
-```
 
 ## Examples
 
@@ -274,7 +260,8 @@ export class PurgeResetTokens_2026_10_17_10_00_00 extends OrmMigration {
 ## Related
 
 - [Schema builder](../orm/09-schema-builder.md): the builder API and the dialect support table.
-- [Migrations](../orm/10-migrations.md): `@Migration`, transaction modes, the tracking table.
+- [Migrations](../orm/10-migrations.md): `@Migration`, transaction modes.
+- [Running migrations](../orm/31-running-migrations.md): the tracking table.
 - [View compiler hooks](../orm-sql/06-view-compiler-hooks.md): every hook `SqlCreateViewQueryCompiler` offers.
 - [Query compilers](../orm-sql/02-query-compilers.md): the shared `Sql*` compilers MySQL registers.
 - [Set membership and literal quoting](07-set-membership-and-literals.md): how view and event bodies are quoted.

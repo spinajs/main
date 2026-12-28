@@ -12,8 +12,8 @@ endpoint.
 
 ## Invariants
 
-- **`send()` never rejects.** The timer of `BatchQueue` ignores the promise, so a rejection is an unhandled one and
-  ends the process.
+- **`send()` never rejects.** `write()` does not wait for a flush it starts, so a rejection is an unhandled one and
+  ends the process; the batch is lost.
 - **`write()` skips entries of the logger `LogOtlpTarget`.** Each export logs a line; without the check that line is
   exported, which logs the next one, forever.
 - **An entry goes to `OnDropped` once, and only when it is given up.** A requeued batch does not go there, or the

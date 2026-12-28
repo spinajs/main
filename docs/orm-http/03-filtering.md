@@ -507,6 +507,6 @@ Use both to build client-side filter UIs. `@spinajs/http-swagger` documents `@Fi
 
 - [Custom filter columns](07-custom-filter-columns.md): your own SQL per column, and column sets for models you cannot decorate.
 - [Model statics and builder extension](10-model-statics-and-builder-extension.md): where `filter()` and the statics come from.
-- [Query builder](../orm/05-query-builder.md): `where`, `whereIn`, `whereExist` and the other calls the operators map to.
+- [Filtering in `@spinajs/orm`](../orm/28-filtering.md): `where`, `whereIn`, `whereExist` and the other calls the operators map to.
 - [Relations](../orm/06-relations.md): `exists` / `n-exists` filter on relations through `whereExist()`.
 - [Parameters and request bodies](../http-swagger/03-parameters-and-request-bodies.md): how `@Filter` appears in the OpenAPI document.

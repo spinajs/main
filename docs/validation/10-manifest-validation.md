@@ -2,7 +2,7 @@
 
 `ManifestValidator` checks data against the schemas `spinajs build` derived from your TypeScript types. `@spinajs/http` uses it for route arguments and `@spinajs/http-socket` for `@Payload` arguments that have no explicit schema. Use it directly when you write another transport over the same types; in a service, call [`DataValidator`](01-validating-data.md).
 
-It runs only with an effective manifest: `system.manifest.mode` `prefer` or `require`; see [runtime modes](../manifest/README.md#runtime-modes).
+It runs only with an effective manifest: `system.manifest.mode` `prefer` or `require`; see [runtime modes](../manifest/04-runtime-modes.md).
 
 ## How it works
 

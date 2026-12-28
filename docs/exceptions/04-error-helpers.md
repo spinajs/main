@@ -40,3 +40,9 @@ if (err instanceof InvalidOption) throw err;
 // Do
 if (isErrorOf(err, InvalidOption)) throw err;
 ```
+
+## Related
+
+- [Log and test caught errors of unknown type](recipes/05-handle-unknown-errors.md): the helpers in a job runner.
+- [Exception classes](01-exception-classes.md): the classes to test with `isErrorOf`.
+- [HTTP error mapping](03-http-error-mapping.md): the other place that matches a class by name.

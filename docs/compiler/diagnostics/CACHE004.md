@@ -64,5 +64,5 @@ warning CACHE004 src/controllers/reports.ts:6:3  ReportsController.totals is cac
 ## Related
 
 - [CACHE002](CACHE002.md): a shared copy of a reply that is redacted per caller.
-- [`CacheControl`](../../http/14-route-middlewares.md#built-in-cachecontrol-and-nostore): what each option sends.
+- [`CacheControl`](../../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore): what each option sends.
 - [All diagnostic codes](README.md).

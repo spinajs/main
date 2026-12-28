@@ -1,8 +1,6 @@
 # `@spinajs/orm-mssql`
 
-The Microsoft SQL Server driver for [`@spinajs/orm`](../orm/README.md). `MsSqlOrmDriver` extends `SqlDriver` from [`@spinajs/orm-sql`](../orm-sql/README.md), sends statements through the `mssql` package, and registers the T-SQL compilers, quoters and converters a connection needs.
-
-Column types it does not map to T-SQL keep the shared MySQL spelling (see [Schema dialect](06-schema-dialect.md)).
+The Microsoft SQL Server driver for [`@spinajs/orm`](../orm/README.md). It runs your models, queries and migrations through the `mssql` package and writes them in T-SQL: `MERGE` upserts, `OFFSET ... FETCH` paging, `[bracket]` quoting and `DATETIMEOFFSET` instants.
 
 ## Install
 
@@ -10,40 +8,29 @@ Column types it does not map to T-SQL keep the shared MySQL spelling (see [Schem
 npm install @spinajs/orm @spinajs/orm-mssql
 ```
 
+Importing the package registers the driver as `orm-driver-mssql`.
+
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [Connection and configuration](01-configuration.md) | Registers the `orm-driver-mssql` driver; connection keys, the `mssql` pool, TLS options, `ping()`, `openDedicatedPool()`, the migration lock, `schema().tableInfo()` |
-| [Executing statements](02-executing-statements.md) | `executeOnDb()`: backtick stripping, `?` to `@p0` rewriting with `toNamedParameters()`, raw `Date` parameters, result shapes per `QueryContext`, `executeStreamOnDb()`, error mapping with `mapMsSqlError()`, retries |
-| [Transactions](03-transactions.md) | Four isolation levels, `SAVE TRANSACTION` savepoints, row and table locks, deadlocks, `IMsSqlTransactionContext` |
-| [Inserts and upserts](04-inserts-and-upserts.md) | `OUTPUT inserted.<key>` keys, `MsSqlServerResponseMapper`, `MERGE` upserts, no `INSERT IGNORE` or `INSERT OR REPLACE`, batches split by `MaxBindings` / `MaxInsertRows` |
-| [Query dialect](05-query-dialect.md) | Bracket quoting, three-part table names, `OFFSET ... FETCH`, multi-column `ORDER BY`, `DELETE TOP (n)`, `OPENJSON` for long `whereIn()` lists, `CHARINDEX` set membership, `NVARCHAR(4000)` text casts, `SYSDATETIMEOFFSET()` for `now()`, `N'...'` literals |
-| [Schema dialect](06-schema-dialect.md) | `CREATE TABLE`, `IDENTITY(1,1)`, `DATETIMEOFFSET(3)` instants, column type spelling, `exact()` columns, UTC column defaults, `ALTER TABLE` / `ALTER COLUMN` / `sp_rename`, databases, views, table existence, unsupported schema features |
-| [Value conversion](07-value-conversion.md) | `IsoDatetimeValueConverter`: `Date`, luxon `DateTime` and datetime strings as ISO 8601 in UTC; how `BIGINT`, `DECIMAL` and JSON columns read |
-| [Extending the driver](08-extending-the-driver.md) | Every DI token the driver registers, how to subclass `MsSqlOrmDriver`, replace one token, or replace the driver everywhere |
-
-## Recipes
-
-Step-by-step guides for common tasks, from connecting with TLS to generated keys, `MERGE` upserts and T-SQL migrations: [orm-mssql recipes](recipes/README.md).
+| [Connection](01-configuration.md) | Set the pool, TLS, timeouts and schema; look up the connection check and migration lock |
+| [Executing statements](02-executing-statements.md) | Run raw T-SQL, stream rows, catch mapped errors; write a retry of your own |
+| [Transactions](03-transactions.md) | Group statements in one transaction, pick an isolation level, nest with savepoints |
+| [Inserts and upserts](04-inserts-and-upserts.md) | Read the key of a one-row model insert, upsert one row with `MERGE`, skip a duplicate |
+| [Query dialect](05-query-dialect.md) | See the T-SQL of paging, sorting, long lists, set search, locks and recursive queries |
+| [Schema dialect](06-schema-dialect.md) | Look up column types; change tables, views and databases; see what is refused |
+| [Value conversion](07-value-conversion.md) | See how datetimes are written and how `BIGINT`, `DECIMAL` and JSON columns are read |
+| [Extending the driver](08-extending-the-driver.md) | Write a driver subclass that replaces one class, for one connection or for all |
+| [Recipes](recipes/README.md) | Step-by-step guides: connect, read keys and upsert, write migrations for SQL Server |
 
 ## Quick start
 
-Register the driver and point a connection at it.
-
-```ts sample
-import { DI } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
-import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
-
-export async function bootstrap() {
-  DI.register(MsSqlOrmDriver).as('orm-driver-mssql');
-  return await DI.resolve(Orm);
-}
-```
-
 ```ts sample
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
+import '@spinajs/orm-mssql';
 import _ from 'lodash';
 
 export class AppConfiguration extends FrameworkConfiguration {
@@ -59,7 +46,7 @@ export class AppConfiguration extends FrameworkConfiguration {
             Driver: 'orm-driver-mssql',
             Host: '127.0.0.1',
             User: 'sa',
-            Password: 'Str0ng!Passw0rd',
+            Password: process.env.DB_PASSWORD ?? '',
             Database: 'app',
             Options: { Schema: 'dbo', TrustServerCertificate: true },
           },
@@ -68,55 +55,38 @@ export class AppConfiguration extends FrameworkConfiguration {
     });
   }
 }
+
+export async function bootstrap(): Promise<Orm> {
+  // fails on pending migrations: run `npx spinajs migrate-up` first
+  return await DI.resolve(Orm);
+}
 ```
+
+## Not in this package
+
+It does not map every column type: a type without a T-SQL form keeps the MySQL spelling, so pick from the list in [Schema dialect](06-schema-dialect.md#column-types). It never retries a statement. It does not support `INSERT OR REPLACE`, scheduled events or table clones.
 
 ## At a glance
 
-| Behaviour | MSSQL |
+| Behaviour | SQL Server |
 | --- | --- |
 | Driver string | `orm-driver-mssql` |
-| `ServerResponseMapper` | `MsSqlServerResponseMapper`, reads the keys `OUTPUT` returned |
+| Identifier quoting | `[brackets]`; every backtick is removed before a statement is sent |
 | `RETURNING` | Not supported: `returning()` throws `NotSupported` |
-| Batch key backfill | Not supported: a multi-row insert reports no keys (see [Inserts and upserts](04-inserts-and-upserts.md)) |
-| Batch limits | `MaxBindings` `2000`, `MaxInsertRows` `1000`: a larger insert is split into several statements |
-| Long `whereIn()` | More than 200 strings or numbers bind as one JSON parameter read with `OPENJSON(?)` |
-| `driver.clock().now()` | `SYSDATETIMEOFFSET()` |
-| Datetime columns | `dateTime()` / `timestamp()` create `DATETIMEOFFSET(3)`; values are written as ISO 8601 in UTC |
-| `BIGINT` columns | Read as a string; `@Int64()` picks the type |
-| Database errors | `UniqueViolation` (2627, 2601), `ConstraintViolation` (515, 547), `DataException` (a value the column cannot take), else `OrmException` |
-| Retries | None: a dropped connection fails the statement |
-| Statements inside one transaction | One at a time: never `Promise.all` |
-| `INSERT IGNORE`, `INSERT OR REPLACE` | Throw `OrmException` |
-| Upsert | `MERGE ... WITH (HOLDLOCK)` on the unique columns (the primary key when none is unique), one row per statement: several rows throw `NotSupported` |
-| Paging | `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`; `ORDER BY (SELECT NULL)` when the query has no sort |
-| Column changes | `ALTER COLUMN` for type, collation and nullability; renames through `sp_rename`; no `AFTER` |
-| Multi-column `ORDER BY` | Every sort is rendered |
-| Identifier quoting | `[brackets]`; every backtick is stripped before sending |
-| Alias separator | `#` |
-| Table naming | `[database].[schema].[table]` |
+| Keys of a batch insert | None: a model gets its key only from [a one-row insert](04-inserts-and-upserts.md#inserted-keys) |
+| Upsert | `MERGE ... WITH (HOLDLOCK)`, one row: several rows throw `NotSupported` |
+| Insert or ignore | `INSERT` in `TRY ... CATCH`, one row: several rows throw `OrmException` |
 | Isolation levels | All four |
-| Scheduled events | Not supported: `createEvent()` / `dropEvent()` throw `MethodNotImplemented` |
-
-## Testing
-
-Unit and live tests share one folder. Run one unit file, which needs no server, from `packages/orm-mssql`:
-
-```sh
-npx mocha --config ../orm-sqlite/.mocharc.json test/errors.test.ts
-```
-
-The package's own `.mocharc.json` holds a `spec` glob, so `npx mocha test/errors.test.ts` runs every file.
-
-The live tests connect to `localhost:1433` as `sa`, database `test`. Most of them skip themselves when no server answers; `test/mssql.test.ts` fails:
-
-```sh
-docker compose --profile test up -d mssql mssql-init
-cd packages/orm-mssql && npm test
-```
-
-CI runs the folder against a SQL Server 2022 service on every pull request that touches `orm`, `orm-sql` or `orm-mssql`
-(`.github/workflows/orm-mssql.yml`), without `test/mssql.test.ts`, which needs a table on a fresh database before it
-creates it.
+| Retries | None: a dropped connection fails the statement |
+| DDL in a transaction | Rolls back with the transaction |
+| Datetime columns | `DATETIMEOFFSET(3)`, written as ISO 8601 in UTC |
+| `BIGINT` and `DECIMAL` read back | `BIGINT` as a string; `DECIMAL` as a number, rounded past 2^53 |
+| `driver.clock().now()` | `SYSDATETIMEOFFSET()` |
+| Set membership, `whereInSet()` | `CHARINDEX` |
+| Bound values per statement, `MaxBindings` | `2000`, and at most `1000` rows; a larger insert is split into several statements |
+| Errors | `UniqueViolation`, `ConstraintViolation` or `DataException` by error number, else `OrmException` |
+| Scheduled events | Not supported: `createEvent()` and `dropEvent()` throw `MethodNotImplemented` |
+| Views | `OR ALTER`, plain `CHECK OPTION`; no `IF NOT EXISTS`, `TEMPORARY`, `ALGORITHM` or `SQL SECURITY` |
 
 ## Related packages
 

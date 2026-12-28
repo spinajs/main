@@ -42,8 +42,7 @@ export class NewsletterController extends BaseController {
 
 3. Name a verifier and turn the check on. Both switches must be true, `http.bot.enabled` and the check's `enabled`; otherwise the route lets every request through and no verifier is built.
 
-```js
-// config/http.js
+```js title="config/http.js"
 export default {
   http: {
     bot: {

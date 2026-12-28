@@ -6,7 +6,7 @@
 
 1. `fsService` [checks the provider entry](01-providers-and-configuration.md#provider-options) and creates `fsNative` with it as `Options`. Missing options throw `IOFail`.
 2. `fsNative.resolve()` turns a relative `basePath` into an absolute one (`path.resolve()` against `cwd`).
-3. It creates the base directory with its parents when it is missing, and logs a warning.
+3. It creates the base directory with its parents when it is missing, and logs a warning. Without `basePath` it creates nothing.
 4. Each public action normalises its paths against `BasePath` first (see [Path normalisation](07-middlewares.md#path-normalisation)). `..` above the root, a NUL byte and a drive or UNC path outside `BasePath` throw `InvalidArgument`.
 5. The `doX` hook resolves the normalised path with `resolvePath()`:
    - no `basePath`: the path is returned unchanged, so it is relative to the process `cwd`;
@@ -103,7 +103,7 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 - `stat()` leaves `Version` and `AdditionalData` unset.
 - `list()` returns entry names from `readdir`, not full paths.
 - `read()` without `encoding` returns a `Buffer`.
-- `readStream()` throws `IOFail` for a missing file before it opens the stream. Later read errors arrive as stream `error` events.
+- `readStream()` throws `IOFail` for a missing file or a directory before it opens the stream. Later read errors arrive as stream `error` events.
 - `rm()` deletes recursively and ignores a missing path. A busy file is retried 3 times, after 1, 2 and 3 seconds. Other failures are wrapped in `IOFail`.
 - `download()` returns the resolved local path and copies nothing.
 - `upload(..., { exclusive: true })` copies with `COPYFILE_EXCL`, so the existence check and the copy are one atomic call.
@@ -115,7 +115,7 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 
 ## Best practices
 
-- Always set `basePath`. Without it the root is the process `cwd`, which is rarely the directory you mean, and `list()` of the root itself (`/`, `.`) rejects with `IOFail`.
+- Always set `basePath`. Without it the root is the process `cwd`, which is rarely the directory you mean. `rm('/')` then deletes nothing.
 - Pass user input as relative paths. An absolute path inside `basePath` is accepted, and a drive or UNC path outside it throws `InvalidArgument`.
 - Give each concern its own provider (`uploads`, `exports`) with its own `basePath`, so a bug in one cannot touch the other's files.
 

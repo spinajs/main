@@ -37,3 +37,9 @@ try {
 - Never log the error of an HTTP client itself: it holds the request with its URL and headers.
 - `retryAfterMs` takes the header value, not an HTTP client error; read the value from the response headers of your client first.
 - `readCappedText` ignores a failure of the cancel itself, so the overflow error is always the one thrown.
+
+## Related
+
+- [Resilience pipeline](07-resilience-pipeline.md#shouldhandle-a-custom-predicate): retry by status and wait as long as `Retry-After` asks.
+- [Throttle](10-throttle.md#ipv6-prefix-keys-throttleip): the keys `throttleIp` builds.
+- [Endpoints in logs](16-endpoints-in-logs.md): print the address of a server without its credentials.

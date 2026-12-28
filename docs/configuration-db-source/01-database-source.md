@@ -117,7 +117,7 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 
 ## Important behaviour
 
-- **First boot loads nothing.** The ORM needs the configuration, so the first `Configuration` load runs before `Orm` resolves. The migration runs when `Orm` resolves, so on an empty database the table is missing and the source logs a warning. Call `Configuration.load()` again after `Orm` resolves to pick the rows up.
+- **Without the table nothing loads.** The ORM needs the configuration, so the first `Configuration` load runs before `Orm` resolves, and neither of them creates the table. Until `npx spinajs migrate-up` has run, the source logs a warning and gives no values.
 - **The source may open its own connection.** When `Orm` is not resolved yet, `Connect()` creates a driver connection of its own, which `Load()` closes after reading. With SQLite `Filename: ':memory:'` that connection is a different, empty database.
 - **`onLoad()` is too late.** `FrameworkConfiguration` merges `onLoad()` after all sources ran. Put `db.Connections` in a config file or a `StaticConfigurationSource` with a lower `Order`.
 - **Partial options are completed.** Schema defaults are applied only after all sources ran, so `Load()` fills them in itself: `{ table: 'app_settings' }` reads from the `default` connection.
@@ -131,7 +131,7 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 ## Best practices
 
 - Keep the configuration table on the `default` connection unless you only need read-only loading. `expose` and `watch` always write through `DbConfig` on `default`, and an exposed option makes the boot refuse another table or connection.
-- Run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) before the app starts: the bundled migration creates the table, and the `Orm` refuses to resolve while it is pending.
+- Run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) before the app starts: the bundled migration creates the table, and the `Orm` refuses to resolve while it is pending.
 - Read exposed values through `@Config` or `Configuration.get()`, not through `DbConfig` queries: the configuration already holds the converted value.
 
 ## Patterns and antipatterns
@@ -230,4 +230,4 @@ After the next `Configuration.load()`, `Configuration.get('support.email')` retu
 - [Exposing options](02-exposing-options.md): how rows get created from `@Config` declarations.
 - [Entry types and the value converter](04-entry-types-and-converter.md): how `Value` text becomes a typed value.
 - [`@spinajs/configuration`](../configuration/README.md): source ordering and `StaticConfigurationSource`.
-- [ORM migrations](../orm/10-migrations.md): how `@Migration` classes run and how `migrate-up` applies them.
+- [Running ORM migrations](../orm/31-running-migrations.md): how `@Migration` classes run and how `migrate-up` applies them.

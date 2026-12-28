@@ -18,7 +18,7 @@ spinajs migrate-down --fake                                     # drop the track
    - `--name`: a `warn` that the migration service may report other rows as having no registered class, and that those rows are fine (see [Important behaviour](#important-behaviour));
    - `--all`: a `warn`, `Rolling back EVERY applied migration on every configured connection ( --all )`, or `... on connection <name> ( --all )` when `--connection` is given;
    - otherwise: `Rolling back the LAST APPLIED BATCH only - pass --all to reverse every applied migration`.
-3. It calls `migrator.Runner.down(options.name, { all, fake, connection })`. The runner rolls back each connection in turn, newest first; see [Migrations: rollback](../orm/10-migrations.md#rollback-migrationrunnerdown).
+3. It calls `migrator.Runner.down(options.name, { all, fake, connection })`. The runner rolls back each connection in turn, newest first; see [Migrations: rollback](../orm/31-running-migrations.md#rollback-migrationrunnerdown).
 4. On success it logs `Rolled back <n> migration(s): <names>`, or `Recorded as rolled back ( --fake, nothing was executed ) ...`.
 5. With nothing rolled back, it logs which migration or connection had nothing applied. Exit code `0`.
 
@@ -50,9 +50,10 @@ The runner throws, and the command fails with exit code `-1`, on an unknown `--n
 
 ### `MigrateDownCommand`: veto a full rollback in production
 
-`announce()` runs after the `Orm` is resolved and before `down()`. Throwing from it stops the rollback with nothing changed.
+`announce()` runs after the `Orm` is resolved and before `down()`. Throwing from it stops the rollback with nothing changed. The guard asks the loaded configuration, which chose the database: `process.argv` and `process.env` do not show an environment set through DI or in a config file, and a config file can change `process.env` after the choice.
 
 ```ts sample
+import { Configuration, explicitAppEnv, isProduction } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IMigrateDownCommandOptions, MigrateDownCommand } from '@spinajs/orm-cli';
@@ -60,7 +61,9 @@ import { IMigrateDownCommandOptions, MigrateDownCommand } from '@spinajs/orm-cli
 /** `migrate-down --all` is refused in production unless it is limited to one connection. */
 export class GuardedMigrateDownCommand extends MigrateDownCommand {
   protected announce(options: IMigrateDownCommandOptions): void {
-    const production = (process.env.APP_ENV ?? 'production').startsWith('prod');
+    const configuration = DI.get(Configuration)!;
+    // an environment nobody named counts as production here
+    const production = isProduction(configuration) || (explicitAppEnv(configuration) ?? 'prod').startsWith('prod');
 
     if (production && options.all && !options.connection) {
       throw new InvalidArgument('migrate-down --all on every connection is disabled in production; pass --connection <name>');
@@ -87,7 +90,7 @@ DI.register(GuardedMigrateDownCommand).as(MigrateDownCommand);
 
 - Run `migrate-status` first, and roll back with `--name` when only one migration is wrong.
 - Pair `--all` with `--connection` in shared environments.
-- Write `down()` against the `OrmDriver` argument, the same way as `up()`; models are not wired during a CLI run.
+- Write `down()` against the `OrmDriver` argument, the same way as `up()`. A model describes the newest schema, not the one this migration goes back to, and its columns were read before the run.
 
 ## Patterns and antipatterns
 
@@ -120,6 +123,6 @@ export async function resetTestDatabase(): Promise<void> {
 
 ## Related
 
-- [Migrations: rollback](../orm/10-migrations.md#rollback-migrationrunnerdown): what the runner does per connection.
+- [Migrations: rollback](../orm/31-running-migrations.md#rollback-migrationrunnerdown): what the runner does per connection.
 - [Applying migrations](01-applying-migrations.md): the forward operation.
 - [Customizing commands](08-customizing-commands.md): every overridable hook of every command.

@@ -1,11 +1,88 @@
 ---
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+import { readDocMeta } from '../../content/doc-meta.ts';
+import { splitLead } from '../../content/lead.ts';
+import ContentsBox from '../ContentsBox.astro';
+import HomePage from '../HomePage.astro';
+import LandingPage from '../LandingPage.astro';
+import PackagePage from '../PackagePage.astro';
+import Chip from '../ui/Chip.astro';
+import WhatsNewPage from '../WhatsNewPage.astro';
+
+const { entry } = Astro.locals.starlightRoute;
+const isLanding = entry.data.template === 'splash';
+const meta = readDocMeta(entry.data);
+// Only a page from docs/ is plain HTML; as a string an Astro page would lose the scripts of its components.
+const html = meta === undefined || isLanding ? undefined : splitLead(await Astro.slots.render('default'));
+const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ url }) => url === `/${meta.package}/`) : undefined;
 ---
 
-<Default><slot /></Default>
+<Default>
+  {
+    isLanding ? (
+      <div class="dp-landing">
+        {meta?.pageTemplate === 'home' ? (
+          <HomePage />
+        ) : meta?.pageTemplate === 'whats-new' ? (
+          <WhatsNewPage html={await Astro.slots.render('default')} sourcePath={meta.sourcePath} />
+        ) : meta?.pageTemplate === 'landing' ? (
+          <LandingPage html={await Astro.slots.render('default')} />
+        ) : (
+          <slot />
+        )}
+      </div>
+    ) : html === undefined ? (
+      <slot />
+    ) : (
+      <>
+        {html.lead && <div class="dp-lead"><Fragment set:html={html.lead} /></div>}
+        {owner && (
+          <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
+            <li>
+              <Chip href={owner.url}>{owner.label}</Chip>
+            </li>
+          </ul>
+        )}
+        {meta?.pageTemplate === 'package' ? (
+          <PackagePage html={html.rest} facts={meta.facts} />
+        ) : (
+          <>
+            <ContentsBox />
+            <Fragment set:html={html.rest} />
+          </>
+        )}
+      </>
+    )
+  }
+</Default>
 
 <script>
   import { initCodeTabs } from '../../scripts/code-tabs.ts';
+  import { initScrollBoxes } from '../../scripts/scroll-boxes.ts';
 
   initCodeTabs(document);
+  initScrollBoxes(document);
 </script>
+
+<style is:global>
+  /* The bands of a landing page fill the window; the panel of the page title is empty there. */
+  .content-panel:has(+ .content-panel .dp-landing) {
+    display: none;
+  }
+
+  .content-panel + .content-panel:has(.dp-landing) {
+    --sl-content-width: none;
+
+    padding: 0;
+    border-top: 0;
+  }
+
+  /* Starlight's space below an article would part the last band from the footer. */
+  main:has(.dp-landing) {
+    --sl-main-pad: 0;
+  }
+
+  .dp-landing > * {
+    margin-block: 0;
+  }
+</style>

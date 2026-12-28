@@ -145,4 +145,4 @@ Tables, indexes and every error: [Database storage](../02-database-storage.md).
 - [Database storage](../02-database-storage.md)
 - [CLI commands](../13-cli-commands.md)
 - [Queue change bus](../../authz-queue/04-queue-change-bus.md) in authz-queue
-- [Deploy migrations](../../orm/10-migrations.md#deploying-migrations)
+- [Deploy migrations](../../orm/31-running-migrations.md#deploying-migrations)

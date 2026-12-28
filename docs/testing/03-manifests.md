@@ -53,7 +53,7 @@ Some code, such as `@ListFromFiles`, looks the manifest up in the root container
 
 `@spinajs/di` collects every property that was decorated without type metadata, for the whole process. A boot in the mode `prefer` or `require` checks all of them against its manifest. Mocha loads every test file first, so a `testManifest()` that lists a few classes fails on the classes of other suites, and on classes a test decorates by hand.
 
-Call `forgetPendingProperties()` of `@spinajs/di` before such a boot, or `forgetPendingProperties(Owner)` for one class. `dispose()` does not do it. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
+Call `forgetPendingProperties()` of `@spinajs/di` before such a boot, or `forgetPendingProperties(Owner)` for one class. `dispose()` does not do it. See [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md).
 
 ## Important behaviour
 

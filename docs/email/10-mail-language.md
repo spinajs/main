@@ -6,10 +6,9 @@
 
 1. The transport downloads the template file and calls `Templates.render(file, model, email.lang)`.
 2. The Handlebars, MJML and Pug engines use `email.lang` as the render language. Without it they use [`guessLanguage()`](../intl/04-request-language.md): the language of the current request, else `intl.defaultLocale`.
-3. `__` and `__n` in the template look the phrase up in the table of that language. A missing phrase prints as written; see [Translating text](../intl/01-translating-text.md#important-behaviour).
+3. `__` and `__n` in the template look the phrase up in the table of that language. A missing phrase prints in the language of `intl.defaultLocale`, or as written when that lacks it too; see [Translating text](../intl/01-translating-text.md#important-behaviour).
 
-```handlebars
-{{!-- welcome.handlebars --}}
+```handlebars title="welcome.handlebars"
 <p>{{__ "Hello %s" name}}</p>
 <p>{{__n "%d items" count}}</p>
 ```
@@ -33,13 +32,13 @@ With `locales/pl.json` holding both phrases, `lang: 'pl'`, `name: 'Anna'` and `c
 ## Important behaviour
 
 - **A deferred mail loses the request language.** The queue job carries `lang`, not the context of the request that queued it. A worker renders a mail without `lang` in `intl.defaultLocale`.
-- **The language is not checked.** With a `lang` that has no phrase table, `__` uses the table of the current locale and `__n` [prints the raw plural object](../intl/02-plural-forms.md#important-behaviour) into the mail.
+- **The language is not checked.** With a `lang` that has no phrase table, `__` and `__n` use the table of the current locale.
 - **The subject is sent as given.** Translate it yourself before `send()`.
 - **The recipient's language is not the caller's.** Inside a request a mail without `lang` uses the language of the user who made the request, also when it goes to somebody else.
 
 ## Best practices
 
-- Always set `lang` from the recipient's profile, after a check against `Object.keys(intl.Locales)`.
+- Always set `lang` from the recipient's profile, after a check against `intl.locales`.
 - For a layout that differs per language, keep one file per language and build the `template` name yourself.
 
 ## Examples
@@ -69,9 +68,11 @@ export class OrderMailer {
   @Config('email.defaultConnection')
   protected Connection: string;
 
+  @Config('intl.locales')
+  protected Languages: string[];
+
   public async sendShipped(customer: Customer, orderNo: string): Promise<void> {
-    const known = Object.keys(this.Translations.Locales);
-    const lang = customer.language && known.includes(customer.language) ? customer.language : defaultLanguage();
+    const lang = customer.language && this.Languages.includes(customer.language) ? customer.language : defaultLanguage();
 
     await this.Emails.sendDeferred({
       connection: this.Connection,

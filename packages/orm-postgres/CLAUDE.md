@@ -10,7 +10,10 @@ From this directory, no server needed:
 `npx mocha --config ../orm-sqlite/.mocharc.json test/errors.test.ts --grep "23505" --bail`. The own `.mocharc.json` adds
 the whole suite to a file argument.
 
+- `npm test` needs no server: the unit suites compile against `FakePostgresDriver` (`test/fixture.ts`).
 - **Never run `npm run test:integration`**: `infra.test.ts` runs `docker restart` on the shared container.
+- The integration suites use the container of `docker compose --profile test up -d postgres` (repository root) on port
+  15432; `ORM_TEST_POSTGRES_PORT` moves it.
 - `orm-pglite` runs this driver in the process and shows real PostgreSQL behaviour, except locks between sessions,
   timeouts and reconnects: it has one session.
 
@@ -21,8 +24,8 @@ the whole suite to a file argument.
 - **`_commit()` can refuse.** It throws `TransactionAborted` after a failed `ROLLBACK TO SAVEPOINT` (`rollbackFailed`),
   after a statement without an answer (`abandoned`), and when `COMMIT` answers with the tag `ROLLBACK`, which
   PostgreSQL does without an error. A new path that runs statements in a transaction must set these fields.
-- **`isRetryableError()` stays false inside a transaction.** Outside, a retry can repeat a write whose answer was lost,
-  so a new retryable code must mean that the statement was not executed.
+- **`isRetryableError()` stays false inside a transaction.** Outside, a write that was sent and got no answer is a
+  `WriteOutcomeUnknown` and is refused too; a new retryable code must mean that the statement was not executed.
 - **Only `toDriverStatement()` skips quoted text, `?|` and `?&`.** `toPositionalParameters()` is no replacement.
 - **A policy compiler throws instead of writing a policy that protects nothing**, such as empty conditions. Policies are
   DDL: their values are inlined through `LiteralQuoter`, never bound.

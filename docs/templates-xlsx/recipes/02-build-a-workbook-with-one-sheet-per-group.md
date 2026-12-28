@@ -153,6 +153,6 @@ The command list is in [Rendering XLSX files](../01-rendering-xlsx-files.md#temp
 ## See also
 
 - [Rendering XLSX files](../01-rendering-xlsx-files.md)
-- [Custom XLSX renderer](../02-custom-xlsx-renderer.md)
+- [Extending the renderer](../02-custom-xlsx-renderer.md)
 - [Send an Excel report as a download](01-send-an-excel-report-as-a-download.md)
 - [Change or replace a shipped engine](../../templates/recipes/04-change-a-shipped-engine.md)

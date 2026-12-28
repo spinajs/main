@@ -1,4 +1,4 @@
-# Custom XLSX renderer
+# Extending the renderer
 
 `XlsxRenderer` fills the `.xlsx` slot of the `TemplateRenderer` list that `Templates` dispatches to. Replace it or subclass it to report progress, return the workbook in memory, or add your own cell commands.
 

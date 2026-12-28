@@ -17,13 +17,11 @@ One process serves several regions, and the EU needs a different sender address 
 
 1. Put the shared values in the usual file, and the regional ones in a branch folder `branches/<kind>/<id>/` of your config dir. A branch file has the shape of the shared one and holds only what differs:
 
-```json
-// config/mail.json
+```json title="config/mail.json"
 { "mail": { "from": "noreply@shop.example.com", "vatNote": "" } }
 ```
 
-```json
-// config/branches/region/eu/mail.json
+```json title="config/branches/region/eu/mail.json"
 { "mail": { "from": "noreply@eu.shop.example.com", "vatNote": "Prices include EU VAT." } }
 ```
 
@@ -113,7 +111,7 @@ See [Configuration branches](../11-configuration-branches.md) and [Branch folder
 ## Pitfalls
 
 - **Values read once.** `@AutoinjectNamedService`, `@AutoinjectService`, reads in a constructor or in `resolve()`, and values kept in fields hold the branch of the unit of work they ran in. Read through `@Config` or `get()` at the moment of use, or ask `configuration.isBranched(path)` and refuse a branched path.
-- **Branch names.** A name is `<kind>:<id>` in lower case, matching `^[a-z][a-z0-9_-]{0,31}:[a-z0-9_-]{1,64}$`. Any other name in a source fails the load with `InvalidConfiguration`. Any other name from `current()` is ignored, and the read gets the shared values: normalize the id, and refuse a request whose region you do not know.
+- **Branch names.** A name is `<kind>:<id>` in lower case, matching `^[a-z][a-z0-9_-]{0,31}:[a-z0-9_-]{1,64}$`. Any other name in a source fails the load with `InvalidConfiguration`. Any other name from `current()` makes the read throw `InvalidArgument`: normalize the id, and refuse a request whose region you do not know.
 - **Arrays replace whole.** An array in a branch replaces the shared array; list every entry.
 - **Keys with a dot.** `{ "mail.from": "x" }` at the root of a branch refuses the branch. Write `{ "mail": { "from": "x" } }`.
 - **`set()` and `merge()`.** They change the shared tree only, never a branch.

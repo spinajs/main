@@ -17,8 +17,7 @@ Your service needs settings: a sender address, a retry count, a timeout. Put the
 
 1. Write the config file. One top-level key per file, named like the file. A `.js` file can read environment variables:
 
-```js
-// config/mailer.js
+```js title="config/mailer.js"
 export default {
   mailer: {
     fromAddress: 'no-reply@shop.example.com',

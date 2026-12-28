@@ -73,7 +73,7 @@ Any other cell, including formulas and styles, is copied as it is. See the [`xls
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `XlsxRenderer` | `TemplateRenderer` list element and `XlsxRenderer`, singleton, registered at import | `XlsxRenderer` | none shipped | See [Custom XLSX renderer](02-custom-xlsx-renderer.md) |
+| `XlsxRenderer` | `TemplateRenderer` list element and `XlsxRenderer`, singleton, registered at import | `XlsxRenderer` | none shipped | See [Extending the renderer](02-custom-xlsx-renderer.md) |
 | `Templates` | `Templates`, singleton, from `@spinajs/templates` | `Templates` | | Injects every `TemplateRenderer` with `@Autoinject(TemplateRenderer)` when it resolves |
 
 ## Important behaviour
@@ -154,6 +154,6 @@ export async function renderStockReport(templatePath: string, output: string, it
 
 ## Related
 
-- [Custom XLSX renderer](02-custom-xlsx-renderer.md): add progress or custom cell commands.
+- [Extending the renderer](02-custom-xlsx-renderer.md): add progress or custom cell commands.
 - [`@spinajs/templates`](../templates/README.md): the `Templates` facade and `IRenderOptions`.
 - [`@spinajs/intl`](../intl/README.md): configuration `Templates` needs to resolve.

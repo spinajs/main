@@ -101,3 +101,9 @@ applyProblem(e, form.setError, {
 ```
 
 The function is a `MessageMapper`: it gets a `FieldIssue`, the Ajv `keyword` with its `params`. Return `undefined` to fall back to the server's `message`, and to the English default when it sent none.
+
+## Related
+
+- [zod schemas](zod.md): the request schemas that a form resolver takes.
+- [Handle API errors](recipes/03-handle-api-errors.md): error codes, messages and form fields, step by step.
+- [Error handling on the server](../http/11-error-handling.md): how the server builds the reply with `errors`.

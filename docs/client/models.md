@@ -215,4 +215,8 @@ What the client gets from an ORM model is its derived schema: the columns that a
 
 `x-spinajs-type` records which server type produced a schema (`Date`, `DateTime`, `Decimal`, `bigint`). Conversion follows `format` and, for `bigint`, the `int64` slot. Use `DateTime` as the hint to register a luxon codec where the server used luxon. Register it for every `DateTime` argument: without a codec a `DateTime` in a query throws, and in a body it is written by `JSON.stringify`.
 
-See [Extending generated types](README.md#extending-generated-types) for the hand-written alternatives.
+## Related
+
+- [Extending generated types](extending-generated-types.md): the hand-written alternatives.
+- [The generator](generator.md#options-and-files): `models` and the other options.
+- [Schema derivation](../compiler/05-schema-derivation.md): how the compiler describes `Date`, `DateTime`, `Decimal` and `bigint` in a schema.

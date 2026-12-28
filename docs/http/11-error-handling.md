@@ -27,7 +27,7 @@ Refusals raised before routing reach the handler as mapped exceptions:
 3. It logs the error with method, URL and `status`: the path of the matched route (`/reset/:token`, not the token) and the query with every value replaced by `[redacted]`. The level follows the status of the answer the lookup (step 4) picks: 401 and 404 at `debug`, any other 4xx at `warn`, everything else at `error`; a `CodedHttpException` counts with the 4xx or 5xx status it carries.
 4. **Lookup.** It walks from the exception's class up its prototype chain and takes the first class **name** found in the map. No match: it logs a warning and uses `ServerError` (500).
 5. It runs `new ResponseClass(body).execute(req, res)`: JSON, HTML or XML by [content negotiation](10-responses.md#content-negotiation).
-6. **Last resort.** When that fails, it logs at `fatal`, answers 500 with `http.FatalTemplate` (HTML clients, when HTML is enabled) or the JSON error body.
+6. **Last resort.** When that fails, it logs at `fatal` with a random 7-character ticket, answers 500 with `http.FatalTemplate`, which shows that ticket (HTML clients, when HTML is enabled), or the JSON error body.
 
 ```mermaid
 sequenceDiagram
@@ -48,7 +48,7 @@ sequenceDiagram
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@HandleException(exception)` | class (a `Response` subclass) | one exception class or an array | For each class: `DI.register(target).asMapValue('__http_error_map__', exception.name)`. |
-| `@OnError(on, handler, options?)` | controller class or action method | `on`: an error class or an array; `handler(err, ctx)` (`OnErrorHandler`); `{ stages?: ErrorStage[] }` (`OnErrorOptions`) | Adds a route error handler; see [Route error handlers](#route-error-handlers). Stackable. |
+| `@OnError(on, handler, options?)` | controller class or action method | `on`: an error class (`ErrorClass`) or an array; `handler(err, ctx)` (`OnErrorHandler`); `{ stages?: ErrorStage[] }` (`OnErrorOptions`) | Adds a route error handler; see [Route error handlers](#route-error-handlers). Stackable. |
 
 ## Configuration
 
@@ -264,6 +264,8 @@ What the handler returns decides what happens next:
 | an `Error` | It replaces the error. Later handlers match their `on` against the new error; the global handler answers what is left. |
 | a `Response` | The error is swallowed and this response is the answer. It goes through the reply pipeline: route middlewares' `onAfter` see it, with `ctx.error` set to the error it answers. |
 | nothing | The handler did something else (log, audit, metrics) and the error continues unchanged. |
+
+`OnErrorResult` is the type of these three; a handler returns it or a promise of it.
 
 `ErrorContext` carries `req`, `res`, `route`, `controller`, `stage` and `container` (the controller's DI container).
 

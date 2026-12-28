@@ -32,8 +32,7 @@ CMD ["node", "lib/index.js"]
 
 2. **One app, kept in version control: set `system.usage.enabled` in a config file.** It travels with the code, so every machine and every environment of that app is covered.
 
-```js
-// config/usage.js
+```js title="config/usage.js"
 export default {
   system: { usage: { enabled: false } },
 };

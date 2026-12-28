@@ -7,7 +7,7 @@ The functions you call to start spans, read the current trace ids and carry a tr
 | Function | What it does |
 | --- | --- |
 | `withSpan(name, options, fn, recordError?)` | Runs `fn(span)` with a new span active, ends the span, returns the result as a promise. An error is recorded with `recordError` (default `markSpanErrorType`) and rethrown unchanged. |
-| `tracer()` | The OpenTelemetry tracer of the framework, for spans you end yourself. It is named `TRACER_NAME` (`'@spinajs'`) and has the version `VERSION`, the version of this package, or `'unknown'` in a [bundle](README.md#bundled-applications). |
+| `tracer()` | The OpenTelemetry tracer of the framework, for spans you end yourself. It is named `TRACER_NAME` (`'@spinajs'`) and has the version `VERSION`, the version of this package, or `'unknown'` in a [bundle](02-provider-sampling-and-processors.md#bundled-applications). |
 | `markSpanErrorType(span, error)` | Status ERROR and `error.type`, both the error's class name. No message. |
 | `markSpanError(span, error)` | Status ERROR with the error's message, and an `exception` event with message and stack. |
 | `errorTypeOf(error)` | The class name of an `Error`, else `typeof error` |
@@ -25,6 +25,18 @@ Call `tracer()` where you start the span rather than keeping the result: `resetT
 | `traceparentOf(ids)` | The `traceparent` header value for the ids |
 
 `sampled` is `false` in id-only mode, so do not use it to decide whether a trace id is worth keeping.
+
+## The trace id outside HTTP
+
+In a queue handler, a scheduler step, a workflow step and a socket command, `activeTraceIds()` returns the current `{ traceId, spanId, sampled }`, and `undefined` outside any span. Code that stamps a row with a trace id reads it there, not from the HTTP request store, which those handlers do not have.
+
+```ts sample
+import { activeTraceIds } from '@spinajs/tracing';
+
+export function auditFields(): { TraceId: string | null } {
+  return { TraceId: activeTraceIds()?.traceId ?? null };
+}
+```
 
 ## Inject and extract
 
@@ -56,8 +68,8 @@ The active span lives in an `AsyncLocalStorage`. It is still active after an `aw
 | Boundary | What happens |
 | --- | --- |
 | HTTP request | `@spinajs/http` continues an inbound `traceparent` and keeps the server span active for the middlewares, the action and the listeners on `req` and `res` |
-| Queue message | `@spinajs/queue` puts the context into the message headers and continues it in the consumer; see [Child or link](README.md#child-or-link) |
-| Scheduler run, workflow activation, socket command | The package starts a span for it; see [Where each span comes from](README.md#where-each-span-comes-from) |
+| Queue message | `@spinajs/queue` puts the context into the message headers and continues it in the consumer; see [Child or link](04-framework-spans.md#child-or-link) |
+| Scheduler run, workflow activation, socket command | The package starts a span for it; see [Where each span comes from](04-framework-spans.md#where-each-span-comes-from) |
 | A listener on an `EventEmitter` | Runs in the context of the code that calls `emit()`, not of the code that added it. Wrap it: `emitter.on('row', context.bind(context.active(), onRow))`. |
 | A worker thread or child process | Nothing is carried over. Send the headers of `injectTraceContext()` with the message. |
 | Another service, a Redis stream, a webhook | Inject and extract yourself |

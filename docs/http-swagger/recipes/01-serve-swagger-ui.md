@@ -128,7 +128,7 @@ export async function assertApiIsDocumented() {
 - **Assets from a CDN.** When `swagger-ui-dist` is not deployed, set `http.swagger.ui.cssUrl`, `bundleUrl` and `presetUrl` to `''`: the page then loads Swagger UI 5 from jsDelivr.
 - **Your own page.** Declare an `fs` provider named `__fs_swagger_views__` with your own `swagger.pug` for branding or Swagger UI options; see [UI template: custom page](../01-spec-and-ui-endpoints.md#ui-template-custom-page).
 - **No JSDoc parsing on the first request.** Run `spinajs http:swagger:cache` while building the image; it writes the parsed JSDoc of every controller to `__cache__/__controllers__` ([CLI](../08-documentation-cache.md#cli)).
-- **OpenAPI 3.1 from the manifest.** Set `system.manifest.mode` to `prefer` and run `spinajs build`: the same routes serve the `@spinajs/openapi` document. It has `application/problem+json` errors and exact response schemas from TypeScript types, and no `@param` descriptions, `@example`s, `@produces` media types or middleware answers such as the `429` of `@RateLimit`. See [One switch](../../manifest/README.md#one-switch) and [`@spinajs/openapi`](../../openapi/README.md).
+- **OpenAPI 3.1 from the manifest.** Set `system.manifest.mode` to `prefer` and run `spinajs build`: the same routes serve the `@spinajs/openapi` document. It has `application/problem+json` errors and exact response schemas from TypeScript types, and no `@param` descriptions, `@example`s, `@produces` media types or middleware answers such as the `429` of `@RateLimit`. See [What changes when you switch manifest mode on](../../manifest/04-runtime-modes.md#what-changes-when-you-switch-manifest-mode-on) and [`@spinajs/openapi`](../../openapi/README.md).
 
 ## Pitfalls
 

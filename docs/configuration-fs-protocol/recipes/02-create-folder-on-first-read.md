@@ -92,7 +92,7 @@ export async function rejectUpload(name: string, reason: string): Promise<string
 - `super.getVar()` returns the deferred `fs-path://` lookup as a `ConfigVar`. The wrapper calls its `get()`, then creates the folder.
 - `ConfigVar` caches the first truthy result, so `mkdirSync` runs once per key. While the providers are not up, `location.get()` is `null`, no folder is created, and the next read tries again.
 
-The protocol contract and the registration rules are in [Replacing or extending the protocol](../02-replacing-or-extending-the-protocol.md).
+The protocol contract and the registration rules are in [Extending the protocol](../02-replacing-or-extending-the-protocol.md).
 
 ## Variations
 
@@ -136,7 +136,7 @@ export class CheckedFsPathProtocol extends ConfigurationFsPathProtocol {
 
 ## See also
 
-- [Replacing or extending the protocol](../02-replacing-or-extending-the-protocol.md)
+- [Extending the protocol](../02-replacing-or-extending-the-protocol.md)
 - [`fs-path://` values](../01-fs-path-values.md)
 - [Config var protocols](../../configuration/05-config-var-protocols.md)
 - [Keep folder paths in config relative to a file provider](01-folder-paths-from-providers.md)

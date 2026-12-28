@@ -1,11 +1,11 @@
 # Run prefer in development and require in production
 
-A developer's machine should keep working when the manifest is missing, and production should refuse to start from a stale one. Set `system.manifest.mode` in the app's own config files, one value for every environment and a stricter one for production, and override it per process with the environment.
+A developer's machine should keep working when the manifest is missing, and production should refuse to start without one. Set `system.manifest.mode` in the app's own config files, one value for every environment and a stricter one for production, and override it per process with the environment.
 
 ## When to use
 
 - Development boots should fall back to directory scans while nobody has run `spinajs build` yet.
-- Production must run exactly what was built and reviewed, and fail at boot otherwise.
+- Production must boot from the manifest, and fail at boot when the file is missing or was edited after the build.
 - You need to switch the manifest off for one run to debug, without changing files.
 
 ## What you need
@@ -38,7 +38,7 @@ export default {
 
 3. Compile, so the files exist as `lib/config/system.js` and `lib/config/system.prod.js`. The mode is read from the compiled `.js` and `.json` files of the app's config dirs, never from `.ts`.
 
-4. Build the manifest under the environment that will run it. The build records the value as `buildEnv`; a boot under another `APP_ENV` logs one warning in `prefer` and `require`.
+4. Build the manifest under the environment that will run it. The build records the value as `buildEnv`; a boot under another `APP_ENV` logs one warning in `prefer` and `require`. The mode does not matter here: `spinajs build` never reads the manifest it is about to write.
 
 ```bash
 npm run build
@@ -53,7 +53,7 @@ SPINAJS_MANIFEST_MODE=off node lib/index.js                      # scan as witho
 SPINAJS_MANIFEST=/srv/shop/app.manifest.json node lib/index.js   # a manifest in another place
 ```
 
-6. Before you turn `prefer` or `require` on for an existing app, go through [What changes when you switch manifest mode on](../README.md#what-changes-when-you-switch-manifest-mode-on). Request arguments are validated against schemas derived from their types, query, path and header values arrive coerced (`?exact=true` becomes the boolean `true`), and undeclared root keys of a whole body are dropped from the DTO. Run the app's HTTP tests in the new mode first.
+6. Before you turn `prefer` or `require` on for an existing app, go through [What changes when you switch manifest mode on](../04-runtime-modes.md#what-changes-when-you-switch-manifest-mode-on). Request arguments are validated against schemas derived from their types, query, path and header values arrive coerced (`?exact=true` becomes the boolean `true`), and undeclared root keys of a whole body are dropped from the DTO. Run the app's HTTP tests in the new mode first.
 
 ## How it works
 
@@ -65,13 +65,15 @@ SPINAJS_MANIFEST=/srv/shop/app.manifest.json node lib/index.js   # a manifest in
 
 It registers the result, loads the manifest with `loadRuntimeManifest`, and sets the final configuration's `system.manifest` to that value whatever a later source merges there.
 
-| Mode | Missing file | Stale or edited file | Validation from types |
+| Mode | Missing file | File edited after the build | Validation from types |
 | --- | --- | --- | --- |
 | `off` | not read | not read | no |
 | `prefer` | discovery | warning, then discovery | yes; what cannot be verified is skipped with a warning |
 | `require` | `ManifestMissing` | the boot fails | yes; the boot fails on what cannot be verified |
 
-See [One switch](../README.md#one-switch) and [`off`, `prefer` or `require`](../../whats-new-4.0.md#off-prefer-or-require).
+The boot compares the file with the hash inside it, not with your code. See [When to build again](../../build-to-running-app.md#when-to-build-again).
+
+See [One switch](../04-runtime-modes.md#one-switch) and [`off`, `prefer` or `require`](../../build-to-running-app.md#off-prefer-or-require).
 
 ## Variations
 
@@ -85,11 +87,11 @@ See [One switch](../README.md#one-switch) and [`off`, `prefer` or `require`](../
 - **A misspelled key.** Only `path` and `mode` exist. Another key under `system.manifest` is logged as `Unknown system.manifest keys ... are ignored` and dropped.
 - **A misspelled mode.** A mode other than `off`, `prefer` or `require` fails the boot with a message naming the three.
 - **Treating `prefer` as a guarantee.** It does not enforce what it could not verify, and it falls back to scans when the file is gone. Use `require` wherever validation or socket contracts are a security boundary.
-- **A stale manifest in `prefer`.** A missing file falls back to discovery, but a file older than the code does not: classes it does not list are not loaded. Rebuild after code changes.
+- **A manifest older than the code.** Neither `prefer` nor `require` compares it with your source: a new controller in a scanned folder is not loaded, and a changed DTO is checked against its old schema. The boot stops when a listed class is gone and, in `require`, when you register a controller yourself that the manifest does not list. Rebuild after code changes.
 
 ## See also
 
 - [Build a manifest and boot from it](01-build-and-boot-from-a-manifest.md)
-- [Runtime modes](../README.md#runtime-modes)
+- [Runtime modes](../04-runtime-modes.md)
 - [Use different values per environment](../../configuration/recipes/02-values-per-environment.md)
 - [Validation from the manifest](../../http/04-route-arguments.md#validation-from-the-manifest)

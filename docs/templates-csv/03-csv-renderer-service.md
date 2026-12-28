@@ -1,4 +1,4 @@
-# Extending and replacing the CSV renderer
+# Extending the renderer
 
 `Csv` is an ordinary `TemplateRenderer` in DI. Subclass it to add another delimited format or to pre-process rows, or unregister it and register your own `TemplateRenderer` for `.csv`. `Templates` finds every renderer through DI, so callers keep using `render('x.csv', ...)` or `compile(x, 'csv', ...)` unchanged.
 

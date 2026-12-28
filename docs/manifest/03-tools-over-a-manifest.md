@@ -10,7 +10,7 @@ Functions for people who write a tool on top of the manifest: a build step, a do
 | `hashManifest(manifest)` | The hash of a manifest, as a hex string. Call it again after you change one |
 | `canonicalize(value)` | JSON with sorted keys and without `undefined` members. Two values with the same content give the same text, so use it to compare schemas or other parts |
 
-`buildAppManifest` of `@spinajs/compiler` finds the fragments and calls `mergeFragments` for you ([`buildAppManifest`](../compiler/README.md#buildappmanifest)). Call it yourself in a test, or in a build tool of your own.
+`buildAppManifest` of `@spinajs/compiler` finds the fragments and calls `mergeFragments` for you ([`buildAppManifest`](../compiler/01-build-api.md#build-an-application)). Call it yourself in a test, or in a build tool of your own.
 
 `meta` is a `MergeMeta`. `app` and `packages` are required. The rest is optional and lands in the manifest as given: `generatedAt` (default: now), `buildEnv`, `schemaDerivation`, `globalRouteMiddlewares`, `tenancyDefaults` and `compilerVersion`.
 
@@ -88,7 +88,7 @@ It reads the declaration only. A guard that lets anonymous callers reach its che
 | `mountsTenantMiddleware(globals)`, `mountsTenantMiddlewareWithOptions(globals)` | Whether `TENANT_MIDDLEWARE` is mounted on every route, without or with options |
 | `DECLARED_ENTRY_TENANCY` | The tenancy each declaration gives |
 
-[Tenancy facts](README.md#tenancy-facts) explains the values. Most tools need `entryTenancies` only.
+[Tenancy facts](07-recorded-facts.md#tenancy-facts) explains the values. Most tools need `entryTenancies` only.
 
 ## Compare two manifests
 
@@ -122,7 +122,7 @@ It reads the declaration only. A guard that lets anonymous callers reach its che
 
 ## Data map
 
-`dataMap(manifest)` returns a `DataMap` of the personal data in the app, and `dataMapMarkdown(map)` renders it. [Data map](README.md#data-map) describes both.
+`dataMap(manifest)` returns a `DataMap` of the personal data in the app, and `dataMapMarkdown(map)` renders it. [Data map](07-recorded-facts.md#data-map) describes both.
 
 | Type | Members |
 | --- | --- |

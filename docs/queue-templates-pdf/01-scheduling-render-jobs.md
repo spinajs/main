@@ -14,7 +14,7 @@ The broker applies the schedule fields:
 
 | Transport | `delay` | `cron`, `period`, `repeat` |
 | --- | --- | --- |
-| STOMP to ActiveMQ with `schedulerSupport` on | Yes | Yes, but only the first run renders; see [Render on a schedule](#render-a-monthly-statement-for-every-customer-at-0600-on-the-1st) |
+| STOMP to ActiveMQ with `schedulerSupport` on | Yes | Yes; every run renders and overwrites the same `output.path`. For a file per run, see [Render on a schedule](#render-a-monthly-statement-for-every-customer-at-0600-on-the-1st) |
 | SQS | Yes | Ignored |
 | AMQP | Ignored: delivered at once, with a warning in the log | Ignored, same warning |
 
@@ -29,7 +29,7 @@ The broker applies the schedule fields:
 | `output.provider` | `string` | required | Name of an `@spinajs/fs` provider configured in `fs.providers` |
 | `output.path` | `string` | required | Destination path, relative to that provider's base. Missing folders are created, an existing file is overwritten |
 | `pdfOptions` | `Record<string, unknown>` | `{}` | Puppeteer `page.pdf()` options: `format`, `landscape`, `margin`, `printBackground`, `scale` |
-| `assetBasePath` | `string` | the OS temp directory | Directory the page may load files from, so relative URLs (`img/logo.png`) resolve. Always set it: the default shows the page the temp files of every program |
+| `assetBasePath` | `string` | none: no local file | Directory the page may load files from, so relative URLs (`img/logo.png`) resolve |
 | `config` | `unknown` | `undefined` | Inline configuration merged into the worker's configuration; see [Render worker](03-render-worker.md#configuration-modes) |
 | `timeoutMs` | `number` | `120000` | Time after which the supervisor kills the worker and fails the job |
 
@@ -54,8 +54,8 @@ This package has no configuration keys of its own. Scheduling uses the queue key
 | `queue.deduplicate` | `boolean` | `true` | `true`, `false` | `false`: a delivery whose job already finished renders again |
 | `queue.default` | `string` | none | a connection name | Connection used when the job has no routing entry |
 
-```ts
-// config/queue.ts: send PDF renders to their own job connection
+```ts title="config/queue.ts"
+// Send PDF renders to their own job connection
 export default {
   queue: {
     default: 'jobs',
@@ -82,7 +82,7 @@ export default {
 - The whole payload travels through the broker and is stored with the message, and a failed template's error text is stored in `LastError`. Keep `model` and `config` to what the render needs and keep secrets out of them.
 - A failed render is retried `RetryCount` times. `scheduleRenderPdf()` sends none, so `queue.routing.RenderPdfJob.maxRetries` decides; without it the job row goes to `dead` on the first failure.
 - Brokers deliver at least once. With `queue.deduplicate` left at `true`, a repeated message whose row is already `success` or `dead` is acknowledged without rendering. A repeat of a job that did not finish, eg. because the consumer stopped, renders again and overwrites `output.path`.
-- Every run of a `cron` or `period` schedule is the same message with the same `JobId`, so the repeats after the first are such finished jobs and render nothing.
+- Every run of a `cron` or `period` schedule is the same message with the same `JobId`. Each one renders, overwrites `output.path` and updates the same job row; `queue.deduplicate` does not skip it.
 
 ## Best practices
 

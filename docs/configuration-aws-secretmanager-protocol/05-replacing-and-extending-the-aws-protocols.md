@@ -1,4 +1,4 @@
-# Replacing and extending the AWS protocols
+# Extending the AWS protocols
 
 Both protocols are plain DI singletons registered under `ConfigVarProtocol`. Subclass one to change how it builds its client, rewrites ids or shapes values, then take the original out of DI.
 

@@ -57,7 +57,7 @@ aws: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AwsParameterStoreVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsParameterStoreVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsParameterStoreVarProtocol)`; see [Replacing and extending](05-replacing-and-extending-the-aws-protocols.md) |
+| `AwsParameterStoreVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsParameterStoreVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsParameterStoreVarProtocol)`; see [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) |
 | `fetchTree()` | protected method | recursive, paginated `GetParametersByPath` | - | Override to post-process or filter a hierarchy |
 | `SSMClient` | not in DI; `protected Client` field | built on the first `getVar()` from `aws.parameterStore` | any client you assign | Assign `this.Client` in a subclass constructor |
 | `TtlCache` | not in DI; `protected cache` field | `new TtlCache()` | any `TtlCache` | Override the field in a subclass; see [Caching](04-caching.md) |
@@ -77,8 +77,8 @@ aws: {
 - Group a service's settings under one path (`/prod/billing/...`) and load them with one `/*` instead of one string per key.
 - Grant `ssm:GetParameter` for single reads, `ssm:GetParametersByPath` for `/*`, and `kms:Decrypt` for `SecureString` parameters.
 - Convert types in your config class or service (`Number(config.get('billing.db.port'))`), or in a [subclass of the protocol](05-replacing-and-extending-the-aws-protocols.md#parameter-store-typed-hierarchy-values).
-- Keep secrets in Secrets Manager and read them with `aws-secrets://`; use Parameter Store for settings. Read a `SecureString` parameter by its own name, never through `/*`.
-- The SDK logs every request at `info` through the logger `AwsParameterStoreVarProtocol`. In production give that logger level `warn`, with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
+- Keep secrets in Secrets Manager and read them with `aws-secrets://`; use Parameter Store for settings.
+- The SDK logs every request at `info` through the logger `AwsParameterStoreVarProtocol`, with the names it asked for and without the values. In production give that logger level `warn`, with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
 
 ## Patterns and antipatterns
 
@@ -141,4 +141,4 @@ export async function billingSettings() {
 
 - [Secrets Manager protocol](01-secrets-manager-protocol.md): the full load flow and the sibling protocol for secrets.
 - [Fallbacks and failures](03-fallbacks-and-failures.md): what a failed read leaves in the config.
-- [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): override `fetchTree()`.
+- [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): override `fetchTree()`.

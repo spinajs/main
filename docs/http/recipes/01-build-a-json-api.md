@@ -152,8 +152,8 @@ export class ProductsController extends BaseController {
 
 2. In a [config file](../../configuration/03-config-files.md) of the app, tell the app where the controllers are, give every route a version prefix, and name a default file provider, which `fsService` needs to boot:
 
-```ts
-// src/config/app.ts, compiled to lib/config/app.js
+```ts title="src/config/app.ts"
+// compiled to lib/config/app.js
 import { join } from 'node:path';
 
 export default {

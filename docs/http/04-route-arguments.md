@@ -29,7 +29,7 @@ File and form arguments (`@File`, `@Files`, `@CsvFile`, `@JsonFile`, `@Form`, `@
 4. **Primitive types** (`string`, `number`, `bigint`, `boolean`) are converted first, then validated:
    - `number`: `Number(value)`; `''` becomes `undefined`, `0` stays `0`;
    - `bigint`: `BigInt(value)`; an absent value, `null` or `''` becomes `undefined`, as for `number`; a bad value throws `InvalidArgument` (400). Send a large one as a JSON string: a JSON number loses the digits beyond 2^53;
-   - `boolean`: `true` for `true`, `1` or the string `'true'` in any case; otherwise `false`.
+   - `boolean`: `true` for `true`, `1` and the same as text, `false` for `false`, `0`, the same as text and an absent or empty value (text in any case); any other value is refused (400).
 
    With `strictNullChecks`, TypeScript records `x: string | undefined` (also `number | undefined`, `boolean | undefined`) as `Object` in the decorator metadata, while `x?: string` stays `String`. Such an argument is still read as its scalar when the schema of step 3 says `type` `string`, `number`, `integer` or `boolean`, or has only `enum` / `const` values of one of these types (a literal union `'asc' | 'desc' | undefined`, a string enum), or, without one, when the manifest's derived schema does: header `Last-Event-ID: 101` stays the string `'101'`, `?q=hello` stays `'hello'`, `?sort=asc` stays `'asc'`. Without an explicit schema the default of step 3.3 applies too (`maxLength: 512` for a string). An absent value stays `undefined` and `null` stays `null`, also for `boolean | undefined` (a declared `x?: boolean` gets `false`). A well-known type the manifest marks with `x-spinajs-type` (`bigint`, `DateTime`) is not read this way. Without a schema and without a manifest nothing names the scalar, and the argument is read as `object` below: `?q=101` becomes the number `101`, `?q=hello` answers 400. Write `x?: string` for an optional scalar.
 5. **Other types**:
@@ -81,8 +81,7 @@ public create(@Body() item: CreateItem) {} // { "name": "a", "count": "x" } answ
 
 The built-in body parsers (`http.bodyParsers`, see [Body and cookie parsers](01-http-server.md#body-and-cookie-parsers)) accept JSON and XML bodies up to 5mb and urlencoded bodies up to 100kb (the Express default; that parser sets no limit). `http.bodyLimits` sets a smaller limit under a path prefix:
 
-```ts
-// config/http.ts in your app
+```ts title="config/http.ts"
 export default {
   http: {
     bodyLimits: [
@@ -121,7 +120,7 @@ export default {
 | `@RequestId()` | parameter | none | `req.storage.requestId`, the value of the `x-request-id` response header. |
 | `@UserAgent()` | parameter | none | `User-Agent` header. |
 | `@Referer()` | parameter | none | `Referer` header, or `Referrer`. |
-| `@AcceptType()` | parameter | none | An `HttpAcceptHeaders` value from the `Accept` header; see [Route middlewares](14-route-middlewares.md#accepts). |
+| `@AcceptType()` | parameter | none | An `HttpAcceptHeaders` value from the `Accept` header; see [`@Accepts`](33-built-in-route-middlewares.md#accepts). |
 | `@FromDI()` | parameter | none | `container.resolve(<parameter type>)`: a service from the root container, per request. |
 | `@Req()` | parameter | none | The Express request. |
 | `@Res()` | parameter | none | The Express response. |

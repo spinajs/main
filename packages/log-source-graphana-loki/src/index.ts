@@ -6,7 +6,6 @@ import { Log, ILogEntry, LogTarget, ICommonTargetOptions, Logger, BatchQueue } f
 
 
 import axios, { AxiosInstance } from "axios";
-import _ from "lodash";
 import { ResiliencePipeline, httpPushRetry, isRetryableHttpStatus, loggableEndpoint, loggableHttpError } from "@spinajs/util";
 
 export * from "./schemas/log-source-graphana-loki.configuration.js";

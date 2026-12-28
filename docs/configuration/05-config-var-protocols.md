@@ -34,8 +34,7 @@ sequenceDiagram
 
 Protocol strings go anywhere a string value goes:
 
-```js
-// config/db.js
+```js title="config/db.js"
 export default {
   db: {
     Connections: [

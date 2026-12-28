@@ -31,8 +31,8 @@ A worker can do the render any way it likes; the parent only needs the `WorkerMe
 
 ### Worker that writes to S3 and compiles Handlebars
 
-```ts sample
-// src/workers/pdf-worker.ts, compiled to dist/workers/pdf-worker.js
+```ts sample title="src/workers/pdf-worker.ts"
+// Compiled to dist/workers/pdf-worker.js
 import '@spinajs/fs-s3';
 import '@spinajs/templates-handlebars';
 import { rmSync } from 'fs';
@@ -135,8 +135,8 @@ process.on('message', async (req: IRenderRequest) => {
 
 ### Worker that draws a "DRAFT" watermark on non-production renders
 
-```ts sample
-// src/workers/draft-pdf-worker.ts; add the SIGTERM handler of the first sample
+```ts sample title="src/workers/draft-pdf-worker.ts"
+// Add the SIGTERM handler of the first sample
 import { DI } from '@spinajs/di';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { IRenderRequest, renderPdfToProvider, WorkerMessage } from '@spinajs/queue-templates-pdf';

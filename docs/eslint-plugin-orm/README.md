@@ -2,26 +2,24 @@
 
 ESLint rules for the SpinaJS ORM. The plugin has one rule, `typed-sql`. It checks the `sql` templates of `@spinajs/orm` against your models while you edit, and writes the row type each query returns.
 
-It does **not** connect to a database: it reads the `app.manifest.json` that `spinajs build` writes. It does **not** check query builder calls, which TypeScript checks already. It does **not** need type information.
-
 ## Install
 
 ```sh
 npm i -D @spinajs/eslint-plugin-orm eslint typescript-eslint typescript
 ```
 
-Peer dependencies: `eslint` `^9.0.0 || ^10.0.0` with a flat config, `@typescript-eslint/parser` `^8.0.0`, `typescript` `>=4.8.4 <6.1.0`.
+Peer dependencies: `eslint` `^9.0.0 || ^10.0.0` with a flat config, `@typescript-eslint/parser` `^8.0.0`, `typescript` `>=4.8.4 <6.1.0`. The rule needs no type information.
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [The `typed-sql` rule](01-typed-sql.md) | What the rule reports, what `--fix` writes, the `manifest` and `dialect` options, the messages, and which templates it skips. |
+| [The `typed-sql` rule](01-typed-sql.md) | Check `sql` templates and write their row types; needs the manifest of `spinajs build` |
+| [Recipes](recipes/README.md) | Step-by-step guides: set up the rule, fix what it reports, skip a query it cannot check |
 
 ## Quick start
 
-```js
-// eslint.config.mjs
+```js title="eslint.config.mjs"
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import orm from '@spinajs/eslint-plugin-orm';
@@ -38,9 +36,7 @@ npx spinajs build
 npx eslint --fix src
 ```
 
-## typed-sql
-
-`@spinajs/orm/typed-sql` reports a template that names an unknown table or column, returns another row than it declares, or declares no row:
+The rule reports a template that names an unknown table or column, returns another row than it declares, or declares no row. `--fix` writes the row type:
 
 ```ts
 const q = sql`SELECT Id, Email FROM users`;
@@ -48,11 +44,9 @@ const q = sql`SELECT Id, Email FROM users`;
 const q = sql<{ Id: number; Email: string }>`SELECT Id, Email FROM users`;
 ```
 
-Options, messages and limits: [The `typed-sql` rule](01-typed-sql.md).
+## Not in this package
 
-## Recipes
-
-Step-by-step guides for setting up the rule, fixing what it reports and skipping queries it cannot check: [eslint-plugin-orm recipes](recipes/README.md).
+It does not connect to a database: it reads the `app.manifest.json` that `spinajs build` writes. It does not check query builder calls, which TypeScript checks already.
 
 ## Related packages
 

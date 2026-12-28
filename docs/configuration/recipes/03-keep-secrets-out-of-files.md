@@ -17,8 +17,7 @@ A database password does not belong in a committed file. Write a reference inste
 
 1. Write the reference in the config file, anywhere a string goes:
 
-```js
-// config/db.js
+```js title="config/db.js"
 export default {
   db: {
     Connections: [
