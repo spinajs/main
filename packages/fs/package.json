@@ -68,7 +68,6 @@
   "devDependencies": {
     "@spinajs/testing": "3.0.23",
     "@types/archiver": "^5.3.1",
-    "@types/cron": "^2.0.0",
     "@types/luxon": "^3.6.1",
     "@types/unzipper": "^0.10.11",
     "@types/uuid": "^9.0.0"
