@@ -59,7 +59,7 @@ function programResolver(ctx: ExtractorContext, depth = 0): IdentifierResolver {
 /**
  * Key of a `const X = token<T>('key')` constant, followed through imports and re-exports. `X.key` gives
  * the same key. Undefined when the expression is not such a constant. A token declared in a `.d.ts`
- * has no initializer: its key is read from the original source named by the declaration map, else a reserved unresolvable key and a CMP005 warning.
+ * has no initializer: its key is read from the JavaScript next to it, else a reserved unresolvable key and a CMP005 warning.
  */
 export function tokenConstantKey(expr: ts.Expression | undefined, ctx: ExtractorContext): string | undefined {
   if (!expr) return undefined;

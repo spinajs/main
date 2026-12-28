@@ -10,6 +10,7 @@ import { Server as Http, createServer as HttpCreateServer } from 'http';
 import { Server as Https, createServer as HttpsCreateServer } from 'https';
 import Express, { ErrorRequestHandler, RequestHandler } from 'express';
 import fs from 'fs';
+import type { Socket } from 'net';
 
 import { ServerMiddleware, IHttpServerConfiguration, LifecycleState, Request } from './interfaces.js';
 import type { HttpEtag, IActionLocalStoregeContext } from './interfaces.js';
@@ -79,7 +80,7 @@ export class HttpServer extends AsyncService {
   /**
    * Track active connections for cleanup
    */
-  protected _connections = new Set<any>();
+  protected _connections = new Set<Socket>();
 
   /**
    * Lifecycle state. All three public entry points ( start / stop / dispose )
@@ -117,10 +118,6 @@ export class HttpServer extends AsyncService {
    */
   @Logger('http')
   protected Log!: Log;
-
-  constructor() {
-    super();
-  }
 
   // An app's list replaces the shipped one, which drops the security headers without an error.
   private warnLostDefaults() {
@@ -249,49 +246,27 @@ export class HttpServer extends AsyncService {
 
       this.Log.info(`HTTPS enabled !`);
 
-      this._httpsServer = HttpsCreateServer(
-        {
-          key: key,
-          cert: cert,
-        },
-        this.Express,
-      );
-      
-      // Track connections for cleanup
-      this._httpsServer.on('connection', (socket) => {
-        this._connections.add(socket);
-        socket.on('close', () => {
-          this._connections.delete(socket);
-        });
-      });
-
-      // Persistent, log-only 'error' handler attached once per server ( same place
-      // as 'connection', so it never accumulates ). start()'s per-start .once is
-      // removed on listen success, so without this a server-level 'error' emitted
-      // AFTER listening would be unhandled and crash the process.
-      this._httpsServer.on('error', (err: any) => {
-        this.Log.error({ error: err }, 'Server error');
-      });
+      this._httpsServer = HttpsCreateServer({ key, cert }, this.Express);
     } else {
       this.Log.info(`HTTP enabled !`);
       this._httpServer = HttpCreateServer(this.Express);
-      
-      // Track connections for cleanup
-      this._httpServer.on('connection', (socket) => {
-        this._connections.add(socket);
-        socket.on('close', () => {
-          this._connections.delete(socket);
-        });
-      });
-
-      // Persistent, log-only 'error' handler attached once per server ( same place
-      // as 'connection', so it never accumulates ). start()'s per-start .once is
-      // removed on listen success, so without this a server-level 'error' emitted
-      // AFTER listening would be unhandled and crash the process.
-      this._httpServer.on('error', (err: any) => {
-        this.Log.error({ error: err }, 'Server error');
-      });
     }
+
+    // Track connections for cleanup
+    this.Server.on('connection', (socket: Socket) => {
+      this._connections.add(socket);
+      socket.on('close', () => {
+        this._connections.delete(socket);
+      });
+    });
+
+    // Persistent, log-only 'error' handler attached once per server ( same place
+    // as 'connection', so it never accumulates ). start()'s per-start .once is
+    // removed on listen success, so without this a server-level 'error' emitted
+    // AFTER listening would be unhandled and crash the process.
+    this.Server.on('error', (err: Error) => {
+      this.Log.error({ error: err }, 'Server error');
+    });
   }
 
   /**
@@ -397,7 +372,6 @@ export class HttpServer extends AsyncService {
       // never-cleared 5s timer here.
       const watchdog = setTimeout(() => {
         this.Log.warn('Server shutdown grace period expired, forcing connections closed');
-        this.Server.closeAllConnections?.();
         this._forceCloseConnections();
       }, this.ShutdownTimeout);
       watchdog.unref();
@@ -419,7 +393,7 @@ export class HttpServer extends AsyncService {
 
       // Free IDLE keep-alive sockets right away so the port releases promptly,
       // while any in-flight request keeps the grace window above.
-      this.Server.closeIdleConnections?.();
+      this.Server.closeIdleConnections();
     });
 
     // Emit AFTER _closePromise is assigned. Container.emit is fully synchronous,
@@ -446,11 +420,11 @@ export class HttpServer extends AsyncService {
   }
 
   /**
-   * Registers global middleware to express app
+   * Registers global middleware to express app. ServerMiddleware handlers take the http `Request`; its `storage` is
+   * added by the first handler HttpServer mounts.
    *
    * @param middleware - middleware function
    */
-  /** ServerMiddleware handlers take the http `Request`; its `storage` is added by the first handler HttpServer mounts. */
   public use(middleware: RequestHandler | ErrorRequestHandler | ((req: Request, res: Express.Response, next: Express.NextFunction) => void)): void {
     this.Express.use(middleware as RequestHandler | ErrorRequestHandler);
   }
