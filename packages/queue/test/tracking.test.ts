@@ -159,6 +159,23 @@ class GivenUpJob extends QueueJob {
   }
 }
 
+// has no toString(), so String() throws on it
+const unprintable: unknown = Object.create(null);
+const unprintableFailures: unknown[] = [];
+
+@Job()
+class UnprintableJob extends QueueJob {
+  public RetryCount = 0;
+
+  public async execute(): Promise<void> {
+    throw unprintable;
+  }
+
+  public async onFailed(err: unknown) {
+    unprintableFailures.push(err);
+  }
+}
+
 async function q() {
   return DI.resolve(QueueService);
 }
@@ -403,6 +420,26 @@ describe('queue tracking (producer generates JobId, consumer find-or-create)', f
     expect(row.Status).to.equal('dead');
     expect(row.Attempt).to.equal(1);
     expect(row.LastError).to.contain('boom');
+  });
+
+  it('records a failure whose thrown value cannot be turned into text, and hands that value on', async () => {
+    const queue = await q();
+    await queue.consume(UnprintableJob);
+    await UnprintableJob.emit({});
+
+    const c = await client();
+    const emitted = c.Emitted[0];
+    const thrown: unknown = await c.deliver(emitted).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+
+    const row = await JobModel.where({ JobId: isJob(emitted) ? emitted.JobId : '' }).firstOrFail();
+    expect(row.Status).to.equal('dead');
+    expect(row.LastError).to.equal('[object Object]');
+    expect(unprintableFailures).to.have.lengthOf(1);
+    expect(unprintableFailures[0] === unprintable).to.equal(true);
+    expect(thrown === unprintable).to.equal(true);
   });
 
   it('marks a job dead on its first PermanentJobFailure, whatever retries are left', async () => {

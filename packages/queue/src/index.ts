@@ -1,4 +1,4 @@
-import { InvalidArgument, ConnectionNotFound, InvalidOperation, toError, isCrash } from '@spinajs/exceptions';
+import { InvalidArgument, ConnectionNotFound, InvalidOperation, errorMessage, toError, isCrash } from '@spinajs/exceptions';
 import { truncate } from '@spinajs/util';
 import { Autoinject, Constructor, DI, Injectable, ServiceNotFound } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
@@ -318,7 +318,7 @@ export class DefaultQueueService extends QueueService {
                       if (jModel.Status === 'dead') {
                         jModel.FinishedAt = DateTime.now();
                       }
-                      jModel.LastError = truncate(err instanceof Error ? err.message : String(err), LAST_ERROR_MAX_LENGTH, '');
+                      jModel.LastError = truncate(errorMessage(err), LAST_ERROR_MAX_LENGTH, '');
 
                       await tracked(() => jModel.update());
 
