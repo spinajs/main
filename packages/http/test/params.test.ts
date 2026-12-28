@@ -71,6 +71,31 @@ describe('controller action test params', function () {
       expect(spy.args[0][2]).to.eq(666);
     });
 
+    it('reads true, false, 1 and 0 in any case as a boolean, and an absent or empty value as false', async () => {
+      const read = async (query: string) => {
+        const result = await req().get(`params/query/simple?a=x&c=1${query}`).set('Accept', 'application/json');
+        return (result.body as { b?: unknown }).b;
+      };
+
+      for (const query of ['&b=true', '&b=TRUE', '&b=1']) expect(await read(query), query).to.eq(true);
+      for (const query of ['&b=false', '&b=False', '&b=0', '&b=', '']) expect(await read(query), query).to.eq(false);
+    });
+
+    it('refuses any other text for a boolean instead of reading it as false', async () => {
+      for (const text of ['yes', 'trueish', 'xfalse', '10', '2', 'false&b=true']) {
+        const result = await req().get(`params/query/simple?a=x&c=1&b=${text}`).set('Accept', 'application/json');
+        expect(result.status, text).to.eq(400);
+      }
+    });
+
+    it('refuses it whatever schema the argument has', async () => {
+      const described = await req().get('params/query/describedFlag?b=off').set('Accept', 'application/json');
+      expect(described.status, 'a schema without a type').to.eq(400);
+
+      const cookie = await req().get('params/coockie/flag').set('Cookie', 'b=no').set('Accept', 'application/json');
+      expect(cookie.status, 'a cookie').to.eq(400);
+    });
+
     it('queryObject', async () => {
       await req().get('params/query/queryObject?a={"id":1,"name":"test"}');
 

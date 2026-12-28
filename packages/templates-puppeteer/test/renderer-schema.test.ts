@@ -53,13 +53,15 @@ describe('puppeteer renderer configuration schema', () => {
     expect((await boot({ templates: { shot: { args: { headless: 'shell' } } } })).section).to.deep.include({ args: { headless: 'shell' } });
   });
 
+  // a shipped range such as 3000-4000 holds 3659, which Chromium refuses to open; the OS assigns no such port
   it('fills every option a renderer reads when the section is unset', async () => {
     expect((await boot({})).section).to.deep.equal({
-      static: { portRange: [3000, 4000] },
+      static: { portRange: [] },
       args: { headless: true },
       renderDurationWarning: 5000,
       navigationTimeout: 30000,
       renderTimeout: 30000,
+      blockedAddresses: [],
       debug: { close: true },
     });
   });
@@ -77,6 +79,14 @@ describe('puppeteer renderer configuration schema', () => {
       'templates.shot.renderTimeout',
       'templates.shot.static.portRange.1',
     ]);
+  });
+
+  it('takes addresses and subnets as blockedAddresses and refuses anything else', async () => {
+    const blockedAddresses = ['10.0.0.0/8', '169.254.169.254', '::1', 'fc00::/7', '::ffff:10.0.0.1'];
+    expect((await boot({ templates: { shot: { blockedAddresses } } })).section).to.deep.include({ blockedAddresses });
+
+    const invalid = ['localhost', '*.example.org', '10.0.0.1-10.0.0.9', '10.0.0.0/', '10', ''];
+    expect((await boot({ templates: { shot: { blockedAddresses: invalid } } })).violations).to.deep.equal(invalid.map((_, i) => `templates.shot.blockedAddresses.${i}`));
   });
 
   it('adds the keys of a subclass', async () => {

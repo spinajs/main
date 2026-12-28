@@ -123,12 +123,15 @@ export abstract class Mutex {
   public abstract wait(name: string, timeout?: number): Promise<boolean>;
 }
 
+// `has` also covers an object bound with `asValue('Mutex')`, which `resolve(Mutex, true)` refuses.
+const backend = () => DI.resolve(Mutex, !DI.has(Mutex));
+
 /**
  * Create mutex. It will not lock it
  * @param options
  */
 export function mutex_create(options: MutexLockOptions): Promise<MutexLock> {
-  return DI.resolve(Mutex).create(options);
+  return backend().create(options);
 }
 
 /**
@@ -136,7 +139,7 @@ export function mutex_create(options: MutexLockOptions): Promise<MutexLock> {
  * @param name
  */
 export function mutex_get(name: string): Promise<MutexLock | null> {
-  return DI.resolve(Mutex).get(name);
+  return backend().get(name);
 }
 
 /**
@@ -148,7 +151,7 @@ export function mutex_get(name: string): Promise<MutexLock | null> {
  * @param timeout in ms, if set to 0 will wait forever
  */
 export function mutex_wait(name: string, timeout?: number): Promise<boolean> {
-  return DI.resolve(Mutex).wait(name, timeout);
+  return backend().wait(name, timeout);
 }
 
 /**
@@ -157,7 +160,7 @@ export function mutex_wait(name: string, timeout?: number): Promise<boolean> {
  * @returns true if deleted
  */
 export function mutex_delete(options: MutexLockOptions): Promise<boolean> {
-  return DI.resolve(Mutex).delete(options);
+  return backend().delete(options);
 }
 
 /**
@@ -165,7 +168,7 @@ export function mutex_delete(options: MutexLockOptions): Promise<boolean> {
  * @param options
  */
 export function mutex_acquire(options: MutexLockOptions): Promise<LockResult> {
-  return DI.resolve(Mutex).acquire(options);
+  return backend().acquire(options);
 }
 
 /**
@@ -176,12 +179,12 @@ export function mutex_acquire(options: MutexLockOptions): Promise<LockResult> {
  * @param deleteOnClose
  */
 export function mutex_release(options : MutexLockOptions, deleteOnClose?: boolean): Promise<boolean> {
-  return DI.resolve(Mutex).release(options, deleteOnClose);
+  return backend().release(options, deleteOnClose);
 }
 
 /**
  * Extends a held lock. See {@link Mutex.renew}
  */
 export function mutex_renew(options: MutexLockOptions): Promise<boolean> {
-  return DI.resolve(Mutex).renew(options);
+  return backend().renew(options);
 }

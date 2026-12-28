@@ -70,6 +70,13 @@ export interface ISupportedFeature {
 
   /** Its `OnDuplicateQueryCompiler` honours `whenSame()`. Unset reads as false. */
   upsertGuard?: boolean;
+
+  /**
+   * Which unique keys can turn its upsert into an update: `target` only the columns `onDuplicate()` names, `anyUnique`
+   * every unique key of the table, whatever `onDuplicate()` names. Unset: the write capture checks both.
+   */
+  upsertConflict?: 'target' | 'anyUnique';
+
   /** Sends `SessionSettings` as transaction-local settings when a transaction begins. Unset reads as false. */
   sessionSettings?: boolean;
 
@@ -445,6 +452,9 @@ export interface IDriverOptions {
     // path to private key for ssh connection
     PrivateKey: string;
     User: string;
+
+    /** The only host key to accept, as `ssh-keygen -lf` prints it: `SHA256:…`. Unset, every key is accepted with a warning. */
+    HostFingerprint?: string;
   };
 
   Migration?: {
@@ -587,9 +597,6 @@ export interface IValueConverterDescriptor {
 }
 
 /**
- * Describes model, used internally
- */
-/**
  * How a primary key column gets its value.
  * - `auto`     — the database assigns it ( identity / auto-increment column ). Default.
  * - `uuid`     — generated client-side immediately before insert, so the value is known
@@ -610,6 +617,7 @@ export interface ModelOptions {
 /** What `@Column` states about a column: the manifest's `ColumnSqlSpec` without the analyzer's `inferred`. */
 export type ColumnSpec = Partial<Omit<ColumnSqlSpec, 'inferred'>>;
 
+/** Describes model, used internally */
 export interface IModelDescriptor {
   /**
    * Primary key column names, in declaration order. Empty when the model has no @Primary().
@@ -671,9 +679,7 @@ export interface IModelDescriptor {
    */
   Converters: Map<string, IValueConverterDescriptor>;
 
-  /**
-   * List of unique columns ( UNIQUE constraint )
-   */
+  /** Properties declared with `@JunctionTable()` */
   JunctionModelProperties: IJunctionProperty[];
 
   /**
@@ -1556,12 +1562,6 @@ export interface ITypedColumnsBuilder<T> extends IColumnsBuilder, IOrderByBuilde
   groupBy(expression: RawQuery | DeclaredColumn<Unbox<T>>): this;
   groupBy<C extends ColumnRef<Unbox<T>>>(expression: RawQuery | LiteralColumn<Unbox<T>, C>): this;
 }
-
-/**
- * Dummy abstract class for allowing to add extensions for builder via declaration merging & mixins
- */
-//@ts-ignore
-export interface ISelectBuilderExtensions<T> { }
 
 export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];

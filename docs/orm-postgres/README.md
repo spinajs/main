@@ -83,7 +83,7 @@ It does not pass driver options through to `pg`: of `db.Connections[].Options` i
 | Upsert | `ON CONFLICT (...) DO UPDATE SET c = EXCLUDED.c`, one or more rows |
 | Insert or ignore | `ON CONFLICT DO NOTHING`, one or more rows |
 | Isolation levels | All four; PostgreSQL runs `READ UNCOMMITTED` as `READ COMMITTED` |
-| Retries | Connection failures only, never inside a transaction; a write whose answer was lost [can run twice](01-connection-and-pooling.md#retries) |
+| Retries | Connection failures only, never inside a transaction; a write whose answer was lost [is not sent again](01-connection-and-pooling.md#retries) |
 | DDL in a transaction | Rolls back with the transaction; `CREATE DATABASE` and `DROP DATABASE` cannot run in one |
 | Datetime columns | `TIMESTAMPTZ(3)`, written as ISO 8601 in UTC |
 | `BIGINT` and `DECIMAL` read back | Both as strings |

@@ -1,6 +1,7 @@
 import { AuditStore, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditAppend, AuditReader, TrailConfig } from '@spinajs/audit';
 import { DI, Injectable } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { quote } from '@spinajs/util';
 
 import { insertForWrite, joinsCallerOn, writeDriver } from './orm-store.js';
@@ -32,8 +33,10 @@ export class TableAuditStore extends AuditStore {
     }
   }
 
-  reader(trail: TrailConfig): Promise<AuditReader | undefined> {
+  async reader(trail: TrailConfig): Promise<AuditReader | undefined> {
+    // A command or a script may read before anything started the Orm. The table check needs its connections too.
+    await DI.resolve(Orm);
     assertOwnTable(trail, TableAuditStore);
-    return Promise.resolve(DI.resolve(TableAuditReader));
+    return DI.resolve(TableAuditReader);
   }
 }

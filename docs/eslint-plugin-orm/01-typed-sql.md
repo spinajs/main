@@ -48,7 +48,7 @@ An unknown option fails the config.
 | Code | Reported when |
 | --- | --- |
 | `SQL002` | The table is not the table of any model |
-| `SQL003` | The column is not declared on a model with `columns: 'exhaustive'` |
+| `SQL003` | The column is not declared on a model with `columns: 'exhaustive'`, or its prefix is no table or alias of the query, or a subquery or CTE that does not return it |
 | `SQL004` | An unqualified column exists in two tables of the query |
 | `SQL005` | The declared row differs from the row the query returns |
 | `SQL006` | An `INSERT` has another number of values than columns |
@@ -69,6 +69,7 @@ Each code with a failing and a fixed query: [Fix the SQL errors typed-sql report
 ## Important behaviour
 
 - **No manifest, no check.** The rule reports nothing for a file without a manifest, or with a `manifest` option that names a missing file. Run `spinajs build` before lint in CI.
+- **A manifest from another folder checks nothing either.** The manifest holds the absolute path of the app, and the rule skips a file outside it without a message. Build in the checkout you lint; do not copy the manifest from another checkout, a container or an earlier CI job.
 - **A changed template makes the manifest stale.** The rule reports the first unknown template of a file once and checks nothing else in that file. Run `spinajs build` again.
 - **Only errors are reported.** `spinajs doctor` gives a warning for an undeclared column on a partial model, the default. The rule types that column `unknown` and reports no error.
 - **A new type argument is not compared at once.** When the manifest does not know the type argument, as after `--fix`, everything except the row is checked until the next build.
