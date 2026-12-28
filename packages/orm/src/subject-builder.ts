@@ -8,6 +8,7 @@ import { resolveOrphanPolicy } from './orphan.js';
 import { SingleRelation } from './relation-objects.js';
 import type { Relation } from './relation-objects.js';
 import { OrmException } from './exceptions.js';
+import { leaveStoredOwner } from './relation-keys.js';
 import { Subject, SubjectOperation, SubjectSet } from './subject.js';
 import { refuseWriteOfMissingTable } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IRelationDelta } from './subject.js';
@@ -219,6 +220,7 @@ export class SubjectBuilder {
       for (const member of members) {
         const memberSubject = set.find(member);
         if (memberSubject) {
+          leaveStoredOwner(memberSubject.Model, relation, subject.Model);
           memberSubject.PendingForeignKeys.push({ Column: relation.ForeignKey, Target: subject.Model, JoinColumn: relation.PrimaryKey });
         }
       }
@@ -345,8 +347,10 @@ export class SubjectBuilder {
           continue;
         }
 
+        const sourceColumn = delta.Descriptor.PrimaryKey;
         const orphan: IOrphanDelta = {
           Descriptor: delta.Descriptor,
+          OwnerKeys: [subject.Model.Snapshot?.Columns.get(sourceColumn), Reflect.get(subject.Model, sourceColumn)].filter((k) => k !== null && k !== undefined),
           TargetDescriptor: targetDescriptor,
           Policy: policy,
           PrimaryKeys: keys,

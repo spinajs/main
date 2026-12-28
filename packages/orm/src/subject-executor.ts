@@ -490,6 +490,7 @@ export class SubjectExecutor {
       const update = query.update(payload);
       query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
       whereAnyPk(update, delta.TargetDescriptor, batch);
+      update.whereIn(delta.Descriptor.ForeignKey, delta.OwnerKeys);
       await update;
 
       if (policy === OrphanPolicy.Nullify) {
@@ -502,10 +503,10 @@ export class SubjectExecutor {
 
   protected async deleteOrphans(delta: IOrphanDelta, result: ISaveResult): Promise<void> {
     for (const batch of this.chunked(delta.PrimaryKeys)) {
-      const { query } = this.query(delta.Descriptor.TargetModel, DeleteQueryBuilder);
+      const { query } = this.query(delta.Descriptor.TargetModel, DeleteQueryBuilder<unknown>);
       query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
-      whereAnyPk(query as DeleteQueryBuilder<unknown>, delta.TargetDescriptor, batch);
-      await query;
+      whereAnyPk(query, delta.TargetDescriptor, batch);
+      await query.whereIn(delta.Descriptor.ForeignKey, delta.OwnerKeys);
 
       result.Deleted += batch.length;
     }
