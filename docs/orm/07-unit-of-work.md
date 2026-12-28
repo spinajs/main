@@ -74,12 +74,14 @@ Every inserted or updated model gets `takeSnapshot()` right after its statement,
 | Field | Counts |
 | --- | --- |
 | `Inserted` | Model `INSERT`s. |
-| `Updated` | Model `UPDATE`s, including deferred self-reference updates, plus rows nullified by the `nullify` orphan policy, plus rows whose only changes are columns a hook [stores itself](26-model-hooks.md#columns-a-hook-stores-itself). A row whose UPDATE the driver counted as 0 rows is not counted. |
-| `Deleted` | Rows hard-deleted by the `delete` orphan policy. |
-| `SoftDeleted` | Rows stamped by the `soft-delete` orphan policy, or by `delete` on a `@SoftDelete` model. |
+| `Updated` | Model `UPDATE`s, including deferred self-reference updates, plus removed members the `nullify` orphan policy clears, plus rows whose only changes are columns a hook [stores itself](26-model-hooks.md#columns-a-hook-stores-itself). A row whose UPDATE the driver counted as 0 rows is not counted. |
+| `Deleted` | Removed members the `delete` orphan policy hard-deletes. |
+| `SoftDeleted` | Removed members the `soft-delete` orphan policy stamps, or `delete` on a `@SoftDelete` model. |
 | `JunctionInserted` | Junction rows inserted. |
 | `JunctionUpdated` | Junction rows of kept links whose own columns changed. |
 | `JunctionDeleted` | Junction rows deleted. |
+
+The orphan policies count the members removed from the list, not the rows the statement reached: a removed member that already belongs to another owner is counted and left alone.
 
 ## Decorators
 
@@ -114,7 +116,7 @@ With no `orphan` option, `resolveOrphanPolicy()` picks `Nullify`. It throws `Orm
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `ISaveOptions.reload` | `boolean` | `false` | `true`, `false` | Re-read every persisted model inside the transaction and diff against the current row instead of the hydration snapshot. |
-| `ISaveOptions.chunk` | `number` | `DEFAULT_SAVE_CHUNK` (`100`) | Positive integer; `0` or less falls back to `100` | Maximum rows per batched statement: junction inserts and deletes, orphan key lists. Model inserts are never batched. |
+| `ISaveOptions.chunk` | `number` | `DEFAULT_SAVE_CHUNK` (`100`) | Positive integer; below `1` falls back to `100` | Maximum rows per batched statement: junction inserts and deletes, orphan key lists. Model inserts are never batched. |
 
 ```ts
 await order.save({ reload: true, chunk: 500 });
@@ -157,7 +159,7 @@ Every `ModelBase` instance carries a diff baseline (`IModelSnapshot`): a value c
 | `snapshotRelation(name)` | Records the current member keys of relation `name`. No-op without a baseline. |
 | `clearSnapshot()` | Drops the baseline; the next `save()` inserts the model. |
 
-The ORM takes a snapshot when a `SELECT` hydrates a model, after `insert()`, `update()`, `archive()` and `refresh()`, after a static `insert()` of model instances, and after each `save()` statement. A relation snapshot is taken when the relation is populated.
+The ORM takes a snapshot when a `SELECT` hydrates a model, after `insert()`, `update()`, `archive()` and `refresh()`, after a static `insert()` of model instances, and after each `save()` statement. A relation snapshot is taken when the relation is populated and after `sync()` of a list. `update()` of a list adds the members to it; a row taken off the list stays in it, so the next `save()` applies the orphan policy to that row.
 
 `snapshotValue()` copies `Buffer`, `Date`, plain arrays and plain objects, and keeps primitives and luxon `DateTime` as they are. Any other object becomes the `UNCOPYABLE` marker, which never compares equal: that column is written on every save rather than silently never. `snapshotEquals()` treats `null` and `undefined` as different, compares `DateTime` and `Date` by instant, `Buffer` by content, and objects deeply. `changeSet()` reports the old value of an `UNCOPYABLE` column as `undefined` (`baselineValue()`).
 
@@ -168,10 +170,10 @@ For a baseline outside a model, `createSnapshot()` returns an empty one and `sna
 - **An unpopulated relation of a loaded model is invisible.** `save()` reads its `@HasMany` or `@HasManyToMany` only when `Populated` is `true`: an empty list deletes nothing, and pushing onto it inserts nothing. Load it with `.populate('Lines')` first.
 - **A new model needs no such step.** Everything in the lists of a model that was never in the database is saved with it: `order.Lines.push(line)`, then `order.save()`.
 - **Emptying a populated relation applies the orphan policy to every former member.** `order.Lines.empty()` after `populate()` removes or nullifies every line on the next save.
-- **Re-parenting is not orphaning.** A child removed from one owner and pushed onto another owner in the same graph gets its foreign key rewritten by an `UPDATE`. Both relations must be populated and both owners reachable from the root.
+- **Re-parenting is not orphaning.** A child removed from one owner and pushed onto another owner in the same graph gets its foreign key rewritten by an `UPDATE`. Both relations must be populated. When one root does not reach both owners, save the new owner first: the orphan policy only touches rows that still point at the old one.
 - **Many-to-many never touches existing targets.** Removing a tag from an order deletes the junction row only, and an edit of a tag that is already in the database is not written: call `tag.save()`. A new tag is inserted before its junction row.
 - **One transaction per call.** A failure in any phase rolls back every statement of the save. An unchanged graph still opens and commits a transaction, with no other statements.
-- **Only a failed `save()` restores the models.** When your own transaction rolls back after a `save()` in it succeeded, the models are not put back: they read clean, and new ones carry a snapshot and a key that are not in the database. Load them again, or call `clearSnapshot()` before a retry inserts them.
+- **Only a failed `save()` restores the models.** A failed `sync()` or `update()` of a has-many list restores the members of the list in the same way. When your own transaction rolls back after a `save()`, `sync()` or `update()` in it succeeded, the models are not put back: they read clean, and new ones carry a snapshot and a key that are not in the database. Load them again, or call `clearSnapshot()` before a retry inserts them.
 - **The identity map is shared per transaction.** Several `save()` calls inside one caller transaction share one `IdentityMap`. The first instance saved for a row is canonical: a later save of a different instance of the same row walks the first instance, so edits made only on the second instance are not written.
 - **The identity map keys on table name.** A `@DiscriminationMap` subclass instance and its base-class instance of the same row are one entry. See [Discrimination maps](14-discrimination-maps.md).
 - **One connection per graph.** A related model on another connection throws `OrmException` before anything is written. Save each connection's graph separately. Names that resolve to one driver are one connection: the connection's `Name`, `default` when `db.DefaultConnection` names it, and every `db.Aliases` entry that points at it. So are two connections that declare the same `SharedServer` and the same `Driver`: their rows go through the root's transaction. `driver.sharesServerWith(other)` answers that test for two drivers, `UnitOfWork.sharesTransaction(driver, connection, Model)` for a driver and the connection of a model. A many-to-many target that is already in the database may live on any connection; its junction table may not.

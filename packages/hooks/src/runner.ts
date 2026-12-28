@@ -3,7 +3,7 @@ import { Autoinject, Container, Injectable, isConstructor } from '@spinajs/di';
 import type { Class, Factory, IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
-import { deepFreeze, isObjectLike } from '@spinajs/util';
+import { deepFreeze, isObjectLike, withTimeout } from '@spinajs/util';
 
 import { ActionHook, Hooks } from './contracts.js';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext, InputOf, OutputOf, RunOptions } from './contracts.js';
@@ -409,16 +409,8 @@ export class DefaultHooks extends Hooks {
   }
 
   /** Runs one hook call at `depth` (what a nested run reads) and rejects with HookTimeout after hooks.timeoutMs. The call is abandoned, not cancelled. */
-  private async bounded<T>(depth: number, call: () => T | Promise<T>): Promise<T> {
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new HookTimeout()), this.TimeoutMs);
-    });
-    try {
-      return await Promise.race([hookDepth.run(depth, async () => call()), timeout]);
-    } finally {
-      clearTimeout(timer);
-    }
+  private bounded<T>(depth: number, call: () => T | Promise<T>): Promise<T> {
+    return withTimeout(hookDepth.run(depth, async () => call()), this.TimeoutMs, () => new HookTimeout());
   }
 
   private warnDropped(hook: string, action: string, before: object, after: object, mutable: Set<PropertyKey>): void {

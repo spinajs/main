@@ -118,6 +118,7 @@ The full key list is in [Connection: Configuration](../01-mysql-driver.md#config
 
 ## Pitfalls
 
+- **`Server requested authentication using caching_sha2_password ...` at connect.** The connection has no TLS and `mysql2` does not fetch the key of the server unasked. Set `DB_CA_FILE` to use TLS; the other two ways, and when they are safe, are in [Login without TLS](../01-mysql-driver.md#login-without-tls).
 - **`BIGINT` above 2^53 - 1 is rounded.** `mysql2` returns it as a number. Set `Options: { supportBigNumbers: true }` when ids can grow that large; see [Value types](../01-mysql-driver.md#value-types).
 - **`Encoding: 'utf-8'`.** It is not a MySQL charset name; `connect()` rejects with `Unknown charset`. Use `utf8mb4` or a collation name such as `UTF8MB4_GENERAL_CI`.
 - **A named zone.** `TimeZone: 'Europe/Warsaw'` fails the resolve with `OrmException`: only `UTC`, `SYSTEM` and offsets like `+02:00` are accepted.
