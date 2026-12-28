@@ -16,7 +16,7 @@ Call it through `EmailService.send()` or `sendDeferred()` from `@spinajs/email`.
 6. **Attachments.** Each attachment becomes `{ cid, filename: name, path }`. `path` is `attachment.file` when the email service already read it. Otherwise `attachmentFile()` downloads `attachment.path` through `attachment.provider`, or through `fs.defaultProvider`.
 7. **Send.** `SendPipeline.execute(() => Transporter.sendMail(message))` sends with timeout and retries; see [Send resilience](03-send-resilience.md).
 8. **Failure.** The last error is redacted with `redactError(err, email.redact)`, logged at `error` with the connection, subject and recipient count, and rethrown.
-9. **Success.** It logs the addresses, `messageId` and server response at `trace`.
+9. **Success.** It logs the addresses, `messageId`, server response and refused addresses at `trace`, and a `warn` line when the server refused some of the recipients.
 
 ```mermaid
 sequenceDiagram
@@ -113,8 +113,8 @@ export default {
 - A text-only mail (no `template`) skips the filesystem and `Templates` entirely.
 - With `email.redact` set, both the render error and the send error are replaced by a new `Error` with the secret values, raw and URI-encoded, replaced by `[redacted]`. The new error has no `cause` and no stack of the original.
 - With no `redact`, the original error object is thrown, `nodemailer` fields such as `responseCode` included.
-- Recipient addresses are logged at `trace` only; `error` lines carry the recipient count.
-- **One accepted recipient makes the send succeed.** When the server refuses some addresses and accepts others, `send()` resolves and does not report the refused ones; it throws only when every recipient is refused. Send one mail per recipient when each result matters.
+- Recipient addresses are logged at `trace` only; `error` and `warn` lines carry the recipient count.
+- **One accepted recipient makes the send succeed.** When the server refuses some addresses and accepts others, `send()` resolves; it throws only when every recipient is refused. The `warn` line has the connection, the `messageId` and both counts; the refused addresses are in the `trace` line. Send one mail per recipient when each result matters.
 - `send()` does not change the `IEmail` it gets.
 
 ## Best practices

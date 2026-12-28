@@ -269,7 +269,7 @@ export class SubjectBuilder {
           const key = identityKey(m.PrimaryKeyValue);
           return key === null || !snapshotSet.has(key);
         }),
-        RemovedKeys: snapshotKeys.filter((k) => !presentKeys.has(identityKey(k)!)),
+        RemovedKeys: snapshotKeys.flatMap((k, i) => (presentKeys.has(identityKey(k)!) ? [] : [subject.Model.Snapshot?.LinkKeys.get(name)?.[i]])),
         Junctions: new Map(),
         Changed: [],
       };

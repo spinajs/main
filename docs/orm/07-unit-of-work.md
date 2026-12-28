@@ -145,7 +145,7 @@ What a plan holds:
 
 ### Snapshot and dirty-tracking API
 
-Every `ModelBase` instance carries a diff baseline (`IModelSnapshot`): a value copy of each stored column (not a `Virtual` or `@Ignore()` one), plus the member primary keys of each populated relation.
+Every `ModelBase` instance carries a diff baseline (`IModelSnapshot`): a value copy of each stored column (not a `Virtual` or `@Ignore()` one), plus the member primary keys of each populated relation and, for a many-to-many, the target key values its junction rows hold.
 
 | Member | Meaning |
 | --- | --- |

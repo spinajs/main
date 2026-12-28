@@ -20,7 +20,7 @@ Send every log line of a service to Loki, self-hosted or Grafana Cloud, and find
 1. Import `@spinajs/log-source-graphana-loki` once in your entry file. The import registers the target type `GraphanaLogTarget` (spelled `Graphana`).
 2. Add a target with `type: 'GraphanaLogTarget'`. Put `host`, `auth` and `labels` under `options`.
 3. Keep `labels` static and few: the app name, the environment, at most a region. Every other value goes into the line through `layout`.
-4. Route the target's own logger, `LogLokiTarget`, to the console with `final: true`, before the `*` rule. Otherwise its "cannot write to Loki" errors go back into the Loki buffer.
+4. Route the target's own logger, `LogLokiTarget`, to the console with `final: true`, before the `*` rule. The target never pushes its own entries, so without that rule its "cannot write to Loki" errors reach only the other targets of the `*` rules.
 5. Log with structured fields as usual, and flush before a short-lived process ends.
 
 ```ts sample

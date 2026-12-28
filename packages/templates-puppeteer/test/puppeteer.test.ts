@@ -26,6 +26,8 @@ class TestPuppeteerRenderer extends PuppeteerRenderer {
   @Config('templates.puppeteerTest')
   protected Options: IPuppeteerRendererOptions;
 
+  public loadedImages: unknown;
+
   public get Type() {
     return 'puppeteer-test';
   }
@@ -34,7 +36,12 @@ class TestPuppeteerRenderer extends PuppeteerRenderer {
     return '.png';
   }
 
+  public get pool() {
+    return this.browserPool;
+  }
+
   protected async performRender(page: Page, filePath: string): Promise<void> {
+    this.loadedImages = await page.evaluate('[...document.images].filter((image) => image.naturalWidth > 0).length');
     await page.screenshot({ path: filePath });
   }
 }
@@ -196,6 +203,21 @@ describe('PuppeteerRenderer engine', function () {
     expect(browser.connected).to.eq(false);
   });
 
+  it('should close a browser that is still launching on dispose()', async () => {
+    const r = await renderer();
+    const launching = r.pool.acquire();
+
+    await r.dispose();
+    const browser = await launching;
+
+    try {
+      expect(browser.connected).to.eq(false);
+      expect(r.pool.browser).to.eq(null);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('should render a raw HTML string to a file', async () => {
     const r = await renderer();
     const out = dir('templates/raw-html.png');
@@ -205,6 +227,20 @@ describe('PuppeteerRenderer engine', function () {
 
     expect(fs.existsSync(out)).to.eq(true);
     expect(fs.statSync(out).size).to.be.greaterThan(0);
+  });
+
+  it('should serve files to raw HTML only from the asset directory the caller names', async () => {
+    const r = await renderer();
+    // img1.png is a neighbour of the output file
+    const out = dir('templates/raw-html-assets.png');
+    outputs.push(out);
+    const html = '<img src="img1.png">';
+
+    await r.renderHtmlToFile(html, out);
+    expect(r.loadedImages, 'no directory named').to.eq(0);
+
+    await r.renderHtmlToFile(html, out, { assetBasePath: dir('templates') });
+    expect(r.loadedImages, 'directory named').to.eq(1);
   });
 
   it('should honor an explicit viewport for raw HTML', async () => {

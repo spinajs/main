@@ -306,11 +306,10 @@ export abstract class RouteArgs implements IRouteArgs {
           throw new InvalidArgument(`Argument '${param.Name}' is not a valid integer`, param.Name);
         }
       case 'Boolean':
-        // A JSON body can deliver a real boolean; return it as-is instead of
-        // calling String.toLowerCase on it (which threw). Query/param values
-        // arrive as strings and are matched case-insensitively.
-        if (typeof arg === 'boolean') return arg;
-        return arg ? arg === 1 || String(arg).toLowerCase() === 'true' : false;
+        if (this.isAbsent(arg)) return false;
+        if (/^(true|1)$/i.test(String(arg))) return true;
+        if (/^(false|0)$/i.test(String(arg))) return false;
+        throw new InvalidArgument(`Argument '${param.Name}' is not a valid boolean`, param.Name);
       case 'Undefined':
         return undefined;
       case 'Null':

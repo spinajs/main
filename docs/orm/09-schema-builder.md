@@ -154,7 +154,7 @@ Every modifier returns the column builder, except `default()`.
 | `AlterTableQueryBuilder` method | Effect |
 | --- | --- |
 | `dropColumn(column)` | Drops the column; the name is quoted like every other identifier. Returns `void`. |
-| `rename(newTableName)` | Renames the table (`RENAME TO`; `sp_rename` on MSSQL). Returns `void`. |
+| `rename(newTableName)` | Renames the table (`RENAME TO`; `sp_rename` on MSSQL), after every other change of the same `alterTable()`. Returns `void`. |
 | `dropUnique(columns)` | Drops every unique key over exactly `columns`, whatever the database named it; see [Drop a unique key the database named](#drop-a-unique-key-the-database-named). Returns `void`. |
 
 `default()` returns the column typed as `ColumnQueryBuilder`, which has no `addColumn()` or `modify()`. Set the mode first, or keep a reference to the column:
@@ -186,7 +186,7 @@ await connection.schema().alterTable('invoices', (table) => {
 | --- | --- |
 | MySQL | `CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'`; with `charset(name)`, `CHARACTER SET '<name>' COLLATE '<name>_bin'` |
 | PostgreSQL | `COLLATE "C"` |
-| MSSQL | `COLLATE Latin1_General_100_BIN2`, and a `string()` column is written `NVARCHAR(n)`: a binary collation on `VARCHAR` limits it to code page 1252 |
+| MSSQL | `COLLATE Latin1_General_100_BIN2` |
 | SQLite | none: `BINARY` is the default collation |
 
 MySQL's `_bin` collations and MSSQL's `=` still ignore trailing blanks. To compare byte for byte, trailing blanks included, use `whereExactly(column, value)` on a builder, or `SqlExpressions.equalsExactly()` in raw SQL; see [SQL helpers](17-sql-helpers.md#dialect-expressions).
@@ -437,23 +437,6 @@ await connection.schema().alterTable('invoices', (table) => {
 // Do: addColumn() is the default mode, or set the mode before default()
 await connection.schema().alterTable('invoices', (table) => {
   table.int('DueDays').addColumn().default().value(14);
-});
-```
-
-```ts
-// Don't: rename a table and change its columns in one alterTable. Except on MSSQL, the rename is sent first
-// and the column statement still names the old table.
-await connection.schema().alterTable('customers', (table) => {
-  table.rename('clients');
-  table.string('Email', 320).addColumn();
-});
-
-// Do: rename the table in an alterTable of its own
-await connection.schema().alterTable('customers', (table) => {
-  table.string('Email', 320).addColumn();
-});
-await connection.schema().alterTable('customers', (table) => {
-  table.rename('clients');
 });
 ```
 
