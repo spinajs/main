@@ -38,10 +38,7 @@ export class UnzipFileTransformer extends FileUploadMiddleware {
             }
 
 
-        } catch (err) {
-            throw err;
-        }
-        finally {
+        } finally {
             await file.Provider!.rm(originalName);
         }
 

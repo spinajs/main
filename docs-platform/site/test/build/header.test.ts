@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FIXTURE_TRACKED } from './fixture-docs.ts';
@@ -112,9 +113,18 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
     await sidebar.evaluate((element) => {
       element.scrollTop = 300;
     });
+    // The next page puts the scroll position back before its fonts are there.
+    await page.route('**/*.woff2', async (route) => {
+      await setTimeout(300);
+      await route.fallback();
+    });
     await sidebar.getByRole('link', { name: 'Recipe 20' }).click();
     await page.waitForURL('**/20-recipe/');
     expect(await current.textContent()).toBe('Recipe 20');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+    });
     expect(await scrollTop()).toBe(300);
     await page.close();
   });

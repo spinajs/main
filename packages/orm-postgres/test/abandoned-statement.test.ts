@@ -11,7 +11,7 @@ const expect = chai.expect;
 chai.use(chaiAsPromised);
 
 function serverError(message: string, code: string): pg.DatabaseError {
-  return Object.assign(new pg.DatabaseError(message, 0, 'error'), { code });
+  return Object.assign(new pg.DatabaseError(message, 0, 'error'), { severity: 'ERROR', code });
 }
 
 describe('postgres statement outside a transaction (unit)', function () {
