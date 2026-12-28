@@ -844,10 +844,10 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
   }
 
   public async disconnect() {
-    await super.disconnect();
-
-    if (this.SshClient) {
-      this.SshClient.end();
+    try {
+      await super.disconnect();
+    } finally {
+      this.SshClient?.end();
     }
 
     return this;
