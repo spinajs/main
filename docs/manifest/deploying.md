@@ -132,6 +132,7 @@ An orchestrator sends `SIGTERM` before it stops an instance, and kills the proce
 ```ts
 process.once('SIGTERM', async () => {
   await server.stop(); // server: the started HttpServer
+  await Log.flushAll(); // process.exit() drops what a log target still buffers
   process.exit(0);
 });
 ```

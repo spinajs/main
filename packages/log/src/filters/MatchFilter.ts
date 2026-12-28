@@ -28,7 +28,6 @@ export class MatchFilter extends LogFilter {
   protected regex: RegExp | null = null;
   protected field: string;
   protected mode: "keep" | "drop";
-  protected warned = false;
 
   constructor(options?: IMatchFilterOptions) {
     super(options);
@@ -47,7 +46,6 @@ export class MatchFilter extends LogFilter {
       // logger pipeline ) so a broken filter is visible but harmless.
       // eslint-disable-next-line no-console
       console.warn(`MatchFilter: invalid pattern "${options?.pattern}" - filter disabled ( no-op ). ${(err as Error).message}`);
-      this.warned = true;
     }
   }
 

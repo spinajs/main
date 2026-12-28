@@ -107,7 +107,6 @@ The full table is in [How the manifest maps to the document](../02-how-the-manif
 - **`@Access` on a socket handler.** That is the HTTP decorator of `@spinajs/authz-http`. It guards nothing on a socket, the build warns with `AUTHZ013`, and the document shows no permission. Use `@SocketAccess`.
 - **An explicit payload schema is not in the document.** The request message is the schema derived from the TypeScript type. A schema given to `@Payload(schema)` or `@Command(name, { schema })` is what the server validates, but the document does not show it: keep the type and the schema in step.
 - **Options computed at run time.** The build records the `@Command` options it can evaluate: literals and constants. An option built by a function call is not recorded (the build reports `CMP001`), and its extension is missing.
-- **A redacted reply that may be `null`.** The marking walks `properties` and array `items` only. `Promise<Note | null>` with a named `Note` derives to `anyOf: [Note, null]`, which is copied without marks. Throw for a missing row, as `read` does, instead of returning `null`.
 - **`--no-schemas`.** `spinajs build --no-schemas` derives no schemas, so every message payload is an empty schema. Build with schemas for the document.
 - **Two types, one generated name.** Two inline types that produce the same name give a `SCH005` warning from the build. Name the types.
 

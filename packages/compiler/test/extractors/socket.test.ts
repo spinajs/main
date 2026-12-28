@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractSocketControllers, extractSocketContracts } from '../../src/extractors/socket.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('socket extractors', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const socket = loaded.sourceFiles.find((f) => f.fileName.endsWith('socket.ts'))!;
   const contract = loaded.sourceFiles.find((f) => f.fileName.endsWith('contract.ts'))!;
@@ -31,7 +31,7 @@ describe('socket extractors', () => {
 });
 
 describe('the fields option of @SocketAccess', () => {
-  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
   const [socket] = extractSocketControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('socket-fields.ts'))!);
   const fields = (handlers: string[]) => handlers.map((h) => socket.commands.find((c) => c.handler === h)!.fields);

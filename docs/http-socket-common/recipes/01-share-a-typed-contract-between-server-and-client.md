@@ -160,9 +160,9 @@ export class ChatSocket extends BaseSocketController {
 }
 ```
 
-   The prefix and the handler name make the full name: `@SocketController('chat')` with `@Command('join')` answers `chat.join`. The helper types do not check that link; the manifest check in step 4 does.
+   The prefix and the handler name make the full name: `@SocketController('chat')` with `@Command('join')` answers `chat.join`. The helper types do not check that link; the manifest check in step 4 does. An app with `@spinajs/authn-http` uses the `Authenticated` policy of `@spinajs/authn-http/socket` instead of `SignedIn`.
 
-3. Use the same contract on the client. `client.typed(chatContract)` returns the same client seen through `ChatContract`: `command`, `stream`, `emit` and `on` take only names the contract declares, with their payload types, and the results come back typed.
+3. Use the same contract on the client. `client.typed(chatContract)` returns the same client seen through `ChatContract`: `command`, `stream`, `emit` and `on` take only names the contract declares, with their payload types, and the results come back typed. Register the listeners once, before the first join: the client keeps no event that arrives without a listener, and each `on()` adds one more.
 
 ```ts title="client.ts"
 import { SocketClient, SocketException } from '@spinajs/http-socket-client';
@@ -175,6 +175,9 @@ const client = new SocketClient({
 });
 
 export const chat = client.typed(chatContract);
+
+chat.on('chat.message', (line) => console.log(`${line.from}: ${line.text}`));
+chat.on('chat.someone-typing', ({ who }) => console.log(`${who} is typing`));
 
 export async function enterRoom(room: string): Promise<void> {
   try {
@@ -196,9 +199,6 @@ export async function enterRoom(room: string): Promise<void> {
   for await (const line of chat.stream('chat.history', { room, limit: 50 })) {
     console.log(`${line.from}: ${line.text}`);
   }
-
-  chat.on('chat.message', (line) => console.log(`${line.from}: ${line.text}`));
-  chat.on('chat.someone-typing', ({ who }) => console.log(`${who} is typing`));
 }
 
 export async function say(room: string, text: string): Promise<string> {
@@ -207,6 +207,8 @@ export async function say(room: string, text: string): Promise<string> {
   return sent.id;
 }
 ```
+
+   A message sent while the room is being joined can arrive both as an event and in the history; `line.id` tells that it is the same one.
 
    Each of these lines fails to compile:
 
