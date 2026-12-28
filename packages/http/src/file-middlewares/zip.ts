@@ -42,10 +42,7 @@ export class ZipFileTransformer extends FileUploadMiddleware {
                     OriginalSize: originalSize
                 }
             }
-        } catch (err) {
-            throw err;
-        }
-        finally {
+        } finally {
             await file.Provider!.rm(originalName);
         }
 

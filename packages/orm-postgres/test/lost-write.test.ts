@@ -1,4 +1,5 @@
 import { DI } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext, WriteOutcomeUnknown } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -63,7 +64,7 @@ describe('postgres statement whose connection is lost (unit)', function () {
   }
 
   it('does not send a raw write again that runs as a select', async () => {
-    for (const write of [UPDATE, 'WITH moved AS (DELETE FROM jobs RETURNING *) SELECT * FROM moved', 'SELECT 1; DELETE FROM jobs']) {
+    for (const write of [UPDATE, 'WITH moved AS (DELETE FROM jobs RETURNING *) SELECT * FROM moved', 'SELECT 1; DELETE FROM jobs', 'EXPLAIN (ANALYZE, FORMAT JSON) DELETE FROM jobs', 'EXPLAIN (FORMAT JSON) SELECT 1; DELETE FROM jobs']) {
       const { sent } = usePool({ statement: [RESET] });
 
       await expect(driver.executeOnDb(write, [], QueryContext.Select)).to.be.rejectedWith(WriteOutcomeUnknown);
@@ -78,6 +79,14 @@ describe('postgres statement whose connection is lost (unit)', function () {
       await driver.executeOnDb(read, [], QueryContext.Select);
       expect(sent).to.deep.equal([read, read, read]);
     }
+  });
+
+  it('sends an explain again', async () => {
+    const { sent } = usePool({ statement: [RESET] });
+
+    // the fake pool answers without a plan
+    await expect(driver.explain('SELECT 1', [])).to.be.rejectedWith(InvalidArgument);
+    expect(sent).to.deep.equal(['EXPLAIN (FORMAT JSON) SELECT 1', 'EXPLAIN (FORMAT JSON) SELECT 1']);
   });
 
   it('retries a write that got no client, so was never sent', async () => {

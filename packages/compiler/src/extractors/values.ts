@@ -3,6 +3,7 @@ import type { ValueEntry } from '@spinajs/manifest';
 import type { Extractor } from '../context.js';
 import { findDecorator, identifierName, literalValue } from '../decorators.js';
 import type { ExtractorContext } from '../context.js';
+import { builtFileOf } from './built-file.js';
 import { classDeclarationOf, registerChainOf } from './register-chain.js';
 import { tokenKey } from './injections.js';
 import { conditionOf } from './conditions.js';
@@ -16,18 +17,6 @@ const HTTP = '@spinajs/http';
 const STATUS_MEMBER = '_errorCode';
 
 const isStatusMember = (m: ts.ClassElement): m is ts.PropertyDeclaration => ts.isPropertyDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === STATUS_MEMBER;
-
-const builtFiles = new Map<string, ts.SourceFile | undefined>();
-
-/** The JavaScript tsc wrote next to a declaration file, which has lost every initializer. */
-function builtFileOf(declarationFile: string): ts.SourceFile | undefined {
-  const path = declarationFile.replace(/\.d\.([mc]?)ts$/, '.$1js');
-  if (!builtFiles.has(path)) {
-    const text = path !== declarationFile ? ts.sys.readFile(path) : undefined;
-    builtFiles.set(path, text !== undefined ? ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS) : undefined);
-  }
-  return builtFiles.get(path);
-}
 
 /** A decorated class is emitted as a class expression, so both forms count. */
 function classNamed(file: ts.SourceFile, name: string): ts.ClassLikeDeclaration | undefined {

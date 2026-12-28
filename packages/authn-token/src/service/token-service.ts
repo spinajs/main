@@ -5,7 +5,7 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 // Registers the default CredentialChangeBus.
 import '@spinajs/authn/bus';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
-import { InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
+import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
@@ -371,7 +371,7 @@ export class DbTokenService extends TokenService {
     } catch (err) {
       // A failed revocation must not replace the 503: no client holds the token, which lives until it expires.
       await this.revokeRow(record.id, now).catch((revokeErr: unknown) =>
-        this.Log.warn({ token: record.id, errorClass: revokeErr instanceof Error ? revokeErr.name : typeof revokeErr }, 'authn-token: token ${token}, whose token.create was stopped, could not be revoked (${errorClass})'),
+        this.Log.warn({ token: record.id, errorClass: errorClassOf(revokeErr) }, 'authn-token: token ${token}, whose token.create was stopped, could not be revoked (${errorClass})'),
       );
       // A failure event is never stopped.
       await (this.Auditor ?? this.Audit).publishIn({ ...ctx, now: new Date(now) }, { type: 'token.create', outcome: 'failure', reason: 'listener_failed', identity: { type: owner.type, id: owner.id }, data });
