@@ -229,7 +229,7 @@ export function sensitivePaths(): string[] {
 
 ## Important behaviour
 
-- **`get()` returns `undefined`, not `null`, for a missing key** in `FrameworkConfiguration`, despite the contract comment.
+- **`get()` returns `undefined`, not `null`, for a missing key.**
 - **`configure()` runs once.** It is called from `resolve()`, not from a later `load()`.
 - **`mergeSource()` merges at once.** It loads the source, merges the result into the live config and keeps the source for later `load()` calls. `FrameworkConfiguration` validates the result first and refuses a bad source with `InvalidConfiguration`.
 - **The replacement is chosen by registration order.** Two packages that both register a `Configuration` leave the last one imported in charge.
