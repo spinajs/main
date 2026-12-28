@@ -39,7 +39,7 @@ Configure via `templates.image` in your SpineJS configuration:
   templates: {
     image: {
       static: {
-        portRange: [3000, 4000]
+        portRange: []
       },
       args: {
         headless: true

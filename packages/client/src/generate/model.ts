@@ -4,6 +4,7 @@ import { resolveReferences } from './dto-types.js';
 import { controllerBase, routeModel, type RouteModel } from './routes.js';
 import { emitContract } from './socket.js';
 import { TypeContext } from './ts-type.js';
+import { compare } from './zod/diagnostics.js';
 
 export type { ArgumentModel, PaginationModel, RouteKind, RouteModel } from './routes.js';
 
@@ -36,10 +37,10 @@ export function buildClientModel(manifest: Manifest, options: BuildClientModelOp
   const ctx = new TypeContext(published);
   const controllers = published.controllers
     .filter((c) => c.routes.length > 0)
-    .sort((a, b) => a.className.localeCompare(b.className) || a.id.localeCompare(b.id))
+    .sort((a, b) => compare(a.className, b.className) || compare(a.id, b.id))
     .map((entry) => ({ key: controllerKey(entry), base: controllerBase(entry), entry, routes: entry.routes.map((r) => routeModel(entry, r, ctx)) }));
   const includeSocket = options.includeSocket ?? published.socketControllers.length > 0;
-  const sockets = includeSocket ? [...published.socketControllers].sort((a, b) => a.prefix.localeCompare(b.prefix) || a.id.localeCompare(b.id)) : [];
+  const sockets = includeSocket ? [...published.socketControllers].sort((a, b) => compare(a.prefix, b.prefix) || compare(a.id, b.id)) : [];
   // Printing a contract looks up its payload and result types, which records their schemas.
   for (const socket of sockets) emitContract(socket, ctx);
   resolveReferences(ctx);

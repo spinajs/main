@@ -57,8 +57,8 @@
 ## Patterns and antipatterns
 
 ```ts
-// Don't: with one argument the class is the data, and a function is never `type: 'object'`
-validator.validate(CreateInvoiceDto); // ValidationFailed, whatever the body holds
+// Don't: a class as the only argument is a schema without data
+validator.validate(CreateInvoiceDto); // InvalidArgument, whatever the body holds
 
 // Do: validate an instance, or pass the class and the data
 validator.validate(new CreateInvoiceDto(body));
