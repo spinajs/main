@@ -74,7 +74,7 @@ No keys of its own. `MaxBindings` is `65535`, the server's prepared-statement li
 
 ### Insert response mapper: custom implementation
 
-Replace the mapper when you need the insert response to say more. This one logs a model upsert whose `RowsAffected` shows that `ON DUPLICATE KEY UPDATE` changed an existing row (MySQL counts that row as 2). It overrides `insertedKeys()`, which gets the insert: `read()` sees the numbers only, and a plain insert of two rows affects 2 rows too.
+Replace the mapper when you need the insert response to say more. This one logs the upsert of a model that has no key yet when `RowsAffected` shows that `ON DUPLICATE KEY UPDATE` changed an existing row (MySQL counts that row as 2). An upsert of a model that holds its key, or of plain objects, does not ask for keys and logs nothing. It overrides `insertedKeys()`, which gets the insert: `read()` sees the numbers only, and a plain insert of two rows affects 2 rows too.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
