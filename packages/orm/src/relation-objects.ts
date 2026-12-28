@@ -18,6 +18,7 @@ import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk, wherePk } from './primary-keys.js';
 import { captureWriteState, refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
+import { identityKey } from './identity-map.js';
 import { leaveStoredOwner, linkKeyOf, missingKeyColumns } from './relation-keys.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { IQueryStatement } from './statements.js';
@@ -240,6 +241,28 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     // Only a single-column join value is checked; a composite owner key binds no single column and is left alone.
     if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(this.Owner, keys).length !== 0)) {
       throw new OrmException(`${write} of relation ${this.Relation.Name} of ${this.Owner.constructor.name} needs the owner's key value (${column})`);
+    }
+  }
+
+  /**
+   * Adds the members to what `save()` takes for stored in this list. A row taken off the list stays in it, because
+   * `update()` does not delete that row; after `sync()` the list itself is the baseline.
+   */
+  protected addMembersToBaseline(): void {
+    const { Name, ForeignKey } = this.Relation;
+    const snapshot = this.Owner.Snapshot;
+    const stored = snapshot?.Relations.get(Name);
+    if (!snapshot || !stored) {
+      return;
+    }
+
+    const known = new Set(stored.map((key) => identityKey(key)));
+    const added = this.filter((member) => !known.has(identityKey(member.PrimaryKeyValue)));
+    snapshot.Relations.set(Name, [...stored, ...added.map((member) => member.PrimaryKeyValue as unknown)]);
+
+    const links = snapshot.LinkKeys.get(Name);
+    if (links) {
+      snapshot.LinkKeys.set(Name, [...links, ...added.map((member) => Reflect.get(member, ForeignKey) as unknown)]);
     }
   }
 
@@ -642,6 +665,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
       await this._update();
       await this._dbDiff(this, callback);
     });
+    this.Owner.snapshotRelation(this.Relation.Name);
   }
 
   /**
@@ -654,6 +678,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     await this.Driver.transaction(async () => {
       await this._update();
     });
+    this.addMembersToBaseline();
   }
 
   /**
@@ -930,6 +955,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
       await this._update();
       await this._dbDiff(this, callback);
     });
+    this.Owner.snapshotRelation(this.Relation.Name);
   }
 
   /**
@@ -940,6 +966,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
   public async update() {
     this.assertOwnerKey('update');
     await this.write(() => this._update());
+    this.addMembersToBaseline();
   }
 
   /** A rolled-back write leaves the members as they were, as a failed `save()` does. */
