@@ -57,6 +57,7 @@
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
+    "@spinajs/exceptions": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@aws-sdk/client-s3": "^3.821.0",
