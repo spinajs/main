@@ -51,8 +51,7 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
-    "@spinajs/internal-logger": "3.0.23",
-    "@types/archiver": "^5.3.1"
+    "@spinajs/internal-logger": "3.0.23"
   },
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
@@ -62,7 +61,6 @@
     "@spinajs/log": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "basic-ftp": "^5.0.5",
-    "lodash": "^4.17.21",
     "luxon": "^3.6.1"
   },
   "types": "./lib/index.d.ts",
