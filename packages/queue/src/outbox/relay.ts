@@ -7,7 +7,7 @@ import { Clock, computeBackoff, DbClock, FaultInjector, type NormalizedRetry, ty
 import { parseDuration } from '@spinajs/util';
 import { Log, Logger } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
-import { isCrash } from '@spinajs/exceptions';
+import { errorMessage, isCrash } from '@spinajs/exceptions';
 import { runBeforeRelay } from '../hook-runner.js';
 import { QueueService } from '../interfaces.js';
 import { withRelayPublishSpan } from '../tracing.js';
@@ -251,7 +251,7 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
       Status: dead ? 'dead' : 'pending',
       Attempts: attempts,
       AvailableAt: dead ? claim.row.AvailableAt : now + computeBackoff(this.retry, attempts, this.Options.random),
-      LastError: error instanceof Error ? error.message : String(error),
+      LastError: errorMessage(error),
       PublishedTo: published,
     });
     const detail = { error, messageId: claim.row.MessageId, attempts };
