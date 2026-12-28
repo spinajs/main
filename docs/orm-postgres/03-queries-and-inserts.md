@@ -53,7 +53,7 @@ PostgreSQL's Bind message counts parameters in an Int16, so the driver's `MaxBin
 
 #### Datetime values
 
-The driver registers `PostgresDatetimeValueConverter`, an `IsoDatetimeValueConverter`, as `DatetimeValueConverter`. A `Date` or luxon `DateTime` written to a `dateTime` / `timestamp` column, bound in a `where()`, or passed as a raw binding to `executeOnDb()` is sent as ISO 8601 in UTC with `Z` (`2026-10-19T12:00:00.123Z`). PostgreSQL reads that text as the exact instant, whatever the zone of the Node process. A model property declared `@DateTime()` reads back as a luxon `DateTime` in the `UTC` zone. Two exceptions: an unset (`undefined`) value stays unset, so the insert writes `DEFAULT`, and a value for a `date` column is written as its calendar day in its own zone (`2026-10-15`).
+The driver registers `PostgresDatetimeValueConverter`, an `IsoDatetimeValueConverter`, as `DatetimeValueConverter`. A `Date` or luxon `DateTime` written to a `dateTime` / `timestamp` column, bound in a `where()`, or passed as a raw binding to `executeOnDb()` is sent as ISO 8601 in UTC with `Z` (`2026-10-19T12:00:00.123Z`). PostgreSQL reads that text as the exact instant, whatever the zone of the Node process. A model property declared `@DateTime()` reads back as a luxon `DateTime` in the `UTC` zone. A value for a `date` column is written as its calendar day in its own zone (`2026-10-15`), as on every dialect. One exception: an unset (`undefined`) value stays unset, so the insert writes `DEFAULT`.
 
 A numeric column (`int2`, `int4`, `int8`, `numeric`, `float4`, `float8`) takes Unix seconds instead, or milliseconds under `@DateTime({ unit: 'milliseconds' })`. `pg` returns `int8` and `numeric` values as text; the converter reads that text as a number in the same unit. See [Value converters and default values](../orm-sql/05-value-converters-and-defaults.md).
 
@@ -78,7 +78,7 @@ When `onDuplicate()` is called without columns on a model query, the conflict ta
 driver.select().from('invoice').database('archive'); // NotSupported when it compiles
 ```
 
-`PostgresJoinStatement` replaces the shared `SqlJoinStatement`. A join from a `joinTable` or a model qualifies both tables with `Options.Schema` when it is one name (`LEFT JOIN "app"."addresses" as "addresses"`), and otherwise, also with a list of schemas, writes them bare (`LEFT JOIN "addresses" as "addresses"`). It never uses `Options.Database`, which PostgreSQL would read as a schema.
+`PostgresJoinStatement` replaces the shared `SqlJoinStatement`. A join from a `joinTable` or a model qualifies the joined table with `Options.Schema` when it is one name (`LEFT JOIN "app"."addresses" as "addresses"`), and otherwise, also with a list of schemas, writes it bare (`LEFT JOIN "addresses" as "addresses"`). It never uses `Options.Database`, which PostgreSQL would read as a schema.
 
 ### Response types
 
@@ -106,7 +106,7 @@ On the request side these stay numbers; only response schemas change. `selectCou
 | --- | --- | --- | --- | --- |
 | Insert compiler | `InsertQueryCompiler`, `@NewInstance()`, resolved per insert with `[container, builder]` | `PostgresInsertQueryCompiler` | `SqlInsertQueryCompiler` (MySQL spelling) | Subclass; override `into()`, `ignore()`, `returning()`, `autoIncrementPlaceholder()` or `compile()`. See [Customizing dialect compilers](07-customizing-dialect-compilers.md#postgresinsertquerycompiler). |
 | Upsert compiler | `OnDuplicateQueryCompiler`, `@NewInstance()`, resolved by the insert compiler with `[duplicateBuilder]` | `PostgresOnDuplicateQueryCompiler` | `SqlOnDuplicateQueryCompiler` (MySQL spelling) | Subclass and override `compile()`. |
-| Limit compiler | `LimitQueryCompiler`, `@NewInstance()`, resolved per select with `[builder]` | `PostgresLimitQueryCompiler` | | Subclass and override `compile()`. |
+| Limit compiler | `LimitQueryCompiler`, `@NewInstance()`, resolved per select with `[builder]` | `PostgresLimitQueryCompiler` | `SqlLimitQueryCompiler` (an offset without a limit is not valid here) | Subclass and override `compile()` or `offsetWithoutLimit()`. |
 | Table reference compiler | `TableAliasCompiler`, `@NewInstance()`, resolved by every compiler that writes a table name | `PostgresTableAliasCompiler` | `SqlTableAliasCompiler` (database prefix) | Implement `compile(builder, tbl?)`. |
 | Insert response mapper | `ServerResponseMapper`, registered as a class in the driver container, resolved by the model layer after an insert | `PostgresServerResponseMapper` | | Subclass and override `read(data, pkNames?)`; register in a driver subclass. |
 | Response type overrides | `ResponseSchemaTypes`, public readonly field of the driver | `decimal`, `numeric`, `bigint` → `string`; `timestamptz` → `string` in `date-time` format | | Redeclare the field in a driver subclass. |
@@ -163,7 +163,7 @@ export class BigintKeysPostgresDriver extends PostgresOrmDriver {
 
 ## Important behaviour
 
-- `supportedFeatures()` returns `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, upsertGuard: true, sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` (`streaming` is `true` on a `pg` pool), and `MaxBindings` is `65535`. The model layer therefore asks for the primary key with `RETURNING` on every insert of a model with an `auto` key, and reads keys from the returned rows, one per inserted row, in order.
+- `supportedFeatures()` returns `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, upsertGuard: true, upsertConflict: 'target', sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` (`streaming` is `true` on a `pg` pool), and `MaxBindings` is `65535`. The model layer therefore asks for the primary key with `RETURNING` on every insert of a model with an `auto` key, and reads keys from the returned rows, one per inserted row, in order.
 - `LastInsertId` is always `0` for a plain insert: PostgreSQL has no `LAST_INSERT_ID()`. Read keys from `Returning`, or let the model layer assign them.
 - A `BIGINT` primary key read back from `RETURNING` is a string, and the model receives it as a string.
 - A multi-row insert where only some rows supply an auto-increment key keeps the column and writes `DEFAULT` for the rows that do not. The identity column is `GENERATED BY DEFAULT`, so both are accepted.
@@ -171,7 +171,7 @@ export class BigintKeysPostgresDriver extends PostgresOrmDriver {
 - `orReplace()` and `InsertBehaviour.InsertOrReplace` have no PostgreSQL form: they throw `NotSupported` when the statement compiles. Use `onDuplicate().update([...])` or `InsertBehaviour.InsertOrUpdate`.
 - `onDuplicate().update([...])` takes column names, `RawQuery` entries, or both. A `RawQuery` entry is copied into `DO UPDATE SET` verbatim; quote identifiers yourself.
 - A `RawQuery` in the column list of an insert is written as it is; quote its identifiers yourself.
-- Joins from a table name or model qualify both tables with `Options.Schema` when it is one name, and are unqualified otherwise. The `FROM` table is always unqualified and resolves through `search_path`, which every pooled client sets to the same schema. A join built from a raw query (`options.query`) is not prefixed.
+- A join from a table name or model qualifies the joined table with `Options.Schema` when it is one name, and leaves it unqualified otherwise. The `FROM` table is always unqualified and resolves through `search_path`, which every pooled client sets to the same schema. A join built from a raw query (`options.query`) is not prefixed.
 - `Wrapper.DateTime()` renders `CAST("col" AS TIMESTAMP)`. `Wrapper.Date()` renders `DATE("col")`, which PostgreSQL accepts as a cast.
 - `Wrapper.Text(col)` renders `CAST("col" AS TEXT)`. PostgreSQL refuses to compare an integer column with a text value; the cast makes `where(Wrapper.Text('Id'), '=', '2')` and `whereIn(Wrapper.Text('Id'), ['1', '3'])` valid. A list of more than 1000 values is still bound as one array.
 - `driver.clock().now()` is `CURRENT_TIMESTAMP`: the start of the current transaction, read from the server clock in UTC. Use `driver.clock().now().Query` inside raw SQL.

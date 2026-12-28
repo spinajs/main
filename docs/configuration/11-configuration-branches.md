@@ -48,7 +48,7 @@ export class RegionBranchResolver extends ConfigurationBranchResolver {
 
 `@spinajs/tenancy` registers one for tenants: [configuration overrides per tenant](../tenancy/08-configuration-overrides.md).
 
-Return a valid branch name. Any other answer (`region:EU`) is ignored without a warning, and the read gets the shared values. So normalize the id, and refuse the request when it makes no valid name; `isBranchName(name)` checks one.
+Return a valid branch name, or `undefined` for no branch. Any other answer (`region:EU`) makes `activeBranches()` and every read of a root a branch sets throw `InvalidArgument`: the shared values would hide the mistake. So normalize the id, and refuse the request when it makes no valid name; `isBranchName(name)` checks one.
 
 Several resolvers can be registered; `Configuration.activeBranches()` lists their branches, the weakest first. A read:
 

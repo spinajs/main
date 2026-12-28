@@ -75,6 +75,14 @@ export function describeRowLease(boot: () => Promise<OrmDriver>): void {
     expect(await row()).to.include({ ClaimedBy: 'b', ClaimEpoch: 2 });
   });
 
+  it('free() finds the rows a claim at that time would take', async () => {
+    const found = async (now: number) => ((await driver.select().from(LEASE_TABLE).where('Status', 'due').where(lease.free(now))) as LeaseRow[]).length;
+    expect(await found(T0)).to.eq(1);
+    await lease.claim(target(), 'a', TTL, T0);
+    expect(await found(T0 + TTL)).to.eq(0);
+    expect(await found(T0 + TTL + 1)).to.eq(1);
+  });
+
   it('renews only with the current owner and epoch', async () => {
     await lease.claim(target(), 'a', TTL, T0);
     await lease.claim(target(), 'b', TTL, T0 + TTL + 1);
