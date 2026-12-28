@@ -106,7 +106,7 @@ sequenceDiagram
 
 How each driver applies `Pool.*` and `Options` is driver-specific: see [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md) and [`@spinajs/orm-pglite`](../orm-pglite/README.md).
 
-`IDriverOptions` is the type of one entry, and `IPoolOptions` the type of its `Pool`. `ORM_CONFIGURATION_SCHEMA` is the JSON schema of the `db.*` keys that belong to no connection (`StrictTableCheck`, `MigrationCheck`, `Explain`, `Models`, `WriteCapture`, `Transaction`). The package registers it with the configuration service on import, so a wrong value fails the configuration check at boot. The entries of `db.Connections` are not part of that schema.
+`IDriverOptions` is the type of one entry, and `IPoolOptions` the type of its `Pool`. `ORM_CONFIGURATION_SCHEMA` is the JSON schema of the `db.*` keys. The package registers it with the configuration service on import, so a wrong value fails the configuration check at boot. Of `Connections`, `DefaultConnection` and `Aliases` it checks only the shape: a list of objects, a string and an object. The keys inside one entry of `db.Connections` are not checked.
 
 ```ts
 this.Config = _.merge(this.Config, {
@@ -180,6 +180,7 @@ this.Config = _.merge(this.Config, {
 | `concurrentTransactions` | `boolean` (optional, default `true`) | Two outermost transactions can be open at once. `false` (SQLite, PGlite) makes `transaction()` queue outermost calls. |
 | `nativeJson` | `boolean` (optional, default `false`) | The database has a JSON column type of its own. Without it, `json()` columns are stored as text. `true` on MySQL, PostgreSQL and PGlite. |
 | `upsertGuard` | `boolean` (optional, default `false`) | Its `OnDuplicateQueryCompiler` honours `onDuplicate().whenSame(column)` (see [Guarded upserts](29-insert-update-and-delete.md#guarded-upserts)). `true` on every SQL driver of this repository (PostgreSQL, PGlite, MySQL, SQLite, SQL Server). |
+| `upsertConflict` | `'target' \| 'anyUnique'` (optional) | Which unique keys can turn an upsert into an update: only the columns `onDuplicate()` names (`'target'`: PostgreSQL, PGlite, SQLite), or every unique key of the table (`'anyUnique'`: MySQL). Unset on SQL Server: the write capture then checks both. |
 | `sessionSettings` | `boolean` (optional, default `false`) | The driver sends `SessionSettings` (from `ConnectionSessionSettings`) as transaction-local settings when a transaction begins. `true` on PostgreSQL and PGlite. Features that depend on those settings, such as tenant row level security, check this flag. |
 | `millisecondDateTimes` | `boolean` (optional, default `false`) | The `dateTime()` and `timestamp()` columns the ORM creates keep milliseconds. Without it, callers compare instants to the second. `true` on SQLite, MySQL, PostgreSQL and PGlite; unset on SQL Server. The authz change log and replay read their precision from it. |
 | `streaming` | `boolean` (optional, default `false`) | `executeStream()` reads a server-side cursor. Without it `stream()` reads keyset pages. `true` on MySQL, SQL Server, PostgreSQL and PGlite. SQLite sets it only for a file database with a read pool in WAL mode. |

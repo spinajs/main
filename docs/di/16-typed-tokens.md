@@ -72,9 +72,9 @@ The analyzer follows a token constant to its string key, so a manifest does not 
 | `DI.resolve(T)` in a service | An imperative resolve of the key (with whether it was awaited) |
 | An ordinary identifier, such as a class name | Its own name, as before |
 
-The key is followed through imports, re-exports and `T.key`, and for a token declared in a workspace package's `.d.ts` through its declaration map to the original source. With the key recorded, doctor rules `DI001` (an injected token nothing registers), `DI002` (cycles) and `DI003` (async into sync) work on tokens as on strings.
+The key is followed through imports, re-exports and `T.key`, and for a token declared in the `.d.ts` of another package into the JavaScript file next to it. That works for an installed package as for one of the workspace. With the key recorded, doctor rules `DI001` (an injected token nothing registers), `DI002` (cycles) and `DI003` (async into sync) work on tokens as on strings.
 
-A key that cannot be read (no declaration map, a malformed map, a missing source, a key that is not a literal string, a token held in a `let` or `var`, which may be reassigned) is recorded as the reserved key `token:unresolved:<module>#<export>`, and the build emits warning `CMP005` naming the step that failed. Doctor skips such a key in `DI001`, `DI002` and `DI003`, so an unreadable token never reports a false problem and never becomes a name made from the constant. To make a key readable, declare it with a string literal (or a constant expression of literals) in the `token()` call:
+A key that cannot be read (no JavaScript file next to the `.d.ts`, a bundled or CommonJS package, a key that is not a literal string, a token held in a `let` or `var`, which may be reassigned) is recorded as the reserved key `token:unresolved:<module>#<export>`, and the build emits warning `CMP005` naming the step that failed. Doctor skips such a key in `DI001`, `DI002` and `DI003`, so an unreadable token never reports a false problem and never becomes a name made from the constant. To make a key readable, declare it with a string literal (or a constant expression of literals) in the `token()` call:
 
 ```ts
 export const CACHE = token<Cache>('app.cache'); // readable

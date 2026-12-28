@@ -69,6 +69,28 @@ sequenceDiagram
 
 The `mysql2` error is `inner` on every one of them. `UniqueViolation`, `ConstraintViolation` and `DataException` come from `@spinajs/orm`, so code that catches them runs unchanged on every driver. None of them is retried.
 
+### Login without TLS
+
+MySQL 8 accounts log in with `caching_sha2_password` unless they were created otherwise. On a connection without TLS, `mysql2` encrypts the password with the RSA public key of the server. Since 3.26.0 it does not ask the server for that key on its own: anyone on the network path can answer with a key of their own and recover the password. `connect()` then rejects with `Server requested authentication using caching_sha2_password, which needs the server's RSA public key ...`.
+
+The server remembers a login that worked and accepts the next ones without the key, until a restart or `FLUSH PRIVILEGES`. So the error can first appear after a restart of the server, with nothing changed in the application.
+
+Choose one of these in `Options` of the connection:
+
+| `Options` | Use it for | What it protects |
+| --- | --- | --- |
+| `ssl: { ca: '<PEM>', verifyIdentity: true }` | every server reached over a network | The password and all data. Without `verifyIdentity`, `mysql2` accepts any certificate of the same authority, whatever host it names. The certificate MySQL makes for itself names no host, so only a certificate of your own passes that check |
+| `serverPublicKey: '<PEM>'` | a server without TLS | The password only: statements and rows travel in plain text. Read the key on the server itself with `mysql -N -r -e "SHOW STATUS LIKE 'Caching_sha2_password_rsa_public_key'"`, not over the connection you want to protect |
+| `allowPublicKeyRetrieval: true` | a development database on the same machine | Nothing against an attacker on the network path |
+
+**Warning:** `allowPublicKeyRetrieval` on a connection that crosses a network gives the password to whoever can answer in the server's place. The driver never turns it on by itself. In configuration shared by all environments, bind it to the host:
+
+```ts
+{ Name: 'shop', Driver: 'orm-driver-mysql', Host: process.env.DB_HOST, Options: { allowPublicKeyRetrieval: process.env.DB_HOST === '127.0.0.1' } }
+```
+
+A `mysql2` older than 3.26.0 fetches the key without asking and ignores `serverPublicKey` and `allowPublicKeyRetrieval` with an `Ignoring invalid configuration option` message.
+
 ### Dates and time zone
 
 The connection's `TimeZone` option sets one zone for every layer that reads or writes a datetime. `mySqlSessionZone(option, connectionName)` (exported) reads it into `driver.SessionZone`, an `IMySqlSessionZone`: `Session` is what `SET time_zone` sends (`null` for `SYSTEM`), `Driver` the `mysql2` `timezone`, `Wall` the luxon zone of the stored wall clock.
@@ -127,7 +149,7 @@ Connection keys are listed in [Connections](../orm/01-connections.md#configurati
 | `db.Connections[].Resilience.*` | `IConnectionResilienceOptions` | `30000`, `5`, `200`, `5000` | | Health probe interval and retry policy. |
 | `db.Connections[].Encoding` | `string` | unset: on a utf8mb4 database every new connection takes the database's default collation (`collation_database`, eg. `utf8mb4_0900_ai_ci` on a default MySQL 8); on any other database the session stays `mysql2`'s `utf8mb4_unicode_ci` | a `mysql2` charset or collation name, eg. `utf8mb4`, `UTF8MB4_GENERAL_CI` | `charset` of the pool; with it (or a `charset` in `Options`) the session collation is left as the charset sets it. An unknown name (eg. `utf-8`) makes `connect()` reject with `Unknown charset`. A session collation other than the columns' makes a compare of `CAST(… AS CHAR)` or `Wrapper.Text()` with a column fail with `Illegal mix of collations`. The session follows the database named in `Database`, not a later `USE`, and columns with their own `COLLATE` can still clash. |
 | `db.Connections[].TimeZone` | `string` | `UTC` | `UTC` (`Z`, `+00:00`), `SYSTEM`, an offset `±HH:MM` | Session zone, `mysql2` `timezone`, datetime text and `driver.clock().now()`. See [Dates and time zone](#dates-and-time-zone). Anything else fails the resolve with `OrmException`. |
-| `db.Connections[].Options` | `object` | | `mysql2` pool options | Passed to `mysql2` as is: `ssl`, `connectTimeout`, `decimalNumbers` and so on. The keys above that have their own setting win over the same key here, and `timezone` always comes from `TimeZone`. `mysql2` logs `Ignoring invalid configuration option` for a key it does not know. |
+| `db.Connections[].Options` | `object` | | `mysql2` pool options | Passed to `mysql2` as is: `ssl`, `serverPublicKey`, `allowPublicKeyRetrieval` ([Login without TLS](#login-without-tls)), `connectTimeout`, `decimalNumbers` and so on. The keys above that have their own setting win over the same key here, and `timezone` always comes from `TimeZone`. `mysql2` logs `Ignoring invalid configuration option` for a key it does not know. |
 | `db.Connections[].AliasSeparator` | `string` | `$` | | Wraps generated table aliases. |
 | `db.Connections[].Migration.*` | | | | See [Migrations](../orm/10-migrations.md) and [DDL is not transactional](06-schema-views-and-events.md#ddl-is-not-transactional). |
 

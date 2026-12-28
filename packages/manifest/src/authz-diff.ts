@@ -19,19 +19,29 @@ type Entry = AuthzSection['entryPoints'][number];
 const OPEN_DECLARATIONS = new Set(['Public', 'AllowAnonymous']);
 const optionText = (o: unknown): string => (typeof o === 'string' ? o : canonicalize(o));
 
-/** An `AccessPolicy` as its permissions ANDed, then its options object; any other ref as `Type(options)`. */
+/** The policy of `@Access` or of `@SocketAccess`: its string options are permissions, any one of which is enough. */
+const isAccessRef = (r: PolicyRef): boolean => r.type === 'AccessPolicy' || r.type === 'SocketAccessPolicy';
+const permissionsOf = (r: PolicyRef): string[] => (r.options ?? []).filter((o): o is string => typeof o === 'string');
+
+/** An access policy as its permissions ORed, then its options object; any other ref as `Type(options)`. */
 function refText(r: PolicyRef): string {
   const options = r.options ?? [];
-  if (r.type !== 'AccessPolicy') return `${r.type}${options.length > 0 ? `(${options.map(optionText).join(',')})` : ''}`;
-  const permissions = options.filter((o): o is string => typeof o === 'string').join(' AND ');
-  return [permissions, ...options.filter((o) => typeof o !== 'string').map(optionText)].filter((s) => s !== '').join(' ');
+  if (!isAccessRef(r)) return `${r.type}${options.length > 0 ? `(${options.map(optionText).join(',')})` : ''}`;
+  const permissions = permissionsOf(r);
+  const alternatives = permissions.length > 1 ? `(${permissions.join(' OR ')})` : permissions.join('');
+  return [alternatives, ...options.filter((o) => typeof o !== 'string').map(optionText)].filter((s) => s !== '').join(' ');
 }
 
-const accessText = (groups: PolicyRef[][]): string => (groups.length === 0 ? 'none' : groups.map((g) => `(${g.map(refText).join(' AND ')})`).join(' OR '));
+function groupText(group: PolicyRef[]): string {
+  const text = group.map(refText).join(' AND ');
+  return group.length === 1 && text.startsWith('(') && text.endsWith(')') ? text : `(${text})`;
+}
+
+const accessText = (groups: PolicyRef[][]): string => (groups.length === 0 ? 'none' : groups.map(groupText).join(' OR '));
 
 /** What the `permissions` section compares for a route: permissions and policies, without open declarations and the options object of an access policy. */
 function requirementText(groups: PolicyRef[][]): string {
-  const required = groups.map((g) => g.filter((r) => !OPEN_DECLARATIONS.has(r.type)).map((r) => (r.type === 'AccessPolicy' ? { type: r.type, options: (r.options ?? []).filter((o) => typeof o === 'string') } : r)));
+  const required = groups.map((g) => g.filter((r) => !OPEN_DECLARATIONS.has(r.type)).map((r) => (isAccessRef(r) ? { type: r.type, options: permissionsOf(r) } : r)));
   return accessText(required.filter((g) => g.length > 0));
 }
 
@@ -51,31 +61,31 @@ export function isOpenAccess(groups: readonly (readonly PolicyRef[])[]): boolean
 const guarded = (groups: PolicyRef[][]): boolean => !isOpenAccess(groups);
 const allowsAnonymous = (groups: PolicyRef[][]): boolean => !guarded(groups) || groups.some((g) => g.some((r) => (r.options ?? []).some((o) => isPlainObject(o) && o.allowAnonymous === true)));
 
-/** What one option of an access policy requires: a permission, or its options object without `allowAnonymous`, which is not a requirement. */
-function requirementOf(option: unknown): string | undefined {
-  if (!isPlainObject(option)) return optionText(option);
-  const rest = Object.fromEntries(Object.entries(option).filter(([key]) => key !== 'allowAnonymous'));
-  return Object.keys(rest).length > 0 ? canonicalize(rest) : undefined;
+/** What the options objects of an access policy require; `allowAnonymous` is not a requirement. */
+function optionRequirements(r: PolicyRef): string[][] {
+  return (r.options ?? []).filter(isPlainObject).flatMap((option) => {
+    const rest = Object.fromEntries(Object.entries(option).filter(([key]) => key !== 'allowAnonymous'));
+    return Object.keys(rest).length > 0 ? [[canonicalize(rest)]] : [];
+  });
 }
 
-/** The requirements of one AND group; open declarations require nothing. */
-function requirements(group: PolicyRef[]): Set<string> {
-  const out = new Set<string>();
-  for (const r of group) {
-    if (OPEN_DECLARATIONS.has(r.type)) continue;
-    if (r.type !== 'AccessPolicy') out.add(refText(r));
-    else for (const option of r.options ?? []) out.add(requirementOf(option) ?? '');
-  }
-  out.delete('');
-  return out;
+/** The requirements of one AND group, each as the alternatives that satisfy it; open declarations require nothing. */
+function requirements(group: PolicyRef[]): string[][] {
+  return group
+    .filter((r) => !OPEN_DECLARATIONS.has(r.type))
+    .flatMap((r) => (isAccessRef(r) ? [permissionsOf(r), ...optionRequirements(r)] : [[refText(r)]]))
+    .filter((alternatives) => alternatives.length > 0);
 }
 
-/** Whoever passes `after` passed `before`: every group of `after` holds all requirements of some group of `before`. */
+/** Whoever passes `group` meets `needed`: one of its requirements accepts nothing else. */
+const implies = (group: string[][], needed: string[]): boolean => group.some((has) => has.every((alternative) => needed.includes(alternative)));
+
+/** Whoever passes `after` passed `before`: every group of `after` implies all requirements of some group of `before`. */
 function strengthens(before: PolicyRef[][], after: PolicyRef[][]): boolean {
   if (!guarded(before)) return true;
   if (!guarded(after)) return false;
   const old = live(before).map(requirements);
-  return live(after).map(requirements).every((g) => old.some((h) => [...h].every((requirement) => g.has(requirement))));
+  return live(after).map(requirements).every((g) => old.some((h) => h.every((needed) => implies(g, needed))));
 }
 
 function keyed<T>(items: readonly T[], key: (t: T) => string): Map<string, T> {

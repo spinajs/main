@@ -15,13 +15,6 @@ import { recordSchemaTouches, runAsMigration, touchAllTables } from './schema-to
 import type { SchemaTouches } from './schema-touches.js';
 
 /**
- * Re-exported from `./symbols.js` ( a leaf module ) rather than defined here, so this module can
- * sit in `Orm`'s require cycle without closing it one hop earlier. This is still the import path
- * the rest of the package - and `@spinajs/orm-cli` - use, and stays that way.
- */
-export { MIGRATION_FILE_REGEXP } from './symbols.js';
-
-/**
  * Timestamp first, then name: two migrations generated in the same second are otherwise ordered
  * by whatever the registry happened to hold, which differs between a file-scan boot and a
  * programmatic registration. Equal on both = 0, so a sort stays stable.
@@ -141,6 +134,9 @@ export interface IMigrationDownFacadeOptions extends IMigrationUpOptions {
   all?: boolean;
 }
 
+// One for all runners: a runner has no dispose(), and on Node 22 an enabled storage slows every promise of the process.
+const RUN_LOCKS = new AsyncLocalStorage<Map<OrmDriver, IMigrationLockHandle>>();
+
 /**
  * Cross-connection orchestrator: validates and orders the migration registry, groups it by the
  * connection each migration declared, and hands each group to that connection's
@@ -152,7 +148,7 @@ export class MigrationRunner {
   protected Log: Log;
 
   /** The run locks held by the enclosing `withRunLock()`, per driver. */
-  protected RunLocks = new AsyncLocalStorage<Map<OrmDriver, IMigrationLockHandle>>();
+  protected RunLocks = RUN_LOCKS;
 
   constructor(protected orm: IMigrationRunnerHost) {}
 

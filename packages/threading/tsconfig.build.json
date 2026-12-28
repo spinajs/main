@@ -12,9 +12,6 @@
   ],
   "references": [
     {
-      "path": "../exceptions/tsconfig.build.json"
-    },
-    {
       "path": "../di/tsconfig.build.json"
     },
     {
