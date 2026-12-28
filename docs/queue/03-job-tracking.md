@@ -8,7 +8,7 @@ Every consumed job has one row in the `queue_jobs` table, modelled by `JobModel`
 
 1. **Find or create the row.** `JobModel.where({ JobId }).first()`. With no row, it inserts one: `Status: 'created'`, `Attempt: 0`, `Progress: 0`, `MaxAttempts: RetryCount + 1`, `Connection` (the connection name), `InitiatorType` and `InitiatorId` from `message.Initiator`. When the insert fails (another worker inserted the same `JobId` first), it reads the row again; no row then rethrows the insert error.
 2. **Check the owner.** When the row's `InitiatorType` or `InitiatorId` differs from the message's `Initiator`, the job is dropped with a warning log: it does not run and does not touch the row.
-3. **Skip duplicates.** With `queue.deduplicate` on (the default) and the row in a terminal status (`success`, `error`, `dead`), the job is skipped with an info log.
+3. **Skip duplicates.** With `queue.deduplicate` on (the default) and the row in a terminal status (`success`, `error`, `dead`), the job is skipped with an info log. A [repeating job](01-events-and-jobs.md#important-behaviour) is not skipped: its finished row is the previous run, so `Attempt` and `Progress` go back to `0` and the job runs.
 4. **Start.** `Status: 'executing'`, `ExecutedAt: now`, row updated.
 5. **Run.** `execute(progress)`, wrapped by the [message hooks](06-message-hooks.md). Each `progress(percent, meta)` call goes through the throttle below.
 6. **Success.** `Result` is the return value, `Status: 'success'`, `FinishedAt: now`, `Progress: 100`, row updated.
@@ -30,6 +30,8 @@ stateDiagram-v2
   [*] --> created: first receipt
   created --> executing
   retrying --> executing: redelivery
+  success --> executing: next run of a repeating job
+  dead --> executing: next run of a repeating job
   executing --> success
   executing --> retrying: failed, attempts left
   executing --> dead: failed, attempts exhausted
@@ -47,7 +49,7 @@ Delivery is at least once. A job can run more than once, and a repeated run star
 | The process dies during `execute()` | Stays `executing`; `Attempt` does not change | The broker gives it out again, with no limit from the queue: a job that always kills its process comes back until the broker's own delivery limit stops it |
 | `execute()` never returns | Stays `executing` | The queue has no handler timeout. SQS gives the message to another consumer after the visibility timeout, while the first run may still go on |
 | A worker is stopped (deploy) | A run that is cut off stays `executing` | Its delivery was not acknowledged, so it comes back. SQS waits for the running handler; STOMP and AMQP close the connection at once |
-| A duplicate of a finished job arrives | Not touched | Acknowledged without running (`queue.deduplicate`) |
+| A duplicate of a finished job arrives | Not touched | Acknowledged without running (`queue.deduplicate`). A repeating job runs again |
 | A duplicate arrives while the first copy still runs | Both write it, the last write wins | Both run |
 | The job succeeded, but its row could not be written | Stays `executing` | Counts as a failure for the transport, so the job runs again |
 | Retention deleted the row before a duplicate arrives | A new row is inserted | Runs again. Keep `queue.retention.maxAge` above the longest time a copy can wait |
@@ -76,14 +78,14 @@ Messages have no guaranteed order. Several workers, a retry with a delay and the
 | `JobStatus` | type | `'created' \| 'executing' \| 'retrying' \| 'success' \| 'error' \| 'dead'`. `error` is a legacy terminal status the queue no longer writes |
 | `JOB_TERMINAL_STATUSES` | constant | `['success', 'error', 'dead']` |
 | `JOB_ACTIVE_STATUSES` | constant | `['created', 'executing', 'retrying']` |
-| `IQueueProgressOptions` | interface | The `queue.progress` block: `minDelta?`, `minInterval?` |
+| `IQueueProgressOptions` | interface | The `queue.progress` block: `minDelta`, `minInterval` |
 | `JobQueryScopes` | query scopes on every `JobModel` builder: `query()`, `destroy()` | `byJobId(id)`, `withStatus(status \| status[])`, `terminal()`, `active()`, `olderThan(date)` (by `CreatedAt`), `finishedBefore(date)`. Each takes any where builder and returns it with its type, so they chain on a delete too: `JobModel.destroy().terminal().olderThan(date)` |
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `queue.deduplicate` | `boolean` | `true` | | Skip a delivery whose row is already terminal |
+| `queue.deduplicate` | `boolean` | `true` | | Skip a delivery whose row is already terminal, unless the job repeats |
 | `queue.progress.minDelta` | `number` (%) | `5` | `>= 0` | Percentage rise that forces a progress write |
 | `queue.progress.minInterval` | `number` (ms) | `1000` | `>= 0` | Time since the last write that forces a progress write |
 | `db.Connections[]` with `Name: 'queue'`, or `db.Aliases.queue` | | none | | The database of `queue_jobs`. `JobModel` and the migrations use the connection named `queue` |
@@ -162,7 +164,7 @@ The column changes are `modify()` calls on every driver. On SQLite each modifyin
 - **A message whose `Initiator` differs from the row's is dropped silently** (warning log, no error), so a caller cannot run code under another principal's `JobId`.
 - **Long texts are cut to their column.** `LastError` (1024), `Message` (512) and `Phase` (32) are truncated before the write, so a strict-mode database does not reject the row update.
 - **`Result` must be JSON-serialisable**; it is stored with `@Json()`.
-- **The row lives on the `queue` connection.** Consuming a job without a `queue` connection or alias fails on the first row query; emitting does not.
+- **The row lives on the `queue` connection.** `consume()` of a job resolves the `Orm`, so the worker imports the ORM driver. Without a `queue` connection or alias every delivery fails on its first row query. Emitting needs no database.
 
 ## Best practices
 

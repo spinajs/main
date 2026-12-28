@@ -2,11 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Writable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { Config, InvalidConfiguration } from '@spinajs/configuration';
 import { AsyncService, Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
 import { InvalidArgument, InvalidOption, LimitExceeded } from '@spinajs/exceptions';
-import { ByteLimitStream, DigestStream, fsService, publishedFs } from '@spinajs/fs';
+import { ByteLimitStream, DigestStream, fsService, pipeToClose, publishedFs } from '@spinajs/fs';
 import type { IWriteStreamOptions, fs } from '@spinajs/fs';
 import { Log, Logger } from '@spinajs/log';
 import { DateTime } from 'luxon';
@@ -16,7 +15,7 @@ import type { BlobKind } from './models/UploadBlob.js';
 import type { UploadPart } from './models/UploadPart.js';
 import type { UploadSession } from './models/UploadSession.js';
 import { UploadStore } from './store.js';
-import { HeadCapture, closed } from './streams.js';
+import { HeadCapture } from './streams.js';
 import type { UploadConfig } from './types.js';
 
 /** Anything else could make the prefix rm reach beyond the session folder. */
@@ -239,11 +238,7 @@ export class UploadStorage extends AsyncService {
   /** On any failure the blob is discarded; a partial object the rm cannot remove stays recorded as garbage. */
   private async pour(target: OpenObject, streams: (NodeJS.ReadableStream | NodeJS.ReadWriteStream)[]): Promise<void> {
     try {
-      // The pipeline's first error is the cause; a target that substitutes its own error in _destroy must not win the race.
-      const done = closed(target.out);
-      done.catch(() => undefined);
-      await pipeline([...streams, target.out]);
-      await done;
+      await pipeToClose(streams, target.out);
     } catch (err) {
       await this.discard(target.blobId, target.fsName, target.key, target.sessionId);
       throw err;

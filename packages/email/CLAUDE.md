@@ -10,8 +10,8 @@ From `packages/email`, one file or one test:
 
 - `test/email.test.ts` needs a real SMTP server and a STOMP broker: leave it out. `test/capture.ts` has a sender that
   records mails, for tests without either.
-- `npm run build` in this package deletes `lib/templates` and does not copy it back. The root script `copy-static` does;
-  without it the password mails have no template.
+- After a bare `tsc -b` into an empty `lib/`, run `npm run copy`: without `lib/templates` the password mails have no
+  template.
 
 ## Invariants
 
@@ -36,5 +36,5 @@ From `packages/email`, one file or one test:
 - **`EmailSend` is stored data.** Its class name and fields sit in broker messages: a renamed field loses the value of
   mails that are already queued. A new `IEmail` field must be JSON-safe.
 - **`packages/electron` declares its own copy of `IEmail`** and `IEmailAttachement`: a new field goes there too.
-- **A new password mail purpose** needs `PasswordMailPurpose`, `DEFAULT_SUBJECTS`, `BUILTIN_TEMPLATES`, a file in
+- **A new password mail purpose** needs `PasswordMailPurpose`, `PASSWORD_MAIL_DEFAULTS`, a file in
   `src/templates/authn/`, the package config, the schema and the tables in `docs/email/08-password-mailer.md`.

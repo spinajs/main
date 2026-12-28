@@ -77,8 +77,8 @@ aws: {
 - Group a service's settings under one path (`/prod/billing/...`) and load them with one `/*` instead of one string per key.
 - Grant `ssm:GetParameter` for single reads, `ssm:GetParametersByPath` for `/*`, and `kms:Decrypt` for `SecureString` parameters.
 - Convert types in your config class or service (`Number(config.get('billing.db.port'))`), or in a [subclass of the protocol](05-replacing-and-extending-the-aws-protocols.md#parameter-store-typed-hierarchy-values).
-- Keep secrets in Secrets Manager and read them with `aws-secrets://`; use Parameter Store for settings. Read a `SecureString` parameter by its own name, never through `/*`.
-- The SDK logs every request at `info` through the logger `AwsParameterStoreVarProtocol`. In production give that logger level `warn`, with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
+- Keep secrets in Secrets Manager and read them with `aws-secrets://`; use Parameter Store for settings.
+- The SDK logs every request at `info` through the logger `AwsParameterStoreVarProtocol`, with the names it asked for and without the values. In production give that logger level `warn`, with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
 
 ## Patterns and antipatterns
 
