@@ -35,7 +35,7 @@ import '@spinajs/templates-handlebars';
 import '@spinajs/templates-csv';
 import '@spinajs/templates-pdf';
 import { Autoinject, DI } from '@spinajs/di';
-import { ensureParentDir, Templates } from '@spinajs/templates';
+import { Templates } from '@spinajs/templates';
 
 interface IOrder {
   id: number;
@@ -53,7 +53,6 @@ class OrderDocuments {
 
   public async invoicePdf(order: IOrder, language: string): Promise<string> {
     const output = `./out/invoices/${order.id}.pdf`;
-    ensureParentDir(output);
 
     // `invoice.pdf` names the output format: the PDF engine compiles ./views/orders/invoice.pug
     await this.Templates.renderToFile('./views/orders/invoice.pdf', order, output, language);
@@ -100,7 +99,6 @@ The full API and the shipped renderer list are in [Rendering templates](../01-re
 - **Engines imported after the first resolve are ignored.** The renderer list is filled once. Import all engines in the entry file.
 - **File-only engines reject `render()`.** PDF, image and Excel renderers throw `NotSupported` from `render()` and `compile()`; use the `...ToFile` methods.
 - **Two engines for one extension do not merge.** The first registered wins. To take over an extension, see [Change or replace a shipped engine](04-change-a-shipped-engine.md).
-- **Not every engine creates the output folder.** Call `ensureParentDir(output)` before `renderToFile()`, as the sample does.
 
 ## See also
 
