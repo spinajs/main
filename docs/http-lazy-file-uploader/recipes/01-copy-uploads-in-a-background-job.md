@@ -99,10 +99,11 @@ export class MediaController extends BaseController {
 }
 ```
 
-3. Start the worker. It must resolve `fsService` itself, so `getFs()` finds both providers, and import the packages that register the provider and transport classes.
+3. Start the worker. It must resolve `fsService` itself, so `getFs()` finds both providers, and import the packages that register the provider, the transport and the ORM driver: `consume()` of a job resolves the `Orm`.
 
 ```ts sample
 import '@spinajs/fs-s3';
+import '@spinajs/orm-mysql'; // the driver of your "main" connection
 import '@spinajs/queue-stomp-transport';
 import { DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
@@ -151,7 +152,7 @@ The full flow with a sequence diagram: [Lazy file upload](../01-lazy-file-upload
 
 - **The bare class has no options.** `@File({ uploader: HttpLazyFileUploader })` passes `{}`, the request succeeds and every job fails with `IOFail`. Always use `{ service, options: { fs } }`.
 - **`stored: false` is not an error.** A missing key means the job is queued, running or failed; read the job row to tell them apart ([recipe 2](02-track-each-copy-by-job-id.md)).
-- **`spinajs fs-lazy:process` alone is not enough here.** The shipped command only calls `consume(LazyUploadJob)`: it does not resolve `fsService` and does not import `@spinajs/fs-s3`, so each job fails with `Filesystem ... not exists`. Run the worker of step 3.
+- **`spinajs fs-lazy:process` alone is not enough here.** The bin does not import `@spinajs/fs-s3`, the queue transport or the ORM driver. List a module that imports them in [`system.cli.imports`](../../cli/01-running-the-cli.md#configuration), or run the worker of step 3.
 - **A dead copy keeps its source.** The temporary file is removed only after a successful copy. With `os.tmpdir()` as the source, a reboot or a tmp cleaner can still delete it before you copy it again.
 - **One delivery at a time per worker.** The consumer resolves `LazyUploadJob` as a DI singleton and fills it per message; concurrent deliveries in one process share that instance.
 

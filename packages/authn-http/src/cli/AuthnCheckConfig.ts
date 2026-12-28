@@ -4,9 +4,8 @@ import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CliCommand, Command } from '@spinajs/cli';
 import { Configuration } from '@spinajs/configuration';
+import { importIfInstalled } from '@spinajs/util';
 import type { AuthnConfigFinding } from '@spinajs/authn/boot';
-
-import { importIfInstalled } from '../optional-import.js';
 
 // The authn packages whose roots register strategies and MFA steps. A CLI process loads no package root, so without
 // these the check would report every listed strategy as missing.
@@ -57,6 +56,6 @@ export class AuthnCheckConfig extends CliCommand {
 
   /** Registers the strategies and steps of the installed authn packages; an app may install only some of them. */
   protected async loadProviders(): Promise<void> {
-    for (const specifier of PROVIDER_PACKAGES) await importIfInstalled(specifier);
+    for (const specifier of PROVIDER_PACKAGES) await importIfInstalled(specifier, () => import(specifier));
   }
 }

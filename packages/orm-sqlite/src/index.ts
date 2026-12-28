@@ -242,6 +242,11 @@ export class SqliteOrmDriver extends SqlDriver {
     return super.isRetryableError(err);
   }
 
+  /** `sqlite3` binds a bigint as NULL. As text it takes the column's affinity, like the value of an `@Int64()` column. */
+  protected toDriverParams(params: unknown[] | undefined): unknown[] {
+    return super.toDriverParams(params).map((p) => (typeof p === 'bigint' ? p.toString() : p));
+  }
+
   protected _executeOnDbOnce(handle: sqlite3.Database, stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
     const queryParams = this.toDriverParams(params);
     const fail = (reject: (reason: unknown) => void, err: unknown) =>
@@ -382,7 +387,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, upsertConflict: 'target', tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true, millisecondDateTimes: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {

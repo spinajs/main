@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractValues } from '../../src/extractors/values.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('extractValues', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('values.ts'))!;
   const values = extractValues(ctx, file);
@@ -20,7 +20,7 @@ describe('extractValues', () => {
 
 describe('extractValues: ordinary statements', () => {
   it('does not report conditions for nested statements that are not registrations', () => {
-    const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+    const loaded = fixtureProgram('pkg-basic');
     const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
     const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('conditions-extra.ts'))!;
     expect(extractValues(ctx, file)).to.deep.equal([]);

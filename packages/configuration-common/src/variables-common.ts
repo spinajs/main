@@ -104,24 +104,41 @@ export type ConfVariables = IConfiguStatiVariables & IConfigVariable;
  * eg `Hello world {datetime} {message}` will be formatted using values
  * from customVars
  *
- * NOTE: field message in custom vars will be formatted too.
+ * Only placeholders of the layout are expanded. A value is inserted as it is: log messages hold text from outside, and
+ * a `${env:NAME}` in one must not print the variable.
  *
- * @param customVars - additional custom vars to look for, if it contains message field, it will format it too
+ * @param customVars - additional custom vars to look for
  * @param layout - message layout
  * @returns
  */
 export function format(customVars: ConfVariables | null, layout: string): string {
-  if (customVars?.message) {
-    return _format(
-      {
-        ...customVars,
-        message: _format(customVars, customVars.message),
-      },
-      layout,
-    );
-  }
+  _refreshVars();
 
-  return _format(customVars as ConfVariables, layout);
+  // Conditional blocks ${?variable}...${/variable} go first: their condition is evaluated before the content is filled.
+  const text = _replaceConditionals(layout, (varName, content) => {
+    const value = customVars?.[varName];
+    return _isSet(value) && value !== '' && value !== false ? content : '';
+  });
+
+  // A `${` matches up to the next `}`, so none after the last `}` can; without the cut each of those would
+  // rescan the rest of the text.
+  const end = text.lastIndexOf('}') + 1;
+  const filled = text.slice(0, end).replace(LayoutRegexp, (_match, name: string, _option, option: string) => {
+    const value = customVars?.[name];
+    if (!_isSet(value)) {
+      const variable = Vars.get(name);
+      return variable ? variable.Value(option ?? null) : '';
+    }
+    if (typeof value === 'function') {
+      return String(value(option ?? null));
+    }
+
+    // optional parameter eg. {object:property}
+    const picked: unknown = option ? (value as Record<string, unknown>)[option] : value;
+    return String((typeof picked === 'function' ? picked.call(value) : picked) ?? '');
+  });
+
+  return filled + text.slice(end);
 }
 
 /**
@@ -153,26 +170,8 @@ function _isSet(value: unknown) {
 }
 
 /**
- *
- * Replace all occurences and escape random regexp patterns in target string
- * Sometimes in passed string we had random patterns eg. $` and its stirng.replace special command that coused unwanted behaviour
- *
- * @param pattern
- * @param str1
- * @param str2
- * @param ignore
- * @returns
- */
-function _replaceAll(pattern: string, str1: string, str2: string, ignore?: string) {
-  return pattern.replace(
-    new RegExp(str1.replace(/([\/\,\!\\\^\$\{\}\[\]\(\)\.\*\+\?\|\<\>\-\&])/g, '\\$&'), ignore ? 'gi' : 'g'),
-    typeof str2 == 'string' ? str2.replace(/\$/g, '$$$$') : str2,
-  );
-}
-
-/**
  * `text.replace(/\$\{\?([a-zA-Z0-9_]+)\}(.*?)\$\{\/\1\}/gs, (_, name, body) => fn(name, body))` in linear time: that
- * regex rescans the rest of the text from every opening tag left unclosed, and log messages pass through here.
+ * regex rescans the rest of the text from every opening tag left unclosed.
  */
 function _replaceConditionals(text: string, fn: (name: string, body: string) => string): string {
   const closes = new Map<string, number[]>();
@@ -204,60 +203,4 @@ function _replaceConditionals(text: string, fn: (name: string, body: string) => 
     open.lastIndex = done;
   }
   return out + text.slice(done);
-}
-
-function _format(vars: ConfVariables, txt: string) {
-  _refreshVars();
-
-  // First, process conditional blocks ${?variable}...${/variable}
-  // We need to evaluate the condition BEFORE replacing variables in the content
-  let result = _replaceConditionals(txt, (varName, content) => {
-    const value = vars?.[varName];
-    if (_isSet(value) && value !== '' && value !== false) {
-      // Return the content to be processed for variable substitution
-      return content;
-    }
-    return '';
-  });
-
-
-  LayoutRegexp.lastIndex = 0;
-
-  // A `${` matches up to the next `}`, so none after the last `}` can; without the cut each of those would
-  // rescan the rest of the text.
-  const varMatch = [...result.slice(0, result.lastIndexOf('}') + 1).matchAll(LayoutRegexp)];
-  if (!varMatch) {
-    return result;
-  }
-
-  varMatch.forEach((v) => {
-    if (vars && _isSet(vars[v[1]])) {
-      const fVar = vars[v[1]] as (format?: string) => string;
-      if (fVar instanceof Function) {
-        result = result.replace(v[0], () => fVar(v[3] ?? null));
-      }
-      else if (v[3]) {
-        if (typeof fVar[v[3]] === 'function') {
-          result = result.replace(v[0], () => (fVar[v[3]] as any)());
-          return;
-        }
-
-        // optional parameter eg. {object:property}
-        result = result.replace(v[0], () => String(fVar[v[3]] ?? ''));
-      }
-      else {
-        result = _replaceAll(result, v[0], String(fVar));
-      }
-    } else {
-      const variable = Vars.get(v[1]);
-      if (variable) {
-        // optional parameter eg. {env:PORT}
-        result = result.replace(v[0], () => variable.Value(v[3] ?? null));
-      } else {
-        result = result.replace(v[0], '');
-      }
-    }
-  });
-
-  return result;
 }

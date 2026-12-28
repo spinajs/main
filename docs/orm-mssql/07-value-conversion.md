@@ -17,6 +17,7 @@
 | ISO 8601 or SQL-format `string` | parsed (no offset = UTC) and written in UTC with `Z` |
 | a `string` that is not a datetime | throws `InvalidArgument` naming the column |
 | any of the above, for a column whose type is numeric (`int`, `bigint`, `decimal`, ...) | Unix seconds, or milliseconds under `@DateTime({ unit: 'milliseconds' })` |
+| any of the above, for a `DATE` column | the calendar day, `2024-05-01`: a `DateTime` in its own zone, a `Date` in the zone of the process, text in UTC |
 | `null`, `undefined`, `''` | `null` |
 
 `model.dehydrate()` and `toJSON()` call the same converter with dehydrate options: they write `dateTimeFormat` (`'iso'`, `'sql'` or `'unix'`), ISO 8601 in UTC when none is set.
