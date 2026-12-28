@@ -27,7 +27,7 @@ Queue routing keys come from configuration at runtime, so a queue channel carrie
 | Command whose `@SocketAccess` rule (its own, else the controller's) filters fields | The reply message gets an inline copy of the result schema: every property optional and marked `x-spina-fields: '<permission>'`, the rule's first permission. `''` when the build could not read the permission (an unread spread); the reply is still marked, because the server filters it |
 | Workflow signal | `x-spinajs-workflow` (the workflow name) on the channel, and `x-spinajs-permission` when the newest version that waits for the signal declares one (within one version, an entry with a permission wins). All versions share the channel; a computed signal name (`'*'`) and a name with `#` or `*` get none. The `signal` message has an empty payload schema. In the address, the message name and the operation key, every character of a workflow or signal name other than a letter, a digit, `_`, `:` and `-` is written as `$<hex code point>;` (`a/b` is `a$2f;b`), so `a/b` + `c` and `a` + `b/c` stay two channels |
 
-Payload schemas are copied into `components.schemas` without `$id`, `$schema` and `x-*` keys.
+Payload schemas are copied into `components.schemas` without `$id`, `$schema` and `x-*` keys. A component is named after its type. When two types have the same name, for example from two packages, the first one the document reaches keeps it and the next one is named after its whole schema id (`spinajs/billing/Message` becomes `billing_Message`), as in the OpenAPI document.
 
 A command whose `@SocketAccess` permissions the build could not read (an unread spread, `access: []` in the manifest) gets `x-authz-permission: []`: the guard still runs, so the operation is not shown as unguarded. The command's own `@SocketAccess` is written, else its controller's: the rule that decides the call. When both are declared, http-socket requires both, and only the command's is shown.
 
@@ -40,7 +40,6 @@ There is no tag or `@Public` mapping in AsyncAPI output: socket authorization ap
 ## Known limits
 
 - Only the commands and events of socket controllers, queue messages and workflow signals are described. Left out: messages the server pushes to rooms or connections, a payload schema given to `@Payload(schema)` or `@Command(name, { schema })`, socket policies and middleware, and HTTP routes, which belong to the OpenAPI document.
-- A schema component is named after its type only. Two different types with the same name, for example from two packages, share one component, and the first one is written. Give message types of one app different names.
 - The reply of a stream command is described as one item; the frames are named by the extension, not modelled as messages.
 
 ## Related

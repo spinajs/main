@@ -116,8 +116,9 @@ With `OrmIdempotencyStore`, import the package in the app entry before the boot:
 import '@spinajs/idempotency';
 ```
 
-The ORM reads its models and runs migrations when it resolves. A later import (a lazy `import()`, a CLI command)
-leaves `__idempotency` without a model and a migration. `ormModelRegistered(container)` tells whether the Orm resolved
+The ORM reads its models and checks that no migration is pending when it resolves; it never creates the table. Run
+[`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) before the first start. A later import
+(a lazy `import()`, a CLI command) leaves `__idempotency` without a model and a migration. `ormModelRegistered(container)` tells whether the Orm resolved
 with the model. An app without a database sets `idempotency.store: 'MemoryIdempotencyStore'`.
 
 All lease and expiry times are database time (`DbClock`). The service syncs the clock when it resolves and before every

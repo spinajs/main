@@ -73,7 +73,7 @@ export class ReinviteUser extends RbacCliCommand {
 ## Important behaviour
 
 - A failed command exits with code `255`. For an unknown user the message is `Database entry not found for the given query.`
-- `rbac:user-create` runs as `SYSTEM`, so `AuthzAdmin`'s guard is skipped: anyone with shell access grants any assignable role.
+- `rbac:user-create` runs as `SYSTEM`, so `AuthzAdmin`'s guard is skipped: anyone with shell access grants any assignable role. The permission check still runs: a command that grants a role fails when `authz.permissions` does not declare `authz:assignments.manage`.
 - `rbac:user-create` without a password reports success when the invite is dispatched. With [`authn.local.mail.delivery`](../authn-local/13-mail-delivery.md) `'queue'` the consumer of `AuthnMailJob` sends it. The connection that ships delivers nothing: in development and test it drops the mail, elsewhere the command fails and creates no user. With `'inline'` the command sends the mail before it ends, and logs a warning when that fails.
 - `rbac:user-find`, `-activate`, `-ban` and `-delete` do not run as `SYSTEM`. With an `@AccessResource` [user model](02-custom-user-model.md) their lookups are scoped to the CLI's principal.
 - `rbac:user-ban` and `rbac:user-activate` parse only the literal `true` (any case) as ban or activate.

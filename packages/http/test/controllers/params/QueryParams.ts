@@ -12,6 +12,11 @@ export class QueryParams extends BaseController {
   }
 
   @Get()
+  public describedFlag(@Query({ description: 'a schema without a type' }) b: boolean) {
+    return new Ok({ b });
+  }
+
+  @Get()
   public queryObject(@Query() a: SampleObject) {
     return new Ok({ a });
   }
