@@ -14,7 +14,7 @@
 4. **Write.** `write(entry)` returns at once when disabled or disposed. Otherwise it calls `formatEntry(entry)` (layout for `FileTarget`, JSON for `JsonFileTarget`) and enqueues the line. When the buffer reaches `maxBufferSize`, `write()` awaits the flush.
 5. **Append.** `append(batch)` awaits `Ready`; when init failed before an fs provider resolved, it runs `init()` again and, if that fails too, puts the batch back. Then it takes the write lock, recomputes the active path and calls `fs.append(path, lines.join(EOL) + EOL)`. On failure it logs the error and puts the batch back at the front of the queue.
 6. **Overflow.** Past `maxQueueSize` the oldest lines are dropped, and one warning per overflow episode goes to the `LogFileTarget` logger.
-7. **Dispose.** `dispose()` stops accepting writes, flushes the queue and stops the archive service.
+7. **Dispose.** `dispose()` stops accepting writes, flushes the queue and stops the archive service. When this last append fails, an error on the `LogFileTarget` logger says how many lines were not written.
 
 ```mermaid
 sequenceDiagram
