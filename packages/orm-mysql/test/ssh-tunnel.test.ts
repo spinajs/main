@@ -62,7 +62,8 @@ describe('MySQL over an SSH tunnel that drops', function () {
     });
     database = mysqlServer._server;
 
-    const keys = sshUtils.generateKeyPairSync('ed25519');
+    // ssh2 cannot parse about 1 in 250 of the ed25519 keys it generates
+    const keys = sshUtils.generateKeyPairSync('ecdsa', { bits: 256 });
     writeFileSync(keyFile, keys.private);
     const sshd = new SSHServer({ hostKeys: [keys.private] }, (client) => {
       client.on('error', () => undefined);
