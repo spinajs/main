@@ -3,13 +3,13 @@ import type { AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import type { AssignmentSubject, RuleDef } from '../contracts.js';
 import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Orm, UniqueViolation } from '@spinajs/orm';
+import { Orm, UniqueViolation, captureBatch } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { chunk, compareStrings, uniqueBy } from '@spinajs/util';
 
 import { AdminRuleStore } from '../admin/ports.js';
 import type { ListResult, Page } from '../admin/ports.js';
-import { DELETE_CHUNK, capped } from './capture-limit.js';
+import { DELETE_CHUNK } from './capture-limit.js';
 import { scopeFromColumns, scopeToColumns, subjectFromColumns, subjectToColumns } from './columns.js';
 import type { ScopeRefColumns } from './columns.js';
 import { requireTransaction } from './context.js';
@@ -168,7 +168,7 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
     const ruleRows = await withExpirySet(RuleRecord.query().where(columns).orderBy('id'));
     const rules = await this.rulesOf(ruleRows);
     // spinajs-orm-ignore ORM102: deliberate batching, two statements per DELETE_CHUNK rules
-    for (const ids of chunk(ruleRows.map((r) => r.id), capped(DELETE_CHUNK))) {
+    for (const ids of chunk(ruleRows.map((r) => r.id), captureBatch(DELETE_CHUNK))) {
       await RuleSubjectRecord.destroy().whereIn('rule_id', ids);
       await RuleRecord.destroy().whereIn('id', ids);
     }

@@ -1,6 +1,6 @@
 import { packageLibDirs } from '@spinajs/util';
 
-// Only cli/commands: the Cli takes the first export of each file there, so helpers and barrels must stay out.
+// Not cli/: the Cli imports every file it scans, and ancestors.ts there registers a model, whose table migrate-up then expects.
 const authzOrmCli = {
   system: {
     dirs: {

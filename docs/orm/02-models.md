@@ -263,6 +263,7 @@ The descriptor and key helpers are plain exported functions.
 | `pkColumns(descriptor)` | Key columns in declaration order. |
 | `hasPk(descriptor)`, `isCompositePk(descriptor)` | Key presence, and key with more than one column. |
 | `pkGeneration(descriptor, column)` | Strategy of one key column, `'auto'` when unrecorded. |
+| `generatedKeyColumn(descriptor)` | The single `'auto'` key column that the database numbers itself, or `undefined`. |
 | `normalizePkTuple(descriptor, value)` | Turns a scalar, an array in key order or an object keyed by column into a tuple. Throws `OrmException` on a wrong length or a missing column. |
 | `pkValueOf(source, descriptor)` | Reads a key: a scalar for one column, a tuple for a composite key. |
 | `setPkValue(target, descriptor, value)` | Writes a key. Mirror of `pkValueOf()`. |

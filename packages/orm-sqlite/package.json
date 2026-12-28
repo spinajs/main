@@ -21,7 +21,7 @@
     "build": "npm run clean && npm run compile",
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
-    "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
+    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --file test/setup.ts \"test/[a-e]*.test.ts\" --- ts-mocha -p tsconfig.json --file test/setup.ts \"test/[f-l]*.test.ts\" --- ts-mocha -p tsconfig.json --file test/setup.ts \"test/[m-s]*.test.ts\" --- ts-mocha -p tsconfig.json --file test/setup.ts \"test/[!a-s]*.test.ts\" \"test/*/**/*.test.ts\" --",
     "test:integration": "ts-mocha -p tsconfig.json \"test/integration/**/*.test.ts\"",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",

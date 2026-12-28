@@ -184,18 +184,7 @@ export class SqlTimeValueConverter extends TimeValueConverter {
    * @param b - current value
    */
   public snapshotEquals(a: TimeSpan | number | null | undefined, b: TimeSpan | number | null | undefined): boolean {
-    if (a === b) {
-      return true;
-    }
-
-    if (a === null || a === undefined || b === null || b === undefined) {
-      return false;
-    }
-
-    const aMillis = a instanceof TimeSpan ? a.totalMilliseconds : a;
-    const bMillis = b instanceof TimeSpan ? b.totalMilliseconds : b;
-
-    return aMillis === bMillis;
+    return this.snapshotValue(a) === this.snapshotValue(b);
   }
 }
 

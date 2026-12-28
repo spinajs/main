@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractModels } from '../../src/extractors/models.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('the column family of a @Set() column', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const [tagged] = extractModels(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith('set-column.ts'))!);
   const sqlOf = (name: string) => tagged.columns.find((c) => c.name === name)?.sql;

@@ -104,7 +104,7 @@ export class FilesystemMigrationSource extends MigrationSource {
 
     const files = _.uniq(dirs)
       .filter((d) => {
-        if (fs.existsSync(d)) {
+        if (fs.existsSync(d) && fs.statSync(d).isDirectory()) {
           return true;
         }
 
@@ -113,7 +113,7 @@ export class FilesystemMigrationSource extends MigrationSource {
       })
       .flatMap((d) =>
         patterns
-          .flatMap((p) => glob.sync(path.join(d, p).replace(/\\/g, '/')))
+          .flatMap((p) => glob.sync(path.join('.', p).replace(/\\/g, '/'), { cwd: d, absolute: true }))
           .map((f) => {
             const file = path.normalize(path.resolve(f));
             const relative = path.relative(d, file).replace(/\\/g, '/');
