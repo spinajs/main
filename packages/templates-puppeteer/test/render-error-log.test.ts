@@ -92,6 +92,13 @@ class NavigatingRenderer extends PuppeteerRenderer {
   protected async performRender(_page: Page, _filePath: string): Promise<void> {}
 }
 
+@Injectable()
+class ImpatientRenderer extends NavigatingRenderer {
+  protected get renderTimeoutMs(): number {
+    return 1000;
+  }
+}
+
 class RenderErrorTestConf extends FrameworkConfiguration {
   protected onLoad() {
     return {
@@ -480,6 +487,22 @@ describe('PuppeteerRenderer render errors', function () {
       expect(outcome).to.eq('rejected');
     });
   }
+
+  it('ends the render at its timeout when the page hangs while a screenshot is taken', async () => {
+    const renderer = await DI.resolve(ImpatientRenderer);
+
+    const render = renderer.renderWith(
+      join(sandbox, 'hang.render-error-test'),
+      () => undefined,
+      async (page) => {
+        await page.setContent("<script>addEventListener('beforeunload', (event) => event.preventDefault()); setTimeout(() => { for (;;); }, 0);</script>");
+        await page.screenshot();
+      },
+    );
+    const outcome = await Promise.race([render.then(() => 'rendered', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still pending'), 10000))]);
+
+    expect(outcome).to.eq('rejected');
+  });
 
   it('stops copying a cause chain after ten levels', () => {
     const run = runOf('long chain');
