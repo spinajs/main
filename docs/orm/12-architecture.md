@@ -128,7 +128,7 @@ Some statements expose what they hold, for a compiler or a middleware that inspe
 | Class | Contract | Registered by core |
 | --- | --- | --- |
 | `IdentifierQuoter` | `quote(name)` quotes one identifier; `quoteQualified(name)` quotes each dot-separated part. | No. Every driver must register its own: without one, the statements and compilers of `@spinajs/orm-sql` throw a `TypeError` when the first query compiles. |
-| `LiteralQuoter` | `quote(value)` writes a value as a SQL literal. Used where a statement takes no bindings: `CREATE VIEW`, `CREATE EVENT`, `CREATE POLICY`, and PostgreSQL's `rowSecurity().whenNoPolicyLeft()`. | No. |
+| `LiteralQuoter` | `quote(value)` writes a value as a SQL literal. Used where a statement takes no bindings: `CREATE VIEW`, `CREATE EVENT`, `CREATE POLICY`, MySQL's column definitions, and PostgreSQL's `rowSecurity().whenNoPolicyLeft()`. | No. |
 | `TableAliasCompiler` | `compile(builder, table?)` renders `[database.]table [as alias]` for FROM, INSERT INTO, UPDATE, DELETE and DDL. `@Singleton`. | No. `SqlDriver` binds `SqlTableAliasCompiler`. |
 
 ## Services and extension points
