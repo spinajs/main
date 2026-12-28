@@ -143,6 +143,32 @@ describe('Sqlite - read handle pool', function () {
     expect(rows.map((r) => r.V)).to.deep.equal(['written-on-writer']);
   });
 
+  it('reads the catalog as the last schema change left it, on every read handle', async () => {
+    const ddl = (sql: string) => driver.executeOnDb(sql, [], QueryContext.Schema);
+    const catalog = async () => ({
+      columns: (await driver.schema().tableInfo('rp_child')).map((c) => [c.Name, c.AutoIncrement, c.Unique, c.IsForeignKey]),
+      indexes: (await driver.schema().tableIndexes('rp_child')).map((i) => i.columns),
+      foreignKeys: (await driver.schema().tableForeignKeys('rp_child')).map((k) => k.column),
+    });
+    await ddl('CREATE TABLE rp_parent (Id INTEGER PRIMARY KEY)');
+    // each handle has parsed the schema before the table exists
+    await Promise.all(internals(driver).ReadPool.map(() => driver.schema().tableIndexes('rp_parent')));
+
+    await ddl('CREATE TABLE rp_child (Id TEXT PRIMARY KEY, Code TEXT UNIQUE, ParentId INTEGER REFERENCES rp_parent (Id))');
+    const expected = {
+      columns: [
+        ['Id', false, true, false],
+        ['Code', false, true, false],
+        ['ParentId', false, false, true],
+      ],
+      indexes: [['Id'], ['Code']],
+      foreignKeys: ['ParentId'],
+    };
+
+    expect(await catalog()).to.deep.equal(expected);
+    expect(await catalog()).to.deep.equal(expected);
+  });
+
   it('Pool.Max of 1 opens no read handles', async () => {
     const d = await makeDriver({ Filename: DB_FILE, Pool: { Max: 1 } });
 

@@ -12,11 +12,12 @@ import type { Request } from '@spinajs/http';
 import { Clock, DbTimeSource, DefaultSchedulerService, FakeClock, RunModel, Schedule, ScheduledTask, ScheduleModel, Scheduler, SchedulerService } from '@spinajs/scheduler';
 import { MemoryTenantRegistry, TenancyServices, tenantRegistry } from '@spinajs/tenancy';
 import '@spinajs/tenancy/scheduler';
-import { NoTenant } from '@spinajs/tenancy-http';
+import { AllTenants, NoTenant } from '@spinajs/tenancy-http';
 
 import { SCHEDULER_MANAGE, SCHEDULER_READ, SCHEDULER_RUN, SchedulesController } from '../src/index.js';
 import { bootRealHttp, JSON_HEADERS, req, stopHttp } from './common.js';
 import { events, openSse } from './sse-client.js';
+import type { ISseFrame } from './sse-client.js';
 
 const EACH = 'http-each-tenant';
 const PLATFORM_ONLY = 'http-no-tenant';
@@ -41,6 +42,10 @@ export class NoTenantTask extends ScheduledTask {
 @NoTenant()
 @BasePath('platform/schedules')
 class PlatformSchedulesController extends SchedulesController {}
+
+@AllTenants('operators follow the schedules of every tenant')
+@BasePath('fleet/schedules')
+class FleetSchedulesController extends SchedulesController {}
 
 /** Every user is a member of both tenants; `x-test-ceiling` limits the credential to one of them, as a scoped token does. */
 class UserSource extends PrincipalSource {
@@ -75,6 +80,7 @@ describe('scheduler-http: grants held in one tenant', function () {
     DI.uncache(TenancyServices);
     DI.register(UserSource).as(PrincipalSource);
     DI.register(PlatformSchedulesController).as(BaseController);
+    DI.register(FleetSchedulesController).as(BaseController);
     const model = new RbacModel({
       roles: new MemoryRoleStore([operator, barred]),
       assignments: new MemoryAssignmentStore([held('tenant-op', 'operator', ACME), held('chief', 'operator', GLOBAL), held('limited', 'operator', GLOBAL), held('limited', 'barred', GLOBEX)]),
@@ -120,6 +126,7 @@ describe('scheduler-http: grants held in one tenant', function () {
     await stopHttp();
     DI.uncache(TenancyServices);
     DI.unregister(PlatformSchedulesController);
+    DI.unregister(FleetSchedulesController);
     DI.unregister(UserSource);
     DI.uncache(UserSource);
   });
@@ -203,6 +210,23 @@ describe('scheduler-http: grants held in one tenant', function () {
       expect(res.body).to.deep.include({ resource: { type: '$global' } });
     }
     expect(await req().get('scheduler/errors').set(as('chief', 'acme'))).to.have.status(200);
+  });
+
+  it('across all tenants a schedule stream carries the runs of every tenant', async () => {
+    const accept = { Accept: 'text/event-stream, application/json;q=0.5' };
+    const stream = await openSse(`/fleet/schedules/${EACH}/events`, as('chief', 'acme', { ...accept, 'Last-Event-ID': '0' }));
+    try {
+      expect(stream.status).to.eq(200);
+      const runIds = (frames: ISseFrame[]) => new Set(events(frames).map((f) => (JSON.parse(f.data ?? '{}') as { runId?: string }).runId));
+      const frames = await stream.waitFor((f) => runIds(f).size === 2);
+      expect([...runIds(frames)]).to.have.members([runs.acme, runs.globex]);
+    } finally {
+      stream.close();
+    }
+
+    const unknown = await openSse('/fleet/schedules/nope/events', as('chief', 'acme', accept));
+    unknown.close();
+    expect(unknown.status).to.eq(404);
   });
 
   it('a role held at $global passes in every tenant, except one that bars it', async () => {

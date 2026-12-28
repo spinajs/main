@@ -29,6 +29,6 @@ endpoint.
 ## Where a change reaches further
 
 - **`packages/log-source-graphana-loki/src/index.ts` is a sibling with the same queue, retry and drop rules.** Check
-  whether a fix here is needed there. It does not skip its own logger and does not use `OnDropped` after `dispose()`.
+  whether a fix here is needed there.
 - `BatchQueue` and `LogLevelToSeverityNumber` live in `packages/log-common`, the retry classification in
   `packages/util`; file and Loki targets use them too.

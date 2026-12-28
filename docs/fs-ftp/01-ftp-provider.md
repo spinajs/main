@@ -52,7 +52,7 @@ Each FTP provider is one entry in `fs.providers`.
 
 A string from an environment variable is converted: `port: '2121'` and `secure: 'true'` work. A key that is left out, `undefined` or `null` gets its default. A key the table does not list is logged as a warning and passed on.
 
-`fsFTP` also needs a provider named **`fs-temp`**. Every download, `read()`, `copy()`, cross-provider `move()`, `zip()` and `unzip()` goes through a local temp file on it. `zip()` and `unzip()` without `dstFs` default to this `TempFs`. `@spinajs/fs` ships no default `fs-temp` entry; configure it yourself.
+`fsFTP` also needs a provider named **`fs-temp`**. Every download, `read()`, `readStream()`, `copy()`, cross-provider `move()`, `zip()` and `unzip()` goes through a local temp file on it. `zip()` and `unzip()` without `dstFs` default to this `TempFs`. `@spinajs/fs` ships no default `fs-temp` entry; configure it yourself.
 
 ```ts
 fs: {
@@ -111,13 +111,10 @@ export class ReportDistributor {
 ## Important behaviour
 
 - The connection opens in `resolve()`, at application boot. A server that is down at boot stops the application with `IOFail`.
-- There is no reconnect. Once the connection is closed, every later call fails with the `basic-ftp` error `Client is closed because ...` until the process restarts, and `exists()` and `dirExists()` answer `false`. The connection closes when:
+- The next call opens a closed connection again, and rejects with `IOFail('Cannot connect to ftp server: <reason>')` when that fails. The call that was running when the connection broke rejects and is not repeated: a write may have reached the server in part. The connection closes when:
   - the server drops it, for example after an idle period;
-  - a command or a transfer gets no data for 30 seconds, the `basic-ftp` default (an idle connection has no timeout on the client side);
-  - two calls run at the same time, a call follows a `readStream()` whose transfer is not over, or such a stream is destroyed before its end: see [File operations](02-file-operations.md#important-behaviour).
-
-  [Reconnect after the server drops an idle connection](03-extending-the-ftp-provider.md#reconnect-after-the-server-drops-an-idle-connection) shows a subclass that opens it again.
-- `dispose()` closes the FTP connection, so `DI.dispose()` releases it.
+  - a command or a transfer gets no data for 30 seconds, the `basic-ftp` default (an idle connection has no timeout on the client side).
+- `dispose()` closes the FTP connection, so `DI.dispose()` releases it. A later call rejects with `InvalidOperation`.
 - `logVerbose: true` routes every FTP command and response to the `fs` logger at `debug` instead of `console`. Without it, FTP commands are not logged.
 - Transfer progress is logged at `debug` for every chunk `basic-ftp` reports: file name, bytes of this transfer and bytes overall.
 - `@FileSystem('fs-temp')` is a getter. `fsFTP` reads `fs-temp` on every operation, so `fs-temp` does not need to be resolved before the FTP provider.
@@ -126,7 +123,7 @@ export class ReportDistributor {
 
 - Keep the password out of the config file: read it from `process.env` in your `FrameworkConfiguration` subclass.
 - Give every FTP server its own provider `name`; never reuse a name to point at a second server, because the last entry silently wins.
-- Point `fs-temp` at a local disk with enough space for the largest file you download: every `read()` writes the whole file there first.
+- Point `fs-temp` at a local disk with enough space for the largest file you download: every `read()` and `readStream()` writes the whole file there first.
 - Use `fsTemp` with `cleanup: true` over a local `fsNative` as `fs-temp` when you call `download()` yourself, so forgotten temp files get deleted.
 
 ## Patterns and antipatterns
