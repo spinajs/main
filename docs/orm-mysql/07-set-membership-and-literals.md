@@ -33,7 +33,7 @@ It works on a native `SET` column and on a `VARCHAR` / `TEXT` column written by 
 | `null` | `NULL` |
 | `Date`, luxon `DateTime` | the connection's `DatetimeValueConverter` output, quoted |
 
-It is used where values cannot be bound: view bodies (`inlineBindings()`) and event comments and bodies. Regular queries bind values as `?`.
+It is used where values cannot be bound: view bodies (`inlineBindings()`), event comments and bodies, and the comments, `enum()` and `set()` members and string defaults of columns. Regular queries bind values as `?`.
 
 ### Identifier quoting
 
@@ -46,7 +46,7 @@ No keys. Two flags of the server's `sql_mode` matter:
 | `sql_mode` flag | Effect on `MySqlLiteralQuoter` |
 | --- | --- |
 | default | correct |
-| `NO_BACKSLASH_ESCAPES` | **Not supported.** `mysql2` writes every bound value of every query into the SQL text with backslash escapes, and in this mode the server does not read them as escapes: a value with a quote ends its literal. Remove the mode from the server's `sql_mode`. |
+| `NO_BACKSLASH_ESCAPES` | **Not supported.** `mysql2` writes every bound value of every query into the SQL text with backslash escapes, and in this mode the server does not read them as escapes: a value with a quote ends its literal. `connect()` refuses such a server with an `OrmException`; remove the mode from the server's `sql_mode`. |
 | `ANSI_QUOTES` | identifiers in backticks still work; double quotes become identifiers, which neither quoter writes |
 
 ## Services and extension points
@@ -143,13 +143,13 @@ export class CaseInsensitiveSetsMySqlDriver extends MySqlOrmDriver {
 - `FIND_IN_SET` cannot use an index: a `whereInSet()` filter scans every row it reaches.
 - A set value cannot contain `,`; the statement throws instead of matching neighbouring members.
 - `MySqlInSetStatement.clone()` copies the column, values, negation, alias, model, quoter and `Boolean` connector. `OnJoin` does not survive `clone()`, as for every statement.
-- `MySqlLiteralQuoter` only writes values into SQL that the server stores (views, events). It is not a substitute for bindings.
+- `MySqlLiteralQuoter` only writes values into SQL that the server stores (views, events, column definitions). It is not a substitute for bindings.
 
 ## Best practices
 
 - Prefer a join table over `@Set()` when you filter by membership on large tables.
 - Keep set members free of commas and spaces; `FIND_IN_SET` compares whole members.
-- Run `SELECT @@GLOBAL.sql_mode` once per environment and make sure `NO_BACKSLASH_ESCAPES` is not in it.
+- Keep `NO_BACKSLASH_ESCAPES` out of the server's `sql_mode` in every environment: the connection does not open with it.
 
 ## Patterns and antipatterns
 

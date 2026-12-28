@@ -104,7 +104,7 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 
 - The keys with their own setting win over the same key in `Options`; `timezone` always comes from `TimeZone`.
 - With `TimeZone: 'UTC'` every new pooled connection runs `SET time_zone = '+00:00'` before it serves a statement, and `driver.clock().now()` compiles to `UTC_TIMESTAMP(3)`. A connection whose `SET` fails is destroyed and the statement that took it fails.
-- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`, a `fatal` `mysql2` error, ...), never inside a transaction, and never on a deadlock or lock wait timeout. A write whose answer was lost [can be applied twice](../01-mysql-driver.md#retries).
+- `Resilience` sets the health probe and the retry loop. A statement is retried only when the transport failed (`ECONNRESET`, `PROTOCOL_CONNECTION_LOST`, a `fatal` `mysql2` error, ...), never inside a transaction, and never on a deadlock or lock wait timeout. A write whose answer was lost [is not sent again](../01-mysql-driver.md#retries): the error reaches the caller.
 
 The full key list is in [Connection: Configuration](../01-mysql-driver.md#configuration); the probe and retry loop in [Observability and resilience](../../orm/13-observability-and-resilience.md).
 

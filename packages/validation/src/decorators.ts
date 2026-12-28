@@ -9,17 +9,9 @@ export const SCHEMAS = token<Map<string, Record<string, unknown>>>('__schemas__'
 /**
  * Every `@Schema`-decorated class by name, kept here as well as in the container.
  *
- * `asMapValue` stores its map in the container CACHE, and `DI.clearCache()` empties it - while
- * the decorator that filled it runs exactly once, when the module is first imported. Nothing
- * re-imports a module, so the first `clearCache()` after start-up destroys the name → schema
- * map for the rest of the process, and every lookup by name returns undefined from then on.
- * Silently: a DTO simply stops resolving, and the documentation that would have referenced it
- * degrades to a bare `{ type: 'object' }`.
- *
- * A decorator's output is process-global metadata about the code itself, not a resolved
- * service, so it has no business living somewhere a container reset can reach. This map is the
- * durable copy; the container registration stays for anything that reads `'__schemas__'`
- * directly.
+ * `DI.clearRegistry()` drops the map `asMapValue` fills, and a decorator runs only once, at import: without this copy
+ * every later lookup by name would return undefined, without an error. The container registration stays for code that
+ * reads `'__schemas__'` directly.
  */
 const REGISTERED_SCHEMAS = new Map<string, object>();
 

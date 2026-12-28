@@ -37,7 +37,7 @@ USER node
 CMD ["node", "lib/index.js"]
 ```
 
-2. Point `templates.pdf` at that Chromium and pass the container flags. Your app's arrays replace the package defaults, so `static.portRange: []` switches the asset server to an OS-assigned port, which never collides with another render or with your app.
+2. Point `templates.pdf` at that Chromium and pass the container flags.
 
 ```ts sample title="src/config/templates.ts"
 const config = {
@@ -47,9 +47,6 @@ const config = {
       args: {
         headless: true,
         args: ['--no-sandbox', '--disable-dev-shm-usage'],
-      },
-      static: {
-        portRange: [],
       },
       // a cold container is slower than a laptop
       renderTimeout: 60000,
@@ -100,7 +97,7 @@ docker run --init my-invoicing-app
 - `PuppeteerRenderer` builds the launch options from `args` and adds `executablePath` when it is set; that value wins over `args.executablePath`. See [Browser pool](../04-browser-pool.md).
 - `BrowserPool.acquire()` launches Chromium on the first render only. The warm-up render pays that cost at startup; later renders open a page on the running browser.
 - `--no-sandbox` turns off Chromium's sandbox, which needs user namespaces that Docker's default profile usually blocks. `--disable-dev-shm-usage` makes Chromium write shared memory to `/tmp` instead of the small `/dev/shm`, so large pages do not crash the tab.
-- `LocalAssetServer` binds to `127.0.0.1` inside the container. Chromium runs in the same container, so it reaches the server; nothing else does. With `portRange: []` the OS picks the port. See [Local asset server](../05-local-asset-server.md).
+- `LocalAssetServer` binds to `127.0.0.1` inside the container. Chromium runs in the same container, so it reaches the server; nothing else does. The OS picks the port, so it never collides with another render or with your app. See [Local asset server](../05-local-asset-server.md).
 - `PdfRenderer` reads `templates.pdf`; `ImageRenderer` reads `templates.image`. Each launches its own Chromium. If you use both, set the same keys under `templates.image`.
 
 ## Variations
