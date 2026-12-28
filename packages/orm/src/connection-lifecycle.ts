@@ -19,6 +19,9 @@ const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previ
 export class ConnectionLifecycle {
   private _state: ConnectionState = ConnectionState.Disconnected;
 
+  /** Closed by `disconnect()`: no statement or probe may open the connection again, only a caller of `connect()`. */
+  private _closed = false;
+
   constructor(protected readonly driver: OrmDriver) {}
 
   /**
@@ -30,12 +33,15 @@ export class ConnectionLifecycle {
 
   /**
    * Records a state transition and logs it. Repeat transitions to the same state are ignored. Engines call it from
-   * `connect()` and `disconnect()`.
+   * `connect()` and `disconnect()`: after `Disconnected` nothing reconnects until `Connected` is recorded.
    *
    * @param lost - the connection went away rather than being closed by `disconnect()`; a lost one is logged at warn,
    * a closed one at debug. Ignored for every state other than `Disconnected`
    */
   public setState(state: ConnectionState, lost = false): void {
+    if (state === ConnectionState.Connected) this._closed = false;
+    else if (state === ConnectionState.Disconnected && !lost) this._closed = true;
+
     if (this._state === state) {
       return;
     }
@@ -214,7 +220,7 @@ export class ConnectionLifecycle {
     for (let attempt = 0; attempt <= MaxRetries; attempt++) {
       try {
         const result = await operation();
-        this.setState(ConnectionState.Connected);
+        if (!this._closed) this.setState(ConnectionState.Connected);
         return result;
       } catch (err) {
         if (!this.driver.isRetryableError(err)) {
@@ -226,6 +232,8 @@ export class ConnectionLifecycle {
           throw this.removed();
         }
 
+        if (this._closed) throw err;
+
         lastError = err;
         this.setState(ConnectionState.Degraded);
 
@@ -236,11 +244,13 @@ export class ConnectionLifecycle {
         const wait = backoffDelay(attempt, RetryDelay, MaxRetryDelay);
         this.driver.Log.warn({ error: err, connection: this.driver.Options.Name, attempt: attempt + 1, maxRetries: MaxRetries, wait }, 'connection ${connection} lost; reconnect attempt ${attempt}/${maxRetries} in ${wait}ms');
         await sleep(wait);
+        if (this._closed) throw err;
 
         try {
           this.setState(ConnectionState.Connecting);
           await this.driver.connect();
         } catch (reconnectErr) {
+          if (this._closed) throw err;
           this.driver.Log.warn({ error: reconnectErr, attempt: attempt + 1, connection: this.driver.Options.Name }, 'reconnect attempt ${attempt} for ${connection} failed');
           this.setState(ConnectionState.Degraded);
         }
@@ -297,6 +307,8 @@ export class ConnectionLifecycle {
     } catch {
       alive = false;
     }
+
+    if (this._closed) return;
 
     if (alive) {
       this.setState(ConnectionState.Connected);

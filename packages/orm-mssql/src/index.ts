@@ -1,6 +1,6 @@
 import { MsSqlSqlExpressions } from './expressions.js';
 import { MsSqlClockQueryCompiler } from './clock.js';
-import { ColumnMethodStatement, DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, OrmException, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
+import { ColumnMethodStatement, ConnectionState, DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, OrmException, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DateTimeWrapper, DateWrapper, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
 import { MsSqlTransactions } from './transactions.js';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -289,6 +289,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     const previous = this._connectionPool;
     this._connectionPool = pool;
     if (previous) this.retirePool(previous);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }
@@ -371,6 +372,9 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   public async disconnect(): Promise<OrmDriver> {
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
+
     if (this._connectionPool) {
       await this._connectionPool.close();
       this._connectionPool = null as any;

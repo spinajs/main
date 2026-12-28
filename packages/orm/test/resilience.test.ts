@@ -35,6 +35,7 @@ class FakeResilientDriver extends OrmDriver {
   }
 
   public async disconnect(): Promise<OrmDriver> {
+    this.Lifecycle.setState(ConnectionState.Disconnected);
     return this;
   }
 
@@ -94,7 +95,7 @@ function driver(options: any = {}) {
     Resilience: { RetryDelay: 1, MaxRetryDelay: 2, MaxRetries: 3, HealthCheckInterval: 0 },
     ...options,
   } as any);
-  (d as any).Log = { info: () => undefined, warn: () => undefined, error: () => undefined, trace: () => undefined };
+  (d as any).Log = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined, trace: () => undefined };
   const setState = d.Lifecycle.setState.bind(d.Lifecycle);
   d.Lifecycle.setState = (state: ConnectionState, lost?: boolean): void => {
     setState(state, lost);
@@ -194,6 +195,90 @@ describe('connection resilience', () => {
     refused.failCode = 'ER_PARSE_ERROR';
     await expect(refused.run()).to.be.rejectedWith('transport down');
     expect(refused.Lifecycle.State).to.equal(ConnectionState.Connected);
+  });
+});
+
+describe('disconnect() while a statement or a probe runs', () => {
+  const lost = () => Object.assign(new Error('transport down'), { code: 'ECONNRESET' });
+
+  it('rejects the statement with its own error and opens nothing', async () => {
+    const d = driver();
+    const statement = d.Lifecycle.withReconnect(async () => {
+      await d.disconnect();
+      throw lost();
+    });
+
+    await expect(statement).to.be.rejectedWith('transport down');
+    expect(d.connectCalls).to.equal(0);
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Disconnected);
+  });
+
+  it('opens nothing when it comes in the wait before a reconnect', async () => {
+    const d = driver({ Resilience: { RetryDelay: 20, MaxRetries: 3, HealthCheckInterval: 0 } });
+    const statement = d.Lifecycle.withReconnect(() => Promise.reject(lost()));
+    await Promise.all([expect(statement).to.be.rejectedWith('transport down'), Promise.resolve().then(() => d.disconnect())]);
+
+    expect(d.states).to.include(ConnectionState.Degraded);
+    expect(d.connectCalls).to.equal(0);
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Disconnected);
+  });
+
+  it('stays Disconnected when the statement it waited for succeeds', async () => {
+    const d = driver();
+    await d.Lifecycle.withReconnect(() => d.disconnect());
+
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Disconnected);
+  });
+
+  it('opens nothing for a probe that fails after it', async () => {
+    const clock = sinon.useFakeTimers();
+    try {
+      const d = driver({ Resilience: { HealthCheckInterval: 1000 } });
+      d.ping = () => d.disconnect().then(() => false);
+      d.Lifecycle.startHealthCheck();
+      await clock.tickAsync(1000);
+      d.Lifecycle.stopHealthCheck();
+
+      expect(d.connectCalls).to.equal(0);
+      expect(d.Lifecycle.State).to.equal(ConnectionState.Disconnected);
+    } finally {
+      clock.restore();
+    }
+  });
+
+  it('ends the retries when it comes during a reconnect that fails', async () => {
+    const d = driver();
+    d.connect = async () => {
+      d.connectCalls++;
+      await d.disconnect();
+      throw lost();
+    };
+
+    await expect(d.Lifecycle.withReconnect(() => Promise.reject(lost()))).to.be.rejectedWith('transport down');
+    expect(d.connectCalls).to.equal(1);
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Disconnected);
+  });
+
+  it('lets a later statement reconnect only after a new connect()', async () => {
+    const d = driver();
+    await d.disconnect();
+    d.failTimes = 2;
+
+    await expect(d.run()).to.be.rejectedWith('transport down');
+    expect(d.connectCalls).to.equal(0);
+
+    // an engine's connect() records Connected
+    d.expose().setState(ConnectionState.Connected);
+    expect(await d.run()).to.equal('ok');
+    expect(d.connectCalls).to.equal(1);
+  });
+
+  it('is told apart from retries that ran out: the next statement reconnects after those', async () => {
+    const d = driver();
+    d.failTimes = 5; // 4 of the first statement, 1 of the second
+
+    await expect(d.run()).to.be.rejectedWith('transport down');
+    expect(await d.run()).to.equal('ok');
   });
 });
 
