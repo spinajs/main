@@ -1,14 +1,9 @@
 import { ts } from '@spinajs/compiler-api';
-import { dirname, resolve } from 'node:path';
+import { builtFileOf } from './built-file.js';
 import { evaluateKey } from './key-evaluator.js';
 import { calleeName } from '../decorators.js';
 
 const MAX_DEPTH = 6;
-
-function parse(file: string): ts.SourceFile | undefined {
-  const text = ts.sys.readFile(file);
-  return text === undefined ? undefined : ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-}
 
 function topLevelDeclaration(sf: ts.SourceFile, name: string): ts.VariableDeclaration | undefined {
   for (const statement of sf.statements) {
@@ -49,8 +44,8 @@ function stringConst(sf: ts.SourceFile, name: string, options: ts.CompilerOption
   }
   if (depth >= MAX_DEPTH) return undefined;
   for (const { spec, exported } of reexportSources(sf, name)) {
-    const file = ts.resolveModuleName(spec, sf.fileName, options, ts.sys).resolvedModule?.resolvedFileName;
-    const next = file && parse(file);
+    const declarationFile = ts.resolveModuleName(spec, sf.fileName, options, ts.sys).resolvedModule?.resolvedFileName;
+    const next = declarationFile && builtFileOf(declarationFile);
     const value = next ? stringConst(next, exported, options, depth + 1) : undefined;
     if (value !== undefined) return value;
   }
@@ -62,39 +57,13 @@ function stringValue(expr: ts.Expression, sf: ts.SourceFile, options: ts.Compile
   return evaluateKey(expr, (id) => (ts.isIdentifier(id) ? stringConst(sf, id.text, options, depth) : undefined));
 }
 
-type MapSource = { sf: ts.SourceFile } | { failure: string };
-
-function sourceOfDeclaration(declarationFile: string): MapSource {
-  const text = ts.sys.readFile(`${declarationFile}.map`);
-  if (!text) return { failure: 'its declaration file has no declaration map' };
-  let map: { sources?: string[]; sourceRoot?: string; sourcesContent?: (string | null)[] };
-  try {
-    map = JSON.parse(text);
-  } catch {
-    return { failure: 'its declaration map is malformed' };
-  }
-  const source = map.sources?.[0];
-  if (typeof source !== 'string') return { failure: 'its declaration map lists no source' };
-  const file = resolve(dirname(declarationFile), map.sourceRoot ?? '', source);
-  const embedded = map.sourcesContent?.[0];
-  if (typeof embedded === 'string') return { sf: ts.createSourceFile(file, embedded, ts.ScriptTarget.Latest, true) };
-  const sf = parse(file);
-  return sf ? { sf } : { failure: `its declaration map points to ${source}, which is not on disk` };
-}
-
-/**
- * Key of `export const NAME = token<T>(key)` read from the original source of a declaration file, found
- * through its declaration map (embedded `sourcesContent` first). Works for workspace packages; a published
- * package usually ships neither. A failure names the step that failed.
- */
+/** Key of `export const NAME = token(key)`, read from the JavaScript next to a declaration file. A failure names the step that failed. */
 export function declaredTokenKey(declarationFile: string, name: string, options: ts.CompilerOptions): { key: string } | { failure: string } {
-  const found = sourceOfDeclaration(declarationFile);
-  if ('failure' in found) return found;
-  const init = topLevelConst(found.sf, name);
-  if (!init || !ts.isCallExpression(init)) return { failure: `${name} is not a top-level token(...) constant in its source` };
-  const callee = calleeName(init.expression) ?? '';
-  const arg = init.arguments[0];
-  if (callee !== 'token' || !arg) return { failure: `${name} is not a top-level token(...) constant in its source` };
-  const key = stringValue(arg, found.sf, options, 0);
-  return key === undefined ? { failure: 'its key in the source is not a literal string' } : { key };
+  const built = builtFileOf(declarationFile);
+  if (!built) return { failure: 'its package has no JavaScript file next to its declaration file' };
+  const init = topLevelConst(built, name);
+  const arg = init && ts.isCallExpression(init) && calleeName(init.expression) === 'token' ? init.arguments[0] : undefined;
+  if (!arg) return { failure: `${name} is not a top-level token(...) constant in the JavaScript of its package` };
+  const key = stringValue(arg, built, options, 0);
+  return key === undefined ? { failure: 'its key in the JavaScript of its package is not a literal string' } : { key };
 }

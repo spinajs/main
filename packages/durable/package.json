@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/durable",
   "version": "3.0.23",
-  "description": "Durability kernel: clocks, database time, durations, retry backoff, heartbeat, step replay, fenced row leases and fault points",
+  "description": "Durability kernel: clocks, database time, retry backoff, heartbeat, step replay, fenced row leases and fault points",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {

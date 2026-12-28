@@ -58,9 +58,7 @@
     "@opentelemetry/sdk-trace-base": "^2.0.0",
     "@opentelemetry/semantic-conventions": "^1.30.0",
     "@spinajs/configuration": "3.0.23",
-    "@spinajs/di": "3.0.23",
-    "@spinajs/exceptions": "3.0.23",
-    "@spinajs/util": "3.0.23"
+    "@spinajs/di": "3.0.23"
   },
   "devDependencies": {
     "@spinajs/testing": "3.0.23"

@@ -20,7 +20,7 @@ export interface MembershipCliContext extends Omit<MembershipSources, 'now'> {
 
 export const describeMembershipRow = (r: MembershipRow): string => `${r.memberKey} in ${r.setKey} depth ${r.depth}${r.expiresAt ? ` until ${r.expiresAt.toISOString()}` : ''}`;
 
-/** Outside cli/commands: the Cli takes the first export of each file there as a command. */
+/** Outside cli/commands: the Cli would warn on every run about a base class without `@Command`. */
 export abstract class MembershipCliCommand extends AuthzCliCommand {
   public Membership?: MembershipCliContext;
 

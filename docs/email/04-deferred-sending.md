@@ -14,7 +14,7 @@ Queueing, in `DefaultEmailService.sendDeferred(email)`:
 
 Delivery, in the worker:
 
-1. `processDeferredEmails()` calls `QueueService.consume(EmailSend)`. The `email-server` CLI command does this, see [CLI commands](09-cli-commands.md).
+1. `processDeferredEmails()` calls `QueueService.consume(EmailSend)`. The [`email-server` command](09-cli-commands.md#email-server) does this; to call it in a worker process of your own, see [Send email in the background](recipes/02-send-in-the-background.md).
 2. For each message the queue runs `EmailSend.execute()`, which calls `emailSend(this)`: the normal [send pipeline](01-sending-email.md#how-it-works) on the resolved `EmailService`. It returns `{ result: true }`.
 3. `EmailSend` is `@Job({ runAs: 'initiator' })`: with `@spinajs/authz-queue`, the job runs as the principal that queued it, so attachments are read with that principal's rights.
 4. A failed run is retried by the queue up to `RetryCount` times.
@@ -25,7 +25,7 @@ sequenceDiagram
   participant App
   participant Service as EmailService
   participant Queue as QueueService
-  participant Worker as email-server
+  participant Worker as mail worker
   participant Sender as EmailSender
   App->>Service: sendDeferred(email)
   Service->>Queue: emit(EmailSend)
@@ -157,7 +157,7 @@ export async function countDeliveries(counts: Map<string, number>): Promise<void
 - **Shipped routing drops deferred mail.** `EmailSend`, `EmailSent` and `EmailSendFailed` go to `BlackHoleQueueClient` until you route them elsewhere. `sendDeferred()` still resolves.
 - **The whole mail sits on the queue**, and with a persistent queue in a table. That is why mails with `redact` values are refused.
 - **`model` travels as JSON.** A `Date` reaches the template as a string and a class instance as a plain object. Attachments travel as their `path` and `provider`; the worker reads the file, so it must still be there.
-- **Do not count on a queued mail surviving a broker restart.** The job is queued without the `Persistent` flag, which the STOMP and AMQP transports pass to the broker. Keep the data a mail is built from, so that you can queue it again.
+- **A queued mail is a persistent message.** The STOMP and AMQP transports pass the flag on, and the broker keeps the job over a restart.
 - **Two retry layers.** The transport retries one send in-process (`resilience`); the queue retries the job (`RetryCount`) after the transport gives up.
 - **A refused attachment read is retried too**, although the answer stays the same.
 - **A mail queued without a principal**, or by a delegated or impersonating one, runs unattended: a guarded attachment is refused on delivery.
@@ -167,7 +167,7 @@ export async function countDeliveries(counts: Map<string, number>): Promise<void
 
 - Set `emailId` and `tag` on deferred mails; `EmailSendFailed` has no model or text to identify them by.
 - Lower `retryCount` for mails that are worthless late, e.g. sign-in codes (or send those with `send()`).
-- Run `email-server` as its own process; `processDeferredEmails()` keeps consuming.
+- Run the mail worker as its own process, next to the app.
 
 ## Patterns and antipatterns
 
@@ -221,6 +221,6 @@ export class MonthlyUsageReport extends ScheduledTask {
 
 - [Sending email](01-sending-email.md): what the worker runs for each job.
 - [Secret redaction](07-secret-redaction.md): why secrets are never queued.
-- [CLI commands](09-cli-commands.md): `email-server`.
+- [CLI commands](09-cli-commands.md): `email-server`, the worker as a command.
 - [`@spinajs/queue`](../queue/README.md): routing, retries, schedules and `QueueClient` transports.
 - [`@spinajs/authz`](../authz/README.md): `runAs: 'initiator'` and unattended jobs.

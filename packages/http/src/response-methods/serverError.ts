@@ -1,4 +1,4 @@
-import { HTTP_STATUS_CODE, IResponseOptions, Response } from '../interfaces.js';
+import { HTTP_STATUS_CODE, Response } from '../interfaces.js';
 import { BadRequestResponse } from './badRequest.js';
 import { HandleException } from '../decorators.js';
 import { Injectable } from '@spinajs/di';
@@ -15,8 +15,4 @@ import { IOFail, MethodNotImplemented, UnexpectedServerError } from '@spinajs/ex
 export class ServerError<T = any> extends BadRequestResponse<T> {
   protected _errorCode = HTTP_STATUS_CODE.INTERNAL_ERROR;
   protected _template = 'serverError.pug';
-
-  constructor(data: T | Promise<T> | null, protected options?: IResponseOptions) {
-    super(data, options);
-  }
 }

@@ -106,7 +106,7 @@ sequenceDiagram
 
 How each driver applies `Pool.*` and `Options` is driver-specific: see [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md) and [`@spinajs/orm-pglite`](../orm-pglite/README.md).
 
-`IDriverOptions` is the type of one entry, and `IPoolOptions` the type of its `Pool`. `ORM_CONFIGURATION_SCHEMA` is the JSON schema of the `db.*` keys that belong to no connection (`StrictTableCheck`, `MigrationCheck`, `Explain`, `Models`, `WriteCapture`, `Transaction`). The package registers it with the configuration service on import, so a wrong value fails the configuration check at boot. The entries of `db.Connections` are not part of that schema.
+`IDriverOptions` is the type of one entry, and `IPoolOptions` the type of its `Pool`. `ORM_CONFIGURATION_SCHEMA` is the JSON schema of the `db.*` keys. The package registers it with the configuration service on import, so a wrong value fails the configuration check at boot. Of `Connections`, `DefaultConnection` and `Aliases` it checks only the shape: a list of objects, a string and an object. The keys inside one entry of `db.Connections` are not checked.
 
 ```ts
 this.Config = _.merge(this.Config, {
@@ -283,6 +283,7 @@ The third argument is an `IRuntimeConnectionLifetime`:
 - `Orm` logs only `Database`, `User`, `Host`, `Port`, `Filename`, `Driver` and `Name` of a connection. `Password` never reaches the log.
 - `default` and every alias point to the same driver instance as the connection they name. They share one pool and one health probe.
 - `Orm.dispose()` stops the health probe and calls `disconnect()` once per `Orm.Connections` entry. A driver stored under `default` or an alias is disconnected more than once, so `disconnect()` must be idempotent. It also stops the sweep for idle connections, retires the connections added at run time, disconnects the read replicas and releases the storage of each `Transactions` service.
+- A connection that fails to close does not keep the others open: `Orm.dispose()` closes them all, then rejects with one `AggregateError` that names each connection that failed. `DI.dispose()` prints it and goes on with the other services.
 - `db.Connections[].DefaultConnection: true` has no effect. Only `db.DefaultConnection` creates the `default` entry.
 - An unknown target in `db.Aliases` logs `Connection alias <alias> points at <name>, which does not exist; models and migrations on <alias> are skipped`, and boot continues. A package can therefore default an alias (`db.Aliases.authz: 'default'`) without breaking an app that has no `default` connection.
 - Model static methods (`where`, `get`, `query`, ...) throw `OrmException` (`Invoice.where(): the Orm has not installed the model methods of Invoice; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`) until `Orm.resolve()` completes. `Orm` installs them in step 10, on the models registered by then only. A class whose `@Model` runs after the root container's `Orm` resolved logs `Model Invoice was registered after the Orm resolved; ...` on the `ORM` logger and keeps the throwing statics.

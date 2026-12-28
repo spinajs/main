@@ -7,7 +7,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryCompiler, DateTimeWrapper, TextWrapper, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, CatalogReader } from '@spinajs/orm';
+import { QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryCompiler, DateTimeWrapper, TextWrapper, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, WriteOutcomeUnknown, CatalogReader } from '@spinajs/orm';
 import { MySqlTransactions } from './transactions.js';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MYSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -67,6 +67,11 @@ const ER_LOCK_WAIT_TIMEOUT = 1205;
 
 function errnoOf(err: unknown): unknown {
   return typeof err === 'object' && err !== null && 'errno' in err ? err.errno : undefined;
+}
+
+/** Only an error packet of the server carries an sqlState; mysql2's own errors and those of the socket have none. */
+function answeredByServer(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && 'sqlState' in err;
 }
 
 export class MysqlServerResponseMapper extends ServerResponseMapper {
@@ -129,8 +134,6 @@ export class MySqlOrmDriver extends SqlDriver {
   };
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport failures,
-    // where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
     return this.Transactions.withSessionSettings(() => this.Lifecycle.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
@@ -145,7 +148,7 @@ export class MySqlOrmDriver extends SqlDriver {
   public isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and replaying
     // one statement would silently apply it OUTSIDE the transaction, so the error must surface.
-    if (this.Transactions.Current) {
+    if (this.Transactions.Current || err instanceof WriteOutcomeUnknown) {
       return false;
     }
 
@@ -178,31 +181,23 @@ export class MySqlOrmDriver extends SqlDriver {
     const txContext = this.Transactions.Current as IMySqlTransactionContext | undefined;
 
     return new Promise((resolve, reject) => {
-      const fail = (err: unknown) =>
-        reject(
-          mapMySqlError(
-            err,
-            {
-              Host: self.Options.Host,
-              User: self.Options.User,
-              Name: self.Options.Name,
-            },
-            stmt,
-            params,
-          ),
-        );
+      const fail = (err: unknown, sent = false) => {
+        const driver = { Host: self.Options.Host, User: self.Options.User, Name: self.Options.Name };
+        const unanswered = sent && !answeredByServer(err) && !self.isRead(stmt, context);
+        reject(unanswered ? new WriteOutcomeUnknown(driver, stmt, params, err) : mapMySqlError(err, driver, stmt, params));
+      };
 
-      const run = (queryable: mysql.Pool | PoolConnection, done: () => void) => {
+      const run = (queryable: mysql.Pool | PoolConnection, done: (lost?: boolean) => void) => {
         try {
           queryable.query(stmt, params, function (err, results) {
-            done();
+            done(err?.fatal);
 
             if (err) {
               if (txContext !== undefined && queryable === txContext.connection) {
                 void self.noteServerRollback(txContext, err).finally(() => fail(err));
                 return;
               }
-              return fail(err);
+              return fail(err, true);
             }
 
             self.noteAutoIncrementStep(queryable, results);
@@ -257,12 +252,14 @@ export class MySqlOrmDriver extends SqlDriver {
         }
 
         let released = false;
-        run(connection, () => {
+        run(connection, (lost) => {
           if (released) {
             return;
           }
           released = true;
-          connection.release();
+          // mysql2 reports a lost connection here before it drops it from the pool: released, the next waiting caller would get it
+          if (lost) connection.destroy();
+          else connection.release();
         });
       })();
     });
@@ -445,7 +442,7 @@ export class MySqlOrmDriver extends SqlDriver {
    * @param programName - its `program_name` connection attribute, shown in `performance_schema.session_connect_attrs`
    */
   public async openDedicatedConnection(programName?: string): Promise<PromiseConnection> {
-    const options = this.dedicatedConnectionOptions();
+    const options = await this.dedicatedConnectionOptions();
     const connection = mysql.createConnection(programName ? { ...options, connectAttributes: { ...options.connectAttributes, program_name: programName } } : options);
     // unhandled, a fatal 'error' while the connection is idle kills the process; its holder learns of it on the next query
     connection.on('error', (err) => {
@@ -476,7 +473,7 @@ export class MySqlOrmDriver extends SqlDriver {
     return promised;
   }
 
-  protected dedicatedConnectionOptions(): ConnectionOptions {
+  protected dedicatedConnectionOptions(): ConnectionOptions | Promise<ConnectionOptions> {
     return this.poolConfig();
   }
 
@@ -554,7 +551,12 @@ export class MySqlOrmDriver extends SqlDriver {
    * Takes a pooled connection once its session zone is set. A connection whose `SET time_zone` failed is destroyed
    * and the acquire fails: a statement on it would read and stamp datetimes in the server's zone.
    */
-  protected acquire(done: (err: Error | null, connection?: PoolConnection) => void, pool: mysql.Pool = this.Pool): void {
+  protected acquire(done: (err: Error | null, connection?: PoolConnection) => void, pool: mysql.Pool | undefined = this.Pool): void {
+    if (!pool) {
+      done(new OrmException(`connection ${this.Options.Name} is not connected`));
+      return;
+    }
+
     pool.getConnection((err, connection) => {
       if (err) {
         done(err);
@@ -703,17 +705,11 @@ export class MySqlOrmDriver extends SqlDriver {
       this.acquire((err, acquired) => (err ? reject(err) : resolve(acquired!)));
     });
 
-    if (options?.isolation) {
-      try {
+    try {
+      if (options?.isolation) {
         // isolation levels are a fixed, validated enum — never caller-supplied free text
         await this.runOnConnection(connection, `SET TRANSACTION ISOLATION LEVEL ${options.isolation}`);
-      } catch (err) {
-        connection.release();
-        throw err;
       }
-    }
-
-    try {
       // After a deadlock InnoDB has rolled the transaction back; with autocommit on, a statement already queued
       // behind the failed one would commit on its own. With it off, that statement opens an implicit transaction
       // that the driver's ROLLBACK discards.
@@ -882,11 +878,16 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
     return this;
   }
 
-  protected dedicatedConnectionOptions(): ConnectionOptions {
-    return { ...super.dedicatedConnectionOptions(), stream: this.forwardedStream(this.SshClient) };
+  /** Over a tunnel of its own, because a reconnect ends the tunnel of the pool. */
+  protected async dedicatedConnectionOptions(): Promise<ConnectionOptions> {
+    const client = await this.openSshClient();
+    const stream = this.forwardedStream(client);
+    stream.once('close', () => client.end());
+
+    return { ...this.poolConfig(), stream };
   }
 
-  private openSshClient(): Promise<SSHClient> {
+  protected openSshClient(): Promise<SSHClient> {
     const ssh = this.Options.SSH!;
     const connection = this.Options.Name;
 
