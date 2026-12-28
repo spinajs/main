@@ -221,7 +221,7 @@ try {
 - `write()` flushes to disk (`fsync`) before it resolves.
 - `rm()` does not fail on a missing path, except on `fsFTP`: see [Where providers differ](#where-providers-differ).
 - `move()` across devices (`EXDEV`) falls back to copy and delete.
-- `copy()` to another provider uploads the resolved local source path, so the source provider must have local paths.
+- `copy()` to another provider uploads a local file: `fsNative` passes the source itself, `fsS3`, `fsFTP` and `fsOneDrive` download it to their temp fs first.
 - `writeStream(path, readStream)` destroys the write stream when the source stream errors.
 - `upload(..., { exclusive: true })` and `writeStream(..., { exclusive: true })` are atomic in `fsNative` (`COPYFILE_EXCL` for single-file uploads, `wx` for streams). In `fsS3` (`IfNoneMatch: '*'`) they are as atomic as the backend's conditional writes: AWS S3 enforces them, LocalStack 3.8.1 does not between concurrent multipart writes. `fsFTP.upload()` checks `exists()` first, so two clients can still race. A third-party provider that ignores `options` overwrites.
 
