@@ -4163,7 +4163,7 @@
       "count": 4
     },
     "promise/always-return": {
-      "count": 5
+      "count": 4
     }
   },
   "packages/http/src/route-args/FromBody.ts": {
