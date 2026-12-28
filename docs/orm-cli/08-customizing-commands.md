@@ -96,23 +96,22 @@ This entry point skips the `spinajs` bin's argv provider. Register one as in [`@
 
 ### Write a new command on the CLI migrator
 
-A command of your own gets the same tool-mode migrator, booted without the application's boot check, through `resolveCliMigrator()`. This one prints the status as JSON for a dashboard and keeps the deploy-gate exit code.
+A command of your own gets the same tool-mode migrator, booted without the application's boot check, through `resolveCliMigrator()`. This one fails when an applied migration was edited after it ran, which `migrate-status` reports without failing. `readOnly: true` keeps the check from creating or upgrading the tracking table.
 
 ```ts sample
 import { CliCommand, Command, Option } from '@spinajs/cli';
 import { resolveCliMigrator } from '@spinajs/orm-cli';
 
-// spinajs migrate-status:json --connection reporting
-@Command('migrate-status:json', 'Prints migration status as JSON, one object per migration')
+// spinajs migrate-drift --connection reporting
+@Command('migrate-drift', 'Fails when an applied migration was edited after it ran')
 @Option('-c, --connection [connection]', false, 'only this connection')
-export class MigrateStatusJsonCommand extends CliCommand {
+export class MigrateDriftCommand extends CliCommand {
   public async execute(options: { connection?: string }): Promise<void> {
     const migrator = await resolveCliMigrator();
-    const entries = (await migrator.Runner.status()).filter((e) => !options.connection || e.connection === options.connection);
+    const entries = await migrator.Runner.status({ readOnly: true, connection: options.connection });
 
-    console.log(JSON.stringify(entries.map((e) => ({ name: e.name, connection: e.connection, applied: e.applied, failed: e.failed, interrupted: e.interrupted, pending: e.pending, batch: e.batch, checksumMismatch: e.checksumMismatch })), null, 2));
-
-    if (entries.some((e) => e.failed || e.pending)) {
+    for (const e of entries.filter((entry) => entry.applied && entry.checksumMismatch)) {
+      console.log(`${e.connection}\t${e.name}`);
       process.exitCode = 1;
     }
   }
