@@ -26,6 +26,9 @@ export type SseHandler = (stream: SseStream, req: express.Request) => Promise<vo
 const OPEN_STREAMS = new Set<SseStream>();
 const SERVER_CLOSING_EVENT = 'http.server.closing';
 
+// the event stream format also ends a line at a bare CR
+const LINE_BREAK = /\r\n?|\n/g;
+
 export function closeAllSseStreams(): void {
   for (const stream of [...OPEN_STREAMS]) {
     // HttpServer.stop() already closed idle sockets; a kept-alive one would hold it for the keep-alive timeout
@@ -96,7 +99,7 @@ export class SseStream {
     }
 
     const payload = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
-    for (const line of payload.split(/\r?\n/)) {
+    for (const line of payload.split(LINE_BREAK)) {
       frame += `data: ${line}\n`;
     }
 
@@ -105,7 +108,7 @@ export class SseStream {
 
   public comment(text: string): void {
     if (!this._closed) {
-      this.write(`: ${text}\n\n`);
+      this.write(`: ${text.replace(LINE_BREAK, '\n: ')}\n\n`);
     }
   }
 

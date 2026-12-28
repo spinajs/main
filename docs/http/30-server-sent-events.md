@@ -32,7 +32,7 @@ An action that returns `SseResponse` keeps the connection open and sends events 
 | Member | Meaning |
 | --- | --- |
 | `send(event: ISseEvent)` | Sends one event. Does nothing when the stream is closed. |
-| `comment(text)` | Sends a comment line, which `EventSource` ignores. |
+| `comment(text)` | Sends a comment, one `:` line per line of text. `EventSource` ignores it. |
 | `onClose(callback)` | Runs `callback` when the stream closes, or at once when it is closed already. Release timers and subscriptions here. |
 | `close(options?)` | Ends the response. `{ dropConnection: true }` also closes the socket. A second call does nothing. |
 | `Closed` | `true` after the stream closed. |
