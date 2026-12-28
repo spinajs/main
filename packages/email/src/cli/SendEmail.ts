@@ -49,8 +49,8 @@ export class SendEmailCommand extends CliCommand {
     try {
       let model = {};
 
-      if (options.model && fs.existsSync(options.model)) {
-        this.Log.trace({ modelFile: options.model }, 'Found model file at ${modelFile}, trying to load model data ... ');
+      if (options.model) {
+        this.Log.trace({ modelFile: options.model }, 'Loading model data from ${modelFile} ...');
 
         const mText = fs.readFileSync(options.model, { encoding: 'utf-8' });
         model = JSON.parse(mText);

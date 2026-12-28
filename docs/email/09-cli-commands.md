@@ -22,7 +22,7 @@ spinajs email-server
 The bin loads only what you tell it to: list a module that imports your mail transport, eg. `@spinajs/email-smtp-transport`, in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration).
 
 1. The CLI resolves `fsService` and then `EmailService`, whose senders look up `email.templateFs`.
-2. `SendEmailCommand.execute(options)` reads `--model` as a JSON file when the path exists.
+2. `SendEmailCommand.execute(options)` reads `--model` as a JSON file. A file that is missing or is not JSON stops the command, and no mail is sent.
 3. It builds an `IEmail` from the options; `--to` is split on commas.
 4. With `--deferred` it calls `sendDeferred()`, else `send()`.
 5. Success logs `Email send succesyfully to: ...` at `success` level. A failure is logged as `Cannot send email` and rethrown, so the CLI exits with an error code.
