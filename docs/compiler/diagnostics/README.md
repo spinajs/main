@@ -143,7 +143,7 @@ In the Output of each page, line numbers count from the first line after the sam
 | --- | --- | --- | --- |
 | [SQL001](SQL001.md) | error | `spinajs doctor` | A template that does not parse in the dialect of its connection. |
 | [SQL002](SQL002.md) | error | `spinajs doctor` | A table no model maps. |
-| [SQL003](SQL003.md) | error / warning | `spinajs doctor` | A column no model declares (error on an exhaustive model). |
+| [SQL003](SQL003.md) | error / warning | `spinajs doctor` | A column no model declares (error on an exhaustive model), or one whose prefix does not provide it (error). |
 | [SQL004](SQL004.md) | error | `spinajs doctor` | An unqualified column of more than one table. |
 | [SQL005](SQL005.md) | error | `spinajs doctor` | A declared `sql<R>` row that differs from the query's row. |
 | [SQL006](SQL006.md) | error | `spinajs doctor` | An `INSERT` whose `VALUES` row does not match its column list. |
