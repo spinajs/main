@@ -252,11 +252,9 @@ export class SqlBetweenStatement extends BetweenStatement {
 
   public build(): IQueryStatementResult {
     const exprr = this._not ? 'NOT BETWEEN' : 'BETWEEN';
-    // As buildRange() of where(column, 'between', ...): the declared converter of a model column, else the value's class.
-    const convert = this._conversion && columnValueConverter(this._conversion.container, this._conversion.model, this._column);
 
     return {
-      Bindings: convert ? this._val.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))) : this._val,
+      Bindings: this._conversion ? rangeBindings(this._val, this._conversion.container, this._conversion.model, this._column) : this._val,
       Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} ${exprr} ? AND ?`],
     };
   }
@@ -358,13 +356,18 @@ export class SqlWhereStatement extends WhereStatement {
 
   protected buildRange(column: string | Wrap): IQueryStatementResult {
     const target = column instanceof Wrap ? this._container.resolve<WrapStatement>(column.Wrapper, [column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, column, this._builder.TableAlias, this.IsAggregate);
-    const convert = columnValueConverter(this._container, this._model, this._column);
 
     return {
-      Bindings: (this._value as unknown[]).map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))),
+      Bindings: rangeBindings(this._value as unknown[], this._container, this._model, this._column),
       Statements: [`${target} ${this._operator.toUpperCase()} ? AND ?`],
     };
   }
+}
+
+/** The bounds of BETWEEN, for `whereBetween()` and `where(column, 'between', ...)`. */
+function rangeBindings(bounds: unknown[], container: IContainer, model: Constructor<ModelBase> | undefined, column: string | Wrap): unknown[] {
+  const convert = columnValueConverter(container, model, column);
+  return bounds.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound)));
 }
 
 function primaryKeyOf(model: ModelBase): unknown {
