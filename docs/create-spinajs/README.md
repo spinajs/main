@@ -101,6 +101,7 @@ Three exceptions to plain copying: every layer's `_env.example` is appended in l
 | `full` | All of `api-orm`, and `src/config/authn.ts`, `src/config/authz.ts`, `src/config/cookie.ts`, `src/config/db-aliases.ts`, `src/config/schedules.ts`, `src/schedules/TodosReport.ts` | `README.md`, `AGENTS.md`, `src/app.ts` (sign-in, access and the scheduler), `src/controllers/TodoController.ts` (every route has `@Access`), `test/todos.test.ts` |
 
 - `--db postgres` and `--db mysql` add `docker-compose.yml`. It publishes the database on `127.0.0.1` only.
+- `--db mysql` sets `allowPublicKeyRetrieval` in `src/config/db.ts` only while `DB_HOST` is `127.0.0.1`, `::1` or `localhost`, so the app logs in to the database of `docker-compose.yml` without TLS. For any other host, a Compose service name included, choose one of the options in [Login without TLS](../orm-mysql/01-mysql-driver.md#login-without-tls).
 - `--pm pnpm` adds `.npmrc`, `--pm yarn` adds `.yarnrc.yml`.
 - A layer adds configuration in files of its own, holding only its keys. The configuration merges every file of `src/config/` into one tree.
 

@@ -1,4 +1,5 @@
-import { Templates, TemplateRenderer } from '../src/index.js';
+import { loadJsonModel, Templates, TemplateRenderer } from '../src/index.js';
+import { RenderTemplateCommand } from '../src/cli/render.js';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { Perf, PerfSink, IPerfMetric } from '@spinajs/log';
@@ -391,5 +392,33 @@ describe('templates perf instrumentation', () => {
     const failed = sink.metrics.filter((m) => m.error !== undefined);
     expect(failed).to.have.length(1);
     expect(failed[0].error).to.equal(ThrowingRenderer.Thrown);
+  });
+});
+
+describe('JSON model file of the render commands', () => {
+  beforeEach(async () => {
+    await writeTemplate('hello');
+    await setup();
+  });
+
+  it('is an empty model when no path is given', () => {
+    expect(loadJsonModel()).to.deep.equal({});
+  });
+
+  it('is an error when the file does not exist', () => {
+    expect(() => loadJsonModel(dir('./files/missing.json'))).to.throw('missing.json');
+  });
+
+  it('fails template-render when the file does not exist', async () => {
+    const command = await DI.resolve(RenderTemplateCommand);
+    const exitCode = process.exitCode;
+    try {
+      await command.execute(dir('./files/stub.test-tpl'), { model: dir('./files/missing.json') });
+
+      expect(process.exitCode).to.equal(1);
+      expect(StubRenderer.CompileCount).to.equal(0);
+    } finally {
+      process.exitCode = exitCode;
+    }
   });
 });

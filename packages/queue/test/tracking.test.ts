@@ -159,6 +159,23 @@ class GivenUpJob extends QueueJob {
   }
 }
 
+// has no toString(), so String() throws on it
+const unprintable: unknown = Object.create(null);
+const unprintableFailures: unknown[] = [];
+
+@Job()
+class UnprintableJob extends QueueJob {
+  public RetryCount = 0;
+
+  public async execute(): Promise<void> {
+    throw unprintable;
+  }
+
+  public async onFailed(err: unknown) {
+    unprintableFailures.push(err);
+  }
+}
+
 async function q() {
   return DI.resolve(QueueService);
 }
@@ -310,6 +327,62 @@ describe('queue tracking (producer generates JobId, consumer find-or-create)', f
     expect(row.Status).to.equal('success');
   });
 
+  // a broker's scheduler hands out the same body, so the same JobId, on every repeat
+  for (const [kind, schedule] of [
+    ['cron', { ScheduleCron: '0 6 * * *' }],
+    ['period', { SchedulePeriod: 60_000, ScheduleRepeat: 3 }],
+  ] as const) {
+    it(`dedup ON: every repeat of a ${kind} job runs, on one row`, async () => {
+      const queue = await q();
+      const spy = sinon.spy(TrackedJob.prototype, 'execute');
+
+      await queue.consume(TrackedJob);
+      const jobId = await TrackedJob.emit({ ...schedule });
+
+      const c = await client();
+      await c.deliver(c.Emitted[0]);
+      await c.deliver(c.Emitted[0]);
+
+      expect(spy.callCount).to.equal(2);
+      const rows = await JobModel.all();
+      expect(rows.map((r) => [r.JobId, r.Status])).to.deep.equal([[jobId, 'success']]);
+    });
+  }
+
+  it('a repeat after a dead run starts with all its attempts', async () => {
+    const queue = await q();
+    hookCalls.length = 0;
+
+    await queue.consume(HookedJob);
+    const jobId = await HookedJob.emit({ ScheduleCron: '0 6 * * *' });
+
+    const c = await client();
+    for (let i = 0; i < 3; i++) await expect(c.deliver(c.Emitted[0])).to.be.rejectedWith('boom');
+
+    expect(hookCalls.map((x) => [x.attempt, x.isFinal])).to.deep.equal([
+      [1, false],
+      [2, true],
+      [1, false],
+    ]);
+    const row = await JobModel.where({ JobId: jobId }).firstOrFail();
+    expect(row.Status).to.equal('retrying');
+    expect(row.Attempt).to.equal(1);
+  });
+
+  it('dedup ON: a redelivery of a job with only a ScheduleDelay is skipped', async () => {
+    const queue = await q();
+    const spy = sinon.spy(TrackedJob.prototype, 'execute');
+
+    await queue.consume(TrackedJob);
+    await TrackedJob.emit({ ScheduleDelay: 1000 });
+
+    const c = await client();
+    await c.deliver(c.Emitted[0]);
+    await c.deliver(c.Emitted[0]);
+
+    expect(spy.callCount).to.equal(1);
+  });
+
   it('onFailed is called per failure with correct attempt / isFinal', async () => {
     const queue = await q();
     await queue.consume(HookedJob);
@@ -347,6 +420,26 @@ describe('queue tracking (producer generates JobId, consumer find-or-create)', f
     expect(row.Status).to.equal('dead');
     expect(row.Attempt).to.equal(1);
     expect(row.LastError).to.contain('boom');
+  });
+
+  it('records a failure whose thrown value cannot be turned into text, and hands that value on', async () => {
+    const queue = await q();
+    await queue.consume(UnprintableJob);
+    await UnprintableJob.emit({});
+
+    const c = await client();
+    const emitted = c.Emitted[0];
+    const thrown: unknown = await c.deliver(emitted).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+
+    const row = await JobModel.where({ JobId: isJob(emitted) ? emitted.JobId : '' }).firstOrFail();
+    expect(row.Status).to.equal('dead');
+    expect(row.LastError).to.equal('[object Object]');
+    expect(unprintableFailures).to.have.lengthOf(1);
+    expect(unprintableFailures[0] === unprintable).to.equal(true);
+    expect(thrown === unprintable).to.equal(true);
   });
 
   it('marks a job dead on its first PermanentJobFailure, whatever retries are left', async () => {

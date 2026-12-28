@@ -79,9 +79,6 @@ export class TagBusChangeBus extends ChangeBus {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     this.subscribers.clear();
-    const connected = this.connection;
-    this.connection = undefined;
-    if (connected) await connected.catch(() => undefined);
     const unsubscribe = this.unsubscribe;
     const stopGaps = this.stopGaps;
     this.unsubscribe = undefined;
@@ -106,6 +103,8 @@ export class TagBusChangeBus extends ChangeBus {
     this.watchDispose();
     if (this.connection === undefined) {
       const connecting = this.transport().then((transport) => {
+        // dispose() does not wait for a connection still being made.
+        if (this.disposed) return transport;
         this.unsubscribe ??= transport.bus.subscribe((bumps) => this.receive(bumps));
         // Same synchronous step as subscribe: a pub/sub bus may report a gap right after it.
         this.stopGaps ??= transport.bus.onGap(() => this.deliverEverything());

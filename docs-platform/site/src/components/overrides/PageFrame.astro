@@ -81,6 +81,8 @@ const { hasSidebar } = Astro.locals.starlightRoute;
       position: sticky;
       top: var(--sl-nav-height);
       height: calc(100vh - var(--sl-nav-height));
+      /* Otherwise a web font that loads after the scroll position is restored moves the list by a pixel. */
+      overflow-anchor: none;
     }
   }
 
