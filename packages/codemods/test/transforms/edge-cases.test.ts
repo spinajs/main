@@ -98,6 +98,12 @@ describe('lib-mjs-imports notes', () => {
     expect(text).to.match(/^\/\/ TODO\(spinajs-4\)[^\n]*\n\/\*\* Loads the queue\. \*\/\nconst lazy/);
     expect(run('lib-mjs-imports', text).changed, 'idempotent').to.equal(false);
   });
+
+  it('keep every note of a line', () => {
+    const { text } = run('lib-mjs-imports', "  const lazy = [import('@spinajs/queue/lib/mjs/job.js'), import('@spinajs/fs/lib/mjs/local.js'), import('@spinajs/queue/lib/mjs/job.js')];\n");
+    expect(text).to.match(/^ {2}\/\/ TODO\(spinajs-4\): "@spinajs\/queue[^\n]*\n {2}\/\/ TODO\(spinajs-4\): "@spinajs\/fs[^\n]*\n {2}const lazy/);
+    expect(run('lib-mjs-imports', text).changed, 'idempotent').to.equal(false);
+  });
 });
 
 describe('http-middleware-hooks edge cases', () => {
