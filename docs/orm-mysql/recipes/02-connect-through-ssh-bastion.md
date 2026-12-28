@@ -102,13 +102,13 @@ sequenceDiagram
 1. `resolve()` fails the boot with `OrmException` when the `SSH` block is missing or `SSH.PrivateKey` is not an existing file.
 2. `connect()` opens an `ssh2` client and builds the same `mysql2` pool as `MySqlOrmDriver`, with a `stream` function: `mysql2` calls it for every connection it opens, and each call forwards a new channel to `Host:Port`.
 3. A reconnect (health probe or retry) opens a new SSH client and pool; the old client ends once the old pool has returned its connections.
-4. Dialect, transactions, time zone, retries and errors are inherited from `MySqlOrmDriver`. The migration lock opens its dedicated connection through the same SSH client.
+4. Dialect, transactions, time zone, retries and errors are inherited from `MySqlOrmDriver`. The migration lock opens its dedicated connection through an SSH tunnel of its own.
 
 Details: [SSH tunnel](../02-ssh-tunnel.md).
 
 ## Variations
 
-- **Use an encrypted private key.** The `SSH` block has no key for a passphrase: subclass `MySqlSSHOrmDriver` and override `connect()`; see [Tunnelled MySQL driver: custom implementation](../02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation), which reads the passphrase from the environment.
+- **Use an encrypted private key.** The `SSH` block has no key for a passphrase: subclass `MySqlSSHOrmDriver` and override `openSshClient()`; see [Tunnelled MySQL driver: custom implementation](../02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation), which reads the passphrase from the environment.
 - **Tunnel only on developer machines.** Keep the connection `Name` and set `Driver` to `orm-driver-mysql` where the database is reachable directly, leaving the `SSH` block out; the models do not change.
 
 ## Pitfalls

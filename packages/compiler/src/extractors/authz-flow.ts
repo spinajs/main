@@ -6,9 +6,10 @@ import type { AuthzEffect, FunctionSummary, PathStep } from '../flow/authz-effec
 import { CallGraph, isFunctionLike } from '../flow/call-graph.js';
 import type { FunctionLike } from '../flow/call-graph.js';
 import { summarize } from '../flow/summaries.js';
+import { compareSource } from '../sort.js';
 import { compareStrings } from '@spinajs/util';
 import { classesBySource, methodOf } from './access-options.js';
-import { sourceKey, type AuthzInputs } from './authz.js';
+import { routeEntryId, sourceKey, type AuthzInputs } from './authz.js';
 
 type Entry = AuthzSection['entryPoints'][number];
 type Handlers = Pick<AuthzInputs, 'controllers' | 'socketControllers'>;
@@ -40,7 +41,7 @@ function handlersOf(inputs: Handlers, classes: ReadonlyMap<string, ts.ClassDecla
   const out = new Map<string, ts.MethodDeclaration | undefined>();
   for (const c of inputs.controllers) {
     const cls = classes.get(sourceKey(c.source));
-    for (const r of c.routes) out.set(entryKey('route', `${r.method.toUpperCase()} ${r.fullPath}`), methodOf(cls, r.handler, ctx));
+    for (const r of c.routes) out.set(entryKey('route', routeEntryId(r)), methodOf(cls, r.handler, ctx));
   }
   for (const c of inputs.socketControllers) {
     const cls = classes.get(sourceKey(c.source));
@@ -86,9 +87,7 @@ function findingOf(f: Found): Diagnostic {
 }
 
 function order(a: Diagnostic, b: Diagnostic): number {
-  const [x, y] = [a.source, b.source];
-  if (x === undefined || y === undefined) return compareStrings(a.code, b.code);
-  return compareStrings(x.file, y.file) || x.line - y.line || x.col - y.col || compareStrings(a.code, b.code);
+  return (a.source && b.source ? compareSource(a.source, b.source) : 0) || compareStrings(a.code, b.code);
 }
 
 /** The effects a rule reports; a single-row read and a static that is no read of rows (`other`) are none of them. */

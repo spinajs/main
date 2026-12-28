@@ -266,6 +266,9 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
 
     // stops the flush timer and performs a final flush of anything buffered
     await this.Queue.shutdown();
+    if (this.Queue.size > 0) {
+      this.Log.error({ target: this.Options.name, lines: this.Queue.size }, "File target ${target} closed, ${lines} buffered lines were not written");
+    }
 
     this.ArchiveService?.stop();
   }

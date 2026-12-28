@@ -1,13 +1,13 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractModels } from '../../src/extractors/models.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { accessResources } from '../../src/extractors/access-resources.js';
 
 const UNREAD = ['typeColumn'];
 
 describe('relation columns of an access resource', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('access-relation-columns.ts'))!;
   const { resources } = accessResources(ctx, [file], extractModels(ctx, file));
