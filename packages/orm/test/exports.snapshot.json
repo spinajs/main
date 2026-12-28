@@ -403,6 +403,7 @@
   "forwardRef",
   "generateClientSideKeys",
   "generateMigration",
+  "generatedKeyColumn",
   "getEntity",
   "groupIndexColumns",
   "hasPk",
