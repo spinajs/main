@@ -284,6 +284,9 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     if (!(await this.exists(path))) {
       throw new IOFail(`Cannot read file ${path}, file does not exists`);
     }
+    if (await this.isDir(path)) {
+      throw new IOFail(`Cannot read file "${path}", it is a directory`);
+    }
 
     return createReadStream(p, encoding ? { encoding } : {});
   }
@@ -706,7 +709,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
       const source = this.zipEntrySource(p);
 
       if (await this.isDir(source)) {
-        archive.directory(this.resolvePath(source), Array.isArray(p) && this.zipEntryName(p));
+        archive.directory(this.readPath(source), Array.isArray(p) && this.zipEntryName(p));
         continue;
       }
 
