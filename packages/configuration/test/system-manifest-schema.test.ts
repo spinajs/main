@@ -43,6 +43,7 @@ describe('system.dirs schema', () => {
     await expect(boot({ system: { dirs: { controllers: { api: '/x' } } } })).to.be.rejectedWith(InvalidConfiguration, /system\.dirs\.controllers/);
     await expect(boot({ system: { dirs: { controllers: ['/x', null] } } })).to.be.rejectedWith(InvalidConfiguration, /system\.dirs\.controllers\.1/);
     await expect(boot({ system: { dirs: { migrations: '/x' } } })).to.be.rejectedWith(InvalidConfiguration, /system\.dirs\.migrations/);
+    await expect(boot({ system: { dirs: { schemas: '/x' } } })).to.be.rejectedWith(InvalidConfiguration, /system\.dirs\.schemas/);
   });
 });
 

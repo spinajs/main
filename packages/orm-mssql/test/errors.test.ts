@@ -97,3 +97,23 @@ describe('mssql driver error mapping', function () {
     expect(err?.inner).to.eq(native);
   });
 });
+
+describe('mssql driver without an open pool', () => {
+  const driver = () => new MsSqlOrmDriver({ Driver: 'orm-driver-mssql', Name: 'shop', Database: 'test' });
+
+  const uses: Array<[string, () => Promise<unknown>]> = [
+    ['a transaction', () => driver().transaction(() => Promise.resolve())],
+    ['a statement', () => driver().executeOnDb('SELECT 1', [], QueryContext.Select)],
+    ['a stream', () => driver().executeStreamOnDb('SELECT 1', [], { batchSize: 1 }).next()],
+  ];
+
+  for (const [name, use] of uses) {
+    it(`refuses ${name} with an error that names the connection`, async () => {
+      const error: unknown = await use().catch((err: unknown) => err);
+
+      expect(error).to.be.instanceOf(OrmException);
+      expect(error).to.have.property('message').that.contains('connection shop is not open');
+      expect(error).to.have.nested.property('inner.code', 'ENOTOPEN');
+    });
+  }
+});

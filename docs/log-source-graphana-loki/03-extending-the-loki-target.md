@@ -181,7 +181,7 @@ export class RedactingLokiTarget extends GraphanaLokiLogTarget {
 }
 ```
 
-Keep the `send()` contract: resolve on every outcome. A rejection leaves the timer flush unhandled and makes `forceFlush()` and `dispose()` reject.
+Keep the `send()` contract: resolve on every outcome. A rejection loses the batch, is an unhandled one when `write()` started the flush, and makes `forceFlush()` and `dispose()` reject.
 
 ### Instance identity: custom implementation
 

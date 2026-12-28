@@ -3,12 +3,12 @@ import type { ParamWire } from '@spinajs/manifest';
 import { ContentDigestArg, ParameterType, RequestStreamArg } from '@spinajs/http';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { PARAM_KINDS } from '../../src/extractors/controllers.js';
 import { hasWireRule } from '../../src/extractors/wire.js';
 
 describe('route argument wire format', () => {
-  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const unit = fixtureProgram('unit');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
   const [wire] = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('route-wire.ts'))!);
   const wireOf = (handler: string): Record<string, ParamWire | undefined> =>
