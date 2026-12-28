@@ -134,4 +134,4 @@ if (lock) showLock(lock);
 
 - [Error codes and `SocketException`](04-error-codes.md): codes, defaults and the wire shape.
 - [Typed contracts](06-typed-contracts.md): the shared module where error recognisers belong.
-- [`@spinajs/http-socket`](../../packages/http-socket/README.md): `SocketErrorMapper` and `@HandleSocketException`.
+- [`@spinajs/http-socket`](../http-socket/05-error-mapping.md): `SocketErrorMapper` and `@HandleSocketException`.

@@ -5,7 +5,8 @@ import '@spinajs/orm-sqlite';
 import { MigrationTransactionMode } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { expect } from 'chai';
-import { EventEmitter } from 'events';
+import type { Channel, ConsumeMessage } from 'amqplib';
+import { EventEmitter, once } from 'events';
 import { AmqpQueueClient } from '../src/connection.js';
 
 /** The amqplib calls a consumer and its retry path make; every publish is refused while `refusePublishes` is set. */
@@ -59,6 +60,16 @@ export class RefusingAmqpClient extends AmqpQueueClient {
     broker = new RefusingConnection();
     return Promise.resolve(broker);
   }
+
+  protected settleMessage(channel: Channel, msg: ConsumeMessage, ack: boolean) {
+    super.settleMessage(channel, msg, ack);
+    broker!.emit('finished');
+  }
+
+  protected requeueLater(channel: Channel, msg: ConsumeMessage, delay: number) {
+    super.requeueLater(channel, msg, delay);
+    broker!.emit('finished');
+  }
 }
 
 class RowConf extends FrameworkConfiguration {
@@ -92,11 +103,6 @@ class RefusedRetryJob extends QueueJob {
 
 const JOB_ID = '7d7e4c1a-1111-4111-8111-111111111111';
 
-/** Waits for the consumer to settle a round: the sqlite writes of the job row run on real I/O, not on a timer. */
-async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 2000 && !done(); i++) await new Promise<void>((resolve) => setImmediate(resolve));
-}
-
 describe('amqp transport: refused retry copies and the job row', function () {
   this.timeout(60_000);
 
@@ -120,13 +126,15 @@ describe('amqp transport: refused retry copies and the job row', function () {
     const ch = broker!.consume;
     broker!.confirm.refusePublishes = true;
     const body = { Name: 'RefusedRetryJob', Type: 'JOB', CreatedAt: new Date().toISOString(), JobId: JOB_ID, MessageId: 'm-row', RetryCount: 2, Persistent: true, Priority: 0 };
-    const deliver = () => ch.consumers.get('/queue/job')!({ content: Buffer.from(JSON.stringify(body)), properties: { headers: { 'x-spinajs-message-id': 'm-row' }, messageId: 'm-row' }, fields: {} });
+    const deliver = async () => {
+      const finished = once(broker!, 'finished');
+      ch.consumers.get('/queue/job')!({ content: Buffer.from(JSON.stringify(body)), properties: { headers: { 'x-spinajs-message-id': 'm-row' }, messageId: 'm-row' }, fields: {} });
+      // a broker never redelivers a delivery that is still being handled
+      await finished;
+    };
 
     // the redeliveries the broker makes after each requeue, one more than MaxAttempts
-    for (let round = 1; round <= 4; round++) {
-      deliver();
-      await until(() => broker!.confirm.published.length >= round);
-    }
+    for (let round = 1; round <= 4; round++) await deliver();
 
     const row = await JobModel.where({ JobId: JOB_ID }).first();
     expect(runs, 'the job ran once; its redeliveries only retried the refused copy').to.equal(1);
@@ -136,8 +144,7 @@ describe('amqp transport: refused retry copies and the job row', function () {
     expect(broker!.confirm.published.every((key) => key === '/queue/job.retry.100')).to.equal(true);
 
     broker!.confirm.refusePublishes = false;
-    deliver();
-    await until(() => ch.acked === 1);
+    await deliver();
     expect(runs).to.equal(1);
     expect(ch.acked).to.equal(1);
   });

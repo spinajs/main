@@ -22,10 +22,9 @@ A month-end run renders 2 000 invoices. Calling `renderHtmlToFile()` for all of 
 
 ```ts sample
 import { Page } from 'puppeteer';
-import { mkdir } from 'fs/promises';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI, PerInstanceCheck } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { RenderProgressCallback, TemplateRenderer } from '@spinajs/templates';
+import { RenderProgressCallback } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { ResiliencePipelineBuilder, concurrencyLimiterStrategy } from '@spinajs/util';
 
@@ -33,7 +32,6 @@ import { ResiliencePipelineBuilder, concurrencyLimiterStrategy } from '@spinajs/
 export const pdfRenderSlots = concurrencyLimiterStrategy<void>({ PermitLimit: 4, QueueLimit: Infinity });
 const pdfRenderPipeline = new ResiliencePipelineBuilder<void>().addStrategy(pdfRenderSlots).build();
 
-@Injectable(TemplateRenderer)
 @PerInstanceCheck()
 export class BoundedPdfRenderer extends PdfRenderer {
   protected async renderContentToFile(
@@ -45,7 +43,6 @@ export class BoundedPdfRenderer extends PdfRenderer {
   }
 }
 
-DI.unregister(PdfRenderer);
 DI.register(BoundedPdfRenderer).as(PdfRenderer);
 
 interface IInvoice {
@@ -57,7 +54,6 @@ interface IInvoice {
 async function renderMonthEndInvoices(invoices: IInvoice[]): Promise<void> {
   await DI.resolve(Configuration);
   const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4', printBackground: true }]);
-  await mkdir('out/invoices', { recursive: true });
 
   try {
     await Promise.all(

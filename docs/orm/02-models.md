@@ -224,7 +224,7 @@ or insert them one at a time.
 | `InsertBehaviour.None` | Plain insert. The default. |
 | `InsertBehaviour.InsertOrIgnore` | Skips the row when the key exists (`orIgnore()`). |
 | `InsertBehaviour.InsertOrUpdate` | Updates the row when the key exists (`onDuplicate()`): the columns the insert writes that the caller set, without `@CreatedAt`, and `@UpdatedAt` set to now. See [Insert](03-model-api.md#insert). |
-| `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). |
+| `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). SQLite and MySQL only: the other engines throw. |
 
 `Model.insert()` with an array accepts only `InsertBehaviour.None` and throws
 `insert behaviour is not supported with arrays` otherwise.
@@ -263,6 +263,7 @@ The descriptor and key helpers are plain exported functions.
 | `pkColumns(descriptor)` | Key columns in declaration order. |
 | `hasPk(descriptor)`, `isCompositePk(descriptor)` | Key presence, and key with more than one column. |
 | `pkGeneration(descriptor, column)` | Strategy of one key column, `'auto'` when unrecorded. |
+| `generatedKeyColumn(descriptor)` | The single `'auto'` key column that the database numbers itself, or `undefined`. |
 | `normalizePkTuple(descriptor, value)` | Turns a scalar, an array in key order or an object keyed by column into a tuple. Throws `OrmException` on a wrong length or a missing column. |
 | `pkValueOf(source, descriptor)` | Reads a key: a scalar for one column, a tuple for a composite key. |
 | `setPkValue(target, descriptor, value)` | Writes a key. Mirror of `pkValueOf()`. |
