@@ -58,6 +58,6 @@ describe('templates.csv configuration schema', () => {
   });
 
   it('refuses an option of the wrong type', async () => {
-    expect((await boot({ templates: { csv: { header: 'yes', formatters: 'none' } } })).violations.sort()).to.deep.equal(['templates.csv.formatters', 'templates.csv.header']);
+    expect((await boot({ templates: { csv: { header: 'yes', formatters: 'none', escapeFormulas: 'yes' } } })).violations.sort()).to.deep.equal(['templates.csv.escapeFormulas', 'templates.csv.formatters', 'templates.csv.header']);
   });
 });
