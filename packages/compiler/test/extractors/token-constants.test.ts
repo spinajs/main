@@ -3,9 +3,10 @@ import { createContext } from '../../src/context.js';
 import { extractServices } from '../../src/extractors/services.js';
 import { extractValues } from '../../src/extractors/values.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('token<T>() constants', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/tokens/tsconfig.json');
+  const loaded = fixtureProgram('tokens');
   const ctx = createContext(loaded, 'tokens-fixture', 'test/fixtures/tokens');
   const file = (name: string) => loaded.sourceFiles.find((f) => f.fileName.endsWith(name))!;
 
@@ -36,7 +37,7 @@ describe('token<T>() constants', () => {
 });
 
 describe('token<T>() constants declared in a dependency build output', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/tokens/tsconfig.json');
+  const loaded = fixtureProgram('tokens');
   const ctx = createContext(loaded, 'tokens-fixture', 'test/fixtures/tokens');
 
   it('reads the key through the declaration map of a workspace package', () => {
