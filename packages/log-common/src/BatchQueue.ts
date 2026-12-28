@@ -24,8 +24,8 @@
  *     awaits `flush()` / `forceFlush()`, so the owner can `catch` it and call
  *     `requeueFront(batch)` to put the batch back at the front ( never-drop
  *     semantics ) or drop it deliberately. The periodic timer intentionally
- *     ignores the rejection ( `void this.flush()` ) so a failing sink never
- *     kills the flush loop; the in-flight guard is always cleared in `finally`
+ *     ignores the rejection so a failing sink never kills the flush loop or
+ *     the process; the in-flight guard is always cleared in `finally`
  *     so the next flush can proceed regardless of outcome.
  *
  * ## Re-entrancy
@@ -78,7 +78,7 @@ export class BatchQueue<T> {
   private inFlight: Promise<void> | null = null;
 
   constructor(private options: IBatchQueueOptions<T>) {
-    this.timer = setInterval(() => void this.flush(), this.options.flushIntervalMs);
+    this.timer = setInterval(() => void this.flush().catch(() => undefined), this.options.flushIntervalMs);
     // Do not keep the event loop / process alive just for the flush tick.
     this.timer.unref?.();
   }
@@ -186,15 +186,19 @@ export class BatchQueue<T> {
 
   /**
    * Flush any buffered items and await completion. If a flush is already in
-   * flight, wait for it first, then flush any remainder that accumulated. Since
+   * flight, wait for it first, then flush any remainder that accumulated, also
+   * when the running flush failed; its rejection still reaches the caller. Since
    * a single `flush()` drains the ENTIRE buffer, one follow-up flush suffices.
    */
   public async forceFlush(): Promise<void> {
-    if (this.inFlight) {
-      await this.inFlight;
+    try {
+      // no await while idle: a synchronous onFlush then runs before a process.exit() that follows this call
+      if (this.inFlight) {
+        await this.inFlight;
+      }
+    } finally {
+      await this.flush();
     }
-
-    await this.flush();
   }
 
   /**

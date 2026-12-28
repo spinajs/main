@@ -143,9 +143,9 @@ function _listOrResolveFromFiles(
               logger.warn({ directory: d }, 'Directory ${directory} not exists');
             }
           }
-          return exists;
+          return exists && fs.statSync(d).isDirectory();
         })
-        .flatMap((d: string) => glob.sync(path.join(d, filter).replace(/\\/g, '/')))
+        .flatMap((d: string) => glob.sync(path.join('.', filter).replace(/\\/g, '/'), { cwd: d, absolute: true }))
         .flatMap((f: string) => {
           logger.trace({ file: f }, 'Loading file ${file}');
 

@@ -27,6 +27,7 @@ The public methods of `fs` ([File operations](02-file-operations.md#instance-api
 | `doList(path)` returns entry names, `doStat(name)` works on them | [Cleanup strategies](05-temp-cleanup-strategies.md) when your provider is a temp backend |
 | `doStat()` fills `CreationTime` or `ModifiedTime` | Age-based cleanup; entries without either are never deleted |
 | `doUpload(localPath, dest, options?)` accepts a local path and honours `options.exclusive` | `copy()` and `move()` into your provider reach it through `dstFs.upload` |
+| `doMove()` and `doRename()` onto the same path keep the file or throw `IOFail` | callers of `move()` and `rename()`; a copy followed by a delete would lose the file |
 | `doWriteStream(path, readStream, options)` honours `options.exclusive`, or throws `MethodNotImplemented` for it | `zip()` into your provider; callers that must never overwrite, such as `@spinajs/upload` |
 | `resolvePath(path)` returns a local path | the default `doHash()` and `doMetadata()`; override both when you have no local paths. `unzip()` **into** your provider writes its files at the path this returns, past your hooks; throw `MethodNotImplemented` when there is none |
 | `tmppath(ext)` returns a writable local path | `fsTemp.tmppath()` when you are its backend; remote providers download into it |
@@ -79,7 +80,7 @@ import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { FileHasher, FileInfoService, fs, fsService, getFs, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { DateTime } from 'luxon';
-import { PassThrough, Readable } from 'stream';
+import { finished, PassThrough, Readable } from 'stream';
 import { WriteStream } from 'fs';
 import { readFile, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -144,7 +145,7 @@ export class MemoryFs extends fs {
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
-    return DI.resolve<FileInfoService>(FileInfoService).getInfo(await this.doDownload(path));
+    return DI.resolve<FileInfoService>(FileInfoService).getInfoFromStream(Readable.from([this.entry(path).data]));
   }
 
   public resolvePath(path: string): string {
@@ -185,7 +186,10 @@ export class MemoryFs extends fs {
     if (options.exclusive) target.on('close', () => this.Writing.delete(path));
 
     if (rStream) {
-      rStream.on('error', (err) => target.destroy(err));
+      // pipe() forwards neither an error of the source nor a source that closes before its end
+      finished(rStream, { writable: false }, (err) => {
+        if (err) target.destroy(err);
+      });
       rStream.pipe(target);
     }
 
@@ -211,6 +215,9 @@ export class MemoryFs extends fs {
   }
 
   protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
+    if (path === dest && (!dstFs || dstFs === this)) {
+      throw new IOFail(`Cannot copy or move ${path} onto itself in ${this.Name}`);
+    }
     const data = this.entry(path).data;
     if (dstFs) {
       await dstFs.write(dest, data);
@@ -298,6 +305,13 @@ export async function seedTestFiles(): Promise<string[]> {
 
 - Subclass `fsNative` instead of `fs` when files live on local disk: you keep the sandbox, zip and stream handling.
 - Override `doHash()` and `doMetadata()` when `resolvePath()` cannot return a local path.
+- When the backend cannot zip, unzip or read metadata itself, work on local copies with `withLocalCopies(this, temp, paths, work)`. Only for a provider whose `download()` makes a copy: a local provider returns the file itself, which would be deleted. The function downloads the files, calls `work` with their local paths in the same order and deletes them from `temp`, the provider your `doDownload()` writes to, also when a step fails:
+
+  ```ts
+  protected doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
+  }
+  ```
 - Make `doUpload()` accept directories if callers will `copy()` directories into your provider from `fsNative`.
 - Honour `options.exclusive` in `doUpload()`: throw `ResourceDuplicated` when `dest` exists, atomically if the backend can create-if-absent. Callers such as `@spinajs/configuration-http` rely on it to not overwrite a file.
 - Honour `options.exclusive` in `doWriteStream()` the same way, or throw `MethodNotImplemented` when it is set and the backend cannot create a key only if it is absent. Never ignore it: `@spinajs/upload` relies on it. `options` arrives normalised: always an object, and `readStream` is `undefined` when the caller passed none.

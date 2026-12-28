@@ -29,7 +29,7 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
@@ -45,7 +45,6 @@
   },
   "devDependencies": {
     "@types/lodash": "^4.14.191",
-    "@types/luxon": "^3.2.0",
     "@types/sinon": "^17.0.3",
     "sinon": "^19.0.2",
     "@spinajs/configuration": "3.0.23"
