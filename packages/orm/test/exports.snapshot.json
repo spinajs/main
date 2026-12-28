@@ -364,6 +364,7 @@
   "buildModelJsonSchema",
   "buildTargetSchema",
   "bumpVersionRow",
+  "captureBatch",
   "captureReadScope",
   "captureSourceFile",
   "columnCall",
