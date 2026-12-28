@@ -89,7 +89,7 @@ From here on, models with `@Connection('shop')` (or no `@Connection`, since `sho
 
 ## How it works
 
-`connect()` opens one `mssql.ConnectionPool` per connection entry from `connectionConfig()`, connects it, and runs `USE [shop]`. A failure closes the pool and fails the boot with `OrmException('Failed to connect to database for connection shop ...')`.
+`connect()` opens one `mssql.ConnectionPool` per connection entry from `connectionConfig()`, and connects it, which logs in to the database `shop`. A failure closes the pool and fails the boot with `OrmException('Failed to connect to database for connection shop ...')`.
 
 | Connection key | `mssql` option |
 | --- | --- |

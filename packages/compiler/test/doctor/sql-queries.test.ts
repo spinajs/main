@@ -68,6 +68,11 @@ describe('dialectFor', () => {
     expect(['main', 'reports', 'default', 'other'].map((name) => dialectFor(name, installed, ctx)?.name)).to.deep.equal(['sqlite', 'postgresql', 'sqlite', undefined]);
   });
 
+  it('skips an entry of db.Connections that is no object', () => {
+    const ctx = { ...base, config: { db: { ...config.db, Connections: [null, 'main', ...config.db.Connections] } } };
+    expect(dialectFor('reports', installed, ctx)).to.equal(PG);
+  });
+
   it('takes the only installed dialect when nothing names one', () => {
     expect(dialectFor('other', fixture({ sqlDialects: [dialect(PG, ['orm-driver-postgres'])] }), base)).to.equal(PG);
   });

@@ -16,7 +16,7 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "watch": "tsc -p tsconfig.json --watch",
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
@@ -55,9 +55,11 @@
     "@types/node": "^22.14.1"
   },
   "dependencies": {
+    "@spinajs/cli": "3.0.23",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
+    "@spinajs/log-common": "3.0.23",
     "@spinajs/templates": "3.0.23",
     "@spinajs/templates-puppeteer": "3.0.23",
     "@spinajs/util": "3.0.23",
