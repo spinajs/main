@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 
 describe('extractControllers', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
+  const loaded = fixtureProgram('pkg-basic');
   const ctx = createContext(loaded, 'pkg-basic', 'test/fixtures/pkg-basic');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('controller.ts'))!;
   const [users] = extractControllers(ctx, file);
@@ -61,7 +61,7 @@ describe('extractControllers', () => {
     expect(route('ping').returnType).to.deep.equal({ text: 'Ok' });
   });
   it('class-level Access and AllowAnonymous land on the controller, not the route', () => {
-    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unit = fixtureProgram('unit');
     const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');
     const [open] = extractControllers(unitCtx, unit.sourceFiles.find((f) => f.fileName.endsWith('class-access.ts'))!);
     expect(open.access).to.deep.equal(['admin:all']);
@@ -72,7 +72,7 @@ describe('extractControllers', () => {
     expect(open.routes[0].fullPath).to.equal('/open/ping');
   });
   describe('@Public', () => {
-    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unit = fixtureProgram('unit');
     const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');
     const extract = (name: string) => extractControllers(unitCtx, unit.sourceFiles.find((f) => f.fileName.endsWith(name))!);
 
@@ -94,7 +94,7 @@ describe('extractControllers', () => {
     });
   });
   describe('@Deprecated', () => {
-    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unit = fixtureProgram('unit');
     const unitCtx = createContext(unit, 'unit', 'test/fixtures/unit');
     const [legacy, partly, lookalike] = extractControllers(unitCtx, unit.sourceFiles.find((f) => f.fileName.endsWith('deprecated-marker.ts'))!);
 

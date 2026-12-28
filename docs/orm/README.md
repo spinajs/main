@@ -32,6 +32,7 @@ Pick the driver package of your database: `@spinajs/orm-sqlite`, `@spinajs/orm-m
 | [Model API](03-model-api.md) | Read and write rows with static methods, or save and delete one loaded model |
 | [Query builder](05-query-builder.md) | Build a select: columns, aggregates, joins, sorting and limits; run it with `await` |
 | [Filtering](28-filtering.md) | Choose rows by comparisons, lists, groups, sub-queries and literal text search |
+| [Differences between databases](33-database-differences.md) | See where one query gives other rows or another order per driver, and get one result |
 | [Query middlewares](30-query-middlewares.md) | Write code that runs around each statement, such as a tenant filter or an audit |
 | [Scopes and builder extensions](16-scopes-and-builder-extensions.md) | Write your own query methods, for one model or for a whole kind of builder |
 | [SQL helpers](17-sql-helpers.md) | Write raw SQL with bindings, match composite keys, insert and purge in batches |

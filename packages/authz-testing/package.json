@@ -19,7 +19,7 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "rimraf": "./node_modules/rimraf/bin.js",
     "bench": "node --no-warnings --loader ts-node/esm --experimental-specifier-resolution=node bench/run.ts",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",

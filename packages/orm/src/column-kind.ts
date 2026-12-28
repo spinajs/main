@@ -1,4 +1,5 @@
 import type { IColumnDescriptor } from './interfaces.js';
+import { normalizeSqlType } from './schema.js';
 
 /** What a column holds, whatever spelling its driver reports for the type. */
 export type ColumnKind = 'integer' | 'decimal' | 'uuid' | 'text' | 'other';
@@ -12,12 +13,7 @@ const INTEGER_TEXT = /^-?(?:0|[1-9]\d*)$/;
 const DECIMAL_TEXT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const normalise = (type: string): string =>
-  type
-    .toLowerCase()
-    .replace(/\(.*?\)/g, '')
-    .replace(/\b(?:unsigned|signed|zerofill)\b/g, '')
-    .replace(/\s+/g, '');
+const normalise = (type: string): string => normalizeSqlType(type).replaceAll(' ', '');
 
 // Spellings of one width on every database; any other integer spelling (`int`, `integer`) is 32 bits on
 // MySQL and MSSQL but 64 on SQLite, so it gets 64.

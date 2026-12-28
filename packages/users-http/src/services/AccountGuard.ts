@@ -3,7 +3,7 @@ import type { Permission, Principal, PrincipalRef } from '@spinajs/authz';
 import { AccountStatusSource, AssignmentStore, guardSwitches } from '@spinajs/authz-rbac';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
-import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
+import { errorClassOf, Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { User, UserPrincipalFactory, runAsSystem, userModel, userRef } from '@spinajs/users';
 
@@ -185,7 +185,7 @@ export class AccountStanding {
       return new Set(refs.filter((ref) => answers.get(principalKey(ref)) === true).map((ref) => ref.id));
     } catch (e) {
       this.Log.warn(
-        { errorName: e instanceof Error ? e.name : typeof e, reason: e instanceof Error ? e.message : undefined },
+        { errorName: errorClassOf(e), reason: e instanceof Error ? e.message : undefined },
         'users-http AccountGuard: the AccountStatusSource failed, so no account counts as a remaining holder of the privileged permission: ${errorName}${?reason}: ${reason}${/reason}',
       );
       return undefined;

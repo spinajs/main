@@ -3,12 +3,12 @@ import ts from 'typescript';
 import { createMarkerReader, readPluginList } from '@spinajs/compiler-api';
 import { buildersOf } from '../src/flow/authz-effects.js';
 import { modelShape } from '../src/flow/query-values.js';
-import { createProgramFromTsconfig } from '../src/program.js';
+import { fixtureProgram } from './helpers/fixture-programs.js';
 import { isModelType, modelOf, relationOf } from '../src/model-members.js';
 import { extendsFrameworkClass } from '../src/schema/framework-members.js';
 
 describe('model readers: intersections such as populate() rows', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/pkg-n-plus-one/tsconfig.json');
+  const loaded = fixtureProgram('pkg-n-plus-one');
   const { checker } = loaded;
   const markers = createMarkerReader(loaded.checker, readPluginList('test/fixtures/pkg-n-plus-one'));
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('readers.ts'));

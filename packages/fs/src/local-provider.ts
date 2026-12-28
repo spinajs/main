@@ -6,18 +6,19 @@ import { DateTime } from 'luxon';
 import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fs, IFsLocalOptions, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from './interfaces.js';
-import { basename, dirname, isAbsolute, join, parse, relative, resolve as pathResolve } from 'path';
+import { basename, dirname, isAbsolute, join, parse, resolve as pathResolve } from 'path';
 import { Log, Logger } from '@spinajs/log-common';
 import type { Archiver } from 'archiver';
 import type { File, Open } from 'unzipper';
 import type {} from './typings/unzipper.js';
 import { cp, FileHandle } from 'fs/promises';
-import { finished, PassThrough, Readable, Writable } from 'node:stream';
+import { finished, PassThrough, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { onceAsync, toArray } from '@spinajs/util';
 import { getFs } from './helpers.js';
 import { FS_NATIVE_OPTIONS_SCHEMA } from './schemas/provider-options.js';
 import { archiveEntryTarget, findEndRecord, isWithin } from './archive.js';
+import { pipeToClose } from './streams.js';
 
 const loadArchiver = onceAsync(() => import('archiver'));
 const loadUnzipper = onceAsync(() => import('unzipper'));
@@ -139,17 +140,6 @@ async function writeEntry(archive: string, entry: File, target: string, isDirect
   }
 }
 
-/** Pipes `source` into a stream of writeStream() and resolves on its 'close': a remote upload can still fail after 'finish'. */
-async function pipeToClose(source: Readable, target: Writable): Promise<void> {
-  const closed = new Promise<void>((resolve, reject) => {
-    target.on('error', reject);
-    target.once('close', () => resolve());
-  });
-  closed.catch(() => undefined);
-  await pipeline(source, target);
-  await closed;
-}
-
 /**
  * Abstract layer for file operations.
  * Basic implementation is just wrapper for native node fs functions
@@ -176,7 +166,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     return this.Options.name;
   }
 
-  // resolvePath leaves relative paths to the cwd when no basePath is set; WORKSPACE_ROOT_PATH only names the dir resolve() creates.
+  // resolvePath leaves relative paths to the cwd when no basePath is set.
   public get BasePath(): string | undefined {
     return pathResolve(this.Options.basePath ?? '');
   }
@@ -202,7 +192,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
       this.Options.basePath = pathResolve(this.Options.basePath);
     }
 
-    const basePath = this.Options.basePath ?? process.env.WORKSPACE_ROOT_PATH ?? process.cwd();
+    const basePath = this.Options.basePath ?? process.cwd();
 
     this.Logger.info({ provider: this.Options.name, basePath }, 'Initializing file provider ${provider} with base path ${basePath}');
 
@@ -213,8 +203,6 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
         'Base path ${basePath} for file provider ${provider} not exists, trying to create base folder',
       );
 
-      // use the computed base path - Options.basePath may be undefined when the
-      // env / cwd fallback was taken
       await mkdir(basePath, { recursive: true });
 
       this.Logger.success({ basePath }, 'Base path ${basePath} created');
@@ -229,7 +217,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
    * @param path - file to download
    */
   protected async doDownload(path: string): Promise<string> {
-    const p = this.resolvePath(path);
+    const p = this.readPath(path);
     const exists = await this.exists(path);
     if (!exists) {
       throw new IOFail(`file ${p} does not exists`);
@@ -283,6 +271,9 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     // on the returned stream. NOTE: runtime read failures are still stream errors.
     if (!(await this.exists(path))) {
       throw new IOFail(`Cannot read file ${path}, file does not exists`);
+    }
+    if (await this.isDir(path)) {
+      throw new IOFail(`Cannot read file "${path}", it is a directory`);
     }
 
     return createReadStream(p, encoding ? { encoding } : {});
@@ -382,7 +373,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
    */
   protected async doExists(path: string) {
     try {
-      await access(this.resolvePath(path), constants.F_OK);
+      await access(this.readPath(path), constants.F_OK);
       return true;
     } catch {
       return false;
@@ -513,7 +504,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
    * Returns file statistics, not all fields may be accesible
    */
   protected async doStat(path: string): Promise<IStat> {
-    const p = this.resolvePath(path);
+    const p = this.readPath(path);
 
     try {
       return this.toStatEntry(await stat(p));
@@ -554,7 +545,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
    * @param path - path to directory
    */
   protected async doList(path: string) {
-    const p = this.resolvePath(path);
+    const p = this.readPath(path);
 
     try {
       return await readdir(p);
@@ -639,7 +630,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     archive.on('error', fail);
     archive.pipe(body);
 
-    const stored = pipeToClose(body, wStream);
+    const stored = pipeToClose([body], wStream);
     this.addZipEntries(archive, paths)
       .then(() => archive.finalize())
       .catch(fail);
@@ -698,17 +689,19 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
   }
 
   /**
-   * Adds every source to the archive - a plain-path directory is added
-   * recursively, everything else as a single file stored under its entry name.
+   * Adds every source to the archive under its entry name. A directory is added
+   * recursively: under the name of its tuple, or at the archive root for a plain path.
    */
   protected async addZipEntries(archive: Archiver, paths: (string | string[])[]): Promise<void> {
     for (const p of paths) {
-      if (!Array.isArray(p) && (await this.isDir(p))) {
-        archive.directory(this.resolvePath(p), false);
+      const source = this.zipEntrySource(p);
+
+      if (await this.isDir(source)) {
+        archive.directory(this.readPath(source), Array.isArray(p) && this.zipEntryName(p));
         continue;
       }
 
-      archive.file(this.resolvePath(this.zipEntrySource(p)), { name: this.zipEntryName(p) });
+      archive.file(this.resolvePath(source), { name: this.zipEntryName(p) });
     }
   }
 
@@ -736,18 +729,19 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     };
   }
 
+  // Without basePath the root is '', which node does not take for the working directory. Only calls that read use this:
+  // rm() of the root must not empty the working directory.
+  private readPath(path: string): string {
+    return this.resolvePath(path) || '.';
+  }
+
   public resolvePath(path: string) {
     if (!this.Options.basePath) return path;
 
     const base = this.Options.basePath;
 
     if (isAbsolute(path)) {
-      // absolute path already inside basePath is returned as-is. Using
-      // path.relative instead of startsWith avoids false positives on sibling
-      // directories (eg. basePath `/data/files` and path `/data/files-2/x`)
-      // and is separator-safe across platforms.
-      const rel = relative(base, path);
-      if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) {
+      if (isWithin(base, path)) {
         return path;
       }
 
@@ -764,9 +758,7 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     // join normalizes `..` segments - verify the result still lives inside basePath
     // so relative paths cannot escape the sandbox ( eg. ../../etc/passwd )
     const joined = join(base, path);
-    const rel = relative(base, joined);
-
-    if (rel.startsWith('..') || isAbsolute(rel)) {
+    if (!isWithin(base, joined)) {
       throw new IOFail(`Path ${path} escapes filesystem base path ( ${base} ), fs: ${this.Options.name}`);
     }
 

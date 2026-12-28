@@ -3,6 +3,7 @@ import type { AuditBatch, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { cfg } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
+import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { auditConnection } from '../rows.js';
@@ -52,6 +53,8 @@ function shipLimits(): ShipLimits {
 
 /** The connections that hold audit_outbox; `only` narrows to one name. A connection that cannot answer is handed to `unreachable`, or, without it, fails the call. */
 export async function bufferConnections(only?: string, unreachable?: (connection: string, error: unknown) => void): Promise<OrmDriver[]> {
+  // As in TableAuditStore.reader(): without its connections a run would find nothing and report success.
+  await DI.resolve(Orm);
   const candidates = only === undefined ? distinctConnections() : [auditConnection(only)];
   const found: OrmDriver[] = [];
   for (const driver of candidates) {
