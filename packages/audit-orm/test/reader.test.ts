@@ -2,11 +2,12 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { audit, trailConfig } from '@spinajs/audit';
+import { AuditConfigError, AuditWriteFailed, audit, trailConfig } from '@spinajs/audit';
 import type { AuditPage } from '@spinajs/audit';
 import type { AuditEvent, AuditInput, AuditQuery, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { PostgresCatalogReader } from '@spinajs/orm-postgres';
+import { SqliteCatalogReader } from '@spinajs/orm-sqlite';
 import sinon from 'sinon';
 import { QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
@@ -308,6 +309,30 @@ describe('TableAuditReader', function () {
     } finally {
       await db.drop('sqlite', table);
       await db.drop('pglite', table);
+    }
+  });
+
+  it('sinceEach refuses a trail whose table no connection holds, and still fails when only another connection holds it', async function () {
+    if (!db.has('pglite')) this.skip();
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    const read = async (): Promise<unknown> => (await audit().trail(trail).sinceEach(0).next()).value;
+    await expect(read()).to.be.rejectedWith(AuditConfigError, `audit: trail "${trail}" has no table ${table} on any connection, or no right to read it; is it migrated?`);
+
+    await db.migrate('pglite', table);
+    try {
+      await expect(read()).to.be.rejectedWith('no such table').and.eventually.not.be.instanceOf(AuditConfigError);
+    } finally {
+      await db.drop('pglite', table);
+    }
+  });
+
+  it('sinceEach does not take a connection it cannot look at for a missing table', async () => {
+    const refused = sinon.stub(SqliteCatalogReader.prototype, 'tableInfo').rejects(new Error('catalog refused'));
+    try {
+      await expect(audit().trail(trailOf('sqlite')).sinceEach(0).next()).to.be.rejectedWith(AuditWriteFailed, 'on connection "sqlite", so nothing was read: catalog refused');
+    } finally {
+      refused.restore();
     }
   });
 

@@ -378,5 +378,8 @@ describe('sqlite dialect', function () {
     await new Promise((resolve) => (connection as any).Db.close(resolve));
 
     expect(await connection.ping()).to.eq(false);
+
+    // dispose() fails on a handle that is closed already
+    await connection.connect();
   });
 });
