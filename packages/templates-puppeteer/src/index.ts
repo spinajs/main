@@ -468,10 +468,11 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
         const stack = error instanceof Error && error.stack !== undefined ? loggableText(error.stack) : undefined;
         this.Log.error({ reason, stack }, 'Page error: ${reason}');
       },
-      // a crashed page answers no call: closing it rejects the one that waits
+      // A crashed page answers no call: closing it rejects the one that waits. page.close() would first wait for a
+      // running page.screenshot(), so the page is closed over a session of its own.
       error: () => {
         this.Log.error('Page crashed - closing it');
-        page.close().catch(noop);
+        page.createCDPSession().then((session) => session.send('Page.close')).catch(noop);
       },
       response: (response: HTTPResponse) => this.Log.trace({ status: response.status(), url: loggableEndpoint(response.url()) }, '${status} ${url}'),
       requestfailed: (request: HTTPRequest) => {

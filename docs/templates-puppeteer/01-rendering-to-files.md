@@ -118,7 +118,7 @@ export default {
 - `renderToFile()` does **not** add a `<base>` tag. The page has no URL of its own, so a relative `img(src='logo.png')` in a template does not load. Use `__http_template_address__` or declare the `<base>` yourself.
 - `injectBaseHref()` (raw HTML only) leaves HTML that already has a `<base ...>` tag untouched. Without a `<head>` it adds one inside `<html>`; without `<html>` it prepends the tag.
 - `page.setBypassCSP(true)` runs on every page: a Content-Security-Policy in your HTML does not block local assets.
-- The watchdog starts before the template compiles. Compile time, resource loading and output all count toward `renderTimeout`. When it fires it closes the page, and the pending Puppeteer call rejects.
+- The watchdog starts before the template compiles. Compile time, resource loading and output all count toward `renderTimeout`. When it fires it closes the page, and the pending Puppeteer call rejects. A running `page.screenshot()` is the exception: Puppeteer closes and opens no page until that call ends, at the latest after `args.protocolTimeout` (180 s by default).
 - `renderTimeout: 0` disables the page timeout and the watchdog; `navigationTimeout: 0` disables the navigation timeout. `debug.close: false` turns both off too.
 - With `debug.close: false` the page and its asset server stay open after the render, so the page can be reloaded. The server is never closed and the page only by `dispose()`; use it only while debugging. Combine it with `args.headless: false` to see the window.
 - Concurrent renders on one renderer share one Chromium. Each render gets its own page and its own asset server on its own port.

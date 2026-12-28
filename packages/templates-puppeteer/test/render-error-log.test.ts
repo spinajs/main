@@ -104,6 +104,8 @@ class RenderErrorTestConf extends FrameworkConfiguration {
           args: {
             headless: true,
             args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+            // a screenshot that never ends blocks the browser: it must fail its own test only, not the ones after it
+            protocolTimeout: 30000,
           },
           renderTimeout: 30000,
         },
@@ -451,26 +453,33 @@ describe('PuppeteerRenderer render errors', function () {
     }
   });
 
-  it('ends the render at once when its page crashes', async () => {
-    const renderer = await DI.resolve(NavigatingRenderer);
-    captured.length = 0;
+  const pendingCalls: [string, (page: Page) => Promise<unknown>][] = [
+    ['a script runs', (page) => page.evaluate('new Promise(() => {})')],
+    ['a screenshot is taken', (page) => page.screenshot()],
+  ];
+  for (const [name, call] of pendingCalls) {
+    it(`ends the render at once when its page crashes while ${name}`, async () => {
+      const renderer = await DI.resolve(NavigatingRenderer);
+      captured.length = 0;
 
-    const render = renderer.renderWith(
-      join(sandbox, 'crash.render-error-test'),
-      () => undefined,
-      async (page) => {
-        const session = await page.createCDPSession();
-        // the crashed page never answers either call
-        session.send('Page.crash').catch(() => undefined);
-        await page.evaluate('new Promise(() => {})');
-      },
-    );
-    const outcome = await Promise.race([render.then(() => 'rendered', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still pending'), 10000))]);
-    await new Promise((resolve) => setImmediate(resolve));
+      const render = renderer.renderWith(
+        join(sandbox, 'crash.render-error-test'),
+        () => undefined,
+        async (page) => {
+          const session = await page.createCDPSession();
+          // Ends the page's process without a core dump. After Page.crash a machine that collects core dumps, such as a
+          // GitHub runner, keeps the process until the dump is written, and Chromium reports the crash only then.
+          session.send('Page.navigate', { url: 'chrome://kill' }).catch(() => undefined);
+          await call(page);
+        },
+      );
+      const outcome = await Promise.race([render.then(() => 'rendered', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still pending'), 10000))]);
+      await new Promise((resolve) => setImmediate(resolve));
 
-    expect(outcome).to.eq('rejected');
-    expect(captured.map((entry) => entry.Variables.message)).to.include('Page crashed - closing it');
-  });
+      expect(captured.map((entry) => entry.Variables.message)).to.include('Page crashed - closing it');
+      expect(outcome).to.eq('rejected');
+    });
+  }
 
   it('stops copying a cause chain after ten levels', () => {
     const run = runOf('long chain');
