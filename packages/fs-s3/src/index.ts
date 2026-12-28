@@ -1,6 +1,6 @@
 import { Autoinject, DI, Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream, withLocalCopies } from '@spinajs/fs';
 import {
   AbortMultipartUploadCommand,
   S3Client,
@@ -25,6 +25,7 @@ import { createReadStream, existsSync } from 'fs';
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
 import { finished, PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
+import { buffer } from 'stream/consumers';
 import { pipeline } from 'stream/promises';
 import iconv from 'iconv-lite';
 import { S3UrlSigner, IS3Config, IS3UrlSigner } from './interfaces.js';
@@ -72,15 +73,7 @@ const FILE_INFO_FIELDS: [string, (v: string) => unknown][] = [
 /** An SDK log entry without the content of files: the SDK does not mask `Body`, and the output of a read holds its stream. */
 const withoutContent = (entry: { input?: object }) => ({ ...entry, input: { ...entry.input, Body: undefined }, output: undefined });
 
-/**
- * Abstract layer for file operations.
- * Basic implementation is just wrapper for native node fs functions
- *
- * It allows to wrap other libs eg. aws s3, ftp
- * and inject it into code without changing logic that use them.
- *
- * TODO: map errors to some kind of common errors shared with other implementations
- */
+/** Files as objects of one S3 bucket. */
 @Injectable('fs')
 @PerInstanceCheck()
 @OptionsSchema({
@@ -246,13 +239,7 @@ export class fsS3 extends fs {
     this.Logger.info({ provider: this.Options.name }, 'S3 provider ${provider} disposed successfully');
   }
 
-  /**
-   *
-   * Tries to download file to local filesystem, then returns local filesystem path.
-   * Native implementation simply returns local path and does nothing.
-   *
-   * @param path - file to download
-   */
+  /** Downloads into `fs-temp-s3` and returns the path of that copy; the caller deletes it. */
   protected async doDownload(path: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(extname(path));
     const { Body: body } = await this.S3.send(new GetObjectCommand({ Bucket: this.Options.bucket, Key: path }));
@@ -277,20 +264,15 @@ export class fsS3 extends fs {
    * read all content of file
    */
   protected async doRead(path: string, encoding?: BufferEncoding): Promise<string | Buffer> {
-    const fLocal = await this.download(path);
-    const content = await this.TempFs.read(fLocal, encoding);
-
-    await this.TempFs.rm(fLocal);
-
-    return content;
+    const body = await this.doReadStream(path);
+    try {
+      const content = await buffer(body);
+      return encoding ? content.toString(encoding) : content;
+    } catch (err) {
+      throw new IOFail(`Cannot read file ${path}, bucket ${this.Options.bucket}`, err);
+    }
   }
 
-  /**
-   *
-   * @param path
-   * @param _encoding
-   * @returns
-   */
   protected async doReadStream(path: string, encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
     const command = new GetObjectCommand({
       Bucket: this.Options.bucket,
@@ -350,18 +332,10 @@ export class fsS3 extends fs {
    * @param encoding
    */
   protected async doAppend(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    /**
-     * We cannot append to file in s3 directly,
-     * we have to download file first, append locally, then upload again new file
-     */
-    const fLocal = await this.download(path);
-
-    try {
-      await this.TempFs.append(fLocal, data, encoding);
-      await this.upload(fLocal, path);
-    } finally {
-      await this.TempFs.rm(fLocal);
-    }
+    await withLocalCopies(this, this.TempFs, [path], async ([local]) => {
+      await this.TempFs.append(local, data, encoding);
+      await this.upload(local, path);
+    });
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
@@ -634,12 +608,7 @@ export class fsS3 extends fs {
       if (await this.isSameObject(path, dest, dstFs)) {
         throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same object in bucket ${this.Options.bucket}`);
       }
-      const file = await this.download(path);
-      try {
-        await dstFs.upload(file, dest);
-      } finally {
-        await this.TempFs.rm(file);
-      }
+      await withLocalCopies(this, this.TempFs, [path], ([local]) => dstFs.upload(local, dest));
     } else {
       // AWS refuses a copy onto itself, not every S3-compatible store does: move() would then delete the only copy
       if (path === dest) {
@@ -821,8 +790,7 @@ export class fsS3 extends fs {
       throw new IOFail(`File ${path} does not exists in bucket ${this.Options.bucket}, fs: ${this.Options.name}`);
     }
 
-    // Neither signer supports a content disposition yet, so opts.disposition is not applied.
-    return this.Signer.sign(path, opts.until);
+    return this.Signer.sign(path, opts.until, opts.disposition);
   }
 
   public tmppath(): string {
@@ -874,17 +842,7 @@ export class fsS3 extends fs {
    * extracting directly onto s3 is not supported.
    */
   protected async doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
-    const local = await this.download(srcPath);
-
-    try {
-      return await this.TempFs.unzip(local, destPath, dstFs);
-    } finally {
-      try {
-        await this.TempFs.rm(local);
-      } catch {
-        /* best effort cleanup */
-      }
-    }
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
   }
 
   /**
@@ -893,27 +851,16 @@ export class fsS3 extends fs {
    * object keys.
    */
   protected async doZip(sources: string | (string | string[])[], dstFs: fs, dstFile: string): Promise<IZipResult> {
-    const paths = Array.isArray(sources) ? sources : [sources];
-    const downloaded: [string, string][] = [];
+    const entries = (Array.isArray(sources) ? sources : [sources]).map((s) => (Array.isArray(s) ? s : [s, s]));
+    const keys = entries.map(([key]) => key);
 
-    try {
-      for (const p of paths) {
-        const remote = Array.isArray(p) ? p[0] : p;
-        const entryName = Array.isArray(p) ? p[1] : p;
-        const local = await this.download(remote);
-        downloaded.push([local, entryName]);
-      }
-
-      return await this.TempFs.zip(downloaded, dstFs, dstFile);
-    } finally {
-      for (const [local] of downloaded) {
-        try {
-          await this.TempFs.rm(local);
-        } catch {
-          /* best effort cleanup */
-        }
-      }
-    }
+    return withLocalCopies(this, this.TempFs, keys, (locals) =>
+      this.TempFs.zip(
+        locals.map((local, i) => [local, entries[i][1]]),
+        dstFs,
+        dstFile,
+      ),
+    );
   }
 
   protected zipDestination(): fs {

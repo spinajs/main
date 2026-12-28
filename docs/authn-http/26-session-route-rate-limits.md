@@ -1,6 +1,6 @@
 # Rate limits of the routes with a session
 
-Every route that needs a session and spends something per call (a password hash, a code check, a mail, a new credential) carries a [`@RateLimit`](../http/18-throttling.md#the-options-form-configured-limits-answer-headers-key) that is on by default. Each limit reads `authn.http.rateLimit.<name>` once, when the route is mounted: an object overrides the shipped numbers, `false` takes the limit off the route.
+Every route that needs a session and spends something per call (a password hash, a code check, a mail, a new credential) carries a [`@RateLimit`](../http/18-throttling.md#the-options-form-configured-limits-answer-headers-key) that is on by default. Each limit reads `authn.http.rateLimit.<name>` once, when the route is mounted, or on every request when the `authn` root is [branched](../http/18-throttling.md#scope-parts-and-by-tenant): an object overrides the shipped numbers, `false` takes the limit off the route.
 
 These limits cap volume. The service-side `AuthnThrottle` backoff (the `mfa` and `reauth` flows) still guards against guessing, and still answers first once it holds an account.
 
@@ -56,7 +56,7 @@ const config = {
 export default config;
 ```
 
-- An entry is `{ limit?, windowSeconds?, by? }` merged over the default, or `false`. `by` is `'ip'` or `'principal'`.
+- An entry is `{ limit?, windowSeconds?, by? }` merged over the default, or `false`. `by` is `'ip'`, `'principal'` or `'tenant'`.
 - The routes declare `AuthnSessionRateLimit(name, { answer?, key? })`, exported from `@spinajs/authn-http`: a `@RateLimit` over `authn.http.rateLimit.<name>` with the default from `AUTHN_HTTP_SESSION_RATE_LIMITS`, authn's 429 unless `answer` names another, and `headers: false` set after the options, so no caller can turn the headers on.
 - The schema refuses an unknown name, a negative or fractional `limit`, a `windowSeconds` that is not positive and any other `by` at boot. Changed numbers count on a key of their own, so new numbers start fresh windows.
 - These limits run as `'outer'` route middlewares: after the policy gate, so a request a policy refuses is not counted, and after the session restore and token checks. The coarse `http.throttle` path rule runs before all of that; see [the two layers](../http/18-throttling.md#rate-limits-for-the-authn-routes).
