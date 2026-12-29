@@ -136,9 +136,10 @@ const silenced = <T>(driver: T): T => {
 /** An SSH server that forwards every channel, and the options to reach it. */
 async function fakeBastion() {
   const keyFile = join(tmpdir(), `orm-mysql-ssh-test-${process.pid}`);
-  writeFileSync(keyFile, sshUtils.generateKeyPairSync('ed25519').private);
+  // ssh2 cannot parse about 1 in 250 of the ed25519 keys it generates
+  writeFileSync(keyFile, sshUtils.generateKeyPairSync('ecdsa', { bits: 256 }).private);
 
-  const host = sshUtils.generateKeyPairSync('ed25519');
+  const host = sshUtils.generateKeyPairSync('ecdsa', { bits: 256 });
   const sessions: SSHConnection[] = [];
   const sshd = new SSHServer({ hostKeys: [host.private] }, (client) => {
     sessions.push(client);

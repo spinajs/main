@@ -3,8 +3,7 @@ import { http, HttpResponse, type DefaultBodyType, type HttpResponseResolver, ty
 import type { AppClient, manifestHash } from './client.js';
 import { createMockAppClient } from './client.mocks.js';
 
-const _hash: typeof manifestHash = '43caed9a643b99c3f7f1a61b636d4821354c26eb6c18afd7adf877a31a796207';
-void _hash;
+void ('43caed9a643b99c3f7f1a61b636d4821354c26eb6c18afd7adf877a31a796207' satisfies typeof manifestHash);
 
 // The body type of a route's reply; a route with no reply answers 204.
 type Reply<C extends keyof AppClient, H extends keyof AppClient[C]> = AppClient[C][H] extends (...args: never[]) => Promise<infer R>
