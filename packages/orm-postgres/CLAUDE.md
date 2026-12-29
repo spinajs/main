@@ -27,7 +27,7 @@ the whole suite to a file argument.
 - **`isRetryableError()` stays false inside a transaction**, and for a `WriteOutcomeUnknown`: a write that was sent and
   got no answer. `OrmDriver` checks both, so add a code in `isTransportError()`; it must mean that the statement was not
   executed.
-- **Only `toDriverStatement()` skips quoted text, `?|` and `?&`.** `toPositionalParameters()` is no replacement.
+- **`toDriverStatement()` rewrites `?` and skips quoted text, `?|` and `?&`.**
 - **A policy compiler throws instead of writing a policy that protects nothing**, such as empty conditions. Policies are
   DDL: their values are inlined through `LiteralQuoter`, never bound.
 - **An unset or empty setting matches no row** in the column, list and record conditions of

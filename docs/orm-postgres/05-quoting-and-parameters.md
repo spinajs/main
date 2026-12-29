@@ -24,7 +24,6 @@ How identifiers and literals are written on a PostgreSQL connection, and how the
 | Literal quoter | `LiteralQuoter`, `@NewInstance()`, `@Inject(Container)`, injected with `@Autoinject(LiteralQuoter)` into the view compiler and anything else that inlines values | `PostgresLiteralQuoter` | `SqlLiteralQuoter` (ANSI, `1`/`0` booleans), `MySqlLiteralQuoter`, `MsSqlLiteralQuoter` | Subclass and override `quoteString()`, `quoteBoolean()`, `quoteDate()`, `arrayElement()` or `quote()`. |
 | `pgEscapeIdentifier(name)` | exported function | | | Call it in raw SQL and custom compilers. |
 | `toDriverStatement(stmt, params?)` | exported function, used by `executeOnDb()` | | | Call it when you override `executeOnDb()` and send statements yourself. |
-| `toPositionalParameters(stmt)` | exported function | | | Rewrites every `?` regardless of bindings; not used by the driver. Use it only for statements you know contain no literal `?`. |
 
 ### Literal quoter: custom implementation
 
@@ -59,7 +58,6 @@ export class UtcLiteralsPostgresDriver extends PostgresOrmDriver {
 
 - Quoted identifiers are case-sensitive in PostgreSQL. The ORM quotes every model column, so a column created as `"CreatedAt"` must be read as `"CreatedAt"`; unquoted `CreatedAt` in raw SQL means `createdat`.
 - `toDriverStatement()` skips single-quoted literals, double-quoted identifiers and the jsonb operators `?|` and `?&`. The bare jsonb `?` operator is still indistinguishable from a placeholder; use `jsonb_exists()` in raw SQL that carries bindings.
-- `toPositionalParameters()` rewrites every `?`, including those inside string literals.
 - `PostgresLiteralQuoter.quote()` throws `InvalidArgument` for objects, nested arrays and invalid dates; bind them instead.
 - An inlined array literal carries no element type. Where PostgreSQL cannot infer one from the other operand (`SELECT '{"a"}'` alone), cast it in your SQL: `'{"a"}'::text[]`.
 

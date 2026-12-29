@@ -12,7 +12,7 @@ import * as net from 'node:net';
 import 'mocha';
 import pg from 'pg';
 
-import { PostgresOrmDriver, pgEscapeIdentifier, toPositionalParameters } from '../../src/index.js';
+import { PostgresOrmDriver, pgEscapeIdentifier, toDriverStatement } from '../../src/index.js';
 import { PGLITE, PGLITE_DRIVER, pgliteDriver, pgliteSkip, secondSessionError } from './pglite-mode.js';
 
 export const PG = {
@@ -183,7 +183,7 @@ export async function openSuite(ctx: Mocha.Context, options: IPgSuiteOptions): P
         ? Promise.reject<T>(secondSessionError())
         : withClient(PG.Database, async (c) => {
             await c.query(`SET search_path TO ${pgEscapeIdentifier(schema)}`);
-            const { rows }: { rows: unknown } = await c.query(toPositionalParameters(sql), params as any[]);
+            const { rows }: { rows: unknown } = await c.query(toDriverStatement(sql, params), params as any[]);
             return rows as T;
           }),
     reset: async (...tables: string[]) => {
