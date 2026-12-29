@@ -232,7 +232,7 @@ Blocked requests count as `resourcesFailed` in [render progress](02-render-progr
 
 ## Best practices
 
-- Give every renderer its own config key and `@Config()` property; the base class reads nothing else. Register `puppeteerRendererSchema(key)` for that key (pass the subclass's own keys as the second argument): without it an unset timeout is `undefined`, and the watchdog closes the page at once. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, as `@spinajs/templates-pdf` does.
+- Give every renderer its own config key and `@Config()` property; the base class reads nothing else. Register `puppeteerRendererSchema(key)` for that key (pass the subclass's own keys as the second argument): without it a section with no `debug` fails every render with a `TypeError`. Register it again in a `Bootstrapper` when your tests call `DI.clearCache()`, as `@spinajs/templates-pdf` does.
 - Use `this.Log` (logger `puppeteer-templates`) in your hooks so render logs stay together.
 - Call `super.dispose()` from any `dispose()` override; it closes the pooled browser.
 - Keep `performRender()` to the output step. Page setup belongs in a `prepare` wrapper or `configurePageTimeouts()`, so `renderToFile()` and `renderHtmlToFile()` both get it.
